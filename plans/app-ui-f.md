@@ -359,6 +359,24 @@ passed. External evidence is under `balance/review-final/` and
 recording evidence predates this visual revision, so it does not
 re-accept G4 by itself.
 
+**Owner acceptance and follow-up settings audit (2026-12-22).** The owner
+accepted the current stage (owner-attested) after the visual balance
+results above, with the evidence limits stated there. A follow-up
+settings audit then moved the Pots settings page onto the shared
+`SettingsPage`, `SettingsErrorState` and `SettingsLoading` surfaces,
+aligned its value rows with the shared typography and end alignment,
+gave the Providers access card a purpose title and leading icon, added
+retry actions to Devices and Providers load errors, wrapped the General
+time-zone note on narrow windows, and centered the wrapped
+notification-settings action. The settings review was recaptured at
+`balance/settings-after3/`; the affected settings routes were reviewed
+again, and the 16 Pots golden images and four 375 px App icon goldens
+were refreshed after review. At this follow-up, `flutter analyze` and
+the 2,163-test default suite (353 skipped) passed, and the full golden
+suite with these refreshed baselines passed all 1,611 images. This
+acceptance is the owner's attestation of the current stage, not a new
+phone, tablet, macOS native or recording run.
+
 **Stage 8:** Widget tests simulate keyboard insets, key events and editing values.
 Device acceptance still needs a real Chinese input method, a hardware keyboard
 and a check of system haptic settings. In-memory drafts are scoped to the current
@@ -628,7 +646,7 @@ Follow [3.1 §7 command and test rules](app-ui-consistency.md) and run only the 
 - [x] **G1 | Back**: P1-1 real-device stop point, see §2. Owner-accepted on 2026-12-18 (owner-attested; device details and recording not provided). Cancel and complete each happen only once, with no double back, resend, lost draft or wrong focus.
 - [x] **G2 | Appearance** (owner-accepted 2026-12-18, owner-attested): Geometry, motion, state and legend checks are implemented in `packages/pirc_ui/test/pot_geometry_test.dart`, `pot_eyes_test.dart`, `pot_paths_test.dart`, `pot_pose_test.dart`, `pot_state_test.dart`, `pot_painter_test.dart`, `pot_avatar_lifecycle_test.dart` and `pot_legend_golden_test.dart`. Check the three seed groups in `flutter-F.md` §2.4 and the eye vectors in §3.3. Cover shape × size × light/dark, the nine states, the 13 expressions, badges, stacking, special parts, and changing the target midway through a morph. Capture at fixed times: received 270ms, the morph midpoint, and the end. Look at the real list, conversation and editing screens, not only the lab. Review commands are in [3.1 §7](app-ui-consistency.md#7-commands-for-running-and-acceptance). Full review screenshots stay external per owner; only compact essential baselines are committed.
 - [x] **G3 | Chat on a real device**: extend `apps/app/test/` with chat, group, pot profile, handover, composer, connection, conversation and cross-layout scenarios. Verify one by one: the frame before and after the threshold, an eight-person group, long-text collapse, keyboard, stop race, offline and back. Test the contract in the Gateway and in Dart together. Record cropping, avatar flight, gestures and the input method on a real device. If it does not pass, fix it first, then go on to later motion. Owner-accepted on 2026-12-20 (owner-attested after on-device testing of the six Stage 6 checks: reply dots, long-message expansion and collapse, keyboard reading position, stop race, eight-person group, and avatar flight with back gesture). Stage verification was run on a Xiaomi 24122RKC7G, Android 17, 384 dp compact width, dark mode; temporary harness, independent test build and recordings were removed after acceptance. No unverified items remain for this stop point; G4 and performance checks stay below.
-- [ ] **G4 | Overall**: 375 / 700 / 1000 / 1300, across 599↔600, 899↔900 and 1199↔1200. Light and dark, Traditional Chinese / English, large font, mouse / keyboard / touch, reduced motion and fully off. Re-check the open states of the dropdown, nested menu and time picker in the [UI gate](app-ui-consistency.md#ui-gate). In normal mode, test intermediate frames. For loops, use a controlled `pump`, not `pumpAndSettle`, which waits without limit. After coming to rest, there is no extra scheduling and no off-screen repaint.
+- [x] **G4 | Overall**: 375 / 700 / 1000 / 1300, across 599↔600, 899↔900 and 1199↔1200. Light and dark, Traditional Chinese / English, large font, mouse / keyboard / touch, reduced motion and fully off. Re-check the open states of the dropdown, nested menu and time picker in the [UI gate](app-ui-consistency.md#ui-gate). In normal mode, test intermediate frames. For loops, use a controlled `pump`, not `pumpAndSettle`, which waits without limit. After coming to rest, there is no extra scheduling and no off-screen repaint. Owner-accepted the current stage on 2026-12-22 (owner-attested), with the evidence limits recorded above; the phone, tablet, macOS native and recording runs were not repeated for the visual revision.
 - [x] **Reference material**: `screenshots/F-手機` 01–17, `F-外觀實驗室`, `F-圖片調整`, `F-動態語言`, plus the E tablet and desktop references. Place the five recordings "Phone - DM flow" (手機-私訊流程), "Phone - group handoff" (手機-群組交接), "Appearance - special shape states and expressions" (外觀-特殊形狀狀態表情), "Appearance - expression switching" (外觀-表情切換) and "Motion language" (動態語言) side by side with the same flows in Flutter, and mark the deliberate differences of P72. Test scenarios may inject expressions directly. The product default is still off.
 - [x] **Performance and battery**: Android profile mode on a real device. A 50-pot list scrolled continuously, with a 60fps target. Also record idle, many people in a group, long-history streaming, opening and closing the keyboard, and background then resume. Record the refresh rate, UI / raster p95, dropped-frame ratio, repaint and ticker counts, memory, and the battery difference under the same brightness / time of day / network. Rerun with the same data according to 3.1 P3-4, excluding off-screen wake-ups and whole-page re-layout.
 
