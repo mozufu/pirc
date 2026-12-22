@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/connection_screens.dart';
 import '../connection/data.dart';
+import '../connection/rotation.dart';
 import '../work/client_names.dart';
 import '../work/session_controller.dart';
 import 'settings_widgets.dart';
@@ -147,26 +148,25 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
       });
       body = switch (device) {
         AsyncValue(:final hasValue) when hasValue => _form(l10n, web: false),
-        AsyncValue(:final error?) when error is! NotConnected => GroupedRow(
-          title: l10n.listFailed,
-          subtitle: '$error',
-          wrapSubtitle: true,
-          trailing: TextButton(
-            onPressed: () => ref.invalidate(thisDeviceProvider),
-            child: Text(l10n.retry),
+        AsyncValue(:final error?) when error is! NotConnected =>
+          SettingsErrorRow(
+            message: l10n.listFailed,
+            detail: '$error',
+            retryLabel: l10n.retry,
+            onRetry: () => ref.invalidate(thisDeviceProvider),
           ),
-        ),
         _ => const Padding(
           padding: EdgeInsets.all(PircSpacing.stackXl),
           child: Center(child: PircProgress(size: PircProgressSize.block)),
         ),
       };
     }
+    final warning = !web && ref.watch(pairingEndWarningProvider) != null;
     return SettingsPage(
       title: l10n.settingsThisDevice,
       children: [
         const SizedBox(height: PircSpacing.stackLg),
-        GroupedList(children: [if (!web) const PairingEndWarning(), body]),
+        GroupedList(children: [if (warning) const PairingEndWarning(), body]),
       ],
     );
   }

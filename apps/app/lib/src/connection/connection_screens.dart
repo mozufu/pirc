@@ -1497,10 +1497,15 @@ class PairingEndWarning extends ConsumerWidget {
         ),
       );
     }
-    return ListTile(
+    return GroupedRow(
       key: const Key('pairing-end-warning'),
-      leading: Icon(LucideIcons.clock, color: colors['status.warning']),
-      title: Text(message),
+      leading: Icon(
+        LucideIcons.clock,
+        size: PircSize.iconRow,
+        color: colors['status.warning'],
+      ),
+      title: message,
+      wrapTitle: true,
     );
   }
 }
