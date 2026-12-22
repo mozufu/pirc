@@ -328,6 +328,20 @@ class _PircOptionListState<T> extends State<PircOptionList<T>> {
   }
 }
 
+/// How an anchored menu opens and closes.
+enum PircAnchoredMenuMotion {
+  /// Shared default: fade with a small scale around the overlay center on
+  /// enter and exit.
+  standard,
+
+  /// Fade with a small scale around [PircOverlayTransition.anchorOrigin] on
+  /// enter, then fade only on exit.
+  anchored,
+
+  /// Fade in and out without displacement or scale.
+  fade,
+}
+
 /// The overlay open/close transition shared by the anchored menu and the
 /// selection sheet. It reads the live [PircMotionPolicy]:
 /// - full: the designed curve, small scale/slide and fade;
@@ -340,6 +354,8 @@ class PircOverlayTransition extends StatefulWidget {
     required this.kind,
     required this.initialLevel,
     required this.onLevelChanged,
+    this.anchorOrigin,
+    this.fadeExit = false,
     required this.child,
   });
 
@@ -347,13 +363,19 @@ class PircOverlayTransition extends StatefulWidget {
   final PircOverlayMotionKind kind;
   final PircMotionLevel initialLevel;
   final ValueChanged<PircMotionLevel> onLevelChanged;
+
+  /// The point, in overlay coordinates, that an anchored menu grows from.
+  final Offset? anchorOrigin;
+
+  /// Whether the exit is a plain fade while the entry keeps its motion.
+  final bool fadeExit;
   final Widget child;
 
   @override
   State<PircOverlayTransition> createState() => _PircOverlayTransitionState();
 }
 
-enum PircOverlayMotionKind { menu, sheet }
+enum PircOverlayMotionKind { menu, sheet, anchoredMenu, fade }
 
 class _PircOverlayTransitionState extends State<PircOverlayTransition> {
   late PircMotionLevel _level = widget.initialLevel;
@@ -384,23 +406,52 @@ class _PircOverlayTransitionState extends State<PircOverlayTransition> {
           opacity = 1;
         } else if (_level == PircMotionLevel.reduced) {
           opacity = raw;
-        } else if (widget.kind == PircOverlayMotionKind.menu) {
-          final curved = PircMotion.ease.transform(raw);
-          opacity = curved;
-          final scale = 0.98 + 0.02 * curved;
-          transformed = Transform.scale(
-            scale: scale,
-            alignment: Alignment.center,
-            child: child,
-          );
         } else {
-          final curve = reverse ? PircMotion.exitCurve : PircMotion.enterCurve;
-          final curved = curve.transform(raw);
-          opacity = curved;
-          transformed = FractionalTranslation(
-            translation: Offset(0, 0.06 * (1 - curved)),
-            child: child,
-          );
+          switch (widget.kind) {
+            case PircOverlayMotionKind.menu:
+              final curved = PircMotion.ease.transform(raw);
+              opacity = curved;
+              final scale = 0.98 + 0.02 * curved;
+              transformed = Transform.scale(
+                scale: scale,
+                alignment: Alignment.center,
+                child: child,
+              );
+            case PircOverlayMotionKind.sheet:
+              if (reverse && widget.fadeExit) {
+                opacity = PircMotion.ease.transform(raw);
+              } else {
+                final curve = reverse
+                    ? PircMotion.exitCurve
+                    : PircMotion.enterCurve;
+                final curved = curve.transform(raw);
+                opacity = curved;
+                transformed = FractionalTranslation(
+                  translation: Offset(0, 0.06 * (1 - curved)),
+                  child: child,
+                );
+              }
+            case PircOverlayMotionKind.anchoredMenu:
+              final curved = PircMotion.ease.transform(raw);
+              opacity = curved;
+              if (!reverse) {
+                final scale = 0.96 + 0.04 * curved;
+                final origin = widget.anchorOrigin;
+                transformed = origin == null
+                    ? Transform.scale(
+                        scale: scale,
+                        alignment: Alignment.center,
+                        child: child,
+                      )
+                    : Transform(
+                        transform: Matrix4.diagonal3Values(scale, scale, 1),
+                        origin: origin,
+                        child: child,
+                      );
+              }
+            case PircOverlayMotionKind.fade:
+              opacity = PircMotion.ease.transform(raw);
+          }
         }
         Widget result = Opacity(opacity: opacity, child: transformed ?? child!);
         if (dismissing) {
@@ -433,6 +484,9 @@ Future<PircSelectResult<T>> showPircAnchoredMenu<T>(
   double gap = PircSpacing.stackXs,
   bool selectionGroup = true,
   Color? barrierColor,
+
+  /// How the menu enters and exits; the default keeps the shared motion.
+  PircAnchoredMenuMotion motion = PircAnchoredMenuMotion.standard,
   bool Function(T value)? canSelect,
 }) {
   final policy = PircMotionPolicy.of(context);
@@ -456,6 +510,7 @@ Future<PircSelectResult<T>> showPircAnchoredMenu<T>(
     gap: gap,
     selectionGroup: selectionGroup,
     menuBarrierColor: barrierColor,
+    motion: motion,
     canSelect: canSelect,
     policy: policy,
   );
@@ -478,6 +533,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.gap,
     required this.selectionGroup,
     required this.menuBarrierColor,
+    required this.motion,
     required this.canSelect,
     required PircMotionPolicy policy,
   }) : _level = policy.level;
@@ -495,6 +551,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final double gap;
   final bool selectionGroup;
   final Color? menuBarrierColor;
+  final PircAnchoredMenuMotion motion;
   final bool Function(T value)? canSelect;
   PircMotionLevel _level;
   final Completer<PircSelectResult<T>> _result =
@@ -658,11 +715,20 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    final kind = switch (motion) {
+      PircAnchoredMenuMotion.standard => PircOverlayMotionKind.menu,
+      PircAnchoredMenuMotion.anchored => PircOverlayMotionKind.anchoredMenu,
+      PircAnchoredMenuMotion.fade => PircOverlayMotionKind.fade,
+    };
+    final anchor = motion == PircAnchoredMenuMotion.anchored
+        ? anchorRect()
+        : null;
     return PircOverlayTransition(
       animation: animation,
-      kind: PircOverlayMotionKind.menu,
+      kind: kind,
       initialLevel: _level,
       onLevelChanged: _syncMotion,
+      anchorOrigin: anchor != null && anchor.isFinite ? anchor.center : null,
       child: child,
     );
   }

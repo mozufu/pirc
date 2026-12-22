@@ -198,6 +198,9 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
   bool barrierDismissible = true,
   bool showHandle = true,
   Color? scrimColor,
+
+  /// Whether the sheet keeps its entrance but exits with a pure fade.
+  bool fadeExit = false,
   bool Function(T value)? canSelect,
 }) {
   final colors = PircColorTokens.of(context);
@@ -216,6 +219,7 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
     dismissible: barrierDismissible,
     dismissLabel: resolvedBarrier,
     showHandle: showHandle,
+    fadeExit: fadeExit,
     canSelect: canSelect,
     policy: policy,
   );
@@ -234,6 +238,7 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.dismissible,
     required this.dismissLabel,
     required this.showHandle,
+    required this.fadeExit,
     required this.canSelect,
     required PircMotionPolicy policy,
   }) : _level = policy.level;
@@ -247,6 +252,7 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final bool dismissible;
   final String dismissLabel;
   final bool showHandle;
+  final bool fadeExit;
   final bool Function(T value)? canSelect;
   PircMotionLevel _level;
   final Completer<PircSelectResult<T>> _result =
@@ -407,6 +413,7 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
       kind: PircOverlayMotionKind.sheet,
       initialLevel: _level,
       onLevelChanged: _syncMotion,
+      fadeExit: fadeExit,
       child: child,
     );
   }

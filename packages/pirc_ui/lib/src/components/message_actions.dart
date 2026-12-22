@@ -93,6 +93,13 @@ Widget pircMessageSelectionMenu(
 /// restrained strength, so the bubble stays visible while the menu is open.
 const double _messageMenuScrimOpacity = 0.35;
 
+const _messageSelectionBackgroundKey = ValueKey<String>(
+  'pirc-message-selection-background',
+);
+const _messageFocusRingKey = ValueKey<String>('pirc-message-focus-ring');
+
+enum _MessageMenuTrigger { longPress, secondaryTap, keyboardMenu }
+
 class _MessageMenuCommand {
   const _MessageMenuCommand({
     required this.label,
@@ -117,9 +124,13 @@ class _ShowMessageMenuIntent extends Intent {
 ///
 /// A long press, secondary click (right-click) or the keyboard menu key
 /// (`Shift+F10` / ContextMenu) opens the pirc message menu near [child]. The
-/// selected message lifts slightly while open, the scrim uses a restrained
-/// strength, and closing by tapping outside, Escape or Back restores focus.
-/// On a narrow window with too little room around the anchor the menu uses
+/// message itself never moves or scales. A touch long press distinguishes the
+/// selected message with a restrained background, focus ring and scrim; a
+/// desktop right-click opens the anchored menu with a simpler fade and no
+/// scrim. The menu enters from the message anchor and fades out on exit, with
+/// reduced motion keeping a linear fade and motion off jumping straight to the
+/// end state. Closing by tapping outside, Escape or Back restores focus. On a
+/// narrow window with too little room around the anchor the menu uses
 /// [PircSelectSheet]; on desktop and wider layouts it uses the anchored pirc
 /// menu. The default framework selection toolbar is never shown.
 ///
@@ -188,7 +199,9 @@ class PircMessageActions extends StatefulWidget {
 
   final bool enabled;
 
-  /// Whether the message lifts slightly while the menu is open.
+  /// Whether a touch long press emphasizes the selected message with the
+  /// restrained selection background and focus ring while the menu is open.
+  /// The message itself never translates or scales.
   final bool liftOnOpen;
 
   /// Reports menu visibility so a revealing body can pause its playback.
@@ -201,10 +214,19 @@ class PircMessageActions extends StatefulWidget {
   State<PircMessageActions> createState() => _PircMessageActionsState();
 }
 
-class _PircMessageActionsState extends State<PircMessageActions> {
+class _PircMessageActionsState extends State<PircMessageActions>
+    with SingleTickerProviderStateMixin {
   final _targetKey = GlobalKey(debugLabel: 'pirc-message-actions');
+  late final AnimationController _selectionController = AnimationController(
+    vsync: this,
+    duration: PircMotion.fast,
+    animationBehavior: AnimationBehavior.preserve,
+  );
   FocusNode? _internalFocus;
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+  bool _hasMotion = false;
   bool _menuOpen = false;
+  bool _touchSelected = false;
   bool _opening = false;
   bool _focusHighlight = false;
   Offset? _secondaryPosition;
@@ -213,8 +235,60 @@ class _PircMessageActionsState extends State<PircMessageActions> {
       widget.focusNode ??
       (_internalFocus ??= FocusNode(debugLabel: 'pirc-message-actions'));
 
+  bool get _selectionActive => _menuOpen && _touchSelected && widget.liftOnOpen;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final policy = PircMotionPolicy.of(context);
+    final previous = _policy.level;
+    _policy = policy;
+    if (!_hasMotion) {
+      _hasMotion = true;
+      _selectionController.value = _selectionActive ? 1 : 0;
+      return;
+    }
+    if (previous == policy.level) return;
+    final target = _selectionActive ? 1.0 : 0.0;
+    if (policy.isOff) {
+      _selectionController.stop();
+      _selectionController.value = target;
+    } else if (_selectionController.isAnimating) {
+      _selectionController.animateTo(
+        target,
+        duration: policy.fadeDuration,
+        curve: policy.fadeCurve,
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PircMessageActions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.liftOnOpen != widget.liftOnOpen && _menuOpen) {
+      _animateSelection();
+    }
+  }
+
+  void _animateSelection() {
+    if (!mounted) return;
+    final policy = _policy;
+    final target = _selectionActive ? 1.0 : 0.0;
+    _selectionController.stop();
+    if (policy.isOff) {
+      _selectionController.value = target;
+      return;
+    }
+    _selectionController.animateTo(
+      target,
+      duration: policy.fadeDuration,
+      curve: policy.fadeCurve,
+    );
+  }
+
   @override
   void dispose() {
+    _selectionController.dispose();
     _internalFocus?.dispose();
     super.dispose();
   }
@@ -354,6 +428,7 @@ class _PircMessageActionsState extends State<PircMessageActions> {
     BuildContext context, {
     required Rect anchorRect,
     required List<_MessageMenuCommand> commands,
+    required _MessageMenuTrigger trigger,
   }) {
     final options = <PircSelectOption<int>>[
       for (var i = 0; i < commands.length; i++)
@@ -365,7 +440,8 @@ class _PircMessageActionsState extends State<PircMessageActions> {
         ),
     ];
     final colors = PircColorTokens.of(context);
-    final scrim = _restrainedScrim(colors);
+    final touch = trigger == _MessageMenuTrigger.longPress;
+    final scrim = touch ? _restrainedScrim(colors) : Colors.transparent;
     final l10n = MaterialLocalizations.of(context);
     final barrierLabel = widget.barrierLabel ?? l10n.modalBarrierDismissLabel;
     if (_useSheet(context, anchorRect, commands.length)) {
@@ -377,6 +453,7 @@ class _PircMessageActionsState extends State<PircMessageActions> {
         barrierLabel: barrierLabel,
         semanticLabel: widget.menuLabel,
         scrimColor: scrim,
+        fadeExit: true,
       );
     }
     final overlayRect = pircGlobalRectToOverlay(context, anchorRect);
@@ -394,6 +471,9 @@ class _PircMessageActionsState extends State<PircMessageActions> {
       gap: PircSpacing.stackXs,
       selectionGroup: false,
       barrierColor: scrim,
+      motion: trigger == _MessageMenuTrigger.secondaryTap
+          ? PircAnchoredMenuMotion.fade
+          : PircAnchoredMenuMotion.anchored,
     );
   }
 
@@ -413,6 +493,7 @@ class _PircMessageActionsState extends State<PircMessageActions> {
     BuildContext context, {
     Offset? globalPosition,
     bool haptic = false,
+    _MessageMenuTrigger trigger = _MessageMenuTrigger.keyboardMenu,
   }) async {
     if (!widget.enabled || _opening) return;
     final commands = _buildCommands(context, globalPosition);
@@ -421,7 +502,11 @@ class _PircMessageActionsState extends State<PircMessageActions> {
     final previousFocus = FocusManager.instance.primaryFocus;
     final anchorRect = _anchorRectFor(context, globalPosition);
     if (haptic) PircHaptics.light(context);
-    setState(() => _menuOpen = true);
+    setState(() {
+      _menuOpen = true;
+      _touchSelected = trigger == _MessageMenuTrigger.longPress;
+    });
+    _animateSelection();
     widget.onMenuOpenChanged?.call(true);
     PircSelectResult<int> result;
     try {
@@ -429,12 +514,17 @@ class _PircMessageActionsState extends State<PircMessageActions> {
         context,
         anchorRect: anchorRect,
         commands: commands,
+        trigger: trigger,
       );
     } finally {
       _opening = false;
     }
     if (!mounted) return;
-    setState(() => _menuOpen = false);
+    setState(() {
+      _menuOpen = false;
+      _touchSelected = false;
+    });
+    _animateSelection();
     widget.onMenuOpenChanged?.call(false);
     if (result case PircSelected<int>(:final value)) {
       if (value < 0 || value >= commands.length) {
@@ -457,21 +547,43 @@ class _PircMessageActionsState extends State<PircMessageActions> {
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
     final colors = PircColorTokens.of(context);
-    final policy = PircMotionPolicy.of(context);
     Widget content = KeyedSubtree(key: _targetKey, child: widget.child);
-    if (_focusHighlight) {
-      content = DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PircRadius.lg),
-          border: Border.all(
-            color: colors['accent.default'],
-            width: PircSize.strokeFocus,
-          ),
-        ),
-        child: content,
-      );
-    }
+    content = AnimatedBuilder(
+      animation: _selectionController,
+      child: content,
+      builder: (context, child) {
+        final selected = _selectionController.value.clamp(0.0, 1.0);
+        final focus = _focusHighlight ? 1.0 : selected;
+        Widget decorated = child!;
+        if (selected > 0) {
+          final fill = colors['fill.hover'];
+          decorated = DecoratedBox(
+            key: _messageSelectionBackgroundKey,
+            decoration: BoxDecoration(
+              color: fill.withValues(alpha: fill.a * selected),
+              borderRadius: BorderRadius.circular(PircRadius.lg),
+            ),
+            child: decorated,
+          );
+        }
+        if (focus > 0) {
+          final accent = colors['accent.default'];
+          decorated = DecoratedBox(
+            key: _messageFocusRingKey,
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(PircRadius.lg),
+              border: Border.all(
+                color: accent.withValues(alpha: accent.a * focus),
+                width: PircSize.strokeFocus,
+              ),
+            ),
+            child: decorated,
+          );
+        }
+        return decorated;
+      },
+    );
     if (widget.menuLabel != null) {
       content = Semantics(
         container: true,
@@ -479,7 +591,7 @@ class _PircMessageActionsState extends State<PircMessageActions> {
         child: content,
       );
     }
-    Widget result = FocusableActionDetector(
+    return FocusableActionDetector(
       enabled: widget.enabled,
       focusNode: _focusNode,
       autofocus: widget.autofocus,
@@ -493,7 +605,7 @@ class _PircMessageActionsState extends State<PircMessageActions> {
       actions: <Type, Action<Intent>>{
         _ShowMessageMenuIntent: CallbackAction<_ShowMessageMenuIntent>(
           onInvoke: (_) {
-            _openMenu(context);
+            _openMenu(context, trigger: _MessageMenuTrigger.keyboardMenu);
             return null;
           },
         ),
@@ -508,28 +620,17 @@ class _PircMessageActionsState extends State<PircMessageActions> {
           context,
           globalPosition: details.globalPosition,
           haptic: true,
+          trigger: _MessageMenuTrigger.longPress,
         ),
         onSecondaryTapDown: (details) =>
             _secondaryPosition = details.globalPosition,
-        onSecondaryTap: () =>
-            _openMenu(context, globalPosition: _secondaryPosition),
+        onSecondaryTap: () => _openMenu(
+          context,
+          globalPosition: _secondaryPosition,
+          trigger: _MessageMenuTrigger.secondaryTap,
+        ),
         child: content,
       ),
     );
-    if (widget.liftOnOpen) {
-      final duration = policy.moves ? PircMotion.fast : Duration.zero;
-      final curve = policy.moves ? PircMotion.ease : Curves.linear;
-      result = TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: _menuOpen ? 1 : 0),
-        duration: duration,
-        curve: curve,
-        child: result,
-        builder: (context, lift, child) => Transform.translate(
-          offset: Offset(0, -2 * lift),
-          child: Transform.scale(scale: 1 + 0.006 * lift, child: child),
-        ),
-      );
-    }
-    return result;
   }
 }
