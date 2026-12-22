@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +25,22 @@ import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 import 'thread_view.dart';
+
+/// The window height left above the live IME inset. The composer's own cap
+/// reads the view metrics directly as well, because an ancestor may remove
+/// the inset from the [MediaQuery] while the keyboard is still open.
+double _availableHeight(BuildContext context) {
+  final media = MediaQuery.of(context);
+  final view = View.of(context);
+  final ratio = view.devicePixelRatio;
+  final rawHeight = ratio > 0
+      ? view.physicalSize.height / ratio
+      : media.size.height;
+  final rawKeyboard = ratio > 0
+      ? view.viewInsets.bottom / ratio
+      : media.viewInsets.bottom;
+  return rawHeight - math.max(rawKeyboard, media.viewInsets.bottom);
+}
 
 /// A group's conversation (E33): the header (the group's avatar, name and
 /// members with the host; it opens the group's info), each pot's bubble
@@ -372,10 +390,15 @@ class _GroupConversationScreenState
       ],
     );
 
+    // A wrapping target row grows with every long member name. Keep it to
+    // one compact scrolling line when the keyboard leaves little height or a
+    // larger group would push the field off screen.
     final names = [
       if (targets.all) l10n.groupMentionAll,
       for (final id in targets.mentions) nameOf(id),
     ];
+    final usableHeight = _availableHeight(context);
+    final compactTargets = names.length > 3 || usableHeight < 480;
     final hint = names.isNotEmpty
         ? l10n.groupComposerTo(names.join(l10n.potListSeparator))
         : host != null
@@ -424,6 +447,7 @@ class _GroupConversationScreenState
                     for (final id in targets.mentions) (id, nameOf(id)),
                   ],
                   onRemove: _removeTarget,
+                  compact: compactTargets,
                 ),
           tools: [
             Semantics(
@@ -560,78 +584,127 @@ class _EveryoneAvatar extends StatelessWidget {
 }
 
 /// `d-targetrow`: "To" and a pill (`d-target`) per target; tapping one
-/// takes it out.
+/// takes it out. When [compact] is true the pills scroll on one line so the
+/// row keeps a single pill's height instead of wrapping.
 class _TargetRow extends StatelessWidget {
-  const _TargetRow({required this.targets, required this.onRemove});
+  const _TargetRow({
+    required this.targets,
+    required this.onRemove,
+    this.compact = false,
+  });
 
   /// (pot ID or null for everyone, name).
   final List<(String?, String)> targets;
+  final ValueChanged<String?> onRemove;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final label = Text(
+      l10n.groupTargetTo,
+      style: TextStyle(
+        fontSize: PircType.caption.size,
+        height: 18 / PircType.caption.size,
+        color: colors['text.muted'],
+      ),
+    );
+    final pills = [
+      for (final (id, name) in targets)
+        _TargetPill(id: id, name: name, onRemove: onRemove),
+    ];
+    if (compact) {
+      return Padding(
+        key: const ValueKey('group-targets'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.fieldPaddingInline,
+        ),
+        child: Row(
+          children: [
+            label,
+            const SizedBox(width: PircSpacing.stackSm),
+            Expanded(
+              child: SingleChildScrollView(
+                key: const ValueKey('group-targets-scroll'),
+                scrollDirection: Axis.horizontal,
+                child: Row(spacing: PircSpacing.stackSm, children: pills),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      key: const ValueKey('group-targets'),
+      padding: const EdgeInsets.fromLTRB(
+        PircSpacing.fieldPaddingInline,
+        PircSpacing.stackSm,
+        PircSpacing.fieldPaddingInline,
+        0,
+      ),
+      child: Wrap(
+        spacing: PircSpacing.stackSm,
+        runSpacing: PircSpacing.stackSm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [label, ...pills],
+      ),
+    );
+  }
+}
+
+class _TargetPill extends StatelessWidget {
+  const _TargetPill({
+    required this.id,
+    required this.name,
+    required this.onRemove,
+  });
+
+  final String? id;
+  final String name;
   final ValueChanged<String?> onRemove;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    return Padding(
-      key: const ValueKey('group-targets'),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            l10n.groupTargetTo,
-            style: TextStyle(
-              fontSize: PircType.caption.size,
-              height: 18 / PircType.caption.size,
-              color: colors['text.muted'],
+    return Semantics(
+      button: true,
+      label: l10n.groupTargetRemove(name),
+      excludeSemantics: true,
+      child: Material(
+        color: colors['fill.hover'],
+        shape: const StadiumBorder(),
+        child: InkWell(
+          key: ValueKey('group-target-${id ?? 'all'}'),
+          customBorder: const StadiumBorder(),
+          onTap: () => onRemove(id),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 30, maxWidth: 200),
+            padding: const EdgeInsets.symmetric(
+              horizontal: PircSpacing.tooltipPaddingInline,
             ),
-          ),
-          for (final (id, name) in targets)
-            Semantics(
-              button: true,
-              label: l10n.groupTargetRemove(name),
-              excludeSemantics: true,
-              child: Material(
-                color: colors['fill.hover'],
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  key: ValueKey('group-target-${id ?? 'all'}'),
-                  customBorder: const StadiumBorder(),
-                  onTap: () => onRemove(id),
-                  child: Container(
-                    height: 30,
-                    constraints: const BoxConstraints(maxWidth: 200),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 5,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: PircType.caption.size,
-                              fontWeight: FontWeight.w500,
-                              color: colors['text.primary'],
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          LucideIcons.x,
-                          size: 12,
-                          color: colors['text.muted'],
-                        ),
-                      ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: PircSpacing.stackXs,
+              children: [
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: PircType.caption.size,
+                      fontWeight: FontWeight.w500,
+                      color: colors['text.primary'],
                     ),
                   ),
                 ),
-              ),
+                Icon(LucideIcons.x, size: 12, color: colors['text.muted']),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
