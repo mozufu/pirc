@@ -181,7 +181,15 @@ void runWorkConversationGoldens({required bool chinese}) {
             expect(find.byKey(const Key('pot-bar-taken-over')), findsOneWidget);
             expect(find.byKey(const Key('stop-button')), findsOneWidget);
             expect(find.byTooltip(chinese ? '送出' : 'Send'), findsOneWidget);
-            expect(find.text(chinese ? '排隊' : 'Queue'), findsOneWidget);
+            if (width >= 700) {
+              expect(find.text(chinese ? '排隊' : 'Queue'), findsOneWidget);
+            } else {
+              expect(
+                find.text(chinese ? '排隊' : 'Queue'),
+                findsNothing,
+                reason: 'compact active work uses the send gestures',
+              );
+            }
           } else {
             expect(find.byKey(const Key('pot-bar')), findsOneWidget);
             expect(
