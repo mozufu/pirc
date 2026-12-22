@@ -202,6 +202,25 @@ CheckRound? _verification(ProviderContainer container) =>
     container.read(sessionControllerProvider('s2')).state?.run?.verification;
 
 void main() {
+  appTest('an immediate reload shares the scheduled first open', (
+    tester,
+  ) async {
+    final work = _RunChecksWork();
+    final container = await pumpApp(
+      tester,
+      gateway: work.gateway,
+      location: '/work',
+    );
+    final provider = sessionControllerProvider('s2');
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    unawaited(container.read(provider.notifier).reload());
+    await tester.pumpAndSettle();
+    expect(work.snapshots(), 1);
+    expect(work.eventSockets(), 1);
+    expect(work.controlAcquires(), 1);
+  });
+
   appTest(
     'a hint while the first snapshot is pending is coalesced into one stream '
     'and one control attempt',

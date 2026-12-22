@@ -118,7 +118,6 @@ class SessionController extends Notifier<SessionView> {
   AppLifecycleListener? _lifecycle;
   bool _reloading = false;
   bool _reloadAgain = false;
-  bool _openAgain = false;
   bool _refreshAgain = false;
   bool _disposed = false;
 
@@ -154,7 +153,6 @@ class SessionController extends Notifier<SessionView> {
     _disposed = false;
     _reloading = false;
     _reloadAgain = false;
-    _openAgain = false;
     _refreshAgain = false;
     listenSelf((_, next) => _view = next);
     ref.listen(
@@ -218,15 +216,11 @@ class SessionController extends Notifier<SessionView> {
   }
 
   /// Routes initial and reconnected opens through the snapshot coalescer. A
-  /// superseded build opens nothing; a read already in flight makes the open
-  /// wait for it instead of starting a second stream or control attempt.
+  /// synchronous reload before this microtask already opens this generation.
   void _scheduleOpen(int generation) {
     scheduleMicrotask(() {
       if (_disposed || generation != _generation) return;
-      if (_reloading) {
-        _openAgain = true;
-        return;
-      }
+      if (_reloading || _stream != null) return;
       unawaited(_runRefresh(generation: generation, open: true));
     });
   }
@@ -337,7 +331,6 @@ class SessionController extends Notifier<SessionView> {
   }) async {
     _reloading = true;
     _reloadAgain = false;
-    _openAgain = false;
     _refreshAgain = false;
     var shouldOpen = open;
     try {
@@ -354,11 +347,9 @@ class SessionController extends Notifier<SessionView> {
           }
         }
         if (_disposed || generation != _generation) return;
-        if (_openAgain) {
-          _openAgain = false;
-          shouldOpen = true;
-        } else if (_reloadAgain) {
+        if (_reloadAgain) {
           _reloadAgain = false;
+          _refreshAgain = false;
           shouldOpen = _stream == null;
         } else if (_refreshAgain) {
           _refreshAgain = false;
@@ -372,7 +363,6 @@ class SessionController extends Notifier<SessionView> {
       if (generation == _generation) {
         _reloading = false;
         _reloadAgain = false;
-        _openAgain = false;
         _refreshAgain = false;
       }
     }
@@ -743,14 +733,8 @@ class SessionController extends Notifier<SessionView> {
     _disposed = true;
     _reloading = false;
     _reloadAgain = false;
-    _openAgain = false;
     _refreshAgain = false;
-    _lifecycle?.dispose();
-    _lifecycle = null;
-    unawaited(_signals?.cancel());
-    _signals = null;
-    unawaited(_stream?.close());
-    _stream = null;
+    _detachStream();
     final heartbeat = _heartbeat;
     _heartbeat = null;
     heartbeat?.stop();
