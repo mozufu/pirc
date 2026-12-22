@@ -448,6 +448,18 @@ position 10,058 pixels as the lazy list revised its extent estimate. At
 position 528 pixels in both device repeats (`device/results/phone-anchor/`).
 Following the reply still cost 8.97 and 9.18 ms UI p95 at 120 Hz.
 
+At `a25967d7`, streaming text updates rebuild the timeline independently
+of the surrounding controls. The same 120-message fixture on the same phone
+(`device/results/phone-optimized/`) yielded UI p95 of 5.765 and 5.877 ms
+following the reply, with no Flutter budget overruns in 502 frames. Reading
+older messages yielded 4.907 and 4.653 ms UI p95 and one overrun in 249
+frames. The drag moved the scroll position 528 pixels in both repeats.
+With instrumentation at `2bf9260f`, 90 follow deltas produced 20,440 build
+events versus 67,647 at baseline; 45 reading deltas produced 14,181 versus
+45,105. Render-object paint events changed less: 102,343 to 100,373 and
+58,647 to 57,565 respectively. These totals span different frame counts;
+see `device/results/phone-optimized-detail/` for the raw counters.
+
 **Android visual review (`e3051bdb`).** The external directory
 `visual/results/device-e3051bdb/` contains 248 captures and 26 contact
 sheets. The phone rendered the native 384-pixel logical width and scaled
