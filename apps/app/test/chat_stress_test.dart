@@ -584,7 +584,9 @@ void main() {
       await tester.pump();
       await tester.enterText(field, 'Draft stays here');
       await tester.pump();
-      await _pumpFrames(tester, 3);
+      // Let the composer's expansion animation settle before recording its
+      // resting position; the keyboard round trip must return to it.
+      await tester.pumpAndSettle();
       final restingField = tester.getRect(field);
       expect(FocusManager.instance.primaryFocus?.context, isNotNull);
       expect(find.text('Brand new reply'), findsOneWidget);
