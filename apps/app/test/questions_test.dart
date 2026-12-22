@@ -568,6 +568,8 @@ void main() {
       'watermark': {'epoch': 1, 'sequence': 4},
     });
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('composer-field')));
+    await tester.pump();
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel('Approval mode'), findsOneWidget);
     await tester.tap(find.byTooltip('Approval mode'));

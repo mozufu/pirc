@@ -101,10 +101,6 @@ class ConversationScreen extends ConsumerWidget {
       );
     }
     final banner = state == null ? null : parts.banner?.call(context, view);
-    final searchAtStart =
-        showBack &&
-        state != null &&
-        MediaQuery.sizeOf(context).width < PircBreakpoints.portrait;
     final back = IconButton(
       tooltip: l10n.back,
       icon: const Icon(LucideIcons.chevronLeft),
@@ -112,17 +108,7 @@ class ConversationScreen extends ConsumerWidget {
     );
     return Scaffold(
       appBar: PircTopBar.appBar(
-        leadingWidth: searchAtStart ? 96 : null,
-        leading: searchAtStart
-            ? Row(
-                children: [
-                  back,
-                  ConversationSearchButton(onPressed: search.open),
-                ],
-              )
-            : showBack
-            ? back
-            : null,
+        leading: showBack ? back : null,
         titleWidget: session == null
             ? null
             : InkWell(
@@ -133,8 +119,7 @@ class ConversationScreen extends ConsumerWidget {
         actions: state == null
             ? const []
             : [
-                if (!searchAtStart)
-                  ConversationSearchButton(onPressed: search.open),
+                ConversationSearchButton(onPressed: search.open),
                 ...?parts.actions?.call(context, view),
               ],
       ),

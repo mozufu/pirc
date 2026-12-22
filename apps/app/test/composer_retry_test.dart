@@ -694,6 +694,8 @@ void main() {
     };
     expect(container.read(connectionProvider).connection?.account, isNull);
     final field = find.byKey(const Key('composer-field'));
+    await tester.tap(field);
+    await tester.pump();
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
     expect(find.text('photo.png'), findsOneWidget);

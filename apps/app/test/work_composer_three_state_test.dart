@@ -1,0 +1,672 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/work/composer/attachments.dart';
+import 'package:pirc_app/src/work/composer/composer_controller.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import 'support/harness.dart';
+import 'support/session_fixture.dart';
+import 'support/work_fixtures.dart';
+
+const _binding = {
+  'version': 1,
+  'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
+  'execution': {
+    'generation': 7,
+    'workspaceId': 'm3air:notes',
+    'nodeId': null,
+    'modeId': 'default',
+  },
+};
+
+const _models = [
+  {
+    'provider': 'anthropic',
+    'id': 'opus',
+    'name': 'Opus',
+    'reasoning': true,
+    'thinkingLevels': ['low', 'medium', 'high', 'max'],
+  },
+];
+
+class _Harness {
+  _Harness({bool running = false, String? approvalMode}) {
+    session = FixtureSession('joined-mid-stream.json');
+    (session.snapshot['session']! as Map)['binding'] = _binding;
+    session.snapshot['agent'] = {
+      'model': {'provider': 'anthropic', 'id': 'opus'},
+      'thinkingLevel': 'medium',
+      'approvalMode': ?approvalMode,
+    };
+    if (running) session.snapshot['run'] = {'id': 'r1', 'status': 'running'};
+    session.snapshot['queue'] = {
+      'steering': <String>[],
+      'followUp': <String>[],
+    };
+    gateway = session.install();
+    gateway.json['GET /api/models'] = (_) => {'models': _models};
+    gateway.json['GET /api/pots'] = (_) => {'pots': <Object?>[]};
+    gateway.json['GET /api/pot-works'] = (_) => {'works': <Object?>[]};
+    gateway.json['GET /api/workspaces'] = (_) => {'workspaces': <Object?>[]};
+    gateway.json['GET /api/nodes'] = (_) => {'nodes': <Object?>[]};
+    gateway.json['POST /api/sessions/s2/commands'] = (request) {
+      final body = request.json! as Map;
+      return reply(202, {
+        'command': {
+          'id': body['commandId'],
+          'sessionId': 's2',
+          'status': 'accepted',
+        },
+      });
+    };
+  }
+
+  late final FixtureSession session;
+  late final FakeGateway gateway;
+
+  List<Map> get payloads => [
+    for (final request in gateway.sent('POST', '/api/sessions/s2/commands'))
+      (request.json! as Map)['payload'] as Map,
+  ];
+}
+
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  _Harness h, {
+  double width = 375,
+  double height = 812,
+  List overrides = const [],
+}) => pumpApp(
+  tester,
+  gateway: h.gateway,
+  width: width,
+  height: height,
+  location: '/work?open=s2',
+  reduceMotion: true,
+  overrides: [clockProvider.overrideWithValue(() => fixedNow), ...overrides],
+);
+
+Future<void> _type(WidgetTester tester, String text) async {
+  await tester.enterText(find.byKey(const Key('composer-field')), text);
+  await tester.pump();
+}
+
+Finder get _overlay => find.byKey(const ValueKey('send-choice-overlay'));
+
+Future<TestGesture> _startLongPress(WidgetTester tester) async {
+  final gesture = await tester.startGesture(
+    tester.getCenter(find.byKey(const Key('send-button'))),
+  );
+  await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+  await tester.pump();
+  return gesture;
+}
+
+Future<void> _pressShiftF10(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('three-state composer', () {
+    appTest('collapsed is one row with attach and send, expands on focus '
+        'and content, and collapses only on empty blur', (tester) async {
+      final h = _Harness();
+      await _pump(tester, h);
+      final field = find.byKey(const Key('composer-field'));
+      expect(find.byTooltip('Attach files'), findsOneWidget);
+      expect(find.byKey(const Key('send-button')), findsOneWidget);
+      expect(find.byKey(const Key('stop-button')), findsNothing);
+      expect(find.byKey(const Key('model-button')), findsNothing);
+      expect(find.byTooltip('Approval mode'), findsNothing);
+      expect(tester.getSize(field).height, closeTo(52, 4));
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(field);
+      await tester.pump();
+      expect(find.byKey(const Key('model-button')), findsOneWidget);
+      expect(find.byTooltip('Approval mode'), findsOneWidget);
+      expect(find.byTooltip('Attach files'), findsOneWidget);
+      expect(tester.getSize(field).height, closeTo(52, 4));
+
+      await _type(tester, 'Keep this');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(find.byKey(const Key('model-button')), findsOneWidget);
+
+      await _type(tester, '');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(find.byKey(const Key('model-button')), findsNothing);
+      expect(tester.getSize(field).height, closeTo(52, 4));
+      expect(find.byTooltip('Attach files'), findsOneWidget);
+    });
+
+    appTest('full access keeps its shield warning collapsed and moves the '
+        'shield beside the model when expanded', (tester) async {
+      final h = _Harness(running: true, approvalMode: 'full-access');
+      await _pump(tester, h);
+      expect(find.byKey(const Key('stop-button')).hitTestable(), findsOne);
+      expect(find.byTooltip('Approval mode'), findsOneWidget);
+      expect(find.byIcon(LucideIcons.shieldOff), findsOneWidget);
+      expect(find.byKey(const Key('model-button')), findsNothing);
+      expect(find.byTooltip('Attach files'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final topBar = find.byType(PircTopBar);
+      expect(
+        find.descendant(of: topBar, matching: find.byTooltip('Approval mode')),
+        findsNothing,
+      );
+      final search = find.descendant(
+        of: topBar,
+        matching: find.byTooltip('Search messages'),
+      );
+      expect(search, findsOneWidget);
+      expect(
+        tester.getCenter(search).dx,
+        greaterThan(tester.getCenter(topBar).dx),
+        reason: 'search now rests at the trailing edge',
+      );
+
+      await tester.tap(find.byKey(const Key('composer-field')));
+      await tester.pump();
+      final model = tester.getRect(find.byKey(const Key('model-button')));
+      final shield = tester.getRect(find.byTooltip('Approval mode'));
+      expect(shield.left, greaterThanOrEqualTo(model.right - 0.5));
+
+      await tester.tap(find.byTooltip('Approval mode'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+      expect(
+        find.byKey(const Key('model-button')),
+        findsOneWidget,
+        reason: 'the open menu does not collapse the composer',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
+      expect(
+        find.byKey(const Key('model-button')),
+        findsOneWidget,
+        reason: 'the closed menu returns focus inside the composer',
+      );
+    });
+
+    appTest('a collapsed full-access warning can change mode in place', (
+      tester,
+    ) async {
+      final h = _Harness(running: true, approvalMode: 'full-access');
+      await _pump(tester, h);
+      await tester.tap(find.byTooltip('Approval mode'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+      expect(
+        find.byKey(const Key('model-button')),
+        findsNothing,
+        reason: 'the collapsed warning keeps its row while the menu is open',
+      );
+      await tester.tap(find.widgetWithText(PircOptionRow, 'Auto'));
+      await tester.pumpAndSettle();
+      expect(h.payloads, [
+        {'type': 'set_approval_mode', 'mode': 'auto'},
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    appTest('full access confirmation stays expanded and writes once', (
+      tester,
+    ) async {
+      final h = _Harness(approvalMode: 'auto');
+      await _pump(tester, h, width: 700);
+      await tester.tap(find.byKey(const Key('composer-field')));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Approval mode'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PircOptionRow, 'Full access'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('without asking'), findsOneWidget);
+      expect(
+        find.byKey(const Key('model-button')),
+        findsOneWidget,
+        reason: 'the confirmation sheet does not collapse the composer',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(h.payloads, isEmpty);
+
+      await tester.tap(find.byTooltip('Approval mode'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PircOptionRow, 'Full access'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Allow full access'));
+      await tester.pumpAndSettle();
+      expect(h.payloads, [
+        {'type': 'set_approval_mode', 'mode': 'full-access'},
+      ]);
+    });
+
+    appTest('transient model sheet keeps the composer expanded and keeps '
+        'selection and IME composition', (tester) async {
+      final h = _Harness();
+      await _pump(tester, h);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('model-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thinking'), findsOneWidget);
+      expect(
+        find.byKey(const Key('model-button')),
+        findsOneWidget,
+        reason: 'the model sheet does not collapse the empty focused row',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('model-button')),
+        findsOneWidget,
+        reason: 'closing a transient sheet restores the composer',
+      );
+
+      await tester.tap(field);
+      await tester.pump();
+      const value = TextEditingValue(
+        text: 'ni hao',
+        selection: TextSelection(baseOffset: 0, extentOffset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      tester.testTextInput.updateEditingValue(value);
+      await tester.pump();
+      final controller = tester.widget<TextField>(field).controller!;
+      expect(controller.value, value);
+
+      await tester.tap(find.byKey(const Key('model-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thinking'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final restored = tester.widget<TextField>(field).controller!;
+      expect(restored.text, 'ni hao');
+      expect(restored.selection, value.selection);
+      expect(restored.value.composing, value.composing);
+      expect(tester.takeException(), isNull);
+    });
+
+    appTest('attachments expand the row and keep it open until removed and '
+        'blurred', (tester) async {
+      final h = _Harness();
+      final container = await _pump(
+        tester,
+        h,
+        overrides: [
+          filePickerProvider.overrideWithValue(
+            () async => AttachmentPick([
+              PendingAttachment(
+                id: 'a1',
+                name: 'note.png',
+                mimeType: 'image/png',
+                bytes: Uint8List.fromList([1, 2]),
+              ),
+            ]),
+          ),
+        ],
+      );
+      expect(find.byKey(const Key('model-button')), findsNothing);
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(find.text('note.png'), findsOneWidget);
+      expect(find.byKey(const Key('model-button')), findsOneWidget);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(find.byKey(const Key('model-button')), findsOneWidget);
+
+      container.read(composerProvider('s2').notifier).removeAttachment('a1');
+      await tester.pump();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(find.text('note.png'), findsNothing);
+      expect(find.byKey(const Key('model-button')), findsNothing);
+    });
+
+    appTest('a four-line draft offers the shared larger editor and writes '
+        'back to the composer', (tester) async {
+      final h = _Harness();
+      await _pump(tester, h, width: 700);
+      await tester.tap(find.byKey(const Key('composer-field')));
+      await tester.pump();
+      await _type(tester, 'one\ntwo\nthree');
+      expect(find.byKey(const ValueKey('expand-draft')), findsNothing);
+      await _type(tester, 'one\ntwo\nthree\nfour');
+      final opener = find.byKey(const ValueKey('expand-draft'));
+      expect(opener, findsOneWidget);
+      expect(find.byTooltip('Expand draft'), findsOneWidget);
+
+      await tester.tap(opener);
+      await tester.pumpAndSettle();
+      final expandedField = find.byKey(const ValueKey('expanded-draft-field'));
+      expect(expandedField, findsOneWidget);
+      await tester.enterText(
+        expandedField,
+        'one\ntwo\nthree\nfour\nchanged in the larger editor',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('expanded-draft-done')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('composer-field')))
+            .controller!
+            .text,
+        'one\ntwo\nthree\nfour\nchanged in the larger editor',
+      );
+      expect(find.byKey(const ValueKey('expand-draft')), findsOneWidget);
+    });
+
+    appTest('compact zh large text keeps attach, warning, stop and send in '
+        'bounds', (tester) async {
+      final h = _Harness(running: true, approvalMode: 'full-access');
+      final container = await _pump(tester, h, width: 320, height: 640);
+      container.read(textScaleProvider.notifier).select(1.3);
+      container.read(languageProvider.notifier).select('zh-TW');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byKey(const Key('composer-field'))),
+      );
+      for (final (name, target) in [
+        ('attach', find.byTooltip(l10n.attach)),
+        ('stop', find.byKey(const Key('stop-button'))),
+        ('field', find.byKey(const Key('composer-field'))),
+      ]) {
+        expect(target.hitTestable(), findsOneWidget, reason: name);
+      }
+      expect(find.byKey(const Key('send-button')), findsOneWidget);
+      expect(find.byTooltip(l10n.approvalMode), findsOneWidget);
+      await tester.tap(find.byKey(const Key('composer-field')));
+      await tester.pump();
+      await _type(tester, '一\n二\n三\n四\n五');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final (name, target) in [
+        ('attach', find.byTooltip(l10n.attach)),
+        ('stop', find.byKey(const Key('stop-button'))),
+        ('send', find.byKey(const Key('send-button'))),
+        ('field', find.byKey(const Key('composer-field'))),
+        ('expand', find.byKey(const ValueKey('expand-draft'))),
+      ]) {
+        expect(target.hitTestable(), findsOneWidget, reason: name);
+      }
+    });
+  });
+
+  group('compact send gestures', () {
+    appTest('tap steers immediately; long press drag chooses queue once '
+        'without changing the stored preference', (tester) async {
+      final h = _Harness(running: true);
+      final container = await _pump(tester, h);
+      final send = find.byKey(const Key('send-button'));
+      expect(find.byKey(const ValueKey('when-toggle')), findsNothing);
+      expect(find.text('Steer'), findsNothing);
+      expect(find.text('Queue'), findsNothing);
+
+      await _type(tester, 'First');
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(h.payloads, [
+        {'type': 'steer', 'message': 'First'},
+      ]);
+      expect(container.read(composerProvider('s2')).when, SendWhen.steer);
+
+      await _type(tester, 'Second');
+      var gesture = await _startLongPress(tester);
+      expect(_overlay, findsOneWidget);
+      expect(find.text('Steer'), findsOneWidget);
+      expect(find.text('Queue'), findsOneWidget);
+      await gesture.moveTo(tester.getCenter(find.text('Queue')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(_overlay, findsNothing);
+      expect(h.payloads, [
+        {'type': 'steer', 'message': 'First'},
+        {'type': 'follow_up', 'message': 'Second'},
+      ]);
+      expect(
+        container.read(composerProvider('s2')).when,
+        SendWhen.steer,
+        reason: 'a compact gesture is a one-shot choice',
+      );
+
+      await _type(tester, 'Third');
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(h.payloads.last, {'type': 'steer', 'message': 'Third'});
+
+      await _type(tester, 'Fourth');
+      gesture = await _startLongPress(tester);
+      await gesture.moveTo(tester.getCenter(find.text('Steer')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.payloads.last, {'type': 'steer', 'message': 'Fourth'});
+      expect(h.payloads, hasLength(4));
+    });
+
+    appTest('releasing outside the targets cancels without sending', (
+      tester,
+    ) async {
+      final h = _Harness(running: true);
+      await _pump(tester, h);
+      final send = find.byKey(const Key('send-button'));
+      await _type(tester, 'Keep me');
+      var gesture = await _startLongPress(tester);
+      expect(_overlay, findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(_overlay, findsNothing);
+      expect(h.payloads, isEmpty);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('composer-field')))
+            .controller!
+            .text,
+        'Keep me',
+      );
+
+      gesture = await _startLongPress(tester);
+      await gesture.moveTo(tester.getCenter(find.text('Queue')));
+      await tester.pump();
+      await gesture.moveTo(const Offset(4, 4));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(_overlay, findsNothing);
+      expect(h.payloads, isEmpty);
+
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(h.payloads, [
+        {'type': 'steer', 'message': 'Keep me'},
+      ]);
+    });
+
+    appTest('the choice is captured before a delayed upload', (tester) async {
+      final h = _Harness(running: true);
+      final container = await _pump(
+        tester,
+        h,
+        overrides: [
+          filePickerProvider.overrideWithValue(
+            () async => AttachmentPick([
+              PendingAttachment(
+                id: 'a1',
+                name: 'note.png',
+                mimeType: 'image/png',
+                bytes: Uint8List.fromList([1, 2]),
+              ),
+            ]),
+          ),
+        ],
+      );
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      await _type(tester, 'Queued upload');
+
+      final upload = Completer<ApiResponse>();
+      h.gateway.routes.insert(0, (request) {
+        if (request.method == 'POST' &&
+            request.path == '/api/sessions/s2/uploads') {
+          return upload.future;
+        }
+        return null;
+      });
+      final gesture = await _startLongPress(tester);
+      await gesture.moveTo(tester.getCenter(find.text('Queue')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        if (h.gateway.sent('POST', '/api/sessions/s2/uploads').isNotEmpty) {
+          break;
+        }
+      }
+      expect(h.gateway.sent('POST', '/api/sessions/s2/uploads'), hasLength(1));
+      // The per-send choice was captured when Send was activated.
+      container.read(composerProvider('s2').notifier).setWhen(SendWhen.steer);
+      await tester.pump();
+      upload.complete(
+        reply(200, {
+          'upload': {'id': 'uploaded-1'},
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(h.payloads, [
+        {
+          'type': 'follow_up',
+          'message': 'Queued upload',
+          'uploadIds': ['uploaded-1'],
+        },
+      ]);
+    });
+
+    appTest('a wide run keeps the explicit toggle; a tap after resizing '
+        'compact steers even if queue was stored', (tester) async {
+      final h = _Harness(running: true);
+      final container = await _pump(tester, h, width: 1300);
+      await _type(tester, 'Wide');
+      expect(find.byKey(const ValueKey('when-toggle')), findsOneWidget);
+      expect(find.byType(Segmented<SendWhen>), findsOneWidget);
+      await tester.tap(find.text('Queue'));
+      await tester.pump();
+      expect(container.read(composerProvider('s2')).when, SendWhen.followUp);
+      await tester.tap(find.byKey(const Key('send-button')));
+      await tester.pumpAndSettle();
+      expect(h.payloads.single, {'type': 'follow_up', 'message': 'Wide'});
+
+      tester.view.physicalSize = const Size(375, 812);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('when-toggle')), findsNothing);
+      await _type(tester, 'Compact');
+      await tester.tap(find.byKey(const Key('send-button')));
+      await tester.pumpAndSettle();
+      expect(h.payloads.last, {'type': 'steer', 'message': 'Compact'});
+      expect(tester.takeException(), isNull);
+    });
+
+    appTest('keyboard opens the compact choices, chooses queue and cancels', (
+      tester,
+    ) async {
+      final h = _Harness(running: true);
+      await _pump(tester, h);
+      await _type(tester, 'Keyboard');
+      final button = tester.widget<IconButton>(
+        find.byKey(const Key('send-button')),
+      );
+      button.focusNode!.requestFocus();
+      await tester.pump();
+      await _pressShiftF10(tester);
+      expect(_overlay, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_overlay, findsNothing);
+      expect(h.payloads, [
+        {'type': 'follow_up', 'message': 'Keyboard'},
+      ]);
+
+      await _type(tester, 'Cancel me');
+      final again = tester.widget<IconButton>(
+        find.byKey(const Key('send-button')),
+      );
+      again.focusNode!.requestFocus();
+      await tester.pump();
+      await _pressShiftF10(tester);
+      expect(_overlay, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_overlay, findsNothing);
+      expect(h.payloads, hasLength(1));
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('composer-field')))
+            .controller!
+            .text,
+        'Cancel me',
+      );
+    });
+
+    appTest('screen reader actions send steer or queue directly', (
+      tester,
+    ) async {
+      final h = _Harness(running: true);
+      await _pump(tester, h);
+      await _type(tester, 'Accessible');
+      final semantics = tester.ensureSemantics();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byKey(const Key('composer-field'))),
+      );
+      final send = find.bySemanticsLabel('Send');
+      expect(send, findsOneWidget);
+      final node = tester.getSemantics(send);
+      final data = node.getSemanticsData();
+      expect(data.hint, contains('Slide'));
+      final ids = data.customSemanticsActionIds ?? const <int>[];
+      final labels = {
+        for (final id in ids) CustomSemanticsAction.getAction(id)?.label,
+      };
+      expect(labels, contains(l10n.sendSteerAction));
+      expect(labels, contains(l10n.sendQueueAction));
+      final queueId = ids.firstWhere(
+        (id) =>
+            CustomSemanticsAction.getAction(id)?.label == l10n.sendQueueAction,
+      );
+      // ignore: deprecated_member_use
+      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+        node.id,
+        SemanticsAction.customAction,
+        queueId,
+      );
+      await tester.pumpAndSettle();
+      expect(h.payloads, [
+        {'type': 'follow_up', 'message': 'Accessible'},
+      ]);
+      semantics.dispose();
+    });
+  });
+}

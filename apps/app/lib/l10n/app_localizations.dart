@@ -1346,6 +1346,24 @@ abstract class AppLocalizations {
   /// **'Queue'**
   String get whenQueue;
 
+  /// No description provided for @sendSteerAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Send as steer'**
+  String get sendSteerAction;
+
+  /// No description provided for @sendQueueAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to queue'**
+  String get sendQueueAction;
+
+  /// No description provided for @sendChoiceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Slide to Steer or Queue, then release. Shift+F10 opens the choices.'**
+  String get sendChoiceHint;
+
   /// No description provided for @thinkingOff.
   ///
   /// In en, this message translates to:

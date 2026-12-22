@@ -123,6 +123,7 @@ class PircActionMenu<T> extends StatefulWidget {
     this.sheetTitle,
     this.closeLabel,
     this.showHandle = true,
+    this.onOpenChanged,
   });
 
   final List<PircSelectOption<T>> items;
@@ -158,6 +159,10 @@ class PircActionMenu<T> extends StatefulWidget {
   /// [MaterialLocalizations.closeButtonTooltip].
   final String? closeLabel;
   final bool showHandle;
+
+  /// Called with true while the menu or its sheet is open and false when it
+  /// closes, before any selection callback runs.
+  final ValueChanged<bool>? onOpenChanged;
 
   @override
   State<PircActionMenu<T>> createState() => _PircActionMenuState<T>();
@@ -209,32 +214,38 @@ class _PircActionMenuState<T> extends State<PircActionMenu<T>> {
       longListAsSheet: widget.longListAsSheet,
       narrowLongListThreshold: widget.narrowLongListThreshold,
     );
-    final result = useSheet
-        ? await showPircSelectSheet<T>(
-            context,
-            options: widget.items,
-            value: widget.value,
-            title: widget.sheetTitle ?? widget.tooltip,
-            closeLabel: widget.closeLabel,
-            barrierLabel: widget.barrierLabel,
-            semanticLabel: widget.semanticLabel ?? widget.tooltip,
-            showHandle: widget.showHandle,
-            canSelect: _canSelect,
-          )
-        : await showPircAnchoredMenu<T>(
-            context,
-            options: widget.items,
-            value: widget.value,
-            anchorRect: _currentAnchor,
-            semanticLabel: widget.semanticLabel ?? widget.tooltip,
-            barrierLabel: widget.barrierLabel,
-            matchAnchorWidth: widget.matchAnchorWidth,
-            minWidth: widget.minMenuWidth,
-            maxWidth: widget.maxMenuWidth,
-            maxHeight: widget.menuMaxHeight,
-            selectionGroup: widget.selectionGroup,
-            canSelect: _canSelect,
-          );
+    widget.onOpenChanged?.call(true);
+    PircSelectResult<T> result;
+    try {
+      result = useSheet
+          ? await showPircSelectSheet<T>(
+              context,
+              options: widget.items,
+              value: widget.value,
+              title: widget.sheetTitle ?? widget.tooltip,
+              closeLabel: widget.closeLabel,
+              barrierLabel: widget.barrierLabel,
+              semanticLabel: widget.semanticLabel ?? widget.tooltip,
+              showHandle: widget.showHandle,
+              canSelect: _canSelect,
+            )
+          : await showPircAnchoredMenu<T>(
+              context,
+              options: widget.items,
+              value: widget.value,
+              anchorRect: _currentAnchor,
+              semanticLabel: widget.semanticLabel ?? widget.tooltip,
+              barrierLabel: widget.barrierLabel,
+              matchAnchorWidth: widget.matchAnchorWidth,
+              minWidth: widget.minMenuWidth,
+              maxWidth: widget.maxMenuWidth,
+              maxHeight: widget.menuMaxHeight,
+              selectionGroup: widget.selectionGroup,
+              canSelect: _canSelect,
+            );
+    } finally {
+      widget.onOpenChanged?.call(false);
+    }
     if (!mounted) return;
     setState(() => _opening = false);
     if (_enabled) _focusNode.requestFocus();

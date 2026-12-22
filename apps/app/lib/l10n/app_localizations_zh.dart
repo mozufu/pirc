@@ -693,6 +693,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get whenQueue => '排隊';
 
   @override
+  String get sendSteerAction => '插話送出';
+
+  @override
+  String get sendQueueAction => '排隊送出';
+
+  @override
+  String get sendChoiceHint => '滑動到「插話」或「排隊」後放開。Shift+F10 可開啟選項。';
+
+  @override
   String get thinkingOff => '關閉';
 
   @override

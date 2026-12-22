@@ -728,6 +728,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get whenQueue => 'Queue';
 
   @override
+  String get sendSteerAction => 'Send as steer';
+
+  @override
+  String get sendQueueAction => 'Send to queue';
+
+  @override
+  String get sendChoiceHint =>
+      'Slide to Steer or Queue, then release. Shift+F10 opens the choices.';
+
+  @override
   String get thinkingOff => 'Off';
 
   @override

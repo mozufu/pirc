@@ -5,7 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../l10n/app_localizations.dart';
 import 'composer/composer.dart';
-import 'composer/composer_controller.dart';
 import '../connection/connection.dart';
 import '../notifications/notification_check.dart';
 import 'conversation_screen.dart';
@@ -21,7 +20,7 @@ import 'work_data.dart';
 import 'work_side.dart';
 
 /// A work conversation with everything the Work tab adds: the pot bar and
-/// the From line, question cards, the approval mode and the composer.
+/// the From line, question cards and the composer (with the approval mode).
 class WorkConversation extends ConsumerWidget {
   const WorkConversation({
     super.key,
@@ -115,22 +114,16 @@ class WorkConversation extends ConsumerWidget {
                 ),
               ),
             ),
-            ApprovalModeButton(
-              mode: view.state?.approvalMode,
-              enabled:
-                  view.control == ControlState.mine &&
-                  !worksLoading &&
-                  !coordinated &&
-                  view.state?.run?.status != 'stopping',
-              onSelected: (mode) => ref
-                  .read(composerProvider(sessionId).notifier)
-                  .setApprovalMode(mode),
-            ),
           ],
           bottom: (context, view) => SessionComposer(
             sessionId: sessionId,
             view: view,
             messagesAllowed: !worksLoading && !coordinated && !transitioning,
+            approvalModeEnabled:
+                view.control == ControlState.mine &&
+                !worksLoading &&
+                !coordinated &&
+                view.state?.run?.status != 'stopping',
             lockedHint: lockedHint,
           ),
         ),

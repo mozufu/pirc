@@ -138,6 +138,8 @@ void main() {
     tester,
   ) async {
     final (session, gateway, container) = await _open(tester);
+    await tester.tap(find.byKey(const Key('composer-field')));
+    await tester.pump();
     for (var i = 0; i < 5; i++) {
       _events(gateway).push(_delta(11 + i, 'probe$i '));
       await tester.pump(const Duration(milliseconds: 16));

@@ -334,6 +334,8 @@ void main() {
         // Work attachments are a Wrap starting at 28 px from the pane edge,
         // outside the 20 px edge band. A 55% horizontal drag over a chip must
         // leave the attachment intact and never navigate.
+        await tester.tap(find.byKey(const Key('composer-field')));
+        await tester.pump();
         await tester.tap(find.byTooltip('Attach files'));
         await tester.pumpAndSettle();
         final chip = find.ancestor(

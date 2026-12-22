@@ -149,11 +149,9 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'no overflow');
     expect(find.byKey(const Key('pot-bar-avatar')), findsOneWidget);
     expect(find.byTooltip('Stop this work'), findsOneWidget);
-    expect(
-      tester.getSize(find.byKey(const Key('model-button'))).width,
-      greaterThan(40),
-      reason: 'the model button keeps its text',
-    );
+    expect(find.byTooltip('Attach files'), findsOneWidget);
+    expect(find.byKey(const Key('composer-field')), findsOneWidget);
+    expect(find.byKey(const Key('model-button')), findsNothing);
   });
 
   appTest('coordination is a compact low-contrast row, not a dark card', (

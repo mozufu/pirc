@@ -129,6 +129,11 @@ Future<void> _type(WidgetTester tester, String text) async {
   await tester.pump();
 }
 
+Future<void> _expand(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('composer-field')));
+  await tester.pump();
+}
+
 Future<void> _send(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Send'));
   await tester.pumpAndSettle();
@@ -186,7 +191,9 @@ void main() {
       // large text: the toggle scales down instead of overflowing.
       await _open(tester, running: true, width: 375);
       expect(tester.takeException(), isNull, reason: 'no overflow');
-      expect(find.text('Steer'), findsOneWidget);
+      expect(find.text('Steer'), findsNothing);
+      expect(find.text('Queue'), findsNothing);
+      expect(find.byKey(const ValueKey('when-toggle')), findsNothing);
       // A 40 circle inside the 48 tap target.
       expect(
         tester.getSize(find.byKey(const Key('stop-button'))),
@@ -199,19 +206,15 @@ void main() {
     ) async {
       final c = await _open(tester, running: true, width: 375);
       await _type(tester, 'Steer this run');
-      expect(find.text('Steer'), findsOneWidget);
-      expect(find.text('Queue'), findsOneWidget);
+      expect(find.text('Steer'), findsNothing);
+      expect(find.text('Queue'), findsNothing);
+      expect(find.byKey(const ValueKey('when-toggle')), findsNothing);
       final stop = tester.widget<IconButton>(
         find.byKey(const Key('stop-button')),
       );
       expect(stop.onPressed, isNotNull);
       final send = tester.widget<IconButton>(
-        find
-            .ancestor(
-              of: find.byTooltip('Send'),
-              matching: find.byType(IconButton),
-            )
-            .first,
+        find.byKey(const Key('send-button')),
       );
       expect(send.onPressed, isNotNull);
       expect(find.byKey(const Key('composer-field')), findsOneWidget);
@@ -230,12 +233,7 @@ void main() {
       await tester.pump();
       expect(c.payloads.where((p) => p['type'] == 'stop'), hasLength(1));
       final blocked = tester.widget<IconButton>(
-        find
-            .ancestor(
-              of: find.byTooltip('Send'),
-              matching: find.byType(IconButton),
-            )
-            .first,
+        find.byKey(const Key('send-button')),
       );
       expect(blocked.onPressed, isNull);
     });
@@ -726,6 +724,7 @@ void main() {
       tester,
     ) async {
       final c = await _open(tester);
+      await _expand(tester);
       await tester.tap(find.byKey(const Key('model-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Thinking'));
@@ -748,6 +747,7 @@ void main() {
       tester,
     ) async {
       final c = await _open(tester);
+      await _expand(tester);
       await tester.tap(find.byKey(const Key('model-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Model'));
@@ -768,6 +768,7 @@ void main() {
         'model': {'provider': 'local', 'id': 'tiny'},
       };
       await pumpApp(tester, gateway: c.gateway, location: '/work?open=s2');
+      await _expand(tester);
       await tester.tap(find.byKey(const Key('model-button')));
       await tester.pumpAndSettle();
       final row = tester.widget<ListTile>(
@@ -802,6 +803,7 @@ void main() {
         ),
       ],
     );
+    await _expand(tester);
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
     await _type(tester, 'See this');
@@ -869,6 +871,7 @@ void main() {
         }),
       ],
     );
+    await _expand(tester);
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
     expect(find.text('first.png'), findsOneWidget);
@@ -888,6 +891,7 @@ void main() {
     expect(state.attachments.map((a) => a.id), ['a1', 'a2']);
 
     // The failed send left the composer usable for another pick.
+    await _expand(tester);
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
     expect(find.text('first.png'), findsOneWidget);
@@ -932,6 +936,7 @@ void main() {
         ),
       ],
     );
+    await _expand(tester);
     await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
     expect(find.text('ok.png'), findsOneWidget);

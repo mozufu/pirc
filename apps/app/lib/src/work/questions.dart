@@ -771,20 +771,62 @@ class _Option extends StatelessWidget {
 
 /// The approval mode control (`set_approval_mode`): read only, auto, full
 /// access. Full access asks first.
-class ApprovalModeButton extends ConsumerWidget {
+class ApprovalModeButton extends ConsumerStatefulWidget {
   const ApprovalModeButton({
     super.key,
     required this.mode,
     required this.enabled,
     required this.onSelected,
+    this.onOpenChanged,
   });
 
   final String? mode;
   final bool enabled;
   final ValueChanged<String> onSelected;
 
+  /// True while the menu or the full-access confirmation sheet is open, so
+  /// the composer around the button can stay expanded.
+  final ValueChanged<bool>? onOpenChanged;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ApprovalModeButton> createState() => _ApprovalModeButtonState();
+}
+
+class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
+  bool _menuOpen = false;
+  bool _confirming = false;
+
+  void _syncOpen() {
+    widget.onOpenChanged?.call(_menuOpen || _confirming);
+  }
+
+  Future<void> _selected(String next) async {
+    if (next == widget.mode) return;
+    if (next == 'full-access') {
+      final l10n = AppLocalizations.of(context);
+      _confirming = true;
+      _syncOpen();
+      final bool sure;
+      try {
+        sure = await showPircConfirmSheet(
+          context,
+          title: l10n.approvalFullAccess,
+          message: l10n.approvalFullAccessWarning,
+          cancelLabel: l10n.cancel,
+          confirmLabel: l10n.approvalFullAccessConfirm,
+          danger: true,
+        );
+      } finally {
+        _confirming = false;
+        _syncOpen();
+      }
+      if (!sure || !mounted) return;
+    }
+    widget.onSelected(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     String label(String? mode) => switch (mode) {
       'read-only' => l10n.approvalReadOnly,
@@ -793,29 +835,19 @@ class ApprovalModeButton extends ConsumerWidget {
     };
     return PircActionMenu<String>(
       tooltip: l10n.approvalMode,
-      enabled: enabled,
-      icon: mode == 'full-access'
+      enabled: widget.enabled,
+      icon: widget.mode == 'full-access'
           ? LucideIcons.shieldOff
-          : mode == 'read-only'
+          : widget.mode == 'read-only'
           ? LucideIcons.shieldCheck
           : LucideIcons.shield,
-      value: mode ?? 'auto',
+      value: widget.mode ?? 'auto',
       selectionGroup: true,
-      onSelected: (next) async {
-        if (next == mode) return;
-        if (next == 'full-access') {
-          final sure = await showPircConfirmSheet(
-            context,
-            title: l10n.approvalFullAccess,
-            message: l10n.approvalFullAccessWarning,
-            cancelLabel: l10n.cancel,
-            confirmLabel: l10n.approvalFullAccessConfirm,
-            danger: true,
-          );
-          if (!sure) return;
-        }
-        onSelected(next);
+      onOpenChanged: (open) {
+        _menuOpen = open;
+        _syncOpen();
       },
+      onSelected: _selected,
       items: [
         for (final value in const ['read-only', 'auto', 'full-access'])
           PircSelectOption(value: value, label: label(value)),

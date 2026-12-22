@@ -136,10 +136,16 @@ void main() {
         subtitleInRow: true,
       );
       // Asymmetric trailing actions do not pull the title off its alignment.
+      // Search stays trailing now that the approval shield moved into the
+      // composer.
       expect(_headerTooltip(ConversationScreen, 'Panels'), findsOneWidget);
       expect(
-        _headerTooltip(ConversationScreen, 'Approval mode'),
+        _headerTooltip(ConversationScreen, 'Search messages'),
         findsOneWidget,
+      );
+      expect(
+        _headerTooltip(ConversationScreen, 'Approval mode'),
+        findsNothing,
       );
       await disposeApp(tester);
 

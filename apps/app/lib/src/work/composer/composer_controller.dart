@@ -313,12 +313,18 @@ class ComposerController extends Notifier<ComposerState> {
   /// Sends the draft: a `prompt` when idle, `steer` or `follow_up` while a
   /// run is active. Sending takes control; [confirmTakeover] asks first when
   /// another client acted in this session within the last 30 seconds.
+  ///
+  /// [when] is the per-send choice for an active run: it is captured before
+  /// the first await (control lease and uploads), and a one-shot choice does
+  /// not change the stored preference. Null keeps the stored preference.
   Future<void> send({
     required bool runActive,
+    SendWhen? when,
     Future<bool> Function(String name)? confirmTakeover,
   }) async {
     if (_stopping) return;
     final submittedDraft = state.draft;
+    final effectiveWhen = when ?? state.when;
     final text = submittedDraft.trim();
     if ((text.isEmpty && state.attachments.isEmpty) ||
         state.sending ||
@@ -378,7 +384,7 @@ class ComposerController extends Notifier<ComposerState> {
       final ids = uploads.isEmpty ? null : uploads;
       final payload = !runActive
           ? CommandPayload.prompt(text, uploadIds: ids)
-          : state.when == SendWhen.steer
+          : effectiveWhen == SendWhen.steer
           ? CommandPayload.steer(text, uploadIds: ids)
           : CommandPayload.followUp(text, uploadIds: ids);
       final token = ++_dispatchedSeq;
