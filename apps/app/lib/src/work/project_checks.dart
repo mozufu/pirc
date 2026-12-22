@@ -51,6 +51,30 @@ enum _LoadFailure { failed, denied }
 
 enum _NoticeAction { none, checkStatus, retryRead }
 
+/// The widget key identity of a project's checks tab. Workspace, Gateway and
+/// account each belong to the declaration and its revision, so changing one
+/// starts a fresh tab instead of reusing the old draft or pending request.
+String projectChecksTabKey({
+  required String workspaceId,
+  Uri? gateway,
+  String? account,
+}) => 'project-checks|$workspaceId|${gateway ?? ''}|${account ?? ''}';
+
+@immutable
+class _RequestStamp {
+  const _RequestStamp({
+    required this.api,
+    required this.gateway,
+    required this.account,
+    required this.epoch,
+  });
+
+  final ApiClient api;
+  final Uri? gateway;
+  final String? account;
+  final int epoch;
+}
+
 @immutable
 class _Notice {
   const _Notice(
@@ -106,6 +130,8 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   bool _permissionDenied = false;
   bool _needsRead = false;
   bool _writeDenied = false;
+  bool _editing = false;
+  int _connectionEpoch = 0;
   _LoadFailure? _loadFailure;
   _Notice? _notice;
   String? _timeoutError;
@@ -134,6 +160,86 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
 
   bool get _isOnline =>
       ref.read(appConnectionStateProvider) == AppConnectionState.online;
+
+  _RequestStamp? _stamp(ApiClient? api) {
+    final connection = ref.read(connectionProvider).connection;
+    if (api == null || connection == null) return null;
+    return _RequestStamp(
+      api: api,
+      gateway: connection.gateway,
+      account: connection.account,
+      epoch: _connectionEpoch,
+    );
+  }
+
+  bool _identityMatches(_RequestStamp stamp) {
+    final connection = ref.read(connectionProvider).connection;
+    return connection?.gateway == stamp.gateway &&
+        connection?.account == stamp.account;
+  }
+
+  /// Whether the connection that sent a request is still the current one.
+  bool _stillCurrent(_RequestStamp stamp) =>
+      mounted &&
+      _connectionEpoch == stamp.epoch &&
+      _identityMatches(stamp) &&
+      ref.read(apiProvider) == stamp.api &&
+      _isOnline;
+
+  bool _sameChecks(List<CheckSpec> a, List<CheckSpec> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _denyAndClear() {
+    _reading = false;
+    _saving = false;
+    _checking = false;
+    _loaded = false;
+    _settings = null;
+    _checks = const [];
+    _revision = 0;
+    _limits = const CheckLimits();
+    _loadFailure = _LoadFailure.denied;
+    _permissionDenied = true;
+    _unknown = false;
+    _needsRead = false;
+    _writeDenied = false;
+    _saved = false;
+    _notice = null;
+    _timeoutError = null;
+  }
+
+  void _scheduleRefreshIfNeeded() {
+    if (!mounted ||
+        !_isOnline ||
+        _reading ||
+        _saving ||
+        _checking ||
+        _unknown ||
+        _needsRead ||
+        _writeDenied ||
+        _editing) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isOnline || _reading) return;
+      if (!_loaded) {
+        if (!_permissionDenied && !_editing) unawaited(_load());
+      } else if (!_dirty &&
+          !_saving &&
+          !_checking &&
+          !_unknown &&
+          !_needsRead &&
+          !_writeDenied &&
+          !_editing) {
+        unawaited(_load(silent: true));
+      }
+    });
+  }
 
   bool get _editable =>
       _isOnline &&
@@ -187,7 +293,8 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
           !_checking &&
           !_unknown &&
           !_needsRead &&
-          !_reading) {
+          !_reading &&
+          !_editing) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted &&
               !_dirty &&
@@ -196,6 +303,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
               !_unknown &&
               !_needsRead &&
               !_reading &&
+              !_editing &&
               _isOnline) {
             unawaited(_load(silent: true));
           }
@@ -203,7 +311,12 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       }
     } else if (!_reading && !_permissionDenied) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_loaded && !_reading && _isOnline) {
+        if (mounted &&
+            !_loaded &&
+            !_reading &&
+            !_editing &&
+            _isOnline &&
+            !_permissionDenied) {
           unawaited(_load());
         }
       });
@@ -212,8 +325,10 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
 
   Future<void> _load({bool silent = false}) async {
     if (!mounted || _reading || _saving || _checking || !_isOnline) return;
+    if (silent && _editing) return;
     final api = ref.read(apiProvider);
-    if (api == null) return;
+    final stamp = _stamp(api);
+    if (stamp == null) return;
     setState(() {
       _reading = true;
       if (!silent) {
@@ -222,9 +337,18 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       }
     });
     try {
-      final result = await RunChecksApi(api).settings(widget.workspaceId);
+      final result = await RunChecksApi(api!).settings(widget.workspaceId);
       if (!mounted) return;
-      if (ref.read(apiProvider) != api) {
+      if (!_identityMatches(stamp)) {
+        setState(() => _reading = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
+        setState(() => _reading = false);
+        _scheduleRefreshIfNeeded();
+        return;
+      }
+      if (silent && _editing) {
         setState(() => _reading = false);
         return;
       }
@@ -243,10 +367,23 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       });
     } on PircException catch (error) {
       if (!mounted) return;
+      if (!_identityMatches(stamp)) {
+        setState(() => _reading = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
+        setState(() => _reading = false);
+        _scheduleRefreshIfNeeded();
+        return;
+      }
       final routed = ref.read(connectionProvider.notifier).report(error);
       if (!mounted) return;
       if (routed) {
         setState(() => _reading = false);
+        return;
+      }
+      if (error is ApiError && (error.status == 403 || error.status == 404)) {
+        setState(_denyAndClear);
         return;
       }
       if (silent && _loaded) {
@@ -255,15 +392,19 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       }
       setState(() {
         _reading = false;
-        if (error is ApiError && (error.status == 403 || error.status == 404)) {
-          _loadFailure = _LoadFailure.denied;
-          _permissionDenied = true;
-        } else {
-          _loadFailure = _LoadFailure.failed;
-        }
+        _loadFailure = _LoadFailure.failed;
       });
     } catch (_) {
       if (!mounted) return;
+      if (!_identityMatches(stamp)) {
+        setState(() => _reading = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
+        setState(() => _reading = false);
+        _scheduleRefreshIfNeeded();
+        return;
+      }
       if (silent && _loaded) {
         setState(() => _reading = false);
         return;
@@ -277,20 +418,35 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
 
   Future<void> _edit(int? index) async {
     if (!_editable) return;
+    final snapshot = List<CheckSpec>.of(_checks);
     final initial = index == null ? null : _checks[index];
-    final result = await widget.editCheck(
-      context,
-      ProjectCheckEditorRequest(
-        limits: _limits,
-        initial: initial,
-        canMoveUp: index != null && index > 0,
-        canMoveDown: index != null && index < _checks.length - 1,
-      ),
-    );
+    _editing = true;
+    ProjectCheckEditResult? result;
+    try {
+      result = await widget.editCheck(
+        context,
+        ProjectCheckEditorRequest(
+          limits: _limits,
+          initial: initial,
+          canMoveUp: index != null && index > 0,
+          canMoveDown: index != null && index < _checks.length - 1,
+        ),
+      );
+    } finally {
+      _editing = false;
+    }
     if (!mounted || result == null || !_editable) return;
+    // A reconnect or another read may have replaced the list while the modal
+    // was open. Index-based actions must only touch the command they opened.
+    if (!_sameChecks(_checks, snapshot)) return;
+    if (index != null &&
+        (index >= _checks.length || _checks[index] != initial)) {
+      return;
+    }
+    final action = result;
     setState(() {
       final next = [..._checks];
-      switch (result) {
+      switch (action) {
         case ProjectCheckSave(:final check):
           if (index == null) {
             if (next.length < _limits.maxChecks) next.add(check);
@@ -336,24 +492,49 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       return;
     }
     final timeout = _parsedTimeout!;
+    final revision = _revision;
     final api = ref.read(apiProvider);
-    if (api == null) return;
+    final stamp = _stamp(api);
+    if (api == null || stamp == null) return;
+    final sentChecks = [..._checks];
     setState(() {
       _saving = true;
       _saved = false;
       _timeoutError = null;
       _notice = null;
     });
+    void lockUnknown() {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _unknown = true;
+        _needsRead = false;
+        _writeDenied = false;
+        _notice = _Notice(
+          l10n.projectChecksSaveUnknown,
+          unknown: true,
+          action: _NoticeAction.checkStatus,
+        );
+      });
+      if (_isOnline) unawaited(_readAfterUnknown());
+    }
+
     try {
       final result = await RunChecksApi(api).updateSettings(
         widget.workspaceId,
-        checks: _checks,
+        checks: sentChecks,
         timeoutSeconds: timeout,
-        revision: _revision,
+        revision: revision,
       );
       if (!mounted) return;
-      if (ref.read(apiProvider) != api) {
+      if (!_identityMatches(stamp)) {
         setState(() => _saving = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
+        // The connection changed while the PUT was in flight. Its answer is
+        // stale; keep the unknown lock until an explicit read verifies state.
+        lockUnknown();
         return;
       }
       setState(() {
@@ -369,6 +550,14 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       showPircToast(context, l10n.projectChecksSavedToast);
     } on PircException catch (error) {
       if (!mounted) return;
+      if (!_identityMatches(stamp)) {
+        setState(() => _saving = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
+        lockUnknown();
+        return;
+      }
       final routed = ref.read(connectionProvider.notifier).report(error);
       if (!mounted) return;
       if (routed) {
@@ -376,16 +565,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
         return;
       }
       if (error is TransportException) {
-        setState(() {
-          _saving = false;
-          _unknown = true;
-          _notice = _Notice(
-            l10n.projectChecksSaveUnknown,
-            unknown: true,
-            action: _NoticeAction.checkStatus,
-          );
-        });
-        unawaited(_readAfterUnknown());
+        lockUnknown();
       } else if (error is ApiError && error.status == 409) {
         setState(() {
           _saving = false;
@@ -408,6 +588,21 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
         });
         PircHaptics.light(context);
       }
+    } catch (_) {
+      if (!mounted) return;
+      if (!_identityMatches(stamp)) {
+        setState(() => _saving = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
+        lockUnknown();
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _notice = _Notice(l10n.projectChecksSaveFailed);
+      });
+      PircHaptics.light(context);
     }
   }
 
@@ -416,15 +611,18 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   Future<void> _readAfterUnknown() async {
     if (!mounted || !_isOnline) return;
     final api = ref.read(apiProvider);
-    if (api == null) return;
+    final stamp = _stamp(api);
+    if (api == null || stamp == null) return;
     try {
       final result = await RunChecksApi(api).settings(widget.workspaceId);
-      if (!mounted || ref.read(apiProvider) != api) return;
+      if (!mounted || !_identityMatches(stamp) || !_stillCurrent(stamp)) {
+        return;
+      }
       setState(() {
         if (_unknown) _applyServer(result);
       });
     } on PircException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_identityMatches(stamp) || !_stillCurrent(stamp)) return;
       ref.read(connectionProvider.notifier).report(error);
       // Keep the unknown notice read-only until Check status succeeds.
     }
@@ -435,12 +633,17 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   Future<void> _checkStatus() async {
     if (!mounted || _checking || _saving || !_isOnline) return;
     final api = ref.read(apiProvider);
-    if (api == null) return;
+    final stamp = _stamp(api);
+    if (api == null || stamp == null) return;
     setState(() => _checking = true);
     try {
       final result = await RunChecksApi(api).settings(widget.workspaceId);
       if (!mounted) return;
-      if (ref.read(apiProvider) != api) {
+      if (!_identityMatches(stamp)) {
+        setState(() => _checking = false);
+        return;
+      }
+      if (!_stillCurrent(stamp)) {
         setState(() => _checking = false);
         return;
       }
@@ -455,6 +658,10 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       });
     } on PircException catch (error) {
       if (!mounted) return;
+      if (!_identityMatches(stamp) || !_stillCurrent(stamp)) {
+        setState(() => _checking = false);
+        return;
+      }
       final routed = ref.read(connectionProvider.notifier).report(error);
       if (!mounted) return;
       if (routed) {
@@ -472,14 +679,27 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   Future<void> _resolveConflict() async {
     if (!mounted || _reading || _saving || !_isOnline) return;
     final api = ref.read(apiProvider);
-    if (api == null) return;
+    final stamp = _stamp(api);
+    if (api == null || stamp == null) return;
     final l10n = AppLocalizations.of(context);
     setState(() => _reading = true);
+    void keepRetryNotice() {
+      if (!mounted) return;
+      setState(() {
+        _reading = false;
+        _needsRead = true;
+        _notice = _Notice(
+          l10n.projectChecksConflictReadFailed,
+          action: _NoticeAction.retryRead,
+        );
+      });
+    }
+
     try {
       final result = await RunChecksApi(api).settings(widget.workspaceId);
       if (!mounted) return;
-      if (ref.read(apiProvider) != api) {
-        setState(() => _reading = false);
+      if (!_identityMatches(stamp) || !_stillCurrent(stamp)) {
+        keepRetryNotice();
         return;
       }
       setState(() {
@@ -492,31 +712,25 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       });
     } on PircException catch (error) {
       if (!mounted) return;
+      if (!_identityMatches(stamp) || !_stillCurrent(stamp)) {
+        keepRetryNotice();
+        return;
+      }
       final routed = ref.read(connectionProvider.notifier).report(error);
       if (!mounted) return;
       if (routed) {
         setState(() => _reading = false);
         return;
       }
-      setState(() {
-        _reading = false;
-        _needsRead = true;
-        _notice = _Notice(
-          l10n.projectChecksConflictReadFailed,
-          action: _NoticeAction.retryRead,
-        );
-      });
+      keepRetryNotice();
       PircHaptics.light(context);
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _reading = false;
-        _needsRead = true;
-        _notice = _Notice(
-          l10n.projectChecksConflictReadFailed,
-          action: _NoticeAction.retryRead,
-        );
-      });
+      if (!_identityMatches(stamp) || !_stillCurrent(stamp)) {
+        keepRetryNotice();
+        return;
+      }
+      keepRetryNotice();
     }
   }
 
@@ -525,7 +739,16 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
     super.build(context);
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
+    ref.listen<ConnectionStatus>(connectionProvider, (prev, next) {
+      if (prev?.phase != next.phase ||
+          prev?.connection?.api != next.connection?.api ||
+          prev?.connection?.gateway != next.connection?.gateway ||
+          prev?.connection?.account != next.connection?.account) {
+        _connectionEpoch++;
+      }
+    });
     ref.listen<AppConnectionState>(appConnectionStateProvider, (prev, next) {
+      if (prev != next) _connectionEpoch++;
       _onConnectionChanged(prev, next);
     });
     final online =

@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/work/project_checks.dart';
+import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -732,4 +735,362 @@ void main() {
     expect(g.sent('GET', _checksPath), isEmpty);
     expect(find.byKey(const ValueKey('project-checks-add')), findsNothing);
   });
+
+  test('the checks tab key separates workspace, Gateway and account', () {
+    final base = projectChecksTabKey(
+      workspaceId: 'laptop:pirc',
+      gateway: Uri.parse('https://a.test/'),
+      account: 'ana',
+    );
+    expect(
+      projectChecksTabKey(
+        workspaceId: 'ci:pirc',
+        gateway: Uri.parse('https://a.test/'),
+        account: 'ana',
+      ),
+      isNot(base),
+    );
+    expect(
+      projectChecksTabKey(
+        workspaceId: 'laptop:pirc',
+        gateway: Uri.parse('https://b.test/'),
+        account: 'ana',
+      ),
+      isNot(base),
+    );
+    expect(
+      projectChecksTabKey(
+        workspaceId: 'laptop:pirc',
+        gateway: Uri.parse('https://a.test/'),
+        account: 'bob',
+      ),
+      isNot(base),
+    );
+  });
+
+  appTest('the checks tab is keyed by the Gateway and account identity', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    final container = await _openChecks(tester, g);
+    final connection = container.read(connectionProvider).connection!;
+    expect(
+      tester.widget<ProjectChecksTab>(find.byType(ProjectChecksTab)).key,
+      ValueKey(
+        projectChecksTabKey(
+          workspaceId: 'laptop:pirc',
+          gateway: connection.gateway,
+          account: connection.account,
+        ),
+      ),
+    );
+    expect(connection.account, 'ana');
+  });
+
+  appTest('switching project drops the draft and ignores a pending PUT', (
+    tester,
+  ) async {
+    const ciChecksPath = '/api/workspaces/ci%3Apirc/checks';
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 2,
+        timeoutSeconds: 600,
+        checks: [_check('Unit tests', 'cargo test')],
+      ),
+    );
+    g.json['GET /api/workspaces'] = (_) => {
+      'workspaces': [
+        {
+          'id': 'laptop:pirc',
+          'hostId': 'h',
+          'displayName': 'pirc mobile',
+          'mode': 'default',
+          'kind': 'directory',
+        },
+        {
+          'id': 'ci:pirc',
+          'hostId': 'h2',
+          'displayName': 'CI project',
+          'mode': 'default',
+          'kind': 'directory',
+        },
+      ],
+    };
+    g.json['GET $ciChecksPath'] = (_) => _settingsJson(
+      revision: 7,
+      timeoutSeconds: 45,
+      checks: [_check('CI tests', 'pytest')],
+    );
+    final pending = Completer<ApiResponse?>();
+    g.json.remove('PUT $_checksPath');
+    g.routes.insert(0, (r) {
+      if (r.method == 'PUT' && r.path == _checksPath) return pending.future;
+      return null;
+    });
+    await _openChecks(tester, g);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pump();
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+
+    GoRouter.of(
+      tester.element(find.byType(ProjectScreen)),
+    ).go('/work?open=project:ci%3Apirc');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(TabBar), matching: find.text('Checks')),
+    );
+    await tester.pumpAndSettle();
+    pending.complete(
+      reply(
+        200,
+        _settingsJson(
+          revision: 3,
+          timeoutSeconds: 900,
+          checks: [_check('Old answer', 'true')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(g.sent('GET', ciChecksPath), hasLength(1));
+    expect(find.text('CI tests'), findsOneWidget);
+    expect(find.text('Old answer'), findsNothing);
+    expect(_timeoutField(tester).controller!.text, '45');
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
+    expect(g.sent('PUT', ciChecksPath), isEmpty);
+  });
+
+  appTest('an account switch starts a fresh checks tab without the old draft', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 2,
+        timeoutSeconds: 600,
+        checks: [_check('Unit tests', 'cargo test')],
+      ),
+    );
+    final container = await _openChecks(tester, g);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    g.capabilities = capabilitiesJson(runChecks: true)
+      ..['account'] = {'user': 'bob'};
+    g.json['GET $_checksPath'] = (_) => _settingsJson(
+      revision: 9,
+      timeoutSeconds: 120,
+      checks: [_check('Bob tests', 'echo bob')],
+    );
+    await container.read(connectionProvider.notifier).start();
+    await tester.pumpAndSettle();
+    expect(container.read(connectionProvider).connection?.account, 'bob');
+    if (find.text('Checks').evaluate().isNotEmpty) {
+      await tester.tap(
+        find.descendant(of: find.byType(TabBar), matching: find.text('Checks')),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Bob tests'), findsOneWidget);
+    expect(find.text('Unit tests'), findsNothing);
+    expect(_timeoutField(tester).controller!.text, '120');
+  });
+
+  appTest('a stale PUT response after a reconnect stays unknown until read', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    final pending = Completer<ApiResponse?>();
+    g.json.remove('PUT $_checksPath');
+    g.routes.insert(0, (r) {
+      if (r.method == 'PUT' && r.path == _checksPath) return pending.future;
+      return null;
+    });
+    final container = await _openChecks(
+      tester,
+      g,
+      overrides: [
+        appConnectionStateProvider.overrideWith(
+          (ref) => ref.watch(_connectionControlProvider),
+        ),
+      ],
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pump();
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+
+    final control = container.read(_connectionControlProvider.notifier);
+    control.set(AppConnectionState.offline);
+    await tester.pump();
+    control.set(AppConnectionState.online);
+    await tester.pump();
+    pending.complete(
+      reply(
+        200,
+        _settingsJson(
+          revision: 3,
+          timeoutSeconds: 900,
+          checks: [_check('Applied elsewhere', 'true')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The old answer is stale: keep the unknown lock until Check status reads.
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+    expect(find.byType(SnackBar), findsNothing);
+    final notice = tester.widget<PircInlineNotice>(
+      find.byKey(const ValueKey('project-checks-notice')),
+    );
+    expect(notice.tone, PircInlineNoticeTone.warning);
+    expect(_timeoutField(tester).enabled, isFalse);
+    expect(_row(tester, 'project-checks-add').onTap, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-checks-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(find.text('Applied elsewhere'), findsNothing);
+
+    // Another reconnect must not clear the unknown lock.
+    control.set(AppConnectionState.offline);
+    await tester.pump();
+    control.set(AppConnectionState.online);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsOneWidget);
+    expect(_timeoutField(tester).enabled, isFalse);
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+
+    g.json['GET $_checksPath'] = (_) => _settingsJson(
+      revision: 3,
+      timeoutSeconds: 900,
+      checks: [_check('Applied elsewhere', 'true')],
+    );
+    await tester.tap(find.byKey(const ValueKey('project-checks-check-status')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
+    expect(find.text('Applied elsewhere'), findsOneWidget);
+    expect(_timeoutField(tester).enabled, isTrue);
+    expect(_timeoutField(tester).controller!.text, '900');
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+  });
+
+  appTest('a silent refresh 403 clears stale checks and locks the editor', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    var deny = false;
+    g.json['GET $_checksPath'] = (_) => deny
+        ? apiError(403, 'forbidden', 'Not allowed')
+        : _settingsJson(
+            revision: 2,
+            checks: [_check('Unit tests', 'cargo test')],
+          );
+    final container = await _openChecks(
+      tester,
+      g,
+      overrides: [
+        appConnectionStateProvider.overrideWith(
+          (ref) => ref.watch(_connectionControlProvider),
+        ),
+      ],
+    );
+    expect(find.text('Unit tests'), findsOneWidget);
+    _control(container).set(AppConnectionState.offline);
+    await tester.pumpAndSettle();
+    deny = true;
+    _control(container).set(AppConnectionState.online);
+    await tester.pumpAndSettle();
+    expect(g.sent('GET', _checksPath), hasLength(2));
+    expect(find.byKey(const ValueKey('project-checks-denied')), findsOneWidget);
+    expect(
+      find.text("You don't have access to this project's checks."),
+      findsOneWidget,
+    );
+    expect(find.text('Unit tests'), findsNothing);
+    expect(find.byKey(const ValueKey('project-checks-add')), findsNothing);
+    expect(find.byKey(const ValueKey('project-checks-save')), findsNothing);
+  });
+
+  appTest('a modal action never lands on a different command after a refresh', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 2,
+        checks: [
+          _check('Unit tests', 'cargo test'),
+          _check('Lint', 'cargo fmt --check'),
+        ],
+      ),
+    );
+    var reads = 0;
+    var remote = false;
+    g.json.remove('GET $_checksPath');
+    g.routes.insert(0, (r) {
+      if (r.method == 'GET' && r.path == _checksPath) {
+        reads++;
+        return reply(
+          200,
+          _settingsJson(
+            revision: remote ? 5 : 2,
+            checks: remote
+                ? [
+                    _check('New first', 'echo new'),
+                    _check('Unit tests', 'cargo test --workspace'),
+                    _check('Lint', 'cargo fmt --check'),
+                  ]
+                : [
+                    _check('Unit tests', 'cargo test'),
+                    _check('Lint', 'cargo fmt --check'),
+                  ],
+          ),
+        );
+      }
+      return null;
+    });
+    final container = await _openChecks(
+      tester,
+      g,
+      overrides: [
+        appConnectionStateProvider.overrideWith(
+          (ref) => ref.watch(_connectionControlProvider),
+        ),
+      ],
+    );
+    expect(reads, 1);
+    await _openCheckRow(tester, 0);
+    expect(find.text('Edit check'), findsOneWidget);
+
+    // The remote list changed by the time the connection comes back, but the
+    // open modal keeps the command it opened from changing underneath it.
+    remote = true;
+    _control(container).set(AppConnectionState.offline);
+    await tester.pumpAndSettle();
+    _control(container).set(AppConnectionState.online);
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    await tester.tap(find.byKey(const ValueKey('project-check-remove')));
+    await tester.pumpAndSettle();
+    expect(find.text('Unit tests'), findsNothing);
+    expect(find.text('New first'), findsNothing);
+    expect(find.text('Lint'), findsOneWidget);
+    expect(g.sent('PUT', _checksPath), isEmpty);
+  });
 }
+
+_ConnectionControl _control(ProviderContainer container) =>
+    container.read(_connectionControlProvider.notifier);

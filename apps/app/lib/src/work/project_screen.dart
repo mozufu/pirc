@@ -99,6 +99,9 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
         ?.where((m) => m['id'] == workspace?.mode)
         .firstOrNull;
     final rules = mode?['project_config'] == true;
+    final connection = ref.watch(
+      connectionProvider.select((status) => status.connection),
+    );
     final checks = ref.watch(
       knownCapabilitiesProvider.select(
         (capabilities) => capabilities?.supportsRunChecks ?? false,
@@ -174,6 +177,13 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                   if (rules) _Rules(workspaceId: widget.workspaceId),
                   if (checks)
                     ProjectChecksTab(
+                      key: ValueKey(
+                        projectChecksTabKey(
+                          workspaceId: widget.workspaceId,
+                          gateway: connection?.gateway,
+                          account: connection?.account,
+                        ),
+                      ),
                       workspaceId: widget.workspaceId,
                       editCheck: _editProjectCheck,
                     ),
