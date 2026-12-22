@@ -12,6 +12,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../composer/composer_input.dart';
+import '../expanded_draft.dart';
 import '../format.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
@@ -1092,13 +1093,18 @@ class _DayLine extends StatelessWidget {
 }
 
 /// The composer of a pot conversation or a group (`c-wrap` /
-/// `c-composer`): the field over the tools row with the send button.
-/// [onSend] gets the trimmed text and answers whether it was sent (the
-/// field is then emptied; otherwise the draft stays).
+/// `c-composer`): a single compact row when empty and unfocused, expanding
+/// to the field over the tools row on focus or content, with the send/stop
+/// button always in reach. [onSend] gets the trimmed text and answers
+/// whether it was sent (the field is then emptied; otherwise the draft
+/// stays).
 ///
 /// With [onStop], the send arrow becomes a stop button while a reply can be
 /// stopped; [stopping] disables that button while the host confirms. The
 /// field, focus and draft stay as they are either way.
+///
+/// A draft that reaches four visual lines offers the shared larger editing
+/// mode without losing the draft, selection, composition or focus.
 class ThreadComposer extends StatefulWidget {
   const ThreadComposer({
     super.key,
@@ -1145,8 +1151,10 @@ class _ThreadComposerState extends State<ThreadComposer>
   TextEditingController? _own;
   TextEditingController get _text =>
       widget.controller ?? (_own ??= TextEditingController());
+  final FocusNode _focus = FocusNode(debugLabel: 'thread-composer');
   bool _sending = false;
   bool _hasText = false;
+  bool _hasContent = false;
   String _lastText = '';
   TextRange _lastComposing = TextRange.empty;
   int _textVersion = 0;
@@ -1170,7 +1178,9 @@ class _ThreadComposerState extends State<ThreadComposer>
     _lastText = controller.text;
     _lastComposing = controller.value.composing;
     _hasText = controller.text.trim().isNotEmpty;
+    _hasContent = controller.text.isNotEmpty;
     controller.addListener(_onTextChanged);
+    _focus.addListener(_onFocusChanged);
     final showStop = _showsStop;
     _arrow = AnimationController(
       vsync: this,
@@ -1225,6 +1235,7 @@ class _ThreadComposerState extends State<ThreadComposer>
       _lastComposing = next.value.composing;
       _textVersion++;
       _hasText = next.text.trim().isNotEmpty;
+      _hasContent = next.text.isNotEmpty;
     }
     final wasStop = old.stopping || old.onStop != null;
     final isStop = widget.stopping || widget.onStop != null;
@@ -1237,6 +1248,8 @@ class _ThreadComposerState extends State<ThreadComposer>
     _stop.dispose();
     _press.dispose();
     _text.removeListener(_onTextChanged);
+    _focus.removeListener(_onFocusChanged);
+    _focus.dispose();
     _own?.dispose();
     super.dispose();
   }
@@ -1299,9 +1312,63 @@ class _ThreadComposerState extends State<ThreadComposer>
       _textVersion++;
     }
     final hasText = text.trim().isNotEmpty;
-    if (hasText != _hasText && mounted) {
-      setState(() => _hasText = hasText);
+    final hasContent = text.isNotEmpty;
+    if ((hasText != _hasText || hasContent != _hasContent) && mounted) {
+      setState(() {
+        _hasText = hasText;
+        _hasContent = hasContent;
+      });
     }
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _expandDraft() async {
+    if (!widget.enabled) return;
+    _focus.requestFocus();
+    await showExpandedDraft(context, controller: _text, onChanged: (_) {});
+    if (!mounted) return;
+    void restoreFocus() {
+      if (mounted && widget.enabled) _focus.requestFocus();
+    }
+
+    restoreFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) => restoreFocus());
+  }
+
+  Widget _buildExpandButton({
+    required BuildContext context,
+    required TextStyle style,
+    required double textWidth,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _text,
+      builder: (context, value, _) {
+        final lines = draftVisualLineCount(
+          value.text,
+          style: style,
+          maxWidth: textWidth,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        if (lines < expandedDraftLineThreshold) return const SizedBox.shrink();
+        return SizedBox.square(
+          dimension: PircSize.composerButton,
+          child: IconButton(
+            key: expandDraftButtonKey,
+            tooltip: l10n.expandDraft,
+            padding: EdgeInsets.zero,
+            color: colors['text.secondary'],
+            onPressed: widget.enabled ? _expandDraft : null,
+            icon: const Icon(LucideIcons.maximize2, size: 20),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _send() async {
@@ -1389,36 +1456,78 @@ class _ThreadComposerState extends State<ThreadComposer>
         : showStop
         ? l10n.stopThisReply
         : l10n.send;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        PircSpacing.composerSideInset,
-        0,
-        PircSpacing.composerSideInset,
-        8,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors['surface.input'],
-          borderRadius: BorderRadius.circular(PircRadius.panel),
-          boxShadow: elevation?.float,
+    final fieldStyle = TextStyle(
+      fontSize: PircType.composer.size,
+      height: 24 / PircType.composer.size,
+      color: colors['text.primary'],
+    );
+    final sendButton = Listener(
+      onPointerDown: onPressed == null ? null : (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: AnimatedBuilder(
+        animation: _press,
+        builder: (context, child) => Transform.scale(
+          key: const ValueKey('thread-send-press'),
+          scale: _policy.moves
+              ? 1 - (1 - PircMotion.pressScale) * _press.value
+              : 1.0,
+          child: child,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ?widget.above,
-            ComposerField(
+        child: SizedBox.square(
+          dimension: PircSize.composerButton,
+          child: IconButton(
+            key: const ValueKey('thread-send'),
+            tooltip: tooltip,
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(PircSize.composerButton),
+              backgroundColor: colors['action.primary'],
+              foregroundColor: colors['action.onPrimary'],
+              disabledBackgroundColor: colors['surface.subtle'],
+              disabledForegroundColor: colors['text.faint'],
+              animationDuration: _policy.transition(PircMotion.standard),
+            ),
+            onPressed: onPressed,
+            icon: _buildIcon(sendMode: sendMode, sending: _sending),
+          ),
+        ),
+      ),
+    );
+    return TextFieldTapRegion(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.composerSideInset,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final expanded =
+                _focus.hasFocus || _hasContent || widget.above != null;
+            final compactHeight = _threadComposerAvailableHeight(context) < 320;
+            final singleRow = !expanded || compactHeight;
+            final toolsWidth = widget.tools.length * PircSize.composerButton;
+            final singleRowRightPadding = 96.0 + toolsWidth;
+            final fieldTextWidth = singleRow
+                ? math.max(
+                    0.0,
+                    constraints.maxWidth - 20 - singleRowRightPadding,
+                  )
+                : math.max(0.0, constraints.maxWidth - 40);
+            final expandButton = _buildExpandButton(
+              context: context,
+              style: fieldStyle,
+              textWidth: fieldTextWidth,
+            );
+            final field = ComposerField(
               fieldKey: const ValueKey('thread-composer-field'),
               controller: _text,
+              focusNode: _focus,
               enabled: widget.enabled,
               onEditingComplete: showStop ? () {} : null,
               onSubmit: () {
                 if (canSend) _send();
               },
-              style: TextStyle(
-                fontSize: PircType.composer.size,
-                height: 24 / PircType.composer.size,
-                color: colors['text.primary'],
-              ),
+              style: fieldStyle,
               decoration: InputDecoration(
                 hintText: widget.hint,
                 hintStyle: TextStyle(
@@ -1432,65 +1541,87 @@ class _ThreadComposerState extends State<ThreadComposer>
                 disabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 isCollapsed: true,
-                contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                contentPadding: EdgeInsets.fromLTRB(
+                  20,
+                  14,
+                  singleRow ? singleRowRightPadding : 20,
+                  14,
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 6, 8, 8),
-              child: Row(
+            );
+            return DecoratedBox(
+              key: const ValueKey('thread-composer-shell'),
+              decoration: BoxDecoration(
+                color: colors['surface.input'],
+                borderRadius: BorderRadius.circular(PircRadius.panel),
+                boxShadow: elevation?.float,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ...widget.tools,
-                  const Spacer(),
-                  Listener(
-                    onPointerDown: onPressed == null
-                        ? null
-                        : (_) => _setPressed(true),
-                    onPointerUp: (_) => _setPressed(false),
-                    onPointerCancel: (_) => _setPressed(false),
-                    child: AnimatedBuilder(
-                      animation: _press,
-                      builder: (context, child) => Transform.scale(
-                        key: const ValueKey('thread-send-press'),
-                        scale: _policy.moves
-                            ? 1 - (1 - PircMotion.pressScale) * _press.value
-                            : 1.0,
-                        child: child,
-                      ),
-                      child: SizedBox.square(
-                        dimension: PircSize.composerButton,
-                        child: IconButton(
-                          key: const ValueKey('thread-send'),
-                          tooltip: tooltip,
-                          padding: EdgeInsets.zero,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size.square(
-                              PircSize.composerButton,
-                            ),
-                            backgroundColor: colors['action.primary'],
-                            foregroundColor: colors['action.onPrimary'],
-                            disabledBackgroundColor: colors['surface.subtle'],
-                            disabledForegroundColor: colors['text.faint'],
-                            animationDuration: _policy.transition(
-                              PircMotion.standard,
+                  ?widget.above,
+                  KeyedSubtree(
+                    key: const ValueKey('thread-composer-main'),
+                    child: Stack(
+                      alignment: Alignment.centerRight,
+                      children: [
+                        SizedBox(width: double.infinity, child: field),
+                        if (singleRow)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ...widget.tools,
+                                expandButton,
+                                sendButton,
+                              ],
                             ),
                           ),
-                          onPressed: onPressed,
-                          icon: _buildIcon(
-                            sendMode: sendMode,
-                            sending: _sending,
-                          ),
+                      ],
+                    ),
+                  ),
+                  if (!singleRow)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
+                      child: SizedBox(
+                        height: 44,
+                        child: Row(
+                          children: [
+                            ...widget.tools,
+                            const Spacer(),
+                            expandButton,
+                            sendButton,
+                          ],
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
   }
+}
+
+double _threadComposerAvailableHeight(BuildContext context) {
+  final media = MediaQuery.of(context);
+  final view = View.of(context);
+  final ratio = view.devicePixelRatio;
+  final rawHeight = ratio > 0
+      ? view.physicalSize.height / ratio
+      : media.size.height;
+  final rawKeyboard = ratio > 0
+      ? view.viewInsets.bottom / ratio
+      : media.viewInsets.bottom;
+  final keyboard = math.max(rawKeyboard, media.viewInsets.bottom);
+  return math.max(
+    0.0,
+    rawHeight - keyboard - media.padding.top - media.padding.bottom,
+  );
 }
 
 /// The filled stop square of the chat composer (F §6.2: 12 of 24 units in

@@ -136,6 +136,7 @@ class ComposerField extends StatefulWidget {
     required this.controller,
     required this.decoration,
     this.hasAttachments = false,
+    this.focusNode,
     this.enabled = true,
     this.style,
     this.onChanged,
@@ -152,6 +153,7 @@ class ComposerField extends StatefulWidget {
   final TextEditingController controller;
   final InputDecoration decoration;
   final bool hasAttachments;
+  final FocusNode? focusNode;
   final bool enabled;
   final TextStyle? style;
   final ValueChanged<String>? onChanged;
@@ -221,6 +223,7 @@ class _ComposerFieldState extends State<ComposerField> {
     final field = TextField(
       key: widget.fieldKey,
       controller: widget.controller,
+      focusNode: widget.focusNode,
       scrollController: _scroll,
       enabled: widget.enabled,
       minLines: 1,
