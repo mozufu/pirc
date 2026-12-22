@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/composer/composer_drafts.dart';
 import 'package:pirc_app/src/expanded_draft.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
@@ -98,6 +99,85 @@ void main() {
     final controller = tester.widget<TextField>(field).controller!;
     controller.value = TextEditingValue.empty;
     await tester.pumpAndSettle();
+    expect(find.text('Default model'), findsNothing);
+    expect(field, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  appTest('caret moves do not rebuild the composer and width changes '
+      'remeasure the draft', (tester) async {
+    await _open(tester);
+    final field = find.byKey(const Key('new-conversation-field'));
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final controller = tester.widget<TextField>(field).controller!;
+    controller.value = TextEditingValue(
+      text: List.filled(20, 'line').join('\n'),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    await tester.pump();
+    expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+
+    final counts = <String, int>{};
+    debugOnRebuildDirtyWidget = (element, _) {
+      final name = element.widget.runtimeType.toString();
+      counts[name] = (counts[name] ?? 0) + 1;
+    };
+    try {
+      controller.selection = const TextSelection.collapsed(offset: 6);
+      await tester.pump();
+    } finally {
+      debugOnRebuildDirtyWidget = null;
+    }
+    expect(counts['NewConversationScreen'] ?? 0, 0);
+    expect(counts['ValueListenableBuilder<TextEditingValue>'] ?? 0, 0);
+
+    final style = Theme.of(tester.element(field)).textTheme.bodyLarge!;
+    final scaler = MediaQuery.textScalerOf(tester.element(field));
+    var wrapped = '';
+    while (draftVisualLineCount(
+          wrapped,
+          style: style,
+          maxWidth: 311,
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+        ) <
+        expandedDraftLineThreshold) {
+      wrapped += 'word ';
+    }
+    controller.value = TextEditingValue(
+      text: wrapped,
+      selection: TextSelection.collapsed(offset: wrapped.length),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1300, 812);
+    await tester.pumpAndSettle();
+    expect(find.byKey(expandDraftButtonKey), findsNothing);
+
+    tester.view.physicalSize = const Size(375, 812);
+    await tester.pumpAndSettle();
+    expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  appTest('external draft clearing resets text and expanded state', (
+    tester,
+  ) async {
+    final container = await _open(tester);
+    final field = find.byKey(const Key('new-conversation-field'));
+    await tester.enterText(field, 'one\ntwo\nthree\nfour');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+    expect(find.text('Default model'), findsOneWidget);
+
+    container.read(composerDraftsProvider).clearAll();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.byKey(expandDraftButtonKey), findsNothing);
     expect(find.text('Default model'), findsNothing);
     expect(field, findsOneWidget);
     expect(tester.takeException(), isNull);

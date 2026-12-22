@@ -84,6 +84,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   );
   bool _fieldFocused = false;
   bool _hasText = false;
+  bool _showsExpand = false;
+  double? _measureWidth;
+  TextStyle? _measureStyle;
+  TextScaler? _measureTextScaler;
+  TextDirection? _measureDirection;
+  String _lastText = '';
   bool _modelSheetOpen = false;
   WorkspaceInfo? _workspace;
   ModelInfo? _model;
@@ -120,6 +126,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ? ComposerTextEditingController.fromValue(stored)
         : TextEditingController.fromValue(initial);
     _hasText = _text.text.isNotEmpty;
+    _lastText = _text.text;
     final workspace = _drafts.extra(newConversationKey, 'workspace');
     if (workspace is WorkspaceInfo) _workspace = workspace;
     final model = _drafts.extra(newConversationKey, 'model');
@@ -131,11 +138,45 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   void _rememberText() {
-    _drafts.setText(newConversationKey, _text.value);
-    final hasText = _text.text.isNotEmpty;
-    if (hasText != _hasText && mounted) {
-      setState(() => _hasText = hasText);
+    final value = _text.value;
+    _drafts.setText(newConversationKey, value);
+    final text = value.text;
+    final textChanged = text != _lastText;
+    if (textChanged) _lastText = text;
+    final hasText = text.isNotEmpty;
+    final showsExpand = textChanged ? _needsExpand(text) : _showsExpand;
+    if (hasText == _hasText && showsExpand == _showsExpand) return;
+    if (mounted) {
+      setState(() {
+        _hasText = hasText;
+        _showsExpand = showsExpand;
+      });
+    } else {
+      _hasText = hasText;
+      _showsExpand = showsExpand;
     }
+  }
+
+  bool _needsExpand(String text) {
+    final width = _measureWidth;
+    final style = _measureStyle;
+    final textScaler = _measureTextScaler;
+    final direction = _measureDirection;
+    if (text.isEmpty ||
+        width == null ||
+        style == null ||
+        textScaler == null ||
+        direction == null) {
+      return false;
+    }
+    return draftVisualLineCount(
+          text,
+          style: style,
+          maxWidth: width,
+          textDirection: direction,
+          textScaler: textScaler,
+        ) >=
+        expandedDraftLineThreshold;
   }
 
   void _onDraftsCleared() {
@@ -144,6 +185,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     _draftEpoch = _drafts.epoch;
     _text.value = TextEditingValue.empty;
     setState(() {
+      _hasText = false;
+      _showsExpand = false;
+      _measureWidth = null;
+      _measureStyle = null;
+      _measureTextScaler = null;
+      _measureDirection = null;
+      _lastText = '';
       _workspace = null;
       _model = null;
       _thinking = null;
@@ -181,14 +229,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   Future<void> _expandDraft() async {
     if (!mounted || !_canEdit) return;
     _fieldFocusNode?.requestFocus();
+    FocusManager.instance.applyFocusChangesIfNeeded();
     await showExpandedDraft(context, controller: _text, onChanged: _saveDraft);
-    if (!mounted) return;
-    void restoreFocus() {
-      if (mounted && _canEdit) _fieldFocusNode?.requestFocus();
-    }
-
-    restoreFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) => restoreFocus());
   }
 
   Future<void> _pickModel() async {
@@ -215,37 +257,20 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
   }
 
-  Widget _expandDraftButton({
-    required BuildContext context,
-    required TextStyle style,
-    required double textWidth,
-    required bool enabled,
-  }) {
+  Widget _expandDraftButton(BuildContext context, {required bool enabled}) {
+    if (!_showsExpand) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: _text,
-      builder: (context, value, _) {
-        final lines = draftVisualLineCount(
-          value.text,
-          style: style,
-          maxWidth: textWidth,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        );
-        if (lines < expandedDraftLineThreshold) return const SizedBox.shrink();
-        return SizedBox.square(
-          dimension: PircSize.composerButton,
-          child: IconButton(
-            key: expandDraftButtonKey,
-            tooltip: l10n.expandDraft,
-            padding: EdgeInsets.zero,
-            color: colors['text.secondary'],
-            onPressed: enabled ? _expandDraft : null,
-            icon: const Icon(LucideIcons.maximize2, size: 20),
-          ),
-        );
-      },
+    return SizedBox.square(
+      dimension: PircSize.composerButton,
+      child: IconButton(
+        key: expandDraftButtonKey,
+        tooltip: l10n.expandDraft,
+        padding: EdgeInsets.zero,
+        color: colors['text.secondary'],
+        onPressed: enabled ? _expandDraft : null,
+        icon: const Icon(LucideIcons.maximize2, size: 20),
+      ),
     );
   }
 
@@ -380,6 +405,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ?.where((w) => w.id == first.workspaceId)
             .firstOrNull
             ?.displayName;
+    final compactHeight = composerAvailableHeight(context) < 320;
     return Scaffold(
       appBar: PircTopBar.appBar(
         leading: widget.showBack
@@ -396,21 +422,31 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         children: [
           ListTile(
             key: const Key('workspace-row'),
+            dense: compactHeight,
+            visualDensity: compactHeight ? VisualDensity.compact : null,
+            contentPadding: compactHeight
+                ? const EdgeInsets.symmetric(horizontal: 16)
+                : null,
+            minVerticalPadding: compactHeight ? 0 : null,
+            minTileHeight: compactHeight ? PircSize.touchTargetMin : null,
             leading: const Icon(LucideIcons.folder),
             title: Text(workspaceName ?? l10n.pickWorkspace),
-            subtitle: _workspace == null ? null : Text(_workspace!.nodeId),
+            subtitle: compactHeight || _workspace == null
+                ? null
+                : Text(_workspace!.nodeId),
             trailing: const Icon(LucideIcons.chevronDown),
             enabled: !busy && !open,
             onTap: _pickWorkspace,
           ),
-          Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(PircSpacing.stackXl),
-                child: _Status(state: first),
+          if (!compactHeight)
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(PircSpacing.stackXl),
+                  child: _Status(state: first),
+                ),
               ),
             ),
-          ),
           SafeArea(
             top: false,
             child: Column(
@@ -449,15 +485,37 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                             _hasText ||
                             attachments.isNotEmpty ||
                             _modelSheetOpen;
+                        final singleRow = !expanded || compactHeight;
                         final fieldStyle =
                             Theme.of(context).textTheme.bodyLarge ??
                             PircType.bodyReading.style(
                               color: colors['text.primary'],
                             );
-                        final fieldTextWidth = math.max(
-                          0.0,
-                          constraints.maxWidth - 40,
-                        );
+                        final fieldTextWidth = singleRow
+                            ? math.max(
+                                0.0,
+                                constraints.maxWidth -
+                                    6 -
+                                    kMinInteractiveDimension -
+                                    (expanded ? PircSize.composerButton : 0) -
+                                    6 -
+                                    kMinInteractiveDimension -
+                                    6 -
+                                    40,
+                              )
+                            : math.max(0.0, constraints.maxWidth - 40);
+                        final direction = Directionality.of(context);
+                        final textScaler = MediaQuery.textScalerOf(context);
+                        if (_measureWidth != fieldTextWidth ||
+                            _measureStyle != fieldStyle ||
+                            _measureTextScaler != textScaler ||
+                            _measureDirection != direction) {
+                          _measureWidth = fieldTextWidth;
+                          _measureStyle = fieldStyle;
+                          _measureTextScaler = textScaler;
+                          _measureDirection = direction;
+                          _showsExpand = _needsExpand(_text.text);
+                        }
                         final attachButton = IconButton(
                           tooltip: l10n.attach,
                           icon: const Icon(LucideIcons.plus),
@@ -539,14 +597,22 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                               children: [
                                 Padding(
                                   padding: EdgeInsets.only(
-                                    left: expanded ? 0 : 6,
+                                    left: singleRow ? 6 : 0,
                                   ),
-                                  child: expanded
-                                      ? const SizedBox.shrink()
-                                      : attachButton,
+                                  child: singleRow
+                                      ? attachButton
+                                      : const SizedBox.shrink(),
                                 ),
                                 Expanded(child: field),
-                                if (!expanded)
+                                if (singleRow) ...[
+                                  if (expanded)
+                                    SizedBox(
+                                      width: PircSize.composerButton,
+                                      child: _expandDraftButton(
+                                        context,
+                                        enabled: canEdit,
+                                      ),
+                                    ),
                                   Padding(
                                     padding: const EdgeInsets.only(
                                       left: 6,
@@ -554,9 +620,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                     ),
                                     child: sendButton,
                                   ),
+                                ],
                               ],
                             ),
-                            if (expanded)
+                            if (expanded && !singleRow)
                               SizedBox(
                                 height: composerToolbarHeight,
                                 child: Row(
@@ -586,9 +653,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                       ),
                                     ),
                                     _expandDraftButton(
-                                      context: context,
-                                      style: fieldStyle,
-                                      textWidth: fieldTextWidth,
+                                      context,
                                       enabled: canEdit,
                                     ),
                                     sendButton,

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/expanded_draft.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
@@ -69,6 +70,55 @@ void main() {
       field,
       find.byTooltip('Send'),
       find.byKey(const Key('stop-button')),
+    ]) {
+      expect(target.hitTestable(), findsOneWidget);
+      expect(tester.getRect(target).bottom, lessThanOrEqualTo(225));
+    }
+    final last = find.byKey(const Key('attachment-right'));
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+  });
+
+  appTest('long file names leave room for a landscape new conversation draft', (
+    tester,
+  ) async {
+    final gateway = WorkFixture().install();
+    gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 812,
+      location: '/work?open=new',
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          () async => AttachmentPick([
+            for (final id in ['left', 'right'])
+              PendingAttachment(
+                id: id,
+                name: 'integration-report-very-long-filename-$id.txt',
+                mimeType: 'text/plain',
+                bytes: Uint8List(1),
+              ),
+          ]),
+        ),
+      ],
+      reduceMotion: true,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    final field = find.byKey(const Key('new-conversation-field'));
+    await tester.enterText(field, 'one\ntwo\nthree\nfour\nfive\nsix\nseven');
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(812, 375);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 150);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final target in [
+      field,
+      find.byTooltip('Send'),
+      find.byKey(expandDraftButtonKey),
     ]) {
       expect(target.hitTestable(), findsOneWidget);
       expect(tester.getRect(target).bottom, lessThanOrEqualTo(225));
