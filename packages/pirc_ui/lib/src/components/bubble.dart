@@ -269,20 +269,25 @@ class _BubbleState extends State<Bubble> {
       );
     }
 
+    final reading = BubbleReading.maybeOf(context);
     if (mine) {
-      final bubble = Container(
+      const mineRadius = BorderRadius.only(
+        topLeft: Radius.circular(18),
+        topRight: Radius.circular(18),
+        bottomLeft: Radius.circular(18),
+        bottomRight: Radius.circular(6),
+      );
+      Widget bubble = Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
           color: colors['surface.bubble'],
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(18),
-            topRight: Radius.circular(18),
-            bottomLeft: Radius.circular(18),
-            bottomRight: Radius.circular(6),
-          ),
+          borderRadius: mineRadius,
         ),
         child: content(),
       );
+      if (reading != null) {
+        bubble = _PircMessageHighlight(borderRadius: mineRadius, child: bubble);
+      }
       return Align(
         alignment: Alignment.centerRight,
         child: FractionallySizedBox(
@@ -316,19 +321,20 @@ class _BubbleState extends State<Bubble> {
           )!;
     const big = Radius.circular(18);
     const small = Radius.circular(6);
-    final bubble = Container(
+    final bubbleRadius = BorderRadius.only(
+      topLeft: big,
+      topRight: big,
+      bottomLeft: rightSide ? big : small,
+      bottomRight: rightSide ? small : big,
+    );
+    Widget bubble = Container(
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.only(
-          topLeft: big,
-          topRight: big,
-          bottomLeft: rightSide ? big : small,
-          bottomRight: rightSide ? small : big,
-        ),
-      ),
+      decoration: BoxDecoration(color: background, borderRadius: bubbleRadius),
       child: content(),
     );
+    if (reading != null) {
+      bubble = _PircMessageHighlight(borderRadius: bubbleRadius, child: bubble);
+    }
     final column = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 282),
       child: Column(
@@ -390,11 +396,11 @@ class _BubbleState extends State<Bubble> {
         ),
       ],
     );
-    final reading = BubbleReading.maybeOf(context);
     if (reading != null) {
       final onCopyCode = reading.onCopyCode;
       result = PircMessageActions(
         enabled: !_selecting,
+        highlightDescendant: true,
         onCopyWhole: reading.onCopyWhole,
         copyWholeLabel: reading.copyWholeLabel,
         onSelectText: () => _bodyKey.currentState?.enterSelectionMode(),

@@ -93,8 +93,8 @@ Widget pircMessageSelectionMenu(
 /// restrained strength, so the bubble stays visible while the menu is open.
 const double _messageMenuScrimOpacity = 0.35;
 
-const _messageSelectionBackgroundKey = ValueKey<String>(
-  'pirc-message-selection-background',
+const _messageSelectionHighlightKey = ValueKey<String>(
+  'pirc-message-selection-highlight',
 );
 const _messageFocusRingKey = ValueKey<String>('pirc-message-focus-ring');
 
@@ -120,14 +120,109 @@ class _ShowMessageMenuIntent extends Intent {
   const _ShowMessageMenuIntent();
 }
 
+class _PircMessageHighlightScope extends InheritedWidget {
+  const _PircMessageHighlightScope({
+    required this.selection,
+    required this.focusHighlight,
+    required super.child,
+  });
+
+  final Animation<double> selection;
+  final bool focusHighlight;
+
+  static _PircMessageHighlightScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PircMessageHighlightScope>();
+
+  @override
+  bool updateShouldNotify(_PircMessageHighlightScope oldWidget) =>
+      selection != oldWidget.selection ||
+      focusHighlight != oldWidget.focusHighlight;
+}
+
+class _MessageHighlightLayer extends StatelessWidget {
+  const _MessageHighlightLayer({
+    required this.selected,
+    required this.focusHighlight,
+    required this.borderRadius,
+    required this.child,
+  });
+
+  final double selected;
+  final bool focusHighlight;
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    Widget decorated = child;
+    if (selected > 0) {
+      final fill = colors['fill.active'];
+      decorated = DecoratedBox(
+        key: _messageSelectionHighlightKey,
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: fill.withValues(alpha: fill.a * selected),
+          borderRadius: borderRadius,
+        ),
+        child: decorated,
+      );
+    }
+    if (focusHighlight) {
+      final accent = colors['accent.default'];
+      decorated = DecoratedBox(
+        key: _messageFocusRingKey,
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: Border.all(color: accent, width: PircSize.strokeFocus),
+        ),
+        child: decorated,
+      );
+    }
+    return decorated;
+  }
+}
+
+/// Paints the shared message selection tint and keyboard focus ring around a
+/// descendant such as a Chat bubble, following its own border radius.
+class _PircMessageHighlight extends StatelessWidget {
+  const _PircMessageHighlight({
+    required this.borderRadius,
+    required this.child,
+  });
+
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = _PircMessageHighlightScope.maybeOf(context);
+    if (scope == null) return child;
+    return AnimatedBuilder(
+      animation: scope.selection,
+      child: child,
+      builder: (context, child) => _MessageHighlightLayer(
+        selected: scope.selection.value.clamp(0.0, 1.0),
+        focusHighlight: scope.focusHighlight,
+        borderRadius: borderRadius,
+        child: child!,
+      ),
+    );
+  }
+}
+
 /// Wraps a message bubble or document body with the shared message actions.
 ///
 /// A long press, secondary click (right-click) or the keyboard menu key
 /// (`Shift+F10` / ContextMenu) opens the pirc message menu near [child]. The
-/// message itself never moves or scales. A touch long press distinguishes the
-/// selected message with a restrained background, focus ring and scrim; a
-/// desktop right-click opens the anchored menu with a simpler fade and no
-/// scrim. The menu enters from the message anchor and fades out on exit, with
+/// message itself never moves or scales. A touch long press marks the selected
+/// message with a restrained token tint and scrim; the accent focus ring is
+/// reserved for keyboard focus. A desktop right-click opens the anchored menu
+/// with a simpler fade and no scrim. A Chat message paints the tint and
+/// keyboard ring on its bubble shape through [highlightDescendant] instead of
+/// wrapping the whole row. The menu enters from the message anchor and fades
+/// out on exit, with
 /// reduced motion keeping a linear fade and motion off jumping straight to the
 /// end state. Closing by tapping outside, Escape or Back restores focus. On a
 /// narrow window with too little room around the anchor the menu uses
@@ -155,6 +250,7 @@ class PircMessageActions extends StatefulWidget {
     this.barrierLabel,
     this.enabled = true,
     this.liftOnOpen = true,
+    this.highlightDescendant = false,
     this.onMenuOpenChanged,
     this.focusNode,
     this.autofocus = false,
@@ -199,10 +295,16 @@ class PircMessageActions extends StatefulWidget {
 
   final bool enabled;
 
-  /// Whether a touch long press emphasizes the selected message with the
-  /// restrained selection background and focus ring while the menu is open.
-  /// The message itself never translates or scales.
+  /// Whether a touch long press marks the selected message with the
+  /// restrained selection tint while the menu is open. The message itself
+  /// never translates or scales.
   final bool liftOnOpen;
+
+  /// Whether the selected tint and keyboard focus ring are painted by a
+  /// descendant [_PircMessageHighlight] instead of around [child]. A Chat
+  /// message uses this to tint only the bubble and keep the whole row's
+  /// gestures and anchor.
+  final bool highlightDescendant;
 
   /// Reports menu visibility so a revealing body can pause its playback.
   final ValueChanged<bool>? onMenuOpenChanged;
@@ -546,44 +648,25 @@ class _PircMessageActionsState extends State<PircMessageActions>
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
-    final colors = PircColorTokens.of(context);
     Widget content = KeyedSubtree(key: _targetKey, child: widget.child);
-    content = AnimatedBuilder(
-      animation: _selectionController,
-      child: content,
-      builder: (context, child) {
-        final selected = _selectionController.value.clamp(0.0, 1.0);
-        final focus = _focusHighlight ? 1.0 : selected;
-        Widget decorated = child!;
-        if (selected > 0) {
-          final fill = colors['fill.hover'];
-          decorated = DecoratedBox(
-            key: _messageSelectionBackgroundKey,
-            decoration: BoxDecoration(
-              color: fill.withValues(alpha: fill.a * selected),
-              borderRadius: BorderRadius.circular(PircRadius.lg),
-            ),
-            child: decorated,
-          );
-        }
-        if (focus > 0) {
-          final accent = colors['accent.default'];
-          decorated = DecoratedBox(
-            key: _messageFocusRingKey,
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(PircRadius.lg),
-              border: Border.all(
-                color: accent.withValues(alpha: accent.a * focus),
-                width: PircSize.strokeFocus,
-              ),
-            ),
-            child: decorated,
-          );
-        }
-        return decorated;
-      },
-    );
+    if (widget.highlightDescendant) {
+      content = _PircMessageHighlightScope(
+        selection: _selectionController,
+        focusHighlight: _focusHighlight,
+        child: content,
+      );
+    } else {
+      content = AnimatedBuilder(
+        animation: _selectionController,
+        child: content,
+        builder: (context, child) => _MessageHighlightLayer(
+          selected: _selectionController.value.clamp(0.0, 1.0),
+          focusHighlight: _focusHighlight,
+          borderRadius: BorderRadius.circular(PircRadius.lg),
+          child: child!,
+        ),
+      );
+    }
     if (widget.menuLabel != null) {
       content = Semantics(
         container: true,

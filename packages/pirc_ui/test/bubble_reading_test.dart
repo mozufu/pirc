@@ -58,6 +58,8 @@ class _ReadingHost extends StatefulWidget {
     this.shareLabel = 'Share message',
     this.onShareWhole,
     this.mine = false,
+    this.avatar,
+    this.name,
   });
 
   final Object text;
@@ -73,6 +75,8 @@ class _ReadingHost extends StatefulWidget {
   final String? shareLabel;
   final VoidCallback? onShareWhole;
   final bool mine;
+  final Widget? avatar;
+  final String? name;
 
   @override
   State<_ReadingHost> createState() => _ReadingHostState();
@@ -102,7 +106,12 @@ class _ReadingHostState extends State<_ReadingHost> {
       onShareWhole: widget.onShareWhole,
       child: widget.mine
           ? Bubble.mine(text: widget.text, meta: widget.meta)
-          : Bubble(text: widget.text, meta: widget.meta),
+          : Bubble(
+              text: widget.text,
+              meta: widget.meta,
+              avatar: widget.avatar,
+              name: widget.name,
+            ),
     );
   }
 }
@@ -150,9 +159,9 @@ double? _menuOpacity(WidgetTester tester, Finder menu) {
   return tester.widget<Opacity>(opacities.first).opacity;
 }
 
-Color _selectionBackground(WidgetTester tester) {
+Color _selectionHighlight(WidgetTester tester) {
   final box = tester.widget<DecoratedBox>(
-    find.byKey(const ValueKey('pirc-message-selection-background')),
+    find.byKey(const ValueKey('pirc-message-selection-highlight')),
   );
   return (box.decoration as BoxDecoration).color!;
 }
@@ -915,7 +924,7 @@ void main() {
     await gesture.up();
     await tester.pump();
     expect(
-      find.byKey(const ValueKey('pirc-message-selection-background')),
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
       findsNothing,
     );
     await tester.pump(const Duration(milliseconds: 75));
@@ -933,12 +942,10 @@ void main() {
       findsNothing,
     );
 
-    final midBackground = _selectionBackground(tester);
+    final midBackground = _selectionHighlight(tester);
     expect(midBackground.a, greaterThan(0));
-    expect(midBackground.a, lessThan(colors['fill.hover']!.a));
-    final midFocus = _selectionFocus(tester);
-    expect(midFocus.a, greaterThan(0));
-    expect(midFocus.a, lessThan(colors['accent.default']!.a));
+    expect(midBackground.a, lessThan(colors['fill.active']!.a));
+    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
 
     final opacity = _menuOpacity(tester, menu)!;
     expect(opacity, greaterThan(0));
@@ -955,11 +962,11 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('pirc-message-selection-background')),
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
       findsOneWidget,
     );
-    expect(_selectionBackground(tester), colors['fill.hover']);
-    expect(_selectionFocus(tester), colors['accent.default']);
+    expect(_selectionHighlight(tester), colors['fill.active']);
+    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
     expect(tester.getRect(bubble), messageRect);
     expect(tester.getRect(bodyText), textRect);
     final menuRect = tester.getRect(menu);
@@ -1003,19 +1010,112 @@ void main() {
       ),
       findsNothing,
     );
-    final exitingBackground = _selectionBackground(tester);
+    final exitingBackground = _selectionHighlight(tester);
     expect(exitingBackground.a, greaterThan(0));
-    expect(exitingBackground.a, lessThan(colors['fill.hover']!.a));
+    expect(exitingBackground.a, lessThan(colors['fill.active']!.a));
 
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
     expect(
-      find.byKey(const ValueKey('pirc-message-selection-background')),
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
       findsNothing,
     );
     expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
     expect(tester.getRect(bubble), messageRect);
     expect(tester.getRect(bodyText), textRect);
+  });
+
+  testWidgets('touch selection highlights only the Chat bubble shape and '
+      'never wraps the avatar with a focus ring', (tester) async {
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        name: 'Pot',
+        avatar: const CircleAvatar(radius: 14),
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+      ),
+      size: const Size(700, 900),
+    );
+    final colors = PircTheme.colors(Brightness.light);
+    final bodyText = find.text('Hello world');
+    final bubble = find.byType(Bubble);
+    final avatar = find.byType(CircleAvatar);
+    final actions = find.byType(PircMessageActions);
+    final actionsRect = tester.getRect(actions);
+    final bubbleRect = tester.getRect(bubble);
+    final avatarRect = tester.getRect(avatar);
+    expect(actionsRect.width, bubbleRect.width);
+
+    final gesture = await _beginLongPressMenu(tester, bodyText);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 75));
+    final highlightFinder = find.byKey(
+      const ValueKey('pirc-message-selection-highlight'),
+    );
+    expect(highlightFinder, findsOneWidget);
+    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
+    final midHighlightRect = tester.getRect(highlightFinder);
+    expect(midHighlightRect.width, lessThan(actionsRect.width));
+    expect(midHighlightRect.left, greaterThanOrEqualTo(avatarRect.right));
+    expect(midHighlightRect.right, lessThan(actionsRect.right));
+
+    await tester.pumpAndSettle();
+    expect(_selectionHighlight(tester), colors['fill.active']);
+    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
+    expect(tester.getRect(highlightFinder), midHighlightRect);
+    final highlight =
+        tester.widget<DecoratedBox>(highlightFinder).decoration
+            as BoxDecoration;
+    expect(
+      highlight.borderRadius,
+      const BorderRadius.only(
+        topLeft: Radius.circular(18),
+        topRight: Radius.circular(18),
+        bottomLeft: Radius.circular(6),
+        bottomRight: Radius.circular(18),
+      ),
+    );
+    expect(tester.getRect(bubble), bubbleRect);
+  });
+
+  testWidgets('keyboard focus ring on a Chat bubble follows the bubble shape, '
+      'not the full row', (tester) async {
+    final previous = FocusManager.instance.highlightStrategy;
+    addTearDown(() => FocusManager.instance.highlightStrategy = previous);
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        name: 'Pot',
+        avatar: const CircleAvatar(radius: 14),
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+      ),
+      size: const Size(700, 900),
+    );
+    final actionsRect = tester.getRect(find.byType(PircMessageActions));
+    final avatarRect = tester.getRect(find.byType(CircleAvatar));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump();
+    final ringFinder = find.byKey(const ValueKey('pirc-message-focus-ring'));
+    expect(ringFinder, findsOneWidget);
+    expect(
+      _selectionFocus(tester),
+      PircTheme.colors(Brightness.light)['accent.default'],
+    );
+    final ringRect = tester.getRect(ringFinder);
+    expect(ringRect.width, lessThan(actionsRect.width));
+    expect(ringRect.left, greaterThanOrEqualTo(avatarRect.right));
+    expect(
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
+      findsNothing,
+    );
   });
 
   testWidgets('desktop right click opens a simpler anchored menu with no '
@@ -1052,7 +1152,7 @@ void main() {
       findsNothing,
     );
     expect(
-      find.byKey(const ValueKey('pirc-message-selection-background')),
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
       findsNothing,
     );
     expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
@@ -1118,11 +1218,11 @@ void main() {
         ),
         findsNothing,
       );
-      final background = _selectionBackground(tester);
+      final background = _selectionHighlight(tester);
       expect(background.a, greaterThan(0));
       expect(
         background.a,
-        lessThan(PircTheme.colors(Brightness.light)['fill.hover']!.a),
+        lessThan(PircTheme.colors(Brightness.light)['fill.active']!.a),
       );
       await tester.pumpAndSettle();
       expect(_menuOpacity(tester, menu), 1);
@@ -1139,7 +1239,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(menu, findsNothing);
       expect(
-        find.byKey(const ValueKey('pirc-message-selection-background')),
+        find.byKey(const ValueKey('pirc-message-selection-highlight')),
         findsNothing,
       );
       expect(tester.getRect(find.byType(Bubble)), messageRect);
@@ -1171,15 +1271,14 @@ void main() {
       findsNothing,
     );
     final colors = PircTheme.colors(Brightness.light);
-    expect(_selectionBackground(tester), colors['fill.hover']);
-    expect(_selectionFocus(tester), colors['accent.default']);
+    expect(_selectionHighlight(tester), colors['fill.active']);
     expect(tester.getRect(find.byType(Bubble)), messageRect);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(menu, findsNothing);
     expect(
-      find.byKey(const ValueKey('pirc-message-selection-background')),
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
       findsNothing,
     );
     expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
@@ -1204,11 +1303,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('pirc-message-selection-background')),
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
       findsNothing,
     );
     expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
     expect(tester.getRect(find.text('Still message')), messageRect);
+  });
+
+  testWidgets('keyboard focus shows the accent focus ring while touch '
+      'selection does not', (tester) async {
+    final previous = FocusManager.instance.highlightStrategy;
+    addTearDown(() => FocusManager.instance.highlightStrategy = previous);
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    final focus = FocusNode(debugLabel: 'message');
+    addTearDown(focus.dispose);
+    await _pump(
+      tester,
+      PircMessageActions(
+        focusNode: focus,
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        onSelectText: () {},
+        child: const Text('Keyboard focus'),
+      ),
+      size: const Size(700, 900),
+    );
+    focus.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('pirc-message-focus-ring')),
+      findsOneWidget,
+    );
+    expect(
+      _selectionFocus(tester),
+      PircTheme.colors(Brightness.light)['accent.default'],
+    );
+    expect(
+      find.byKey(const ValueKey('pirc-message-selection-highlight')),
+      findsNothing,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pirc-message-focus-ring')), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+    expect(
+      find.byKey(const ValueKey('pirc-message-focus-ring')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('right click opens the menu and Esc closes it in place', (
