@@ -244,6 +244,31 @@ void main() {
     expect(distributorValue.right, lessThanOrEqualTo(288));
   }, tags: ['fonts']);
 
+  appTest('General time zone note wraps at 320 with large text', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      width: 320,
+      height: 3200,
+      location: '/settings/general',
+      saved: narrowSaved('en'),
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    const note =
+        'The calendar shows times and creates events and tasks in this '
+        'time zone.';
+    final text = find.text(note);
+    expect(text, findsOneWidget);
+    expect(tester.widget<Text>(text).maxLines, isNull);
+    final rect = tester.getRect(text);
+    expect(rect.left, greaterThanOrEqualTo(32));
+    expect(rect.right, lessThanOrEqualTo(288));
+  });
+
   appTest('settings navigation rows use the shared icon sizes and chevrons', (
     tester,
   ) async {

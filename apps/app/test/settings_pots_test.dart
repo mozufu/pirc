@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/settings/settings_widgets.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -330,6 +331,7 @@ void main() {
     tester,
   ) async {
     final (gateway, _) = await _pump(tester, PotsSettingsFixture());
+    expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.text('Pots'), findsOneWidget);
     expect(find.text('Tap one to open its settings'), findsOneWidget);
     // This month's money and today's tokens of the pot rows only, in the
@@ -607,6 +609,33 @@ void main() {
     expect(find.text('Tap one to open its settings'), findsNothing);
     expect(find.text(r'4 pots · this month $12.40 / $50'), findsOneWidget);
     expect(_location(container).path, '/settings');
+  });
+
+  appTest('a failed settings read uses the shared grouped error and retry', (
+    tester,
+  ) async {
+    var fail = true;
+    final fixture = PotsSettingsFixture();
+    final gateway = fixture.install();
+    gateway.json['GET /api/pots/settings'] = (_) =>
+        fail ? apiError(500, 'internal') : {'settings': fixture.settings};
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 1400,
+      location: _page,
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      reduceMotion: true,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('The list could not be loaded.'), findsOneWidget);
+    expect(find.byType(SettingsErrorState), findsOneWidget);
+    fail = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsErrorState), findsNothing);
+    expect(find.byKey(const ValueKey('pots-caps')), findsOneWidget);
   });
 
   group('reader model', () {

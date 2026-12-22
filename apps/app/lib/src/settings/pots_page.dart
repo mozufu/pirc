@@ -220,247 +220,201 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     final readerValue = ref.watch(readerModelProvider);
     final reader = readerValue.value;
     final models = ref.watch(modelsProvider).value ?? const <ModelInfo>[];
+    final actions = [
+      IconButton(
+        key: const ValueKey('pots-new'),
+        tooltip: l10n.newPotTitle,
+        onPressed: () => context.go(chatLocation(newPotKey)),
+        icon: const Icon(LucideIcons.userPlus, size: PircSize.iconBar),
+      ),
+    ];
+    SettingsPage page(List<Widget> children) => SettingsPage(
+      key: const ValueKey('pots-settings'),
+      title: l10n.settingsPots,
+      subtitle: l10n.potsPageSubtitle,
+      actions: actions,
+      listKey: const ValueKey('pots-settings-scroll'),
+      children: children,
+    );
 
-    final Widget body;
     if (limits == null || list == null) {
       final failed = limitsValue.hasError || listValue.hasError;
-      body = failed
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  Text(l10n.listFailed),
-                  OutlinedButton(
-                    onPressed: () {
-                      ref.invalidate(potLimitsProvider);
-                      ref.invalidate(potListProvider);
-                    },
-                    child: Text(l10n.retry),
-                  ),
-                ],
-              ),
-            )
-          : const Center(child: PircProgress(size: PircProgressSize.block));
-    } else {
-      final active = [
-        for (final pot in list)
-          if (pot.state != 'archived') pot,
-      ];
-      final archived = [
-        for (final pot in list)
-          if (pot.state == 'archived') pot,
-      ];
-      body = ListView(
-        key: const ValueKey('pots-settings-scroll'),
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          GroupLabel(l10n.potsTotals),
-          _Totals(limits: limits),
-          const SizedBox(height: 8),
-          GroupedList(
-            children: [
-              _ValueRow(
-                key: const ValueKey('pots-caps'),
-                title: l10n.potsCaps,
-                value: capsText(context, limits),
-                onTap: () => _showLimitsSheet(
-                  context,
-                  title: l10n.potsCaps,
-                  builder: (start) => _CapsSheet(start: start),
-                ),
-              ),
-              _ValueRow(
-                key: const ValueKey('pots-exhausted'),
-                title: l10n.potsExhausted,
-                value: limits.onExhausted == 'pause_all'
-                    ? l10n.potsExhaustedPause
-                    : l10n.potsExhaustedAsk,
-                onTap: () => _showLimitsSheet(
-                  context,
-                  title: l10n.potsExhausted,
-                  builder: (start) => _ExhaustedSheet(start: start),
-                ),
-              ),
-              _ValueRow(
-                key: const ValueKey('pots-retention'),
-                title: l10n.potsRetention,
-                value: l10n.potsRetentionDays(limits.activityRetentionDays),
-                onTap: () => _showLimitsSheet(
-                  context,
-                  title: l10n.potsRetention,
-                  builder: (start) => _RetentionSheet(start: start),
-                ),
-              ),
-              GroupedSwitchRow(
-                key: const ValueKey('pots-api-equivalent'),
-                title: l10n.potsApiEquivalent,
-                subtitle: l10n.potsApiEquivalentDetail,
-                wrapSubtitle: true,
-                value: limits.countSubscriptionMoney,
-                onChanged: _saving
-                    ? null
-                    : (value) => _setApiEquivalent(limits, value),
-              ),
-            ],
-          ),
-          if (_error != null)
-            GroupNote(_error!, error: true, key: const ValueKey('pots-error')),
-          GroupNote(l10n.potsCapsNote),
-          GroupLabel(l10n.potsReaderGroup),
-          GroupedList(
-            children: [
-              _ValueRow(
-                key: const ValueKey('pots-reader-model'),
-                title: l10n.potsReaderModel,
-                value: _readerText(l10n, models, readerValue),
-                onTap: _readerSaving
-                    ? null
-                    : reader != null
-                    ? () => _pickReader(reader, models)
-                    : readerValue.hasError
-                    ? () => ref.invalidate(readerModelProvider)
-                    : null,
-              ),
-            ],
-          ),
-          if (_readerConflict)
-            GroupNote(
-              l10n.potsReaderModelConflict,
-              key: const ValueKey('pots-reader-conflict'),
-            ),
-          if (_readerError != null)
-            GroupNote(
-              _readerError!,
-              error: true,
-              key: const ValueKey('pots-reader-error'),
-            ),
-          GroupNote(l10n.potsReaderModelNote),
-          GroupLabel(l10n.settingsPotsCount(active.length)),
-          if (active.isEmpty)
-            GroupNote(l10n.potsNone)
-          else
-            GroupedList(
-              children: [
-                for (final pot in active)
-                  GroupedRow(
-                    key: ValueKey('pots-row-${pot.id}'),
-                    leading: PotAvatar(
-                      pot: _summary(pot),
-                      size: AvatarSize.md,
-                      withStatus: true,
-                      ring: colors['surface.grouped'],
-                    ),
-                    titleWidget: _NameLine(
-                      name: pot.name,
-                      intro: pot.work.intro,
-                    ),
-                    subtitle: _potLine(context, ref, pot),
-                    trailing: const SettingsChevron(),
-                    onTap: () => context.go(potSettingsLocation(pot.id)),
-                  ),
-              ],
-            ),
-          if (archived.isNotEmpty) ...[
-            GroupLabel(l10n.potsArchived),
-            GroupedList(
-              children: [
-                for (final pot in archived)
-                  GroupedRow(
-                    key: ValueKey('pots-archived-${pot.id}'),
-                    leading: PotAvatar(pot: _summary(pot), size: AvatarSize.md),
-                    title: pot.name,
-                    subtitle: pot.updatedAt > 0
-                        ? l10n.potsArchivedOn(
-                            DateFormat.Md(
-                              Localizations.localeOf(context).toLanguageTag(),
-                            ).format(
-                              DateTime.fromMillisecondsSinceEpoch(
-                                pot.updatedAt,
-                              ),
-                            ),
-                          )
-                        : l10n.potsArchived,
-                    trailing: FilledButton(
-                      key: ValueKey('pots-restore-${pot.id}'),
-                      style: plainButtonStyle(context).copyWith(
-                        minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
-                        padding: const WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 14),
-                        ),
-                        textStyle: WidgetStatePropertyAll(
-                          Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontSize: PircType.buttonSmall.size,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      onPressed: _restoring.contains(pot.id)
-                          ? null
-                          : () => _restore(pot),
-                      child: Text(l10n.potsRestore),
-                    ),
-                    onTap: () => context.go(chatLocation(potChatKey(pot.id))),
-                  ),
-              ],
-            ),
-            if (_restoreError != null)
-              GroupNote(
-                _restoreError!,
-                error: true,
-                key: const ValueKey('pots-restore-error'),
-              ),
-          ],
-        ],
-      );
+      return page([
+        if (failed)
+          SettingsErrorState(
+            message: l10n.listFailed,
+            retryLabel: l10n.retry,
+            onRetry: () {
+              ref.invalidate(potLimitsProvider);
+              ref.invalidate(potListProvider);
+            },
+          )
+        else
+          const SettingsLoading(),
+      ]);
     }
 
-    return Scaffold(
-      key: const ValueKey('pots-settings'),
-      backgroundColor: colors['surface.grouped'],
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final active = [
+      for (final pot in list)
+        if (pot.state != 'archived') pot,
+    ];
+    final archived = [
+      for (final pot in list)
+        if (pot.state == 'archived') pot,
+    ];
+    return page([
+      GroupLabel(l10n.potsTotals),
+      _Totals(limits: limits),
+      const SizedBox(height: 8),
+      GroupedList(
+        children: [
+          _ValueRow(
+            key: const ValueKey('pots-caps'),
+            title: l10n.potsCaps,
+            value: capsText(context, limits),
+            onTap: () => _showLimitsSheet(
+              context,
+              title: l10n.potsCaps,
+              builder: (start) => _CapsSheet(start: start),
+            ),
+          ),
+          _ValueRow(
+            key: const ValueKey('pots-exhausted'),
+            title: l10n.potsExhausted,
+            value: limits.onExhausted == 'pause_all'
+                ? l10n.potsExhaustedPause
+                : l10n.potsExhaustedAsk,
+            onTap: () => _showLimitsSheet(
+              context,
+              title: l10n.potsExhausted,
+              builder: (start) => _ExhaustedSheet(start: start),
+            ),
+          ),
+          _ValueRow(
+            key: const ValueKey('pots-retention'),
+            title: l10n.potsRetention,
+            value: l10n.potsRetentionDays(limits.activityRetentionDays),
+            onTap: () => _showLimitsSheet(
+              context,
+              title: l10n.potsRetention,
+              builder: (start) => _RetentionSheet(start: start),
+            ),
+          ),
+          GroupedSwitchRow(
+            key: const ValueKey('pots-api-equivalent'),
+            title: l10n.potsApiEquivalent,
+            subtitle: l10n.potsApiEquivalentDetail,
+            wrapSubtitle: true,
+            value: limits.countSubscriptionMoney,
+            onChanged: _saving
+                ? null
+                : (value) => _setApiEquivalent(limits, value),
+          ),
+        ],
+      ),
+      if (_error != null)
+        GroupNote(_error!, error: true, key: const ValueKey('pots-error')),
+      GroupNote(l10n.potsCapsNote),
+      GroupLabel(l10n.potsReaderGroup),
+      GroupedList(
+        children: [
+          _ValueRow(
+            key: const ValueKey('pots-reader-model'),
+            title: l10n.potsReaderModel,
+            value: _readerText(l10n, models, readerValue),
+            onTap: _readerSaving
+                ? null
+                : reader != null
+                ? () => _pickReader(reader, models)
+                : readerValue.hasError
+                ? () => ref.invalidate(readerModelProvider)
+                : null,
+          ),
+        ],
+      ),
+      if (_readerConflict)
+        GroupNote(
+          l10n.potsReaderModelConflict,
+          key: const ValueKey('pots-reader-conflict'),
+        ),
+      if (_readerError != null)
+        GroupNote(
+          _readerError!,
+          error: true,
+          key: const ValueKey('pots-reader-error'),
+        ),
+      GroupNote(l10n.potsReaderModelNote),
+      GroupLabel(l10n.settingsPotsCount(active.length)),
+      if (active.isEmpty)
+        GroupNote(l10n.potsNone)
+      else
+        GroupedList(
           children: [
-            PircTopBar(
-              title: l10n.settingsPots,
-              subtitle: l10n.potsPageSubtitle,
-              leading: IconButton(
-                tooltip: l10n.back,
-                color: colors['text.secondary'],
-                onPressed: () =>
-                    context.canPop() ? context.pop() : context.go('/settings'),
-                icon: const Icon(
-                  LucideIcons.chevronLeft,
-                  size: PircSize.iconBar,
+            for (final pot in active)
+              GroupedRow(
+                key: ValueKey('pots-row-${pot.id}'),
+                leading: PotAvatar(
+                  pot: _summary(pot),
+                  size: AvatarSize.md,
+                  withStatus: true,
+                  ring: colors['surface.grouped'],
                 ),
+                titleWidget: _NameLine(name: pot.name, intro: pot.work.intro),
+                subtitle: _potLine(context, ref, pot),
+                trailing: const SettingsChevron(),
+                onTap: () => context.go(potSettingsLocation(pot.id)),
               ),
-              actions: [
-                IconButton(
-                  key: const ValueKey('pots-new'),
-                  tooltip: l10n.newPotTitle,
-                  color: colors['text.primary'],
-                  onPressed: () => context.go(chatLocation(newPotKey)),
-                  icon: const Icon(
-                    LucideIcons.userPlus,
-                    size: PircSize.iconBar,
-                  ),
-                ),
-              ],
-            ),
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: body,
-                ),
-              ),
-            ),
           ],
         ),
-      ),
-    );
+      if (archived.isNotEmpty) ...[
+        GroupLabel(l10n.potsArchived),
+        GroupedList(
+          children: [
+            for (final pot in archived)
+              GroupedRow(
+                key: ValueKey('pots-archived-${pot.id}'),
+                leading: PotAvatar(pot: _summary(pot), size: AvatarSize.md),
+                title: pot.name,
+                subtitle: pot.updatedAt > 0
+                    ? l10n.potsArchivedOn(
+                        DateFormat.Md(
+                          Localizations.localeOf(context).toLanguageTag(),
+                        ).format(
+                          DateTime.fromMillisecondsSinceEpoch(pot.updatedAt),
+                        ),
+                      )
+                    : l10n.potsArchived,
+                trailing: FilledButton(
+                  key: ValueKey('pots-restore-${pot.id}'),
+                  style: plainButtonStyle(context).copyWith(
+                    minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    textStyle: WidgetStatePropertyAll(
+                      Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontSize: PircType.buttonSmall.size,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  onPressed: _restoring.contains(pot.id)
+                      ? null
+                      : () => _restore(pot),
+                  child: Text(l10n.potsRestore),
+                ),
+                onTap: () => context.go(chatLocation(potChatKey(pot.id))),
+              ),
+          ],
+        ),
+        if (_restoreError != null)
+          GroupNote(
+            _restoreError!,
+            error: true,
+            key: const ValueKey('pots-restore-error'),
+          ),
+      ],
+    ]);
   }
 }
 
@@ -695,7 +649,6 @@ class _ValueRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final enabled = onTap != null;
     return LayoutBuilder(
@@ -711,8 +664,8 @@ class _ValueRow extends StatelessWidget {
           value,
           maxLines: stacked ? null : 1,
           overflow: stacked ? null : TextOverflow.ellipsis,
-          textAlign: stacked ? TextAlign.start : TextAlign.end,
-          style: text.bodyMedium?.copyWith(color: colors['text.muted']),
+          textAlign: TextAlign.end,
+          style: text.bodyMedium,
         );
         final content = ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),

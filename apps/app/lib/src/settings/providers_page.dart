@@ -101,12 +101,19 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     final snapshot = ref.watch(providersProvider);
     final children = switch (snapshot) {
       AsyncValue(:final error?) when error is! NotConnected => [
-        SettingsErrorState(message: l10n.listFailed, detail: '$error'),
+        SettingsErrorState(
+          message: l10n.listFailed,
+          detail: '$error',
+          retryLabel: l10n.retry,
+          onRetry: () => ref.invalidate(providersProvider),
+        ),
       ],
       AsyncValue(:final value) when value == null && !snapshot.isLoading => [
         AccessCard(
           capabilities: const ['providers'],
           reason: l10n.accessProvidersReason,
+          title: l10n.capabilityProviders,
+          icon: LucideIcons.cpu,
         ),
       ],
       AsyncValue(:final value?) => [
@@ -147,7 +154,12 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         ),
       ],
       AsyncValue(:final error?) => [
-        SettingsErrorState(message: l10n.listFailed, detail: '$error'),
+        SettingsErrorState(
+          message: l10n.listFailed,
+          detail: '$error',
+          retryLabel: l10n.retry,
+          onRetry: () => ref.invalidate(providersProvider),
+        ),
       ],
       _ => [const SettingsLoading()],
     };

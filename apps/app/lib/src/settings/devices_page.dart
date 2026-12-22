@@ -304,7 +304,12 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
           }
         case AsyncValue(:final error?):
           children.add(
-            SettingsErrorState(message: l10n.listFailed, detail: '$error'),
+            SettingsErrorState(
+              message: l10n.listFailed,
+              detail: '$error',
+              retryLabel: l10n.retry,
+              onRetry: () => ref.invalidate(devicesProvider),
+            ),
           );
         default:
           children.add(const SettingsLoading());

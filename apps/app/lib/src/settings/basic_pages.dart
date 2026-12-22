@@ -187,6 +187,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               key: const Key('time-zone'),
               title: _zoneLabel(l10n, ref, ref.watch(timeZoneProvider)),
               subtitle: l10n.timeZoneNote,
+              wrapSubtitle: true,
               trailing: const SettingsChevron(),
               onTap: () => _pickTimeZone(context, ref),
             ),

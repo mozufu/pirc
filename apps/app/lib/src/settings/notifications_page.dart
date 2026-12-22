@@ -866,7 +866,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
               onPressed: () => _system?.openSettings(),
-              child: Text(l10n.pushOpenSystemSettings),
+              child: Text(
+                l10n.pushOpenSystemSettings,
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
         ),

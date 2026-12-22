@@ -10,13 +10,17 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({
     super.key,
     required this.title,
+    this.subtitle = '',
     required this.children,
     this.actions,
+    this.listKey,
   });
 
   final String title;
+  final String subtitle;
   final List<Widget> children;
   final List<Widget>? actions;
+  final Key? listKey;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +46,7 @@ class SettingsPage extends StatelessWidget {
       backgroundColor: colors['surface.grouped'],
       appBar: PircTopBar.appBar(
         title: title,
+        subtitle: subtitle,
         backgroundColor: colors['surface.grouped'],
         actions: actions ?? const [],
       ),
@@ -50,6 +55,7 @@ class SettingsPage extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
+            key: listKey,
             padding: const EdgeInsets.only(bottom: PircSpacing.stackXl),
             children: grouped,
           ),

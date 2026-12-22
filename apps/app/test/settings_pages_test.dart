@@ -156,7 +156,11 @@ void main() {
   group('providers', () {
     appTest('without the grant, it asks for access', (tester) async {
       await _page(tester, 'providers', (_) {});
-      expect(find.text('Approval needed'), findsOneWidget);
+      expect(
+        find.text('Change model providers and their credentials'),
+        findsOneWidget,
+      );
+      expect(find.text('Approval needed'), findsNothing);
     });
 
     appTest('lists providers and accounts; sets the default model', (
@@ -196,15 +200,45 @@ void main() {
       await _page(tester, 'providers', (g) {
         g.json['GET /api/providers'] = (_) => _snapshot;
       }, web: true);
-      expect(find.text('Approval needed'), findsNothing);
+      expect(
+        find.text('Change model providers and their credentials'),
+        findsNothing,
+      );
       expect(find.text('OpenRouter'), findsOneWidget);
     });
 
-    appTest('failed', (tester) async {
-      await _page(tester, 'providers', (g) {
-        g.json['GET /api/providers'] = (_) => apiError(500, 'internal');
+    appTest('failed, then retried from the grouped error row', (tester) async {
+      var fail = true;
+      final g = await _page(tester, 'providers', (g) {
+        g.json['GET /api/providers'] = (_) =>
+            fail ? apiError(500, 'internal') : _snapshot;
       }, granted: ['providers']);
       expect(find.text('The list could not be loaded.'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('The list could not be loaded.'), findsNothing);
+      expect(find.text('OpenRouter'), findsOneWidget);
+      expect(g.sent('GET', '/api/providers'), hasLength(2));
+    });
+  });
+
+  group('devices', () {
+    appTest('failed, then retried from the grouped error row', (tester) async {
+      var fail = true;
+      final g = await _page(tester, 'devices', (g) {
+        g.json['GET /api/devices'] = (_) => fail
+            ? apiError(500, 'internal')
+            : {'devices': <Object?>[], 'pendingRevocations': <Object?>[]};
+      }, granted: ['devices:read', 'devices:revoke', 'devices:pair']);
+      expect(find.text('The list could not be loaded.'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('The list could not be loaded.'), findsNothing);
+      expect(g.sent('GET', '/api/devices'), hasLength(2));
     });
   });
 

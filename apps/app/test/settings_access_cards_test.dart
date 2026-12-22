@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -117,7 +118,9 @@ void main() {
 
     expect(find.byType(Card), findsNothing);
     expect(find.byType(AccessCard), findsOneWidget);
-    expect(find.text('需要核准'), findsOneWidget);
+    expect(find.text('變更模型供應商與憑證'), findsOneWidget);
+    expect(find.text('需要核准'), findsNothing);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
     final ask = find.widgetWithText(FilledButton, '請求存取');
     final rect = tester.getRect(ask);
     expect(rect.left, greaterThanOrEqualTo(16));
