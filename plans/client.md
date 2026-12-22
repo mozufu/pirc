@@ -200,8 +200,27 @@ the Gateway's answer replaces it about 0.4-0.5 s later. The runs before the thir
 the cold ones (no saved answer or no controlling worker) and show no gain. Method: the
 app's `pirc.startup` marks read through a Chrome DevTools driver against a real
 Gateway and node (not a stub); a proxy in front adds the delay per request; each run
-starts a new page in the same profile. macOS and Android were not measured; the Web
+starts a new page in the same profile. The Web
 numbers are headless Chrome on one laptop, so read the ratios, not the milliseconds.
+
+**Native cold starts (`996afbde`).** Each cell lists median milliseconds for
+the chat list, conversation and Work list, in that order, over five launches
+per case. Online requests each had 300 ms of added latency. The clock starts
+in `main` and ends at the content's post-frame callback, not screen presentation.
+The isolated app used persistent snapshots, a local Gateway and node, and
+a test-only initial route for the conversation. Offline means the fixture
+proxy was unavailable.
+
+| Platform             | Empty, fresh     | Saved, first | Saved, fresh     | Offline, saved |
+| -------------------- | ---------------- | ------------ | ---------------- | -------------- |
+| macOS 15.7.7 profile | 727 / 1029 / 716 | 83 / 90 / 80 | 715 / 1022 / 723 | 81 / 68 / 51   |
+| macOS 15.7.7 release | 729 / 1029 / 723 | 86 / 91 / 81 | 727 / 1006 / 725 | 87 / 83 / 82   |
+
+Without added latency the Gateway sometimes beat the disk read. Offline
+launches showed saved content only. The macOS fixture used an isolated login
+keychain entry because no development signing identity was available; these
+timings do not measure the production data-protection keychain. Raw results
+are outside Git in `startup/evidence/macos-996afbde/`.
 
 ## Rendering
 
