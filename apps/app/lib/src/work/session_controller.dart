@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../connection/connection.dart';
+import '../connection/hints.dart';
 import '../connection/storage.dart';
 import '../format.dart';
 import 'client_names.dart';
@@ -116,6 +117,7 @@ class SessionController extends Notifier<SessionView> {
   LeaseHeartbeat? _heartbeat;
   AppLifecycleListener? _lifecycle;
   bool _reloading = false;
+  bool _reloadAgain = false;
   bool _disposed = false;
 
   /// The last view emitted by [build] or the controllers, kept across a
@@ -149,10 +151,24 @@ class SessionController extends Notifier<SessionView> {
     final connection = status.connection;
     _disposed = false;
     _reloading = false;
+    _reloadAgain = false;
     listenSelf((_, next) => _view = next);
     ref.listen(
       webClientNameProvider,
       (_, name) => _heartbeat?.clientName = name,
+    );
+    // A verification update for this session rereads the snapshot; the
+    // session's own `run_checks_round` event does the same.
+    ref.listen(
+      hintRevisionsProvider.select(
+        (revisions) =>
+            revisions[HintRevisions.key(
+              'run_checks_changed',
+              sessionId: sessionId,
+            )] ??
+            0,
+      ),
+      (_, _) => unawaited(reload()),
     );
     final generation = ++_generation;
     ref.onDispose(_close);
@@ -254,28 +270,41 @@ class SessionController extends Notifier<SessionView> {
 
   /// Loads a new snapshot and continues the stream from its watermark; opens
   /// the session when its first snapshot had failed.
+  ///
+  /// A request while a read is in flight asks for one more read after it, so
+  /// an update that arrives while an earlier snapshot is on the wire is not
+  /// lost to that now-stale answer.
   Future<void> reload() async {
-    if (_reloading || _disposed) return;
+    if (_disposed) return;
+    if (_reloading) {
+      _reloadAgain = true;
+      return;
+    }
     final connection = _connection;
     if (connection == null) return;
     final generation = _generation;
-    if (_stream == null) {
-      _reloading = true;
-      try {
-        await _open(generation, connection);
-      } finally {
-        if (generation == _generation) _reloading = false;
-      }
-      return;
-    }
     _reloading = true;
+    _reloadAgain = false;
     try {
-      final snapshot = await _snapshot(connection, generation: generation);
-      if (snapshot != null && generation == _generation) {
-        _stream?.resumeFrom(snapshot.watermark);
-      }
+      do {
+        _reloadAgain = false;
+        if (_disposed || generation != _generation) return;
+        final active = _connection;
+        if (active == null) return;
+        if (_stream == null) {
+          await _open(generation, active);
+        } else {
+          final snapshot = await _snapshot(active, generation: generation);
+          if (snapshot != null && !_disposed && generation == _generation) {
+            _stream?.resumeFrom(snapshot.watermark);
+          }
+        }
+      } while (_reloadAgain && !_disposed && generation == _generation);
     } finally {
-      if (generation == _generation) _reloading = false;
+      if (generation == _generation) {
+        _reloading = false;
+        _reloadAgain = false;
+      }
     }
   }
 
@@ -288,6 +317,11 @@ class SessionController extends Notifier<SessionView> {
         }
         if (event.type == 'interaction_answered') {
           _applyInteractionAnswered(event.data);
+          return;
+        }
+        if (event.type == 'run_checks_round') {
+          // The round changed; only a fresh snapshot says its current outcome.
+          unawaited(reload());
           return;
         }
         final current = state.state;
@@ -628,6 +662,7 @@ class SessionController extends Notifier<SessionView> {
   void _close() {
     _disposed = true;
     _reloading = false;
+    _reloadAgain = false;
     _lifecycle?.dispose();
     _lifecycle = null;
     unawaited(_signals?.cancel());

@@ -21,6 +21,7 @@ const appHintKinds = {
   'updates',
   'devices',
   'threadReplies',
+  'runChecks',
 };
 
 /// A counter per hint type (`sessions_changed`, …). A list provider watches
@@ -35,12 +36,15 @@ class HintRevisions extends Notifier<Map<String, int>> {
   Map<String, int> build() => const {};
 
   /// The key a hint revision is kept under: [type], or [type] for one
-  /// [threadId] when the hint names a thread.
-  static String key(String type, {String? threadId}) =>
-      threadId == null ? type : '$type:$threadId';
+  /// [threadId] or [sessionId] when the hint names that record.
+  static String key(String type, {String? threadId, String? sessionId}) {
+    assert(threadId == null || sessionId == null);
+    final named = threadId ?? sessionId;
+    return named == null ? type : '$type:$named';
+  }
 
-  void bump(String type, {String? threadId}) {
-    final name = key(type, threadId: threadId);
+  void bump(String type, {String? threadId, String? sessionId}) {
+    final name = key(type, threadId: threadId, sessionId: sessionId);
     state = {...state, name: (state[name] ?? 0) + 1};
   }
 
@@ -55,10 +59,14 @@ class HintRevisions extends Notifier<Map<String, int>> {
   );
 }
 
-/// Watches the revision of [type] (for one [threadId] when the hint names
-/// it); use inside a provider that reads a list.
-int watchHint(Ref ref, String type, {String? threadId}) {
-  final name = HintRevisions.key(type, threadId: threadId);
+/// Watches the revision of [type] (for one [threadId] or [sessionId] when the
+/// hint names it); use inside a provider that reads a list.
+int watchHint(Ref ref, String type, {String? threadId, String? sessionId}) {
+  final name = HintRevisions.key(
+    type,
+    threadId: threadId,
+    sessionId: sessionId,
+  );
   return ref.watch(
     hintRevisionsProvider.select((revisions) => revisions[name] ?? 0),
   );
@@ -102,8 +110,8 @@ class HintsController extends Notifier<EventConnectionState> {
   void _onSignal(HintSignal signal) {
     final revisions = ref.read(hintRevisionsProvider.notifier);
     switch (signal) {
-      case HintArrived(:final type, :final threadId):
-        revisions.bump(type, threadId: threadId);
+      case HintArrived(:final type, :final threadId, :final sessionId):
+        revisions.bump(type, threadId: threadId, sessionId: sessionId);
       case HintsReadAgain():
         revisions.bumpAll();
       case HintConnectionChanged(state: final next):
