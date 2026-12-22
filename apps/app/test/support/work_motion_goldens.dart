@@ -117,7 +117,13 @@ void runWorkMotionGoldens({required bool chinese}) {
           final position = tester.state<ScrollableState>(scrollable).position;
           position.jumpTo(500);
           await tester.pump();
+          final readingRow = find.text(
+            chinese ? '檢查第 17 步的平板版面。' : 'Check the tablet layout at step 17.',
+            findRichText: true,
+          );
+          double? readingY;
           if (scene == WorkMotionScene.newMessages) {
+            readingY = tester.getTopLeft(readingRow).dy;
             (session.snapshot['history']! as List).add({
               'role': 'assistant',
               'content': [
@@ -137,6 +143,13 @@ void runWorkMotionGoldens({required bool chinese}) {
           }
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 200));
+          if (readingY != null) {
+            expect(
+              tester.getTopLeft(readingRow).dy,
+              closeTo(readingY, 0.5),
+              reason: 'Appending a reply must keep the reading row stationary.',
+            );
+          }
           expect(find.byKey(const ValueKey('work-jump-pill')), findsOneWidget);
           expect(
             find.text(
