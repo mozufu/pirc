@@ -143,10 +143,7 @@ void main() {
         _headerTooltip(ConversationScreen, 'Search messages'),
         findsOneWidget,
       );
-      expect(
-        _headerTooltip(ConversationScreen, 'Approval mode'),
-        findsNothing,
-      );
+      expect(_headerTooltip(ConversationScreen, 'Approval mode'), findsNothing);
       await disposeApp(tester);
 
       await pumpApp(
