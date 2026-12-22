@@ -315,6 +315,50 @@ a subsequent tap. Wide layouts retain explicit steer and queue controls.
 Keep approval cards anchored to the message column and their action at
 the trailing edge as the available width changes.
 
+**Visual balance follow-up results (2026-12-22).** Chat, Work and New
+conversation share the three composer states: an empty, unfocused field
+is one row of about 52 logical pixels; focus, a draft or an attachment
+opens the tools; a draft of four visual lines offers the shared expanded
+editor and returns the draft, selection and composition. Stop and Send
+stay reachable through keyboard insets, large text and rotation. Short
+windows use a horizontal scrolling attachment strip instead of wrapping
+over the field. Work places the approval shield beside the model and
+keeps a full-access warning in the collapsed row; message search moves
+to the trailing action. Compact active runs replace the explicit toggle
+with tap-to-steer and long-press-drag-to-queue, cancel outside the
+targets, offer keyboard choices on Shift+F10 or the menu key and screen
+reader actions, and capture the one-shot choice before lease or upload
+waits without changing the stored preference. Wide runs keep the
+explicit toggle. Message actions leave the bubble at its original
+position and size: touch selection tints only the bubble, keyboard focus
+uses a ring, and desktop secondary click has no scrim. Approval, question
+and result cards keep the message leading edge with a 480 px cap;
+pending cards keep a light shadow, and decided and result cards use a
+border with trailing actions. Navigation keeps color and weight as its
+only selection cue with tighter icon-label rhythm; chat and work rows,
+badges, avatars, search/filter spacing and settings rows use the shared
+tokens. Settings access cards use grouped surfaces and clarify the two
+device permissions without changing requested capabilities; project
+check rows, dialogs and save actions wrap on narrow and large-text
+layouts.
+
+Checks at this revision: in `apps/app`, `flutter analyze` and
+`dart format --set-exit-if-changed` passed; `flutter test --no-pub -r
+expanded` passed 2,160 tests with 353 skipped; `flutter test --no-pub -r
+expanded --run-skipped -t golden --concurrency=3` passed 1,611 images,
+including 52 new composer and send-choice goldens. The earlier review
+set refreshed 1,082 existing baselines after comparing each grouped
+screen family with its previous image. In `packages/pirc_ui`,
+`flutter analyze` passed, the default suite passed 790 tests with 21
+skipped, and the golden suite passed 122 images. A settings review
+captured all 48 route, language and width images (12 routes, English and
+Traditional Chinese, 320 and 1000 logical pixels, 1.3 text) against its
+baseline; 40 images changed intentionally and the 24 capture tests
+passed. External evidence is under `balance/review-final/` and
+`balance/settings-after2/`. Existing phone, tablet, macOS native and
+recording evidence predates this visual revision, so it does not
+re-accept G4 by itself.
+
 **Stage 8:** Widget tests simulate keyboard insets, key events and editing values.
 Device acceptance still needs a real Chinese input method, a hardware keyboard
 and a check of system haptic settings. In-memory drafts are scoped to the current
