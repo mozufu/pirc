@@ -172,7 +172,11 @@ class _QuestionList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final interactions =
-        ref.watch(sessionControllerProvider(sessionId)).state?.interactions ??
+        ref.watch(
+          sessionControllerProvider(
+            sessionId,
+          ).select((view) => view.state?.interactions),
+        ) ??
         const <Interaction>[];
     final questions = ref.watch(questionsProvider(sessionId));
     final cards = <Widget>[];

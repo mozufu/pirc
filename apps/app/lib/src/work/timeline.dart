@@ -54,10 +54,12 @@ class _TimelineRow extends StatefulWidget {
     super.key,
     required this.message,
     required this.messageBuilder,
+    this.onDispose,
   });
 
   final Message message;
   final MessageBuilder? messageBuilder;
+  final VoidCallback? onDispose;
 
   @override
   State<_TimelineRow> createState() => _TimelineRowState();
@@ -65,6 +67,12 @@ class _TimelineRow extends StatefulWidget {
 
 class _TimelineRowState extends State<_TimelineRow> {
   Widget? _child;
+
+  @override
+  void dispose() {
+    widget.onDispose?.call();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -131,6 +139,12 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
   final _messageIndex = <String, int>{};
   List<Message>? _indexedMessages;
   final _rowKeys = <String, GlobalKey>{};
+  final _rowWidgets =
+      <
+        String,
+        ({Message message, MessageBuilder? messageBuilder, Widget widget})
+      >{};
+  final _footerWidgets = <int, ({Widget child, Widget widget})>{};
   double? _stableViewportHeight;
   Size? _stableScreenSize;
   Size? _lastFoldSize;
@@ -170,6 +184,8 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
 
   @override
   void dispose() {
+    _rowWidgets.clear();
+    _footerWidgets.clear();
     _controller.dispose();
     _jump.dispose();
     super.dispose();
@@ -387,6 +403,12 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
   @override
   void didUpdateWidget(WorkTimeline old) {
     super.didUpdateWidget(old);
+    if (old.sessionId != widget.sessionId) {
+      _rowWidgets.clear();
+      _footerWidgets.clear();
+    } else if (old.footer.length != widget.footer.length) {
+      _footerWidgets.removeWhere((index, _) => index >= widget.footer.length);
+    }
     _syncEntrances(old);
     final grew =
         !identical(old.messages, widget.messages) ||
@@ -538,27 +560,50 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
 
   GlobalKey _rowKey(String id) => _rowKeys.putIfAbsent(id, GlobalKey.new);
 
-  Widget _messageRow(Message message) => KeyedSubtree(
-    key: ValueKey<String>('work-message-${message.id}'),
-    child: MessageSearchRow(
-      id: message.id,
-      child: _EntryMotion(
-        key: ValueKey<String>('work-entry-${message.id}'),
-        animate: _entranceIds.remove(message.id),
-        child: _TimelineRow(
-          key: _rowKey(message.id),
-          message: message,
-          messageBuilder: widget.messageBuilder,
+  Widget _messageRow(Message message) {
+    final builder = widget.messageBuilder;
+    final cached = _rowWidgets[message.id];
+    if (_tickerEnabled &&
+        cached != null &&
+        identical(cached.message, message) &&
+        cached.messageBuilder == builder) {
+      return cached.widget;
+    }
+    final row = KeyedSubtree(
+      key: ValueKey<String>('work-message-${message.id}'),
+      child: MessageSearchRow(
+        id: message.id,
+        child: _EntryMotion(
+          key: ValueKey<String>('work-entry-${message.id}'),
+          animate: _entranceIds.remove(message.id),
+          child: _TimelineRow(
+            key: _rowKey(message.id),
+            message: message,
+            messageBuilder: builder,
+            onDispose: () => _rowWidgets.remove(message.id),
+          ),
         ),
       ),
-    ),
-  );
+    );
+    _rowWidgets[message.id] = (
+      message: message,
+      messageBuilder: builder,
+      widget: row,
+    );
+    return row;
+  }
 
-  Widget _footerRow(int index, Widget child) => Padding(
-    key: ValueKey<String>('work-footer-$index'),
-    padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
-    child: child,
-  );
+  Widget _footerRow(int index, Widget child) {
+    final cached = _footerWidgets[index];
+    if (cached != null && identical(cached.child, child)) return cached.widget;
+    final row = Padding(
+      key: ValueKey<String>('work-footer-$index'),
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      child: child,
+    );
+    _footerWidgets[index] = (child: child, widget: row);
+    return row;
+  }
 
   String get _foldScopeKey => 'work:${widget.sessionId ?? ''}';
 

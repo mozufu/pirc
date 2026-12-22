@@ -61,7 +61,11 @@ class ConversationScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final view = ref.watch(sessionControllerProvider(sessionId));
+    final provider = sessionControllerProvider(sessionId);
+    // Streaming token updates only change messages and the cursor. Those
+    // rebuild the timeline body below, not the scaffold, top bar or composer.
+    ref.watch(provider.select(_conversationChrome));
+    final view = ref.read(provider);
     final search = ref.watch(conversationSearchProvider('work:$sessionId'));
     final listed = ref
         .watch(sessionsProvider)
@@ -70,6 +74,9 @@ class ConversationScreen extends ConsumerWidget {
         .firstOrNull;
     final session = view.state?.session ?? listed;
     final state = view.state;
+    final footer = state == null || view.deleted
+        ? const <Widget>[]
+        : parts.footer?.call(context, view) ?? const <Widget>[];
     final Widget body;
     if (view.deleted) {
       body = _Note(text: l10n.sessionDeleted);
@@ -86,20 +93,11 @@ class ConversationScreen extends ConsumerWidget {
               ),
             );
     } else {
-      body = MessageSearchScope(
-        controller: search,
-        messages: [
-          for (final message in state.messages)
-            if (message.content.isNotEmpty)
-              (id: message.id, text: message.content),
-        ],
-        child: WorkTimeline(
-          messages: state.messages,
-          footer: parts.footer?.call(context, view) ?? const [],
-          questionWaiting: state.interactions.any((i) => i.status == 'pending'),
-          messageBuilder: parts.messageBuilder,
-          sessionId: sessionId,
-        ),
+      body = _ConversationTimeline(
+        sessionId: sessionId,
+        search: search,
+        footer: footer,
+        messageBuilder: parts.messageBuilder,
       );
     }
     final banner = state == null ? null : parts.banner?.call(context, view);
@@ -158,6 +156,83 @@ class ConversationScreen extends ConsumerWidget {
           if (state != null && !view.deleted)
             ?parts.bottom?.call(context, view),
         ],
+      ),
+    );
+  }
+}
+
+/// The conversation chrome changes with session presence, status, control,
+/// run state, queue, widgets and metadata, but not with streaming message text
+/// or the event cursor.
+Object _conversationChrome(SessionView view) {
+  final state = view.state;
+  return (
+    state != null,
+    view.error,
+    view.control,
+    view.lease,
+    view.events,
+    view.partialOutputLost,
+    view.deleted,
+    view.panels,
+    view.continuedOn,
+    state?.session,
+    state?.runnerStatus,
+    state?.run,
+    state?.interactions,
+    state?.queue,
+    state?.runnerEpoch,
+    state?.selectedModelId,
+    state?.selectedModelProvider,
+    state?.thinkingLevel,
+    state?.approvalMode,
+    state?.defaultApprovalMode,
+    state?.widgets,
+    state?.statuses,
+    state?.sandbox,
+    state?.delegations,
+    state?.needsSnapshot,
+  );
+}
+
+/// The timeline body follows message and interaction changes on its own, so a
+/// streamed delta never rebuilds the conversation chrome around it.
+class _ConversationTimeline extends ConsumerWidget {
+  const _ConversationTimeline({
+    required this.sessionId,
+    required this.search,
+    required this.footer,
+    required this.messageBuilder,
+  });
+
+  final String sessionId;
+  final MessageSearchController search;
+  final List<Widget> footer;
+  final MessageBuilder? messageBuilder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = sessionControllerProvider(sessionId);
+    final messages = ref.watch(provider.select((view) => view.state?.messages));
+    final interactions = ref.watch(
+      provider.select((view) => view.state?.interactions),
+    );
+    if (messages == null || interactions == null) {
+      return const SizedBox.shrink();
+    }
+    return MessageSearchScope(
+      controller: search,
+      messages: [
+        for (final message in messages)
+          if (message.content.isNotEmpty)
+            (id: message.id, text: message.content),
+      ],
+      child: WorkTimeline(
+        messages: messages,
+        footer: footer,
+        questionWaiting: interactions.any((i) => i.status == 'pending'),
+        messageBuilder: messageBuilder,
+        sessionId: sessionId,
       ),
     );
   }
