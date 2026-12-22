@@ -183,9 +183,10 @@ Owner decision P80. Done on branch `startup-cache`.
   ids (`flutter run`) the worker unregisters itself. Registered by
   `web/flutter_bootstrap.js` after the first frame. Tested by `scripts/test/web-sw.test.ts`
   (the worker in a small stand-in scope: install, redirect refusal, what it never
-  touches, navigation, cache cleanup) and `test/web_shell_test.dart`; checked by hand in
-  Chrome: after two visits, reload with DevTools offline opens the app and paints the
-  chat list from IndexedDB.
+  touches, navigation, cache cleanup) and `test/web_shell_test.dart`, and in a real
+  browser by `scripts/e2e/web-bundle.mjs` (the worker installs, the app opens with the
+  network off with what it saved, no `/api/` answer is in Cache Storage, one Reload
+  starts a newly deployed build, and a delivered push is shown and its click routed).
 - **Measured** (Chrome 1000 x 700, headless, a real Gateway with 12 pots of 55
   messages; ms from the start of `main`; "300 ms" is a delay of 300 ms per request in
   front of the Gateway and the static server):

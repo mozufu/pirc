@@ -275,13 +275,11 @@ class Watch {
   }
 }
 
-/** Start the browser headless with a fresh profile under `profileDir`; `args`
- * are extra command line switches. */
-export async function launchChrome(executablePath, profileDir, { args: extra = [] } = {}) {
+/** A headless browser process with a fresh profile under `profileDir`. */
+function spawnChrome(executablePath, profileDir, rest) {
   mkdirSync(profileDir, { recursive: true });
   const args = [
     '--headless=new',
-    '--remote-debugging-port=0',
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
     '--no-default-browser-check',
@@ -292,8 +290,7 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
     '--password-store=basic',
     '--use-mock-keychain',
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    ...extra,
-    'about:blank',
+    ...rest,
   ];
   const child = spawn(executablePath, args, { stdio: 'ignore' });
   let exited = false;
@@ -304,10 +301,38 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
     exited = true;
     process.removeListener('exit', kill);
   });
+  /** Resolves once the process is gone, killing it if it takes too long. */
+  const gone = async () => {
+    for (let i = 0; i < 100 && !exited; i++) await sleep(50);
+    if (!exited) child.kill('SIGKILL');
+  };
+  return { child, exited: () => exited, gone };
+}
+
+/** Start the browser headless on `url` with no DevTools at all, for what a
+ * debugger would change. Nothing can be asked of it: the page reports itself. */
+export function startChrome(executablePath, profileDir, url, { args = [] } = {}) {
+  const { child, gone } = spawnChrome(executablePath, profileDir, [...args, url]);
+  return {
+    async close() {
+      child.kill();
+      await gone();
+    },
+  };
+}
+
+/** Start the browser headless with a fresh profile under `profileDir`; `args`
+ * are extra command line switches. */
+export async function launchChrome(executablePath, profileDir, { args: extra = [] } = {}) {
+  const { child, exited, gone } = spawnChrome(executablePath, profileDir, [
+    '--remote-debugging-port=0',
+    ...extra,
+    'about:blank',
+  ]);
   const portFile = path.join(profileDir, 'DevToolsActivePort');
   const deadline = Date.now() + 30000;
   while (!existsSync(portFile)) {
-    if (exited) throw new Error('the browser exited during startup');
+    if (exited()) throw new Error('the browser exited during startup');
     if (Date.now() > deadline) {
       child.kill('SIGKILL');
       throw new Error('the browser did not open its debugging port');
@@ -363,8 +388,7 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
         /* already gone */
       }
       socket.close();
-      for (let i = 0; i < 100 && !exited; i++) await sleep(50);
-      if (!exited) child.kill('SIGKILL');
+      await gone();
     },
   };
 }

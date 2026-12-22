@@ -6,14 +6,18 @@
  * signed in with no CSP violation and no request to another origin, that its
  * event sockets connect with the `client=` query, and that the app shell's
  * service worker opens the app with the network off without ever storing an
- * API answer. Negative controls then run the same checks on copies of the
- * bundle with one planted fault each, so a check that cannot fail is noticed.
+ * API answer. It then serves a second build in place of the first and sees one
+ * **Reload** start it, and delivers push messages to the worker through
+ * DevTools. Negative controls run the same checks on copies of the bundle with
+ * one planted fault each, or without the step under test, so a check that
+ * cannot fail is noticed.
  *
  * Build the bundle first: `apps/app/tool/build_web.sh`.
  * Skipped (exit 0, or 1 with PIRC_E2E_REQUIRE_BROWSER=1) when no Chrome or
  * Chromium is installed; PIRC_E2E_CHROME names the executable.
  */
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import {
@@ -31,15 +35,18 @@ import {
   coverage,
   until,
   sleep,
+  repoRoot,
   PROXY_SECRET,
 } from './lib.mjs';
-import { findChrome, launchChrome } from './browser.mjs';
+import { findChrome, launchChrome, startChrome } from './browser.mjs';
 import { BUNDLE_DIR, copyBundle, staticApp } from './web-static.mjs';
 
 /** The whole run takes under a minute; a hang ends here. */
 const RUN_LIMIT_MS = 5 * 60 * 1000;
 /** How long one start of the app may take on a slow runner. */
 const BOOT_MS = 60000;
+/** How long one Reload may take, the download of the new build included. */
+const RELOAD_MS = 20000;
 const POT_NAME = 'Smoke pot';
 const TABS = ['Chat', 'Work', 'Activity', 'Calendar'];
 
@@ -56,9 +63,14 @@ const BROWSER_ARGS = [
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
 ];
 
+/** Keep notifications inside the browser. Handed to macOS, one that the system
+ * does not put on screen (display off, a focus mode) drops out of
+ * `getNotifications()` again. */
+const OWN_NOTIFICATIONS = '--disable-features=NativeNotifications,SystemNotifications';
+
 /** One browser with a fresh profile on the bundle in `dir`, behind its own
  * adapter (so its own origin: no storage or worker carries over). */
-async function openBundle({ chrome, stack, root, name, dir }) {
+async function openBundle({ chrome, stack, root, name, dir, args = [] }) {
   const app = staticApp(dir);
   const opened = { app };
   opened.stop = async () => {
@@ -73,7 +85,7 @@ async function openBundle({ chrome, stack, root, name, dir }) {
       fallback: app.handler,
     });
     opened.browser = await launchChrome(chrome, path.join(root, `profile-${name}`), {
-      args: BROWSER_ARGS,
+      args: [...BROWSER_ARGS, ...args],
     });
     opened.watch = await opened.browser.watch();
     opened.page = await opened.browser.newPage();
@@ -263,6 +275,374 @@ async function checkBundle(context, sessionId) {
 }
 
 // ---------------------------------------------------------------------------
+// Reload starts the new build
+
+/** A sentence of the "too old" page on the Web, and what the second build adds
+ * to it, so what the screen says tells which build's code is running. */
+const TOO_OLD = 'Reload it to get the version your Gateway serves.';
+const NEXT = '(next build)';
+
+/** Runs in the page: the `index.html` of both builds loads it. It tells the
+ * server what it finds, as paths under /e2e/, and does what the server answers:
+ * press Reload as a user would, or load the page again the plain way. It uses
+ * nothing of this file but its two arguments. */
+async function driveReload(tooOld, next) {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const tell = async (...words) =>
+    (await fetch('/e2e/' + words.map(encodeURIComponent).join('/'))).text();
+  const shellCaches = async () =>
+    (await caches.keys()).filter((key) => key.startsWith('pirc-shell-')).join();
+  // The app paints on a canvas; what it shows is read from Flutter's semantics
+  // tree, which a click on the engine's placeholder turns on.
+  const nodes = (selector) => [...document.querySelectorAll(selector)];
+  const textOf = (node) => `${node.getAttribute('aria-label') ?? ''} ${node.textContent}`;
+  const find = async (look) => {
+    for (;;) {
+      document.querySelector('flt-semantics-placeholder')?.click();
+      const found = look();
+      if (found) return found;
+      await wait(250);
+    }
+  };
+  const tooOldScreen = () =>
+    find(() => {
+      const screen = nodes('flt-semantics').map(textOf).join(' ');
+      return screen.includes(tooOld) ? screen : undefined;
+    });
+
+  try {
+    await navigator.serviceWorker.ready;
+    // The first visit installs the worker; only the next load is under it.
+    if (!navigator.serviceWorker.controller) return location.reload();
+    const registration = await navigator.serviceWorker.getRegistration();
+    const step = sessionStorage.getItem('e2e');
+    if (step === 'report') {
+      const screen = await tooOldScreen();
+      await tell('after', screen.includes(next) ? 'next' : 'old', await shellCaches());
+    } else if (step === 'again') {
+      // Once more, so this load comes after the browser has found the new worker.
+      while (!registration.waiting) await wait(250);
+      sessionStorage.setItem('e2e', 'report');
+      location.reload();
+    } else {
+      await tooOldScreen();
+      if ((await tell('ready', await shellCaches())) === 'press') {
+        const button = await find(() =>
+          nodes('flt-semantics[role="button"]').find((n) => textOf(n).trim() === 'Reload'),
+        );
+        sessionStorage.setItem('e2e', 'report');
+        button.click();
+        // Says where the workers stand, should the page never load again.
+        setInterval(() => {
+          const { installing, waiting, active } = registration;
+          tell('still', `${installing?.state} ${waiting?.state} ${active?.state}`);
+        }, 5000);
+      } else {
+        sessionStorage.setItem('e2e', 'again');
+        location.reload();
+      }
+    }
+  } catch (error) {
+    await tell('error', String(error));
+  }
+}
+
+const DRIVER = `(${driveReload})(${JSON.stringify(TOO_OLD)}, ${JSON.stringify(NEXT)});\n`;
+
+/** A copy of the bundle as the Reload check deploys it: `index.html` also loads
+ * the driver, `edits` changes more of it, and it gets its own worker. */
+function drivenBuild(root, name, edits = {}) {
+  const dir = copyBundle(BUNDLE_DIR, path.join(root, name), {
+    ...edits,
+    'index.html': (html) =>
+      html.replace(
+        '<script src="flutter_bootstrap.js"',
+        '<script src="e2e-drive.js" defer></script>\n    <script src="flutter_bootstrap.js"',
+      ),
+  });
+  writeFileSync(path.join(dir, 'e2e-drive.js'), DRIVER);
+  execFileSync('python3', ['-I', 'apps/app/tool/generate_web_sw.py', '--web', dir], {
+    cwd: repoRoot,
+  });
+  return dir;
+}
+
+/** One browser with no DevTools on the first build, which the Gateway refuses
+ * as too old (the proxy drops the header naming the client), and the second
+ * build deployed in its place before the page does `action`. No debugger is
+ * attached, so what is timed is what a user's browser does. Answers with what
+ * the page said after it loaded again, and when the server was asked for what. */
+async function reloadRun({ chrome, stack, root, builds }, action, ms) {
+  const app = staticApp(builds.first);
+  const told = [];
+  const asked = [];
+  const fallback = (req, res) => {
+    if (!req.url.startsWith('/e2e/')) {
+      asked.push({ at: Date.now(), path: new URL(req.url, 'http://x').pathname });
+      return app.handler(req, res);
+    }
+    const [word, ...rest] = req.url.slice('/e2e/'.length).split('/').map(decodeURIComponent);
+    told.push({ at: Date.now(), word, rest });
+    if (word === 'ready') app.serve(builds.next);
+    res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+    res.end(action);
+  };
+  const adapter = await startAdapter({
+    gateway: stack.base,
+    proxySecret: PROXY_SECRET,
+    originOf: 'own',
+    fallback,
+    dropHeaders: ['x-pirc-client'],
+  });
+  let browser;
+  const said = async (word, limit) => {
+    const find = () => told.find((t) => t.word === word || t.word === 'error');
+    const found = await until(find, `the page to say "${word}"`, limit).catch(() => find());
+    if (found?.word === word) return found;
+    const paths = asked.filter((r) => r.at >= (told[0]?.at ?? 0)).map((r) => r.path);
+    throw new Error(
+      `the page did not say "${word}" (${action}); it said ` +
+        `${JSON.stringify(told.map((t) => [t.word, ...t.rest].join(' ')))}; ` +
+        `asked of the server since: ${JSON.stringify(paths.slice(0, 20))}`,
+    );
+  };
+  try {
+    browser = startChrome(chrome, path.join(root, `profile-${action}`), adapter.url + '/', {
+      args: BROWSER_ARGS,
+    });
+    const ready = await said('ready', BOOT_MS);
+    const after = await said('after', ms);
+    /** Seconds from the action to the first request for `file`. */
+    const sinceAction = (file) => {
+      const request = asked.find((r) => r.at >= ready.at && r.path === file);
+      return request ? ((request.at - ready.at) / 1000).toFixed(1) : 'never';
+    };
+    const [build, cachesAfter] = after.rest;
+    return {
+      build,
+      before: ready.rest[0],
+      after: cachesAfter,
+      seconds: ((after.at - ready.at) / 1000).toFixed(1),
+      sinceAction,
+    };
+  } finally {
+    await browser?.close();
+    await adapter.stop().catch(() => undefined);
+  }
+}
+
+async function checkReload(context) {
+  const pressed = await reloadRun(context, 'press', RELOAD_MS);
+  results.check(
+    'one Reload starts the newly deployed build',
+    pressed.build === 'next' && !pressed.after.includes(',') && pressed.after !== pressed.before,
+    `the ${pressed.build} build on screen ${pressed.seconds}s after the press (sw.js asked after ` +
+      `${pressed.sinceAction('/sw.js')}s, the page after ${pressed.sinceAction('/')}s); ` +
+      `caches ${pressed.before} then ${pressed.after}`,
+  );
+
+  const plain = await reloadRun(context, 'plain', BOOT_MS);
+  results.check(
+    'control: a plain reload keeps running the old build',
+    plain.build === 'old',
+    `the ${plain.build} build, with the worker of the second waiting`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Push, delivered to the worker through DevTools. A test message: encryption is
+// the Gateway's, and no push service is involved.
+
+/** Run `expression` inside the origin's service worker. */
+async function inWorker(page, expression) {
+  const { targetInfos } = await page.cdp.send('Target.getTargets');
+  const origin = await page.evaluate('location.origin');
+  const target = targetInfos.find(
+    (t) => t.type === 'service_worker' && t.url === `${origin}/sw.js`,
+  );
+  // A page that left the origin no longer says where the worker is.
+  const worker = target ?? targetInfos.find((t) => t.type === 'service_worker');
+  const { sessionId } = await page.cdp.send('Target.attachToTarget', {
+    targetId: worker.targetId,
+    flatten: true,
+  });
+  const result = await page.cdp.send(
+    'Runtime.evaluate',
+    { expression, awaitPromise: true, returnByValue: true },
+    sessionId,
+  );
+  await page.cdp.send('Target.detachFromTarget', { sessionId });
+  if (result.exceptionDetails)
+    throw new Error('worker script failed: ' + JSON.stringify(result.exceptionDetails));
+  return result.result.value;
+}
+
+/** Click the notification tagged `tag`, inside the worker: DevTools cannot
+ * click one. A click made this way is not a user's gesture, so the browser
+ * refuses to focus or open a window; the address the worker would open is
+ * recorded instead. Answers with it, or null when the worker opened none. */
+const click = (page, tag) =>
+  inWorker(
+    page,
+    `(async () => {
+      const all = await self.registration.getNotifications();
+      const notification = all.find((n) => n.tag === ${JSON.stringify(tag)});
+      const event = new NotificationEvent('notificationclick', { notification });
+      let done;
+      Object.defineProperty(event, 'waitUntil', { value: (p) => (done = p) });
+      let opened = null;
+      const real = self.clients.openWindow;
+      self.clients.openWindow = async (url) => void (opened = url);
+      self.dispatchEvent(event);
+      await done;
+      self.clients.openWindow = real;
+      return opened;
+    })()`,
+  );
+
+/** A conversation is open: the list of sessions alone has no message box. */
+const composer = (nodes) =>
+  nodes.some((node) => node.role === 'textbox' && node.name === 'Message…');
+
+const notifications = (page) =>
+  page.evaluate(`navigator.serviceWorker.ready.then((r) => r.getNotifications())
+    .then((all) => all.map((n) => ({ title: n.title, tag: n.tag, silent: n.silent })))`);
+
+async function checkPush(context, sessionId) {
+  const opened = await openBundle({
+    ...context,
+    name: 'push',
+    dir: BUNDLE_DIR,
+    args: [OWN_NOTIFICATIONS],
+  });
+  const { adapter, browser, page } = opened;
+  const origin = adapter.url;
+  try {
+    await page.cdp.send('Browser.grantPermissions', {
+      origin,
+      permissions: ['notifications'],
+    });
+    let registrationId;
+    page.cdp.on((message) => {
+      if (message.method !== 'ServiceWorker.workerRegistrationUpdated') return;
+      for (const r of message.params.registrations)
+        if (r.scopeURL === `${origin}/` && !r.isDeleted) registrationId = r.registrationId;
+    });
+    await page.send('ServiceWorker.enable');
+    await page.goto(origin + '/', { timeout: BOOT_MS });
+    await shown(page, signedIn, 'the signed-in app');
+    await workerState(page);
+    await until(() => registrationId, 'the registration id');
+    const deliver = (payload) =>
+      page.send('ServiceWorker.deliverPushMessage', {
+        origin,
+        registrationId,
+        data: JSON.stringify(payload),
+      });
+    const tagged = (tag) => async () => (await notifications(page)).find((n) => n.tag === tag);
+
+    const language = await until(
+      () =>
+        page.evaluate(`caches.open('pirc-push-v1')
+          .then((c) => c.match('__pirc_push__/language')).then((r) => r?.text())`),
+      'the language the page tells the worker',
+    );
+    results.check('the page tells the worker its language', language === 'en', language);
+
+    // Another tab in front, so no window of the app is visible.
+    const other = await browser.newPage();
+    await other.send('Page.bringToFront');
+    await deliver({ title: '', body: '', tag: 'session:gone', kind: 'interaction_refresh' });
+    const quiet = await until(tagged('pirc:background'), 'the silent notification');
+    await until(async () => !(await tagged('pirc:background')()), 'it to close itself', 10000);
+    results.check(
+      'a push with nothing to show, unseen, leaves a silent notification that closes itself',
+      quiet.silent === true,
+      JSON.stringify(quiet),
+    );
+    await page.send('Page.bringToFront');
+
+    const session = {
+      title: 'Smoke session is waiting for you',
+      body: 'It needs your answer to go on.',
+      tag: `session:${sessionId}`,
+      target: { sessionId },
+      at: Date.now(),
+    };
+    const location = `#/work?open=${encodeURIComponent(sessionId)}`;
+    await deliver(session);
+    const first = await until(tagged(session.tag), 'the notification');
+    results.check(
+      'a delivered push is shown as a notification',
+      first.title === session.title,
+      JSON.stringify(first),
+    );
+
+    const openedWindow = await click(page, session.tag);
+    await until(
+      async () => (await page.evaluate('window.location.hash')) === location,
+      'the clicked session on screen',
+    ).catch(() => undefined);
+    const hash = await page.evaluate('window.location.hash');
+    results.check(
+      'a click with the app open shows the target in that window',
+      openedWindow === null && hash === location && !(await tagged(session.tag)()),
+      `${hash}; no new window`,
+    );
+
+    // The session is now on screen, in a focused window.
+    await deliver(session);
+    await deliver({ title: 'Test', tag: 'test', target: { schedules: true } });
+    await until(tagged('test'), 'the second notification').catch(async (error) => {
+      throw new Error(`${error.message}; shown ${JSON.stringify(await notifications(page))}`);
+    });
+    await sleep(1500);
+    const held = !(await tagged(session.tag)());
+    results.check(
+      'a push about the session on screen is not shown',
+      held,
+      held ? 'only the other notification' : 'it was shown',
+    );
+
+    // No window of the app: leave the page, then click a session's notification.
+    await page.goto('about:blank');
+    // The page it left stays listed for a moment.
+    await until(
+      () =>
+        inWorker(
+          page,
+          "self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((w) => w.length === 0)",
+        ),
+      'no window of the app',
+    );
+    await deliver(session);
+    await until(
+      async () =>
+        inWorker(
+          page,
+          `self.registration.getNotifications({ tag: ${JSON.stringify(session.tag)} }).then((n) => n.length > 0)`,
+        ),
+      'the notification with no window open',
+    );
+    const address = await click(page, session.tag);
+    if (address !== `${origin}/${location}`)
+      results.check('a click with no window opens the target', false, `opened ${address}`);
+    else {
+      // What a browser would load into the window it opens.
+      await page.goto(address, { timeout: BOOT_MS });
+      await shown(page, composer, 'the session opened by its address');
+      results.check(
+        'a click with no window opens the target',
+        (await page.evaluate('window.location.hash')) === location,
+        `${location}, and a fresh start there shows the session`,
+      );
+    }
+  } finally {
+    await opened.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Negative controls: the checks above must fail on a faulty bundle
 
 const INLINE_SCRIPT = '<script>window.pircSmokeInline = true;</script>';
@@ -415,8 +795,16 @@ async function main() {
     const sessionId = await startIdleSession(stack.client, 'test:test', 'e2e-web-first');
     const pot = await stack.client.call('POST', '/api/pots', { json: POT });
     if (pot.status !== 201) throw new Error(`pot create: ${pot.status} ${pot.text}`);
-    const context = { chrome, stack, root };
+    const builds = {
+      first: drivenBuild(root, 'bundle-first'),
+      next: drivenBuild(root, 'bundle-next', {
+        'main.dart.js': (code) => code.replace(TOO_OLD, `${TOO_OLD} ${NEXT}`),
+      }),
+    };
+    const context = { chrome, stack, root, builds };
     await checkBundle(context, sessionId);
+    await checkReload(context);
+    await checkPush(context, sessionId);
     await checkControls(context);
   } catch (error) {
     results.add('the run completed', 'fail', error.stack ?? String(error));

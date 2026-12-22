@@ -91,6 +91,36 @@ adapter, in front of a real Gateway and Node with a pot and a session, and check
   every worker are attached before their first script (`browser.watch()`). Chrome is also told to resolve no
   other host, so nothing leaves the machine.
 
+Then **Reload** and push, each in a browser of its own:
+
+- Two builds are made from the bundle, each with its own `sw.js` from `apps/app/tool/generate_web_sw.py` (so
+  `python3` is needed) and a small script in `index.html` that drives the page; the second has one sentence of the "too
+  old" page changed in `main.dart.js`. The adapter drops `X-Pirc-Client`, so the real Gateway refuses the app as too
+  old. With the first build's worker in control, the second takes its place on the server, and one press of **Reload**
+  must put the second build's sentence on screen within 20 seconds. Its control loads the page again the plain way,
+  with the second worker waiting, and must still see the first build. Both run in a browser with no DevTools: the page
+  presses the button and reports to the server itself, so what is timed is what a user's browser does. In a browser
+  that draws without a GPU, such as a CI runner, the time limit also covers the check for the new worker while the
+  button's progress ring turns: asked with `registration.update()`, Chrome held it back for about a minute.
+- Push messages are delivered with the DevTools `ServiceWorker.deliverPushMessage` command: the page told the worker
+  its language; a push with nothing to show while no window is visible leaves a silent notification that closes
+  itself; a push about a session is shown, its click takes the open window there, and the same push is not shown
+  while that session is on screen; with no window, the click asks for the address of the session, and the app
+  started at that address shows it.
+
+The push browser keeps notifications to itself (`--disable-features=NativeNotifications,SystemNotifications`): handed
+to macOS, one that the system does not put on screen drops out of `getNotifications()` again.
+
+What headless Chrome does not allow here:
+
+- DevTools cannot click a notification. The check dispatches `notificationclick` inside the worker. That is not a
+  user's gesture, so `focus()` and `openWindow()` are refused (`InvalidAccessError`): the address given to
+  `openWindow` is recorded and loaded by the check, and that a window comes to the front is not checked.
+- A message delivered by DevTools does not pass through Chrome's push service code, so Chrome never adds its own
+  "updated in the background" notification, whatever the worker shows. Nothing here proves that Chrome stays quiet
+  after a real push.
+- No subscription is made and nothing is sent to a push service. Encryption is the Gateway's (`fake_push.rs`).
+
 Negative controls always run afterwards, each on a temporary copy of the bundle (`build/web` is never changed) with
 one planted fault, and pass only when the matching check catches it: an inline script in `index.html` (CSP check),
 a worker that stores an `/api/` answer (cache check) and a worker that calls another origin (origin check).
