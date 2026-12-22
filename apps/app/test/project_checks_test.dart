@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/project_checks.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -224,6 +225,61 @@ void main() {
             .onPressed,
         isNull,
       );
+    },
+  );
+
+  appTest(
+    '320 large text keeps the checks actions and editor controls in bounds',
+    (tester) async {
+      final g = _projectGateway(
+        rules: false,
+        settings: _settingsJson(
+          revision: 2,
+          checks: [
+            _check('Unit tests', 'cargo test --workspace'),
+            _check('Flutter tests', 'flutter test'),
+          ],
+        ),
+      );
+      final container = await _openChecks(tester, g, width: 320);
+      container.read(textScaleProvider.notifier).select(1.3);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final scroll = find
+          .descendant(
+            of: find.byKey(const ValueKey('project-checks-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('project-checks-save')),
+        200,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final save = tester.getRect(
+        find.byKey(const ValueKey('project-checks-save')),
+      );
+      expect(save.left, greaterThanOrEqualTo(0));
+      expect(save.right, lessThanOrEqualTo(320));
+
+      await tester.ensureVisible(find.byKey(const ValueKey('project-check-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('project-check-0')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final key in [
+        'project-check-cancel',
+        'project-check-save',
+        'project-check-move-up',
+        'project-check-move-down',
+        'project-check-remove',
+      ]) {
+        final rect = tester.getRect(find.byKey(ValueKey(key)));
+        expect(rect.left, greaterThanOrEqualTo(0), reason: key);
+        expect(rect.right, lessThanOrEqualTo(320), reason: key);
+      }
     },
   );
 

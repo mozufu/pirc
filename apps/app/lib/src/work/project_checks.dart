@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../settings/settings_widgets.dart';
 
 /// The editor dialog's inputs and available ordering actions.
 @immutable
@@ -866,20 +867,16 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
                         key: ValueKey('project-check-$i'),
                         title: check.name,
                         subtitle: check.command,
-                        trailing: Icon(
-                          LucideIcons.chevronRight,
-                          size: PircSize.iconRow,
-                          color: colors['text.muted'],
-                        ),
+                        wrapSubtitle: true,
+                        trailing: const SettingsChevron(),
                         enabled: editable,
                         semanticHint: l10n.projectChecksEditTitle,
                         onTap: editable ? () => _edit(i) : null,
                       ),
                   GroupedRow(
                     key: const ValueKey('project-checks-add'),
-                    leading: Icon(
+                    leading: SettingsLeadingIcon(
                       LucideIcons.plus,
-                      size: 20,
                       color: editable && _checks.length < _limits.maxChecks
                           ? colors['accent.pressed']
                           : colors['text.muted'],
@@ -894,9 +891,8 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
                   if (_checks.isNotEmpty)
                     GroupedRow(
                       key: const ValueKey('project-checks-clear'),
-                      leading: Icon(
+                      leading: SettingsLeadingIcon(
                         LucideIcons.trash2,
-                        size: PircSize.iconRow,
                         color: colors['status.danger'],
                       ),
                       title: l10n.projectChecksClear,
@@ -948,9 +944,11 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  spacing: 12,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: PircSpacing.stackMd,
+                  runSpacing: PircSpacing.stackSm,
                   children: [
                     if (_saved && !_dirty)
                       Text(
