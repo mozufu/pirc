@@ -42,6 +42,7 @@ class AboutPage extends ConsumerWidget {
             SettingsControlRow(
               title: l10n.aboutApp,
               control: const Text(appVersion),
+              inlineTextValue: true,
             ),
             SettingsControlRow(
               title: l10n.aboutGateway,
@@ -50,6 +51,7 @@ class AboutPage extends ConsumerWidget {
               control: Text(
                 report?.gateway.host.version?.text ?? server ?? '—',
               ),
+              inlineTextValue: true,
             ),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
               SettingsControlRow(
@@ -62,6 +64,7 @@ class AboutPage extends ConsumerWidget {
                 control: Text(
                   node.host.version?.text ?? l10n.aboutVersionUnknown,
                 ),
+                inlineTextValue: true,
               ),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
               ?_chromiumTile(context, l10n, node),
@@ -157,6 +160,7 @@ class AboutPage extends ConsumerWidget {
       },
       wrapSubtitle: true,
       control: Text(chromium.version ?? l10n.aboutVersionUnknown),
+      inlineTextValue: true,
     );
   }
 

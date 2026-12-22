@@ -92,6 +92,55 @@ bool settingsRowStacks(BuildContext context, BoxConstraints constraints) =>
     constraints.maxWidth < 320 ||
     MediaQuery.textScalerOf(context).scale(1) >= 1.5;
 
+/// Below this card width even a short plain text value stacks (about a
+/// 272 px phone window), keeping the narrowest layouts readable.
+const double _inlineTextMinCardWidth = 240;
+
+double _singleLineTextWidth(
+  BuildContext context,
+  String text,
+  TextStyle? style,
+) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+bool _plainTextValueFits(
+  BuildContext context,
+  BoxConstraints constraints,
+  Widget control, {
+  String? title,
+  String? subtitle,
+  Widget? leading,
+}) {
+  if (control is! Text || title == null) return false;
+  final value = control.data ?? control.textSpan?.toPlainText();
+  if (value == null) return false;
+  final theme = Theme.of(context);
+  final text = theme.textTheme;
+  final titleWidth = _singleLineTextWidth(context, title, text.bodyMedium);
+  final subtitleWidth = subtitle == null
+      ? 0.0
+      : _singleLineTextWidth(context, subtitle, text.bodySmall);
+  final valueWidth = _singleLineTextWidth(
+    context,
+    value,
+    control.style ?? text.bodyMedium,
+  );
+  final columnWidth = titleWidth > subtitleWidth ? titleWidth : subtitleWidth;
+  const gap = PircSpacing.stackMd;
+  final leadingWidth = leading == null ? 0.0 : PircSize.iconRow + gap;
+  final contentWidth = constraints.maxWidth - PircSpacing.gutterPhone * 2;
+  return leadingWidth + columnWidth + gap + valueWidth <= contentWidth;
+}
+
 /// A grouped row with one trailing control (a select, text action or value).
 ///
 /// On a narrow card or at large text the control stays whole and moves below
@@ -108,6 +157,7 @@ class SettingsControlRow extends StatelessWidget {
     this.wrapSubtitle = false,
     this.controlFraction,
     this.maxControlWidth = 280,
+    this.inlineTextValue = false,
     this.titleColor,
     this.enabled = true,
     this.onTap,
@@ -125,6 +175,11 @@ class SettingsControlRow extends StatelessWidget {
   /// in the inline layout, capped at [maxControlWidth].
   final double? controlFraction;
   final double maxControlWidth;
+
+  /// A plain [Text] value may stay inline below the narrow-card threshold
+  /// while the title and value fit, and the card is not very narrow. Other
+  /// controls (selects, buttons, switches) keep the conservative stacking.
+  final bool inlineTextValue;
   final Color? titleColor;
   final bool enabled;
   final VoidCallback? onTap;
@@ -147,7 +202,21 @@ class SettingsControlRow extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (settingsRowStacks(context, constraints)) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final stacks =
+            scale >= 1.5 ||
+            (inlineTextValue
+                ? constraints.maxWidth < _inlineTextMinCardWidth ||
+                      !_plainTextValueFits(
+                        context,
+                        constraints,
+                        control,
+                        title: title,
+                        subtitle: subtitle,
+                        leading: leading,
+                      )
+                : constraints.maxWidth < 320);
+        if (stacks) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

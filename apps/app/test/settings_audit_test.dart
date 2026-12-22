@@ -12,8 +12,20 @@ import 'package:pirc_app/src/settings/settings_widgets.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
+import 'support/real_fonts.dart';
 import 'support/updates_fixture.dart';
 import 'support/work_fixtures.dart';
+
+Widget _rowHost(Widget child) => MaterialApp(
+  theme: PircTheme.of(Brightness.light),
+  home: Scaffold(
+    backgroundColor: PircTheme.colors(Brightness.light)['surface.grouped'],
+    body: Align(
+      alignment: Alignment.topCenter,
+      child: SizedBox(width: 320, child: GroupedList(children: [child])),
+    ),
+  ),
+);
 
 Saved _chinese() => Saved(
   prefs: {
@@ -23,6 +35,215 @@ Saved _chinese() => Saved(
 );
 
 void main() {
+  appTest(
+    'plain text value rows stay inline at 320/1.3 when they fit and stack '
+    'when they do not',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpWidget(
+        _rowHost(
+          const SettingsControlRow(
+            title: 'A',
+            control: Text('1.0'),
+            inlineTextValue: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      var title = tester.getRect(find.text('A'));
+      var value = tester.getRect(find.text('1.0'));
+      expect(value.top, lessThan(title.bottom));
+      expect(value.left, greaterThan(title.right));
+      expect(value.right, lessThanOrEqualTo(288));
+      expect((value.center.dy - title.center.dy).abs(), lessThan(1));
+
+      await tester.pumpWidget(
+        _rowHost(
+          const SettingsControlRow(
+            title: 'A',
+            control: Text('123456789012345678901234567890'),
+            inlineTextValue: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      title = tester.getRect(find.text('A'));
+      value = tester.getRect(find.text('123456789012345678901234567890'));
+      expect(value.top, greaterThanOrEqualTo(title.bottom - 0.5));
+      expect(value.right, lessThanOrEqualTo(288));
+      expect(value.left, greaterThanOrEqualTo(32));
+
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      await tester.pumpWidget(
+        _rowHost(
+          const SettingsControlRow(
+            title: 'A',
+            control: Text('1.0'),
+            inlineTextValue: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      title = tester.getRect(find.text('A'));
+      value = tester.getRect(find.text('1.0'));
+      expect(value.top, greaterThanOrEqualTo(title.bottom - 0.5));
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      tester.view.physicalSize = const Size(260, 800);
+      await tester.pumpWidget(
+        _rowHost(
+          const SettingsControlRow(
+            title: 'A',
+            control: Text('1.0'),
+            inlineTextValue: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      title = tester.getRect(find.text('A'));
+      value = tester.getRect(find.text('1.0'));
+      expect(value.top, greaterThanOrEqualTo(title.bottom - 0.5));
+
+      tester.view.physicalSize = const Size(320, 800);
+      await tester.pumpWidget(
+        _rowHost(
+          SettingsControlRow(
+            title: 'A',
+            control: TextButton(onPressed: () {}, child: const Text('Go')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      title = tester.getRect(find.text('A'));
+      final go = tester.getRect(find.text('Go'));
+      expect(go.top, greaterThanOrEqualTo(title.bottom - 0.5));
+    },
+  );
+
+  appTest('320/1.3 real fonts keep short plain values inline on About, account '
+      'and one distributor', (tester) async {
+    await loadRealFonts(tester);
+    final gateway = FakeGateway();
+    gateway.json['GET /api/updates'] = (_) =>
+        updatesJson(gatewayVersion: '2.0.0-test');
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      saved: narrowSaved('en'),
+      width: 320,
+      height: 1800,
+      location: '/settings/about',
+      overrides: [clockProvider.overrideWithValue(() => updatesNow)],
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final (label, value) in [
+      ('App version', appVersion),
+      ('Gateway version', '2.0.0-test'),
+    ]) {
+      final title = find.text(label);
+      final row = find.ancestor(
+        of: title,
+        matching: find.byType(SettingsControlRow),
+      );
+      final titleRect = tester.getRect(title);
+      final valueRect = tester.getRect(
+        find.descendant(of: row, matching: find.text(value)),
+      );
+      expect(valueRect.left, greaterThan(titleRect.right), reason: label);
+      expect(valueRect.right, lessThanOrEqualTo(288), reason: label);
+    }
+    await disposeApp(tester);
+
+    final deviceGateway = FakeGateway();
+    deviceGateway.json['GET /api/device'] = (_) => {
+      'device': {
+        'id': 'd1',
+        'name': 'Pixel 9',
+        'createdAt': 1000,
+        'expiresAt': 2000,
+        'lastUsedAt': 1500,
+      },
+    };
+    await pumpApp(
+      tester,
+      gateway: deviceGateway,
+      saved: narrowSaved('en'),
+      width: 320,
+      height: 900,
+      location: '/settings/account',
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final accountTitle = tester.getRect(find.text('Account'));
+    final accountValue = tester.getRect(find.text('ana'));
+    expect(accountValue.left, greaterThan(accountTitle.right));
+    expect(accountValue.right, lessThanOrEqualTo(288));
+    await disposeApp(tester);
+
+    final pushGateway = FakeGateway();
+    pushGateway.json['GET /api/push'] = (_) => {
+      'publicKey': 'K',
+      'subscriptions': [
+        {
+          'id': 'push-phone',
+          'kind': 'unifiedpush',
+          'name': 'Pixel 9',
+          'host': 'ntfy.sh',
+          'createdAt': 1,
+          'lastSuccessAt': 1,
+          'failing': false,
+          'levels': {
+            'needs_you': 'immediate',
+            'done': 'digest',
+            'progress': 'off',
+            'calendar': 'immediate',
+          },
+          'quietHours': null,
+          'timeZone': 'UTC',
+          'lockScreen': 'title',
+          'digestAt': '18:00',
+          'revision': 4,
+        },
+      ],
+    };
+    await pumpApp(
+      tester,
+      gateway: pushGateway,
+      saved: narrowSaved('en'),
+      width: 320,
+      height: 1800,
+      location: '/settings/notifications',
+      push: FakePush(
+        current: const PushStatus(
+          PushState.on,
+          distributor: 'io.heckel.ntfy',
+          subscriptionId: 'push-phone',
+          timeZone: 'UTC',
+        ),
+      ),
+      notifications: FakeNotifications(),
+      overrides: [clockProvider.overrideWithValue(() => updatesNow)],
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final distributorTitle = tester.getRect(find.text('Distributor'));
+    final distributorValue = tester.getRect(find.text('ntfy'));
+    expect(distributorValue.left, greaterThan(distributorTitle.right));
+    expect(distributorValue.right, lessThanOrEqualTo(288));
+  }, tags: ['fonts']);
+
   appTest('settings navigation rows use the shared icon sizes and chevrons', (
     tester,
   ) async {

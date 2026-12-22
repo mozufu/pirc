@@ -608,6 +608,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               SettingsControlRow(
                 title: l10n.pushDistributor,
                 control: Text(installed.single.name),
+                inlineTextValue: true,
               )
             else if (installed != null)
               SettingsControlRow(

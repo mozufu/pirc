@@ -368,6 +368,7 @@ class AccountPage extends ConsumerWidget {
             SettingsControlRow(
               title: l10n.accountName,
               control: Text(connection?.account ?? '—'),
+              inlineTextValue: true,
             ),
             GroupedRow(
               title: l10n.accountGateway,
