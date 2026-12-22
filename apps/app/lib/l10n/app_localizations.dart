@@ -9811,6 +9811,210 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure the pot paused. Check its current state; it was not paused again.'**
   String get potPauseUnknown;
+
+  /// No description provided for @projectChecksTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks'**
+  String get projectChecksTab;
+
+  /// No description provided for @projectChecksListGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks after a run'**
+  String get projectChecksListGroup;
+
+  /// No description provided for @projectChecksListNote.
+  ///
+  /// In en, this message translates to:
+  /// **'When a run ends successfully, its host runs these commands in the project in this order. A run is verified only when every check exits 0.'**
+  String get projectChecksListNote;
+
+  /// No description provided for @projectChecksEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No checks yet. Runs are not marked verified until you add one.'**
+  String get projectChecksEmpty;
+
+  /// No description provided for @projectChecksAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add check'**
+  String get projectChecksAdd;
+
+  /// No description provided for @projectChecksAddTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add check'**
+  String get projectChecksAddTitle;
+
+  /// No description provided for @projectChecksEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit check'**
+  String get projectChecksEditTitle;
+
+  /// No description provided for @projectChecksName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get projectChecksName;
+
+  /// No description provided for @projectChecksCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Command'**
+  String get projectChecksCommand;
+
+  /// No description provided for @projectChecksCommandHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Run with bash -c in the project folder.'**
+  String get projectChecksCommandHint;
+
+  /// No description provided for @projectChecksNameInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a name of 1 to {max} characters on one line.'**
+  String projectChecksNameInvalid(int max);
+
+  /// No description provided for @projectChecksCommandInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a command of 1 to {max} characters.'**
+  String projectChecksCommandInvalid(int max);
+
+  /// No description provided for @projectChecksTestNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Test counts show when the runner\'s full summary can be read: cargo test, flutter test, dart test, pytest, go test with -v or -json, and jest.'**
+  String get projectChecksTestNote;
+
+  /// No description provided for @projectChecksMoveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get projectChecksMoveUp;
+
+  /// No description provided for @projectChecksMoveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get projectChecksMoveDown;
+
+  /// No description provided for @projectChecksRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get projectChecksRemove;
+
+  /// No description provided for @projectChecksClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all checks'**
+  String get projectChecksClear;
+
+  /// No description provided for @projectChecksMaxNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to {max} checks, run in this order.'**
+  String projectChecksMaxNote(int max);
+
+  /// No description provided for @projectChecksTimeoutGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Timeout'**
+  String get projectChecksTimeoutGroup;
+
+  /// No description provided for @projectChecksTimeoutLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Timeout for each check (seconds)'**
+  String get projectChecksTimeoutLabel;
+
+  /// No description provided for @projectChecksSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'seconds'**
+  String get projectChecksSeconds;
+
+  /// No description provided for @projectChecksTimeoutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{min} to {max} seconds. Default: {defaultSeconds} seconds.'**
+  String projectChecksTimeoutHint(int min, int max, int defaultSeconds);
+
+  /// No description provided for @projectChecksTimeoutInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number from {min} to {max} seconds.'**
+  String projectChecksTimeoutInvalid(int min, int max);
+
+  /// No description provided for @projectChecksSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get projectChecksSave;
+
+  /// No description provided for @projectChecksSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get projectChecksSaved;
+
+  /// No description provided for @projectChecksSavedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks saved.'**
+  String get projectChecksSavedToast;
+
+  /// No description provided for @projectChecksConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks changed on another device and are read again. Your edit is kept; save again to use it.'**
+  String get projectChecksConflict;
+
+  /// No description provided for @projectChecksConflictReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks changed on another device, but the latest copy could not be read. Try again.'**
+  String get projectChecksConflictReadFailed;
+
+  /// No description provided for @projectChecksSaveUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the checks reached the Gateway. Check status to read the current checks again; they were not saved twice.'**
+  String get projectChecksSaveUnknown;
+
+  /// No description provided for @projectChecksSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks did not save. Your edit is kept; try again.'**
+  String get projectChecksSaveFailed;
+
+  /// No description provided for @projectChecksLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks could not be loaded.'**
+  String get projectChecksLoadFailed;
+
+  /// No description provided for @projectChecksNoAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'You don\'t have access to this project\'s checks.'**
+  String get projectChecksNoAccess;
+
+  /// No description provided for @projectChecksSaveNoAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t change this project\'s checks.'**
+  String get projectChecksSaveNoAccess;
+
+  /// No description provided for @projectChecksOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks can be changed when the Gateway is reachable.'**
+  String get projectChecksOffline;
 }
 
 class _AppLocalizationsDelegate

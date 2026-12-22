@@ -3694,5 +3694,83 @@
   "taskStopUnknown": "Not sure the stop reached the host. Check the task's current state; it was not stopped again.",
   "terminalStartUnknown": "Not sure the terminal started. Check its status; no new terminal was requested.",
   "terminalStillStarting": "The terminal is still starting. Check again to see whether it is ready.",
-  "potPauseUnknown": "Not sure the pot paused. Check its current state; it was not paused again."
+  "potPauseUnknown": "Not sure the pot paused. Check its current state; it was not paused again.",
+  "projectChecksTab": "Checks",
+  "projectChecksListGroup": "Checks after a run",
+  "projectChecksListNote": "When a run ends successfully, its host runs these commands in the project in this order. A run is verified only when every check exits 0.",
+  "projectChecksEmpty": "No checks yet. Runs are not marked verified until you add one.",
+  "projectChecksAdd": "Add check",
+  "projectChecksAddTitle": "Add check",
+  "projectChecksEditTitle": "Edit check",
+  "projectChecksName": "Name",
+  "projectChecksCommand": "Command",
+  "projectChecksCommandHint": "Run with bash -c in the project folder.",
+  "projectChecksNameInvalid": "Enter a name of 1 to {max} characters on one line.",
+  "@projectChecksNameInvalid": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "projectChecksCommandInvalid": "Enter a command of 1 to {max} characters.",
+  "@projectChecksCommandInvalid": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "projectChecksTestNote": "Test counts show when the runner's full summary can be read: cargo test, flutter test, dart test, pytest, go test with -v or -json, and jest.",
+  "projectChecksMoveUp": "Move up",
+  "projectChecksMoveDown": "Move down",
+  "projectChecksRemove": "Remove",
+  "projectChecksClear": "Clear all checks",
+  "projectChecksMaxNote": "Up to {max} checks, run in this order.",
+  "@projectChecksMaxNote": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "projectChecksTimeoutGroup": "Timeout",
+  "projectChecksTimeoutLabel": "Timeout for each check (seconds)",
+  "projectChecksSeconds": "seconds",
+  "projectChecksTimeoutHint": "{min} to {max} seconds. Default: {defaultSeconds} seconds.",
+  "@projectChecksTimeoutHint": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "defaultSeconds": {
+        "type": "int"
+      }
+    }
+  },
+  "projectChecksTimeoutInvalid": "Enter a whole number from {min} to {max} seconds.",
+  "@projectChecksTimeoutInvalid": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "projectChecksSave": "Save",
+  "projectChecksSaved": "Saved",
+  "projectChecksSavedToast": "Checks saved.",
+  "projectChecksConflict": "The checks changed on another device and are read again. Your edit is kept; save again to use it.",
+  "projectChecksConflictReadFailed": "The checks changed on another device, but the latest copy could not be read. Try again.",
+  "projectChecksSaveUnknown": "Not sure the checks reached the Gateway. Check status to read the current checks again; they were not saved twice.",
+  "projectChecksSaveFailed": "The checks did not save. Your edit is kept; try again.",
+  "projectChecksLoadFailed": "The checks could not be loaded.",
+  "projectChecksNoAccess": "You don't have access to this project's checks.",
+  "projectChecksSaveNoAccess": "You can't change this project's checks.",
+  "projectChecksOffline": "Checks can be changed when the Gateway is reachable."
 }

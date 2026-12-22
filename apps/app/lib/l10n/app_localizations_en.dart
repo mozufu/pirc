@@ -5760,4 +5760,127 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get potPauseUnknown =>
       'Not sure the pot paused. Check its current state; it was not paused again.';
+
+  @override
+  String get projectChecksTab => 'Checks';
+
+  @override
+  String get projectChecksListGroup => 'Checks after a run';
+
+  @override
+  String get projectChecksListNote =>
+      'When a run ends successfully, its host runs these commands in the project in this order. A run is verified only when every check exits 0.';
+
+  @override
+  String get projectChecksEmpty =>
+      'No checks yet. Runs are not marked verified until you add one.';
+
+  @override
+  String get projectChecksAdd => 'Add check';
+
+  @override
+  String get projectChecksAddTitle => 'Add check';
+
+  @override
+  String get projectChecksEditTitle => 'Edit check';
+
+  @override
+  String get projectChecksName => 'Name';
+
+  @override
+  String get projectChecksCommand => 'Command';
+
+  @override
+  String get projectChecksCommandHint =>
+      'Run with bash -c in the project folder.';
+
+  @override
+  String projectChecksNameInvalid(int max) {
+    return 'Enter a name of 1 to $max characters on one line.';
+  }
+
+  @override
+  String projectChecksCommandInvalid(int max) {
+    return 'Enter a command of 1 to $max characters.';
+  }
+
+  @override
+  String get projectChecksTestNote =>
+      'Test counts show when the runner\'s full summary can be read: cargo test, flutter test, dart test, pytest, go test with -v or -json, and jest.';
+
+  @override
+  String get projectChecksMoveUp => 'Move up';
+
+  @override
+  String get projectChecksMoveDown => 'Move down';
+
+  @override
+  String get projectChecksRemove => 'Remove';
+
+  @override
+  String get projectChecksClear => 'Clear all checks';
+
+  @override
+  String projectChecksMaxNote(int max) {
+    return 'Up to $max checks, run in this order.';
+  }
+
+  @override
+  String get projectChecksTimeoutGroup => 'Timeout';
+
+  @override
+  String get projectChecksTimeoutLabel => 'Timeout for each check (seconds)';
+
+  @override
+  String get projectChecksSeconds => 'seconds';
+
+  @override
+  String projectChecksTimeoutHint(int min, int max, int defaultSeconds) {
+    return '$min to $max seconds. Default: $defaultSeconds seconds.';
+  }
+
+  @override
+  String projectChecksTimeoutInvalid(int min, int max) {
+    return 'Enter a whole number from $min to $max seconds.';
+  }
+
+  @override
+  String get projectChecksSave => 'Save';
+
+  @override
+  String get projectChecksSaved => 'Saved';
+
+  @override
+  String get projectChecksSavedToast => 'Checks saved.';
+
+  @override
+  String get projectChecksConflict =>
+      'The checks changed on another device and are read again. Your edit is kept; save again to use it.';
+
+  @override
+  String get projectChecksConflictReadFailed =>
+      'The checks changed on another device, but the latest copy could not be read. Try again.';
+
+  @override
+  String get projectChecksSaveUnknown =>
+      'Not sure the checks reached the Gateway. Check status to read the current checks again; they were not saved twice.';
+
+  @override
+  String get projectChecksSaveFailed =>
+      'The checks did not save. Your edit is kept; try again.';
+
+  @override
+  String get projectChecksLoadFailed => 'The checks could not be loaded.';
+
+  @override
+  String get projectChecksNoAccess =>
+      'You don\'t have access to this project\'s checks.';
+
+  @override
+  String get projectChecksSaveNoAccess =>
+      'You can\'t change this project\'s checks.';
+
+  @override
+  String get projectChecksOffline =>
+      'Checks can be changed when the Gateway is reachable.';
 }

@@ -5456,4 +5456,119 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potPauseUnknown => '不確定 pot 是否已暫停。請確認目前狀態；沒有再次暫停。';
+
+  @override
+  String get projectChecksTab => '檢查';
+
+  @override
+  String get projectChecksListGroup => '執行後檢查';
+
+  @override
+  String get projectChecksListNote =>
+      '執行成功結束後，主機會在專案中依序執行這些指令。所有檢查都以結束代碼 0 結束，執行才算已驗證。';
+
+  @override
+  String get projectChecksEmpty => '尚未設定檢查。加入檢查前，執行不會標示為已驗證。';
+
+  @override
+  String get projectChecksAdd => '新增檢查';
+
+  @override
+  String get projectChecksAddTitle => '新增檢查';
+
+  @override
+  String get projectChecksEditTitle => '編輯檢查';
+
+  @override
+  String get projectChecksName => '名稱';
+
+  @override
+  String get projectChecksCommand => '指令';
+
+  @override
+  String get projectChecksCommandHint => '會在專案資料夾中用 bash -c 執行。';
+
+  @override
+  String projectChecksNameInvalid(int max) {
+    return '請輸入 1 到 $max 個字的單行名稱。';
+  }
+
+  @override
+  String projectChecksCommandInvalid(int max) {
+    return '請輸入 1 到 $max 個字的指令。';
+  }
+
+  @override
+  String get projectChecksTestNote =>
+      '讀得到測試執行器的完整摘要時，才會顯示通過、失敗與略過數量：cargo test、flutter test、dart test、pytest、go test（需加 -v 或 -json）與 jest。';
+
+  @override
+  String get projectChecksMoveUp => '上移';
+
+  @override
+  String get projectChecksMoveDown => '下移';
+
+  @override
+  String get projectChecksRemove => '移除';
+
+  @override
+  String get projectChecksClear => '清除所有檢查';
+
+  @override
+  String projectChecksMaxNote(int max) {
+    return '最多 $max 項檢查，依序執行。';
+  }
+
+  @override
+  String get projectChecksTimeoutGroup => '逾時';
+
+  @override
+  String get projectChecksTimeoutLabel => '每項檢查的逾時（秒）';
+
+  @override
+  String get projectChecksSeconds => '秒';
+
+  @override
+  String projectChecksTimeoutHint(int min, int max, int defaultSeconds) {
+    return '$min 到 $max 秒，預設 $defaultSeconds 秒。';
+  }
+
+  @override
+  String projectChecksTimeoutInvalid(int min, int max) {
+    return '請輸入 $min 到 $max 之間的整數秒數。';
+  }
+
+  @override
+  String get projectChecksSave => '儲存';
+
+  @override
+  String get projectChecksSaved => '已儲存';
+
+  @override
+  String get projectChecksSavedToast => '檢查已儲存。';
+
+  @override
+  String get projectChecksConflict => '檢查已在其他裝置上變更，已重新讀取。你的修改還在，再儲存一次即可套用。';
+
+  @override
+  String get projectChecksConflictReadFailed => '檢查已在其他裝置上變更，但無法讀取最新內容，請再試一次。';
+
+  @override
+  String get projectChecksSaveUnknown =>
+      '不確定檢查是否已送到 Gateway。請檢查狀態以重新讀取目前的檢查；不會再次儲存。';
+
+  @override
+  String get projectChecksSaveFailed => '檢查未儲存。你的修改還在，請再試一次。';
+
+  @override
+  String get projectChecksLoadFailed => '無法載入檢查。';
+
+  @override
+  String get projectChecksNoAccess => '你沒有權限檢視此專案的檢查。';
+
+  @override
+  String get projectChecksSaveNoAccess => '你無法變更此專案的檢查。';
+
+  @override
+  String get projectChecksOffline => '連線到 Gateway 後才能變更檢查。';
 }
