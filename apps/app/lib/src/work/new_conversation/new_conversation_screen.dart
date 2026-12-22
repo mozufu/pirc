@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
+import '../../expanded_draft.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
@@ -74,6 +77,14 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   late final ComposerDrafts _drafts;
   late int _draftEpoch;
   late final TextEditingController _text;
+  final FocusNode _focusProbe = FocusNode(
+    debugLabel: 'new-conversation-focus',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  bool _fieldFocused = false;
+  bool _hasText = false;
+  bool _modelSheetOpen = false;
   WorkspaceInfo? _workspace;
   ModelInfo? _model;
   String? _thinking;
@@ -108,6 +119,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     _text = stored != null
         ? ComposerTextEditingController.fromValue(stored)
         : TextEditingController.fromValue(initial);
+    _hasText = _text.text.isNotEmpty;
     final workspace = _drafts.extra(newConversationKey, 'workspace');
     if (workspace is WorkspaceInfo) _workspace = workspace;
     final model = _drafts.extra(newConversationKey, 'model');
@@ -120,6 +132,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   void _rememberText() {
     _drafts.setText(newConversationKey, _text.value);
+    final hasText = _text.text.isNotEmpty;
+    if (hasText != _hasText && mounted) {
+      setState(() => _hasText = hasText);
+    }
   }
 
   void _onDraftsCleared() {
@@ -139,7 +155,98 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     _drafts.removeListener(_onDraftsCleared);
     _text.removeListener(_rememberText);
     _text.dispose();
+    _focusProbe.dispose();
     super.dispose();
+  }
+
+  void _onFieldFocusChanged(bool focused) {
+    if (!mounted || focused == _fieldFocused) return;
+    setState(() => _fieldFocused = focused);
+  }
+
+  bool get _canEdit {
+    final phase = ref.read(firstSendProvider).phase;
+    return phase != FirstSendPhase.sending &&
+        phase != FirstSendPhase.uncertain &&
+        phase != FirstSendPhase.refused;
+  }
+
+  FocusNode? get _fieldFocusNode {
+    for (final node in _focusProbe.descendants) {
+      if (node.canRequestFocus && !node.skipTraversal) return node;
+    }
+    return null;
+  }
+
+  Future<void> _expandDraft() async {
+    if (!mounted || !_canEdit) return;
+    _fieldFocusNode?.requestFocus();
+    await showExpandedDraft(context, controller: _text, onChanged: _saveDraft);
+    if (!mounted) return;
+    void restoreFocus() {
+      if (mounted && _canEdit) _fieldFocusNode?.requestFocus();
+    }
+
+    restoreFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) => restoreFocus());
+  }
+
+  Future<void> _pickModel() async {
+    setState(() => _modelSheetOpen = true);
+    try {
+      await showModelSheet(
+        context,
+        provider: _model?.provider,
+        modelId: _model?.id,
+        thinking: _thinking,
+        onModel: (model) {
+          if (!mounted) return;
+          setState(() => _model = model);
+          _rememberExtra('model', model);
+        },
+        onThinking: (level) {
+          if (!mounted) return;
+          setState(() => _thinking = level);
+          _rememberExtra('thinking', level);
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _modelSheetOpen = false);
+    }
+  }
+
+  Widget _expandDraftButton({
+    required BuildContext context,
+    required TextStyle style,
+    required double textWidth,
+    required bool enabled,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _text,
+      builder: (context, value, _) {
+        final lines = draftVisualLineCount(
+          value.text,
+          style: style,
+          maxWidth: textWidth,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        if (lines < expandedDraftLineThreshold) return const SizedBox.shrink();
+        return SizedBox.square(
+          dimension: PircSize.composerButton,
+          child: IconButton(
+            key: expandDraftButtonKey,
+            tooltip: l10n.expandDraft,
+            padding: EdgeInsets.zero,
+            color: colors['text.secondary'],
+            onPressed: enabled ? _expandDraft : null,
+            icon: const Icon(LucideIcons.maximize2, size: 20),
+          ),
+        );
+      },
+    );
   }
 
   void _saveDraft(String text) {
@@ -334,120 +441,164 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                         context,
                       ).extension<PircElevationTokens>()?.float,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ComposerAttachmentRow(
-                          attachments: attachments,
-                          onDeleted: (id) => _setAttachments([
-                            for (final a in attachments)
-                              if (a.id != id) a,
-                          ]),
-                        ),
-                        Actions(
-                          actions: pasteActions(
-                            files: busy || open ? null : files,
-                            onPick: _take,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final canEdit = !busy && !open;
+                        final expanded =
+                            _fieldFocused ||
+                            _hasText ||
+                            attachments.isNotEmpty ||
+                            _modelSheetOpen;
+                        final fieldStyle =
+                            Theme.of(context).textTheme.bodyLarge ??
+                            PircType.bodyReading.style(
+                              color: colors['text.primary'],
+                            );
+                        final fieldTextWidth = math.max(
+                          0.0,
+                          constraints.maxWidth - 40,
+                        );
+                        final attachButton = IconButton(
+                          tooltip: l10n.attach,
+                          icon: const Icon(LucideIcons.plus),
+                          onPressed: canEdit ? _attach : null,
+                        );
+                        final sendButton = IconButton.filled(
+                          tooltip: l10n.send,
+                          style: IconButton.styleFrom(
+                            backgroundColor: colors['action.primary'],
+                            foregroundColor: colors['action.onPrimary'],
+                            disabledBackgroundColor: colors['surface.subtle'],
+                            disabledForegroundColor: colors['text.faint'],
                           ),
-                          child: ComposerField(
-                            hasAttachments: attachments.isNotEmpty,
-                            fieldKey: const Key('new-conversation-field'),
-                            controller: _text,
-                            enabled: !busy && !open,
-                            onChanged: _saveDraft,
-                            onSubmit: () {
-                              if (canSend) _send();
-                            },
-                            contentInsertionConfiguration: keyboardImages(
-                              files: busy || open ? null : files,
+                          onPressed: canSend ? _send : null,
+                          icon: const Icon(LucideIcons.arrowUp),
+                        );
+                        final field = Focus(
+                          focusNode: _focusProbe,
+                          canRequestFocus: false,
+                          skipTraversal: true,
+                          includeSemantics: false,
+                          onFocusChange: _onFieldFocusChanged,
+                          child: Actions(
+                            actions: pasteActions(
+                              files: canEdit ? files : null,
                               onPick: _take,
                             ),
-                            contextMenuBuilder: (context, editable) =>
-                                composerContextMenu(
-                                  context,
-                                  editable,
-                                  files: busy || open ? null : files,
-                                  onPick: _take,
+                            child: ComposerField(
+                              hasAttachments: attachments.isNotEmpty,
+                              fieldKey: const Key('new-conversation-field'),
+                              controller: _text,
+                              enabled: canEdit,
+                              onChanged: _saveDraft,
+                              onSubmit: () {
+                                if (canSend) _send();
+                              },
+                              contentInsertionConfiguration: keyboardImages(
+                                files: canEdit ? files : null,
+                                onPick: _take,
+                              ),
+                              contextMenuBuilder: (context, editable) =>
+                                  composerContextMenu(
+                                    context,
+                                    editable,
+                                    files: canEdit ? files : null,
+                                    onPick: _take,
+                                  ),
+                              decoration: InputDecoration(
+                                hintText: l10n.composerHint,
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                disabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                errorBorder: InputBorder.none,
+                                focusedErrorBorder: InputBorder.none,
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  16,
+                                  20,
+                                  8,
                                 ),
-                            decoration: InputDecoration(
-                              hintText: l10n.composerHint,
-                              filled: false,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              disabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              errorBorder: InputBorder.none,
-                              focusedErrorBorder: InputBorder.none,
-                              contentPadding: const EdgeInsets.fromLTRB(
-                                20,
-                                16,
-                                20,
-                                8,
                               ),
                             ),
                           ),
-                        ),
-                        SizedBox(
-                          height: composerToolbarHeight,
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 6),
-                              IconButton(
-                                tooltip: l10n.attach,
-                                icon: const Icon(LucideIcons.plus),
-                                onPressed: busy || open ? null : _attach,
-                              ),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton(
-                                    onPressed: () => showModelSheet(
-                                      context,
-                                      provider: _model?.provider,
-                                      modelId: _model?.id,
-                                      thinking: _thinking,
-                                      onModel: (model) {
-                                        setState(() => _model = model);
-                                        _rememberExtra('model', model);
-                                      },
-                                      onThinking: (level) {
-                                        setState(() => _thinking = level);
-                                        _rememberExtra('thinking', level);
-                                      },
-                                    ),
-                                    style: TextButton.styleFrom(
-                                      backgroundColor: colors['fill.hover'],
-                                      shape: const StadiumBorder(),
-                                    ),
-                                    child: Text(
-                                      [
-                                        _model?.name ?? l10n.modelDefault,
-                                        if (_thinking != null)
-                                          thinkingLabel(l10n, _thinking),
-                                      ].join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                        );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ComposerAttachmentRow(
+                              attachments: attachments,
+                              onDeleted: (id) => _setAttachments([
+                                for (final a in attachments)
+                                  if (a.id != id) a,
+                              ]),
+                            ),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    left: expanded ? 0 : 6,
                                   ),
+                                  child: expanded
+                                      ? const SizedBox.shrink()
+                                      : attachButton,
+                                ),
+                                Expanded(child: field),
+                                if (!expanded)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 6,
+                                      right: 6,
+                                    ),
+                                    child: sendButton,
+                                  ),
+                              ],
+                            ),
+                            if (expanded)
+                              SizedBox(
+                                height: composerToolbarHeight,
+                                child: Row(
+                                  children: [
+                                    const SizedBox(width: 6),
+                                    attachButton,
+                                    Expanded(
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: TextButton(
+                                          onPressed: _pickModel,
+                                          style: TextButton.styleFrom(
+                                            backgroundColor:
+                                                colors['fill.hover'],
+                                            shape: const StadiumBorder(),
+                                          ),
+                                          child: Text(
+                                            [
+                                              _model?.name ?? l10n.modelDefault,
+                                              if (_thinking != null)
+                                                thinkingLabel(l10n, _thinking),
+                                            ].join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    _expandDraftButton(
+                                      context: context,
+                                      style: fieldStyle,
+                                      textWidth: fieldTextWidth,
+                                      enabled: canEdit,
+                                    ),
+                                    sendButton,
+                                    const SizedBox(width: 6),
+                                  ],
                                 ),
                               ),
-                              IconButton.filled(
-                                tooltip: l10n.send,
-                                style: IconButton.styleFrom(
-                                  backgroundColor: colors['action.primary'],
-                                  foregroundColor: colors['action.onPrimary'],
-                                  disabledBackgroundColor:
-                                      colors['surface.subtle'],
-                                  disabledForegroundColor: colors['text.faint'],
-                                ),
-                                onPressed: canSend ? _send : null,
-                                icon: const Icon(LucideIcons.arrowUp),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                          ),
-                        ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),

@@ -1273,6 +1273,8 @@ void main() {
         container.read(textScaleProvider.notifier).select(textScale);
         await tester.pumpAndSettle();
       }
+      await tester.tap(find.byKey(const Key('new-conversation-field')));
+      await tester.pumpAndSettle();
     }
 
     RenderParagraph paragraph(WidgetTester tester, String text) =>
