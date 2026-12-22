@@ -8,6 +8,7 @@ import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../conversation_card_layout.dart';
 import '../message_share.dart';
 import 'artifacts.dart';
 import 'session_controller.dart';
@@ -78,79 +79,113 @@ class ResultCard extends StatelessWidget {
       'failed' => l10n.resultFailed,
       _ => null,
     };
-    return Container(
-      padding: const EdgeInsets.all(PircSpacing.stackLg),
-      decoration: BoxDecoration(
-        color: colors['surface.layer'],
-        borderRadius: BorderRadius.circular(PircRadius.lg),
-        boxShadow: Theme.of(context).extension<PircElevationTokens>()?.card,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                LucideIcons.fileText,
-                size: PircSize.iconRow,
-                color: colors['accent.default'],
-              ),
-              const SizedBox(width: PircSpacing.stackSm),
-              Expanded(
-                child: Text(
-                  '${l10n.resultKind(artifact.kind)} · v${artifact.version}',
-                  style: text.labelSmall,
+    return ConversationCardFrame(
+      child: Container(
+        key: const ValueKey('result-card-surface'),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(
+          color: colors['surface.layer'],
+          borderRadius: BorderRadius.circular(PircRadius.lg),
+          border: Border.all(
+            color: colors['line.default'],
+            width: PircSize.strokeBorder,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  LucideIcons.fileText,
+                  size: PircSize.iconRow,
+                  color: colors['accent.default'],
                 ),
-              ),
-              if (state != null)
-                Text(
-                  state,
-                  style: text.labelSmall?.copyWith(
-                    color: artifact.status == 'failed'
-                        ? colors['status.danger']
-                        : colors['text.secondary'],
+                const SizedBox(width: PircSpacing.stackSm),
+                Expanded(
+                  child: Text(
+                    '${l10n.resultKind(artifact.kind)} · v${artifact.version}',
+                    style: text.labelSmall,
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: PircSpacing.stackSm),
-          Text(artifact.title, style: text.titleMedium),
-          if (artifact.summary.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: PircSpacing.stackXs),
-              child: Text(
-                artifact.summary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodySmall,
+                if (state != null)
+                  Text(
+                    state,
+                    style: text.labelSmall?.copyWith(
+                      color: artifact.status == 'failed'
+                          ? colors['status.danger']
+                          : colors['text.secondary'],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(artifact.title, style: text.titleMedium),
+            if (artifact.summary.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: PircSpacing.stackXs),
+                child: Text(
+                  artifact.summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall,
+                ),
+              ),
+            const SizedBox(height: PircSpacing.stackXs),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 2,
+                runSpacing: PircSpacing.stackXs,
+                children: [
+                  _CopyShare(artifact: artifact),
+                  _OpenButton(
+                    label: artifact.status == 'generating'
+                        ? l10n.resultReadSoFar
+                        : l10n.resultOpen,
+                    onPressed: () => context.go(
+                      workLocation(
+                        sessionId,
+                        side: resultSide(artifact.id),
+                        context: context,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          const SizedBox(height: PircSpacing.stackSm),
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: () => context.go(
-                  workLocation(
-                    sessionId,
-                    side: resultSide(artifact.id),
-                    context: context,
-                  ),
-                ),
-                icon: const Icon(LucideIcons.arrowUpRight, size: 18),
-                label: Text(
-                  artifact.status == 'generating'
-                      ? l10n.resultReadSoFar
-                      : l10n.resultOpen,
-                ),
-              ),
-              const Spacer(),
-              _CopyShare(artifact: artifact),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+class _OpenButton extends StatelessWidget {
+  const _OpenButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    style: TextButton.styleFrom(
+      minimumSize: const Size(0, PircSize.touchTargetMin),
+      padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackMd),
+    ),
+    onPressed: onPressed,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(LucideIcons.arrowUpRight, size: 18),
+        const SizedBox(width: 6),
+        Flexible(child: Text(label, textAlign: TextAlign.center)),
+      ],
+    ),
+  );
 }
 
 class _CopyShare extends ConsumerWidget {

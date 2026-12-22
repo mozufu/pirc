@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/conversation_card_layout.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/artifacts.dart';
 import 'package:pirc_app/src/work/result_reader.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -45,6 +47,7 @@ Future<FixtureSession> _open(
   WidgetTester tester,
   List<Map<String, Object?>> versions, {
   double width = 1300,
+  double? textScale,
 }) async {
   final s = FixtureSession('joined-mid-stream.json');
   final history = s.snapshot['history']! as List;
@@ -54,13 +57,17 @@ Future<FixtureSession> _open(
     );
   }
   s.gateway = s.install();
-  await pumpApp(
+  final container = await pumpApp(
     tester,
     gateway: s.gateway!,
     width: width,
     height: 1200,
     location: '/work?open=s2',
   );
+  if (textScale != null) {
+    container.read(textScaleProvider.notifier).select(textScale);
+    await tester.pumpAndSettle();
+  }
   return s;
 }
 
@@ -134,6 +141,57 @@ void main() {
     await _openCard(tester);
     expect(find.byType(ResultReader), findsOneWidget);
     expect(find.text('API report · v1'), findsOneWidget);
+  });
+
+  appTest('a result card is capped on wide windows, bordered instead of '
+      'shadowed and keeps its actions bottom trailing', (tester) async {
+    await _open(tester, [_report(1)]);
+    final surface = find.byKey(const ValueKey('result-card-surface'));
+    final rect = tester.getRect(surface);
+    expect(rect.width, closeTo(conversationCardMaxWidth, 0.1));
+    final decoration =
+        tester.widget<Container>(surface).decoration! as BoxDecoration;
+    expect(decoration.border, isNotNull);
+    expect(decoration.boxShadow, isNull);
+    final prose = tester.getRect(
+      find.text('Here it is.', findRichText: true).first,
+    );
+    expect(rect.left, closeTo(prose.left, 0.6));
+
+    final open = tester.getRect(find.widgetWithText(TextButton, 'Open'));
+    final copy = tester.getRect(find.byTooltip('Copy'));
+    final share = tester.getRect(find.byTooltip('Share'));
+    expect(open.right, closeTo(rect.right - 17, 0.6));
+    expect(open.bottom, closeTo(rect.bottom - 13, 0.6));
+    expect(copy.right, lessThanOrEqualTo(share.left));
+    expect(share.right, lessThanOrEqualTo(open.left));
+    expect(copy.overlaps(open), isFalse);
+    expect(share.overlaps(open), isFalse);
+  });
+
+  appTest('a small width and large text wrap a long result action inside '
+      'the card without overflow', (tester) async {
+    await _open(
+      tester,
+      [_report(1, status: 'generating')],
+      width: 320,
+      textScale: 1.3,
+    );
+    expect(tester.takeException(), isNull);
+    final surface = find.byKey(const ValueKey('result-card-surface'));
+    final rect = tester.getRect(surface);
+    expect(rect.right, lessThanOrEqualTo(320));
+    final button = find.widgetWithText(TextButton, 'Read what is ready');
+    final open = tester.getRect(button);
+    final copy = tester.getRect(find.byTooltip('Copy'));
+    final share = tester.getRect(find.byTooltip('Share'));
+    expect(open.right, closeTo(rect.right - 17, 0.6));
+    expect(open.bottom, closeTo(rect.bottom - 13, 0.6));
+    expect(open.left, greaterThanOrEqualTo(rect.left + 17 - 0.6));
+    expect(copy.overlaps(open), isFalse);
+    expect(share.overlaps(open), isFalse);
+    expect(copy.left, greaterThanOrEqualTo(rect.left));
+    expect(share.right, lessThanOrEqualTo(rect.right));
   });
 
   for (final (width, beside) in [

@@ -116,6 +116,7 @@ void main() {
           expect(_ringWidget(tester).status, ProgressRingStatus.running);
           expect(_ring(tester).fullCircle, isTrue);
           expect(_ring(tester).color, colors['accent.default']);
+          expect(_ring(tester).opticalOffset, Offset.zero);
           expect(tester.binding.hasScheduledFrame, isFalse);
         }
 
@@ -131,6 +132,11 @@ void main() {
           closeTo(PircProgressRingGeometry.checkLength, 0.01),
         );
         expect(_ring(tester).color, colors['text.success']);
+        expect(_ring(tester).drawsCheckOnly, isTrue);
+        expect(
+          _ring(tester).opticalOffset,
+          const Offset(PircProgressRingGeometry.checkOpticalShiftX, 0),
+        );
         expect(tester.binding.hasScheduledFrame, isFalse);
 
         final expectedMark = <ResultStatus, String>{

@@ -58,6 +58,11 @@ abstract final class PircProgressRingGeometry {
 
   /// 22.05 units rounded in the design specification.
   static final double checkLength = combinedMetric.length - circleLength;
+
+  /// The check-only path spans x = 3..19 on the 24 grid, one unit left of the
+  /// optical center (12). Nudge it right by one grid unit when it is drawn
+  /// alone so the small inline check sits centered in its box.
+  static const double checkOpticalShiftX = 1;
 }
 
 /// Sizes of the shared progress ring. The compact activity ring uses the
@@ -385,6 +390,18 @@ class PircProgressRingPainter extends CustomPainter {
   /// Reduced motion and motion off draw the complete static circle.
   final bool fullCircle;
 
+  /// Whether the settled check is being drawn without the ring.
+  bool get drawsCheckOnly =>
+      !circleOnly &&
+      !fullCircle &&
+      (start - PircProgressRingGeometry.circleLength).abs() <= 0.01 &&
+      (length - PircProgressRingGeometry.checkLength).abs() <= 0.01;
+
+  /// Optical alignment nudge for the glyph, in 24-grid units.
+  Offset get opticalOffset => drawsCheckOnly
+      ? const Offset(PircProgressRingGeometry.checkOpticalShiftX, 0)
+      : Offset.zero;
+
   @override
   void paint(Canvas canvas, Size size) {
     final side = size.shortestSide;
@@ -419,6 +436,8 @@ class PircProgressRingPainter extends CustomPainter {
     } else {
       final metric = PircProgressRingGeometry.combinedMetric;
       final end = math.min(start + length, metric.length);
+      final optical = opticalOffset;
+      if (optical != Offset.zero) canvas.translate(optical.dx, optical.dy);
       if (end > start) canvas.drawPath(metric.extractPath(start, end), paint);
     }
     canvas.restore();
