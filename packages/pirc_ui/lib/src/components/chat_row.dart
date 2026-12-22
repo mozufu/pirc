@@ -98,7 +98,9 @@ class ChatRow extends StatelessWidget {
                             text: title,
                             style: TextStyle(
                               fontSize: PircType.titleList.size,
-                              height: 22 / PircType.titleList.size,
+                              height:
+                                  PircType.titleList.lineHeight! /
+                                  PircType.titleList.size,
                               fontWeight: FontWeight.w500,
                               color: colors['text.primary'],
                             ),
@@ -109,6 +111,9 @@ class ChatRow extends StatelessWidget {
                               text: role,
                               style: TextStyle(
                                 fontSize: PircType.caption.size,
+                                height:
+                                    PircType.caption.lineHeight! /
+                                    PircType.caption.size,
                                 color: muted,
                               ),
                             ),
@@ -122,8 +127,13 @@ class ChatRow extends StatelessWidget {
                   if (time != null)
                     Text(
                       time!,
+                      maxLines: 1,
+                      softWrap: false,
                       style: TextStyle(
                         fontSize: PircType.captionSmall.size,
+                        height:
+                            PircType.captionSmall.lineHeight! /
+                            PircType.captionSmall.size,
                         color: muted,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -203,15 +213,20 @@ class _Badge extends StatelessWidget {
             : colors['text.primary'],
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        badge.text,
-        style: TextStyle(
-          fontSize: PircType.badgeUnread.size,
-          height: 1,
-          fontWeight: FontWeight.w700,
-          color: badge.attention
-              ? colors['text.warning']
-              : colors['surface.page'],
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: Text(
+          badge.text,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: PircType.badgeUnread.size,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            color: badge.attention
+                ? colors['text.warning']
+                : colors['surface.page'],
+          ),
         ),
       ),
     );

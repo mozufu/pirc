@@ -206,6 +206,106 @@ void main() {
       );
     });
 
+    appTest('single and group rows share the same avatar footprint and text '
+        'column', (tester) async {
+      await _pumpChat(tester);
+      final singleRow = _rowFinder('Tester');
+      final groupRow = _rowFinder('Mobile team');
+      final singleRect = tester.getRect(singleRow);
+      final groupRect = tester.getRect(groupRow);
+      expect(singleRect.height, 72);
+      expect(groupRect.height, 72);
+
+      final singleAvatar = tester.getRect(
+        find.descendant(of: singleRow, matching: find.byType(PircPotAvatar)),
+      );
+      final groupAvatar = tester.getRect(
+        find.descendant(of: groupRow, matching: find.byType(GroupThreadAvatar)),
+      );
+      expect(singleAvatar.size, const Size(48, 48));
+      expect(groupAvatar.size, const Size(48, 48));
+      expect(singleAvatar.left, singleRect.left + 16);
+      expect(groupAvatar.left, groupRect.left + 16);
+      expect(singleAvatar.center.dy, closeTo(singleRect.center.dy, 0.01));
+      expect(groupAvatar.center.dy, closeTo(groupRect.center.dy, 0.01));
+      final faces = find.descendant(
+        of: groupRow,
+        matching: find.byType(PircPotAvatar),
+      );
+      expect(faces, findsNWidgets(2));
+      for (final face in faces.evaluate()) {
+        final faceRect = tester.getRect(
+          find.byElementPredicate((candidate) => candidate == face),
+        );
+        expect(faceRect.size, const Size(32, 32));
+      }
+
+      final singleTitle = tester.getRect(
+        find.descendant(
+          of: singleRow,
+          matching: find.textContaining('Tester', findRichText: true),
+        ),
+      );
+      final groupTitle = tester.getRect(
+        find.descendant(
+          of: groupRow,
+          matching: find.textContaining('Mobile team', findRichText: true),
+        ),
+      );
+      expect(singleTitle.left, singleRect.left + 16 + 48 + 12);
+      expect(groupTitle.left, groupRect.left + 16 + 48 + 12);
+    });
+
+    appTest('rows keep titles, roles, times and counts in bounds at 320 '
+        'with 200% text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pumpChat(tester, width: 320);
+      expect(tester.takeException(), isNull);
+      final rows = find.descendant(
+        of: find.byType(ChatListScreen),
+        matching: find.byType(ChatRow),
+      );
+      expect(rows, findsWidgets);
+      for (final element in rows.evaluate()) {
+        final rowFinder = find.byElementPredicate(
+          (candidate) => candidate == element,
+        );
+        final rect = tester.getRect(rowFinder);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(320));
+        expect(rect.height, greaterThanOrEqualTo(72));
+        final time = find.descendant(
+          of: rowFinder,
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.maxLines == 1 && w.softWrap == false,
+          ),
+        );
+        for (final timeElement in time.evaluate()) {
+          final timeRect = tester.getRect(
+            find.byElementPredicate((candidate) => candidate == timeElement),
+          );
+          expect(timeRect.left, greaterThanOrEqualTo(rect.left));
+          expect(timeRect.right, lessThanOrEqualTo(rect.right));
+        }
+      }
+      final groupRow = _rowFinder('Mobile team');
+      final groupRect = tester.getRect(groupRow);
+      final badgeText = find.descendant(of: groupRow, matching: find.text('3'));
+      final badgePill = find.ancestor(
+        of: badgeText,
+        matching: find.byType(Container),
+      );
+      final pillRect = tester.getRect(badgePill.first);
+      final textRect = tester.getRect(badgeText);
+      expect(pillRect.right, lessThanOrEqualTo(groupRect.right));
+      expect(pillRect.bottom, lessThanOrEqualTo(groupRect.bottom));
+      expect(textRect.left, greaterThanOrEqualTo(pillRect.left));
+      expect(textRect.right, lessThanOrEqualTo(pillRect.right));
+      expect(textRect.top, greaterThanOrEqualTo(pillRect.top));
+      expect(textRect.bottom, lessThanOrEqualTo(pillRect.bottom));
+    });
+
     appTest('chat entries have no separator between them', (tester) async {
       await _pumpChat(tester);
       final rows = tester.widgetList<ChatRow>(
