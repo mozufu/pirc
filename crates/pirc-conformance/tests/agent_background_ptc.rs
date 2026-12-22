@@ -127,9 +127,11 @@ async fn agent_background_tool() {
     agent.push([
         ptc(
             "t1",
+            // Long enough that the task still runs when the `list` after it
+            // arrives, also on a busy machine; `wait` then blocks for it.
             &script(&[
                 r#"{ action: "list" }"#,
-                r#"{ action: "start", command: "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2", cwd: "sub" }"#,
+                r#"{ action: "start", command: "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2", cwd: "sub" }"#,
                 r#"{ action: "list" }"#,
                 r#"{ action: "wait", id }"#,
                 r#"{ action: "output", id }"#,

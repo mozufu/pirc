@@ -74,7 +74,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
       {
         "assistantMessageEvent": {
           "contentIndex": 0,
-          "delta": "{\"code\":\"const out = [];\\nlet id;\\nconst call = async (args) => {\\n  const r = await tools.call(\\\"background_task\\\", args);\\n  out.push(r.ok ? r.data.text : r.error);\\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\\n  return r;\\n};\\nawait call({ action: \\\"list\\\" });\\nawait call({ action: \\\"start\\\", command: \\\"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\\", cwd: \\\"sub\\\" });\\nawait call({ action: \\\"list\\\" });\\nawait call({ action: \\\"wait\\\", id });\\nawait call({ action: \\\"output\\\", id });\\nawait call({ action: \\\"output\\\", id, lines: 1 });\\nawait call({ action: \\\"stop\\\", id });\\nawait call({ action: \\\"monitor\\\", id, notify_on: \\\"x\\\" });\\nawait call({ action: \\\"write\\\", id, input: \\\"x\\\" });\\nreturn JSON.stringify(out);\"}",
+          "delta": "{\"code\":\"const out = [];\\nlet id;\\nconst call = async (args) => {\\n  const r = await tools.call(\\\"background_task\\\", args);\\n  out.push(r.ok ? r.data.text : r.error);\\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\\n  return r;\\n};\\nawait call({ action: \\\"list\\\" });\\nawait call({ action: \\\"start\\\", command: \\\"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\\", cwd: \\\"sub\\\" });\\nawait call({ action: \\\"list\\\" });\\nawait call({ action: \\\"wait\\\", id });\\nawait call({ action: \\\"output\\\", id });\\nawait call({ action: \\\"output\\\", id, lines: 1 });\\nawait call({ action: \\\"stop\\\", id });\\nawait call({ action: \\\"monitor\\\", id, notify_on: \\\"x\\\" });\\nawait call({ action: \\\"write\\\", id, input: \\\"x\\\" });\\nreturn JSON.stringify(out);\"}",
           "type": "toolcall_delta"
         },
         "type": "message_update"
@@ -84,7 +84,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "contentIndex": 0,
           "toolCall": {
             "arguments": {
-              "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+              "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
             },
             "id": "t1",
             "name": "ptc",
@@ -101,7 +101,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "content": [
             {
               "arguments": {
-                "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
               },
               "id": "t1",
               "name": "ptc",
@@ -131,7 +131,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
       },
       {
         "args": {
-          "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+          "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
         },
         "toolCallId": "t1",
         "toolName": "ptc",
@@ -179,7 +179,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
       {
         "args": {
           "action": "start",
-          "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+          "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
           "cwd": "sub"
         },
         "parentToolCallId": "t1",
@@ -206,14 +206,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log\nStarted in background; this is not a completion result.",
+              "text": "<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log\nStarted in background; this is not a completion result.",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "id": "<task:1>",
                 "logPath": "/tmp/pirc-background-<dir>/<task:1>.log",
@@ -256,14 +256,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+              "text": "<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "id": "<task:1>",
                 "logPath": "/tmp/pirc-background-<dir>/<task:1>.log",
@@ -296,7 +296,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
       },
       {
         "id": "<uuid:7>",
-        "message": "Background task: <task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+        "message": "Background task: <task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
         "method": "notify",
         "notifyType": "info",
         "type": "extension_ui_request"
@@ -319,14 +319,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "Wait finished; check task status and exit code.\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
+              "text": "Wait finished; check task status and exit code.\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -341,7 +341,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "wait": {
               "outcome": "finished",
               "task": {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -387,14 +387,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -441,14 +441,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nerr",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nerr",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -494,14 +494,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -583,7 +583,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
               "type": "text"
             }
           ],
@@ -923,7 +923,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "message": {
           "content": [
             {
-              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
               "type": "text"
             }
           ],
@@ -1266,7 +1266,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "message": {
           "content": [
             {
-              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
               "type": "text"
             }
           ],
@@ -1739,7 +1739,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -1814,7 +1814,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -1895,7 +1895,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -1962,14 +1962,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\n<task:2> · timed_out · sleep 30\n<task:3> · running · sleep 30; echo never",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\n<task:2> · timed_out · sleep 30\n<task:3> · running · sleep 30; echo never",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -2013,7 +2013,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "result": {
           "content": [
             {
-              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
               "type": "text"
             }
           ],
@@ -2194,7 +2194,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "message": {
           "content": [
             {
-              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
               "type": "text"
             }
           ],
@@ -2378,7 +2378,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "message": {
           "content": [
             {
-              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
               "type": "text"
             }
           ],
@@ -2691,7 +2691,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -2776,7 +2776,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -2873,7 +2873,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -2959,7 +2959,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -3091,7 +3091,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -3179,7 +3179,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -6691,7 +6691,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
                 },
                 "id": "t1",
                 "name": "ptc",
@@ -6714,7 +6714,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
                 "type": "text"
               }
             ],
@@ -7072,7 +7072,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
                 },
                 "id": "t1",
                 "name": "ptc",
@@ -7095,7 +7095,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
                 "type": "text"
               }
             ],
@@ -7461,7 +7461,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
                 "type": "text"
               }
             ],
@@ -7660,7 +7660,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
                 },
                 "id": "t1",
                 "name": "ptc",
@@ -7683,7 +7683,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
                 "type": "text"
               }
             ],
@@ -8049,7 +8049,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
                 "type": "text"
               }
             ],
@@ -8550,7 +8550,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
                 },
                 "id": "t1",
                 "name": "ptc",
@@ -8573,7 +8573,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
                 "type": "text"
               }
             ],
@@ -8939,7 +8939,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
                 "type": "text"
               }
             ],
@@ -10051,7 +10051,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "content": [
               {
                 "arguments": {
-                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                  "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
                 },
                 "id": "t1",
                 "name": "ptc",
@@ -10074,7 +10074,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+                "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
                 "type": "text"
               }
             ],
@@ -10440,7 +10440,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           {
             "content": [
               {
-                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+                "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
                 "type": "text"
               }
             ],
@@ -11781,7 +11781,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "content": [
             {
               "arguments": {
-                "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
+                "code": "const out = [];\nlet id;\nconst call = async (args) => {\n  const r = await tools.call(\"background_task\", args);\n  out.push(r.ok ? r.data.text : r.error);\n  if (r.ok && r.data.task && id === undefined) id = r.data.task.id;\n  return r;\n};\nawait call({ action: \"list\" });\nawait call({ action: \"start\", command: \"sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\", cwd: \"sub\" });\nawait call({ action: \"list\" });\nawait call({ action: \"wait\", id });\nawait call({ action: \"output\", id });\nawait call({ action: \"output\", id, lines: 1 });\nawait call({ action: \"stop\", id });\nawait call({ action: \"monitor\", id, notify_on: \"x\" });\nawait call({ action: \"write\", id, input: \"x\" });\nreturn JSON.stringify(out);"
               },
               "id": "t1",
               "name": "ptc",
@@ -11836,19 +11836,19 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "data": {
           "args": {
             "action": "start",
-            "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+            "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
             "cwd": "sub"
           },
           "content": [
             {
-              "text": "<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log\nStarted in background; this is not a completion result.",
+              "text": "<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log\nStarted in background; this is not a completion result.",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "id": "<task:1>",
                 "logPath": "/tmp/pirc-background-<dir>/<task:1>.log",
@@ -11877,14 +11877,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           },
           "content": [
             {
-              "text": "<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+              "text": "<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "id": "<task:1>",
                 "logPath": "/tmp/pirc-background-<dir>/<task:1>.log",
@@ -11914,14 +11914,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           },
           "content": [
             {
-              "text": "Wait finished; check task status and exit code.\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
+              "text": "Wait finished; check task status and exit code.\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -11936,7 +11936,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "wait": {
               "outcome": "finished",
               "task": {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -11969,14 +11969,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           },
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nhello\n<tmp>/workspace/sub\nerr",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12010,14 +12010,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           },
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nerr",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\ncwd: <tmp>/workspace/sub\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nerr",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12050,14 +12050,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           },
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12136,7 +12136,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "message": {
           "content": [
             {
-              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
+              "text": "[\"No background tasks.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\nLog: /tmp/pirc-background-<dir>/<task:1>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · running · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",\"Wait finished; check task status and exit code.\\n<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nhello\\n<tmp>/workspace/sub\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\ncwd: <tmp>/workspace/sub\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\\nerr\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\",{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has finished\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op8\"},{\"code\":\"OperationFailed\",\"message\":\"Task <task:1> has no terminal; start it with tty: true\",\"outcome\":\"unknown\",\"operationId\":\"<uuid:2>:op9\"}]",
               "type": "text"
             }
           ],
@@ -12526,7 +12526,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12575,7 +12575,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12642,7 +12642,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12695,14 +12695,14 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           },
           "content": [
             {
-              "text": "<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\n<task:2> · timed_out · sleep 30\n<task:3> · running · sleep 30; echo never",
+              "text": "<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\n<task:2> · timed_out · sleep 30\n<task:3> · running · sleep 30; echo never",
               "type": "text"
             }
           ],
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -12752,7 +12752,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "message": {
           "content": [
             {
-              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
+              "text": "[\"<task:2> · running · sleep 30\\nLog: /tmp/pirc-background-<dir>/<task:2>.log\\nStarted in background; this is not a completion result.\",\"Wait finished; check task status and exit code.\\n<task:2> · timed_out · sleep 30\\ncwd: <tmp>/workspace\\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\\n\",\"<task:3> · running · sleep 30; echo never\\nLog: /tmp/pirc-background-<dir>/<task:3>.log\\nStarted in background; this is not a completion result.\",\"<task:1> · completed (exit 0) · sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2\\n<task:2> · timed_out · sleep 30\\n<task:3> · running · sleep 30; echo never\"]",
               "type": "text"
             }
           ],
@@ -12982,7 +12982,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -13053,7 +13053,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -13136,7 +13136,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -13208,7 +13208,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -13304,7 +13304,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
@@ -13378,7 +13378,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "details": {
             "tasks": [
               {
-                "command": "sleep 0.3; echo hello; pwd; sleep 0.1; echo err >&2",
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
                 "cwd": "<tmp>/workspace/sub",
                 "endedAt": "<time>",
                 "exitCode": 0,
