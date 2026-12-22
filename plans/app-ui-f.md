@@ -400,7 +400,7 @@ Test: completing at half a lap, switching page while the check is closing, retry
 ## 10. Acceptance matrix and stop points
 
 **Stages 9–11, local evidence (macOS, Flutter 3.44.4).** The automated checks
-below supplement the device and recording checks. G4 is still open.
+below supplement the device and recording checks. G4 awaits owner acceptance.
 
 At `71e52edb`, five reference comparisons were captured from the integrated
 branch without a validation overlay. The external `recordings-integrated/`
@@ -433,6 +433,11 @@ selection, Tab and Shift+Tab, Space, Escape, multiline input and single
 submission. Escape dismissed the time picker without saving. The tests
 used an in-memory Gateway, English, light mode, normal text and reduced
 motion. They did not use physical input devices or test IME composition.
+The follow-up in `mac-native/results/cmdf-menu-20261222T080931Z/` sent
+Command+F through `NSApplication` with the app active and its main menu
+installed. With either the Flutter view or the composer focused, the
+disabled Find menu item did not intercept the shortcut. Message search
+opened and reported `1 of 80` for `g4` in both cases.
 
 **Android profile baseline (`996afbde`).** Xiaomi 24122RKC7G, Android 17,
 384 × 853 logical pixels, 120 Hz. The isolated profile build used production
