@@ -353,7 +353,7 @@ change; announced as `features.runChecks` (version 1). The full contract (routes
 shapes, outcomes, limits) is in
 [Gateway and node](../docs/development/gateway-and-node.md).
 
-- [ ] **The only source is a node run of the owner's declared commands.** After a
+- [x] **The only source is a node run of the owner's declared commands.** After a
       run ends `succeeded`, the node runs them in the same workspace and under the
       same sandbox and path policy as the session's agent. A word of the model or a
       command the agent ran by itself never makes a run verified.
@@ -364,7 +364,7 @@ shapes, outcomes, limits) is in
     shown; nothing is fed back to the agent.
   - A result keeps the name, the command, the exit code, the duration and the last
     8 KiB of the output with secrets redacted.
-- [ ] **Outcomes the app shows.**
+- [x] **Outcomes the app shows.**
   - `verified`: at least one check and all exit 0. The only state that may show a
     green check.
   - `checksFailed`: show the failing checks and their output tails.
@@ -379,7 +379,7 @@ shapes, outcomes, limits) is in
     `stopped`: its commands were killed, and a late result never replaces it.
   - Not applicable (any run that did not succeed): no value; the existing failed,
     stopped and unknown rows apply.
-- [ ] **Counts such as "32 passed, 3 failed" (32 通過、3 失敗)** only when the
+- [x] **Counts such as "32 passed, 3 failed" (32 通過、3 失敗)** only when the
       node read the runner's own summary whole and it agrees with the exit code
       (`cargo test`, `flutter test`, `dart test`, `pytest`, `go test` with `-v` or
       `-json`, `jest`). A round's total exists only when every test check has counts.
@@ -469,6 +469,16 @@ settings, dropdown, nested menu and time picker screens. The first pass
 covered 1.3 text at 375, 700 and native width, and motion off at 375 and
 native width. Both background trips reached Android Home and returned.
 Exclude the four keyboard captures: none showed a keyboard inset.
+
+The supplement at `2bf9260f` (`visual/results/device-supplement-2bf9260f/`)
+adds 180 captures. All four replacement keyboard cases recorded positive
+system insets with an enabled composer. The 32 large-text and 48 motion-off
+captures complete the four widths for Work and Chat conversations, general
+settings and the time picker. The other 96 show Work and Chat lists and
+conversations at 599/600, 899/900 and 1199/1200 after 900 ms of normal
+motion. The 424 usable captures across the two passes are phone renders;
+wide viewports are scaled, and the keyboard images show the app surface
+above the inset rather than the keyboard's own window.
 
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
