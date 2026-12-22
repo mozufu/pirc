@@ -59,6 +59,23 @@ class WorkConversation extends ConsumerWidget {
         : worksLoading
         ? l10n.composerChecking
         : l10n.composerLocked;
+    // Keep the result's check actions above the lazy timeline footer, keyed
+    // by session and run, so scrolling the footer away and back cannot forget
+    // an in-flight check again or a lost write reply.
+    final resultRun = ref.watch(
+      sessionControllerProvider(sessionId).select((view) {
+        final run = view.state?.run;
+        return (run?.id ?? '', run?.status);
+      }),
+    );
+    final resultRunId = resultRun.$1;
+    if (showsWorkRunResultStatus(resultRun.$2) && resultRunId.isNotEmpty) {
+      ref.watch(
+        workRunResultControllerProvider(
+          WorkRunResultIdentity(sessionId: sessionId, runId: resultRunId),
+        ),
+      );
+    }
     // A question checked from a notification opens its answer sheet here.
     return NotificationAnswerOpener(
       sessionId: sessionId,

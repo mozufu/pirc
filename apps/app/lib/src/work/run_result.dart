@@ -10,16 +10,21 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import 'check_proof.dart';
 import 'session_controller.dart';
 
 /// Live run states already represented by the Work conversation's controls
 /// and question cards. A result row appears once a run ends.
 const _liveRunStatuses = {'queued', 'running', 'waiting_input', 'stopping'};
 
+/// Whether [status] is an ended run result shown in the Work conversation's
+/// footer. Active runs keep the existing hierarchy.
+bool showsWorkRunResultStatus(String? status) =>
+    status != null && !_liveRunStatuses.contains(status);
+
 /// Whether the latest run has an ended result to show in the Work
-/// conversation's footer. Active runs keep the existing hierarchy.
-bool showsWorkRunResult(RunState? run) =>
-    run != null && !_liveRunStatuses.contains(run.status);
+/// conversation's footer.
+bool showsWorkRunResult(RunState? run) => showsWorkRunResultStatus(run?.status);
 
 /// The kind of ended run result, resolved only from real snapshot facts.
 enum WorkRunResultKind {
@@ -192,6 +197,304 @@ String _resultLabel(AppLocalizations l10n, CheckResult result) {
   };
 }
 
+@immutable
+class WorkRunResultIdentity {
+  const WorkRunResultIdentity({required this.sessionId, required this.runId});
+
+  final String sessionId;
+  final String runId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkRunResultIdentity &&
+      other.sessionId == sessionId &&
+      other.runId == runId;
+
+  @override
+  int get hashCode => Object.hash(sessionId, runId);
+}
+
+/// Why an explicit check again did not leave the result in a normal round
+/// state. [unknown] is a lost write reply: only a read can resolve it.
+enum WorkRunResultFailureKind {
+  noChecks,
+  runChanged,
+  unavailable,
+  running,
+  failed,
+  unknown,
+}
+
+@immutable
+class WorkRunResultFailure {
+  const WorkRunResultFailure({
+    required this.kind,
+    required this.resultIdentity,
+    this.message,
+  });
+
+  final WorkRunResultFailureKind kind;
+
+  /// The session/run/round identity that was displayed when this failure
+  /// happened. A different round does not inherit the old failure.
+  final String resultIdentity;
+  final String? message;
+}
+
+@immutable
+class WorkRunResultState {
+  const WorkRunResultState({
+    this.checkAgainBusy = false,
+    this.checkStatusBusy = false,
+    this.failure,
+    this.optimisticRound,
+  });
+
+  final bool checkAgainBusy;
+  final bool checkStatusBusy;
+  final WorkRunResultFailure? failure;
+  final CheckRound? optimisticRound;
+
+  WorkRunResultState copyWith({
+    bool? checkAgainBusy,
+    bool? checkStatusBusy,
+    WorkRunResultFailure? failure,
+    bool clearFailure = false,
+    CheckRound? optimisticRound,
+    bool clearOptimistic = false,
+  }) => WorkRunResultState(
+    checkAgainBusy: checkAgainBusy ?? this.checkAgainBusy,
+    checkStatusBusy: checkStatusBusy ?? this.checkStatusBusy,
+    failure: clearFailure ? null : failure ?? this.failure,
+    optimisticRound: clearOptimistic
+        ? null
+        : optimisticRound ?? this.optimisticRound,
+  );
+}
+
+CheckRound? _detailsRoundFor(CheckRounds rounds, String runId, String roundId) {
+  if (runId.isEmpty || roundId.isEmpty) return null;
+  final header = rounds.runId;
+  if (header != null && header != runId) return null;
+  for (final round in rounds.rounds) {
+    if (round.id == roundId && round.runId == runId) return round;
+  }
+  return null;
+}
+
+CheckRound? _newestRoundForRun(CheckRounds rounds, String runId) {
+  if (runId.isEmpty) return null;
+  final header = rounds.runId;
+  if (header != null && header != runId) return null;
+  final newest = rounds.newest;
+  if (newest == null || newest.runId != runId) return null;
+  return newest;
+}
+
+/// The Work result's check actions, kept above the lazy timeline footer so
+/// scrolling the footer away and back cannot forget an in-flight check again
+/// or a lost write reply. The provider is keyed by session and run identity.
+final workRunResultControllerProvider = NotifierProvider.autoDispose
+    .family<WorkRunResultController, WorkRunResultState, WorkRunResultIdentity>(
+      WorkRunResultController.new,
+    );
+
+class WorkRunResultController extends Notifier<WorkRunResultState> {
+  WorkRunResultController(this.identity);
+
+  final WorkRunResultIdentity identity;
+
+  @override
+  WorkRunResultState build() => const WorkRunResultState();
+
+  RunState? _currentRun() {
+    if (!ref.mounted) return null;
+    return ref.read(sessionControllerProvider(identity.sessionId)).state?.run;
+  }
+
+  void _reloadSession() {
+    if (!ref.mounted) return;
+    unawaited(
+      ref.read(sessionControllerProvider(identity.sessionId).notifier).reload(),
+    );
+  }
+
+  Future<void> checkAgain({
+    required String runId,
+    required String resultIdentity,
+  }) async {
+    if (!ref.mounted ||
+        identity.runId != runId ||
+        runId.isEmpty ||
+        state.checkAgainBusy ||
+        state.checkStatusBusy) {
+      return;
+    }
+    final supports =
+        ref
+            .read(connectionProvider)
+            .connection
+            ?.capabilities
+            .supportsRunChecks ??
+        false;
+    final online =
+        ref.read(appConnectionStateProvider) == AppConnectionState.online;
+    final current = _currentRun();
+    if (!supports ||
+        !online ||
+        current?.id != runId ||
+        current?.status != 'succeeded') {
+      return;
+    }
+    final api = ref.read(apiProvider);
+    if (api == null) return;
+    state = state.copyWith(checkAgainBusy: true, clearFailure: true);
+    try {
+      final round = await RunChecksApi(
+        api,
+      ).checkAgain(identity.sessionId, runId: runId);
+      if (!ref.mounted) return;
+      final after = _currentRun();
+      if (after?.id != runId || after?.status != 'succeeded') {
+        state = state.copyWith(checkAgainBusy: false);
+        return;
+      }
+      if (round.runId != runId) {
+        state = state.copyWith(
+          checkAgainBusy: false,
+          failure: WorkRunResultFailure(
+            kind: WorkRunResultFailureKind.runChanged,
+            resultIdentity: resultIdentity,
+          ),
+        );
+        _reloadSession();
+        return;
+      }
+      state = state.copyWith(
+        checkAgainBusy: false,
+        optimisticRound: round,
+        clearFailure: true,
+      );
+      _reloadSession();
+    } on ApiError catch (error) {
+      if (!ref.mounted) return;
+      ref.read(connectionProvider.notifier).report(error);
+      if (!ref.mounted) return;
+      final kind = switch (error.code) {
+        'no_checks_configured' => WorkRunResultFailureKind.noChecks,
+        'run_not_succeeded' => WorkRunResultFailureKind.runChanged,
+        'checks_unavailable' => WorkRunResultFailureKind.unavailable,
+        'checks_running' => WorkRunResultFailureKind.running,
+        _ => WorkRunResultFailureKind.failed,
+      };
+      state = state.copyWith(
+        checkAgainBusy: false,
+        failure: WorkRunResultFailure(
+          kind: kind,
+          resultIdentity: resultIdentity,
+          message: error.message.isNotEmpty ? error.message : error.code,
+        ),
+      );
+      if (kind == WorkRunResultFailureKind.runChanged ||
+          kind == WorkRunResultFailureKind.running) {
+        // Only read the current state again; never resend the request.
+        _reloadSession();
+      }
+    } on PircException catch (error) {
+      if (!ref.mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!ref.mounted) return;
+      if (routed) {
+        state = state.copyWith(checkAgainBusy: false, clearFailure: true);
+      } else if (error is TransportException) {
+        state = state.copyWith(
+          checkAgainBusy: false,
+          failure: WorkRunResultFailure(
+            kind: WorkRunResultFailureKind.unknown,
+            resultIdentity: resultIdentity,
+          ),
+        );
+      } else {
+        state = state.copyWith(
+          checkAgainBusy: false,
+          failure: WorkRunResultFailure(
+            kind: WorkRunResultFailureKind.failed,
+            resultIdentity: resultIdentity,
+            message: error.message,
+          ),
+        );
+      }
+    } on Object catch (error) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        checkAgainBusy: false,
+        failure: WorkRunResultFailure(
+          kind: WorkRunResultFailureKind.failed,
+          resultIdentity: resultIdentity,
+          message: '$error',
+        ),
+      );
+    }
+  }
+
+  /// After a check-again request whose outcome is unknown, read only the
+  /// current state: the rounds of the same run. It never sends the check-again
+  /// request again. An empty or mismatched read leaves the unknown state and
+  /// its read-only notice untouched; a matching round resolves it.
+  Future<void> checkStatus({
+    required String runId,
+    required String resultIdentity,
+  }) async {
+    if (!ref.mounted ||
+        identity.runId != runId ||
+        runId.isEmpty ||
+        state.checkStatusBusy ||
+        state.checkAgainBusy) {
+      return;
+    }
+    final failure = state.failure;
+    if (failure == null ||
+        failure.kind != WorkRunResultFailureKind.unknown ||
+        failure.resultIdentity != resultIdentity) {
+      return;
+    }
+    final online =
+        ref.read(appConnectionStateProvider) == AppConnectionState.online;
+    final api = ref.read(apiProvider);
+    if (!online || api == null) return;
+    state = state.copyWith(checkStatusBusy: true);
+    CheckRounds? rounds;
+    try {
+      rounds = await RunChecksApi(api).rounds(identity.sessionId, runId: runId);
+    } on PircException catch (error) {
+      if (ref.mounted) ref.read(connectionProvider.notifier).report(error);
+    } on Object {
+      // Leave the unknown notice in place until a matching read succeeds.
+    }
+    if (!ref.mounted) return;
+    final current = _currentRun();
+    final stillSame = current?.id == runId && current?.status == 'succeeded';
+    final newest = rounds == null ? null : _newestRoundForRun(rounds, runId);
+    final matched = newest == null
+        ? null
+        : authoritativeCheckVerification(
+            runId: runId,
+            runStatus: 'succeeded',
+            verification: newest,
+          );
+    if (matched != null && stillSame) {
+      state = state.copyWith(
+        checkStatusBusy: false,
+        clearFailure: true,
+        optimisticRound: newest,
+      );
+    } else {
+      state = state.copyWith(checkStatusBusy: false);
+    }
+    _reloadSession();
+  }
+}
+
 /// A succeeded run's verification result on the Work page, with the shared
 /// [ResultIndicator], reliable totals only, explicit check again guarded by
 /// the displayed run ID and check details with error output tails read from
@@ -200,7 +503,9 @@ String _resultLabel(AppLocalizations l10n, CheckResult result) {
 /// The widget reads the open session's controller state: the snapshot's run,
 /// status and verification, refreshed by the session's events. It never
 /// opens another stream or starts an agent run. Each session, run and round
-/// gets its own indicator identity.
+/// gets its own indicator identity. Check actions live in
+/// [workRunResultControllerProvider], which the Work conversation keeps alive
+/// above the lazy timeline row.
 class WorkRunResult extends ConsumerStatefulWidget {
   const WorkRunResult({super.key, required this.sessionId});
 
@@ -212,7 +517,6 @@ class WorkRunResult extends ConsumerStatefulWidget {
 
 class _WorkRunResultState extends ConsumerState<WorkRunResult> {
   String? _identity;
-  String? _activeRunId;
   String? _detailsKey;
   bool _detailsOpen = false;
   CheckOutcome? _lastOutcome;
@@ -224,15 +528,6 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
   String? _detailsStaleFor;
   int _detailsToken = 0;
 
-  CheckRound? _optimistic;
-  String? _optimisticRunId;
-
-  bool _checkAgainBusy = false;
-  bool _checkStatusBusy = false;
-  String? _checkAgainError;
-  bool _checkAgainErrorUnknown = false;
-  int _checkAgainToken = 0;
-
   @override
   void didUpdateWidget(covariant WorkRunResult oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -243,7 +538,6 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
 
   void _clearState() {
     _identity = null;
-    _activeRunId = null;
     _detailsKey = null;
     _detailsOpen = false;
     _lastOutcome = null;
@@ -253,13 +547,6 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     _detailsFailedFor = null;
     _detailsStaleFor = null;
     _detailsToken++;
-    _optimistic = null;
-    _optimisticRunId = null;
-    _checkAgainBusy = false;
-    _checkStatusBusy = false;
-    _checkAgainError = null;
-    _checkAgainErrorUnknown = false;
-    _checkAgainToken++;
   }
 
   void _resetForIdentity(String identity, CheckOutcome? outcome) {
@@ -273,11 +560,6 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     _detailsFailedFor = null;
     _detailsStaleFor = null;
     _detailsToken++;
-    _checkAgainBusy = false;
-    _checkStatusBusy = false;
-    _checkAgainError = null;
-    _checkAgainErrorUnknown = false;
-    _checkAgainToken++;
   }
 
   void _syncIdentity(String identity, CheckOutcome? outcome) {
@@ -339,9 +621,7 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
       if (!mounted || token != _detailsToken || _detailsLoadingFor != key) {
         return;
       }
-      final matched = rounds.rounds
-          .where((round) => round.id == roundId)
-          .firstOrNull;
+      final matched = _detailsRoundFor(rounds, runId, roundId);
       setState(() {
         _detailsLoadingFor = null;
         if (matched == null) {
@@ -403,175 +683,6 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     });
   }
 
-  Future<void> _checkAgain(
-    RunState run,
-    WorkRunResultPlan plan,
-    bool supportsRunChecks,
-    bool online,
-  ) async {
-    final runId = run.id;
-    if (!mounted ||
-        !supportsRunChecks ||
-        !online ||
-        _checkAgainBusy ||
-        _checkStatusBusy ||
-        !plan.canCheckAgain ||
-        run.status != 'succeeded' ||
-        runId == null ||
-        runId.isEmpty) {
-      return;
-    }
-    final api = ref.read(apiProvider);
-    if (api == null) return;
-    final token = ++_checkAgainToken;
-    setState(() {
-      _checkAgainBusy = true;
-      _checkAgainError = null;
-      _checkAgainErrorUnknown = false;
-    });
-    try {
-      final round = await RunChecksApi(
-        api,
-      ).checkAgain(widget.sessionId, runId: runId);
-      if (!mounted || token != _checkAgainToken) return;
-      final l10n = AppLocalizations.of(context);
-      final current = ref
-          .read(sessionControllerProvider(widget.sessionId))
-          .state
-          ?.run;
-      if (current?.id != runId || current?.status != 'succeeded') {
-        setState(() => _checkAgainBusy = false);
-        return;
-      }
-      if (round.runId.isNotEmpty && round.runId != runId) {
-        setState(() {
-          _checkAgainBusy = false;
-          _checkAgainError = l10n.runChecksRefusedRunChanged;
-          _checkAgainErrorUnknown = false;
-        });
-        unawaited(
-          ref
-              .read(sessionControllerProvider(widget.sessionId).notifier)
-              .reload(),
-        );
-        return;
-      }
-      setState(() {
-        _checkAgainBusy = false;
-        _optimistic = round;
-        _optimisticRunId = runId;
-        _checkAgainError = null;
-        _checkAgainErrorUnknown = false;
-      });
-      unawaited(
-        ref.read(sessionControllerProvider(widget.sessionId).notifier).reload(),
-      );
-    } on ApiError catch (error) {
-      if (!mounted || token != _checkAgainToken) return;
-      ref.read(connectionProvider.notifier).report(error);
-      if (!mounted || token != _checkAgainToken) return;
-      final l10n = AppLocalizations.of(context);
-      final message = switch (error.code) {
-        'no_checks_configured' => l10n.runChecksRefusedNoChecks,
-        'run_not_succeeded' => l10n.runChecksRefusedRunChanged,
-        'checks_unavailable' => l10n.runChecksRefusedUnavailable,
-        'checks_running' => l10n.runChecksRefusedRunning,
-        _ => l10n.runChecksCheckAgainFailed(
-          error.message.isNotEmpty ? error.message : error.code,
-        ),
-      };
-      setState(() {
-        _checkAgainBusy = false;
-        _checkAgainError = message;
-        _checkAgainErrorUnknown = false;
-      });
-      if (error.code == 'run_not_succeeded' || error.code == 'checks_running') {
-        // Only read the current state again; never resend the request.
-        unawaited(
-          ref
-              .read(sessionControllerProvider(widget.sessionId).notifier)
-              .reload(),
-        );
-      }
-    } on PircException catch (error) {
-      if (!mounted || token != _checkAgainToken) return;
-      final routed = ref.read(connectionProvider.notifier).report(error);
-      if (!mounted || token != _checkAgainToken) return;
-      final l10n = AppLocalizations.of(context);
-      setState(() {
-        _checkAgainBusy = false;
-        if (routed) {
-          _checkAgainError = null;
-          _checkAgainErrorUnknown = false;
-        } else if (error is TransportException) {
-          _checkAgainError = l10n.runChecksActionUnknown;
-          _checkAgainErrorUnknown = true;
-        } else {
-          _checkAgainError = l10n.runChecksCheckAgainFailed(error.message);
-          _checkAgainErrorUnknown = false;
-        }
-      });
-    } on Object catch (error) {
-      if (!mounted || token != _checkAgainToken) return;
-      final l10n = AppLocalizations.of(context);
-      setState(() {
-        _checkAgainBusy = false;
-        _checkAgainError = l10n.runChecksCheckAgainFailed('$error');
-        _checkAgainErrorUnknown = false;
-      });
-    }
-  }
-
-  /// After a check-again request whose outcome is unknown, read only the
-  /// current state: the snapshot and the rounds of the same run. It never
-  /// sends the check-again request again.
-  Future<void> _checkStatus() async {
-    if (!mounted || _checkStatusBusy || _checkAgainBusy) return;
-    final online =
-        ref.read(appConnectionStateProvider) == AppConnectionState.online;
-    final api = ref.read(apiProvider);
-    if (!online || api == null) return;
-    final token = _checkAgainToken;
-    final runId = _activeRunId;
-    setState(() => _checkStatusBusy = true);
-    CheckRounds? rounds;
-    var readOk = false;
-    if (runId != null && runId.isNotEmpty) {
-      try {
-        rounds = await RunChecksApi(api).rounds(widget.sessionId, runId: runId);
-        readOk = true;
-      } on PircException catch (error) {
-        if (mounted && token == _checkAgainToken) {
-          ref.read(connectionProvider.notifier).report(error);
-        }
-      } on Object {
-        // Leave the unknown notice in place until a read succeeds.
-      }
-    }
-    if (!mounted || token != _checkAgainToken) return;
-    final newest = rounds?.newest;
-    final sameRun =
-        runId != null &&
-        runId.isNotEmpty &&
-        _activeRunId == runId &&
-        newest != null &&
-        newest.runId == runId;
-    setState(() {
-      _checkStatusBusy = false;
-      if (readOk) {
-        _checkAgainError = null;
-        _checkAgainErrorUnknown = false;
-        if (sameRun) {
-          _optimistic = newest;
-          _optimisticRunId = runId;
-        }
-      }
-    });
-    unawaited(
-      ref.read(sessionControllerProvider(widget.sessionId).notifier).reload(),
-    );
-  }
-
   String _label(AppLocalizations l10n, WorkRunResultPlan plan) =>
       switch (plan.kind) {
         WorkRunResultKind.verified => l10n.runChecksVerified,
@@ -619,6 +730,21 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     return counts == null ? null : formatRunChecksCounts(l10n, counts);
   }
 
+  String _failureText(AppLocalizations l10n, WorkRunResultFailure failure) =>
+      switch (failure.kind) {
+        WorkRunResultFailureKind.noChecks => l10n.runChecksRefusedNoChecks,
+        WorkRunResultFailureKind.runChanged => l10n.runChecksRefusedRunChanged,
+        WorkRunResultFailureKind.unavailable =>
+          l10n.runChecksRefusedUnavailable,
+        WorkRunResultFailureKind.running => l10n.runChecksRefusedRunning,
+        WorkRunResultFailureKind.unknown => l10n.runChecksActionUnknown,
+        WorkRunResultFailureKind.failed => l10n.runChecksCheckAgainFailed(
+          failure.message == null || failure.message!.isEmpty
+              ? ''
+              : failure.message!,
+        ),
+      };
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -637,22 +763,44 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     final online =
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
     final runId = run.id ?? '';
+    final scope = WorkRunResultIdentity(
+      sessionId: widget.sessionId,
+      runId: runId,
+    );
+    final checkState = ref.watch(workRunResultControllerProvider(scope));
 
     CheckRound? verification;
     if (supports) {
-      final snapshot = run.verification;
-      final optimistic = _optimisticRunId == run.id && _optimistic != null
-          ? _optimistic
-          : null;
-      if (snapshot != null &&
-          (optimistic == null || snapshot.seq >= optimistic.seq)) {
-        verification = snapshot;
-        if (optimistic != null && _optimisticRunId == run.id) {
-          _optimistic = null;
-          _optimisticRunId = null;
-        }
+      final rawSnapshot = run.verification;
+      final snapshot = authoritativeCheckVerification(
+        runId: run.id,
+        runStatus: run.status,
+        verification: rawSnapshot,
+      );
+      final rawOptimistic = checkState.optimisticRound;
+      final optimistic = rawOptimistic == null
+          ? null
+          : authoritativeCheckVerification(
+              runId: run.id,
+              runStatus: run.status,
+              verification: rawOptimistic,
+            );
+      final snapshotMatchesRun =
+          rawSnapshot != null &&
+          run.id != null &&
+          run.id!.isNotEmpty &&
+          rawSnapshot.runId == run.id;
+      final optimisticMatchesRun =
+          rawOptimistic != null &&
+          run.id != null &&
+          run.id!.isNotEmpty &&
+          rawOptimistic.runId == run.id;
+      if (optimistic != null &&
+          optimisticMatchesRun &&
+          (!snapshotMatchesRun || rawOptimistic.seq > rawSnapshot.seq)) {
+        verification = optimistic;
       } else {
-        verification = optimistic ?? snapshot;
+        verification = snapshot ?? (optimisticMatchesRun ? optimistic : null);
       }
     }
     final plan = resolveWorkRunResultPlan(
@@ -668,7 +816,6 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
         : 'seq-${round.seq}-${round.outcome.name}-${round.reason?.name ?? ''}';
     final identity = '${widget.sessionId}|$runId|$roundIdentity';
     _syncIdentity(identity, plan.outcome);
-    _activeRunId = runId;
 
     final detailsUsable =
         plan.showDetails &&
@@ -714,19 +861,23 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
         plan.canCheckAgain &&
         run.status == 'succeeded' &&
         runId.isNotEmpty;
-    final actionBusy = _checkAgainBusy || _checkStatusBusy;
-    final actionEnabled = actionVisible && online && !actionBusy;
-    final error = _checkAgainError;
-    final errorUnknown = _checkAgainErrorUnknown;
+    final actionBusy = checkState.checkAgainBusy || checkState.checkStatusBusy;
+    final failure = checkState.failure?.resultIdentity == identity
+        ? checkState.failure
+        : null;
+    final failureUnknown = failure?.kind == WorkRunResultFailureKind.unknown;
+    final actionEnabled =
+        actionVisible && online && !actionBusy && !failureUnknown;
+    final failureText = failure == null ? null : _failureText(l10n, failure);
 
     Widget? detailsBody;
     if (detailsOpen) {
       final currentRound = round;
       final key = detailsKey!;
       final loaded = _detailsLoadedFor == key ? _details : null;
-      final detailsRound = loaded?.rounds
-          .where((item) => item.id == currentRound.id)
-          .firstOrNull;
+      final detailsRound = loaded == null
+          ? null
+          : _detailsRoundFor(loaded, runId, currentRound.id);
       final results = detailsRound?.results ?? currentRound.results;
       final loading = _detailsLoadingFor == key && detailsRound == null;
       final failed = _detailsFailedFor == key;
@@ -855,7 +1006,14 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
                       'work-run-result-check-again-${widget.sessionId}',
                     ),
                     onPressed: actionEnabled
-                        ? () => _checkAgain(run, plan, supports, online)
+                        ? () => ref
+                              .read(
+                                workRunResultControllerProvider(scope).notifier,
+                              )
+                              .checkAgain(
+                                runId: runId,
+                                resultIdentity: identity,
+                              )
                         : null,
                     style: TextButton.styleFrom(
                       minimumSize: const Size(0, PircSize.touchTargetMin),
@@ -884,21 +1042,23 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
                 style: text.bodySmall?.copyWith(color: colors['text.muted']),
               ),
             ),
-          if (error != null)
+          if (failureText != null)
             Padding(
               padding: const EdgeInsets.only(top: PircSpacing.stackSm),
               child: PircInlineNotice(
                 key: ValueKey('work-run-result-error-${widget.sessionId}'),
-                tone: errorUnknown
+                tone: failureUnknown
                     ? PircInlineNoticeTone.warning
                     : PircInlineNoticeTone.danger,
-                text: error,
-                actionLabel: errorUnknown ? l10n.runChecksCheckStatus : null,
+                text: failureText,
+                actionLabel: failureUnknown ? l10n.runChecksCheckStatus : null,
                 actionKey: ValueKey(
                   'work-run-result-check-status-${widget.sessionId}',
                 ),
-                onAction: errorUnknown && online && !actionBusy
-                    ? _checkStatus
+                onAction: failureUnknown && online && !actionBusy
+                    ? () => ref
+                          .read(workRunResultControllerProvider(scope).notifier)
+                          .checkStatus(runId: runId, resultIdentity: identity)
                     : null,
               ),
             ),

@@ -8,8 +8,10 @@ import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/work/check_proof.dart';
 import 'package:pirc_app/src/work/run_result.dart';
 import 'package:pirc_app/src/work/session_controller.dart';
+import 'package:pirc_app/src/work/timeline.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -76,7 +78,6 @@ Map<String, Object?> _round({
   'checks':
       checks ??
       [
-        {'name': 'Lint', 'command': 'cargo clippy'},
         {'name': 'Tests', 'command': 'cargo test'},
       ],
   'results': results ?? [_result(name: 'Tests', output: null)],
@@ -177,6 +178,43 @@ ResultIndicator _indicator(WidgetTester tester) =>
 Future<void> _reload(WidgetTester tester, ProviderContainer container) async {
   await container.read(sessionControllerProvider('s2').notifier).reload();
   await tester.pumpAndSettle();
+}
+
+Map<String, Object?> _snapshotWithHistory(
+  Map<String, Object?> run, {
+  int messages = 80,
+}) {
+  final base = _snapshot(run);
+  return {
+    ...base,
+    'history': [
+      for (var i = 0; i < messages; i++)
+        {'role': 'user', 'content': 'Scroll message $i', 'timestamp': 1000 + i},
+    ],
+  };
+}
+
+Future<void> _scrollResultAway(WidgetTester tester) async {
+  final timeline = find.byType(WorkTimeline);
+  final result = find.byKey(
+    const ValueKey('work-run-result-s2'),
+    skipOffstage: false,
+  );
+  for (var i = 0; i < 40 && result.evaluate().isNotEmpty; i++) {
+    await tester.drag(timeline, const Offset(0, 600));
+    await tester.pump();
+  }
+  expect(result, findsNothing);
+}
+
+Future<void> _scrollResultBack(WidgetTester tester) async {
+  final timeline = find.byType(WorkTimeline);
+  final result = find.byKey(const ValueKey('work-run-result-s2'));
+  for (var i = 0; i < 40 && result.evaluate().isEmpty; i++) {
+    await tester.drag(timeline, const Offset(0, -600));
+    await tester.pump();
+  }
+  expect(result, findsOneWidget);
 }
 
 void main() {
@@ -1246,6 +1284,660 @@ void main() {
       await _reload(tester, h.container);
       expect(_indicator(tester).status, ResultStatus.cancelled);
       expect(_inPanel(find.text('Interrupted')), findsOneWidget);
+    },
+  );
+  group('authoritative check proof', () {
+    final valid = _round(
+      counts: {'passed': 5, 'failed': 0, 'skipped': 0},
+      checks: [
+        {'name': 'Tests', 'command': 'cargo test'},
+      ],
+      results: [_result()],
+    );
+
+    test('only a matching run with whole passed proof is verified', () {
+      final accepted = authoritativeCheckVerification(
+        runId: 'r1',
+        runStatus: 'succeeded',
+        verification: CheckRound.fromJson(valid),
+      );
+      expect(accepted, isNotNull);
+      expect(accepted!.outcome, CheckOutcome.verified);
+      expect(accepted.runId, 'r1');
+      expect(hasVerifiedCheckProof(CheckRound.fromJson(valid)), isTrue);
+
+      for (final (name, raw) in [
+        ('mismatched run', _round(runId: 'r-old')),
+        (
+          'no checks',
+          _round(
+            checks: [],
+            results: [],
+            counts: {'passed': 0, 'failed': 0, 'skipped': 0},
+          ),
+        ),
+        (
+          'no results',
+          _round(
+            checks: [
+              {'name': 'Tests', 'command': 'cargo test'},
+            ],
+            results: [],
+          ),
+        ),
+        (
+          'failed result',
+          _round(results: [_result(state: 'failed', exitCode: 1)]),
+        ),
+        (
+          'non-zero exit',
+          _round(results: [_result(state: 'passed', exitCode: 2)]),
+        ),
+        (
+          'failed counts contradict',
+          _round(counts: {'passed': 32, 'failed': 3, 'skipped': 0}),
+        ),
+        ('missing result for a check', _round(results: [_result(), _result()])),
+      ]) {
+        final guarded = authoritativeCheckVerification(
+          runId: 'r1',
+          runStatus: 'succeeded',
+          verification: CheckRound.fromJson(raw),
+        );
+        expect(guarded, isNotNull, reason: name);
+        expect(guarded!.outcome, CheckOutcome.unknown, reason: name);
+        expect(guarded.reason, CheckReason.other, reason: name);
+        expect(guarded.id, isEmpty, reason: name);
+        expect(guarded.runId, 'r1', reason: name);
+        expect(guarded.results, isEmpty, reason: name);
+        expect(guarded.counts, isNull, reason: name);
+      }
+    });
+
+    test(
+      'non-succeeded runs have no verification and matching unknown stays',
+      () {
+        expect(
+          authoritativeCheckVerification(
+            runId: 'r1',
+            runStatus: 'failed',
+            verification: CheckRound.fromJson(valid),
+          ),
+          isNull,
+        );
+        expect(
+          authoritativeCheckVerification(runId: 'r1', runStatus: 'succeeded'),
+          isNull,
+        );
+        final host = CheckRound.fromJson(
+          _round(outcome: 'unknown', reason: 'host_unsupported', results: []),
+        );
+        final preserved = authoritativeCheckVerification(
+          runId: 'r1',
+          runStatus: 'succeeded',
+          verification: host,
+        );
+        expect(preserved!.outcome, CheckOutcome.unknown);
+        expect(preserved.reason, CheckReason.hostUnsupported);
+        final mismatch = authoritativeCheckVerification(
+          runId: 'r1',
+          runStatus: 'succeeded',
+          verification: CheckRound.fromJson(
+            _round(
+              runId: 'r-old',
+              outcome: 'unknown',
+              reason: 'host_unsupported',
+              results: [],
+            ),
+          ),
+        );
+        expect(mismatch!.reason, CheckReason.other);
+        expect(mismatch.id, isEmpty);
+      },
+    );
+  });
+
+  appTest(
+    'a verified round with a mismatched run or incomplete proof is never a pass',
+    (tester) async {
+      final h = await _pumpWork(
+        tester,
+        snapshot: _snapshot(
+          _run(
+            verification: _round(
+              runId: 'r-old',
+              counts: {'passed': 32, 'failed': 0, 'skipped': 0},
+            ),
+          ),
+        ),
+      );
+      final badRounds = <(String, Map<String, Object?>)>[
+        (
+          'mismatched run',
+          _round(
+            runId: 'r-old',
+            counts: {'passed': 32, 'failed': 0, 'skipped': 0},
+          ),
+        ),
+        ('no checks', _round(checks: [], results: [], outcome: 'verified')),
+        (
+          'no results',
+          _round(
+            outcome: 'verified',
+            checks: [
+              {'name': 'Tests', 'command': 'cargo test'},
+            ],
+            results: [],
+          ),
+        ),
+        (
+          'failed result',
+          _round(
+            outcome: 'verified',
+            results: [_result(state: 'failed', exitCode: 1)],
+          ),
+        ),
+        (
+          'failed counts',
+          _round(
+            outcome: 'verified',
+            counts: {'passed': 32, 'failed': 3, 'skipped': 0},
+          ),
+        ),
+      ];
+      for (final (name, round) in badRounds) {
+        h.fixture.snapshot = _snapshot(_run(verification: round));
+        await _reload(tester, h.container);
+        expect(_indicator(tester).status, ResultStatus.unknown, reason: name);
+        expect(
+          _inPanel(find.text('Checks unknown')),
+          findsOneWidget,
+          reason: name,
+        );
+        expect(
+          tester.widget<Text>(find.byKey(_detailKey())).data,
+          'The check result is unknown.',
+          reason: name,
+        );
+        expect(find.byKey(_countsKey()), findsNothing, reason: name);
+        expect(_inPanel(find.byType(ProgressRing)), findsNothing, reason: name);
+        expect(find.byKey(_againKey()), findsOneWidget, reason: name);
+        expect(
+          h.gateway.sent('GET', '/api/sessions/s2/checks'),
+          isEmpty,
+          reason: name,
+        );
+        expect(
+          h.gateway.sent('POST', '/api/sessions/s2/checks'),
+          isEmpty,
+          reason: name,
+        );
+      }
+    },
+  );
+
+  appTest(
+    'details only accept the matching run and round, not empty or mismatched reads',
+    (tester) async {
+      final compact = _round(
+        outcome: 'checksFailed',
+        counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+        results: [
+          _result(
+            name: 'Tests',
+            state: 'failed',
+            exitCode: 1,
+            output: null,
+            counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+          ),
+        ],
+      );
+      final matching = {
+        ...compact,
+        'results': [
+          _result(
+            name: 'Tests',
+            state: 'failed',
+            exitCode: 1,
+            output: 'real matching tail',
+            counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+          ),
+        ],
+      };
+      var response = <String, Object?>{
+        'runId': 'r1',
+        'rounds': [
+          {
+            ...compact,
+            'runId': 'r-old',
+            'results': [
+              _result(
+                name: 'Tests',
+                state: 'failed',
+                exitCode: 1,
+                output: 'wrong run tail',
+              ),
+            ],
+          },
+        ],
+        'settings': _settings(),
+      };
+      final h = await _pumpWork(
+        tester,
+        snapshot: _snapshot(_run(verification: compact)),
+        configure: (gateway) {
+          gateway.json['GET /api/sessions/s2/checks'] = (_) => response;
+        },
+      );
+      expect(
+        find.byKey(const ValueKey('work-run-checks-stale-s2')),
+        findsOneWidget,
+      );
+      expect(_inPanel(find.textContaining('wrong run tail')), findsNothing);
+
+      response = {
+        'runId': 'r1',
+        'rounds': <Object?>[],
+        'settings': _settings(),
+      };
+      await tester.tap(find.byKey(const ValueKey('work-run-checks-retry-s2')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('work-run-checks-stale-s2')),
+        findsOneWidget,
+      );
+      expect(_inPanel(find.textContaining('wrong run tail')), findsNothing);
+
+      response = {
+        'runId': 'r-old',
+        'rounds': [matching],
+        'settings': _settings(),
+      };
+      await tester.tap(find.byKey(const ValueKey('work-run-checks-retry-s2')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('work-run-checks-stale-s2')),
+        findsOneWidget,
+      );
+      expect(_inPanel(find.textContaining('real matching tail')), findsNothing);
+
+      response = {
+        'runId': 'r1',
+        'rounds': [matching],
+        'settings': _settings(),
+      };
+      await tester.tap(find.byKey(const ValueKey('work-run-checks-retry-s2')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('work-run-checks-stale-s2')),
+        findsNothing,
+      );
+      expect(
+        _inPanel(find.textContaining('real matching tail')),
+        findsOneWidget,
+      );
+      expect(h.gateway.sent('GET', '/api/sessions/s2/checks'), hasLength(4));
+    },
+  );
+
+  appTest(
+    'check again rejects empty or mismatched rounds and guards invalid verified proof',
+    (tester) async {
+      final compact = _round(
+        outcome: 'checksFailed',
+        counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+        results: [
+          _result(
+            name: 'Tests',
+            state: 'failed',
+            exitCode: 1,
+            output: null,
+            counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+          ),
+        ],
+      );
+      var postRound = _round(
+        id: 'chk_2',
+        seq: 2,
+        outcome: 'checking',
+        runId: 'r-old',
+        finishedAt: null,
+        results: [],
+      );
+      final h = await _pumpWork(
+        tester,
+        snapshot: _snapshot(_run(verification: compact)),
+        configure: (gateway) {
+          gateway.json['GET /api/sessions/s2/checks'] = (_) => {
+            'runId': 'r1',
+            'rounds': [compact],
+            'settings': _settings(),
+          };
+          gateway.json['POST /api/sessions/s2/checks'] = (_) => {
+            'round': postRound,
+          };
+        },
+      );
+      for (final (name, runId) in [('other run', 'r-old'), ('empty run', '')]) {
+        postRound = {
+          ...postRound,
+          'runId': runId,
+          'outcome': 'checking',
+          'seq': 2,
+        };
+        await tester.tap(find.byKey(_againKey()));
+        await tester.pumpAndSettle();
+        expect(
+          _inPanel(
+            find.text(
+              'This run is no longer the latest. The result was refreshed.',
+            ),
+          ),
+          findsOneWidget,
+          reason: name,
+        );
+        expect(
+          _inPanel(find.text('Checks failed')),
+          findsOneWidget,
+          reason: name,
+        );
+        expect(_indicator(tester).status, ResultStatus.partial, reason: name);
+      }
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(2));
+
+      postRound = _round(
+        id: 'chk_3',
+        seq: 3,
+        outcome: 'verified',
+        checks: [],
+        results: [],
+      );
+      await tester.tap(find.byKey(_againKey()));
+      await tester.pumpAndSettle();
+      expect(_indicator(tester).status, ResultStatus.unknown);
+      expect(_inPanel(find.text('Checks unknown')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(_detailKey())).data,
+        'The check result is unknown.',
+      );
+      expect(find.byKey(_countsKey()), findsNothing);
+      expect(_inPanel(find.byType(ProgressRing)), findsNothing);
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(3));
+    },
+  );
+
+  appTest(
+    'an empty or mismatched check status read keeps the unknown write read-only',
+    (tester) async {
+      var roundsResponse = <String, Object?>{
+        'runId': 'r1',
+        'rounds': <Object?>[],
+        'settings': _settings(),
+      };
+      final h = await _pumpWork(
+        tester,
+        snapshot: _snapshot(
+          _run(
+            verification: _round(
+              outcome: 'unknown',
+              reason: 'node_lost',
+              results: [],
+            ),
+          ),
+        ),
+        configure: (gateway) {
+          gateway.routes.insert(0, (request) async {
+            if (request.method == 'POST' &&
+                request.path == '/api/sessions/s2/checks') {
+              throw const TransportException('lost');
+            }
+            return null;
+          });
+          gateway.json['GET /api/sessions/s2/checks'] = (_) => roundsResponse;
+        },
+      );
+      await tester.tap(find.byKey(_againKey()));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        _inPanel(
+          find.text(
+            'Not sure whether the check started. Check the status before trying again.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+
+      roundsResponse = {
+        'runId': 'r1',
+        'rounds': <Object?>[],
+        'settings': _settings(),
+      };
+      await tester.tap(find.text('Check status'));
+      await tester.pumpAndSettle();
+      expect(
+        _inPanel(
+          find.text(
+            'Not sure whether the check started. Check the status before trying again.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+      expect(_indicator(tester).status, ResultStatus.unknown);
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+
+      roundsResponse = {
+        'runId': 'r1',
+        'rounds': [
+          _round(
+            id: 'chk_2',
+            seq: 2,
+            runId: 'r-old',
+            outcome: 'verified',
+            trigger: 'again',
+            results: [_result()],
+            counts: {'passed': 5, 'failed': 0, 'skipped': 0},
+          ),
+        ],
+        'settings': _settings(),
+      };
+      await tester.tap(find.text('Check status'));
+      await tester.pumpAndSettle();
+      expect(
+        _inPanel(
+          find.text(
+            'Not sure whether the check started. Check the status before trying again.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+      expect(_indicator(tester).status, ResultStatus.unknown);
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+
+      roundsResponse = {
+        'runId': 'r1',
+        'rounds': [
+          _round(
+            id: 'chk_2',
+            seq: 2,
+            outcome: 'verified',
+            trigger: 'again',
+            results: [_result()],
+            counts: {'passed': 5, 'failed': 0, 'skipped': 0},
+          ),
+        ],
+        'settings': _settings(),
+      };
+      await tester.tap(find.text('Check status'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_errorKey()), findsNothing);
+      expect(_indicator(tester).status, ResultStatus.completed);
+      expect(_inPanel(find.text('Checks passed')), findsOneWidget);
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+      expect(h.gateway.sent('GET', '/api/sessions/s2/checks'), hasLength(3));
+    },
+  );
+
+  appTest(
+    'scrolling the lazy footer away and back during a pending check again keeps one send',
+    (tester) async {
+      final pending = Completer<ApiResponse>();
+      final compact = _round(
+        outcome: 'checksFailed',
+        counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+        results: [
+          _result(
+            name: 'Tests',
+            state: 'failed',
+            exitCode: 1,
+            output: null,
+            counts: {'passed': 5, 'failed': 1, 'skipped': 0},
+          ),
+        ],
+      );
+      final h = await _pumpWork(
+        tester,
+        snapshot: _snapshotWithHistory(_run(verification: compact)),
+        height: 600,
+        configure: (gateway) {
+          gateway.json['GET /api/sessions/s2/checks'] = (_) => {
+            'runId': 'r1',
+            'rounds': [compact],
+            'settings': _settings(),
+          };
+          gateway.routes.insert(0, (request) {
+            if (request.method == 'POST' &&
+                request.path == '/api/sessions/s2/checks') {
+              return pending.future;
+            }
+            return null;
+          });
+        },
+      );
+      expect(find.byKey(_againKey()), findsOneWidget);
+      await tester.tap(find.byKey(_againKey()));
+      await tester.pump();
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+
+      await _scrollResultAway(tester);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('work-run-result-s2'), skipOffstage: false),
+        findsNothing,
+      );
+      await _scrollResultBack(tester);
+      expect(find.byKey(_againKey()), findsOneWidget);
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+      expect(_inPanel(find.byType(PircProgress)), findsWidgets);
+      await tester.tap(find.byKey(_againKey()), warnIfMissed: false);
+      await tester.pump();
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+
+      pending.complete(
+        reply(202, {
+          'round': _round(
+            id: 'chk_2',
+            seq: 2,
+            outcome: 'checking',
+            trigger: 'again',
+            finishedAt: null,
+            results: [],
+          ),
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(_indicator(tester).status, ResultStatus.running);
+      expect(_inPanel(find.text('Checking…')), findsOneWidget);
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+    },
+  );
+
+  appTest(
+    'scrolling the lazy footer away and back after an unknown write keeps it read-only',
+    (tester) async {
+      final h = await _pumpWork(
+        tester,
+        snapshot: _snapshotWithHistory(
+          _run(
+            verification: _round(
+              outcome: 'unknown',
+              reason: 'node_lost',
+              results: [],
+            ),
+          ),
+        ),
+        height: 600,
+        configure: (gateway) {
+          gateway.routes.insert(0, (request) async {
+            if (request.method == 'POST' &&
+                request.path == '/api/sessions/s2/checks') {
+              throw const TransportException('lost');
+            }
+            return null;
+          });
+        },
+      );
+      await tester.tap(find.byKey(_againKey()));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        _inPanel(
+          find.text(
+            'Not sure whether the check started. Check the status before trying again.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+
+      await _scrollResultAway(tester);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('work-run-result-s2'), skipOffstage: false),
+        findsNothing,
+      );
+      await _scrollResultBack(tester);
+      expect(
+        _inPanel(
+          find.text(
+            'Not sure whether the check started. Check the status before trying again.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(_inPanel(find.text('Check status')), findsOneWidget);
+      expect(
+        tester.widget<TextButton>(find.byKey(_againKey())).onPressed,
+        isNull,
+      );
+      await tester.tap(find.byKey(_againKey()), warnIfMissed: false);
+      await tester.pump();
+      expect(h.gateway.sent('POST', '/api/sessions/s2/checks'), hasLength(1));
+      expect(h.gateway.sent('POST', '/api/sessions/s2/commands'), isEmpty);
     },
   );
 }
