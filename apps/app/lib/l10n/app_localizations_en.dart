@@ -2985,6 +2985,161 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get runChecksUnverified => 'Run finished';
+
+  @override
+  String get runChecksVerified => 'Checks passed';
+
+  @override
+  String get runChecksFailed => 'Checks failed';
+
+  @override
+  String get runChecksChecking => 'Checking…';
+
+  @override
+  String get runChecksUnknown => 'Checks unknown';
+
+  @override
+  String get runChecksCheckAgain => 'Check again';
+
+  @override
+  String runChecksPassed(int count) {
+    return '$count passed';
+  }
+
+  @override
+  String runChecksCountFailed(int count) {
+    return '$count failed';
+  }
+
+  @override
+  String runChecksSkipped(int count) {
+    return '$count skipped';
+  }
+
+  @override
+  String get runChecksDetails => 'Details';
+
+  @override
+  String get runChecksHideDetails => 'Hide details';
+
+  @override
+  String get runChecksLoadingDetails => 'Loading check output…';
+
+  @override
+  String get runChecksDetailsFailed => 'Check details could not be loaded.';
+
+  @override
+  String get runChecksDetailsUnavailable =>
+      'Check details are no longer available.';
+
+  @override
+  String get runChecksDetailsOffline => 'Check output loads when connected.';
+
+  @override
+  String get runChecksOffline => 'Offline. Check again when connected.';
+
+  @override
+  String runChecksCheckAgainFailed(String message) {
+    return 'Check again failed: $message';
+  }
+
+  @override
+  String get runChecksRefusedNoChecks =>
+      'No checks are set up for this project.';
+
+  @override
+  String get runChecksRefusedRunChanged =>
+      'This run is no longer the latest. The result was refreshed.';
+
+  @override
+  String get runChecksRefusedUnavailable =>
+      'Checks are unavailable on this host.';
+
+  @override
+  String get runChecksRefusedRunning => 'A check round is already running.';
+
+  @override
+  String get runChecksCheckStatus => 'Check status';
+
+  @override
+  String get runChecksActionUnknown =>
+      'Not sure whether the check started. Check the status before trying again.';
+
+  @override
+  String get runChecksReasonNodeOffline => 'The node was offline.';
+
+  @override
+  String get runChecksUnavailableOnHost => 'checks unavailable on this host';
+
+  @override
+  String get runChecksReasonRefused => 'The node refused the check.';
+
+  @override
+  String get runChecksReasonNotRun => 'The checks could not be run.';
+
+  @override
+  String get runChecksReasonNodeLost => 'The connection to the node was lost.';
+
+  @override
+  String get runChecksReasonGatewayRestarted =>
+      'The Gateway restarted while checking.';
+
+  @override
+  String get runChecksReasonNoAnswer =>
+      'No check result arrived before the deadline.';
+
+  @override
+  String get runChecksReasonSuperseded => 'Stopped because a new run started.';
+
+  @override
+  String get runChecksReasonStopped => 'Stopped with the session.';
+
+  @override
+  String get runChecksReasonOther => 'The check result is unknown.';
+
+  @override
+  String get runChecksCheckPassed => 'Passed';
+
+  @override
+  String get runChecksCheckFailed => 'Failed';
+
+  @override
+  String get runChecksCheckTimedOut => 'Timed out';
+
+  @override
+  String get runChecksCheckError => 'Could not run';
+
+  @override
+  String get runChecksCheckFallback => 'Check';
+
+  @override
+  String runChecksExitCode(int code) {
+    return 'exit $code';
+  }
+
+  @override
+  String get runChecksOutputTruncated => 'Earlier output was cut off.';
+
+  @override
+  String get runChecksNoResults => 'No check results were recorded.';
+
+  @override
+  String runChecksDurationSeconds(String seconds) {
+    return '$seconds s';
+  }
+
+  @override
+  String runChecksDurationMinutes(int minutes, int seconds) {
+    return '$minutes min $seconds s';
+  }
+
+  @override
+  String runChecksDurationHours(int hours, int minutes) {
+    return '$hours h $minutes min';
+  }
+
+  @override
   String cardHandoverTitle(String pot) {
     return '$pot proposes a handover';
   }

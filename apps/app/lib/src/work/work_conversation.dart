@@ -15,6 +15,7 @@ import 'panels/panel_container.dart';
 import 'pot_bar.dart';
 import 'questions.dart';
 import 'result_reader.dart';
+import 'run_result.dart';
 import 'session_controller.dart';
 import 'work_data.dart';
 import 'work_side.dart';
@@ -80,7 +81,11 @@ class WorkConversation extends ConsumerWidget {
               potInstructionEntry(context, message) ??
               potApprovalEntry(context, message) ??
               artifactEntry(sessionId)(context, message),
-          footer: (context, view) => questionCards(sessionId),
+          footer: (context, view) => [
+            ...questionCards(sessionId),
+            if (showsWorkRunResult(view.state?.run))
+              WorkRunResult(sessionId: sessionId),
+          ],
           actions: (context, view) => [
             IconButton(
               tooltip: l10n.panelsOpen,

@@ -5336,6 +5336,270 @@ abstract class AppLocalizations {
   /// **'{count} skipped'**
   String workResultSkipped(int count);
 
+  /// No description provided for @runChecksUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'Run finished'**
+  String get runChecksUnverified;
+
+  /// No description provided for @runChecksVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks passed'**
+  String get runChecksVerified;
+
+  /// No description provided for @runChecksFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks failed'**
+  String get runChecksFailed;
+
+  /// No description provided for @runChecksChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get runChecksChecking;
+
+  /// No description provided for @runChecksUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks unknown'**
+  String get runChecksUnknown;
+
+  /// No description provided for @runChecksCheckAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get runChecksCheckAgain;
+
+  /// No description provided for @runChecksPassed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} passed'**
+  String runChecksPassed(int count);
+
+  /// No description provided for @runChecksCountFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} failed'**
+  String runChecksCountFailed(int count);
+
+  /// No description provided for @runChecksSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} skipped'**
+  String runChecksSkipped(int count);
+
+  /// No description provided for @runChecksDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get runChecksDetails;
+
+  /// No description provided for @runChecksHideDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide details'**
+  String get runChecksHideDetails;
+
+  /// No description provided for @runChecksLoadingDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading check output…'**
+  String get runChecksLoadingDetails;
+
+  /// No description provided for @runChecksDetailsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Check details could not be loaded.'**
+  String get runChecksDetailsFailed;
+
+  /// No description provided for @runChecksDetailsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Check details are no longer available.'**
+  String get runChecksDetailsUnavailable;
+
+  /// No description provided for @runChecksDetailsOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Check output loads when connected.'**
+  String get runChecksDetailsOffline;
+
+  /// No description provided for @runChecksOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline. Check again when connected.'**
+  String get runChecksOffline;
+
+  /// No description provided for @runChecksCheckAgainFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again failed: {message}'**
+  String runChecksCheckAgainFailed(String message);
+
+  /// No description provided for @runChecksRefusedNoChecks.
+  ///
+  /// In en, this message translates to:
+  /// **'No checks are set up for this project.'**
+  String get runChecksRefusedNoChecks;
+
+  /// No description provided for @runChecksRefusedRunChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This run is no longer the latest. The result was refreshed.'**
+  String get runChecksRefusedRunChanged;
+
+  /// No description provided for @runChecksRefusedUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks are unavailable on this host.'**
+  String get runChecksRefusedUnavailable;
+
+  /// No description provided for @runChecksRefusedRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'A check round is already running.'**
+  String get runChecksRefusedRunning;
+
+  /// No description provided for @runChecksCheckStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Check status'**
+  String get runChecksCheckStatus;
+
+  /// No description provided for @runChecksActionUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure whether the check started. Check the status before trying again.'**
+  String get runChecksActionUnknown;
+
+  /// No description provided for @runChecksReasonNodeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'The node was offline.'**
+  String get runChecksReasonNodeOffline;
+
+  /// No description provided for @runChecksUnavailableOnHost.
+  ///
+  /// In en, this message translates to:
+  /// **'checks unavailable on this host'**
+  String get runChecksUnavailableOnHost;
+
+  /// No description provided for @runChecksReasonRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The node refused the check.'**
+  String get runChecksReasonRefused;
+
+  /// No description provided for @runChecksReasonNotRun.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks could not be run.'**
+  String get runChecksReasonNotRun;
+
+  /// No description provided for @runChecksReasonNodeLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to the node was lost.'**
+  String get runChecksReasonNodeLost;
+
+  /// No description provided for @runChecksReasonGatewayRestarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway restarted while checking.'**
+  String get runChecksReasonGatewayRestarted;
+
+  /// No description provided for @runChecksReasonNoAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'No check result arrived before the deadline.'**
+  String get runChecksReasonNoAnswer;
+
+  /// No description provided for @runChecksReasonSuperseded.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped because a new run started.'**
+  String get runChecksReasonSuperseded;
+
+  /// No description provided for @runChecksReasonStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped with the session.'**
+  String get runChecksReasonStopped;
+
+  /// No description provided for @runChecksReasonOther.
+  ///
+  /// In en, this message translates to:
+  /// **'The check result is unknown.'**
+  String get runChecksReasonOther;
+
+  /// No description provided for @runChecksCheckPassed.
+  ///
+  /// In en, this message translates to:
+  /// **'Passed'**
+  String get runChecksCheckPassed;
+
+  /// No description provided for @runChecksCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get runChecksCheckFailed;
+
+  /// No description provided for @runChecksCheckTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Timed out'**
+  String get runChecksCheckTimedOut;
+
+  /// No description provided for @runChecksCheckError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not run'**
+  String get runChecksCheckError;
+
+  /// No description provided for @runChecksCheckFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get runChecksCheckFallback;
+
+  /// No description provided for @runChecksExitCode.
+  ///
+  /// In en, this message translates to:
+  /// **'exit {code}'**
+  String runChecksExitCode(int code);
+
+  /// No description provided for @runChecksOutputTruncated.
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier output was cut off.'**
+  String get runChecksOutputTruncated;
+
+  /// No description provided for @runChecksNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No check results were recorded.'**
+  String get runChecksNoResults;
+
+  /// No description provided for @runChecksDurationSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s'**
+  String runChecksDurationSeconds(String seconds);
+
+  /// No description provided for @runChecksDurationMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min {seconds} s'**
+  String runChecksDurationMinutes(int minutes, int seconds);
+
+  /// No description provided for @runChecksDurationHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h {minutes} min'**
+  String runChecksDurationHours(int hours, int minutes);
+
   /// No description provided for @cardHandoverTitle.
   ///
   /// In en, this message translates to:

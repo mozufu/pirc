@@ -1781,6 +1781,112 @@
       }
     }
   },
+  "runChecksUnverified": "Run finished",
+  "runChecksVerified": "Checks passed",
+  "runChecksFailed": "Checks failed",
+  "runChecksChecking": "Checking…",
+  "runChecksUnknown": "Checks unknown",
+  "runChecksCheckAgain": "Check again",
+  "runChecksPassed": "{count} passed",
+  "@runChecksPassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runChecksCountFailed": "{count} failed",
+  "@runChecksCountFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runChecksSkipped": "{count} skipped",
+  "@runChecksSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runChecksDetails": "Details",
+  "runChecksHideDetails": "Hide details",
+  "runChecksLoadingDetails": "Loading check output…",
+  "runChecksDetailsFailed": "Check details could not be loaded.",
+  "runChecksDetailsUnavailable": "Check details are no longer available.",
+  "runChecksDetailsOffline": "Check output loads when connected.",
+  "runChecksOffline": "Offline. Check again when connected.",
+  "runChecksCheckAgainFailed": "Check again failed: {message}",
+  "@runChecksCheckAgainFailed": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "runChecksRefusedNoChecks": "No checks are set up for this project.",
+  "runChecksRefusedRunChanged": "This run is no longer the latest. The result was refreshed.",
+  "runChecksRefusedUnavailable": "Checks are unavailable on this host.",
+  "runChecksRefusedRunning": "A check round is already running.",
+  "runChecksCheckStatus": "Check status",
+  "runChecksActionUnknown": "Not sure whether the check started. Check the status before trying again.",
+  "runChecksReasonNodeOffline": "The node was offline.",
+  "runChecksUnavailableOnHost": "checks unavailable on this host",
+  "runChecksReasonRefused": "The node refused the check.",
+  "runChecksReasonNotRun": "The checks could not be run.",
+  "runChecksReasonNodeLost": "The connection to the node was lost.",
+  "runChecksReasonGatewayRestarted": "The Gateway restarted while checking.",
+  "runChecksReasonNoAnswer": "No check result arrived before the deadline.",
+  "runChecksReasonSuperseded": "Stopped because a new run started.",
+  "runChecksReasonStopped": "Stopped with the session.",
+  "runChecksReasonOther": "The check result is unknown.",
+  "runChecksCheckPassed": "Passed",
+  "runChecksCheckFailed": "Failed",
+  "runChecksCheckTimedOut": "Timed out",
+  "runChecksCheckError": "Could not run",
+  "runChecksCheckFallback": "Check",
+  "runChecksExitCode": "exit {code}",
+  "@runChecksExitCode": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "runChecksOutputTruncated": "Earlier output was cut off.",
+  "runChecksNoResults": "No check results were recorded.",
+  "runChecksDurationSeconds": "{seconds} s",
+  "@runChecksDurationSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "runChecksDurationMinutes": "{minutes} min {seconds} s",
+  "@runChecksDurationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "runChecksDurationHours": "{hours} h {minutes} min",
+  "@runChecksDurationHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "cardHandoverTitle": "{pot} proposes a handover",
   "@cardHandoverTitle": {
     "placeholders": {

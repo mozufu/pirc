@@ -2878,6 +2878,154 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get runChecksUnverified => '執行結束';
+
+  @override
+  String get runChecksVerified => '檢查通過';
+
+  @override
+  String get runChecksFailed => '檢查失敗';
+
+  @override
+  String get runChecksChecking => '檢查中…';
+
+  @override
+  String get runChecksUnknown => '檢查結果未知';
+
+  @override
+  String get runChecksCheckAgain => '再檢查一次';
+
+  @override
+  String runChecksPassed(int count) {
+    return '$count 通過';
+  }
+
+  @override
+  String runChecksCountFailed(int count) {
+    return '$count 失敗';
+  }
+
+  @override
+  String runChecksSkipped(int count) {
+    return '$count 略過';
+  }
+
+  @override
+  String get runChecksDetails => '詳細資料';
+
+  @override
+  String get runChecksHideDetails => '收合詳細資料';
+
+  @override
+  String get runChecksLoadingDetails => '正在載入檢查輸出…';
+
+  @override
+  String get runChecksDetailsFailed => '無法載入檢查明細。';
+
+  @override
+  String get runChecksDetailsUnavailable => '已無法取得檢查明細。';
+
+  @override
+  String get runChecksDetailsOffline => '連線後才會載入檢查輸出。';
+
+  @override
+  String get runChecksOffline => '離線中，連線後才能再檢查一次。';
+
+  @override
+  String runChecksCheckAgainFailed(String message) {
+    return '再檢查失敗：$message';
+  }
+
+  @override
+  String get runChecksRefusedNoChecks => '這個專案尚未設定檢查。';
+
+  @override
+  String get runChecksRefusedRunChanged => '這個執行已不是最新，已重新整理結果。';
+
+  @override
+  String get runChecksRefusedUnavailable => '這台主機無法執行檢查。';
+
+  @override
+  String get runChecksRefusedRunning => '已有檢查正在執行。';
+
+  @override
+  String get runChecksCheckStatus => '確認狀態';
+
+  @override
+  String get runChecksActionUnknown => '無法確定檢查是否已開始，請先確認狀態再試一次。';
+
+  @override
+  String get runChecksReasonNodeOffline => '節點離線。';
+
+  @override
+  String get runChecksUnavailableOnHost => '此主機無法執行檢查';
+
+  @override
+  String get runChecksReasonRefused => '節點拒絕執行檢查。';
+
+  @override
+  String get runChecksReasonNotRun => '無法執行檢查。';
+
+  @override
+  String get runChecksReasonNodeLost => '與節點的連線中斷。';
+
+  @override
+  String get runChecksReasonGatewayRestarted => '檢查期間 Gateway 重新啟動。';
+
+  @override
+  String get runChecksReasonNoAnswer => '期限前未回報檢查結果。';
+
+  @override
+  String get runChecksReasonSuperseded => '因開始新的執行而停止檢查。';
+
+  @override
+  String get runChecksReasonStopped => '已隨工作階段停止。';
+
+  @override
+  String get runChecksReasonOther => '檢查結果未知。';
+
+  @override
+  String get runChecksCheckPassed => '通過';
+
+  @override
+  String get runChecksCheckFailed => '失敗';
+
+  @override
+  String get runChecksCheckTimedOut => '逾時';
+
+  @override
+  String get runChecksCheckError => '無法執行';
+
+  @override
+  String get runChecksCheckFallback => '檢查';
+
+  @override
+  String runChecksExitCode(int code) {
+    return '結束碼 $code';
+  }
+
+  @override
+  String get runChecksOutputTruncated => '只保留最後一段輸出。';
+
+  @override
+  String get runChecksNoResults => '沒有記錄檢查結果。';
+
+  @override
+  String runChecksDurationSeconds(String seconds) {
+    return '$seconds 秒';
+  }
+
+  @override
+  String runChecksDurationMinutes(int minutes, int seconds) {
+    return '$minutes 分 $seconds 秒';
+  }
+
+  @override
+  String runChecksDurationHours(int hours, int minutes) {
+    return '$hours 小時 $minutes 分';
+  }
+
+  @override
   String cardHandoverTitle(String pot) {
     return '$pot提議交接';
   }
