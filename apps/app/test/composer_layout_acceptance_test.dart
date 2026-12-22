@@ -1,0 +1,92 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
+
+import 'support/chat_fixtures.dart';
+import 'support/harness.dart';
+import 'support/session_fixture.dart';
+import 'support/work_fixtures.dart';
+
+FakeGateway _runningWork() {
+  final session = FixtureSession('joined-mid-stream.json');
+  (session.snapshot['session'] as Map)['binding'] = {
+    'version': 1,
+    'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
+    'execution': {
+      'generation': 7,
+      'workspaceId': 'm3air:notes',
+      'nodeId': null,
+      'modeId': 'default',
+    },
+  };
+  session.snapshot['agent'] = {'approvalMode': 'full-access'};
+  session.snapshot['run'] = {'id': 'r1', 'status': 'running'};
+  final gateway = WorkFixture().install(session.install());
+  gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
+  return gateway;
+}
+
+void main() {
+  for (final work in [false, true]) {
+    appTest('${work ? 'Work' : 'Chat'} keeps editing and sending reachable '
+        'through keyboard, large text and rotation', (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: work ? _runningWork() : ConversationFixture().install(),
+        width: 375,
+        height: 812,
+        location: work ? '/work?open=s2' : '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      container.read(textScaleProvider.notifier).select(1.3);
+      container.read(languageProvider.notifier).select('zh-TW');
+      await tester.pumpAndSettle();
+      final field = find.byKey(
+        Key(work ? 'composer-field' : 'thread-composer-field'),
+      );
+      final l10n = AppLocalizations.of(tester.element(field));
+      final send = work
+          ? find.byTooltip(l10n.send)
+          : find.byKey(const Key('thread-send'));
+      final stop = find.byKey(const Key('stop-button'));
+      if (work) expect(stop.hitTestable(), findsOneWidget);
+      const value = TextEditingValue(
+        text: '第一行\n第二行\n第三行\n第四行\n第五行\n第六行\n最後一行',
+        selection: TextSelection(baseOffset: 4, extentOffset: 7),
+      );
+      await tester.showKeyboard(field);
+      tester.testTextInput.updateEditingValue(value);
+      await tester.pumpAndSettle();
+      for (final (width, height, inset) in [
+        (375.0, 812.0, 300.0),
+        (320.0, 640.0, 260.0),
+        (812.0, 375.0, 150.0),
+        (1000.0, 760.0, 280.0),
+        (1300.0, 760.0, 0.0),
+        (375.0, 812.0, 0.0),
+      ]) {
+        tester.view.physicalSize = Size(width, height);
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pumpAndSettle();
+        final reason = '$width x $height with $inset keyboard';
+        expect(tester.takeException(), isNull, reason: reason);
+        expect(
+          tester.widget<TextField>(field).controller!.value,
+          value,
+          reason: reason,
+        );
+        for (final target in [field, send, if (work) stop]) {
+          expect(target.hitTestable(), findsOneWidget, reason: reason);
+          expect(
+            tester.getRect(target).bottom,
+            lessThanOrEqualTo(height - inset + 0.5),
+            reason: reason,
+          );
+        }
+      }
+    });
+  }
+}

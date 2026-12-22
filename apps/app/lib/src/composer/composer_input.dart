@@ -232,17 +232,17 @@ class _ComposerFieldState extends State<ComposerField> {
         child: field,
       ),
     );
-    final constrained = ConstrainedBox(
+    // Constrain the transition too: after rotation the previous field height
+    // can exceed the space above the keyboard even for a single frame.
+    return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: _maxHeight(context)),
-      child: child,
-    );
-    if (policy.isOff) return constrained;
-    return AnimatedSize(
-      duration: policy.transition(PircMotion.standard),
-      curve: policy.transitionCurve(PircMotion.ease),
-      alignment: Alignment.topCenter,
-      clipBehavior: Clip.hardEdge,
-      child: constrained,
+      child: AnimatedSize(
+        duration: policy.transition(PircMotion.standard),
+        curve: policy.transitionCurve(PircMotion.ease),
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.hardEdge,
+        child: child,
+      ),
     );
   }
 }
