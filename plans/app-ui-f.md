@@ -335,7 +335,7 @@ Gateway and account; the existing on-device draft storage follows P80.
 - [x] Work can have both send and stop at the same time. Keep steer / queue, takeover confirmation, `canSend` and permissions. Entering from a notification, a work card or a handoff reads the latest state first. A new animation must not skip insufficient permission, handoff impact, single-use approval, stopping or delivery unknown.
 - [x] Card height and content fade in over 300ms, and the result appears in place. The shared `ProgressRing` follows the single path of F §5.7: while running, 1s per lap, the arc wraps around across the boundary. After a confirmed success is received, finish the current lap, then close into a check over 650ms. The result and the control state update immediately and must not wait for the icon to finish. A first load that is already complete, scrolling back, and reduced motion show the terminal state directly. A non-success path never passes through the check.
 
-**Owner decision (2026-12-20):** the current Gateway provides only run status and `failureReason`, not structured proof that a task or its checks succeeded nor test counts. Stage 7 keeps `succeeded` as the neutral "Run finished" (執行結束) with no success check and no fabricated breakdown. `WorkResultDetails` and the result-display mapping reserve the optional success/breakdown interface, but current snapshots never populate it. The P79 backend contract has landed in the Gateway and node, but its app UI stays deferred beyond Stage 7; the result-display mapping keeps the success/check states disabled until that UI work is scheduled.
+**P79 (2026-12-20):** Stage 7's neutral "Run finished" (執行結束) remains the default for a `succeeded` run without verification and for older Gateways. On a Gateway advertising `features.runChecks`, the project Checks tab edits the account's commands and timeout. Work shows the latest round and loads output tails on demand. Chat work cards and handoff labels summarize the result without acquiring control of the session.
 
 | Real result                                      | Display and operability                                                                                                                        |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -384,16 +384,16 @@ shapes, outcomes, limits) is in
       (`cargo test`, `flutter test`, `dart test`, `pytest`, `go test` with `-v` or
       `-json`, `jest`). A round's total exists only when every test check has counts.
       Without counts show the plain outcome; never invent a number.
-- [ ] **Updates reach the app without polling** through the snapshot, the
+- [x] **Updates reach the app without polling** through the snapshot, the
       `run_checks_changed` hint (`runChecks=1`) and the session event
       `run_checks_round`, then a read. "Check again" (`POST /api/sessions/{id}/checks`)
       is for the session's latest run only and starts no agent run.
-- [ ] **Landed (Gateway, node, agent and `pirc_client`).** Schema 1140, the
+- [x] **Landed (Gateway, node, agent and `pirc_client`).** Schema 1140, the
       checks routes, the node's `run-checks` routes and agent feature, and the
       client models and API (`RunChecksApi`, `RunState.verification`,
-      `Capabilities.supportsRunChecks`). The settings screen, the result row and the
-      "check again" action are still open; the strings, the declaration editor and
-      the result row follow this section.
+      `Capabilities.supportsRunChecks`). The app uses these APIs in the project
+      declaration editor and Work result row. "Check again" passes the displayed
+      run ID. A lost response offers a read-only status check.
 
 Test: completing at half a lap, switching page while the check is closing, retrying the same work in a new round, two works interleaved, reconnecting after a failure, unknown turning into success, and a late event after a cancel. Different works and different rounds use independent identities. The result text, the control state and the screen-reader report must not lag.
 
