@@ -410,7 +410,30 @@ widget-test steps in light mode at normal text size. The appearance boards
 inject states, and the motion board uses a test driver for the bubble rise.
 These captures do not measure frame times. The separate Android profile
 fixture passed its host checks and built successfully. Device input,
-performance and battery measurements are still pending.
+performance and battery measurements were pending at that revision.
+
+**Android profile baseline (`996afbde`).** Xiaomi 24122RKC7G, Android 17,
+384 × 853 logical pixels, 120 Hz. The isolated profile build used production
+screens and fixture data. All seven timing windows contained engine samples.
+On the 50-pot list, Flutter measured 112.78 frames/s. Android FrameTimeline
+recorded 850 system display frames in that window: one late, none marked
+dropped. These are display-wide observations, not app-specific drop counts.
+
+| Scenario                        | UI p95 (ms) | Raster p95 (ms) | Flutter frames over 8.33 ms |
+| ------------------------------- | ----------: | --------------: | --------------------------: |
+| Scroll 50 pots                  |       2.655 |           1.385 |                       7/849 |
+| Idle with visible working pots  |       2.093 |           1.573 |                       0/483 |
+| Scroll a 16-member group        |       1.383 |           1.513 |                       1/355 |
+| Open and close the system IME   |       2.927 |           2.350 |                       2/153 |
+| Framework pause and resume      |       1.986 |           1.541 |                       0/275 |
+| Follow a streaming Work reply   |       9.182 |           1.394 |                      23/200 |
+| Read older rows while streaming |       8.588 |           4.723 |                       6/119 |
+
+The system IME inset rose to 1,245 physical pixels and returned to zero.
+Process peak RSS reached 360 MiB. Both streaming windows exceeded the
+120 Hz UI budget at p95. The phone was charging, so this run cannot measure
+discharge. See external `device/results/phone-normal/profile_results.json`
+and `frame_windows.csv` for the timing windows and display counts.
 
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
