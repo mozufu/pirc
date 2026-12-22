@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../work/check_proof.dart';
 
 /// The terminal run statuses of `crates/pirc-gateway/src/dispatch.rs`
 /// (`TERMINAL_RUNS`). A run that ended successfully only proves that the run
@@ -106,27 +107,6 @@ WorkCardResult resolveWorkCardResult(WorkCardState state) {
   return const WorkCardResult(kind: WorkResultKind.neutral);
 }
 
-/// A cautious unknown round for a succeeded run whose verification cannot be
-/// trusted for that run (for example a stale round from another run, or a
-/// `verified` outcome without actual passed results). Never shows a pass.
-CheckRound _unknownVerification(String runId) => CheckRound(
-  id: '',
-  runId: runId,
-  seq: 0,
-  outcome: CheckOutcome.unknown,
-  reason: CheckReason.other,
-);
-
-/// A `verified` outcome is accepted only with at least one declared check and
-/// one passed result (exit 0) per check, and no failed test counts.
-bool _verifiedProof(CheckRound round) {
-  if (round.checks.isEmpty) return false;
-  if (round.results.length != round.checks.length) return false;
-  if (!round.results.every((result) => result.passed)) return false;
-  final counts = round.counts;
-  return counts == null || counts.failed == 0;
-}
-
 /// Authoritative facts of one work session's latest run, read from
 /// `GET /api/sessions/{id}/snapshot`.
 ///
@@ -163,15 +143,11 @@ class WorkRunFacts {
     final status = nonEmpty(run?['status']);
     CheckRound? verification;
     if (status == 'succeeded' && run?['verification'] is Map) {
-      final parsed = CheckRound.fromJson(run!['verification']);
-      final matchesRun = runId != null && parsed.runId == runId;
-      if (!matchesRun ||
-          (parsed.outcome == CheckOutcome.verified &&
-              !_verifiedProof(parsed))) {
-        verification = _unknownVerification(runId ?? '');
-      } else {
-        verification = parsed;
-      }
+      verification = authoritativeCheckVerification(
+        runId: runId,
+        runStatus: status,
+        verification: CheckRound.fromJson(run!['verification']),
+      );
     }
     return WorkRunFacts(
       runId: runId,
