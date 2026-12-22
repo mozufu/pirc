@@ -448,6 +448,16 @@ position 10,058 pixels as the lazy list revised its extent estimate. At
 position 528 pixels in both device repeats (`device/results/phone-anchor/`).
 Following the reply still cost 8.97 and 9.18 ms UI p95 at 120 Hz.
 
+**Android visual review (`e3051bdb`).** The external directory
+`visual/results/device-e3051bdb/` contains 248 captures and 26 contact
+sheets. The phone rendered the native 384-pixel logical width and scaled
+375, 700, 1000 and 1300 layouts with real device fonts and fixture data.
+Review covered light and dark English and Traditional Chinese Work, Chat,
+settings, dropdown, nested menu and time picker screens. The first pass
+covered 1.3 text at 375, 700 and native width, and motion off at 375 and
+native width. Both background trips reached Android Home and returned.
+Exclude the four keyboard captures: none showed a keyboard inset.
+
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Navigation       | `navigation_controls_test.dart`, `tab_content_transition_test.dart`                                             | Badge count changes, press, focus, direction changes and motion policy.                                                                                            |
