@@ -249,6 +249,7 @@
   "composerReadOnly": "由另一台裝置控制中",
   "composerOffline": "離線中，草稿會保留。",
   "composerHint": "輸入訊息…",
+  "expandDraft": "展開草稿",
   "commandRejected": "工作拒絕了這則訊息。",
   "staleEnvironment": "工作的環境已變更，草稿已保留。",
   "attach": "附加檔案",

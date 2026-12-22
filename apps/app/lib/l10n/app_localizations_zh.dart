@@ -744,6 +744,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get composerHint => '輸入訊息…';
 
   @override
+  String get expandDraft => '展開草稿';
+
+  @override
   String get commandRejected => '工作拒絕了這則訊息。';
 
   @override

@@ -779,6 +779,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get composerHint => 'Message…';
 
   @override
+  String get expandDraft => 'Expand draft';
+
+  @override
   String get commandRejected => 'The work refused this message.';
 
   @override

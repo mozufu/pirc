@@ -453,6 +453,7 @@
   "composerReadOnly": "Another device controls this work",
   "composerOffline": "Offline. Your draft is kept.",
   "composerHint": "Message…",
+  "expandDraft": "Expand draft",
   "commandRejected": "The work refused this message.",
   "staleEnvironment": "The work's environment changed. Your draft is kept.",
   "attach": "Attach files",

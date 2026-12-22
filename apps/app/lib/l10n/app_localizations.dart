@@ -1448,6 +1448,12 @@ abstract class AppLocalizations {
   /// **'Message…'**
   String get composerHint;
 
+  /// No description provided for @expandDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand draft'**
+  String get expandDraft;
+
   /// No description provided for @commandRejected.
   ///
   /// In en, this message translates to:
