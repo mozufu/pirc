@@ -118,6 +118,8 @@ class SessionController extends Notifier<SessionView> {
   AppLifecycleListener? _lifecycle;
   bool _reloading = false;
   bool _reloadAgain = false;
+  bool _openAgain = false;
+  bool _refreshAgain = false;
   bool _disposed = false;
 
   /// The last view emitted by [build] or the controllers, kept across a
@@ -152,13 +154,16 @@ class SessionController extends Notifier<SessionView> {
     _disposed = false;
     _reloading = false;
     _reloadAgain = false;
+    _openAgain = false;
+    _refreshAgain = false;
     listenSelf((_, next) => _view = next);
     ref.listen(
       webClientNameProvider,
       (_, name) => _heartbeat?.clientName = name,
     );
     // A verification update for this session rereads the snapshot; the
-    // session's own `run_checks_round` event does the same.
+    // session's own `run_checks_round` event does the same. Hints are read
+    // only: they never open a failed session or take control.
     ref.listen(
       hintRevisionsProvider.select(
         (revisions) =>
@@ -168,7 +173,7 @@ class SessionController extends Notifier<SessionView> {
             )] ??
             0,
       ),
-      (_, _) => unawaited(reload()),
+      (_, _) => _refreshAfterHint(),
     );
     final generation = ++_generation;
     ref.onDispose(_close);
@@ -184,19 +189,19 @@ class SessionController extends Notifier<SessionView> {
             ? status.restoringSession && identity != null
             : sameIdentity);
     if (!preserving) {
+      _detachStream();
       _connection = connection;
       _identity = connection == null
           ? null
           : (gateway: connection.gateway, account: connection.account);
-      if (connection != null) {
-        scheduleMicrotask(() => _open(generation, connection));
-      }
+      if (connection != null) _scheduleOpen(generation);
       return const SessionView();
     }
 
     // Keep the reading snapshot while the same session gets a new transport,
     // but never keep authorization that belonged to the old transport.
     final resetAuth = !identical(connection, _connection);
+    if (resetAuth) _detachStream();
     final next = resetAuth
         ? _view.copyWith(
             control: ControlState.unknown,
@@ -208,16 +213,41 @@ class SessionController extends Notifier<SessionView> {
           )
         : _view;
     _connection = connection;
-    if (connection != null) {
-      scheduleMicrotask(() => _open(generation, connection));
-    }
+    if (connection != null) _scheduleOpen(generation);
     return next;
+  }
+
+  /// Routes initial and reconnected opens through the snapshot coalescer. A
+  /// superseded build opens nothing; a read already in flight makes the open
+  /// wait for it instead of starting a second stream or control attempt.
+  void _scheduleOpen(int generation) {
+    scheduleMicrotask(() {
+      if (_disposed || generation != _generation) return;
+      if (_reloading) {
+        _openAgain = true;
+        return;
+      }
+      unawaited(_runRefresh(generation: generation, open: true));
+    });
+  }
+
+  void _detachStream() {
+    final signals = _signals;
+    _signals = null;
+    final stream = _stream;
+    _stream = null;
+    final lifecycle = _lifecycle;
+    _lifecycle = null;
+    if (signals != null) unawaited(signals.cancel());
+    if (stream != null) unawaited(stream.close());
+    lifecycle?.dispose();
   }
 
   Future<void> _open(int generation, Connection connection) async {
     if (_disposed || generation != _generation) return;
     final snapshot = await _snapshot(connection, generation: generation);
     if (snapshot == null || _disposed || generation != _generation) return;
+    _detachStream();
     final stream = SessionEventStream(
       transport: connection.transport,
       sessionId: sessionId,
@@ -269,7 +299,8 @@ class SessionController extends Notifier<SessionView> {
   }
 
   /// Loads a new snapshot and continues the stream from its watermark; opens
-  /// the session when its first snapshot had failed.
+  /// the session when its first snapshot had failed (the explicit Try again
+  /// path).
   ///
   /// A request while a read is in flight asks for one more read after it, so
   /// an update that arrives while an earlier snapshot is on the wire is not
@@ -282,30 +313,79 @@ class SessionController extends Notifier<SessionView> {
     }
     final connection = _connection;
     if (connection == null) return;
-    final generation = _generation;
+    await _runRefresh(generation: _generation, open: _stream == null);
+  }
+
+  /// A hint or verification event only prompts a read of an already open
+  /// session. With no stream (an initial snapshot that failed) it does
+  /// nothing: reading a hint never opens a session or takes control.
+  void _refreshAfterHint() {
+    if (_disposed) return;
+    if (_reloading) {
+      _refreshAgain = true;
+      return;
+    }
+    if (_stream == null) return;
+    final connection = _connection;
+    if (connection == null) return;
+    unawaited(_runRefresh(generation: _generation, open: false));
+  }
+
+  Future<void> _runRefresh({
+    required int generation,
+    required bool open,
+  }) async {
     _reloading = true;
     _reloadAgain = false;
+    _openAgain = false;
+    _refreshAgain = false;
+    var shouldOpen = open;
     try {
-      do {
-        _reloadAgain = false;
+      while (true) {
         if (_disposed || generation != _generation) return;
-        final active = _connection;
-        if (active == null) return;
-        if (_stream == null) {
-          await _open(generation, active);
+        final connection = _connection;
+        if (connection == null) return;
+        if (shouldOpen) {
+          await _open(generation, connection);
         } else {
-          final snapshot = await _snapshot(active, generation: generation);
+          final snapshot = await _snapshot(connection, generation: generation);
           if (snapshot != null && !_disposed && generation == _generation) {
-            _stream?.resumeFrom(snapshot.watermark);
+            _resumeStream(snapshot.watermark);
           }
         }
-      } while (_reloadAgain && !_disposed && generation == _generation);
+        if (_disposed || generation != _generation) return;
+        if (_openAgain) {
+          _openAgain = false;
+          shouldOpen = true;
+        } else if (_reloadAgain) {
+          _reloadAgain = false;
+          shouldOpen = _stream == null;
+        } else if (_refreshAgain) {
+          _refreshAgain = false;
+          if (_stream == null) return;
+          shouldOpen = false;
+        } else {
+          return;
+        }
+      }
     } finally {
       if (generation == _generation) {
         _reloading = false;
         _reloadAgain = false;
+        _openAgain = false;
+        _refreshAgain = false;
       }
     }
+  }
+
+  void _resumeStream(Cursor watermark) {
+    final stream = _stream;
+    if (stream == null) return;
+    if (stream.state == EventConnectionState.connected &&
+        stream.cursor == watermark) {
+      return;
+    }
+    stream.resumeFrom(watermark);
   }
 
   void _onSignal(EventStreamSignal signal) {
@@ -321,7 +401,7 @@ class SessionController extends Notifier<SessionView> {
         }
         if (event.type == 'run_checks_round') {
           // The round changed; only a fresh snapshot says its current outcome.
-          unawaited(reload());
+          _refreshAfterHint();
           return;
         }
         final current = state.state;
@@ -663,6 +743,8 @@ class SessionController extends Notifier<SessionView> {
     _disposed = true;
     _reloading = false;
     _reloadAgain = false;
+    _openAgain = false;
+    _refreshAgain = false;
     _lifecycle?.dispose();
     _lifecycle = null;
     unawaited(_signals?.cancel());

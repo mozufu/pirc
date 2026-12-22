@@ -122,8 +122,32 @@ class _RunChecksWork {
   int commandWrites() =>
       gateway.sent('POST', '/api/sessions/s2/commands').length;
 
-  FakeEventSocket hintSocket() =>
-      gateway.sockets.lastWhere((socket) => socket.target.path == '/api/hints');
+  int controlAcquires() =>
+      gateway.sent('POST', '/api/sessions/s2/control/acquire').length;
+
+  int eventSockets() => gateway.sockets
+      .where((socket) => socket.target.path == '/api/events')
+      .length;
+
+  int hintSockets() => gateway.sockets
+      .where((socket) => socket.target.path == '/api/hints')
+      .length;
+
+  int activeEventSockets() => gateway.sockets
+      .where(
+        (socket) =>
+            socket.target.path == '/api/events' && !socket.closedByClient,
+      )
+      .length;
+
+  FakeEventSocket? hintSocketOrNull() {
+    for (final socket in gateway.sockets.reversed) {
+      if (socket.target.path == '/api/hints') return socket;
+    }
+    return null;
+  }
+
+  FakeEventSocket hintSocket() => hintSocketOrNull()!;
 
   FakeEventSocket sessionSocket() => gateway.sockets.lastWhere(
     (socket) =>
@@ -178,6 +202,164 @@ CheckRound? _verification(ProviderContainer container) =>
     container.read(sessionControllerProvider('s2')).state?.run?.verification;
 
 void main() {
+  appTest(
+    'a hint while the first snapshot is pending is coalesced into one stream '
+    'and one control attempt',
+    (tester) async {
+      final work = _RunChecksWork();
+      work.setVerification(_round(roundId: 'round-checking'));
+      final stale = _copy(work.session.snapshot);
+      final initial = Completer<ApiResponse>();
+      work.gateway.snapshotReplies.add(() => initial.future);
+      final container = await pumpApp(
+        tester,
+        gateway: work.gateway,
+        location: '/work?open=s2',
+        settle: false,
+      );
+      await _pumpUntil(
+        tester,
+        () => work.snapshots() == 1 && work.hintSocketOrNull() != null,
+      );
+      expect(work.snapshots(), 1);
+      expect(work.eventSockets(), 0);
+      expect(work.controlAcquires(), 0);
+
+      // The hint arrives before the first snapshot completes.
+      work.setVerification(
+        _round(roundId: 'round-verified', outcome: 'verified'),
+      );
+      work.pushChecksHint();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        work.snapshots(),
+        1,
+        reason: 'a hint waits for the read already in flight',
+      );
+      expect(work.eventSockets(), 0);
+      expect(work.controlAcquires(), 0);
+
+      initial.complete(reply(200, stale));
+      await _pumpUntil(
+        tester,
+        () =>
+            work.snapshots() == 2 &&
+            _outcome(container) == CheckOutcome.verified,
+      );
+      await tester.pumpAndSettle();
+      expect(work.snapshots(), 2);
+      expect(_outcome(container), CheckOutcome.verified);
+      expect(_verification(container)?.id, 'round-verified');
+      expect(work.eventSockets(), 1);
+      expect(work.activeEventSockets(), 1);
+      expect(work.controlAcquires(), 1);
+      expect(work.checkWrites(), 0);
+      expect(work.commandWrites(), 0);
+    },
+  );
+
+  appTest(
+    'a hint during a reconnect snapshot open does not start another stream '
+    'or control attempt',
+    (tester) async {
+      final work = _RunChecksWork();
+      final container = await pumpApp(
+        tester,
+        gateway: work.gateway,
+        location: '/work?open=s2',
+      );
+      expect(work.eventSockets(), 1);
+      expect(work.controlAcquires(), 1);
+
+      work.setVerification(_round(roundId: 'round-checking'));
+      final stale = _copy(work.session.snapshot);
+      final reconnect = Completer<ApiResponse>();
+      work.gateway.snapshotReplies.add(() => reconnect.future);
+      await container.read(connectionProvider.notifier).start();
+      await _pumpUntil(
+        tester,
+        () => work.snapshots() == 2 && work.hintSockets() >= 2,
+      );
+      expect(work.snapshots(), 2);
+      expect(work.activeEventSockets(), 0);
+
+      work.setVerification(
+        _round(roundId: 'round-verified', outcome: 'verified'),
+      );
+      work.pushChecksHint();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        work.snapshots(),
+        2,
+        reason: 'the reconnect snapshot read is still in flight',
+      );
+      expect(work.activeEventSockets(), 0);
+      expect(work.controlAcquires(), 1);
+
+      reconnect.complete(reply(200, stale));
+      await _pumpUntil(
+        tester,
+        () =>
+            work.snapshots() == 3 &&
+            _outcome(container) == CheckOutcome.verified,
+      );
+      await tester.pumpAndSettle();
+      expect(work.snapshots(), 3);
+      expect(_outcome(container), CheckOutcome.verified);
+      expect(_verification(container)?.id, 'round-verified');
+      expect(work.activeEventSockets(), 1);
+      expect(work.controlAcquires(), 2);
+      expect(work.checkWrites(), 0);
+      expect(work.commandWrites(), 0);
+    },
+  );
+
+  appTest('a hint after a failed first snapshot stays read only', (
+    tester,
+  ) async {
+    final work = _RunChecksWork();
+    var failing = true;
+    work.gateway.json['GET /api/sessions/s2/snapshot'] = (_) => failing
+        ? apiError(503, 'node_offline', 'The node is offline')
+        : work.session.snapshot;
+    final container = await pumpApp(
+      tester,
+      gateway: work.gateway,
+      location: '/work?open=s2',
+    );
+    expect(work.snapshots(), 1);
+    expect(work.eventSockets(), 0);
+    expect(work.controlAcquires(), 0);
+    expect(container.read(sessionControllerProvider('s2')).error, isNotNull);
+
+    failing = false;
+    work.setVerification(
+      _round(roundId: 'round-verified', outcome: 'verified'),
+    );
+    work.pushChecksHint();
+    await tester.pump();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      work.snapshots(),
+      1,
+      reason: 'a hint does not open a session whose first snapshot failed',
+    );
+    expect(work.eventSockets(), 0);
+    expect(work.controlAcquires(), 0);
+    expect(work.checkWrites(), 0);
+    expect(work.commandWrites(), 0);
+
+    // The explicit Try again path still opens the session and its stream.
+    await container.read(sessionControllerProvider('s2').notifier).reload();
+    await tester.pumpAndSettle();
+    expect(work.snapshots(), 2);
+    expect(work.eventSockets(), 1);
+    expect(work.controlAcquires(), 1);
+  });
+
   appTest(
     'a run_checks_changed hint refreshes only its session and never polls or '
     'writes',
