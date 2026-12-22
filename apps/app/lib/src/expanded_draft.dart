@@ -18,8 +18,10 @@ const expandedDraftDoneKey = ValueKey('expanded-draft-done');
 const expandedDraftLineThreshold = 4;
 
 /// Counts the visual lines the draft occupies at [maxWidth] with [style],
-/// [textDirection] and [textScaler]. Explicit newlines and wrapped lines both
-/// count; an empty draft has no lines.
+/// [textDirection] and [textScaler], clamped to [expandedDraftLineThreshold].
+/// Explicit newlines and wrapped lines both count; an empty draft has no
+/// lines. Drafts with enough newlines already reach the threshold without
+/// laying out text.
 int draftVisualLineCount(
   String text, {
   required TextStyle style,
@@ -28,14 +30,26 @@ int draftVisualLineCount(
   TextScaler textScaler = TextScaler.noScaling,
 }) {
   if (text.isEmpty) return 0;
+  var newlines = 0;
+  for (var i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) == 0x0A) {
+      newlines++;
+      if (newlines >= expandedDraftLineThreshold - 1) {
+        return expandedDraftLineThreshold;
+      }
+    }
+  }
   final painter = TextPainter(
     text: TextSpan(text: text, style: style),
     textDirection: textDirection,
     textScaler: textScaler,
+    maxLines: expandedDraftLineThreshold,
   )..layout(maxWidth: maxWidth < 0 ? 0 : maxWidth);
   final lines = painter.computeLineMetrics().length;
   painter.dispose();
-  return lines;
+  return lines > expandedDraftLineThreshold
+      ? expandedDraftLineThreshold
+      : lines;
 }
 
 Widget _expandedDraftContextMenu(
@@ -86,6 +100,7 @@ Future<void> showExpandedDraft(
           : PircMotion.fast,
       pageBuilder: (_, _, _) => _ExpandedDraftScreen(
         source: controller,
+        sourceContext: context,
         initial: initial,
         onChanged: onChanged,
       ),
@@ -111,26 +126,26 @@ Future<void> showExpandedDraft(
       },
     ),
   );
-  void restoreFocus() {
-    if (previousFocus != null &&
-        previousFocus.context != null &&
-        previousFocus.canRequestFocus) {
+  if (previousFocus != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (previousFocus.context == null || !previousFocus.canRequestFocus) {
+        return;
+      }
       previousFocus.requestFocus();
-    }
+    });
   }
-
-  restoreFocus();
-  WidgetsBinding.instance.addPostFrameCallback((_) => restoreFocus());
 }
 
 class _ExpandedDraftScreen extends StatefulWidget {
   const _ExpandedDraftScreen({
     required this.source,
+    required this.sourceContext,
     required this.initial,
     required this.onChanged,
   });
 
   final TextEditingController source;
+  final BuildContext sourceContext;
   final TextEditingValue initial;
   final ValueChanged<String> onChanged;
 
@@ -142,7 +157,11 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
   late final TextEditingController _working;
   final _focus = FocusNode();
   late String _lastText;
+  bool _sourceAttached = false;
+  bool _sourceDetached = false;
   bool _syncing = false;
+  bool _adopting = false;
+  bool _closing = false;
 
   @override
   void initState() {
@@ -150,42 +169,96 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
     _working = ComposerTextEditingController.fromValue(widget.initial);
     _lastText = _working.text;
     _working.addListener(_onWorkingChanged);
-    widget.source.addListener(_onSourceChanged);
+    _sourceAttached = widget.sourceContext.mounted && _attachSource();
+    if (!_sourceAttached) _sourceDetached = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focus.requestFocus();
-      _syncSource();
+      _reconcileSource();
     });
   }
 
-  void _syncSource() {
-    if (_syncing) return;
-    if (widget.source.value == _working.value) return;
+  bool _attachSource() {
+    try {
+      ChangeNotifier.debugAssertNotDisposed(widget.source);
+      widget.source.addListener(_onSourceChanged);
+      return true;
+    } on FlutterError {
+      return false;
+    }
+  }
+
+  bool _canWriteSource() {
+    if (_sourceDetached) return false;
+    if (!widget.sourceContext.mounted) {
+      _sourceDetached = true;
+      return false;
+    }
+    if (_sourceAttached) {
+      // ignore: invalid_use_of_protected_member
+      if (!widget.source.hasListeners) {
+        _sourceDetached = true;
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _syncSource() {
+    if (_syncing || _adopting || !_canWriteSource()) return false;
+    final value = _working.value;
+    if (widget.source.value == value) return true;
     _syncing = true;
-    widget.source.value = _working.value;
-    _syncing = false;
+    try {
+      widget.source.value = value;
+      return true;
+    } on FlutterError {
+      _sourceDetached = true;
+      return false;
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  void _adoptSource(TextEditingValue value) {
+    if (_working.value == value) return;
+    _adopting = true;
+    try {
+      _lastText = value.text;
+      _working.value = value;
+    } finally {
+      _adopting = false;
+    }
   }
 
   void _onWorkingChanged() {
+    if (_adopting) return;
     final value = _working.value;
-    _syncSource();
-    if (value.text != _lastText) {
-      _lastText = value.text;
-      widget.onChanged(value.text);
+    final textChanged = value.text != _lastText;
+    if (textChanged) _lastText = value.text;
+    final synced = _syncSource();
+    if (textChanged && synced) widget.onChanged(value.text);
+  }
+
+  void _reconcileSource() {
+    if (_syncing || _adopting || !_canWriteSource()) return;
+    final source = widget.source.value;
+    final working = _working.value;
+    if (source == working) return;
+    // A field losing focus calls clearComposing. Restore the editor's active
+    // composition when the blur only cleared it on the composer behind us.
+    if (source.text == working.text && source.selection == working.selection) {
+      _syncSource();
+      return;
     }
+    // A receipt, a conversation switch or another binding changed the source
+    // while the editor was open. Adopt it instead of writing a stale draft.
+    _adoptSource(source);
   }
 
   void _onSourceChanged() {
-    if (_syncing) return;
-    final source = widget.source.value;
-    final working = _working.value;
-    // A field losing focus calls clearComposing. Restore the editor's active
-    // composition when the blur only cleared it on the composer behind us.
-    if (source.text == working.text &&
-        source.selection == working.selection &&
-        source.composing != working.composing) {
-      _syncSource();
-    }
+    if (_syncing || _adopting) return;
+    _reconcileSource();
   }
 
   @override
@@ -198,8 +271,12 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
   }
 
   void _close() {
+    if (_closing) return;
+    _closing = true;
     _syncSource();
-    if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+    if (!mounted) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -207,76 +284,82 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>();
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
-      child: Scaffold(
-        key: expandedDraftKey,
-        backgroundColor: colors['surface.page'],
-        appBar: PircTopBar.appBar(
-          title: l10n.expandDraft,
-          leading: KeyedSubtree(
-            key: const ValueKey('expanded-draft-back'),
-            child: IconButton(
-              key: expandedDraftCloseKey,
-              tooltip: l10n.back,
-              icon: const Icon(LucideIcons.chevronLeft),
-              onPressed: _close,
-            ),
-          ),
-          actions: [
-            TextButton(
-              key: expandedDraftDoneKey,
-              onPressed: _close,
-              child: Text(l10n.done),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              PircSpacing.composerSideInset,
-              PircSpacing.stackSm,
-              PircSpacing.composerSideInset,
-              PircSpacing.stackMd,
-            ),
-            child: Container(
-              key: const ValueKey('expanded-draft-editor'),
-              decoration: BoxDecoration(
-                color: colors['surface.input'],
-                borderRadius: BorderRadius.circular(PircRadius.xl),
-                boxShadow: elevation?.float,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
+        child: Scaffold(
+          key: expandedDraftKey,
+          backgroundColor: colors['surface.page'],
+          appBar: PircTopBar.appBar(
+            title: l10n.expandDraft,
+            leading: KeyedSubtree(
+              key: const ValueKey('expanded-draft-back'),
+              child: IconButton(
+                key: expandedDraftCloseKey,
+                tooltip: l10n.back,
+                icon: const Icon(LucideIcons.chevronLeft),
+                onPressed: _close,
               ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: TextField(
-                key: expandedDraftFieldKey,
-                controller: _working,
-                focusNode: _focus,
-                autofocus: true,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(
-                  fontSize: PircType.bodyReading.size,
-                  height:
-                      (PircType.bodyReading.lineHeight ?? 28) /
-                      PircType.bodyReading.size,
-                  color: colors['text.primary'],
+            ),
+            actions: [
+              TextButton(
+                key: expandedDraftDoneKey,
+                onPressed: _close,
+                child: Text(l10n.done),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                PircSpacing.composerSideInset,
+                PircSpacing.stackSm,
+                PircSpacing.composerSideInset,
+                PircSpacing.stackMd,
+              ),
+              child: Container(
+                key: const ValueKey('expanded-draft-editor'),
+                decoration: BoxDecoration(
+                  color: colors['surface.input'],
+                  borderRadius: BorderRadius.circular(PircRadius.xl),
+                  boxShadow: elevation?.float,
                 ),
-                decoration: const InputDecoration(
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  errorBorder: InputBorder.none,
-                  focusedErrorBorder: InputBorder.none,
-                  isCollapsed: true,
-                  contentPadding: EdgeInsets.zero,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: TextField(
+                  key: expandedDraftFieldKey,
+                  controller: _working,
+                  focusNode: _focus,
+                  autofocus: true,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  style: TextStyle(
+                    fontSize: PircType.bodyReading.size,
+                    height:
+                        (PircType.bodyReading.lineHeight ?? 28) /
+                        PircType.bodyReading.size,
+                    color: colors['text.primary'],
+                  ),
+                  decoration: const InputDecoration(
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    isCollapsed: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  contextMenuBuilder: _expandedDraftContextMenu,
                 ),
-                contextMenuBuilder: _expandedDraftContextMenu,
               ),
             ),
           ),

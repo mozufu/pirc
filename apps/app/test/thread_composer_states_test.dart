@@ -140,6 +140,47 @@ void main() {
   });
 
   testWidgets(
+    'drafts with many newlines offer the larger editor and caret moves do '
+    'not rebuild the composer',
+    (tester) async {
+      await _setView(tester, const Size(375, 812));
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          ThreadComposer(
+            hint: 'Message',
+            controller: controller,
+            onSend: (_) async => true,
+          ),
+        ),
+      );
+      final field = find.byKey(_field);
+      await tester.tap(field);
+      await tester.pump();
+      controller.value = TextEditingValue(
+        text: List.filled(20, 'line').join('\n'),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      await tester.pump();
+      expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+
+      final counts = <String, int>{};
+      debugOnRebuildDirtyWidget = (element, _) {
+        final name = element.widget.runtimeType.toString();
+        counts[name] = (counts[name] ?? 0) + 1;
+      };
+      try {
+        controller.selection = const TextSelection.collapsed(offset: 6);
+        await tester.pump();
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+      expect(counts['ThreadComposer'] ?? 0, 0);
+    },
+  );
+
+  testWidgets(
     'four visual lines offer the larger editor and keep draft, composition, '
     'selection and focus through Escape',
     (tester) async {

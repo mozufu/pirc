@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show Listenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -1155,6 +1155,11 @@ class _ThreadComposerState extends State<ThreadComposer>
   bool _sending = false;
   bool _hasText = false;
   bool _hasContent = false;
+  bool _showsExpand = false;
+  double? _measureWidth;
+  TextStyle? _measureStyle;
+  TextScaler? _measureTextScaler;
+  TextDirection? _measureDirection;
   String _lastText = '';
   TextRange _lastComposing = TextRange.empty;
   int _textVersion = 0;
@@ -1236,6 +1241,8 @@ class _ThreadComposerState extends State<ThreadComposer>
       _textVersion++;
       _hasText = next.text.trim().isNotEmpty;
       _hasContent = next.text.isNotEmpty;
+      _measureWidth = null;
+      _showsExpand = false;
     }
     final wasStop = old.stopping || old.onStop != null;
     final isStop = widget.stopping || widget.onStop != null;
@@ -1306,19 +1313,47 @@ class _ThreadComposerState extends State<ThreadComposer>
   void _onTextChanged() {
     final value = _text.value;
     final text = value.text;
-    if (text != _lastText || value.composing != _lastComposing) {
+    final textChanged = text != _lastText;
+    if (textChanged || value.composing != _lastComposing) {
       _lastText = text;
       _lastComposing = value.composing;
       _textVersion++;
     }
     final hasText = text.trim().isNotEmpty;
     final hasContent = text.isNotEmpty;
-    if ((hasText != _hasText || hasContent != _hasContent) && mounted) {
+    final showsExpand = textChanged ? _needsExpand(text) : _showsExpand;
+    if ((hasText != _hasText ||
+            hasContent != _hasContent ||
+            showsExpand != _showsExpand) &&
+        mounted) {
       setState(() {
         _hasText = hasText;
         _hasContent = hasContent;
+        _showsExpand = showsExpand;
       });
     }
+  }
+
+  bool _needsExpand(String text) {
+    final width = _measureWidth;
+    final style = _measureStyle;
+    final textScaler = _measureTextScaler;
+    final direction = _measureDirection;
+    if (text.isEmpty ||
+        width == null ||
+        style == null ||
+        textScaler == null ||
+        direction == null) {
+      return false;
+    }
+    return draftVisualLineCount(
+          text,
+          style: style,
+          maxWidth: width,
+          textDirection: direction,
+          textScaler: textScaler,
+        ) >=
+        expandedDraftLineThreshold;
   }
 
   void _onFocusChanged() {
@@ -1328,46 +1363,24 @@ class _ThreadComposerState extends State<ThreadComposer>
   Future<void> _expandDraft() async {
     if (!widget.enabled) return;
     _focus.requestFocus();
+    FocusManager.instance.applyFocusChangesIfNeeded();
     await showExpandedDraft(context, controller: _text, onChanged: (_) {});
-    if (!mounted) return;
-    void restoreFocus() {
-      if (mounted && widget.enabled) _focus.requestFocus();
-    }
-
-    restoreFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) => restoreFocus());
   }
 
-  Widget _buildExpandButton({
-    required BuildContext context,
-    required TextStyle style,
-    required double textWidth,
-  }) {
+  Widget _buildExpandButton(BuildContext context, {required bool visible}) {
+    if (!visible) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: _text,
-      builder: (context, value, _) {
-        final lines = draftVisualLineCount(
-          value.text,
-          style: style,
-          maxWidth: textWidth,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        );
-        if (lines < expandedDraftLineThreshold) return const SizedBox.shrink();
-        return SizedBox.square(
-          dimension: PircSize.composerButton,
-          child: IconButton(
-            key: expandDraftButtonKey,
-            tooltip: l10n.expandDraft,
-            padding: EdgeInsets.zero,
-            color: colors['text.secondary'],
-            onPressed: widget.enabled ? _expandDraft : null,
-            icon: const Icon(LucideIcons.maximize2, size: 20),
-          ),
-        );
-      },
+    return SizedBox.square(
+      dimension: PircSize.composerButton,
+      child: IconButton(
+        key: expandDraftButtonKey,
+        tooltip: l10n.expandDraft,
+        padding: EdgeInsets.zero,
+        color: colors['text.secondary'],
+        onPressed: widget.enabled ? _expandDraft : null,
+        icon: const Icon(LucideIcons.maximize2, size: 20),
+      ),
     );
   }
 
@@ -1517,10 +1530,21 @@ class _ThreadComposerState extends State<ThreadComposer>
                     constraints.maxWidth - 20 - singleRowRightPadding,
                   )
                 : math.max(0.0, constraints.maxWidth - 40);
+            final direction = Directionality.of(context);
+            final textScaler = MediaQuery.textScalerOf(context);
+            if (_measureWidth != fieldTextWidth ||
+                _measureStyle != fieldStyle ||
+                _measureTextScaler != textScaler ||
+                _measureDirection != direction) {
+              _measureWidth = fieldTextWidth;
+              _measureStyle = fieldStyle;
+              _measureTextScaler = textScaler;
+              _measureDirection = direction;
+              _showsExpand = _needsExpand(_text.text);
+            }
             final expandButton = _buildExpandButton(
-              context: context,
-              style: fieldStyle,
-              textWidth: fieldTextWidth,
+              context,
+              visible: _showsExpand,
             );
             final field = ComposerField(
               fieldKey: const ValueKey('thread-composer-field'),
