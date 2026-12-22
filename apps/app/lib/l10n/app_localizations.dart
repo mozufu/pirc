@@ -5234,6 +5234,90 @@ abstract class AppLocalizations {
   /// **'Check again'**
   String get cardWorkCheckAgain;
 
+  /// No description provided for @chatChecksVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks passed'**
+  String get chatChecksVerified;
+
+  /// No description provided for @chatChecksFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks failed'**
+  String get chatChecksFailed;
+
+  /// No description provided for @chatChecksChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Running checks'**
+  String get chatChecksChecking;
+
+  /// No description provided for @chatChecksUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks unknown'**
+  String get chatChecksUnknown;
+
+  /// No description provided for @chatChecksUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks unavailable on this host'**
+  String get chatChecksUnavailable;
+
+  /// No description provided for @chatChecksReasonNodeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'The host is offline'**
+  String get chatChecksReasonNodeOffline;
+
+  /// No description provided for @chatChecksReasonRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The host refused the checks'**
+  String get chatChecksReasonRefused;
+
+  /// No description provided for @chatChecksReasonNotRun.
+  ///
+  /// In en, this message translates to:
+  /// **'The host could not run the checks'**
+  String get chatChecksReasonNotRun;
+
+  /// No description provided for @chatChecksReasonNodeLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to the host was lost'**
+  String get chatChecksReasonNodeLost;
+
+  /// No description provided for @chatChecksReasonGatewayRestarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway restarted'**
+  String get chatChecksReasonGatewayRestarted;
+
+  /// No description provided for @chatChecksReasonNoAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'The host did not answer in time'**
+  String get chatChecksReasonNoAnswer;
+
+  /// No description provided for @chatChecksReasonSuperseded.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped when a new run started'**
+  String get chatChecksReasonSuperseded;
+
+  /// No description provided for @chatChecksReasonStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped with the session'**
+  String get chatChecksReasonStopped;
+
+  /// No description provided for @chatChecksReasonOther.
+  ///
+  /// In en, this message translates to:
+  /// **'The check result could not be confirmed'**
+  String get chatChecksReasonOther;
+
   /// No description provided for @workResultPassed.
   ///
   /// In en, this message translates to:

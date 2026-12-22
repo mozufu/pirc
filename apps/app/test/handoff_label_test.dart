@@ -24,8 +24,10 @@ Future<(FakeGateway, ProviderContainer)> _pump(
   double height = 2000,
   bool reduceMotion = true,
   Map<String, Object> extraPrefs = const {},
+  void Function(FakeGateway gateway)? configure,
 }) async {
   final gateway = fixture.install();
+  configure?.call(gateway);
   final container = await pumpApp(
     tester,
     gateway: gateway,
@@ -1119,5 +1121,159 @@ void main() {
         .select(PircMotionPreference.off);
     await tester.pump();
     expect(_opacity(tester), 1);
+  });
+
+  appTest('a handoff work indicator uses the authoritative check round, not '
+      'the applied handover', (tester) async {
+    final handle = tester.ensureSemantics();
+    final fixture = HandoffFixture(sessionStatus: null);
+    fixture.snapshots['s-rerun'] = snapshotJson(status: 'succeeded');
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(_result(tester).status, ResultStatus.partial);
+    expect(
+      tester.getSemantics(find.byType(HandoffLabel)).label,
+      contains('Tester, Run finished, Rerun #412 tests'),
+    );
+    expect(gateway.sent('GET', '/api/sessions/s-rerun/checks'), isEmpty);
+    expect(gateway.sent('POST', '/api/sessions/s-rerun/checks'), isEmpty);
+    handle.dispose();
+  });
+
+  appTest('verified, checksFailed, checking and unknown rounds update the '
+      'handoff indicator in place with round identity', (tester) async {
+    final handle = tester.ensureSemantics();
+    final fixture = HandoffFixture(sessionStatus: null);
+    fixture.snapshots['s-rerun'] = snapshotJson(status: 'succeeded');
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      configure: (gateway) => setRunChecksCapability(gateway),
+    );
+    expect(_result(tester).status, ResultStatus.partial);
+
+    fixture.snapshots['s-rerun'] = {
+      'run': {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': verificationRoundJson(
+          id: 'round-10',
+          runId: 'r1',
+          seq: 1,
+          outcome: 'checking',
+          checks: [checkSpecJson()],
+        ),
+      },
+      'interactions': <Object?>[],
+    };
+    _hint(gateway, 'run_checks_changed');
+    await tester.pumpAndSettle();
+    expect(_result(tester).status, ResultStatus.running);
+    expect(_result(tester).semanticLabel, 'Running checks');
+    expect(find.byType(ProgressRing), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byType(HandoffLabel)).label,
+      contains('Tester, Running checks, Rerun #412 tests'),
+    );
+    final checkingKey = _result(tester).key;
+
+    fixture.snapshots['s-rerun'] = {
+      'run': {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': verifiedRoundJson(
+          id: 'round-10',
+          runId: 'r1',
+          seq: 1,
+          passed: 32,
+        ),
+      },
+      'interactions': <Object?>[],
+    };
+    _hint(gateway, 'run_checks_changed');
+    await tester.pumpAndSettle();
+    expect(_result(tester).status, ResultStatus.completed);
+    expect(_result(tester).semanticLabel, 'Checks passed');
+    expect(_result(tester).key, checkingKey);
+    expect(
+      tester.getSemantics(find.byType(HandoffLabel)).label,
+      'Tester, Checks passed, Rerun #412 tests',
+    );
+
+    fixture.snapshots['s-rerun'] = {
+      'run': {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': verificationRoundJson(
+          id: 'round-11',
+          runId: 'r1',
+          seq: 2,
+          outcome: 'checksFailed',
+          checks: [checkSpecJson()],
+          results: [checkResultJson(state: 'failed', exitCode: 1)],
+        ),
+      },
+      'interactions': <Object?>[],
+    };
+    _hint(gateway, 'run_checks_changed');
+    await tester.pumpAndSettle();
+    expect(_result(tester).status, ResultStatus.partial);
+    expect(_result(tester).semanticLabel, 'Checks failed');
+    expect(_result(tester).key, isNot(checkingKey));
+    expect(find.byType(ProgressRing), findsNothing);
+    expect(
+      tester.getSemantics(find.byType(HandoffLabel)).label,
+      contains('Tester, Checks failed, Rerun #412 tests'),
+    );
+
+    fixture.snapshots['s-rerun'] = {
+      'run': {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': verificationRoundJson(
+          id: '',
+          runId: 'r1',
+          seq: 0,
+          outcome: 'unknown',
+          reason: 'host_unsupported',
+          checks: [],
+          results: [],
+        ),
+      },
+      'interactions': <Object?>[],
+    };
+    _hint(gateway, 'run_checks_changed');
+    await tester.pumpAndSettle();
+    expect(_result(tester).status, ResultStatus.unknown);
+    expect(_result(tester).semanticLabel, 'Checks unknown');
+    expect(find.byType(ProgressRing), findsNothing);
+    expect(
+      tester.getSemantics(find.byType(HandoffLabel)).label,
+      contains('Tester, Checks unknown, Rerun #412 tests'),
+    );
+    expect(gateway.sent('POST', '/api/sessions/s-rerun/checks'), isEmpty);
+    expect(gateway.sent('GET', '/api/sessions/s-rerun/checks'), isEmpty);
+    handle.dispose();
+  });
+
+  appTest('an unsupported runChecks Gateway keeps the handoff neutral', (
+    tester,
+  ) async {
+    final fixture = HandoffFixture(sessionStatus: null);
+    fixture.snapshots['s-rerun'] = {
+      'run': {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': verifiedRoundJson(runId: 'r1'),
+      },
+      'interactions': <Object?>[],
+    };
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(_result(tester).status, ResultStatus.partial);
+    expect(_result(tester).semanticLabel, 'Run finished');
+    expect(
+      tester.getSemantics(find.byType(HandoffLabel)).label,
+      contains('Tester, Run finished, Rerun #412 tests'),
+    );
+    expect(gateway.sent('POST', '/api/sessions/s-rerun/checks'), isEmpty);
   });
 }

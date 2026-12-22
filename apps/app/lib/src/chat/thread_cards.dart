@@ -5,6 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
 import '../format.dart';
@@ -705,14 +706,24 @@ class WorkCardView extends ConsumerWidget {
     final loading =
         (workValue.isLoading && work == null) ||
         (sessionsValue.isLoading && !sessionsResolved);
+    final runChecksSupported = ref.watch(
+      knownCapabilitiesProvider.select(
+        (capabilities) => capabilities?.supportsRunChecks ?? false,
+      ),
+    );
     final state = resolveWorkCardState(
       liveStatus: liveStatus,
       run: run,
       waitingForRun: waitingForRun,
       loading: loading,
+      runChecksSupported: runChecksSupported,
     );
 
     final display = resolveWorkCardDisplay(state, l10n);
+    final roundIdentity = display.roundIdentity;
+    final identity = roundIdentity == null
+        ? card.workId
+        : '${card.workId}|$roundIdentity';
     final danger = colors['status.danger'];
     final secondary = colors['text.secondary'];
     final statusColor = display.statusColor == null
@@ -740,7 +751,7 @@ class WorkCardView extends ConsumerWidget {
 
     return WorkCard(
       key: ValueKey('card-work-${card.workId}'),
-      identity: card.workId,
+      identity: identity,
       title:
           work?.title ??
           (session == null ? '' : sessionTitle(l10n, session.name)),

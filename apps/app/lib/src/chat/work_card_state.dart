@@ -71,6 +71,25 @@ WorkCardResult resolveWorkCardResult(WorkCardState state) {
   if (state.phase != WorkCardPhase.completed) {
     return const WorkCardResult(kind: WorkResultKind.neutral);
   }
+  final verification = state.verification;
+  if (verification != null) {
+    return switch (verification.outcome) {
+      CheckOutcome.verified => WorkCardResult(
+        kind: WorkResultKind.confirmedSuccess,
+        details: state.resultDetails,
+      ),
+      CheckOutcome.checksFailed => WorkCardResult(
+        kind: WorkResultKind.partial,
+        details: state.resultDetails,
+      ),
+      CheckOutcome.unverified ||
+      CheckOutcome.checking ||
+      CheckOutcome.unknown => WorkCardResult(
+        kind: WorkResultKind.neutral,
+        details: state.resultDetails,
+      ),
+    };
+  }
   final details = state.resultDetails;
   if (details == null) {
     return const WorkCardResult(kind: WorkResultKind.neutral);
@@ -87,12 +106,34 @@ WorkCardResult resolveWorkCardResult(WorkCardState state) {
   return const WorkCardResult(kind: WorkResultKind.neutral);
 }
 
+/// A cautious unknown round for a succeeded run whose verification cannot be
+/// trusted for that run (for example a stale round from another run, or a
+/// `verified` outcome without actual passed results). Never shows a pass.
+CheckRound _unknownVerification(String runId) => CheckRound(
+  id: '',
+  runId: runId,
+  seq: 0,
+  outcome: CheckOutcome.unknown,
+  reason: CheckReason.other,
+);
+
+/// A `verified` outcome is accepted only with at least one declared check and
+/// one passed result (exit 0) per check, and no failed test counts.
+bool _verifiedProof(CheckRound round) {
+  if (round.checks.isEmpty) return false;
+  if (round.results.length != round.checks.length) return false;
+  if (!round.results.every((result) => result.passed)) return false;
+  final counts = round.counts;
+  return counts == null || counts.failed == 0;
+}
+
 /// Authoritative facts of one work session's latest run, read from
 /// `GET /api/sessions/{id}/snapshot`.
 ///
-/// Only `run.id`, `run.status`, `run.failureReason` and pending interactions
-/// are read. History is neither decoded into messages nor kept. The session is
-/// never marked read and no live session stream or control lease is opened.
+/// Only `run.id`, `run.status`, `run.failureReason`, `run.verification`, and
+/// pending interactions are read. History is neither decoded into messages nor
+/// kept. The session is never marked read and no live session stream or
+/// control lease is opened.
 @immutable
 class WorkRunFacts {
   const WorkRunFacts({
@@ -101,6 +142,7 @@ class WorkRunFacts {
     this.failureReason,
     this.hasPendingInteraction = false,
     this.resultDetails,
+    this.verification,
   });
 
   factory WorkRunFacts.fromSnapshot(Object? raw) {
@@ -117,11 +159,26 @@ class WorkRunFacts {
               item is Map &&
               (item['status'] == null || item['status'] == 'pending'),
         );
+    final runId = nonEmpty(run?['id']);
+    final status = nonEmpty(run?['status']);
+    CheckRound? verification;
+    if (status == 'succeeded' && run?['verification'] is Map) {
+      final parsed = CheckRound.fromJson(run!['verification']);
+      final matchesRun = runId != null && parsed.runId == runId;
+      if (!matchesRun ||
+          (parsed.outcome == CheckOutcome.verified &&
+              !_verifiedProof(parsed))) {
+        verification = _unknownVerification(runId ?? '');
+      } else {
+        verification = parsed;
+      }
+    }
     return WorkRunFacts(
-      runId: nonEmpty(run?['id']),
-      status: nonEmpty(run?['status']),
+      runId: runId,
+      status: status,
       failureReason: reason != null && reason.isNotEmpty ? reason : null,
       hasPendingInteraction: pending,
+      verification: verification,
     );
   }
 
@@ -142,6 +199,12 @@ class WorkRunFacts {
   /// Explicit structured result details from a future source; null for every
   /// current snapshot.
   final WorkResultDetails? resultDetails;
+
+  /// The newest authoritative check round of this succeeded run
+  /// (`run.verification`, P79), with no results or counts from any other run.
+  /// Null for a run that did not succeed and for a succeeded run with no
+  /// verification (the ordinary [CheckOutcome.unverified] state).
+  final CheckRound? verification;
 
   bool get hasRun => status != null;
   bool get isTerminal => terminalRunStatuses.contains(status);
@@ -220,6 +283,18 @@ final workRunFactsProvider = FutureProvider.autoDispose
         }),
       );
       ref.watch(_hintReconnectProvider);
+      ref.watch(
+        hintRevisionsProvider.select(
+          (revisions) => (
+            revisions[HintRevisions.key(
+                  'run_checks_changed',
+                  sessionId: sessionId,
+                )] ??
+                0,
+            revisions['run_checks_changed'] ?? 0,
+          ),
+        ),
+      );
       final api = requireApi(ref);
       return _readWorkRunFacts(api, sessionId);
     });
@@ -245,8 +320,11 @@ class WorkRunLookup {
     if (!needed) return const WorkRunLookup._(null, false);
     if (value == null) return const WorkRunLookup._(null, true);
     if (value.hasError) return const WorkRunLookup._(null, false);
+    // A refresh keeps the previous value in Riverpod, but an earlier round's
+    // proof or counts must not stay on screen while the new snapshot loads.
+    if (value.isLoading) return const WorkRunLookup._(null, true);
     if (value.hasValue) return WorkRunLookup._(value.value, false);
-    return WorkRunLookup._(null, value.isLoading);
+    return const WorkRunLookup._(null, false);
   }
 
   final WorkRunFacts? facts;
@@ -278,6 +356,7 @@ class WorkCardState {
     this.runStatus,
     this.failureReason,
     this.resultDetails,
+    this.verification,
   });
 
   final WorkCardPhase phase;
@@ -285,16 +364,56 @@ class WorkCardState {
   final String? runStatus;
   final String? failureReason;
 
-  /// Optional structured result details from explicit view data; null for
-  /// current run facts.
+  /// Optional structured result details from explicit view data, or derived
+  /// from the authoritative check round's real counts.
   final WorkResultDetails? resultDetails;
 
+  /// The authoritative check round of a completed run, when the Gateway
+  /// announces `features.runChecks`; null otherwise or when not applicable.
+  final CheckRound? verification;
+
   bool get canQuery => phase == WorkCardPhase.unknown;
+
+  /// Whether the run's newest check round can be checked again. Wiring the
+  /// action is the work screen's responsibility; the card shows no action on
+  /// its own.
+  bool get canCheckAgain =>
+      phase == WorkCardPhase.completed &&
+      (verification?.outcome.canCheckAgain ?? false);
+
   bool get isOpen =>
       phase == WorkCardPhase.queued ||
       phase == WorkCardPhase.running ||
       phase == WorkCardPhase.waiting ||
       phase == WorkCardPhase.stopping;
+}
+
+WorkResultDetails? _resultDetailsForVerification(CheckRound round) {
+  switch (round.outcome) {
+    case CheckOutcome.verified:
+      final counts = round.counts;
+      if (counts == null) {
+        return const WorkResultDetails(provenSuccess: true);
+      }
+      return WorkResultDetails(
+        provenSuccess: true,
+        passed: counts.passed,
+        failed: counts.failed,
+        skipped: counts.skipped > 0 ? counts.skipped : null,
+      );
+    case CheckOutcome.checksFailed:
+      final counts = round.counts;
+      if (counts == null) return null;
+      return WorkResultDetails(
+        passed: counts.passed,
+        failed: counts.failed,
+        skipped: counts.skipped > 0 ? counts.skipped : null,
+      );
+    case CheckOutcome.unverified:
+    case CheckOutcome.checking:
+    case CheckOutcome.unknown:
+      return null;
+  }
 }
 
 /// Resolves one card's state. [liveStatus] is the session list's live
@@ -305,6 +424,7 @@ WorkCardState resolveWorkCardState({
   required WorkRunFacts? run,
   required bool waitingForRun,
   required bool loading,
+  bool runChecksSupported = true,
 }) {
   if (liveStatus != null && liveStatus.isNotEmpty) {
     final phase = switch (liveStatus) {
@@ -322,6 +442,7 @@ WorkCardState resolveWorkCardState({
         phase: WorkCardPhase.waiting,
         runId: run.runId,
         runStatus: run.status,
+        verification: null,
       );
     }
     final status = run.status;
@@ -335,12 +456,18 @@ WorkCardState resolveWorkCardState({
       'cancelled' || 'interrupted' => WorkCardPhase.cancelled,
       _ => WorkCardPhase.unknown,
     };
+    final verification = phase == WorkCardPhase.completed && runChecksSupported
+        ? run.verification
+        : null;
     return WorkCardState(
       phase: phase,
       runId: run.runId,
       runStatus: status,
       failureReason: phase == WorkCardPhase.failed ? run.failureReason : null,
-      resultDetails: run.resultDetails,
+      resultDetails: verification != null
+          ? _resultDetailsForVerification(verification)
+          : run.resultDetails,
+      verification: verification,
     );
   }
   if (waitingForRun || loading) {
@@ -361,6 +488,7 @@ class WorkCardDisplay {
     this.statusColor,
     this.detail,
     this.detailTone = WorkCardDetailTone.secondary,
+    this.roundIdentity,
   });
 
   final ResultStatus resultStatus;
@@ -370,7 +498,50 @@ class WorkCardDisplay {
   final String? statusColor;
   final String? detail;
   final WorkCardDetailTone detailTone;
+
+  /// The check round this display belongs to, so a new round gets a fresh
+  /// indicator identity while the same round keeps it for its close-to-check.
+  final String? roundIdentity;
 }
+
+/// Stable identity of one check round within one run. The same round keeps
+/// its identity when `checking` turns into `verified`; a new round (a new
+/// `seq` or round ID) gets a new one. A host without checks has no round ID,
+/// so it keeps its `host_unsupported` identity per run.
+String? workVerificationRoundKey(CheckRound? round) {
+  if (round == null) return null;
+  final run = round.runId;
+  if (round.id.isNotEmpty) return '$run:${round.id}';
+  if (round.seq > 0) return '$run:${round.seq}';
+  return '$run:${round.outcome.name}:${round.reason?.name ?? ''}';
+}
+
+String? _failingCheckNames(CheckRound round, AppLocalizations l10n) {
+  final names = <String>[];
+  for (final result in round.results) {
+    if (result.passed) continue;
+    final label = result.name.trim().isNotEmpty
+        ? result.name.trim()
+        : result.command.trim();
+    if (label.isNotEmpty) names.add(label);
+  }
+  return names.isEmpty ? null : names.join(l10n.potListSeparator);
+}
+
+String? _checkReasonText(CheckReason? reason, AppLocalizations l10n) =>
+    switch (reason) {
+      CheckReason.hostUnsupported => l10n.chatChecksUnavailable,
+      CheckReason.nodeOffline => l10n.chatChecksReasonNodeOffline,
+      CheckReason.refused => l10n.chatChecksReasonRefused,
+      CheckReason.notRun => l10n.chatChecksReasonNotRun,
+      CheckReason.nodeLost => l10n.chatChecksReasonNodeLost,
+      CheckReason.gatewayRestarted => l10n.chatChecksReasonGatewayRestarted,
+      CheckReason.noAnswer => l10n.chatChecksReasonNoAnswer,
+      CheckReason.superseded => l10n.chatChecksReasonSuperseded,
+      CheckReason.stopped => l10n.chatChecksReasonStopped,
+      CheckReason.other => l10n.chatChecksReasonOther,
+      null => null,
+    };
 
 /// Formats supplied structured check counts in the current language, or
 /// returns null when none are present. Never guesses missing counts.
@@ -396,6 +567,60 @@ WorkCardDisplay resolveWorkCardDisplay(
   AppLocalizations l10n,
 ) {
   final result = resolveWorkCardResult(state);
+  if (state.phase == WorkCardPhase.completed && state.verification != null) {
+    final verification = state.verification!;
+    final identity = workVerificationRoundKey(verification);
+    final breakdown = formatWorkResultBreakdown(state.resultDetails, l10n);
+    switch (verification.outcome) {
+      case CheckOutcome.verified:
+        return WorkCardDisplay(
+          resultStatus: ResultStatus.completed,
+          statusLabel: l10n.chatChecksVerified,
+          statusColor: 'text.success',
+          detail: breakdown,
+          detailTone: WorkCardDetailTone.secondary,
+          roundIdentity: identity,
+        );
+      case CheckOutcome.checksFailed:
+        final failing = _failingCheckNames(verification, l10n);
+        final failedCount = verification.counts?.failed ?? 0;
+        final detail = breakdown != null && (failing == null || failedCount > 0)
+            ? breakdown
+            : failing ?? breakdown;
+        return WorkCardDisplay(
+          resultStatus: ResultStatus.partial,
+          statusLabel: l10n.chatChecksFailed,
+          statusColor: 'text.secondary',
+          detail: detail,
+          detailTone: WorkCardDetailTone.primary,
+          roundIdentity: identity,
+        );
+      case CheckOutcome.checking:
+        return WorkCardDisplay(
+          resultStatus: ResultStatus.running,
+          statusLabel: l10n.chatChecksChecking,
+          roundIdentity: identity,
+        );
+      case CheckOutcome.unknown:
+        return WorkCardDisplay(
+          resultStatus: ResultStatus.unknown,
+          statusLabel: l10n.chatChecksUnknown,
+          statusColor: 'text.muted',
+          detail: _checkReasonText(verification.reason, l10n),
+          detailTone: WorkCardDetailTone.secondary,
+          roundIdentity: identity,
+        );
+      case CheckOutcome.unverified:
+        return WorkCardDisplay(
+          resultStatus: ResultStatus.partial,
+          statusLabel: l10n.cardWorkRunFinished,
+          statusColor: 'text.secondary',
+          detail: breakdown,
+          detailTone: WorkCardDetailTone.primary,
+          roundIdentity: identity,
+        );
+    }
+  }
   final breakdown = state.phase == WorkCardPhase.completed
       ? formatWorkResultBreakdown(result.details, l10n)
       : null;

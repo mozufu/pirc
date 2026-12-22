@@ -2928,6 +2928,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardWorkCheckAgain => 'Check again';
 
   @override
+  String get chatChecksVerified => 'Checks passed';
+
+  @override
+  String get chatChecksFailed => 'Checks failed';
+
+  @override
+  String get chatChecksChecking => 'Running checks';
+
+  @override
+  String get chatChecksUnknown => 'Checks unknown';
+
+  @override
+  String get chatChecksUnavailable => 'Checks unavailable on this host';
+
+  @override
+  String get chatChecksReasonNodeOffline => 'The host is offline';
+
+  @override
+  String get chatChecksReasonRefused => 'The host refused the checks';
+
+  @override
+  String get chatChecksReasonNotRun => 'The host could not run the checks';
+
+  @override
+  String get chatChecksReasonNodeLost => 'The connection to the host was lost';
+
+  @override
+  String get chatChecksReasonGatewayRestarted => 'The Gateway restarted';
+
+  @override
+  String get chatChecksReasonNoAnswer => 'The host did not answer in time';
+
+  @override
+  String get chatChecksReasonSuperseded => 'Stopped when a new run started';
+
+  @override
+  String get chatChecksReasonStopped => 'Stopped with the session';
+
+  @override
+  String get chatChecksReasonOther => 'The check result could not be confirmed';
+
+  @override
   String workResultPassed(int count) {
     return '$count passed';
   }

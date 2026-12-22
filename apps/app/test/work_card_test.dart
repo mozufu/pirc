@@ -31,6 +31,12 @@ void _setLive(ConversationFixture fixture, String? status) {
 void _hint(FakeGateway gateway, String type) =>
     gateway.socket('/api/hints')!.push({'type': type});
 
+void _checksHint(FakeGateway gateway, [String sessionId = 's-nightly']) =>
+    gateway.socket('/api/hints')!.push({
+      'type': 'run_checks_changed',
+      'sessionId': sessionId,
+    });
+
 /// A `sessions_changed` hint after a session's run facts changed carries its
 /// new activity time on the session list too.
 void _touchSession(ConversationFixture fixture, [String id = 's-nightly']) {
@@ -1005,5 +1011,469 @@ void main() {
     await _pumpUntil(tester, find.byKey(_cardKey));
     expect(_cardOpacity(tester, _cardKey), 1);
     expect(tester.getSize(find.byKey(_cardKey)).height, greaterThan(0));
+  });
+
+  testWidgets('a verified round shows the green check and real counts', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    _setLive(fixture, null);
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      configure: (gateway) {
+        setRunChecksCapability(gateway);
+        gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) => {
+          'run': {
+            'id': 'r1',
+            'status': 'succeeded',
+            'verification': verifiedRoundJson(passed: 32),
+          },
+          'interactions': <Object?>[],
+        };
+      },
+    );
+    expect(
+      gateway.socket('/api/hints')!.target.queryParameters,
+      contains('runChecks'),
+    );
+    expect(_workCard(tester).status, ResultStatus.completed);
+    expect(_indicator(tester).status, ResultStatus.completed);
+    expect(_indicator(tester).semanticLabel, 'Checks passed');
+    expect(_indicator(tester).liveRegion, isTrue);
+    expect(_inCard(find.byType(ProgressRing)), findsOneWidget);
+    expect(
+      _inCard(find.textContaining('Checks passed', findRichText: true)),
+      findsOneWidget,
+    );
+    expect(_inCard(find.text('32 passed, 0 failed')), findsOneWidget);
+    expect(
+      _inCard(find.textContaining('Run finished', findRichText: true)),
+      findsNothing,
+    );
+    expect(find.bySemanticsLabel(RegExp(r'Checks passed')), findsOneWidget);
+    expect(
+      gateway.sent('POST', '/api/sessions/s-nightly/checks'),
+      isEmpty,
+      reason: 'the card never checks again by itself',
+    );
+  });
+
+  testWidgets('an older Gateway without runChecks keeps the neutral result', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    _setLive(fixture, null);
+    await _pump(
+      tester,
+      fixture,
+      configure: (gateway) {
+        gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) => {
+          'run': {
+            'id': 'r1',
+            'status': 'succeeded',
+            'verification': verifiedRoundJson(passed: 32),
+          },
+          'interactions': <Object?>[],
+        };
+      },
+    );
+    expect(_workCard(tester).status, ResultStatus.partial);
+    expect(_inCard(find.byType(ProgressRing)), findsNothing);
+    expect(
+      _inCard(find.textContaining('Run finished', findRichText: true)),
+      findsOneWidget,
+    );
+    expect(
+      _inCard(find.textContaining('Checks passed', findRichText: true)),
+      findsNothing,
+    );
+    expect(_inCard(find.textContaining('32 passed')), findsNothing);
+  });
+
+  testWidgets(
+    'a checks round updates in place through run_checks_changed; checking '
+    'and verified share identity, a new round gets a new one',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      var snapshot = <String, Object?>{
+        'run': {
+          'id': 'r1',
+          'status': 'succeeded',
+          'verification': verificationRoundJson(
+            id: 'round-1',
+            seq: 1,
+            outcome: 'checking',
+            checks: [checkSpecJson()],
+          ),
+        },
+        'interactions': <Object?>[],
+      };
+      var reads = 0;
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        configure: (gateway) {
+          setRunChecksCapability(gateway);
+          gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) {
+            reads++;
+            return snapshot;
+          };
+        },
+      );
+      expect(reads, 1);
+      expect(_workCard(tester).status, ResultStatus.running);
+      expect(_indicator(tester).status, ResultStatus.running);
+      expect(_indicator(tester).semanticLabel, 'Running checks');
+      expect(
+        _inCard(find.textContaining('Running checks', findRichText: true)),
+        findsOneWidget,
+      );
+      final checkingKey = _indicator(tester).key;
+      expect(_workCard(tester).identity, contains('round-1'));
+
+      snapshot = {
+        'run': {
+          'id': 'r1',
+          'status': 'succeeded',
+          'verification': verifiedRoundJson(id: 'round-1', seq: 1),
+        },
+        'interactions': <Object?>[],
+      };
+      _checksHint(gateway, 's-nightly');
+      await tester.pumpAndSettle();
+      expect(reads, 2);
+      expect(_workCard(tester).status, ResultStatus.completed);
+      expect(_indicator(tester).status, ResultStatus.completed);
+      expect(_indicator(tester).key, checkingKey);
+      expect(_inCard(find.text('32 passed, 0 failed')), findsOneWidget);
+
+      snapshot = {
+        'run': {
+          'id': 'r1',
+          'status': 'succeeded',
+          'verification': verificationRoundJson(
+            id: 'round-2',
+            seq: 2,
+            outcome: 'checking',
+            checks: [checkSpecJson()],
+          ),
+        },
+        'interactions': <Object?>[],
+      };
+      _checksHint(gateway, 's-nightly');
+      await tester.pumpAndSettle();
+      expect(reads, 3);
+      expect(_workCard(tester).status, ResultStatus.running);
+      expect(_indicator(tester).key, isNot(checkingKey));
+      expect(_workCard(tester).identity, contains('round-2'));
+      expect(gateway.sent('POST', '/api/sessions/s-nightly/checks'), isEmpty);
+    },
+  );
+
+  testWidgets('a checks hint is scoped to one session and never resends', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    fixture.workTab.sessions.add(
+      sessionJson(
+        's-second',
+        'Second work',
+        node: 'CI-runner',
+        updatedAt: at(10, 48),
+      ),
+    );
+    fixture.messages.add(
+      messageJson(
+        6,
+        '',
+        authorKind: 'system',
+        card: {'kind': 'work', 'workId': 'w2', 'sessionId': 's-second'},
+        createdAt: at(10, 48),
+      ),
+    );
+    _setLive(fixture, null);
+    var firstReads = 0;
+    var secondReads = 0;
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      configure: (gateway) {
+        setRunChecksCapability(gateway);
+        gateway.json['GET /api/pot-works/w2'] = (_) => {
+          'work': {
+            'id': 'w2',
+            'potId': 'p-tester',
+            'sessionId': 's-second',
+            'workspaceId': 'ci:pirc',
+            'title': 'Second work',
+            'state': 'open',
+          },
+        };
+        gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) {
+          firstReads++;
+          return {
+            'run': {
+              'id': 'r1',
+              'status': 'succeeded',
+              'verification': verifiedRoundJson(runId: 'r1'),
+            },
+            'interactions': <Object?>[],
+          };
+        };
+        gateway.json['GET /api/sessions/s-second/snapshot'] = (_) {
+          secondReads++;
+          return {
+            'run': {
+              'id': 'r2',
+              'status': 'succeeded',
+              'verification': verificationRoundJson(
+                id: 'round-b',
+                runId: 'r2',
+                outcome: 'checksFailed',
+                checks: [checkSpecJson()],
+                results: [checkResultJson(state: 'failed', exitCode: 1)],
+              ),
+            },
+            'interactions': <Object?>[],
+          };
+        };
+      },
+    );
+    expect((firstReads, secondReads), (1, 1));
+    expect(_workCard(tester).status, ResultStatus.completed);
+    const secondKey = ValueKey('card-work-w2');
+    expect(
+      tester.widget<WorkCard>(find.byKey(secondKey)).status,
+      ResultStatus.partial,
+    );
+
+    _checksHint(gateway, 's-second');
+    await tester.pumpAndSettle();
+    expect((firstReads, secondReads), (1, 2));
+    expect(_workCard(tester).status, ResultStatus.completed);
+
+    _checksHint(gateway, 's-nightly');
+    await tester.pumpAndSettle();
+    expect((firstReads, secondReads), (2, 2));
+    expect(
+      tester.widget<WorkCard>(find.byKey(secondKey)).status,
+      ResultStatus.partial,
+    );
+    expect(gateway.sent('POST', '/api/sessions/s-nightly/checks'), isEmpty);
+    expect(gateway.sent('POST', '/api/sessions/s-second/checks'), isEmpty);
+  });
+
+  testWidgets(
+    'a refresh hides the previous round until its new snapshot arrives',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      final next = Completer<ApiResponse>();
+      var first = true;
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        configure: (gateway) {
+          setRunChecksCapability(gateway);
+          gateway.json.remove('GET /api/sessions/s-nightly/snapshot');
+          gateway.routes.insert(0, (request) {
+            if (request.method != 'GET' ||
+                request.path != '/api/sessions/s-nightly/snapshot') {
+              return null;
+            }
+            if (first) {
+              first = false;
+              return reply(200, {
+                'run': {
+                  'id': 'r1',
+                  'status': 'succeeded',
+                  'verification': verifiedRoundJson(passed: 32),
+                },
+                'interactions': <Object?>[],
+              });
+            }
+            return next.future;
+          });
+        },
+      );
+      expect(_inCard(find.text('32 passed, 0 failed')), findsOneWidget);
+
+      _checksHint(gateway, 's-nightly');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(
+        _inCard(find.textContaining('Checks passed', findRichText: true)),
+        findsNothing,
+      );
+      expect(_inCard(find.text('32 passed, 0 failed')), findsNothing);
+      expect(_inCard(find.byType(ProgressRing)), findsNothing);
+      expect(find.byKey(_cardKey), findsOneWidget);
+
+      next.complete(
+        reply(200, {
+          'run': {
+            'id': 'r1',
+            'status': 'succeeded',
+            'verification': verificationRoundJson(
+              id: 'round-2',
+              seq: 2,
+              outcome: 'checking',
+              checks: [checkSpecJson()],
+            ),
+          },
+          'interactions': <Object?>[],
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(_workCard(tester).status, ResultStatus.running);
+      expect(_indicator(tester).semanticLabel, 'Running checks');
+      expect(_inCard(find.textContaining('32 passed')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the checking ring closes into the check in place on verified; a failed '
+    'round never passes through it',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      var snapshot = <String, Object?>{
+        'run': {
+          'id': 'r1',
+          'status': 'succeeded',
+          'verification': verificationRoundJson(
+            id: 'round-1',
+            seq: 1,
+            outcome: 'checking',
+            checks: [checkSpecJson()],
+          ),
+        },
+        'interactions': <Object?>[],
+      };
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        settle: false,
+        reduceMotion: false,
+        configure: (gateway) {
+          setRunChecksCapability(gateway);
+          gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) =>
+              snapshot;
+        },
+      );
+      await _pumpUntil(
+        tester,
+        find.textContaining('Running checks', findRichText: true),
+        step: const Duration(milliseconds: 10),
+      );
+      expect(_workCard(tester).status, ResultStatus.running);
+      expect(_indicator(tester).status, ResultStatus.running);
+      expect(_inCard(find.byType(ProgressRing)), findsOneWidget);
+      final key = _indicator(tester).key;
+      await tester.pump(const Duration(milliseconds: 450));
+
+      snapshot = {
+        'run': {
+          'id': 'r1',
+          'status': 'succeeded',
+          'verification': verifiedRoundJson(id: 'round-1', seq: 1),
+        },
+        'interactions': <Object?>[],
+      };
+      _checksHint(gateway, 's-nightly');
+      for (
+        var i = 0;
+        i < 120 && _workCard(tester).status != ResultStatus.completed;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      expect(_workCard(tester).status, ResultStatus.completed);
+      expect(_indicator(tester).status, ResultStatus.completed);
+      expect(_indicator(tester).key, key);
+      expect(_inCard(find.text('32 passed, 0 failed')), findsOneWidget);
+      expect(
+        _inCard(find.textContaining('Checks passed', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('Checks passed')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1800));
+      expect(
+        tester.widget<ProgressRing>(_inCard(find.byType(ProgressRing))).status,
+        ProgressRingStatus.completed,
+      );
+
+      snapshot = {
+        'run': {
+          'id': 'r1',
+          'status': 'succeeded',
+          'verification': verificationRoundJson(
+            id: 'round-2',
+            seq: 2,
+            outcome: 'checksFailed',
+            checks: [checkSpecJson()],
+            results: [checkResultJson(state: 'failed', exitCode: 1)],
+          ),
+        },
+        'interactions': <Object?>[],
+      };
+      _checksHint(gateway, 's-nightly');
+      for (
+        var i = 0;
+        i < 120 && _workCard(tester).status != ResultStatus.partial;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      expect(_workCard(tester).status, ResultStatus.partial);
+      expect(_indicator(tester).status, ResultStatus.partial);
+      expect(_indicator(tester).key, isNot(key));
+      expect(_inCard(find.byType(ProgressRing)), findsNothing);
+      expect(
+        _inCard(find.textContaining('Checks passed', findRichText: true)),
+        findsNothing,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+    },
+  );
+
+  testWidgets('a round for another run is never shown as this run\'s success', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    _setLive(fixture, null);
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      configure: (gateway) {
+        setRunChecksCapability(gateway);
+        gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) => {
+          'run': {
+            'id': 'r2',
+            'status': 'succeeded',
+            'verification': verifiedRoundJson(
+              id: 'round-old',
+              runId: 'r1',
+              passed: 99,
+            ),
+          },
+          'interactions': <Object?>[],
+        };
+      },
+    );
+    expect(_workCard(tester).status, ResultStatus.unknown);
+    expect(_indicator(tester).status, ResultStatus.unknown);
+    expect(
+      _inCard(find.textContaining('Checks passed', findRichText: true)),
+      findsNothing,
+    );
+    expect(_inCard(find.textContaining('99 passed')), findsNothing);
+    expect(
+      _inCard(find.textContaining('Checks unknown', findRichText: true)),
+      findsOneWidget,
+    );
+    expect(gateway.sent('POST', '/api/sessions/s-nightly/checks'), isEmpty);
   });
 }

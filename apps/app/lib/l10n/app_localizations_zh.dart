@@ -2821,6 +2821,48 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cardWorkCheckAgain => '重新查詢';
 
   @override
+  String get chatChecksVerified => '檢查通過';
+
+  @override
+  String get chatChecksFailed => '檢查失敗';
+
+  @override
+  String get chatChecksChecking => '正在執行檢查';
+
+  @override
+  String get chatChecksUnknown => '無法確認檢查結果';
+
+  @override
+  String get chatChecksUnavailable => '此主機無法執行檢查';
+
+  @override
+  String get chatChecksReasonNodeOffline => '主機離線';
+
+  @override
+  String get chatChecksReasonRefused => '主機拒絕執行檢查';
+
+  @override
+  String get chatChecksReasonNotRun => '主機無法執行檢查';
+
+  @override
+  String get chatChecksReasonNodeLost => '與主機的連線中斷';
+
+  @override
+  String get chatChecksReasonGatewayRestarted => 'Gateway 重新啟動';
+
+  @override
+  String get chatChecksReasonNoAnswer => '主機未及時回應';
+
+  @override
+  String get chatChecksReasonSuperseded => '開始新的執行時已停止檢查';
+
+  @override
+  String get chatChecksReasonStopped => '已隨工作階段停止檢查';
+
+  @override
+  String get chatChecksReasonOther => '無法確認檢查狀態';
+
+  @override
   String workResultPassed(int count) {
     return '$count 通過';
   }

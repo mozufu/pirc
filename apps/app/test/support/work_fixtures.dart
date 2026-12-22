@@ -33,6 +33,113 @@ Map<String, Object?> sessionJson(
   'origin': ?origin,
 };
 
+/// One declared check in a verification round (`checks`, P79).
+Map<String, Object?> checkSpecJson({
+  String name = 'Tests',
+  String command = 'flutter test',
+}) => {'name': name, 'command': command};
+
+/// One check result in a verification round (`results`, P79).
+Map<String, Object?> checkResultJson({
+  String name = 'Tests',
+  String command = 'flutter test',
+  String state = 'passed',
+  int? exitCode = 0,
+  int durationMs = 1200,
+  String? output,
+  bool outputTruncated = false,
+  String? runner = 'flutter',
+  Map<String, Object?>? counts,
+}) => {
+  'name': name,
+  'command': command,
+  'state': state,
+  'exitCode': ?exitCode,
+  'durationMs': durationMs,
+  'output': ?output,
+  'outputTruncated': outputTruncated,
+  'runner': ?runner,
+  'counts': ?counts,
+};
+
+/// One verification round as `run.verification` of a snapshot carries it.
+Map<String, Object?> verificationRoundJson({
+  String id = 'round-1',
+  String runId = 'r1',
+  int seq = 1,
+  String outcome = 'verified',
+  String? reason,
+  String trigger = 'runEnded',
+  int settingsRevision = 1,
+  int timeoutSeconds = 600,
+  int startedAt = 0,
+  int? finishedAt,
+  List<Map<String, Object?>> checks = const [],
+  List<Map<String, Object?>> results = const [],
+  Map<String, Object?>? counts,
+}) => {
+  'roundId': id,
+  'runId': runId,
+  'seq': seq,
+  'trigger': trigger,
+  'outcome': outcome,
+  'reason': ?reason,
+  'settingsRevision': settingsRevision,
+  'timeoutSeconds': timeoutSeconds,
+  'startedAt': startedAt,
+  'finishedAt': ?finishedAt,
+  'checks': checks,
+  'results': results,
+  'counts': ?counts,
+};
+
+/// A verified round with one passed check and real counts, for a succeeded
+/// run of [runId].
+Map<String, Object?> verifiedRoundJson({
+  String id = 'round-1',
+  String runId = 'r1',
+  int seq = 1,
+  String name = 'Tests',
+  String command = 'flutter test',
+  int passed = 32,
+  int skipped = 0,
+}) => verificationRoundJson(
+  id: id,
+  runId: runId,
+  seq: seq,
+  checks: [checkSpecJson(name: name, command: command)],
+  results: [
+    checkResultJson(
+      name: name,
+      command: command,
+      counts: {'passed': passed, 'failed': 0, 'skipped': skipped},
+    ),
+  ],
+  counts: {'passed': passed, 'failed': 0, 'skipped': skipped},
+);
+
+/// Sets, disables or removes `features.runChecks` on [gateway].
+void setRunChecksCapability(
+  FakeGateway gateway, {
+  bool supported = true,
+  bool enabled = true,
+  int? version = 1,
+}) {
+  final features = Map<String, Object?>.from(
+    gateway.capabilities['features']! as Map,
+  );
+  if (!supported) {
+    features.remove('runChecks');
+  } else {
+    features['runChecks'] = {
+      'supported': true,
+      'enabled': enabled,
+      'version': ?version,
+    };
+  }
+  gateway.capabilities = {...gateway.capabilities, 'features': features};
+}
+
 /// The E2 list: pots, a schedule, the user's own work, a pending approval.
 class WorkFixture {
   WorkFixture() {

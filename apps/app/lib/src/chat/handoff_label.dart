@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
@@ -168,6 +169,11 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
       }
     }
     final now = ref.watch(clockProvider)();
+    final runChecksSupported = ref.watch(
+      knownCapabilitiesProvider.select(
+        (capabilities) => capabilities?.supportsRunChecks ?? false,
+      ),
+    );
     PotWork? work;
     Session? session;
     WorkCardState? workState;
@@ -200,21 +206,7 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
         final AsyncValue<WorkRunFacts>? runValue = needsRun
             ? ref.watch(workRunFactsProvider(session.id))
             : null;
-        final WorkRunFacts? run;
-        final bool waitingForRun;
-        if (!needsRun) {
-          run = null;
-          waitingForRun = false;
-        } else if (runValue == null || runValue.hasError) {
-          run = null;
-          waitingForRun = false;
-        } else if (runValue.hasValue) {
-          run = runValue.value;
-          waitingForRun = false;
-        } else {
-          run = null;
-          waitingForRun = runValue.isLoading;
-        }
+        final runLookup = WorkRunLookup.of(runValue, needed: needsRun);
         final sessionsResolved =
             sessionsValue.hasValue || sessionsValue.hasError;
         final loading =
@@ -222,26 +214,18 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
             (sessionsValue.isLoading && !sessionsResolved);
         workState = resolveWorkCardState(
           liveStatus: liveStatus,
-          run: run,
-          waitingForRun: waitingForRun,
+          run: runLookup.facts,
+          waitingForRun: runLookup.loading,
           loading: loading,
+          runChecksSupported: runChecksSupported,
         );
       }
     }
-    final phase = workState?.phase;
-    final resultStatus = phase == null
+    final display = workState == null
         ? null
-        : switch (phase) {
-            WorkCardPhase.loading => ResultStatus.unknown,
-            WorkCardPhase.queued => ResultStatus.unknown,
-            WorkCardPhase.running => ResultStatus.running,
-            WorkCardPhase.waiting => ResultStatus.needsInput,
-            WorkCardPhase.stopping => ResultStatus.stopping,
-            WorkCardPhase.completed => ResultStatus.partial,
-            WorkCardPhase.failed => ResultStatus.failed,
-            WorkCardPhase.cancelled => ResultStatus.cancelled,
-            WorkCardPhase.unknown => ResultStatus.unknown,
-          };
+        : resolveWorkCardDisplay(workState, l10n);
+    final phase = workState?.phase;
+    final resultStatus = display?.resultStatus;
     final user = entry.toKind == 'user';
     final deletedReceiver = entry.receiverDeleted;
     final name = user
@@ -252,10 +236,12 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
     final events = _avatarEvents(
       entry,
       receiver,
-      workState,
       now,
       receivedExpired: _receivedExpired,
+      resultStatus: resultStatus,
+      roundIdentity: display?.roundIdentity,
     );
+    final checking = workState?.verification?.outcome == CheckOutcome.checking;
     final stateLabel = phase == null
         ? (user || deletedReceiver
               ? null
@@ -263,10 +249,13 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
         : switch (phase) {
             WorkCardPhase.loading => l10n.cardWorkResultUnknown,
             WorkCardPhase.queued => l10n.stateQueued,
+            WorkCardPhase.running when checking =>
+              display?.statusLabel ?? l10n.chatChecksChecking,
             WorkCardPhase.running => potAvatarStateLabel(l10n, PotMood.working),
             WorkCardPhase.waiting => potAvatarStateLabel(l10n, PotMood.waiting),
             WorkCardPhase.stopping => l10n.stateStopping,
-            WorkCardPhase.completed => l10n.cardWorkRunFinished,
+            WorkCardPhase.completed =>
+              display?.statusLabel ?? l10n.cardWorkRunFinished,
             WorkCardPhase.failed => l10n.cardWorkRunFailed,
             WorkCardPhase.cancelled =>
               workState?.runStatus == 'interrupted'
@@ -314,12 +303,18 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
       // without inventing an identity.
       avatar = const SizedBox.square(dimension: PircSize.avatarXs);
     }
+    final roundIdentity = display?.roundIdentity;
     final Widget? status = resultStatus == null
         ? null
         : ResultIndicator(
-            key: ValueKey('handoff-result-${entry.key}'),
+            key: ValueKey(
+              roundIdentity == null
+                  ? 'handoff-result-${entry.key}'
+                  : 'handoff-result-${entry.key}-$roundIdentity',
+            ),
             status: resultStatus,
             size: ProgressRingSize.inline,
+            semanticLabel: stateLabel,
           );
     final text = [
       if (name.isNotEmpty) name,
@@ -393,19 +388,21 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
   static List<PotEvent> _avatarEvents(
     HandoffLabelEntry entry,
     PotSummary? receiver,
-    WorkCardState? workState,
     DateTime now, {
     required bool receivedExpired,
+    ResultStatus? resultStatus,
+    String? roundIdentity,
   }) {
     if (receiver == null) return const [];
-    final workStateEvent = entry.isWork
-        ? switch (workState?.phase) {
-            WorkCardPhase.running => PotWorkState.running,
-            WorkCardPhase.waiting => PotWorkState.waiting,
-            WorkCardPhase.completed => PotWorkState.completed,
-            WorkCardPhase.failed => PotWorkState.failed,
-            WorkCardPhase.cancelled => PotWorkState.cancelled,
-            // Queued/stopping/loading/unknown are not running; stopping must
+    final workStateEvent = entry.isWork && resultStatus != null
+        ? switch (resultStatus) {
+            ResultStatus.running => PotWorkState.running,
+            ResultStatus.needsInput => PotWorkState.waiting,
+            ResultStatus.completed ||
+            ResultStatus.partial => PotWorkState.completed,
+            ResultStatus.failed => PotWorkState.failed,
+            ResultStatus.cancelled => PotWorkState.cancelled,
+            // Stopping, loading and unknown are not running; stopping must
             // not keep the old owner breathing.
             _ => null,
           }
@@ -433,7 +430,9 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
     if (workStateEvent != null) {
       events.add(
         PotWorkEvent(
-          eventId: 'handoff-work:${entry.handoverId}:${entry.ref}',
+          eventId:
+              'handoff-work:${entry.handoverId}:${entry.ref}'
+              '${roundIdentity == null ? '' : ':$roundIdentity'}',
           at: at,
           potId: receiver.id,
           threadId: entry.threadId,
