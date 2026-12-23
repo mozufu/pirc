@@ -40,26 +40,37 @@
           () => true,
         );
         // Where WebRTC is allowed the browser finds a candidate of this machine
-        // at once, with no server asked.
-        const noWebRtc = new Promise((resolve) => {
-          let connection;
-          const done = (answer) => {
-            connection?.close();
-            resolve(answer);
-          };
-          try {
-            connection = new RTCPeerConnection();
-            connection.onicecandidate = () => done(false);
-            connection.onicegatheringstatechange = () => {
-              if (connection.iceGatheringState === 'complete') done(false);
+        // at once, with no server asked. The answer is `undefined` when the
+        // browser could not set the description, which shows neither.
+        const askWebRtc = () =>
+          new Promise((resolve) => {
+            let connection;
+            const done = (answer) => {
+              connection?.close();
+              resolve(answer);
             };
-            connection.createDataChannel('probe');
-            connection.setLocalDescription().catch(() => done(false));
-            setTimeout(done, 500, true);
-          } catch {
-            done(false);
+            try {
+              connection = new RTCPeerConnection();
+              connection.onicecandidate = () => done(false);
+              connection.onicegatheringstatechange = () => {
+                if (connection.iceGatheringState === 'complete') done(false);
+              };
+              connection.createDataChannel('probe');
+              connection.setLocalDescription().catch(() => done(undefined));
+              setTimeout(done, 500, true);
+            } catch {
+              done(false);
+            }
+          });
+        // Chromium now and then fails to set a description whatever the headers
+        // are, so it is asked again, on a new connection, a few times.
+        const noWebRtc = (async () => {
+          for (let tries = 3; tries > 0; tries--) {
+            const answer = await askWebRtc();
+            if (answer !== undefined) return answer;
           }
-        });
+          return false;
+        })();
         const parsed = new Promise((resolve) =>
           addEventListener('DOMContentLoaded', resolve, { once: true }),
         );

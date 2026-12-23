@@ -431,6 +431,29 @@ function weakened(context, name, { held }) {
   });
 }
 
+/** Runs before the script of sandbox.html: the browser fails to set the first
+ * `times` descriptions, as Chromium now and then does by itself. */
+function descriptionFails(times) {
+  const set = RTCPeerConnection.prototype.setLocalDescription;
+  RTCPeerConnection.prototype.setLocalDescription = function (...args) {
+    return times-- > 0
+      ? Promise.reject(new DOMException('e2e', 'OperationError'))
+      : set.apply(this, args);
+  };
+}
+
+/** The bundle with a sandbox.html whose browser behaves as `behaviour`, run
+ * with `args` before the page's own script, makes it. */
+function inBrowserThat(context, name, behaviour, ...args) {
+  return copyBundle(BUNDLE_DIR, path.join(context.root, `bundle-${name}`), {
+    'sandbox.html': (html) =>
+      html.replace(
+        '<script>',
+        `<script>(${behaviour})(...${JSON.stringify(args)});</script>\n    <script>`,
+      ),
+  });
+}
+
 /** The headers of sandbox.html less some. */
 function headersWithout(...names) {
   const headers = frameHeaders();
@@ -817,10 +840,11 @@ export async function checkFrame(context, tools) {
     }
   }
 
-  /** What the frame's page says with other headers, and whether a document it
-   * is given anyway runs. */
-  async function answerWith(name, frame) {
-    const opened = await open(name, { frame });
+  /** What the frame's page says with other headers or another bundle, and
+   * whether a document runs: its own, or one it is given although it did not
+   * say `ready`. */
+  async function answerWith(name, options) {
+    const opened = await open(name, options);
     const { page } = opened;
     try {
       const index = await show(page, `<body>${script((say) => say('ran', 'yes'))}`);
@@ -834,7 +858,7 @@ export async function checkFrame(context, tools) {
       })()`);
       await sleep(500);
       const { reports } = await recordOf(page, index);
-      return { said: said.join(), ran: said.join() !== 'ready' && reports.length > 0 };
+      return { said: said.join(), ran: reports.length > 0 };
     } finally {
       await opened.stop();
     }
@@ -858,10 +882,29 @@ export async function checkFrame(context, tools) {
       ['a server not yet configured for it', staticHeaders(), ''],
     ];
     for (const [name, headers, expected] of cases) {
-      const { said, ran } = await answerWith(`frame-${name.replace(/\W+/g, '-')}`, headers);
+      const { said, ran } = await answerWith(`frame-${name.replace(/\W+/g, '-')}`, {
+        frame: headers,
+      });
       results.check(
         `with ${name}, no document runs`,
         said === expected && !ran,
+        `the page said ${said || 'nothing'}`,
+      );
+    }
+
+    // The header in force, in a browser that fails to set a description.
+    for (const [name, times, expected] of [
+      ['twice', 2, 'ready'],
+      ['every time', 99, 'refused'],
+    ]) {
+      const slug = `frame-fails-${times}`;
+      const dir = inBrowserThat(context, slug, descriptionFails, times);
+      const { said, ran } = await answerWith(slug, { dir });
+      results.check(
+        expected === 'ready'
+          ? `a browser that fails to set a description ${name} is asked again, and the document runs`
+          : `a browser that fails to set a description ${name} runs no document`,
+        said === expected && ran === (expected === 'ready'),
         `the page said ${said || 'nothing'}`,
       );
     }
