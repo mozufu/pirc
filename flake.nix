@@ -58,6 +58,7 @@
           pairing-proxy-nixos = import ./nix/pairing-proxy-test.nix {
             inherit pkgs pirc-gateway;
           };
+          module-nginx-config = import ./nix/module-nginx-config.nix { inherit pkgs; };
         };
         devShells.default = pkgs.mkShell {
           packages =

@@ -79,6 +79,11 @@ jobs:
       - run: >-
           nix build --no-link --print-build-logs
           .#pirc-gateway.cargoDeps .#pirc-node.cargoDeps .#pirc-gateway.web
+      # The nginx configuration the NixOS module generates, built as a NixOS
+      # system would, which runs its check on it. No pirc package is compiled.
+      - run: >-
+          nix build --no-link --print-build-logs
+          .#checks.x86_64-linux.module-nginx-config
 
   cargo-deny:
     # RustSec advisories, licenses and crate sources of the locked tree

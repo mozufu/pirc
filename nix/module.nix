@@ -279,7 +279,7 @@ let
       else
         ''proxy_set_header X-Pirc-Proxy-Secret "";''
     }
-    proxy_set_header Host $http_host;
+    proxy_set_header Host $pirc_http_host;
     proxy_set_header Origin $http_origin;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -845,10 +845,21 @@ in
       # second is 20 such apps, as many requests as the gateway keeps open. New
       # requests are rare: 6 at once and then one a minute, so that one address
       # cannot hold all 20 open requests, which live 10 minutes.
-      services.nginx.appendHttpConfig = mkIf cfg.nginx.exposePairingRoutes ''
-        limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
-        limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
-      '';
+      services.nginx.appendHttpConfig =
+        # The Host as the client sent it, port included: the gateway compares
+        # it exactly with PIRC_ALLOWED_HOSTS, which $host (no port) would not
+        # match. Through a variable of its own because the check NixOS runs on
+        # the configuration (gixy) refuses $http_host written there, and it
+        # cannot know that the gateway takes allowed hosts only.
+        ''
+          map $http_host $pirc_http_host {
+            default $http_host;
+          }
+        ''
+        + lib.optionalString cfg.nginx.exposePairingRoutes ''
+          limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
+          limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
+        '';
       services.nginx.virtualHosts.${cfg.nginx.hostName} = {
         inherit (cfg.nginx) forceSSL enableACME;
         sslCertificate = mkIf (cfg.nginx.sslCertificate != null) cfg.nginx.sslCertificate;
@@ -870,7 +881,7 @@ in
             proxy_set_header Content-Length "";
             proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
             proxy_set_header X-Original-Method $request_method;
-            proxy_set_header Host $http_host;
+            proxy_set_header Host $pirc_http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
@@ -894,7 +905,7 @@ in
               # snippet ever be missing, the gateway refuses every request.
               include ${proxySecretDir}/proxy-secret[.]conf;
             ''}
-            proxy_set_header Host $http_host;
+            proxy_set_header Host $pirc_http_host;
             proxy_set_header Origin $http_origin;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

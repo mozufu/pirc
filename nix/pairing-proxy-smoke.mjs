@@ -228,6 +228,15 @@ async function headers() {
   }
   passed('identity, management, cookie and a forged secret are removed; the secret is added');
 
+  // The Host reaches the gateway as sent, port included, on every location.
+  for (const path of [CREATE, claim, '/api/sessions']) {
+    seen.length = 0;
+    const headers = { host: 'pirc.test:8443', cookie: SESSION };
+    assert.equal((await send('POST', path, { headers, body: '{}' })).status, 200, path);
+    assert.equal(seen[0].headers.host, 'pirc.test:8443', path);
+  }
+  passed('the Host header is passed on as sent, port included');
+
   // Spellings nginx takes for one of the two paths: the gateway gets that
   // route, not what was written.
   const same = [
