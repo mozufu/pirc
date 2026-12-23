@@ -45,7 +45,8 @@ enum PairingV2Problem {
   unreachable,
   appTooOld,
 
-  /// 429: 20 requests are open on the Gateway.
+  /// 429: 20 requests are open on the Gateway, or a proxy in front of it
+  /// limits this address.
   tooManyRequests,
 
   /// 409: the account already has 10 phones.
@@ -304,7 +305,11 @@ class PairingV2Controller extends Notifier<PairingV2State> {
         state = state.copyWith(phase: PairingV2Phase.approved);
       }
     } on ApiError catch (error) {
-      if (generation == _generation) _ended(error, afterCode: false);
+      // 429 is a proxy's rate limit, not an answer about the request: read it
+      // again on the next tick.
+      if (generation == _generation && error.status != 429) {
+        _ended(error, afterCode: false);
+      }
     } on PircException {
       // Try again on the next tick.
     } finally {
@@ -354,6 +359,10 @@ class PairingV2Controller extends Notifier<PairingV2State> {
           phase: PairingV2Phase.wrongCode,
           attemptsLeft: left,
         );
+        _expireIfDue();
+      } else if (error.status == 429) {
+        // A proxy's rate limit: the code was not checked.
+        state = before.copyWith(problem: PairingV2Problem.tooManyRequests);
         _expireIfDue();
       } else {
         state = before;

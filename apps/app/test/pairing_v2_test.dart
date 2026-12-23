@@ -24,6 +24,20 @@ const _otherLink = 'pirc://pair?url=https%3A%2F%2Fother.test&token=other-token';
 final _start = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
 
+const _tooMany =
+    'Too many pairing requests are open on the Gateway. Try again in a few minutes.';
+
+/// What a proxy's rate limit answers, not the Gateway: nginx's own page.
+ApiResponse _proxyLimit() => ApiResponse(
+  429,
+  utf8.encode(
+    '<html>\r\n<head><title>429 Too Many Requests</title></head>\r\n'
+    '<body>\r\n<center><h1>429 Too Many Requests</h1></center>\r\n'
+    '<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n',
+  ),
+  headers: const {'content-type': 'text/html'},
+);
+
 /// A Gateway with one pairing v2 request, `p1`.
 class _PairingGateway extends FakeGateway {
   int capabilitiesCalls = 0;
@@ -408,10 +422,49 @@ void main() {
       );
       expect(p.created, isEmpty);
       await p.begin(tester);
-      expect(
-        _status(tester),
-        'Too many pairing requests are open on the Gateway. Try again in a few minutes.',
-      );
+      expect(_status(tester), _tooMany);
+    });
+
+    appTest("a proxy's 429, which is not JSON, says the same", (tester) async {
+      final p = _Pairing()..createReply = _proxyLimit();
+      await p.pump(tester);
+      await p.begin(tester);
+      expect(_status(tester), _tooMany);
+    });
+
+    appTest("a proxy's 429 on a poll does not end the request", (tester) async {
+      final p = _Pairing()..ended = _proxyLimit();
+      await p.pump(tester);
+      await p.begin(tester);
+      await tester.pump(_poll);
+      await tester.pumpAndSettle();
+      expect(p.claims, hasLength(1));
+      expect(find.byKey(const Key('pairing-v2-code')), findsOneWidget);
+      expect(find.text(_tooMany), findsNothing);
+
+      // The limit is over: the next poll reads the approval.
+      p.ended = null;
+      await p.approve(tester);
+      await p.sendCode(tester, '123456');
+      expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
+    });
+
+    appTest("a proxy's 429 on the code keeps the request to send again", (
+      tester,
+    ) async {
+      final p = _Pairing();
+      await p.pump(tester);
+      await p.begin(tester);
+      await p.approve(tester);
+      p.codeReply = _proxyLimit();
+      await p.sendCode(tester, '123456');
+      expect(find.text(_tooMany), findsOneWidget);
+      expect(find.byKey(const Key('pairing-v2-code')), findsOneWidget);
+      expect(p.saved.secrets.values[deviceTokenKey], isNull);
+
+      p.codeReply = null;
+      await p.sendCode(tester, '123456');
+      expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
     });
 
     appTest('a saved pairing waits offline and retries the connection', (
