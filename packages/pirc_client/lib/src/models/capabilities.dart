@@ -131,6 +131,19 @@ class Capabilities {
     return offlineNodes.usable && version != null && version >= 1;
   }
 
+  /// The owner's command domains (`/api/pots/settings/command-domains`).
+  /// Without it, the app offers no list to edit.
+  Feature get potCommandDomains =>
+      features['potCommandDomains'] ?? const Feature();
+
+  /// Whether the Gateway keeps command domains (`features.potCommandDomains`
+  /// version 1 or later). A missing, below 1 or malformed version counts as
+  /// no.
+  bool get supportsPotCommandDomains {
+    final version = potCommandDomains.version;
+    return potCommandDomains.usable && version != null && version >= 1;
+  }
+
   /// Whether a write may send `profile.appearance` (`features.pots` version 2
   /// or later). A missing, below 2 or malformed version counts as unsupported,
   /// so callers omit the field.

@@ -10717,6 +10717,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The document could not be loaded. If this keeps happening, the server that serves pirc may need an update.'**
   String get documentFrameUnavailable;
+
+  /// No description provided for @potDomainsGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get potDomainsGroup;
+
+  /// No description provided for @potDomainsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Domains commands may reach'**
+  String get potDomainsTitle;
+
+  /// No description provided for @potDomainsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell commands of all pots and their work'**
+  String get potDomainsSubtitle;
+
+  /// No description provided for @potDomainsRowNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None added'**
+  String get potDomainsRowNone;
+
+  /// No description provided for @potDomainsRowCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 added} other{{count} added}}'**
+  String potDomainsRowCount(int count);
+
+  /// No description provided for @potDomainsBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built in for pot work'**
+  String get potDomainsBuiltIn;
+
+  /// No description provided for @potDomainsBuiltInCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 domain} other{{count} domains}}'**
+  String potDomainsBuiltInCount(int count);
+
+  /// No description provided for @potDomainsBuiltInNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Commands in a pot\'s work reach these. A pot\'s own commands reach none of them, only the domains you add.'**
+  String get potDomainsBuiltInNote;
+
+  /// No description provided for @potDomainsAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added by you'**
+  String get potDomainsAdded;
+
+  /// No description provided for @potDomainsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No domains added'**
+  String get potDomainsEmpty;
+
+  /// No description provided for @potDomainsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'example.com or *.example.com'**
+  String get potDomainsHint;
+
+  /// No description provided for @potDomainsAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add domain'**
+  String get potDomainsAdd;
+
+  /// No description provided for @potDomainsRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {domain}'**
+  String potDomainsRemove(String domain);
+
+  /// No description provided for @potDomainsSendNote.
+  ///
+  /// In en, this message translates to:
+  /// **'A pot can also send data to a domain added here.'**
+  String get potDomainsSendNote;
+
+  /// No description provided for @potDomainsWhenNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing takes effect at once, also for running agents, and closes their open connections. Adding takes effect the next time an agent starts.'**
+  String get potDomainsWhenNote;
+
+  /// No description provided for @potDomainsFormNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Port 443 only. *.example.com covers the names under example.com, not example.com itself.'**
+  String get potDomainsFormNote;
+
+  /// No description provided for @potDomainsMachineNote.
+  ///
+  /// In en, this message translates to:
+  /// **'A machine\'s own configuration can allow or block more. This page does not show that.'**
+  String get potDomainsMachineNote;
+
+  /// No description provided for @potDomainsReadNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not “Addresses it may read” in a pot\'s settings, which is for reading web pages.'**
+  String get potDomainsReadNote;
+
+  /// No description provided for @potDomainsUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the domain name only, without https:// or a path.'**
+  String get potDomainsUrl;
+
+  /// No description provided for @potDomainsUseHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {host}'**
+  String potDomainsUseHost(String host);
+
+  /// No description provided for @potDomainsPort.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave out the port. Domains are reached on port 443.'**
+  String get potDomainsPort;
+
+  /// No description provided for @potDomainsAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'An IP address cannot be added.'**
+  String get potDomainsAddress;
+
+  /// No description provided for @potDomainsLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'localhost and local network names cannot be added.'**
+  String get potDomainsLocal;
+
+  /// No description provided for @potDomainsSingleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a full domain name, such as example.com.'**
+  String get potDomainsSingleLabel;
+
+  /// No description provided for @potDomainsWildcard.
+  ///
+  /// In en, this message translates to:
+  /// **'*. goes only in front of a domain such as example.com.'**
+  String get potDomainsWildcard;
+
+  /// No description provided for @potDomainsInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'That is not a domain name.'**
+  String get potDomainsInvalid;
+
+  /// No description provided for @potDomainsBuiltInEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'That domain is already built in for pot work.'**
+  String get potDomainsBuiltInEntry;
+
+  /// No description provided for @potDomainsDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'That domain is already in the list.'**
+  String get potDomainsDuplicate;
+
+  /// No description provided for @potDomainsFull.
+  ///
+  /// In en, this message translates to:
+  /// **'The list holds {count} domains at most. Remove one to add another.'**
+  String potDomainsFull(int count);
+
+  /// No description provided for @potDomainsConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The list was changed on another device. This is the current list.'**
+  String get potDomainsConflict;
+
+  /// No description provided for @potDomainsSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get potDomainsSaving;
+
+  /// No description provided for @potDomainsOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline. This is the list as last read, and it cannot be changed.'**
+  String get potDomainsOffline;
+
+  /// No description provided for @potDomainsNodeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'{host} is offline. It takes the list when it reconnects, and keeps the one it has until then.'**
+  String potDomainsNodeOffline(String host);
+
+  /// No description provided for @potDomainsNodeOutdated.
+  ///
+  /// In en, this message translates to:
+  /// **'{host} runs a version that does not use this list. Update it.'**
+  String potDomainsNodeOutdated(String host);
+
+  /// No description provided for @potDomainsNodeUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'{host} has not confirmed the list.'**
+  String potDomainsNodeUnconfirmed(String host);
 }
 
 class _AppLocalizationsDelegate

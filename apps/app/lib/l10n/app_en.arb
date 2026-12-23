@@ -3986,5 +3986,96 @@
   "documentFrameLabel": "Document",
   "documentFrameLoading": "Loading document…",
   "documentFrameRefused": "The document is not shown here: this browser and server cannot keep it off the network.",
-  "documentFrameUnavailable": "The document could not be loaded. If this keeps happening, the server that serves pirc may need an update."
+  "documentFrameUnavailable": "The document could not be loaded. If this keeps happening, the server that serves pirc may need an update.",
+  "potDomainsGroup": "Network",
+  "potDomainsTitle": "Domains commands may reach",
+  "potDomainsSubtitle": "Shell commands of all pots and their work",
+  "potDomainsRowNone": "None added",
+  "potDomainsRowCount": "{count, plural, =1{1 added} other{{count} added}}",
+  "@potDomainsRowCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "potDomainsBuiltIn": "Built in for pot work",
+  "potDomainsBuiltInCount": "{count, plural, =1{1 domain} other{{count} domains}}",
+  "@potDomainsBuiltInCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "potDomainsBuiltInNote": "Commands in a pot's work reach these. A pot's own commands reach none of them, only the domains you add.",
+  "potDomainsAdded": "Added by you",
+  "potDomainsEmpty": "No domains added",
+  "potDomainsHint": "example.com or *.example.com",
+  "potDomainsAdd": "Add domain",
+  "potDomainsRemove": "Remove {domain}",
+  "@potDomainsRemove": {
+    "placeholders": {
+      "domain": {
+        "type": "String"
+      }
+    }
+  },
+  "potDomainsSendNote": "A pot can also send data to a domain added here.",
+  "potDomainsWhenNote": "Removing takes effect at once, also for running agents, and closes their open connections. Adding takes effect the next time an agent starts.",
+  "potDomainsFormNote": "Port 443 only. *.example.com covers the names under example.com, not example.com itself.",
+  "potDomainsMachineNote": "A machine's own configuration can allow or block more. This page does not show that.",
+  "potDomainsReadNote": "This is not “Addresses it may read” in a pot's settings, which is for reading web pages.",
+  "potDomainsUrl": "Enter the domain name only, without https:// or a path.",
+  "potDomainsUseHost": "Use {host}",
+  "@potDomainsUseHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "potDomainsPort": "Leave out the port. Domains are reached on port 443.",
+  "potDomainsAddress": "An IP address cannot be added.",
+  "potDomainsLocal": "localhost and local network names cannot be added.",
+  "potDomainsSingleLabel": "Enter a full domain name, such as example.com.",
+  "potDomainsWildcard": "*. goes only in front of a domain such as example.com.",
+  "potDomainsInvalid": "That is not a domain name.",
+  "potDomainsBuiltInEntry": "That domain is already built in for pot work.",
+  "potDomainsDuplicate": "That domain is already in the list.",
+  "potDomainsFull": "The list holds {count} domains at most. Remove one to add another.",
+  "@potDomainsFull": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "potDomainsConflict": "The list was changed on another device. This is the current list.",
+  "potDomainsSaving": "Saving",
+  "potDomainsOffline": "Offline. This is the list as last read, and it cannot be changed.",
+  "potDomainsNodeOffline": "{host} is offline. It takes the list when it reconnects, and keeps the one it has until then.",
+  "@potDomainsNodeOffline": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "potDomainsNodeOutdated": "{host} runs a version that does not use this list. Update it.",
+  "@potDomainsNodeOutdated": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "potDomainsNodeUnconfirmed": "{host} has not confirmed the list.",
+  "@potDomainsNodeUnconfirmed": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  }
 }

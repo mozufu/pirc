@@ -164,6 +164,17 @@ class _TextArea extends StatelessWidget {
   );
 }
 
+/// The "＋ Add …" row of this form, for the settings pages that list entries
+/// in the same way.
+class FormAddRow extends StatelessWidget {
+  const FormAddRow({required this.label, required this.onTap, super.key});
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => _AddRow(label: label, onTap: onTap);
+}
+
 /// "＋ Add …" in a group (`accent.pressed`).
 class _AddRow extends StatelessWidget {
   const _AddRow({required this.label, required this.onTap, super.key});

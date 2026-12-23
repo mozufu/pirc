@@ -48,6 +48,10 @@ Map<String, Object?> capabilitiesJson({
   /// Both of a pot's limits may be turned off (`features.potNoLimits`).
   bool potNoLimits = false,
 
+  /// The Gateway keeps command domains (`features.potCommandDomains`,
+  /// version 1).
+  bool potCommandDomains = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -76,6 +80,8 @@ Map<String, Object?> capabilitiesJson({
       'runChecks': {'supported': true, 'enabled': true, 'version': 1},
     if (potNoLimits)
       'potNoLimits': {'supported': true, 'enabled': true, 'version': 1},
+    if (potCommandDomains)
+      'potCommandDomains': {'supported': true, 'enabled': true, 'version': 1},
   },
 };
 

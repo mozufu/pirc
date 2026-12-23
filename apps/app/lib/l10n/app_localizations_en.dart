@@ -6307,4 +6307,151 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get documentFrameUnavailable =>
       'The document could not be loaded. If this keeps happening, the server that serves pirc may need an update.';
+
+  @override
+  String get potDomainsGroup => 'Network';
+
+  @override
+  String get potDomainsTitle => 'Domains commands may reach';
+
+  @override
+  String get potDomainsSubtitle => 'Shell commands of all pots and their work';
+
+  @override
+  String get potDomainsRowNone => 'None added';
+
+  @override
+  String potDomainsRowCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count added',
+      one: '1 added',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get potDomainsBuiltIn => 'Built in for pot work';
+
+  @override
+  String potDomainsBuiltInCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count domains',
+      one: '1 domain',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get potDomainsBuiltInNote =>
+      'Commands in a pot\'s work reach these. A pot\'s own commands reach none of them, only the domains you add.';
+
+  @override
+  String get potDomainsAdded => 'Added by you';
+
+  @override
+  String get potDomainsEmpty => 'No domains added';
+
+  @override
+  String get potDomainsHint => 'example.com or *.example.com';
+
+  @override
+  String get potDomainsAdd => 'Add domain';
+
+  @override
+  String potDomainsRemove(String domain) {
+    return 'Remove $domain';
+  }
+
+  @override
+  String get potDomainsSendNote =>
+      'A pot can also send data to a domain added here.';
+
+  @override
+  String get potDomainsWhenNote =>
+      'Removing takes effect at once, also for running agents, and closes their open connections. Adding takes effect the next time an agent starts.';
+
+  @override
+  String get potDomainsFormNote =>
+      'Port 443 only. *.example.com covers the names under example.com, not example.com itself.';
+
+  @override
+  String get potDomainsMachineNote =>
+      'A machine\'s own configuration can allow or block more. This page does not show that.';
+
+  @override
+  String get potDomainsReadNote =>
+      'This is not “Addresses it may read” in a pot\'s settings, which is for reading web pages.';
+
+  @override
+  String get potDomainsUrl =>
+      'Enter the domain name only, without https:// or a path.';
+
+  @override
+  String potDomainsUseHost(String host) {
+    return 'Use $host';
+  }
+
+  @override
+  String get potDomainsPort =>
+      'Leave out the port. Domains are reached on port 443.';
+
+  @override
+  String get potDomainsAddress => 'An IP address cannot be added.';
+
+  @override
+  String get potDomainsLocal =>
+      'localhost and local network names cannot be added.';
+
+  @override
+  String get potDomainsSingleLabel =>
+      'Enter a full domain name, such as example.com.';
+
+  @override
+  String get potDomainsWildcard =>
+      '*. goes only in front of a domain such as example.com.';
+
+  @override
+  String get potDomainsInvalid => 'That is not a domain name.';
+
+  @override
+  String get potDomainsBuiltInEntry =>
+      'That domain is already built in for pot work.';
+
+  @override
+  String get potDomainsDuplicate => 'That domain is already in the list.';
+
+  @override
+  String potDomainsFull(int count) {
+    return 'The list holds $count domains at most. Remove one to add another.';
+  }
+
+  @override
+  String get potDomainsConflict =>
+      'The list was changed on another device. This is the current list.';
+
+  @override
+  String get potDomainsSaving => 'Saving';
+
+  @override
+  String get potDomainsOffline =>
+      'Offline. This is the list as last read, and it cannot be changed.';
+
+  @override
+  String potDomainsNodeOffline(String host) {
+    return '$host is offline. It takes the list when it reconnects, and keeps the one it has until then.';
+  }
+
+  @override
+  String potDomainsNodeOutdated(String host) {
+    return '$host runs a version that does not use this list. Update it.';
+  }
+
+  @override
+  String potDomainsNodeUnconfirmed(String host) {
+    return '$host has not confirmed the list.';
+  }
 }

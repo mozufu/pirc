@@ -17,6 +17,7 @@ import 'settings/devices_page.dart';
 import 'settings/pairing_approval.dart';
 import 'settings/more_pages.dart';
 import 'settings/notifications_page.dart';
+import 'settings/pot_domains_page.dart';
 import 'settings/pots_page.dart';
 import 'settings/providers_page.dart';
 import 'settings/settings_screen.dart';
@@ -242,6 +243,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ('about', const AboutPage()),
         ('providers', const ProvidersPage()),
         ('pots', const PotsSettingsPage()),
+        ('pots/domains', const PotDomainsPage()),
         ('memory', const MemoryPage()),
         ('notifications', const NotificationsPage()),
         ('calendar', const CalendarAccessPage()),

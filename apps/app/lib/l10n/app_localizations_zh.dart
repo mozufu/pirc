@@ -5959,4 +5959,128 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get documentFrameUnavailable => '無法載入這份文件。如果一直發生，提供 pirc 的伺服器可能需要更新。';
+
+  @override
+  String get potDomainsGroup => '網路';
+
+  @override
+  String get potDomainsTitle => '指令可連線的網域';
+
+  @override
+  String get potDomainsSubtitle => '所有 pots 及其工作的終端指令';
+
+  @override
+  String get potDomainsRowNone => '尚未加入';
+
+  @override
+  String potDomainsRowCount(int count) {
+    return '已加入 $count 個';
+  }
+
+  @override
+  String get potDomainsBuiltIn => 'pot 工作內建';
+
+  @override
+  String potDomainsBuiltInCount(int count) {
+    return '$count 個網域';
+  }
+
+  @override
+  String get potDomainsBuiltInNote =>
+      'pot 開出的工作可以用指令連到這些網域。pot 自己的指令連不到其中任何一個，只能連到你加入的網域。';
+
+  @override
+  String get potDomainsAdded => '你加入的';
+
+  @override
+  String get potDomainsEmpty => '尚未加入網域';
+
+  @override
+  String get potDomainsHint => 'example.com 或 *.example.com';
+
+  @override
+  String get potDomainsAdd => '加入網域';
+
+  @override
+  String potDomainsRemove(String domain) {
+    return '移除 $domain';
+  }
+
+  @override
+  String get potDomainsSendNote => '在這裡加入的網域，pot 也能把資料傳過去。';
+
+  @override
+  String get potDomainsWhenNote =>
+      '移除會立即生效，執行中的 agent 也一樣，已開啟的連線會被關閉。新增的網域要到 agent 下次啟動才生效。';
+
+  @override
+  String get potDomainsFormNote =>
+      '只能連 443 連接埠。*.example.com 包含 example.com 底下的子網域，不包含 example.com 本身。';
+
+  @override
+  String get potDomainsMachineNote => '各台主機自己的設定可能另外放行或封鎖網域，這裡不會顯示。';
+
+  @override
+  String get potDomainsReadNote => '這和 pot 設定裡的「可以讀的網址」不同，那一項是用來閱讀網頁。';
+
+  @override
+  String get potDomainsUrl => '只輸入網域名稱，不要包含 https:// 或路徑。';
+
+  @override
+  String potDomainsUseHost(String host) {
+    return '改用 $host';
+  }
+
+  @override
+  String get potDomainsPort => '不要填連接埠，一律使用 443。';
+
+  @override
+  String get potDomainsAddress => '不能加入 IP 位址。';
+
+  @override
+  String get potDomainsLocal => '不能加入 localhost 或區域網路的名稱。';
+
+  @override
+  String get potDomainsSingleLabel => '請輸入完整的網域名稱，例如 example.com。';
+
+  @override
+  String get potDomainsWildcard => '*. 只能放在像 example.com 這樣的網域前面。';
+
+  @override
+  String get potDomainsInvalid => '這不是網域名稱。';
+
+  @override
+  String get potDomainsBuiltInEntry => '這個網域已經在 pot 工作的內建清單裡。';
+
+  @override
+  String get potDomainsDuplicate => '清單裡已經有這個網域。';
+
+  @override
+  String potDomainsFull(int count) {
+    return '清單最多 $count 個網域。移除一個之後才能再加入。';
+  }
+
+  @override
+  String get potDomainsConflict => '清單在別的裝置上改過了。這是目前的清單。';
+
+  @override
+  String get potDomainsSaving => '儲存中';
+
+  @override
+  String get potDomainsOffline => '離線中。這是上次讀到的清單，目前無法修改。';
+
+  @override
+  String potDomainsNodeOffline(String host) {
+    return '$host 離線中。重新連線時才會收到清單，在那之前沿用原本的清單。';
+  }
+
+  @override
+  String potDomainsNodeOutdated(String host) {
+    return '$host 的版本不支援這份清單，請更新。';
+  }
+
+  @override
+  String potDomainsNodeUnconfirmed(String host) {
+    return '$host 尚未確認收到清單。';
+  }
 }

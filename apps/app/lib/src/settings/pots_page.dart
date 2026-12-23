@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/handover_parts.dart';
@@ -18,6 +19,7 @@ import '../connection/hints.dart';
 import '../format.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
+import 'pot_domains_page.dart';
 import 'settings_widgets.dart';
 
 /// The owner's limits for all pots; read again on `pots_changed` (the
@@ -179,6 +181,38 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     }
     ref.invalidate(readerModelProvider);
     if (mounted) setState(() => _readerSaving = false);
+  }
+
+  /// The entry to the domains commands may reach, on a Gateway that keeps
+  /// them.
+  List<Widget> _commandDomains(AppLocalizations l10n) {
+    final offered = ref.watch(
+      knownCapabilitiesProvider.select(
+        (capabilities) => capabilities?.supportsPotCommandDomains ?? false,
+      ),
+    );
+    if (!offered) return const [];
+    final value = ref.watch(potCommandDomainsProvider);
+    final count = value.value?.domains.length;
+    return [
+      GroupLabel(l10n.potDomainsGroup),
+      GroupedList(
+        children: [
+          _ValueRow(
+            key: const ValueKey('pots-command-domains'),
+            title: l10n.potDomainsTitle,
+            value: count == null
+                ? value.hasError
+                      ? l10n.potsReaderModelFailed
+                      : ''
+                : count == 0
+                ? l10n.potDomainsRowNone
+                : l10n.potDomainsRowCount(count),
+            onTap: () => context.push('/settings/pots/domains'),
+          ),
+        ],
+      ),
+    ];
   }
 
   Future<void> _restore(Pot pot) async {
@@ -348,6 +382,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
           key: const ValueKey('pots-reader-error'),
         ),
       GroupNote(l10n.potsReaderModelNote),
+      ..._commandDomains(l10n),
       GroupLabel(l10n.settingsPotsCount(active.length)),
       if (active.isEmpty)
         GroupNote(l10n.potsNone)
