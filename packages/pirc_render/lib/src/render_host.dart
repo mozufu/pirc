@@ -24,6 +24,7 @@ class RenderHost {
     this.mediaBuilder,
     this.filePickerFor,
     this.documentRuntime,
+    this.remoteTab,
   });
 
   /// The fetched document that [context] belongs to, if any. Implementations
@@ -47,6 +48,10 @@ class RenderHost {
   /// canvases stay blank and script form submissions are refused.
   final DocumentRuntime? documentRuntime;
 
+  /// Where content's remote images and media open in a browser tab instead of
+  /// loading in place (the Web build). Null elsewhere.
+  final RenderRemoteTab? remoteTab;
+
   /// The host used where no [RenderHostScope] is in the tree.
   static RenderHost fallback = const RenderHost();
 
@@ -56,6 +61,18 @@ class RenderHost {
 
   RenderDocumentScope? documentScope(BuildContext context) =>
       documentScopeOf?.call(context);
+}
+
+/// How the Web build reaches a remote reference of content.
+class RenderRemoteTab {
+  const RenderRemoteTab({required this.address, required this.open});
+
+  /// The address [reference] would open, or null when content may not open it.
+  final Uri? Function(String reference) address;
+
+  /// Opens [address] in a new tab. Called while the user's tap is handled, so
+  /// that the browser does not block the tab.
+  final void Function(Uri address) open;
 }
 
 typedef RenderMediaBuilder =

@@ -63,14 +63,17 @@ void main() {
       for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
         final host = documentRenderHost(platform: platform);
         expect(host.documentRuntime, isNull);
-        expect(host.mediaBuilder, isNull);
+        // A placeholder, never a player.
+        expect(host.mediaBuilder, nativeLinkedMedia);
+        expect(host.remoteTab, isNull);
       }
-      // The Web build compiles the stub, which has no runtime anywhere.
+      // The Web build compiles its own host, which has no runtime anywhere.
       expect(web.documentRenderHost().documentRuntime, isNull);
       expect(
         web.documentRenderHost(platform: TargetPlatform.android).mediaBuilder,
-        isNull,
+        nativeLinkedMedia,
       );
+      expect(android.remoteTab, isNull);
       // Only a fetched-document view gets the runtime, with its scope.
       expect(
         fetchedDocumentHost(documentScopeOf: (_) => null).documentRuntime,

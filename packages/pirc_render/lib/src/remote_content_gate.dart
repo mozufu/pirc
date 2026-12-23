@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'html_media_spec.dart';
 import 'native_raster_images.dart';
 import 'public_image.dart';
+import 'render_host.dart';
 import 'render_l10n.dart';
 import 'render_theme.dart';
 
@@ -57,7 +59,9 @@ bool nativeRemoteContentSource(Uri uri) =>
 enum NativeRemoteContentKind { image, media }
 
 /// Shows [builder] only once the user activated the placeholder, when the
-/// policy in scope holds remote content back.
+/// policy in scope holds remote content back. Where the host opens remote
+/// content in a browser tab ([RenderHost.remoteTab]), activating does that
+/// instead, and [builder] is never called for held content.
 ///
 /// The placeholder is a Flutter widget owned by the app. Document script,
 /// markup, attributes, CSS and bridge arguments have no way to activate it;
@@ -100,11 +104,89 @@ class _NativeRemoteContentGateState extends State<NativeRemoteContentGate> {
     if (_activated || !NativeRemoteContentPolicy.holdsRemoteContent(context)) {
       return widget.builder(context);
     }
+    final tab = RenderHost.of(context).remoteTab;
+    if (tab != null) {
+      return _tabPlaceholder(
+        tab,
+        [widget.source],
+        alt: widget.alt,
+        kind: widget.kind,
+      );
+    }
     return NativeRemoteContentPlaceholder(
       source: widget.source,
       alt: widget.alt,
       kind: widget.kind,
       onActivate: () => setState(() => _activated = true),
+    );
+  }
+}
+
+/// The stand-in that opens the first of [sources] content may reach, or says
+/// that none can be opened.
+Widget _tabPlaceholder(
+  RenderRemoteTab tab,
+  List<String> sources, {
+  required NativeRemoteContentKind kind,
+  String? alt,
+}) {
+  for (final source in sources) {
+    final address = tab.address(source);
+    if (address == null) continue;
+    return NativeRemoteContentPlaceholder(
+      // The host shown is the one the tab opens, not the one the text reads
+      // like.
+      source: address.toString(),
+      alt: alt,
+      kind: kind,
+      action: NativeRemoteContentAction.openTab,
+      onActivate: () => tab.open(address),
+    );
+  }
+  return NativeRemoteContentPlaceholder(
+    source: sources.first,
+    alt: alt,
+    kind: kind,
+    action: NativeRemoteContentAction.refused,
+  );
+}
+
+/// `<audio>` and `<video>` of content where the host has no player (the Web
+/// and macOS builds): a placeholder, which opens the address in a browser tab
+/// where the host can. Nothing is requested for it here. Media inside a
+/// fetched document is left to that document.
+Widget? nativeLinkedMedia(
+  RenderDocumentScope? scope,
+  NativeHtmlMediaSpec spec,
+  Map<String, String> styles, {
+  String? baseUrl,
+  Object? accountIdentity,
+}) {
+  if (scope != null || spec.candidates.isEmpty) return null;
+  return _NativeLinkedMedia([
+    for (final candidate in spec.candidates)
+      if (!candidate.url.trimLeft().toLowerCase().startsWith('data:'))
+        candidate.url,
+  ]);
+}
+
+class _NativeLinkedMedia extends StatelessWidget {
+  const _NativeLinkedMedia(this.sources);
+
+  /// The remote candidates, in the element's order; empty when it has only
+  /// inline data.
+  final List<String> sources;
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = RenderHost.of(context).remoteTab;
+    if (tab != null && sources.isNotEmpty) {
+      return _tabPlaceholder(tab, sources, kind: NativeRemoteContentKind.media);
+    }
+    return NativeRemoteContentPlaceholder(
+      source: sources.isEmpty ? null : sources.first,
+      kind: NativeRemoteContentKind.media,
+      action: NativeRemoteContentAction.unplayable,
     );
   }
 }
@@ -119,20 +201,40 @@ class _NativeRemoteContentGateState extends State<NativeRemoteContentGate> {
   return (where: tr("this server"), detail: source.trim());
 }
 
+/// What activating a placeholder does.
+enum NativeRemoteContentAction {
+  /// Loads the content in place.
+  load,
+
+  /// Opens the address in a new browser tab.
+  openTab,
+
+  /// Nothing: content may not open this address.
+  refused,
+
+  /// Nothing: this build has no player for the media.
+  unplayable,
+}
+
 /// The inert stand-in for a remote image or media element.
 class NativeRemoteContentPlaceholder extends StatelessWidget {
   const NativeRemoteContentPlaceholder({
     super.key,
     required this.source,
-    required this.onActivate,
+    this.onActivate,
     this.alt,
     this.kind = NativeRemoteContentKind.image,
+    this.action = NativeRemoteContentAction.load,
   });
 
-  final String source;
+  /// The address shown; null when there is none to show.
+  final String? source;
   final String? alt;
   final NativeRemoteContentKind kind;
-  final VoidCallback onActivate;
+  final NativeRemoteContentAction action;
+
+  /// Null when [action] does nothing.
+  final VoidCallback? onActivate;
 
   @override
   Widget build(BuildContext context) {
@@ -147,18 +249,40 @@ class NativeRemoteContentPlaceholder extends StatelessWidget {
       theme.colorScheme.onSurfaceVariant,
     );
     final border = token('border.default', theme.dividerColor);
-    final origin = nativeRemoteContentOrigin(source);
-    final label = kind == NativeRemoteContentKind.image
+    final origin = source == null ? null : nativeRemoteContentOrigin(source!);
+    // A refused address has no host to decide about: the address and the
+    // reason say it.
+    final label = origin == null || action == NativeRemoteContentAction.refused
+        ? null
+        : kind == NativeRemoteContentKind.image
         ? tr("Remote image from {0}", [origin.where])
         : tr("Remote media from {0}", [origin.where]);
+    final line = switch (action) {
+      NativeRemoteContentAction.load => tr("Tap to load"),
+      NativeRemoteContentAction.openTab => tr("Tap to open in a new tab"),
+      NativeRemoteContentAction.refused => tr(
+        "This address cannot be opened here",
+      ),
+      NativeRemoteContentAction.unplayable => tr(
+        "This media cannot be played here.",
+      ),
+    };
+    final tappable = onActivate != null;
     final description = (alt ?? '').trim();
-    final detail = origin.detail.length > 120
+    final detail = origin == null
+        ? null
+        : origin.detail.length > 120
         ? '${origin.detail.substring(0, 117)}...'
         : origin.detail;
     return Semantics(
-      button: true,
-      label: [if (description.isNotEmpty) description, label].join('. '),
-      hint: tr("Tap to load"),
+      container: true,
+      button: tappable,
+      label: [
+        if (description.isNotEmpty) description,
+        ?label,
+        if (!tappable) line,
+      ].join('. '),
+      hint: tappable ? line : null,
       onTap: onActivate,
       excludeSemantics: true,
       child: ConstrainedBox(
@@ -202,27 +326,39 @@ class NativeRemoteContentPlaceholder extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 14, color: primary),
                           ),
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: primary,
+                        if (label != null)
+                          Text(
+                            label,
+                            // A tab leaves the app: the whole host shows,
+                            // however long it is.
+                            maxLines:
+                                action == NativeRemoteContentAction.openTab
+                                ? null
+                                : 1,
+                            overflow:
+                                action == NativeRemoteContentAction.openTab
+                                ? null
+                                : TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: primary,
+                            ),
                           ),
-                        ),
+                        if (detail != null)
+                          Text(
+                            detail,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: secondary),
+                          ),
                         Text(
-                          detail,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: secondary),
-                        ),
-                        Text(
-                          tr("Tap to load"),
+                          line,
                           style: TextStyle(
                             fontSize: 11.5,
-                            color: theme.colorScheme.primary,
+                            color: tappable
+                                ? theme.colorScheme.primary
+                                : secondary,
                           ),
                         ),
                       ],

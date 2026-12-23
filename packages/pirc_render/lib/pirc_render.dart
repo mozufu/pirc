@@ -13,8 +13,9 @@ export 'src/mermaid/native_mermaid.dart' show NativeMermaid;
 export 'src/native_html.dart' show NativeHtmlDocument;
 export 'src/native_markdown.dart' show NativeMarkdown;
 export 'src/native_raster_images.dart' show NativeRasterImages;
+export 'src/public_image.dart' show publicContentAddress;
 export 'src/remote_content_gate.dart'
-    show NativeRemoteContentPolicy, NativeRemoteContentGate;
+    show NativeRemoteContentPolicy, NativeRemoteContentGate, nativeLinkedMedia;
 export 'src/render_host.dart';
 export 'src/render_l10n.dart'
     show
