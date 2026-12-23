@@ -6450,4 +6450,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String potDomainsNodeUnconfirmed(String host) {
     return '$host has not confirmed the list.';
   }
+
+  @override
+  String get devicePhoneTitle => 'Pair a phone';
+
+  @override
+  String get devicePhoneStepOpen => 'Open pirc on the phone.';
+
+  @override
+  String devicePhoneStepScan(String scan, String next) {
+    return 'Tap “$scan”, then “$next”.';
+  }
+
+  @override
+  String get devicePhoneStepApprove =>
+      'Approve in a signed-in browser (the app opens one), then type the 6-digit code into the app.';
+
+  @override
+  String devicePhoneQr(String address) {
+    return 'QR code of the Gateway address $address';
+  }
+
+  @override
+  String devicePhoneUnreachable(String host) {
+    return 'A phone cannot reach $host: it names the computer you are on. Open this page at the address your phone uses, then scan.';
+  }
+
+  @override
+  String get devicePhoneNotHttps =>
+      'The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.';
+
+  @override
+  String get devicePhoneLinkHint =>
+      'Another way: a one-time link for the new device to open or scan.';
 }

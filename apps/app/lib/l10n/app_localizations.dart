@@ -10921,6 +10921,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{host} has not confirmed the list.'**
   String potDomainsNodeUnconfirmed(String host);
+
+  /// No description provided for @devicePhoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair a phone'**
+  String get devicePhoneTitle;
+
+  /// No description provided for @devicePhoneStepOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open pirc on the phone.'**
+  String get devicePhoneStepOpen;
+
+  /// No description provided for @devicePhoneStepScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap “{scan}”, then “{next}”.'**
+  String devicePhoneStepScan(String scan, String next);
+
+  /// No description provided for @devicePhoneStepApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve in a signed-in browser (the app opens one), then type the 6-digit code into the app.'**
+  String get devicePhoneStepApprove;
+
+  /// No description provided for @devicePhoneQr.
+  ///
+  /// In en, this message translates to:
+  /// **'QR code of the Gateway address {address}'**
+  String devicePhoneQr(String address);
+
+  /// No description provided for @devicePhoneUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'A phone cannot reach {host}: it names the computer you are on. Open this page at the address your phone uses, then scan.'**
+  String devicePhoneUnreachable(String host);
+
+  /// No description provided for @devicePhoneNotHttps.
+  ///
+  /// In en, this message translates to:
+  /// **'The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.'**
+  String get devicePhoneNotHttps;
+
+  /// No description provided for @devicePhoneLinkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Another way: a one-time link for the new device to open or scan.'**
+  String get devicePhoneLinkHint;
 }
 
 class _AppLocalizationsDelegate

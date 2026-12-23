@@ -6080,4 +6080,35 @@ class AppLocalizationsZh extends AppLocalizations {
   String potDomainsNodeUnconfirmed(String host) {
     return '$host 尚未確認收到清單。';
   }
+
+  @override
+  String get devicePhoneTitle => '配對手機';
+
+  @override
+  String get devicePhoneStepOpen => '在手機開啟 pirc。';
+
+  @override
+  String devicePhoneStepScan(String scan, String next) {
+    return '點「$scan」，再按「$next」。';
+  }
+
+  @override
+  String get devicePhoneStepApprove => '在已登入的瀏覽器核准（App 會自動開啟），再把 6 位數代碼輸入 App。';
+
+  @override
+  String devicePhoneQr(String address) {
+    return 'Gateway 網址 $address 的 QR 碼';
+  }
+
+  @override
+  String devicePhoneUnreachable(String host) {
+    return '手機連不到 $host，它指的是你現在用的這台電腦。請改用手機連得到的網址開啟這個頁面，再掃描。';
+  }
+
+  @override
+  String get devicePhoneNotHttps =>
+      '手機 App 需要 HTTPS，而這個頁面是 HTTP 網址。請改用 Gateway 的 HTTPS 網址開啟，再掃描。';
+
+  @override
+  String get devicePhoneLinkHint => '另一種方式：產生一次性的配對連結，讓新裝置開啟或掃描。';
 }

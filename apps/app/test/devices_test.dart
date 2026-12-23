@@ -519,7 +519,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
       expect(find.text('Tablet is ready'), findsOneWidget);
-      expect(find.byType(QrImageView), findsOneWidget);
+      // The page has a code of its own: the address a phone scans.
+      final linkCode = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(QrImageView),
+      );
+      expect(linkCode, findsOneWidget);
       expect(find.textContaining('shown only once'), findsOneWidget);
       expect(find.textContaining('works until'), findsOneWidget);
       final link = tester
@@ -535,7 +540,7 @@ void main() {
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pair-link')), findsNothing);
-      expect(find.byType(QrImageView), findsNothing);
+      expect(linkCode, findsNothing);
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
         expect(

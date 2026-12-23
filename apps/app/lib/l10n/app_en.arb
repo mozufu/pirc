@@ -4076,5 +4076,37 @@
         "type": "String"
       }
     }
-  }
+  },
+  "devicePhoneTitle": "Pair a phone",
+  "devicePhoneStepOpen": "Open pirc on the phone.",
+  "devicePhoneStepScan": "Tap “{scan}”, then “{next}”.",
+  "@devicePhoneStepScan": {
+    "placeholders": {
+      "scan": {
+        "type": "String"
+      },
+      "next": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePhoneStepApprove": "Approve in a signed-in browser (the app opens one), then type the 6-digit code into the app.",
+  "devicePhoneQr": "QR code of the Gateway address {address}",
+  "@devicePhoneQr": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePhoneUnreachable": "A phone cannot reach {host}: it names the computer you are on. Open this page at the address your phone uses, then scan.",
+  "@devicePhoneUnreachable": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePhoneNotHttps": "The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.",
+  "devicePhoneLinkHint": "Another way: a one-time link for the new device to open or scan."
 }

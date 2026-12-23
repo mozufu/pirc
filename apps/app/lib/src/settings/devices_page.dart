@@ -13,6 +13,7 @@ import '../connection/hints.dart';
 import '../format.dart';
 import '../plain_text.dart';
 import 'management_access.dart';
+import 'pair_phone_panel.dart';
 import 'settings_widgets.dart';
 
 /// Paired devices and the revocations a node has not applied yet, read with
@@ -164,7 +165,8 @@ class AccessCard extends ConsumerWidget {
 /// owner's session ([AccessState.browser]): no grant is asked for, and the
 /// link is made for the origin the page is served from. The link holds the
 /// device token: it lives only in the dialog that shows it and is never
-/// stored or logged.
+/// stored or logged. The Web page also shows how a phone pairs with a browser
+/// ([PairPhonePanel]).
 class DevicesPage extends ConsumerStatefulWidget {
   const DevicesPage({super.key});
 
@@ -315,15 +317,23 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
           children.add(const SettingsLoading());
       }
     }
+    // On Web a phone pairs from the panel (v2). The one-time link below it
+    // (v1) stays until M11 removes it, and says how it differs.
+    final web = ref.watch(isWebProvider);
+    if (web) children.add(const PairPhonePanel());
     if (access.covers('devices:pair')) {
       gap();
       children.add(
         GroupedList(
           children: [
             GroupedRow(
-              leading: const SettingsLeadingIcon(LucideIcons.qrCode),
+              leading: SettingsLeadingIcon(
+                web ? LucideIcons.link : LucideIcons.qrCode,
+              ),
               title: l10n.devicePair,
               wrapTitle: true,
+              subtitle: web ? l10n.devicePhoneLinkHint : null,
+              wrapSubtitle: true,
               onTap: _blocked ? null : _pair,
             ),
           ],
