@@ -10,6 +10,7 @@ use pirc_protocol::{
 };
 use tokio::sync::watch;
 
+use crate::claude_token::{CLAUDE_TOKEN_REFUSED, carries_claude_token};
 use crate::errors::safe_inference_error;
 use pirc_llm::{
     Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, Route, RunRequest,
@@ -218,6 +219,10 @@ impl Inference {
         let (provider, model) = (&resolved.provider, &resolved.model);
         if cancel.has_changed().unwrap_or(true) {
             return fail(message, &cancel, "Aborted");
+        }
+        // The one way out for every transport: nothing is built or sent.
+        if carries_claude_token(provider, model, resolved.api_key.as_deref()) {
+            return fail(message, &cancel, CLAUDE_TOKEN_REFUSED);
         }
         let api = model.api.unwrap_or(provider.api);
         message.api = api_name(api).to_owned();

@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use super::BackendError;
 use crate::catalog::{CatalogModel, catalog_models};
+use crate::claude_token::{CLAUDE_TOKEN_REFUSED, is_claude_token};
 use crate::inference::{Inference, Resolved};
 
 /// The editable model fields the settings UI round-trips (`UiModel`).
@@ -409,6 +410,13 @@ pub async fn discover_models(
     target: &ProbeTarget<'_>,
     known: impl Fn(&str) -> Option<&'static CatalogModel>,
 ) -> Result<Vec<DiscoveredModel>, BackendError> {
+    if target.api_key.is_some_and(is_claude_token) {
+        return Err(BackendError::new(
+            400,
+            "invalid_input",
+            CLAUDE_TOKEN_REFUSED,
+        ));
+    }
     let base = target.base_url.trim_end_matches('/');
     let anthropic = target.api == ModelApi::AnthropicMessages;
     let url = if let Some(url) = opencode_models_url(base) {

@@ -31,6 +31,7 @@ pub use oauth::flows::{BoxFuture, Endpoints, LoginHooks, Prompt};
 pub use oauth::{OAUTH_PROVIDERS, OAuthProviderInfo};
 
 use crate::catalog::{CatalogModel, catalog_models, catalog_providers};
+use crate::claude_token::{CLAUDE_TOKEN_REFUSED, is_claude_token};
 use crate::inference::{Inference, Resolve, Resolved};
 use crate::models_file::public_models;
 
@@ -564,6 +565,9 @@ impl BackendService {
         models: &[schema::UiModelInput],
         api_key: Option<String>,
     ) -> Result<Provider, BackendError> {
+        if api_key.as_deref().is_some_and(is_claude_token) {
+            return Err(invalid(CLAUDE_TOKEN_REFUSED));
+        }
         let mut known: &[CatalogModel] = &[];
         let mut catalog_routes = false;
         if let Some(preset) = &connection.preset {

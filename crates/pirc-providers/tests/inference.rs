@@ -884,3 +884,62 @@ async fn server_capture() -> (String, tokio::sync::mpsc::UnboundedReceiver<Value
     });
     (base, rx)
 }
+
+/// A Claude subscription token is refused before any route builds a request,
+/// wherever it was configured: as the key, or in a header of the provider or
+/// the model, which a models file can set.
+#[tokio::test]
+async fn a_claude_subscription_token_is_never_sent() {
+    let (base, shared) = server(Mode::Text).await;
+    let inference = Inference::with_cache_retention(false);
+    let token = "sk-ant-oat01-never-sent";
+    for (api, pi_provider, _) in ROUTES {
+        for place in ["key", "providerHeader", "modelHeader", "envReference"] {
+            let mut configured = models(&base, api);
+            let provider = configured.providers.get_mut("fake").unwrap();
+            provider.pi_provider = pi_provider.map(str::to_owned);
+            match place {
+                "key" => provider.api_key = Some(format!(" {token}")),
+                "providerHeader" => {
+                    provider
+                        .headers
+                        .insert("authorization".into(), format!("Bearer {token}"));
+                }
+                "modelHeader" => {
+                    provider.models[0].headers =
+                        Some([("x-api-key".to_owned(), token.to_owned())].into());
+                }
+                _ => {
+                    let dir = tempfile::tempdir().unwrap();
+                    let file = dir.path().join("models.json");
+                    let mut source = serde_json::to_value(&configured).unwrap();
+                    let source_provider = source["providers"]["fake"].as_object_mut().unwrap();
+                    source_provider.remove("apiKey");
+                    source_provider.insert("apiKeyEnv".into(), json!("PIRC_TEST_KEY"));
+                    std::fs::write(&file, source.to_string()).unwrap();
+                    configured = pirc_providers::load_models_file(
+                        &file,
+                        &|name| (name == "PIRC_TEST_KEY").then(|| token.to_owned()),
+                        dir.path(),
+                    )
+                    .unwrap()
+                    .unwrap();
+                    assert_eq!(
+                        pirc_providers::claude_token_providers(&configured),
+                        ["fake"]
+                    );
+                }
+            }
+            let message = inference
+                .run(&configured, &request(), "node", &mut ignore)
+                .await;
+            assert_eq!(message.stop_reason, StopReason::Error, "{api} {place}");
+            assert_eq!(
+                message.error_message.as_deref(),
+                Some(pirc_providers::CLAUDE_TOKEN_REFUSED),
+                "{api} {place}"
+            );
+        }
+    }
+    assert_eq!(shared.requests.load(Ordering::SeqCst), 0);
+}

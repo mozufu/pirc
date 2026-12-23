@@ -269,6 +269,17 @@ impl App {
         serde_json::to_value(models).unwrap_or_default()
     }
 
+    /// Names the providers whose requests are refused for carrying a Claude
+    /// subscription token, so the log says why they fail.
+    pub fn warn_refused_models(&self) {
+        for provider in pirc_providers::claude_token_providers(&self.models()) {
+            crate::log::warn(&format!(
+                "provider {provider} is not used: {}",
+                pirc_providers::CLAUDE_TOKEN_REFUSED
+            ));
+        }
+    }
+
     /// Re-read `PIRC_MODELS_FILE` (SIGHUP): in-flight inference ends, nodes
     /// get the new catalog (the change hook). A bad file keeps the previous
     /// providers.
@@ -279,9 +290,11 @@ impl App {
             &|name| env.get(name).map(str::to_owned),
             &env.home(),
         ) {
-            Ok(models) => self
-                .backends
-                .set_baseline(models.unwrap_or_else(empty_models)),
+            Ok(models) => {
+                self.backends
+                    .set_baseline(models.unwrap_or_else(empty_models));
+                self.warn_refused_models();
+            }
             // The same message a bad file stops the gateway with at startup.
             Err(error) => crate::log::error(&format!(
                 "models reload failed; keeping the previous providers: {error}"

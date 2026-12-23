@@ -158,6 +158,7 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
         log::warn(&warning.to_string());
     }
     let app = app::App::try_new(config, db, backends, catalog).map_err(|e| e.to_string())?;
+    app.warn_refused_models();
     // Everything that can refuse to start does so before the port is bound.
     features::start(&app)?;
     app.devices.start_sweeper();

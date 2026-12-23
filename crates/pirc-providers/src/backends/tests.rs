@@ -1488,3 +1488,63 @@ async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
         TextVerbosity::Low
     );
 }
+
+// ---- the removed Claude subscription sign-in ----
+
+const CLAUDE_ACCESS: &str = "sk-ant-oat01-stored-access";
+
+fn write_store(dir: &Path, store: &Value) -> PathBuf {
+    let file = dir.join("backends/settings.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, serde_json::to_vec(store).unwrap()).unwrap();
+    file
+}
+
+#[tokio::test]
+async fn refuses_a_claude_token_given_as_an_api_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = json!({ "id": "m", "contextWindow": 1000, "maxTokens": 100,
+        "reasoning": false, "input": ["text"] });
+    let form = |key: Option<&str>| {
+        let mut body = json!({ "api": "anthropic-messages",
+            "baseUrl": "https://api.anthropic.com", "models": [{ "id": "m" }] });
+        if let Some(key) = key {
+            body["apiKey"] = json!(key);
+        }
+        body
+    };
+    // Saved by an earlier version: the store still opens.
+    write_store(
+        dir.path(),
+        &json!({ "version": 1, "oauth": {}, "providers": { "old": {
+            "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+            "apiKey": CLAUDE_ACCESS, "models": [model] } } }),
+    );
+    let (backends, changes) = service(dir.path());
+    let refused = invalid(CLAUDE_TOKEN_REFUSED);
+    assert_eq!(
+        backends
+            .save_provider("new", &form(Some(CLAUDE_ACCESS)), true)
+            .unwrap_err(),
+        refused
+    );
+    // Keeping the saved key is entering it again.
+    assert_eq!(
+        backends
+            .save_provider("old", &form(None), false)
+            .unwrap_err(),
+        refused
+    );
+    let mut probe = form(Some(CLAUDE_ACCESS));
+    probe.as_object_mut().unwrap().remove("models");
+    assert_eq!(backends.discover(&probe).await.unwrap_err(), refused);
+    let mut test = form(Some(CLAUDE_ACCESS));
+    test.as_object_mut().unwrap().remove("models");
+    test["model"] = json!({ "id": "m" });
+    assert_eq!(backends.test_provider(&test).await.unwrap_err(), refused);
+    assert_eq!(changes.load(Ordering::SeqCst), 0);
+    // A real key replaces it.
+    backends
+        .save_provider("old", &form(Some("sk-ant-api03-new")), false)
+        .unwrap();
+}
