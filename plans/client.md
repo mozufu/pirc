@@ -272,6 +272,26 @@ documents and script-bearing HTML are shown by the browser in a sandboxed iframe
 access to the app's cookies, storage or API). The 7.2 MB Canvas-text WebAssembly and
 the script runtime bundle are not shipped to Web.
 
+The frame (`DocumentFrameView`, `apps/app/lib/src/document_frame.dart`; M11 step 5) is
+built and tested, and nothing in the app opens it.
+
+- It is the static page `web/sandbox.html`, sent with headers of its own
+  (`sandbox allow-scripts; frame-ancestors 'self'` and `Connection-Allowlist: ()`,
+  [reverse proxy](../docs/deploy/reverse-proxy.md#the-frame-for-agent-html)). A frame
+  made of the app's markup would keep the app's policy and run no script. The app's
+  page may frame that one address (`frame-src`, added by `flutter_bootstrap.js`), so a
+  document cannot move its frame elsewhere.
+- The frame never gets network. The page's policy stops what a document would load.
+  Connection hints, prerendering and WebRTC are outside such a policy, so the page
+  takes a document only when the browser shows that `Connection-Allowlist` holds
+  its requests and WebRTC back: Chromium 157 or newer (measured with 152 to 159).
+  Other browsers say that the document is not shown.
+- The page takes one document, once. Only its height comes back, which the app clamps
+  and applies at most ten times a second.
+- The document is laid out in standards mode and keeps its own colours, on white in
+  both themes. While something of the app lies over the frame, the frame takes no
+  pointer and no focus. Tab goes into the document and out of it again.
+
 **Addresses in message content** (P34). Content never makes the app ask for
 anything by itself: a remote image or media is a placeholder that shows the
 alternative text, the host and the address until the user acts on it, and inline
@@ -390,6 +410,9 @@ Marked **done** below; the rest stays for M11.
   subscription after three ([Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)),
   so there the worker shows that notification for each such push, whatever windows
   are open.
+- **Done.** The frame for agent HTML (see Rendering). `web/sandbox.html` is in the
+  bundle and not among the service worker's files: the worker leaves it to the
+  network, because it must always come with the server's headers.
 - **Done.** Web Push in the app (M11): Settings → Notifications on the Web turns it on
   and off for this browser, with the categories, quiet hours and summary time of its
   target and Send test. What it shows comes from the browser and the Gateway
