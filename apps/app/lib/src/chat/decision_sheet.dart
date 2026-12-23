@@ -418,6 +418,8 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
     return DecisionSheetBody(
       pot: pot,
       title: l10n.budgetSheetTitle(potName),
+      // "Asks for" fills the narrower default.
+      labelWidth: 72,
       rows: [
         SheetFact(
           l10n.budgetRowAsk,
