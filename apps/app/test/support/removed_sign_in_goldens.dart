@@ -5,10 +5,10 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 
-import '../settings_pots_test.dart' show PotsSettingsFixture;
 import 'chat_fixtures.dart';
 import 'fonts.dart';
 import 'harness.dart';
+import 'pot_domains_fixtures.dart';
 import 'session_fixture.dart';
 import 'work_fixtures.dart';
 
@@ -241,7 +241,8 @@ void removedSignInGoldens(String language, {String? textFont}) {
       });
 
       Future<void> pots(WidgetTester tester) async {
-        final fixture = PotsSettingsFixture()
+        // With the command domains row that follows the reader model.
+        final fixture = PotDomainsFixture()
           ..readerModel = {'provider': _removed, 'model': _long};
         for (final (index, id) in const [(0, 'claude-opus-5'), (1, _long)]) {
           fixture.pots[index]['models'] = {
