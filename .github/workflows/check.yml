@@ -319,6 +319,7 @@ jobs:
           --test sandbox_native --test sandbox_registry --test sandbox_persistence --test agent_process_privacy
           --test sandbox_linux_readonly --test sandbox_linux_agent
           --test sandbox_linux_panel_git --test sandbox_network --test sandbox_linux_processes
+          --test sandbox_linux_claude
           -- --nocapture
         env:
           PIRC_PROCESS_SCOPE_REQUIRED: '1'
@@ -330,6 +331,9 @@ jobs:
           cargo test --locked -p pirc-node --lib checkpoints::api::tests -- --test-threads=1
           cargo test --locked -p pirc-node --test checkpoint_capture --test checkpoint_recovery --test checkpoint_safety -- --test-threads=1
           cargo test --locked -p pirc-conformance --test checkpoints -- --test-threads=1
+          # A Claude Code conversation over the same processes, with a script
+          # in place of the installed program.
+          cargo test --locked -p pirc-conformance --test claude_code -- --nocapture
         env:
           PIRC_CONFORMANCE_BIN_DIR: target/debug
           PIRC_CONFORMANCE_REQUIRED: '1'
