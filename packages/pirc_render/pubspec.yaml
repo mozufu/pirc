@@ -21,6 +21,7 @@ dependencies:
   lucide_icons_flutter: ^3.0.0
   markdown: ^7.3.1
   re_highlight: ^0.0.3
+  web: ^1.1.0
   xml: 7.0.1
 dev_dependencies:
   flutter_test:

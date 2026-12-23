@@ -5,6 +5,10 @@ import 'package:flutter/painting.dart';
 
 import 'public_image_fetch.dart';
 
+/// The address content may open in a browser tab: none here, since only the
+/// Web build runs in one (`public_image_web.dart`).
+Uri? publicContentAddress(String reference) => null;
+
 /// The one provider every remote image of the app is loaded through (the
 /// Android and macOS builds): a message names the address, so the bytes come
 /// only from a public address, with every redirect checked

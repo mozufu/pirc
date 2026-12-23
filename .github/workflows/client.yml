@@ -75,6 +75,15 @@ jobs:
         working-directory: ${{ matrix.member }}
         run: flutter test --no-pub
 
+      # The Web build's address rules need a browser's URL parser; everything
+      # else of them runs on the VM above. A suite that cannot load hangs
+      # instead of failing, hence the time limit.
+      - name: Web address rules in Chrome
+        if: matrix.member == 'packages/pirc_render'
+        timeout-minutes: 5
+        working-directory: ${{ matrix.member }}
+        run: flutter test --no-pub --platform chrome test/public_image_web_test.dart
+
   build:
     name: Debug APKs and Web build
     runs-on: ubuntu-latest
