@@ -906,20 +906,15 @@ fn merge(baseline: &Models, state: &DiskState) -> Models {
         .default_model
         .as_ref()
         .or(baseline.default_model.as_ref());
-    let mut merged = Models {
+    // A default whose model is gone stays the default: whoever would use it
+    // is told it is unavailable instead of being given another model.
+    let default_model = preferred.cloned();
+    Models {
         providers,
-        default_model: None,
+        default_model,
         inference: None,
         question_language: None,
-    };
-    // A default from the removed sign-in stays the default: whoever would use
-    // it is told it is gone instead of being given another model.
-    merged.default_model = preferred
-        .filter(|reference| {
-            has_model(&merged.providers, reference) || merged.removed_sign_in(&reference.provider)
-        })
-        .cloned();
-    merged
+    }
 }
 
 /// Write `state` to `file` through a fresh 0600 temporary file, fsync and

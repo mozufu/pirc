@@ -155,6 +155,19 @@ async fn accepts_one_durable_public_pending_session_without_commands_or_leases()
     );
 }
 #[tokio::test]
+async fn an_unavailable_default_is_refused_and_never_replaced_by_another_model() {
+    let (app, _dir) = disk_app();
+    app.backends.set_baseline(serde_json::from_value(json!({"providers":{"fake":{"api":"openai-completions","baseUrl":"https://model.invalid","models":[{"id":"m","contextWindow":10000,"maxTokens":1000,"reasoning":true,"input":["text"]}]}},"defaultModel":{"provider":"fake","id":"gone"}})).unwrap());
+    register(&app);
+    prepared(&app, false);
+    let error = accept_intent(&app, &identity(), "draft-1")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "model_unavailable");
+    assert_eq!(count(&app.db.lock(), "sessions"), 0);
+}
+
+#[tokio::test]
 async fn missing_corrupt_expired_or_mismatched_files_do_not_cross_acceptance() {
     for case in 0..4 {
         let (app, _dir) = app();

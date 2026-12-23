@@ -1629,3 +1629,35 @@ async fn refuses_a_claude_token_given_as_an_api_key() {
         .save_provider("old", &form(Some("sk-ant-api03-new")), false)
         .unwrap();
 }
+
+/// A model that leaves its backend's list stays the default it was chosen as:
+/// the choice is reported as unavailable, and no other model is promoted.
+#[test]
+fn a_default_whose_model_is_gone_is_kept_and_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let lan = |models: Value| {
+        json!({ "api": "openai-completions",
+        "baseUrl": "http://192.168.1.5:8080/v1", "models": models })
+    };
+    backends
+        .save_provider("lan", &lan(json!([{ "id": "old" }, { "id": "new" }])), true)
+        .unwrap();
+    let chosen = json!({ "provider": "lan", "id": "old" });
+    backends.set_default(&chosen).unwrap();
+    backends
+        .save_provider("lan", &lan(json!([{ "id": "new" }])), false)
+        .unwrap();
+    let kept = backends.models().default_model.clone().unwrap();
+    assert_eq!((kept.provider.as_str(), kept.id.as_str()), ("lan", "old"));
+    assert_eq!(backends.snapshot()["defaultModel"]["id"], "old");
+    // It cannot be chosen again, and choosing another replaces it.
+    assert_eq!(
+        backends.set_default(&chosen).unwrap_err(),
+        invalid("Model is not configured")
+    );
+    backends
+        .set_default(&json!({ "provider": "lan", "id": "new" }))
+        .unwrap();
+    assert_eq!(backends.models().default_model.clone().unwrap().id, "new");
+}

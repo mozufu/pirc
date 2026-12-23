@@ -19,9 +19,11 @@ or certify account access to every model. Existing configured models and default
 are preserved. Choose **Discover** or edit the backend to adopt a new model.
 
 Models that this release dropped but that their providers still serve stay in the
-list; `scripts/catalog/retained.json` records why, model by model group. Models a
-provider has retired are gone: a saved setting that names one is shown as
-unavailable until you choose another, and no other model is used in its place.
+list; `scripts/catalog/retained.json` records why, model by model group. A model
+a provider has retired is gone from the list. A session or a default model that
+still names it keeps that name and is refused as unavailable until you choose
+another; only the fallbacks you configured yourself (a pot's fallback models, or
+a role's model patterns) take over.
 
 The catalog also carries each model's public price, including the higher rates
 some providers charge for long prompts, for the usage page and pot budgets.
