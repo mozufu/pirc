@@ -88,11 +88,20 @@ TextStyle? formFieldStyle(BuildContext context, {double? size}) => Theme.of(
   context,
 ).textTheme.bodyMedium?.copyWith(fontSize: size ?? PircType.row.size);
 
+/// The field of a grouped row, without a box of its own: the row is its shape
+/// and the caret its sign of focus. Every border is named, since the theme
+/// fills in the ones left null.
 InputDecoration plainField(BuildContext context, String hint) {
   final colors = PircColorTokens.of(context);
   return InputDecoration.collapsed(
     hintText: hint,
     hintStyle: TextStyle(color: colors['text.faint']),
+  ).copyWith(
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+    disabledBorder: InputBorder.none,
+    errorBorder: InputBorder.none,
+    focusedErrorBorder: InputBorder.none,
   );
 }
 
