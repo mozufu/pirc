@@ -391,6 +391,17 @@ server {
     client_max_body_size 12m;
   }
 
+  # The frame for HTML an agent wrote has headers of its own (reverse-proxy.md).
+  location = /sandbox.html {
+    auth_request /_pirc_auth;
+    add_header Content-Security-Policy "sandbox allow-scripts; frame-ancestors 'self'" always;
+    add_header Connection-Allowlist "()" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Cache-Control "no-cache" always;
+  }
+
   location / {
     auth_request /_pirc_auth;
     try_files $uri $uri/ /index.html;

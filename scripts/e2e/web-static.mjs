@@ -2,9 +2,10 @@
  * (scripts/e2e/README.md).
  *
  * The server answers like the nginx of `nix/module.nix`: the same response
- * headers (read from the module, so they cannot drift), no validators, and
- * `index.html` for every path that names no file. It is used as the `fallback`
- * of `startAdapter`, so `/api/` and `/node/` never reach it.
+ * headers (read from the module, so they cannot drift), those of its own for
+ * `sandbox.html`, no validators, and `index.html` for every other path that
+ * names no file. It is used as the `fallback` of `startAdapter`, so `/api/` and
+ * `/node/` never reach it.
  */
 import { cpSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -28,12 +29,15 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-/** The headers nginx sends with every static file: the `add_header` lines of
- * `staticHeaders` and `staticCaching` in nix/module.nix. */
-export function staticHeaders() {
+/** The one file with headers of its own. */
+const FRAME_PAGE = '/sandbox.html';
+
+/** The headers nginx sends with a static file: the `add_header` lines of
+ * `blocks` in nix/module.nix. */
+function moduleHeaders(blocks) {
   const module = readFileSync(path.join(repoRoot, 'nix/module.nix'), 'utf8');
   const headers = {};
-  for (const name of ['staticHeaders', 'staticCaching']) {
+  for (const name of blocks) {
     const block = new RegExp(`\\n\\s*${name} = ''\\n([\\s\\S]*?)\\n\\s*'';`).exec(module);
     if (!block) throw new Error(`${name} not found in nix/module.nix`);
     const lines = [...block[1].matchAll(/add_header (\S+) "([^"]*)" always;/g)];
@@ -43,10 +47,18 @@ export function staticHeaders() {
   return headers;
 }
 
+/** Those of every static file but [FRAME_PAGE]. */
+export const staticHeaders = () => moduleHeaders(['staticHeaders', 'staticCaching']);
+
+/** Those of the sandboxed page for agent HTML. */
+export const frameHeaders = () => moduleHeaders(['sandboxHeaders', 'staticCaching']);
+
 /** The request handler for the bundle in `dir`. `serve(dir)` puts another
- * build in its place, as a deploy does; `requests` lists the paths asked for. */
-export function staticApp(dir) {
-  const headers = staticHeaders();
+ * build in its place, as a deploy does; `requests` lists the addresses asked
+ * for. `frame` replaces the headers of the sandboxed page, as a server that is not
+ * configured for it would. */
+export function staticApp(dir, { frame = frameHeaders() } = {}) {
+  const shared = staticHeaders();
   let root = path.resolve(dir);
   const requests = [];
   const fileOf = (pathname) => {
@@ -62,13 +74,21 @@ export function staticApp(dir) {
   };
   const handler = (req, res) => {
     const { pathname } = new URL(req.url, 'http://static.invalid');
-    requests.push(pathname);
+    requests.push(req.url);
+    const headers = pathname === FRAME_PAGE ? frame : shared;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, headers);
       res.end();
       return;
     }
-    const file = fileOf(pathname) ?? path.join(root, 'index.html');
+    // nginx has no fallback for the frame's page.
+    const file =
+      fileOf(pathname) ?? (pathname === FRAME_PAGE ? undefined : path.join(root, 'index.html'));
+    if (!file) {
+      res.writeHead(404, headers);
+      res.end();
+      return;
+    }
     const body = readFileSync(file);
     res.writeHead(200, {
       ...headers,

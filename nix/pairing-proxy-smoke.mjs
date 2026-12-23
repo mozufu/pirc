@@ -1,7 +1,8 @@
 // The two pairing routes through the module's nginx (nix/pairing-proxy-test.nix).
 // Runs as the VM test driver user (root). Forward auth is the fixture below.
 //   exchange: a real Gateway behind nginx; pair from nothing.
-//   headers:  a recorder instead of the Gateway; what nginx passes on.
+//   headers:  a recorder instead of the Gateway; what nginx passes on, and what
+//             it sends static files with.
 //   limits:   the recorder again, with fresh rate limit zones.
 //   closed:   the module with exposePairingRoutes = false.
 import assert from 'node:assert/strict';
@@ -304,6 +305,42 @@ async function headers() {
   assert.equal(huge.status, 414);
   passed('every other path needs the login or is refused');
   server.close();
+  await staticFiles();
+}
+
+/** The static app as nginx sends it: no file may be framed but the frame for
+ * agent HTML, which only the app may frame and which has no network. */
+async function staticFiles() {
+  const signedIn = { cookie: SESSION };
+  const common = { 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' };
+  const checked = async (path, wanted) => {
+    const answer = await send('GET', path, { headers: signedIn });
+    assert.equal(answer.status, 200, `${path}: ${answer.status}`);
+    for (const [name, value] of Object.entries({ ...common, ...wanted })) {
+      // A header sent twice reads as both values here, and fails.
+      assert.equal(answer.headers[name], value, `${path}: ${name}`);
+    }
+    return answer;
+  };
+  for (const path of ['/sandbox.html', '/sandbox.html?x=1']) {
+    const page = await checked(path, {
+      'content-security-policy': "sandbox allow-scripts; frame-ancestors 'self'",
+      'connection-allowlist': '()',
+      'x-frame-options': 'SAMEORIGIN',
+      'cache-control': 'no-cache',
+    });
+    assert.match(page.text, /pirc:document/, `${path} is not the frame's page`);
+  }
+  for (const path of ['/', '/index.html', '/flutter_bootstrap.js', '/main.dart.js', '/sw.js']) {
+    const file = await checked(path, {
+      'content-security-policy': "frame-ancestors 'none'",
+      'x-frame-options': 'DENY',
+      'cache-control': 'no-cache',
+    });
+    assert.equal(file.headers['connection-allowlist'], undefined, path);
+  }
+  assert.equal((await send('GET', '/sandbox.html')).status, 401);
+  passed('sandbox.html alone may be framed, has no network and needs the login like the rest');
 }
 
 async function limits() {

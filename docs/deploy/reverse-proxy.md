@@ -7,6 +7,7 @@ The gateway has no login of its own. It trusts an identity header **only** from 
 | Path                                             | Forward auth | Identity header                | Notes                                                                                    |
 | ------------------------------------------------ | ------------ | ------------------------------ | ---------------------------------------------------------------------------------------- |
 | `/` (static web bundle)                          | yes          | not needed                     | Serve the Flutter Web build ([Web bundle](#web-bundle)) with a fallback to `index.html`. |
+| `/sandbox.html`                                  | yes          | not needed                     | One file of the bundle, with [headers of its own](#the-frame-for-agent-html).            |
 | `/api/…`, browser requests                       | yes          | **set** from the auth response | HTTP and WebSocket (`/api/events`, terminal and browser streams). Long-lived upgrades.   |
 | `/api/…` with `Authorization: Bearer pirc_dev_…` | **no**       | **stripped**                   | Phone device tokens; the gateway validates them itself.                                  |
 | `POST /api/pairing/requests`                     | **no**       | **stripped**                   | An app with no token asks to pair ([Pairing routes](#pairing-routes)).                   |
@@ -23,7 +24,7 @@ Rules that hold for every route:
 - Use TLS end to end from the client to the proxy. The proxy → gateway hop is plain HTTP on loopback or a private interface.
 - Do not expose the gateway or the proxy on the public Internet (no Tailscale Funnel). Forward auth is a second factor for a private network, not an Internet-facing login.
 - Static serving: send `Cache-Control: no-cache` (store, but revalidate) with every file. The Flutter Web build has no content-hashed file names (`main.dart.js`, `flutter_bootstrap.js`, `canvaskit/` and `assets/` keep their names from build to build), so nothing may be cached for long, and a stale entry file would pair a new page with old code. See [Web bundle](#web-bundle).
-- Send the [security response headers](#security-response-headers) with the static app.
+- Send the [security response headers](#security-response-headers) with the static app, and `sandbox.html` with [its own](#the-frame-for-agent-html).
 
 ## Web bundle
 
@@ -206,6 +207,20 @@ server {
     if_modified_since off;
   }
 
+  # The sandboxed page for HTML an agent wrote ("The frame for agent HTML"):
+  # the one file with these headers, and without the fallback to index.html.
+  location = /sandbox.html {
+    auth_request /_pirc_auth;
+    add_header Content-Security-Policy "sandbox allow-scripts; frame-ancestors 'self'" always;
+    add_header Connection-Allowlist "()" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Cache-Control "no-cache" always;
+    etag off;
+    if_modified_since off;
+  }
+
   location / {
     auth_request /_pirc_auth;
     try_files $uri $uri/ /index.html;
@@ -226,7 +241,7 @@ server {
 
 ## Security response headers
 
-The static app (not `/api/` or `/node/`) is sent with these headers (the first four are security headers; `Cache-Control` rides along, see [Web bundle](#web-bundle)):
+The static app (not `/api/` or `/node/`, and not [`sandbox.html`](#the-frame-for-agent-html)) is sent with these headers (the first four are security headers; `Cache-Control` rides along, see [Web bundle](#web-bundle)):
 
 | Header                                            | Why                                                                                                                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -256,7 +271,7 @@ nginx and Traefik: see the examples above. The NixOS module sets them on the sta
 
 ```caddyfile
 pirc.example.ts.net {
-  @app not path /api/* /node/*
+  @app not path /api/* /node/* /sandbox.html
   header @app {
     Content-Security-Policy "frame-ancestors 'none'"
     Referrer-Policy "no-referrer"
@@ -264,9 +279,34 @@ pirc.example.ts.net {
     X-Frame-Options "DENY"
     Cache-Control "no-cache"
   }
+  @frame path /sandbox.html
+  header @frame {
+    Content-Security-Policy "sandbox allow-scripts; frame-ancestors 'self'"
+    Connection-Allowlist "()"
+    Referrer-Policy "no-referrer"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "SAMEORIGIN"
+    Cache-Control "no-cache"
+  }
   # … forward auth, /api/ and /node/connect handlers, static file server …
 }
 ```
+
+## The frame for agent HTML
+
+`sandbox.html` is the page the Web app frames to show HTML an agent wrote, with its scripts running and no way to the app or to the network. Nothing in the app opens it yet. The server must send it, and only it, with these headers:
+
+| Header                                                                                       | Why                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'`                     | The page has no origin, so what runs in it has no cookie, storage or API of the app, even when it is opened by its address. Only the app may frame it.                                          |
+| `Connection-Allowlist: ()`                                                                   | The page may connect to no server. The page's own policy stops what a document would load; this header also stops what such a policy does not cover: connection hints, prerendering and WebRTC. |
+| `X-Frame-Options: SAMEORIGIN`                                                                | In place of `DENY`, which would keep the app from framing its own page.                                                                                                                         |
+| `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` | As on the rest of the static app.                                                                                                                                                               |
+
+- **The page checks its own situation.** It takes a document only when it has no origin and the browser shows that the `Connection-Allowlist` header is in force: a request to its own address fails and WebRTC finds nothing. Browsers built on Chromium 157 or newer pass both. In any other browser the app says that the document is not shown there, whatever the server sends.
+- **A server not yet configured for it** (the rule of the other files applies to `sandbox.html` too) sends `X-Frame-Options: DENY`, so the browser does not load the frame and the app says that the document could not be loaded. The rest of the app is unaffected.
+- **Nothing else may add to these headers.** A second `X-Frame-Options`, or a second policy with `frame-ancestors 'none'`, from an outer block, an entry point middleware or another proxy blocks the frame.
+- **The other files keep `frame-ancestors 'none'` and `X-Frame-Options: DENY`.**
 
 ## Proxy shared secret
 
@@ -317,6 +357,11 @@ http:
       priority: 100
       service: pirc-gateway
       middlewares: [authelia, pirc-proxy-secret]
+    pirc-sandbox: # the frame for agent HTML: headers of its own
+      rule: Host(`pirc.example.ts.net`) && Path(`/sandbox.html`)
+      priority: 60
+      service: pirc-web
+      middlewares: [authelia, pirc-frame-headers]
     pirc-web:
       rule: Host(`pirc.example.ts.net`)
       priority: 50
@@ -356,6 +401,15 @@ http:
           Referrer-Policy: no-referrer
           X-Content-Type-Options: nosniff
           X-Frame-Options: DENY
+          Cache-Control: no-cache
+    pirc-frame-headers: # sandbox.html only
+      headers:
+        customResponseHeaders:
+          Content-Security-Policy: "sandbox allow-scripts; frame-ancestors 'self'"
+          Connection-Allowlist: '()'
+          Referrer-Policy: no-referrer
+          X-Content-Type-Options: nosniff
+          X-Frame-Options: SAMEORIGIN
           Cache-Control: no-cache
   services:
     pirc-gateway:
@@ -408,6 +462,10 @@ curl -s -o /dev/null -w '%{http_code}\n' $H/api/pairing/approvals/x
 
 # 7. The static app carries the security headers and is revalidated (all five lines appear).
 curl -sI $H/ | grep -iE '^(content-security-policy|referrer-policy|x-content-type-options|x-frame-options|cache-control):'
+
+# 8. The frame's page carries its own, each once: the sandbox policy, `()` and SAMEORIGIN.
+#    Use the session cookie of a signed-in browser.
+curl -sI -H "Cookie: $SESSION_COOKIE" $H/sandbox.html | grep -iE '^(content-security-policy|connection-allowlist|x-frame-options):'
 ```
 
 Then log in through the browser and confirm `GET /api/nodes` lists every node.

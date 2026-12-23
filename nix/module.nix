@@ -295,6 +295,18 @@ let
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
   '';
+  # Response headers of sandbox.html, the one file that is framed, by the app
+  # itself: the page that shows HTML an agent wrote. `sandbox` leaves it no
+  # origin also when it is opened by its address; Connection-Allowlist lets it,
+  # and what runs in it, connect to nothing, and it shows a document only in a
+  # browser that enforces that.
+  sandboxHeaders = ''
+    add_header Content-Security-Policy "sandbox allow-scripts; frame-ancestors 'self'" always;
+    add_header Connection-Allowlist "()" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+  '';
   # How the static app is cached: revalidate every time, and with nothing to
   # validate against. A conditional request is then always answered in full; see
   # the comment at the entry-files location.
@@ -966,6 +978,15 @@ in
               ${staticCaching}
             '';
           };
+
+        # Its own headers, and never index.html in its place.
+        locations."= /sandbox.html" = {
+          extraConfig = ''
+            auth_request /_pirc_auth;
+            ${sandboxHeaders}
+            ${staticCaching}
+          '';
+        };
 
         locations."/" = {
           tryFiles = "$uri $uri/ /index.html";
