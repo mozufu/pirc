@@ -825,6 +825,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String modelNotConnected(String model) {
+    return 'Not connected: $model';
+  }
+
+  @override
+  String get modelDropped =>
+      'The Gateway no longer serves this model. Choose another model.';
+
+  @override
+  String modelProviderOff(String provider) {
+    return '$provider is signed out or no longer set up. Sign in or set it up again in Settings, or choose another model.';
+  }
+
+  @override
   String get thinkingUnsupported => 'This model has no thinking levels';
 
   @override

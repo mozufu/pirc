@@ -83,10 +83,46 @@ class ModelCatalog {
 /// Sessions, pots and settings saved before its removal can still name it.
 const removedSignInProvider = 'oauth:anthropic';
 
-/// Whether [provider] is the removed sign-in. A Gateway whose models file
-/// defines a provider of that name still serves it.
-bool isRemovedSignIn(String? provider, Iterable<String> served) =>
-    provider == removedSignInProvider && !served.contains(provider);
+/// Why a model that a session, a pot or a setting names cannot be used.
+enum ModelGone {
+  /// It belongs to the removed Claude subscription sign-in.
+  signInRemoved,
+
+  /// The Gateway serves its provider, and not this model.
+  dropped,
+
+  /// The Gateway serves nothing of its provider: an account that is signed out
+  /// or a provider that is no longer set up. A client cannot tell them apart.
+  providerOff,
+}
+
+/// Why [model] of [provider] is not among [served], the models the Gateway
+/// serves. Null when it is among them, and when nothing can be said: [served]
+/// is null until the catalog has been read. A Gateway whose models file defines
+/// a provider under the removed sign-in's ID still serves it.
+ModelGone? modelGone(
+  String? provider,
+  String? model,
+  Iterable<ModelInfo>? served,
+) {
+  if (served == null ||
+      provider == null ||
+      provider.isEmpty ||
+      model == null ||
+      model.isEmpty) {
+    return null;
+  }
+  var providerServed = false;
+  for (final info in served) {
+    if (info.provider != provider) continue;
+    if (info.id == model) return null;
+    providerServed = true;
+  }
+  if (providerServed) return ModelGone.dropped;
+  return provider == removedSignInProvider
+      ? ModelGone.signInRemoved
+      : ModelGone.providerOff;
+}
 
 class ModelsApi {
   const ModelsApi(this.api);

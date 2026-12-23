@@ -73,10 +73,13 @@ const _providerNames = {
   'github-copilot': 'GitHub Copilot',
 };
 
-/// "Anthropic": a provider ID as a name.
-String providerLabel(String id) =>
-    _providerNames[id] ??
-    (id.isEmpty ? id : '${id[0].toUpperCase()}${id.substring(1)}');
+/// "Anthropic": a provider ID as a name. A subscription account goes by the
+/// name of its provider.
+String providerLabel(String id) {
+  final name = id.startsWith('oauth:') ? id.substring('oauth:'.length) : id;
+  return _providerNames[name] ??
+      (name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1)}');
+}
 
 /// "Anthropic · Claude Sonnet".
 String modelLabel(List<ModelInfo> models, String provider, String model) {
@@ -2130,21 +2133,35 @@ class PotModelsForm extends ConsumerWidget {
         : currentModel(models, main.provider, main.model);
     final levels = thinkingLevelsOf(mainInfo);
     final level = thinkingLabel(l10n, draft.thinking);
-    final served = models.map((m) => m.provider).toSet();
-    bool removed(String? provider) =>
-        catalog.hasValue && isRemovedSignIn(provider, served);
-    String labelOf(PotModelChoice choice) => removed(choice.provider)
-        ? l10n.modelNoLongerAvailable(choice.model)
-        : modelLabel(models, choice.provider, choice.model);
-    final removedWorkModels = [
+    final served = readModels(catalog)?.models;
+    ModelGone? goneOf(String? provider, String? model) =>
+        modelGone(provider, model, served);
+    String labelOf(PotModelChoice choice) {
+      final gone = goneOf(choice.provider, choice.model);
+      return gone == null
+          ? modelLabel(models, choice.provider, choice.model)
+          : goneModelLabel(l10n, gone, choice.model);
+    }
+
+    // A new pot has no main model yet; a default that cannot be used is named.
+    final preferred = catalog.value?.defaultModel;
+    final goneDefault = main == null
+        ? goneOf(preferred?.provider, preferred?.id)
+        : null;
+    final goneWorkModels = [
       for (final w in draft.workModels)
-        if (removed(w.provider)) w,
+        if (goneOf(w.provider, w.model) != null) w,
     ];
-    final anyRemoved =
-        removedWorkModels.isNotEmpty ||
-        removed(main?.provider) ||
-        draft.fallbacks.any((f) => removed(f.provider)) ||
-        (main == null && removed(catalog.value?.defaultModel?.provider));
+    // One note for each reason.
+    final goneNotes = <String>{
+      if (preferred != null && goneDefault != null)
+        goneModelNote(l10n, goneDefault, preferred.provider),
+      for (final choice in [?main, ...draft.fallbacks])
+        if (goneOf(choice.provider, choice.model) case final gone?)
+          goneModelNote(l10n, gone, choice.provider),
+      for (final w in goneWorkModels)
+        goneModelNote(l10n, goneOf(w.provider, w.model)!, w.provider),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2157,7 +2174,11 @@ class PotModelsForm extends ConsumerWidget {
               GroupedRow(
                 key: const ValueKey('main-model'),
                 title: l10n.potMainModel,
-                subtitle: main == null ? null : labelOf(main),
+                subtitle: main != null
+                    ? labelOf(main)
+                    : preferred != null && goneDefault != null
+                    ? goneModelLabel(l10n, goneDefault, preferred.id)
+                    : null,
                 trailing: _chevron(context),
                 onTap: models.isEmpty
                     ? null
@@ -2229,7 +2250,7 @@ class PotModelsForm extends ConsumerWidget {
           GroupNote(l10n.potNoModels, error: true)
         else
           ..._errors(l10n, issues, const [PotIssue.noModel]),
-        if (anyRemoved) GroupNote(l10n.modelSignInRemoved, error: true),
+        for (final note in goneNotes) GroupNote(note, error: true),
         GroupNote(l10n.potModelsNote),
         GroupLabel(l10n.potGroupThinking),
         if (levels.isEmpty)
@@ -2283,10 +2304,14 @@ class PotModelsForm extends ConsumerWidget {
           GroupedList(
             children: [
               // Chosen earlier and gone since: listed so it can be unchecked.
-              for (final gone in removedWorkModels)
+              for (final gone in goneWorkModels)
                 _WorkModelRow(
                   key: ValueKey('work-model-${gone.provider}-${gone.model}'),
-                  title: l10n.modelNoLongerAvailable(gone.model),
+                  title: goneModelLabel(
+                    l10n,
+                    goneOf(gone.provider, gone.model)!,
+                    gone.model,
+                  ),
                   chosen: gone,
                   access: false,
                   onChanged: (_) => onChanged(

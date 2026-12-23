@@ -12,6 +12,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'devices_page.dart' show AccessCard;
 import 'management_access.dart';
+import '../work/composer/model_sheet.dart' show goneModelLabel, goneModelNote;
 import 'settings_widgets.dart';
 
 /// The providers snapshot; read only with the `providers` grant.
@@ -95,13 +96,24 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     }
   }
 
-  /// Whether the saved default model belongs to the removed sign-in.
-  static bool _defaultRemoved(Map<String, Object?> snapshot) {
+  /// The saved default model when the list the page shows does not have it.
+  static ({String provider, String id, ModelGone why})? _goneDefault(
+    Map<String, Object?> snapshot,
+  ) {
     final current = snapshot['defaultModel'] as Map?;
-    return isRemovedSignIn(current?['provider'] as String?, [
+    final provider = current?['provider'] as String?;
+    final id = current?['id'] as String?;
+    final why = modelGone(provider, id, [
       for (final p in (snapshot['providers'] as List? ?? const []).cast<Map>())
-        '${p['id']}',
+        for (final m in (p['models'] as List? ?? const []).cast<Map>())
+          ModelInfo(
+            provider: '${p['id']}',
+            id: '${m['id']}',
+            name: '${m['name'] ?? m['id']}',
+          ),
     ]);
+    if (why == null || provider == null || id == null) return null;
+    return (provider: provider, id: id, why: why);
   }
 
   @override
@@ -132,8 +144,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             _DefaultModel(snapshot: value, run: _run, enabled: !_blocked),
           ],
         ),
-        if (_defaultRemoved(value))
-          GroupNote(l10n.modelSignInRemoved, error: true),
+        if (_goneDefault(value) case final gone?)
+          GroupNote(goneModelNote(l10n, gone.why, gone.provider), error: true),
         GroupLabel(l10n.providersList),
         GroupedList(
           children: [
@@ -385,6 +397,7 @@ class _DefaultModel extends StatelessWidget {
     final selected = current == null
         ? null
         : '${current['provider']}/${current['id']}';
+    final gone = _ProvidersPageState._goneDefault(snapshot);
     final select = PircSelectField<String?>(
       key: const Key('default-model'),
       variant: PircSelectFieldVariant.settings,
@@ -392,9 +405,9 @@ class _DefaultModel extends StatelessWidget {
       value: options.any((o) => '${o.$1}/${o.$2}' == selected)
           ? selected
           : null,
-      hint: _ProvidersPageState._defaultRemoved(snapshot)
-          ? l10n.modelNoLongerAvailable('${current?['id']}')
-          : l10n.modelDefault,
+      hint: gone == null
+          ? l10n.modelDefault
+          : goneModelLabel(l10n, gone.why, gone.id),
       semanticLabel: l10n.providersDefaultModel,
       closeLabel: l10n.close,
       barrierLabel: l10n.close,

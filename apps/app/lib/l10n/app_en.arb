@@ -473,6 +473,23 @@
       }
     }
   },
+  "modelNotConnected": "Not connected: {model}",
+  "@modelNotConnected": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "modelDropped": "The Gateway no longer serves this model. Choose another model.",
+  "modelProviderOff": "{provider} is signed out or no longer set up. Sign in or set it up again in Settings, or choose another model.",
+  "@modelProviderOff": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
   "thinkingUnsupported": "This model has no thinking levels",
   "composerLocked": "Take over to send messages",
   "composerChecking": "Reading the latest state…",

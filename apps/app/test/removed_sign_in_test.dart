@@ -48,10 +48,14 @@ class _Granted extends ManagementAccess {
 
 void main() {
   test('only the sign-in that no file provider serves counts as removed', () {
-    expect(isRemovedSignIn(_removed, const ['local']), isTrue);
-    expect(isRemovedSignIn(_removed, const [_removed]), isFalse);
-    expect(isRemovedSignIn('oauth:openai-codex', const []), isFalse);
-    expect(isRemovedSignIn(null, const []), isFalse);
+    final local = ModelCatalog.fromJson(_catalog).models;
+    const own = [ModelInfo(provider: _removed, id: 'mine', name: 'Mine')];
+    expect(
+      modelGone(_removed, 'claude-opus-5', local),
+      ModelGone.signInRemoved,
+    );
+    expect(modelGone(_removed, 'mine', own), isNull);
+    expect(modelGone(_removed, 'claude-opus-5', own), ModelGone.dropped);
   });
 
   test('a new pot takes no other model in place of a removed default', () {

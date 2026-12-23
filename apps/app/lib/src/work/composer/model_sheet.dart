@@ -5,6 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../chat/pot_form.dart' show providerLabel;
 import '../../connection/data.dart';
 
 /// The models the Gateway serves with its default model.
@@ -16,6 +17,25 @@ final modelCatalogProvider = FutureProvider<ModelCatalog>(
 final modelsProvider = FutureProvider<List<ModelInfo>>(
   (ref) async => (await ref.watch(modelCatalogProvider.future)).models,
 );
+
+/// What a chosen model is checked against: null until the list has been read
+/// and after a read of it failed, when nothing is said about any model.
+T? readModels<T>(AsyncValue<T> models) => models.hasError ? null : models.value;
+
+/// "Unavailable: claude-opus-5", or "Not connected: gpt-5.5" when nothing of
+/// its provider is served.
+String goneModelLabel(AppLocalizations l10n, ModelGone gone, String model) =>
+    gone == ModelGone.providerOff
+    ? l10n.modelNotConnected(model)
+    : l10n.modelNoLongerAvailable(model);
+
+/// Why a model of [provider] is gone, and what to do about it.
+String goneModelNote(AppLocalizations l10n, ModelGone gone, String provider) =>
+    switch (gone) {
+      ModelGone.signInRemoved => l10n.modelSignInRemoved,
+      ModelGone.dropped => l10n.modelDropped,
+      ModelGone.providerOff => l10n.modelProviderOff(providerLabel(provider)),
+    };
 
 /// Thinking levels in order.
 const thinkingOrder = [
@@ -129,10 +149,8 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     final levels = thinkingLevelsFor(current);
     final thinkingEnabled = levels.isNotEmpty;
     final modelId = widget.modelId;
-    final removed = isRemovedSignIn(
-      widget.provider,
-      list.map((m) => m.provider),
-    );
+    final provider = widget.provider;
+    final gone = modelGone(provider, modelId, readModels(models));
     Widget check(bool on) => on
         ? Icon(LucideIcons.check, color: colors['accent.default'])
         : const SizedBox(width: 24);
@@ -143,8 +161,8 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
         ListTile(
           title: Text(l10n.modelRow),
           subtitle: Text(
-            removed && modelId != null
-                ? l10n.modelNoLongerAvailable(modelId)
+            gone != null && modelId != null
+                ? goneModelLabel(l10n, gone, modelId)
                 : current?.name ?? modelId ?? l10n.modelDefault,
           ),
           trailing: Icon(
@@ -153,9 +171,9 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
           onTap: () =>
               setState(() => _open = _open == 'model' ? null : 'model'),
         ),
-        if (removed && models.hasValue)
+        if (gone != null && provider != null)
           GroupNote(
-            l10n.modelSignInRemoved,
+            goneModelNote(l10n, gone, provider),
             error: true,
             // In line with the sheet's rows rather than a grouped list.
             padding: const EdgeInsets.fromLTRB(16, 0, 24, 8),

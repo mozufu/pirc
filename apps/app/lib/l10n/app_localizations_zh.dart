@@ -786,6 +786,19 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String modelNotConnected(String model) {
+    return '未連線：$model';
+  }
+
+  @override
+  String get modelDropped => 'Gateway 已不再提供這個模型。請改選其他模型。';
+
+  @override
+  String modelProviderOff(String provider) {
+    return '$provider 已登出或已不在設定中。請到設定重新登入或重新新增，或改選其他模型。';
+  }
+
+  @override
   String get thinkingUnsupported => '這個模型沒有思考強度';
 
   @override

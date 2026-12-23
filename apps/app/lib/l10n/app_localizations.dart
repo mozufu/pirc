@@ -1526,6 +1526,24 @@ abstract class AppLocalizations {
   /// **'Unavailable: {model}'**
   String modelNoLongerAvailable(String model);
 
+  /// No description provided for @modelNotConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected: {model}'**
+  String modelNotConnected(String model);
+
+  /// No description provided for @modelDropped.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway no longer serves this model. Choose another model.'**
+  String get modelDropped;
+
+  /// No description provided for @modelProviderOff.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} is signed out or no longer set up. Sign in or set it up again in Settings, or choose another model.'**
+  String modelProviderOff(String provider);
+
   /// No description provided for @thinkingUnsupported.
   ///
   /// In en, this message translates to:

@@ -233,23 +233,28 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     await showExpandedDraft(context, controller: _text, onChanged: _saveDraft);
   }
 
-  /// The Gateway's default when nothing is picked and it belongs to the removed
-  /// sign-in: sending would be refused, so it is named as unavailable.
-  DefaultModel? _removedDefault(ModelCatalog? catalog) {
-    final preferred = catalog?.defaultModel;
-    if (_model != null || catalog == null || preferred == null) return null;
-    final served = catalog.models.map((m) => m.provider);
-    return isRemovedSignIn(preferred.provider, served) ? preferred : null;
+  /// The model the first send would use, when it cannot be used: the picked
+  /// one, else the Gateway's default. Sending would be refused.
+  ({String provider, String id, ModelGone why})? _goneModel(
+    AsyncValue<ModelCatalog> value,
+  ) {
+    final catalog = readModels(value);
+    if (catalog == null) return null;
+    final provider = _model?.provider ?? catalog.defaultModel?.provider;
+    final id = _model?.id ?? catalog.defaultModel?.id;
+    final why = modelGone(provider, id, catalog.models);
+    if (why == null || provider == null || id == null) return null;
+    return (provider: provider, id: id, why: why);
   }
 
   Future<void> _pickModel() async {
-    final removed = _removedDefault(ref.read(modelCatalogProvider).value);
+    final gone = _goneModel(ref.read(modelCatalogProvider));
     setState(() => _modelSheetOpen = true);
     try {
       await showModelSheet(
         context,
-        provider: _model?.provider ?? removed?.provider,
-        modelId: _model?.id ?? removed?.id,
+        provider: _model?.provider ?? gone?.provider,
+        modelId: _model?.id ?? gone?.id,
         thinking: _thinking,
         onModel: (model) {
           if (!mounted) return;
@@ -416,9 +421,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .firstOrNull
             ?.displayName;
     final compactHeight = composerAvailableHeight(context) < 320;
-    final removedDefault = _removedDefault(
-      ref.watch(modelCatalogProvider).value,
-    );
+    final goneModel = _goneModel(ref.watch(modelCatalogProvider));
     return Scaffold(
       appBar: PircTopBar.appBar(
         leading: widget.showBack
@@ -655,9 +658,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                           ),
                                           child: Text(
                                             [
-                                              if (removedDefault != null)
-                                                l10n.modelNoLongerAvailable(
-                                                  removedDefault.id,
+                                              if (goneModel != null)
+                                                goneModelLabel(
+                                                  l10n,
+                                                  goneModel.why,
+                                                  goneModel.id,
                                                 )
                                               else
                                                 _model?.name ??

@@ -255,12 +255,12 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     final reader = readerValue.value;
     final modelsValue = ref.watch(modelsProvider);
     final models = modelsValue.value ?? const <ModelInfo>[];
-    final readerRemoved =
-        modelsValue.hasValue &&
-        isRemovedSignIn(
-          reader?.readerModel?.provider,
-          models.map((m) => m.provider),
-        );
+    final readerChoice = reader?.readerModel;
+    final readerGone = modelGone(
+      readerChoice?.provider,
+      readerChoice?.model,
+      readModels(modelsValue),
+    );
     final actions = [
       IconButton(
         key: const ValueKey('pots-new'),
@@ -366,7 +366,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
           _ValueRow(
             key: const ValueKey('pots-reader-model'),
             title: l10n.potsReaderModel,
-            value: _readerText(l10n, models, readerValue),
+            value: _readerText(l10n, models, readerGone, readerValue),
             onTap: _readerSaving
                 ? null
                 : reader != null
@@ -377,7 +377,11 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
           ),
         ],
       ),
-      if (readerRemoved) GroupNote(l10n.modelSignInRemoved, error: true),
+      if (readerChoice != null && readerGone != null)
+        GroupNote(
+          goneModelNote(l10n, readerGone, readerChoice.provider),
+          error: true,
+        ),
       if (_readerConflict)
         GroupNote(
           l10n.potsReaderModelConflict,
@@ -479,14 +483,18 @@ PotSummary _summary(Pot pot) => PotSummary(
 /// "Paused · Claude Sonnet · Medium (auto) · This month $4.20 / $20".
 String _potLine(BuildContext context, WidgetRef ref, Pot pot) {
   final l10n = AppLocalizations.of(context);
-  final models = ref.watch(modelsProvider).value ?? const <ModelInfo>[];
+  final catalog = ref.watch(modelsProvider);
   final main = pot.models.main;
-  final info = currentModel(models, main.provider, main.model);
-  final removed = isRemovedSignIn(main.provider, models.map((m) => m.provider));
+  final info = currentModel(
+    catalog.value ?? const <ModelInfo>[],
+    main.provider,
+    main.model,
+  );
+  final gone = modelGone(main.provider, main.model, readModels(catalog));
   final model = main.model.isEmpty
       ? null
-      : removed
-      ? l10n.modelNoLongerAvailable(main.model)
+      : gone != null
+      ? goneModelLabel(l10n, gone, main.model)
       : info?.name ?? main.model;
   final level = thinkingLabel(l10n, pot.models.thinking);
   // A model known to have no thinking shows no level.
@@ -505,6 +513,7 @@ String _potLine(BuildContext context, WidgetRef ref, Pot pot) {
 String _readerText(
   AppLocalizations l10n,
   List<ModelInfo> models,
+  ModelGone? gone,
   AsyncValue<ReaderModelSetting> value,
 ) {
   final setting = value.value;
@@ -515,9 +524,8 @@ String _readerText(
       currentModel(models, choice.provider, choice.model)?.name ?? choice.model;
   final effective = setting.effective;
   final chosen = setting.readerModel;
-  if (chosen != null &&
-      isRemovedSignIn(chosen.provider, models.map((m) => m.provider))) {
-    return l10n.modelNoLongerAvailable(chosen.model);
+  if (chosen != null && gone != null) {
+    return goneModelLabel(l10n, gone, chosen.model);
   }
   if (effective == null) return l10n.potsReaderModelNone;
   return chosen != null
