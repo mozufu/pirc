@@ -188,6 +188,8 @@ const ASK_WAIT_MS = 1000;
 /** The notification of a push with nothing to show, and how long it stays. */
 const QUIET_TAG = 'pirc:background';
 const QUIET_MS = 2000;
+/** Its second line where the user sees it (WebKit). */
+const QUIET_BODY = { en: 'Nothing new to show.', zh: '沒有新內容。' };
 
 /** The Traditional Chinese words for `text: {key, args}` of a push
  * (crates/pirc-gateway/src/push/text.rs), as the Android app words them. A key
@@ -531,24 +533,61 @@ async function notify(message) {
   return inTurn(open, async () => !(await wasAnswered(open)) && show(message, open));
 }
 
+/** WebKit (Safari, and every browser on iPhone and iPad) counts a push after
+ * which the worker showed no notification, whatever windows are open, and
+ * takes the site's subscription away after the third: `maxSilentPushCount` in
+ * WebKit's Source/WebKit/Shared/WebPushDaemonConstants.h, and "Safari doesn't
+ * support invisible push notifications" in Apple's "Sending web push
+ * notifications in web apps and browsers". Chromium also names AppleWebKit in
+ * its user agent, but names itself too. */
+function showsEveryPush() {
+  const agent = self.navigator?.userAgent ?? '';
+  return agent.includes('AppleWebKit/') && !/(Chrome|Chromium)\//.test(agent);
+}
+
 /** Chrome shows its own "updated in the background" notice for a push after
  * which no window of the app is visible and no notification of it is on screen.
  * So a push that showed nothing then shows a silent notification and takes it
  * away a moment later. Chrome looks once the push is handled, so the closing is
- * not part of handling it. */
+ * not part of handling it. WebKit ([showsEveryPush]) needs the notification for
+ * every such push, and may stop the worker once the push is handled, so there
+ * the closing is part of it. */
 async function keepQuiet() {
-  if ((await appWindows()).some((client) => client.visibilityState === 'visible')) return;
-  if ((await self.registration.getNotifications()).length > 0) return;
+  const always = showsEveryPush();
+  if (!always) {
+    if ((await appWindows()).some((client) => client.visibilityState === 'visible')) return;
+    if ((await self.registration.getNotifications()).length > 0) return;
+  }
   await self.registration.showNotification('pirc', {
+    ...(always && { body: (await speaksChinese()) ? QUIET_BODY.zh : QUIET_BODY.en }),
     tag: QUIET_TAG,
     silent: true,
     icon: iconUrl(),
     badge: iconUrl(),
   });
-  setTimeout(async () => {
+  const takeAway = async () => {
     const quiet = await self.registration.getNotifications({ tag: QUIET_TAG });
     for (const notification of quiet) notification.close();
-  }, QUIET_MS);
+  };
+  if (!always) {
+    setTimeout(takeAway, QUIET_MS);
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+  await takeAway();
+}
+
+/** Handles a push; one that showed nothing is kept quiet. In WebKit so is one
+ * that failed, which would be counted too. */
+async function handle(message) {
+  let shown;
+  try {
+    shown = await notify(message);
+  } catch (error) {
+    if (showsEveryPush()) await keepQuiet();
+    throw error;
+  }
+  if (!shown) await keepQuiet();
 }
 
 self.addEventListener('push', (event) => {
@@ -559,7 +598,7 @@ self.addEventListener('push', (event) => {
   } catch {
     // Not JSON: nothing to show.
   }
-  event.waitUntil(notify(message).then((shown) => (shown ? undefined : keepQuiet())));
+  event.waitUntil(handle(message));
 });
 
 /** Shows what a clicked notification is about: in an open window of the app,

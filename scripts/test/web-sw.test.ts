@@ -90,6 +90,18 @@ async function refusal(promise: Promise<unknown> | undefined): Promise<string> {
 
 // ---- the worker scope -------------------------------------------------------
 
+const CHROME =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+  'Chrome/140.0.0.0 Safari/537.36';
+const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:143.0) Gecko/20100101 Firefox/143.0';
+const SAFARI =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) ' +
+  'Version/26.0 Safari/605.1.15';
+/** An app added to the Home Screen: its user agent does not say "Safari". */
+const HOME_SCREEN =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 ' +
+  '(KHTML, like Gecko) Mobile/15E148';
+
 type Reply = {
   ok: boolean;
   type: string;
@@ -174,8 +186,13 @@ function appWindow(
   return window;
 }
 
-/** A browser-like worker scope with the worker's code loaded into it. */
-function scope(code: string, answers: (url: string, request: any) => Reply | Error) {
+/** A browser-like worker scope with the worker's code loaded into it, in a
+ * browser that says it is `userAgent`. */
+function scope(
+  code: string,
+  answers: (url: string, request: any) => Reply | Error,
+  userAgent = CHROME,
+) {
   const stores = new Map<string, FakeCache>();
   const fetched: string[] = [];
   const timers: { fn: (...a: unknown[]) => void; ms: number; args: unknown[] }[] = [];
@@ -188,6 +205,7 @@ function scope(code: string, answers: (url: string, request: any) => Reply | Err
   const opened: string[] = [];
   const self: any = {
     location: { origin: ORIGIN },
+    navigator: { userAgent },
     registration: {
       scope: `${ORIGIN}/`,
       unregister: async () => void calls.push('unregister'),
@@ -833,6 +851,90 @@ describe('a push that shows nothing', () => {
     await busy.push(potReply());
     await busy.push(refresh());
     expect(busy.shown).toHaveLength(1);
+  });
+});
+
+describe('a push that shows nothing, in WebKit', () => {
+  const quiet = (s: ReturnType<typeof scope>) => s.shown.filter((n) => n.tag === 'pirc:background');
+
+  /** A push that must take its quiet notification away before it is done. */
+  async function handled(s: ReturnType<typeof scope>, payload: unknown) {
+    const pushed = s.push(payload);
+    let done = false;
+    void pushed.then(() => (done = true));
+    while (!s.timers.some((t) => t.ms === 2000))
+      await new Promise((resolve) => setImmediate(resolve));
+    // The worker may be stopped once the push is handled.
+    expect(done).toBe(false);
+    await s.fire(2000);
+    await pushed;
+  }
+
+  for (const [name, agent] of [
+    ['Safari', SAFARI],
+    ['a Home Screen app', HOME_SCREEN],
+  ] as const)
+    it(`still shows a notification and takes it away, in ${name}`, async () => {
+      for (const window of [null, appWindow('/chat')]) {
+        for (const payload of [answered(), refresh(), null, 'not JSON']) {
+          const s = scope(source, server(), agent);
+          if (window) s.windows.push(window);
+          await handled(s, payload);
+          expect(quiet(s).map((n) => [n.title, n.body, n.silent])).toEqual([
+            ['pirc', 'Nothing new to show.', true],
+          ]);
+          expect(s.notifications).toEqual([]);
+        }
+      }
+    });
+
+  it('does so for the session on screen and a question answered before', async () => {
+    const onScreen = scope(source, server(), SAFARI);
+    onScreen.windows.push(appWindow('/work?open=s1'));
+    await handled(onScreen, question());
+    expect(onScreen.shown.map((n) => n.tag)).toEqual(['pirc:background']);
+
+    const late = scope(source, server(), SAFARI);
+    await late.dispatch('message', chinese);
+    await handled(late, answered());
+    await handled(late, question());
+    expect(quiet(late).map((n) => n.body)).toEqual(['沒有新內容。', '沒有新內容。']);
+  });
+
+  it('shows the quiet one when showing the real one fails', async () => {
+    const s = scope(source, server(), SAFARI);
+    s.evaluate(`(() => {
+      const real = self.registration.showNotification;
+      self.registration.showNotification = (title, options) =>
+        options.tag === 'pirc:background' ? real(title, options) : Promise.reject(new Error('no'));
+    })()`);
+    const failed = s.push(question()).then(
+      () => 'handled',
+      (error: Error) => error.message,
+    );
+    while (!s.timers.some((t) => t.ms === 2000))
+      await new Promise((resolve) => setImmediate(resolve));
+    await s.fire(2000);
+    expect(await failed).toBe('no');
+    expect(quiet(s)).toHaveLength(1);
+  });
+
+  it('adds nothing to a push that shows its notification', async () => {
+    const s = scope(source, server(), SAFARI);
+    await s.push(question());
+    await s.push(potReply());
+    expect(s.shown).toHaveLength(2);
+    expect(quiet(s)).toEqual([]);
+  });
+
+  it('leaves other engines as they were', async () => {
+    for (const agent of [CHROME, FIREFOX]) {
+      const s = scope(source, server(), agent);
+      s.windows.push(elsewhere());
+      await s.push(answered());
+      await s.push(refresh());
+      expect(s.shown).toEqual([]);
+    }
   });
 });
 
