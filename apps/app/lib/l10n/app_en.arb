@@ -3912,5 +3912,9 @@
   "projectChecksLoadFailed": "The checks could not be loaded.",
   "projectChecksNoAccess": "You don't have access to this project's checks.",
   "projectChecksSaveNoAccess": "You can't change this project's checks.",
-  "projectChecksOffline": "Checks can be changed when the Gateway is reachable."
+  "projectChecksOffline": "Checks can be changed when the Gateway is reachable.",
+  "documentFrameLabel": "Document",
+  "documentFrameLoading": "Loading document…",
+  "documentFrameRefused": "The document is not shown here: this browser and server cannot keep it off the network.",
+  "documentFrameUnavailable": "The document could not be loaded. If this keeps happening, the server that serves pirc may need an update."
 }

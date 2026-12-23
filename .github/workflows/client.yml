@@ -84,6 +84,13 @@ jobs:
         working-directory: ${{ matrix.member }}
         run: flutter test --no-pub --platform chrome test/public_image_web_test.dart
 
+      # What the app's window hears of the frame for agent HTML, in a browser.
+      - name: Web document frame in Chrome
+        if: matrix.member == 'apps/app'
+        timeout-minutes: 5
+        working-directory: ${{ matrix.member }}
+        run: flutter test --no-pub --platform chrome test/browser/web_document_frame_test.dart
+
   build:
     name: Debug APKs and Web build
     runs-on: ubuntu-latest

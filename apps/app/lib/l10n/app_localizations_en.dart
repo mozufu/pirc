@@ -6163,4 +6163,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get projectChecksOffline =>
       'Checks can be changed when the Gateway is reachable.';
+
+  @override
+  String get documentFrameLabel => 'Document';
+
+  @override
+  String get documentFrameLoading => 'Loading document…';
+
+  @override
+  String get documentFrameRefused =>
+      'The document is not shown here: this browser and server cannot keep it off the network.';
+
+  @override
+  String get documentFrameUnavailable =>
+      'The document could not be loaded. If this keeps happening, the server that serves pirc may need an update.';
 }

@@ -10483,6 +10483,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Checks can be changed when the Gateway is reachable.'**
   String get projectChecksOffline;
+
+  /// No description provided for @documentFrameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Document'**
+  String get documentFrameLabel;
+
+  /// No description provided for @documentFrameLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading document…'**
+  String get documentFrameLoading;
+
+  /// No description provided for @documentFrameRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The document is not shown here: this browser and server cannot keep it off the network.'**
+  String get documentFrameRefused;
+
+  /// No description provided for @documentFrameUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The document could not be loaded. If this keeps happening, the server that serves pirc may need an update.'**
+  String get documentFrameUnavailable;
 }
 
 class _AppLocalizationsDelegate

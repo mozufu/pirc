@@ -5825,4 +5825,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get projectChecksOffline => '連線到 Gateway 後才能變更檢查。';
+
+  @override
+  String get documentFrameLabel => '文件';
+
+  @override
+  String get documentFrameLoading => '正在載入文件…';
+
+  @override
+  String get documentFrameRefused => '這裡不顯示這份文件：目前的瀏覽器和伺服器無法讓它完全不連網路。';
+
+  @override
+  String get documentFrameUnavailable => '無法載入這份文件。如果一直發生，提供 pirc 的伺服器可能需要更新。';
 }
