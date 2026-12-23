@@ -455,7 +455,14 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                   child: QrImageView(data: link, size: 220),
                 ),
                 const SizedBox(height: 12),
-                SelectableText(link, key: const Key('pair-link')),
+                // Flutter Web gives a screen reader nothing of a selectable
+                // text until it is pressed, so the link is named here.
+                Semantics(
+                  container: true,
+                  label: link,
+                  excludeSemantics: true,
+                  child: SelectableText(link, key: const Key('pair-link')),
+                ),
                 if (expires != null) Text(expires),
               ],
             ),

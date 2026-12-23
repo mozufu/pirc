@@ -118,29 +118,15 @@ async function texts(page) {
     .map((text) => text.trim());
 }
 
-/** The 6-digit code on the screen, as the approval page groups it. It is
- * selectable text, which Flutter Web gives a text field of the semantics tree
- * that holds the text only once it is pressed: press it, as a person does who
- * selects it. */
+/** The 6-digit code on the screen, read as a screen reader gets it: the
+ * approval page names it digit by digit in two groups, without a press. */
 async function codeOnScreen(page, ms) {
   let seen = [];
   return until(
     async () => {
       seen = await texts(page);
-      const found = seen.map((text) => /^(\d{3}) (\d{3})$/.exec(text)).find(Boolean);
-      if (found) return found[1] + found[2];
-      const at = await page.evaluate(`(() => {
-        const field = document.querySelector('flt-semantics textarea, flt-semantics input');
-        const box = field?.getBoundingClientRect();
-        return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
-      })()`);
-      if (at) {
-        const button = { ...at, button: 'left', clickCount: 1 };
-        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...button });
-        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...button });
-        await sleep(300);
-      }
-      return undefined;
+      const found = seen.find((text) => /^\d \d \d, \d \d \d$/.test(text));
+      return found?.replace(/\D/g, '');
     },
     'the code on the screen',
     ms,

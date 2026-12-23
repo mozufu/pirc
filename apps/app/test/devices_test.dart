@@ -538,6 +538,8 @@ void main() {
       expect(parsed.host, 'pair');
       expect(parsed.queryParameters['url'], 'https://gateway.test');
       expect(parsed.queryParameters['token'], 'pirc_dev_new');
+      // A screen reader gets the link without a press.
+      expect(find.bySemanticsLabel(link), findsOneWidget);
 
       // Closing the dialog drops the link; the token was never stored.
       await tester.tap(find.text('Done'));

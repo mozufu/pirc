@@ -119,22 +119,30 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final code = approved.approval.code ?? '';
+    // Two groups of three are easier to read and to type.
+    final groups = code.length == 6
+        ? [code.substring(0, 3), code.substring(3)]
+        : [code];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(l10n.pairApprovalCodeTitle, style: text.titleMedium),
         const SizedBox(height: PircSpacing.stackMd),
         PairingCard(
-          child: SelectableText(
-            // Two groups of three, read aloud more easily.
-            code.length == 6
-                ? '${code.substring(0, 3)} ${code.substring(3)}'
-                : code,
-            key: const Key('pairing-approval-code'),
-            style: text.displayMedium?.copyWith(
-              color: colors['text.primary'],
-              fontFeatures: const [FontFeature.tabularFigures()],
-              letterSpacing: _approvalCodeLetterSpacing,
+          // Flutter Web gives a screen reader nothing of a selectable text
+          // until it is pressed, so the code is named here, digit by digit.
+          child: Semantics(
+            container: true,
+            label: groups.map((group) => group.split('').join(' ')).join(', '),
+            excludeSemantics: true,
+            child: SelectableText(
+              groups.join(' '),
+              key: const Key('pairing-approval-code'),
+              style: text.displayMedium?.copyWith(
+                color: colors['text.primary'],
+                fontFeatures: const [FontFeature.tabularFigures()],
+                letterSpacing: _approvalCodeLetterSpacing,
+              ),
             ),
           ),
         ),

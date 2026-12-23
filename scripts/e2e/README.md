@@ -187,7 +187,7 @@ adds no identity, as a proxy does for a client without a login; "the browser" is
 adds it.
 
 - The phone creates a pairing request, the browser opens `/?pair=<id>` and presses **Approve**, the check reads the
-  6-digit code from the screen, the phone claims its token with it and uses it on `GET /api/device`. Control: a code
+  6-digit code from the page as a screen reader gets it, the phone claims its token with it and uses it on `GET /api/device`. Control: a code
   that is not the one on the screen gets no token. A second request is denied with **Deny** and ends.
 - The paired phone asks for management access, the browser opens `/?nativeManagement=<id>` and approves, and the
   phone's grant lists the devices.

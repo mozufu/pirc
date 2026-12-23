@@ -28,6 +28,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Fixed
 
 - On the Web, the approval links `/?pair=<id>` and `/?nativeManagement=<id>` open their approval page. The built app showed its start tab instead. A link with a value that cannot be decoded no longer breaks the page it opens.
+- A screen reader now gets the approval page's 6-digit code, digit by digit, and a new device's one-time link without pressing them.
 - A time on another day in another year now shows its year, and the expiry of a new device's one-time link shows its date: it showed the clock time alone.
 - The Web app can pair a phone again. **Settings → Devices** is shown on Web, which has had no page to make the first pairing link since the old Web app was deleted: the browser is the owner, so it lists and removes devices and does **Pair a new device** with no management grant to ask for. The link and QR code (`pirc://pair?url=<the page's origin>&token=…`) show once, with the new device's lifetime, and the token is not stored or logged. The native app still needs an approved management grant. This is pairing v1; M11 replaces it with pairing v2.
 

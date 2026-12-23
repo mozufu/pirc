@@ -71,6 +71,8 @@ void main() {
       );
       expect(code.data, '042 917');
       expect(code.style!.fontSize, greaterThanOrEqualTo(40));
+      // A screen reader gets the code digit by digit, without a press.
+      expect(find.bySemanticsLabel('0 4 2, 9 1 7'), findsOneWidget);
       expect(find.byKey(const Key('pairing-approval-approve')), findsNothing);
     });
 
