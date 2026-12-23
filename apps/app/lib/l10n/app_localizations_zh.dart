@@ -6139,4 +6139,55 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairLinkQr => '一次性配對連結的 QR 碼';
+
+  @override
+  String get claudeCodeRun => '執行 Claude Code';
+
+  @override
+  String get claudeCodeRunNote => 'pirc 會啟動你在主機上安裝並登入的 Claude Code。';
+
+  @override
+  String get claudeCodeTerms => 'Anthropic 商業條款';
+
+  @override
+  String get claudeCodeSwitchLoadFailed => '無法讀取這個開關。';
+
+  @override
+  String get claudeCodeSaveFailed => '無法儲存變更。';
+
+  @override
+  String get claudeCodeSaveUnknown => '不確定變更是否送達。開關顯示的是 Gateway 目前的設定。';
+
+  @override
+  String get claudeCodeCheckAgain => '重新檢查';
+
+  @override
+  String get claudeCodeChecking => '檢查中…';
+
+  @override
+  String get claudeCodeNodeTooOld => '請更新這台主機';
+
+  @override
+  String get claudeCodeNodeUnsupported => '這台主機尚不支援';
+
+  @override
+  String get claudeCodeNotInstalled => '請在這台主機安裝 Claude Code';
+
+  @override
+  String get claudeCodeTooOld => '請更新這台主機上的 Claude Code';
+
+  @override
+  String get claudeCodeNotSignedIn => '請在這台主機開啟終端機，在那裡登入';
+
+  @override
+  String get claudeCodeReady => '這台主機已就緒';
+
+  @override
+  String get claudeCodeStateUnknown => '請更新 App 以查看這台主機的狀態';
+
+  @override
+  String get claudeCodeNodeOffline => '主機離線';
+
+  @override
+  String get claudeCodeCheckFailed => '無法檢查這台主機';
 }

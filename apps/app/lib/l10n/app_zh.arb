@@ -1854,5 +1854,22 @@
   "devicePhoneUnreachable": "手機連不到 {host}，它指的是你現在用的這台電腦。請改用手機連得到的網址開啟這個頁面，再掃描。",
   "devicePhoneNotHttps": "手機 App 需要 HTTPS，而這個頁面是 HTTP 網址。請改用 Gateway 的 HTTPS 網址開啟，再掃描。",
   "devicePhoneLinkHint": "另一種方式：產生一次性的配對連結，讓新裝置開啟或掃描。",
-  "pairLinkQr": "一次性配對連結的 QR 碼"
+  "pairLinkQr": "一次性配對連結的 QR 碼",
+  "claudeCodeRun": "執行 Claude Code",
+  "claudeCodeRunNote": "pirc 會啟動你在主機上安裝並登入的 Claude Code。",
+  "claudeCodeTerms": "Anthropic 商業條款",
+  "claudeCodeSwitchLoadFailed": "無法讀取這個開關。",
+  "claudeCodeSaveFailed": "無法儲存變更。",
+  "claudeCodeSaveUnknown": "不確定變更是否送達。開關顯示的是 Gateway 目前的設定。",
+  "claudeCodeCheckAgain": "重新檢查",
+  "claudeCodeChecking": "檢查中…",
+  "claudeCodeNodeTooOld": "請更新這台主機",
+  "claudeCodeNodeUnsupported": "這台主機尚不支援",
+  "claudeCodeNotInstalled": "請在這台主機安裝 Claude Code",
+  "claudeCodeTooOld": "請更新這台主機上的 Claude Code",
+  "claudeCodeNotSignedIn": "請在這台主機開啟終端機，在那裡登入",
+  "claudeCodeReady": "這台主機已就緒",
+  "claudeCodeStateUnknown": "請更新 App 以查看這台主機的狀態",
+  "claudeCodeNodeOffline": "主機離線",
+  "claudeCodeCheckFailed": "無法檢查這台主機"
 }

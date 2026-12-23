@@ -6512,4 +6512,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairLinkQr => 'QR code of the one-time pairing link';
+
+  @override
+  String get claudeCodeRun => 'Run Claude Code';
+
+  @override
+  String get claudeCodeRunNote =>
+      'pirc starts the Claude Code you installed and signed in to on a node.';
+
+  @override
+  String get claudeCodeTerms => 'Anthropic Commercial Terms';
+
+  @override
+  String get claudeCodeSwitchLoadFailed => 'The switch could not be read.';
+
+  @override
+  String get claudeCodeSaveFailed => 'The change could not be saved.';
+
+  @override
+  String get claudeCodeSaveUnknown =>
+      'Not sure the change arrived. The switch shows what the Gateway has now.';
+
+  @override
+  String get claudeCodeCheckAgain => 'Check again';
+
+  @override
+  String get claudeCodeChecking => 'Checking…';
+
+  @override
+  String get claudeCodeNodeTooOld => 'Update this node';
+
+  @override
+  String get claudeCodeNodeUnsupported => 'Not supported on this node';
+
+  @override
+  String get claudeCodeNotInstalled => 'Install Claude Code on this node';
+
+  @override
+  String get claudeCodeTooOld => 'Update Claude Code on this node';
+
+  @override
+  String get claudeCodeNotSignedIn =>
+      'Open a terminal on this node and sign in there';
+
+  @override
+  String get claudeCodeReady => 'Ready on this node';
+
+  @override
+  String get claudeCodeStateUnknown =>
+      'Update the app to see this node\'s state';
+
+  @override
+  String get claudeCodeNodeOffline => 'This node is offline';
+
+  @override
+  String get claudeCodeCheckFailed => 'This node could not be checked';
 }

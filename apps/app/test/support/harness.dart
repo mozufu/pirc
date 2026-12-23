@@ -52,6 +52,10 @@ Map<String, Object?> capabilitiesJson({
   /// version 1).
   bool potCommandDomains = false,
 
+  /// The Gateway has Claude Code conversations (`features.claudeCode`,
+  /// version 1); the switch itself is `GET /api/claude-code`.
+  bool claudeCode = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -69,6 +73,8 @@ Map<String, Object?> capabilitiesJson({
     'pots': {'supported': true, 'enabled': true, 'version': 1},
     if (agentPreferences)
       'agentPreferences': {'supported': true, 'enabled': true, 'version': 1},
+    if (claudeCode)
+      'claudeCode': {'supported': true, 'enabled': false, 'version': 1},
     'environmentSwitching': {
       'supported': true,
       'enabled': environmentSwitching,

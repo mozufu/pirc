@@ -11005,6 +11005,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'QR code of the one-time pairing link'**
   String get pairLinkQr;
+
+  /// No description provided for @claudeCodeRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Claude Code'**
+  String get claudeCodeRun;
+
+  /// No description provided for @claudeCodeRunNote.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc starts the Claude Code you installed and signed in to on a node.'**
+  String get claudeCodeRunNote;
+
+  /// No description provided for @claudeCodeTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'Anthropic Commercial Terms'**
+  String get claudeCodeTerms;
+
+  /// No description provided for @claudeCodeSwitchLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The switch could not be read.'**
+  String get claudeCodeSwitchLoadFailed;
+
+  /// No description provided for @claudeCodeSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The change could not be saved.'**
+  String get claudeCodeSaveFailed;
+
+  /// No description provided for @claudeCodeSaveUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the change arrived. The switch shows what the Gateway has now.'**
+  String get claudeCodeSaveUnknown;
+
+  /// No description provided for @claudeCodeCheckAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get claudeCodeCheckAgain;
+
+  /// No description provided for @claudeCodeChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get claudeCodeChecking;
+
+  /// No description provided for @claudeCodeNodeTooOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Update this node'**
+  String get claudeCodeNodeTooOld;
+
+  /// No description provided for @claudeCodeNodeUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Not supported on this node'**
+  String get claudeCodeNodeUnsupported;
+
+  /// No description provided for @claudeCodeNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Install Claude Code on this node'**
+  String get claudeCodeNotInstalled;
+
+  /// No description provided for @claudeCodeTooOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Claude Code on this node'**
+  String get claudeCodeTooOld;
+
+  /// No description provided for @claudeCodeNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Open a terminal on this node and sign in there'**
+  String get claudeCodeNotSignedIn;
+
+  /// No description provided for @claudeCodeReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready on this node'**
+  String get claudeCodeReady;
+
+  /// No description provided for @claudeCodeStateUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the app to see this node\'s state'**
+  String get claudeCodeStateUnknown;
+
+  /// No description provided for @claudeCodeNodeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'This node is offline'**
+  String get claudeCodeNodeOffline;
+
+  /// No description provided for @claudeCodeCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This node could not be checked'**
+  String get claudeCodeCheckFailed;
 }
 
 class _AppLocalizationsDelegate

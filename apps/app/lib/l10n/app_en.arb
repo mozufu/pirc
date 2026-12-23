@@ -4152,5 +4152,22 @@
   },
   "devicePhoneNotHttps": "The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.",
   "devicePhoneLinkHint": "Another way: a one-time link for the new device to open or scan.",
-  "pairLinkQr": "QR code of the one-time pairing link"
+  "pairLinkQr": "QR code of the one-time pairing link",
+  "claudeCodeRun": "Run Claude Code",
+  "claudeCodeRunNote": "pirc starts the Claude Code you installed and signed in to on a node.",
+  "claudeCodeTerms": "Anthropic Commercial Terms",
+  "claudeCodeSwitchLoadFailed": "The switch could not be read.",
+  "claudeCodeSaveFailed": "The change could not be saved.",
+  "claudeCodeSaveUnknown": "Not sure the change arrived. The switch shows what the Gateway has now.",
+  "claudeCodeCheckAgain": "Check again",
+  "claudeCodeChecking": "Checking…",
+  "claudeCodeNodeTooOld": "Update this node",
+  "claudeCodeNodeUnsupported": "Not supported on this node",
+  "claudeCodeNotInstalled": "Install Claude Code on this node",
+  "claudeCodeTooOld": "Update Claude Code on this node",
+  "claudeCodeNotSignedIn": "Open a terminal on this node and sign in there",
+  "claudeCodeReady": "Ready on this node",
+  "claudeCodeStateUnknown": "Update the app to see this node's state",
+  "claudeCodeNodeOffline": "This node is offline",
+  "claudeCodeCheckFailed": "This node could not be checked"
 }

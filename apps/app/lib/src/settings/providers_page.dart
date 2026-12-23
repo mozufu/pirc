@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../chat/pot_form.dart' show providerLabel;
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import 'claude_code_section.dart';
 import 'devices_page.dart' show AccessCard;
 import 'management_access.dart';
 import '../work/composer/model_sheet.dart'
@@ -189,6 +190,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             ],
           ],
         ),
+        const ClaudeCodeSection(),
       ],
       AsyncValue(:final error?) => [
         SettingsErrorState(
