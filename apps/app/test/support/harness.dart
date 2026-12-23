@@ -264,12 +264,21 @@ Future<void> disposeApp(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// From the pairing page's first screen (pairing v2) to the pairing link of
+/// pairing v1.
+Future<void> openPairingLink(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('pairing-mode-toggle')));
+  await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
+  await tester.pumpAndSettle();
+}
+
 /// A widget test that disposes the app at its end ([disposeApp]).
 void appTest(
   String description,
   Future<void> Function(WidgetTester tester) body, {
   Object? tags,
   bool? skip,
+  TestVariant<Object?> variant = const DefaultTestVariant(),
 }) => testWidgets(
   description,
   (tester) async {
@@ -278,6 +287,7 @@ void appTest(
   },
   tags: tags,
   skip: skip,
+  variant: variant,
 );
 
 /// Pumps the whole app at [width] against [gateway]. [webOrigin] is the Web

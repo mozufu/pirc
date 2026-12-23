@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
-import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
@@ -199,7 +198,6 @@ Future<ProviderContainer> _pumpPairing(
   overrides: [
     if (secrets != null) secretStoreProvider.overrideWithValue(secrets),
     if (v2) ...[
-      pairingV2EnabledProvider.overrideWithValue(true),
       pairingV2PollIntervalProvider.overrideWithValue(_poll),
       clockProvider.overrideWithValue(() => gateway.now),
     ],
@@ -208,7 +206,7 @@ Future<ProviderContainer> _pumpPairing(
 
 Future<void> _openV2Address(WidgetTester tester) async {
   if (_v2Address.evaluate().isEmpty) {
-    await _tapVisible(tester, find.byKey(const Key('pairing-mode-toggle')));
+    await _tapVisible(tester, find.byKey(const Key('pairing-manual-toggle')));
     await tester.pumpAndSettle();
   }
 }
@@ -288,6 +286,7 @@ void main() {
     );
     final before = tester.element(_avatar);
 
+    await openPairingLink(tester);
     await tester.enterText(find.byKey(const Key('pairing-link')), 'not-a-link');
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await tester.pumpAndSettle();
@@ -302,7 +301,7 @@ void main() {
     expect(identical(before, tester.element(_avatar)), isTrue);
     expect(tester.getRect(_avatar).size, const Size(64, 64));
     expect(
-      tester.getRect(find.text('Pair with a browser')).top -
+      tester.getRect(find.text('Pair this device')).top -
           tester.getRect(_avatar).bottom,
       closeTo(PircSpacing.stackLg, 0.01),
     );
@@ -316,7 +315,7 @@ void main() {
     expect(rect.size, const Size(64, 64));
     expect(rect.top, greaterThanOrEqualTo(0));
     expect(rect.bottom, lessThanOrEqualTo(360));
-    final submit = find.byKey(const Key('pairing-submit'));
+    final submit = find.byKey(const Key('pairing-v2-start'));
     await tester.ensureVisible(submit);
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -355,6 +354,8 @@ void main() {
     await _pumpPairing(tester, gateway);
     expect(_mood(tester), OnboardingMood.idle);
 
+    await openPairingLink(tester);
+    expect(_mood(tester), OnboardingMood.idle);
     final field = find.byKey(const Key('pairing-link'));
     await tester.enterText(field, 'https://gateway.test/pair');
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
@@ -386,19 +387,25 @@ void main() {
     final scan = find.byKey(const Key('pairing-scan'));
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
-    _expectFailed(tester, 'This QR code is not a pairing link.');
+    _expectFailed(
+      tester,
+      'This QR code is not a pairing link or a Gateway address.',
+    );
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
     expect(scanner.scans, 2);
     expect(_mood(tester), OnboardingMood.idle);
-    expect(find.text('This QR code is not a pairing link.'), findsNothing);
+    expect(
+      find.text('This QR code is not a pairing link or a Gateway address.'),
+      findsNothing,
+    );
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
     _expectFailed(
       tester,
-      'The scanner could not be opened. Try again, or paste the link.',
+      'The scanner could not be opened. Try again, or type it in instead.',
     );
     expect(gateway.requests, isEmpty);
   });
@@ -602,7 +609,7 @@ void main() {
     await _sendCode(tester, '123456');
     _expectFailed(
       tester,
-      'This account already has 10 paired phones. Remove one in a browser, then send the code again.',
+      'This account already has 10 paired devices. Remove one in a browser, then send the code again.',
     );
     expect(_v2Code, findsOneWidget);
 
@@ -730,6 +737,7 @@ void main() {
       ..failCapabilities = true
       ..failFrom = 2;
     await _pumpPairing(tester, gateway);
+    await openPairingLink(tester);
     await tester.enterText(find.byKey(const Key('pairing-link')), _link);
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await tester.pumpAndSettle();

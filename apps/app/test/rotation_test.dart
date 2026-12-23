@@ -513,6 +513,7 @@ void main() {
         gateway: FakeGateway(),
         saved: Saved.unpaired(),
       );
+      await openPairingLink(tester);
       await tester.enterText(
         find.byKey(const Key('pairing-link')),
         'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token',
@@ -522,11 +523,9 @@ void main() {
       expect(find.byKey(const Key('pairing-submit')), findsNothing);
       await container.read(connectionProvider.notifier).unpair();
       await tester.pumpAndSettle();
-      final submit = find.byKey(const Key('pairing-submit'));
-      expect(
-        find.descendant(of: submit, matching: find.text('Pair')),
-        findsOneWidget,
-      );
+      // A fresh first screen, not the wait of the pairing before.
+      expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-v2-paired')), findsNothing);
       expect(find.text('Paired'), findsNothing);
     });
 

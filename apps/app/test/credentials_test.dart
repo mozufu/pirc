@@ -91,6 +91,7 @@ void main() {
       saved: Saved.unpaired(),
       platformSecrets: true,
     );
+    await openPairingLink(tester);
     await tester.enterText(
       find.byKey(const Key('pairing-link')),
       'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token',

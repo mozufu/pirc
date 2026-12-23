@@ -122,7 +122,6 @@ class _V2 {
     scanner: scanner,
     reduceMotion: true,
     overrides: [
-      pairingV2EnabledProvider.overrideWithValue(true),
       pairingV2PollIntervalProvider.overrideWithValue(_poll),
       clockProvider.overrideWithValue(() => _now),
     ],
@@ -130,7 +129,7 @@ class _V2 {
 
   Future<void> begin(WidgetTester tester) async {
     if (find.byKey(const Key('pairing-v2-address')).evaluate().isEmpty) {
-      await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
+      await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
       await tester.pumpAndSettle();
     }
     await tester.enterText(
@@ -166,7 +165,7 @@ Future<void> _reach(WidgetTester tester, Finder finder) async {
   expect(tester.takeException(), isNull);
 }
 
-final _reveal = find.byKey(const ValueKey('pairing-manual-reveal'));
+final _reveal = find.byKey(const ValueKey('pairing-address-reveal'));
 
 double _revealHeight(WidgetTester tester) => tester.getSize(_reveal).height;
 
@@ -176,7 +175,7 @@ double _revealOpacity(WidgetTester tester) => tester
     )
     .opacity;
 
-bool _focusInLinkField() =>
+bool _focusInField() =>
     FocusManager.instance.primaryFocus?.context
         ?.findAncestorWidgetOfExactType<TextField>() !=
     null;
@@ -199,6 +198,7 @@ void main() {
       );
       container.read(themeModeProvider.notifier).select(mode);
       await tester.pumpAndSettle();
+      await openPairingLink(tester);
       final brightness = mode == ThemeMode.light
           ? Brightness.light
           : Brightness.dark;
@@ -267,6 +267,7 @@ void main() {
       );
       container.read(themeModeProvider.notifier).select(mode);
       await tester.pumpAndSettle();
+      await openPairingLink(tester);
       final brightness = mode == ThemeMode.light
           ? Brightness.light
           : Brightness.dark;
@@ -310,6 +311,7 @@ void main() {
       width: 375,
       height: 812,
     );
+    await openPairingLink(tester);
     final field = find.byKey(const Key('pairing-link'));
     await tester.tap(field);
     await tester.enterText(field, _link);
@@ -372,7 +374,7 @@ void main() {
     await tester.tap(claim);
     await tester.pumpAndSettle();
     expect(v2.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
-    expect(find.text('Pair with a browser'), findsNothing);
+    expect(find.text('Pair this device'), findsNothing);
   });
 
   for (final language in ['en', 'zh-TW']) {
@@ -388,13 +390,15 @@ void main() {
       final scan = find.byKey(const Key('pairing-scan'));
       await _reach(tester, scan);
       expect(tester.getRect(scan).right, lessThanOrEqualTo(375));
-      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
 
-      // Manual entry expands inline; its Scan and Pair actions fit and stack.
+      // Manual entry expands inline; Scan and Continue fit and stack.
       await _reach(tester, find.byKey(const Key('pairing-manual-toggle')));
       await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
       await tester.pumpAndSettle();
-      final submit = find.byKey(const Key('pairing-submit'));
+      await _reach(tester, find.byKey(const Key('pairing-v2-address')));
+      await _reach(tester, find.byKey(const Key('pairing-v2-name')));
+      final submit = find.byKey(const Key('pairing-v2-start'));
       await _reach(tester, scan);
       final scanRect = tester.getRect(scan);
       final submitRect = tester.getRect(submit);
@@ -402,17 +406,15 @@ void main() {
       expect(submitRect.right, lessThanOrEqualTo(375));
       expect(scanRect.bottom, lessThanOrEqualTo(submitRect.top + 0.1));
 
-      // The v2 address fields and action fit too.
-      await _reach(tester, find.byKey(const Key('pairing-mode-toggle')));
-      await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
-      await tester.pumpAndSettle();
-      await _reach(tester, find.byKey(const Key('pairing-v2-address')));
-      await _reach(tester, find.byKey(const Key('pairing-v2-name')));
-      await _reach(tester, find.byKey(const Key('pairing-v2-start')));
+      // The pairing link fits too.
+      await openPairingLink(tester);
+      await _reach(tester, find.byKey(const Key('pairing-link')));
+      await _reach(tester, find.byKey(const Key('pairing-submit')));
       expect(
-        tester.getRect(find.byKey(const Key('pairing-v2-start'))).right,
+        tester.getRect(find.byKey(const Key('pairing-submit'))).right,
         lessThanOrEqualTo(375),
       );
+      await openPairingLink(tester);
 
       await v2.begin(tester);
       expect(tester.takeException(), isNull);
@@ -501,7 +503,9 @@ void main() {
       await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
       await tester.pumpAndSettle();
       final scan = find.byKey(const Key('pairing-scan'));
-      final submit = find.byKey(const Key('pairing-submit'));
+      await _reach(tester, find.byKey(const Key('pairing-v2-address')));
+      await _reach(tester, find.byKey(const Key('pairing-v2-name')));
+      final submit = find.byKey(const Key('pairing-v2-start'));
       await _reach(tester, scan);
       expect(
         tester.getRect(scan).bottom,
@@ -526,8 +530,8 @@ void main() {
       tester.widget(find.byKey(const Key('pairing-scan'))),
       isA<FilledButton>(),
     );
-    expect(find.byKey(const Key('pairing-submit')), findsNothing);
-    expect(find.byKey(const Key('pairing-link')), findsNothing);
+    expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
+    expect(find.byKey(const Key('pairing-v2-address')), findsNothing);
     expect(find.byKey(const Key('pairing-manual-toggle')), findsOneWidget);
     expect(find.byKey(const Key('pairing-help')), findsOneWidget);
     expect(_filledActionCount(), 1);
@@ -536,9 +540,9 @@ void main() {
     await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
     await tester.pump();
     await tester.pump();
-    expect(_focusInLinkField(), isTrue);
+    expect(_focusInField(), isTrue);
     expect(
-      tester.widget(find.byKey(const Key('pairing-submit'))),
+      tester.widget(find.byKey(const Key('pairing-v2-start'))),
       isA<FilledButton>(),
     );
     expect(
@@ -557,7 +561,7 @@ void main() {
     expect(halfOpacity, closeTo(PircMotion.standardCurve.transform(0.5), 0.05));
     expect(_revealHeight(tester), closeTo(full, 0.01));
     expect(_revealOpacity(tester), 1);
-    expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+    expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
   });
 
   appTest('manual entry keeps text, selection, error and focus across '
@@ -572,14 +576,17 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
     await tester.pumpAndSettle();
-    final field = find.byKey(const Key('pairing-link'));
+    final field = find.byKey(const Key('pairing-v2-address'));
     expect(field, findsOneWidget);
-    expect(_focusInLinkField(), isTrue);
+    expect(_focusInField(), isTrue);
 
-    await tester.enterText(field, 'not-a-link');
-    await tester.tap(find.byKey(const Key('pairing-submit')));
+    await tester.enterText(field, 'not-an-address');
+    await tester.tap(find.byKey(const Key('pairing-v2-start')));
     await tester.pumpAndSettle();
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
+    expect(
+      find.text('This is not a Gateway address, such as https://pirc.example.'),
+      findsOneWidget,
+    );
     final controller = tester.widget<TextField>(field).controller!;
     controller.selection = const TextSelection(baseOffset: 0, extentOffset: 4);
     await tester.pump();
@@ -587,8 +594,11 @@ void main() {
     await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
     await tester.pumpAndSettle();
     expect(field, findsNothing);
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
-    expect(controller.text, 'not-a-link');
+    expect(
+      find.text('This is not a Gateway address, such as https://pirc.example.'),
+      findsOneWidget,
+    );
+    expect(controller.text, 'not-an-address');
     expect(
       controller.selection,
       const TextSelection(baseOffset: 0, extentOffset: 4),
@@ -597,12 +607,15 @@ void main() {
     await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
     await tester.pumpAndSettle();
     expect(field, findsOneWidget);
-    expect(_focusInLinkField(), isTrue);
+    expect(_focusInField(), isTrue);
     expect(
       controller.selection,
       const TextSelection(baseOffset: 0, extentOffset: 4),
     );
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
+    expect(
+      find.text('This is not a Gateway address, such as https://pirc.example.'),
+      findsOneWidget,
+    );
 
     // IME composition stays intact across rotation and resize.
     controller.value = controller.value.copyWith(
@@ -613,26 +626,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(field, findsOneWidget);
-    expect(controller.text, 'not-a-link');
+    expect(controller.text, 'not-an-address');
     expect(
       controller.selection,
       const TextSelection(baseOffset: 0, extentOffset: 4),
     );
     expect(controller.value.composing, const TextRange(start: 0, end: 4));
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
-    expect(_focusInLinkField(), isTrue);
+    expect(
+      find.text('This is not a Gateway address, such as https://pirc.example.'),
+      findsOneWidget,
+    );
+    expect(_focusInField(), isTrue);
 
     tester.view.physicalSize = const Size(700, 900);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(controller.text, 'not-a-link');
+    expect(controller.text, 'not-an-address');
     expect(
       controller.selection,
       const TextSelection(baseOffset: 0, extentOffset: 4),
     );
     expect(controller.value.composing, const TextRange(start: 0, end: 4));
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
-    expect(_focusInLinkField(), isTrue);
+    expect(
+      find.text('This is not a Gateway address, such as https://pirc.example.'),
+      findsOneWidget,
+    );
+    expect(_focusInField(), isTrue);
   });
 
   appTest('manual entry opens inline focused and stays above the keyboard', (
@@ -649,9 +668,9 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
     await tester.pumpAndSettle();
-    final field = find.byKey(const Key('pairing-link'));
+    final field = find.byKey(const Key('pairing-v2-address'));
     expect(field, findsOneWidget);
-    expect(_focusInLinkField(), isTrue);
+    expect(_focusInField(), isTrue);
     await tester.enterText(field, _link);
     final controller = tester.widget<TextField>(field).controller!;
     controller.selection = const TextSelection(baseOffset: 5, extentOffset: 9);
@@ -672,7 +691,7 @@ void main() {
       controller.selection,
       const TextSelection(baseOffset: 5, extentOffset: 9),
     );
-    final submit = find.byKey(const Key('pairing-submit'));
+    final submit = find.byKey(const Key('pairing-v2-start'));
     await _reach(tester, submit);
     expect(tester.getRect(submit).bottom, lessThanOrEqualTo(visibleBottom));
   });
@@ -712,7 +731,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 75));
     await tester.pump(const Duration(milliseconds: 1));
     expect(_revealHeight(tester), 0);
-    expect(find.byKey(const Key('pairing-link')), findsNothing);
+    expect(find.byKey(const Key('pairing-v2-address')), findsNothing);
   });
 
   appTest('motion off jumps to the end state, including midway', (
@@ -736,11 +755,11 @@ void main() {
     final full = _revealHeight(tester);
     expect(full, greaterThan(0));
     expect(_revealOpacity(tester), 1);
-    expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+    expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
     await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
     await tester.pump();
     expect(_revealHeight(tester), 0);
-    expect(find.byKey(const Key('pairing-link')), findsNothing);
+    expect(find.byKey(const Key('pairing-v2-address')), findsNothing);
 
     container
         .read(motionPreferenceProvider.notifier)
@@ -760,8 +779,8 @@ void main() {
     expect(_revealOpacity(tester), 1);
   });
 
-  appTest('without a scanner manual entry is expanded with Pair as the '
-      'one primary', (tester) async {
+  appTest('without a scanner the address fields are shown with Continue as '
+      'the one primary', (tester) async {
     final saved = Saved.unpaired();
     final gateway = FakeGateway();
     await pumpApp(
@@ -771,19 +790,25 @@ void main() {
       width: 375,
       height: 812,
     );
-    expect(find.byKey(const Key('pairing-link')), findsOneWidget);
-    expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
+    expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
     expect(
-      tester.widget(find.byKey(const Key('pairing-submit'))),
+      tester.widget(find.byKey(const Key('pairing-v2-start'))),
       isA<FilledButton>(),
     );
     expect(find.byKey(const Key('pairing-scan')), findsNothing);
     expect(find.byKey(const Key('pairing-manual-toggle')), findsNothing);
-    expect(find.byKey(const Key('pairing-mode-toggle')), findsNothing);
+    expect(find.byKey(const Key('pairing-mode-toggle')), findsOneWidget);
     expect(find.byKey(const Key('pairing-help')), findsOneWidget);
     expect(find.byKey(const Key('pairing-body')), findsOneWidget);
     expect(_filledActionCount(), 1);
 
+    // The pairing link: its field, Pair and the error that keeps the input.
+    await openPairingLink(tester);
+    expect(
+      tester.widget(find.byKey(const Key('pairing-submit'))),
+      isA<FilledButton>(),
+    );
+    expect(_filledActionCount(), 1);
     await tester.enterText(
       find.byKey(const Key('pairing-link')),
       'https://gateway.test/pair',
@@ -901,6 +926,7 @@ void main() {
       width: 375,
       height: 812,
     );
+    await openPairingLink(tester);
     final field = find.byKey(const Key('pairing-link'));
     final widget = tester.widget<TextField>(field);
     expect(widget.obscureText, isTrue);
@@ -1088,6 +1114,7 @@ void main() {
       height: 812,
       links: links,
     );
+    await openPairingLink(tester);
     await tester.enterText(
       find.byKey(const Key('pairing-link')),
       'https://gateway.test/pair',
@@ -1137,9 +1164,10 @@ void main() {
       await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('pairing-link')), findsOneWidget);
-      expect(find.byKey(const Key('pairing-body')), findsOneWidget);
-      final submit = find.byKey(const Key('pairing-submit'));
+      expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
+      // The keyboard leaves no room for the explanation above the fields.
+      expect(find.byKey(const Key('pairing-body')), findsNothing);
+      final submit = find.byKey(const Key('pairing-v2-start'));
       final submitRect = tester.getRect(submit);
       expect(submitRect.top, greaterThanOrEqualTo(0));
       expect(submitRect.bottom, lessThanOrEqualTo(visibleBottom));

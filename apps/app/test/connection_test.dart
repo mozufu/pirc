@@ -24,6 +24,9 @@ import 'support/session_fixture.dart';
 const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 
 Future<void> _pairWith(WidgetTester tester, String link) async {
+  if (find.byKey(const Key('pairing-link')).evaluate().isEmpty) {
+    await openPairingLink(tester);
+  }
   await tester.enterText(find.byKey(const Key('pairing-link')), link);
   await tester.tap(find.text('Pair'));
   await tester.pumpAndSettle();
@@ -281,6 +284,7 @@ void main() {
     final gateway = _HoldGateway();
     final saved = Saved.unpaired();
     final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await openPairingLink(tester);
     await tester.enterText(find.byKey(const Key('pairing-link')), _link);
     final hold = Completer<void>();
     gateway.holdCapabilities = hold;
@@ -314,6 +318,7 @@ void main() {
       ..holdCapabilityCall = 2
       ..holdAtCapability = hold;
     final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await openPairingLink(tester);
     await tester.enterText(find.byKey(const Key('pairing-link')), _link);
     await tester.tap(find.byKey(const Key('pairing-submit')));
     for (var i = 0; i < 20 && gateway.capabilitiesCalls < 2; i++) {
@@ -361,6 +366,7 @@ void main() {
       ..failFromCapability = 2;
     final saved = Saved.unpaired();
     final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await openPairingLink(tester);
     await tester.enterText(find.byKey(const Key('pairing-link')), _link);
     await tester.tap(find.byKey(const Key('pairing-submit')));
     for (var i = 0; i < 20 && gateway.capabilitiesCalls < 2; i++) {
@@ -412,6 +418,7 @@ void main() {
       ..failFromCapability = 2;
     final saved = Saved.unpaired();
     final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await openPairingLink(tester);
     await tester.enterText(find.byKey(const Key('pairing-link')), _link);
     await tester.tap(find.byKey(const Key('pairing-submit')));
     for (var i = 0; i < 20; i++) {

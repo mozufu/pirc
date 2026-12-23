@@ -6,7 +6,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/notifications/notification_open.dart';
@@ -157,21 +156,7 @@ class _Pairing {
 }
 
 Future<void> _showPairingV2(WidgetTester tester) async {
-  if (find.byKey(const Key('pairing-v2-address')).evaluate().isNotEmpty) {
-    return;
-  }
-  final toggle = find.byKey(const Key('pairing-mode-toggle'));
-  expect(toggle, findsOneWidget);
-  if (toggle.hitTestable().evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      toggle,
-      180,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.pumpAndSettle();
-  }
-  await tester.tap(toggle);
-  await tester.pumpAndSettle();
+  // Without a scanner the pairing page opens on the address fields.
   expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
 }
 
@@ -191,7 +176,6 @@ Future<ProviderContainer> _pumpPairing(
     links: pairing.links,
     reduceMotion: true,
     overrides: [
-      pairingV2EnabledProvider.overrideWithValue(true),
       pairingV2PollIntervalProvider.overrideWithValue(pairing.poll),
       clockProvider.overrideWithValue(() => _now),
     ],
@@ -393,6 +377,32 @@ void main() {
     await _expectCheckText(tester, 'Wrong code. 4 tries left.');
     await _settle(tester);
   });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    appTest('pairing_v2_code_keyboard 375 ${mode.name}', (tester) async {
+      final pairing = _Pairing();
+      await _pumpPairing(tester, pairing, 375, mode);
+      await pairing.begin(tester);
+      await pairing.approve(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      final code = find.byKey(const Key('pairing-v2-code'));
+      await tester.tap(code);
+      await tester.enterText(code, '123');
+      await tester.pumpAndSettle();
+      // The field and Pair stay above the keyboard.
+      final visibleBottom = goldenHeight(375) - 320;
+      expect(tester.getRect(code).bottom, lessThanOrEqualTo(visibleBottom));
+      expect(
+        tester.getRect(find.byKey(const Key('pairing-v2-claim'))).bottom,
+        lessThanOrEqualTo(visibleBottom),
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await _capture(tester, 'pairing_v2_code_keyboard', 375, mode);
+    });
+  }
 
   _goldens('pairing_v2_denied', (tester, width, mode) async {
     final pairing = _Pairing();

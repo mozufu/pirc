@@ -7,12 +7,6 @@ import 'package:pirc_client/pirc_client.dart';
 import '../platform/links.dart';
 import 'connection.dart';
 
-/// Whether the app offers pairing v2 (plans/roadmap.md M8 default A): off
-/// until the Web build serves the approval page (M11). Tests override it.
-final pairingV2EnabledProvider = Provider<bool>(
-  (ref) => const bool.fromEnvironment('PIRC_PAIRING_V2'),
-);
-
 /// A Gateway origin: http(s), a host, no user, path, query or fragment.
 /// Null for anything else.
 Uri? gatewayOrigin(String text) {

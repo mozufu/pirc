@@ -4614,7 +4614,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairScanFailed =>
-      'The scanner could not be opened. Try again, or paste the link.';
+      'The scanner could not be opened. Try again, or type it in instead.';
 
   @override
   String get pairScanDownloading =>
@@ -4622,10 +4622,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairScanUnsupported =>
-      'This device cannot scan QR codes. Paste the link instead.';
-
-  @override
-  String get pairNotACode => 'This QR code is not a pairing link.';
+      'This device cannot scan QR codes. Type it in instead.';
 
   @override
   String get pairNotACodeV2 =>
@@ -4640,9 +4637,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairExpired => 'Pairing expired; your settings are kept.';
 
   @override
-  String get pairV2Title => 'Pair with a browser';
-
-  @override
   String get pairV2Body =>
       'Give the Gateway address, typed or from a QR code. You approve this device in a browser that is signed in to the Gateway.';
 
@@ -4651,6 +4645,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairV2DefaultName => 'Android phone';
+
+  @override
+  String get pairV2DefaultNameMac => 'Mac';
 
   @override
   String get pairV2Start => 'Continue';
@@ -4730,7 +4727,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairV2TooManyPhones =>
-      'This account already has 10 paired phones. Remove one in a browser, then send the code again.';
+      'This account already has 10 paired devices. Remove one in a browser, then send the code again.';
 
   @override
   String get pairV2Failed => 'Pairing failed. Start again.';
@@ -5713,7 +5710,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairingHelpIntro =>
-      'In a browser signed in to the Gateway, open Settings → Devices → Pair a new device. This device needs to reach the Gateway on your private network.';
+      'In a browser signed in to the Gateway, open Settings → Devices → Pair a phone: it shows the Gateway address as a QR code and as text. This device needs to reach that address on your private network.';
 
   @override
   String get pairingHelpDeviceTokens => 'Device tokens and the reverse proxy';
@@ -5732,6 +5729,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairingUseLink => 'Use a pairing link';
+
+  @override
+  String get pairingAddressManual => 'Enter the address manually';
 
   @override
   String get pairingSuccess => 'Paired and connected';

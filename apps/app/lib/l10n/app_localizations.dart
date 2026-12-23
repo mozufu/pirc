@@ -7979,7 +7979,7 @@ abstract class AppLocalizations {
   /// No description provided for @pairScanFailed.
   ///
   /// In en, this message translates to:
-  /// **'The scanner could not be opened. Try again, or paste the link.'**
+  /// **'The scanner could not be opened. Try again, or type it in instead.'**
   String get pairScanFailed;
 
   /// No description provided for @pairScanDownloading.
@@ -7991,14 +7991,8 @@ abstract class AppLocalizations {
   /// No description provided for @pairScanUnsupported.
   ///
   /// In en, this message translates to:
-  /// **'This device cannot scan QR codes. Paste the link instead.'**
+  /// **'This device cannot scan QR codes. Type it in instead.'**
   String get pairScanUnsupported;
-
-  /// No description provided for @pairNotACode.
-  ///
-  /// In en, this message translates to:
-  /// **'This QR code is not a pairing link.'**
-  String get pairNotACode;
 
   /// No description provided for @pairNotACodeV2.
   ///
@@ -8018,12 +8012,6 @@ abstract class AppLocalizations {
   /// **'Pairing expired; your settings are kept.'**
   String get pairExpired;
 
-  /// No description provided for @pairV2Title.
-  ///
-  /// In en, this message translates to:
-  /// **'Pair with a browser'**
-  String get pairV2Title;
-
   /// No description provided for @pairV2Body.
   ///
   /// In en, this message translates to:
@@ -8041,6 +8029,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Android phone'**
   String get pairV2DefaultName;
+
+  /// No description provided for @pairV2DefaultNameMac.
+  ///
+  /// In en, this message translates to:
+  /// **'Mac'**
+  String get pairV2DefaultNameMac;
 
   /// No description provided for @pairV2Start.
   ///
@@ -8159,7 +8153,7 @@ abstract class AppLocalizations {
   /// No description provided for @pairV2TooManyPhones.
   ///
   /// In en, this message translates to:
-  /// **'This account already has 10 paired phones. Remove one in a browser, then send the code again.'**
+  /// **'This account already has 10 paired devices. Remove one in a browser, then send the code again.'**
   String get pairV2TooManyPhones;
 
   /// No description provided for @pairV2Failed.
@@ -9671,7 +9665,7 @@ abstract class AppLocalizations {
   /// No description provided for @pairingHelpIntro.
   ///
   /// In en, this message translates to:
-  /// **'In a browser signed in to the Gateway, open Settings → Devices → Pair a new device. This device needs to reach the Gateway on your private network.'**
+  /// **'In a browser signed in to the Gateway, open Settings → Devices → Pair a phone: it shows the Gateway address as a QR code and as text. This device needs to reach that address on your private network.'**
   String get pairingHelpIntro;
 
   /// No description provided for @pairingHelpDeviceTokens.
@@ -9709,6 +9703,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use a pairing link'**
   String get pairingUseLink;
+
+  /// No description provided for @pairingAddressManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the address manually'**
+  String get pairingAddressManual;
 
   /// No description provided for @pairingSuccess.
   ///

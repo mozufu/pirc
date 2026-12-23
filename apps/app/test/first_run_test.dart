@@ -194,7 +194,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(WelcomeScreen), findsNothing);
       expect(find.text('Pair this device'), findsOneWidget);
-      expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
+      // Pairing v2 comes first.
+      expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-submit')), findsNothing);
       expect(_path(container), '/pair');
       expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
       expect(container.read(firstRunSeenProvider), isTrue);
@@ -206,7 +208,7 @@ void main() {
       container.read(firstRunSeenProvider.notifier).completeWelcome();
       await tester.pumpAndSettle();
       expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
       expect(_path(container), '/pair');
 
       // A later launch with the marker goes directly to pairing.
@@ -653,6 +655,7 @@ void main() {
       gateway.holds[2] = hold;
       final container = await pumpApp(tester, gateway: gateway, saved: saved);
       expect(_path(container), '/pair');
+      await openPairingLink(tester);
       await tester.enterText(find.byKey(const Key('pairing-link')), _link);
       await tester.tap(find.byKey(const Key('pairing-submit')));
       for (var i = 0; i < 20; i++) {
@@ -740,6 +743,7 @@ void main() {
           saved: saved,
           width: 375,
         );
+        await openPairingLink(tester);
         await tester.enterText(find.byKey(const Key('pairing-link')), _link);
         await tester.tap(find.byKey(const Key('pairing-submit')));
         await tester.pumpAndSettle();
@@ -813,6 +817,7 @@ void main() {
         width: 375,
         height: 812,
       );
+      await openPairingLink(tester);
       await tester.enterText(find.byKey(const Key('pairing-link')), _link);
       await tester.tap(find.byKey(const Key('pairing-submit')));
       await tester.pumpAndSettle();
@@ -858,6 +863,7 @@ void main() {
         width: 1300,
         height: 812,
       );
+      await openPairingLink(tester);
       await tester.enterText(find.byKey(const Key('pairing-link')), _link);
       await tester.tap(find.byKey(const Key('pairing-submit')));
       await tester.pumpAndSettle();
@@ -1013,6 +1019,7 @@ void main() {
       final container = await pumpApp(tester, gateway: gateway, saved: saved);
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
+      await openPairingLink(tester);
       await tester.enterText(find.byKey(const Key('pairing-link')), _link);
       await tester.tap(find.byKey(const Key('pairing-submit')));
       await tester.pumpAndSettle();
@@ -1068,6 +1075,7 @@ void main() {
       expect(notifications.overlayPages, 0);
       expect(notifications.settingsOpened, 0);
 
+      await openPairingLink(tester);
       await tester.enterText(find.byKey(const Key('pairing-link')), _link);
       await tester.tap(find.byKey(const Key('pairing-submit')));
       await tester.pumpAndSettle();
@@ -1142,6 +1150,7 @@ void main() {
       final saved = Saved.unpaired();
       final container = await pumpApp(tester, gateway: gateway, saved: saved);
       expect(_path(container), '/pair');
+      await openPairingLink(tester);
       await tester.enterText(find.byKey(const Key('pairing-link')), _link);
       await tester.tap(find.byKey(const Key('pairing-submit')));
       await _pumpUntil(

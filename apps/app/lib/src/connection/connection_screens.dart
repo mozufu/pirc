@@ -31,14 +31,23 @@ import 'storage.dart';
 
 const double _pairingAvatarDiameter = 64;
 
-/// The pairing page (M6 step 2, M8 step 2). Pairing v1: the user scans the
-/// Gateway's QR code (Android), pastes the link the Gateway's web page shows,
-/// or opens it as a `pirc://pair` link. An opened or scanned link shows only
-/// its Gateway host and waits for the user to confirm with Pair; the token
-/// stays in this page's private state or input and is never shown in a
-/// notice, error or semantics. Pairing v2, when [pairingV2EnabledProvider] is
-/// on, is a secondary mode: the user gives the Gateway address and approves
-/// this device in a browser. The Web build has no page.
+/// How much below the cursor of a pairing v2 field is scrolled into view with
+/// it, above the keyboard: the rest of the form up to Continue, at 1.3x text.
+const double _addressScrollMargin = 272;
+const double _nameScrollMargin = 160;
+
+/// The same below the code field: its counter, its card and Pair.
+const double _codeScrollMargin = 160;
+
+/// The pairing page (M6 step 2, M8 step 2, M11 step 8). Pairing v2 comes
+/// first: the user scans the QR code of the Gateway address (Android) or types
+/// the address, approves this device in a browser and types the code that
+/// browser shows. Pairing v1 is a secondary mode until M11 step 17: the user
+/// scans or pastes the Gateway's one-time link, or opens it as a `pirc://pair`
+/// link. An opened or scanned link shows only its Gateway host and waits for
+/// the user to confirm with Pair; the token stays in this page's private state
+/// or input and is never shown in a notice, error or semantics. The Web build
+/// has no page.
 class PairingScreen extends ConsumerStatefulWidget {
   const PairingScreen({super.key});
 
@@ -51,10 +60,16 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   final _address = TextEditingController();
   final _name = TextEditingController();
   final _linkFocus = FocusNode(debugLabel: 'pairing-link');
+  final _addressFocus = FocusNode(debugLabel: 'pairing-address');
   bool _named = false;
-  bool _manualOpen = false;
+
+  /// The link field of pairing v1 is shown.
+  bool _linkOpen = false;
+
+  /// The address and device name fields of pairing v2 are shown.
+  bool _addressOpen = false;
   bool _scanning = false;
-  bool _v2Mode = false;
+  bool _v2Mode = true;
   String? _scanProblem;
 
   /// Invalidates a delayed scanner result whenever a newer link, input or
@@ -71,14 +86,18 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   @override
   void initState() {
     super.initState();
-    _manualOpen = ref.read(scannerProvider) == null;
-    if (ref.read(pairingV2EnabledProvider)) {
-      _v2Mode = ref.read(pairingV2Provider).phase != PairingV2Phase.address;
-    }
     // Pairing again keeps the Gateway address that was used.
     _address.text =
         ref.read(sharedPreferencesProvider).getString(PrefKeys.gatewayUrl) ??
         '';
+    final scanner = ref.read(scannerProvider);
+    _addressOpen = scanner == null || _address.text.isNotEmpty;
+    // The page is built again while a saved pairing connects: it stays in the
+    // mode that pairing used.
+    _v2Mode =
+        ref.read(pairingV2Provider).phase != PairingV2Phase.address ||
+        ref.read(pairingProvider).phase == PairingPhase.idle;
+    _linkOpen = scanner == null || !_v2Mode;
     final link = ref.read(pairLinkInboxProvider);
     if (link != null) _fill(link);
   }
@@ -88,7 +107,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     super.didChangeDependencies();
     if (!_named) {
       _named = true;
-      _name.text = AppLocalizations.of(context).pairV2DefaultName;
+      final l10n = AppLocalizations.of(context);
+      _name.text = ref.read(pairingPlatformProvider) == 'macos'
+          ? l10n.pairV2DefaultNameMac
+          : l10n.pairV2DefaultName;
     }
   }
 
@@ -98,6 +120,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     _address.dispose();
     _name.dispose();
     _linkFocus.dispose();
+    _addressFocus.dispose();
     super.dispose();
   }
 
@@ -108,14 +131,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
   void _resetRequests() {
     ref.read(pairingProvider.notifier).reset();
-    if (ref.read(pairingV2EnabledProvider)) {
-      ref.read(pairingV2Provider.notifier).restart();
-    }
+    ref.read(pairingV2Provider.notifier).restart();
   }
 
   bool _blocksIncomingLink() {
     if (_isBusy()) return true;
-    if (!ref.read(pairingV2EnabledProvider)) return false;
     final phase = ref.read(pairingV2Provider).phase;
     return phase == PairingV2Phase.creating ||
         phase == PairingV2Phase.claiming ||
@@ -155,16 +175,17 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     ref.read(pairingProvider.notifier).submit(_pendingLink ?? _link.text);
   }
 
-  void _focusLink() {
+  /// Focuses an expanded field and scrolls it above the keyboard.
+  void _focusField(FocusNode node) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _linkFocus.requestFocus();
-      final linkContext = _linkFocus.context;
-      if (linkContext == null) return;
+      node.requestFocus();
+      final fieldContext = node.context;
+      if (fieldContext == null) return;
       final policy = PircMotionPolicy.of(context);
       unawaited(
         Scrollable.ensureVisible(
-          linkContext,
+          fieldContext,
           alignment: 0.5,
           duration: policy.isFull ? PircMotion.standard : Duration.zero,
           curve: policy.isFull ? PircMotion.ease : Curves.linear,
@@ -174,7 +195,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     });
   }
 
-  void _toggleManual() {
+  void _toggleLink() {
     if (_isBusy()) return;
     _changeGeneration++;
     if (_pendingLink != null) {
@@ -185,28 +206,40 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         _opened = null;
         _scanned = false;
         _scanProblem = null;
-        _manualOpen = true;
+        _linkOpen = true;
       });
-      _focusLink();
+      _focusField(_linkFocus);
       return;
     }
-    final next = !_manualOpen;
-    setState(() => _manualOpen = next);
+    final next = !_linkOpen;
+    setState(() => _linkOpen = next);
     if (next) {
-      _focusLink();
+      _focusField(_linkFocus);
     } else {
       _linkFocus.unfocus();
+    }
+  }
+
+  void _toggleAddress() {
+    _changeGeneration++;
+    final next = !_addressOpen;
+    setState(() => _addressOpen = next);
+    if (next) {
+      // The framework scrolls the focused field, with its margin below it,
+      // above the keyboard.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _addressFocus.requestFocus();
+      });
+    } else {
+      _addressFocus.unfocus();
     }
   }
 
   void _useBrowserMode() {
     if (_isBusy()) return;
     _changeGeneration++;
-    final hadPending = _pendingLink != null;
-    if (hadPending) {
-      ref.read(pairingProvider.notifier).reset();
-      _linkFocus.unfocus();
-    }
+    ref.read(pairingProvider.notifier).reset();
+    _linkFocus.unfocus();
     setState(() {
       _pendingLink = null;
       _opened = null;
@@ -219,8 +252,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   void _useLinkMode() {
     _changeGeneration++;
     ref.read(pairingV2Provider.notifier).restart();
+    _addressFocus.unfocus();
     setState(() {
       _v2Mode = false;
+      _linkOpen = true;
       _scanProblem = null;
     });
   }
@@ -229,7 +264,6 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     final scanner = ref.read(scannerProvider);
     if (scanner == null || _isBusy() || _scanning) return;
     final l10n = AppLocalizations.of(context);
-    final v2 = ref.read(pairingV2EnabledProvider);
     final generation = ++_changeGeneration;
     setState(() {
       _scanning = true;
@@ -271,19 +305,22 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         _scanProblem = null;
         _v2Mode = false;
       });
-    } else if (v2 && gatewayOrigin(scanned) != null) {
+    } else if (gatewayOrigin(scanned) != null) {
       // A QR code that holds only the Gateway address (pairing v2).
-      ref.read(pairingV2Provider.notifier).restart();
+      _resetRequests();
+      _linkFocus.unfocus();
       setState(() {
         _changeGeneration++;
+        _pendingLink = null;
+        _opened = null;
+        _scanned = false;
         _address.text = scanned.trim();
+        _addressOpen = true;
         _v2Mode = true;
         _scanProblem = null;
       });
     } else {
-      setState(
-        () => _scanProblem = v2 ? l10n.pairNotACodeV2 : l10n.pairNotACode,
-      );
+      setState(() => _scanProblem = l10n.pairNotACodeV2);
     }
   }
 
@@ -292,14 +329,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     AppLocalizations l10n,
     TextTheme text,
     PairingState pairing,
-    bool v2,
     Scanner? scanner,
     bool expired,
     bool checking,
     String? problem,
   ) {
     final manualVisible =
-        _pendingLink == null && (_manualOpen || scanner == null);
+        _pendingLink == null && (_linkOpen || scanner == null);
     final primaryIsPair = _pendingLink != null || manualVisible;
     final primary = primaryIsPair
         ? FilledButton(
@@ -327,9 +363,9 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           expanded: manualVisible,
           child: TextButton.icon(
             key: const Key('pairing-manual-toggle'),
-            onPressed: checking ? null : _toggleManual,
+            onPressed: checking ? null : _toggleLink,
             icon: Icon(
-              _pendingLink == null && _manualOpen
+              _pendingLink == null && _linkOpen
                   ? LucideIcons.chevronUp
                   : LucideIcons.chevronDown,
             ),
@@ -342,13 +378,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         icon: const Icon(LucideIcons.circleHelp),
         label: Text(l10n.pairingHelp),
       ),
-      if (v2)
-        TextButton.icon(
-          key: const Key('pairing-mode-toggle'),
-          onPressed: checking ? null : _useBrowserMode,
-          icon: const Icon(LucideIcons.globe),
-          label: Text(l10n.pairingUseBrowser),
-        ),
+      TextButton.icon(
+        key: const Key('pairing-mode-toggle'),
+        onPressed: checking ? null : _useBrowserMode,
+        icon: const Icon(LucideIcons.globe),
+        label: Text(l10n.pairingUseBrowser),
+      ),
     ];
     return [
       Semantics(
@@ -447,6 +482,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     ];
   }
 
+  void _startRequest() {
+    if (_scanProblem != null) setState(() => _scanProblem = null);
+    ref.read(pairingV2Provider.notifier).start(_address.text, _name.text);
+  }
+
   List<Widget> _v2AddressChildren(
     BuildContext context,
     AppLocalizations l10n,
@@ -460,9 +500,22 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         (flow.problem == null
             ? null
             : pairingV2ProblemText(l10n, flow.problem!));
-    final secondary = scanner == null
+    final manualVisible = _addressOpen || scanner == null;
+    final scanButton = scanner == null || !manualVisible
         ? null
         : OutlinedButton.icon(
+            key: const Key('pairing-scan'),
+            onPressed: _scanning ? null : _scan,
+            icon: const Icon(LucideIcons.scanQrCode),
+            label: Text(l10n.pairScan),
+          );
+    final primary = manualVisible
+        ? FilledButton(
+            key: const Key('pairing-v2-start'),
+            onPressed: _startRequest,
+            child: Text(l10n.pairV2Start),
+          )
+        : FilledButton.icon(
             key: const Key('pairing-scan'),
             onPressed: _scanning ? null : _scan,
             icon: const Icon(LucideIcons.scanQrCode),
@@ -471,7 +524,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     return [
       Semantics(
         header: true,
-        child: Text(l10n.pairV2Title, style: text.headlineSmall),
+        child: Text(l10n.pairTitle, style: text.headlineSmall),
       ),
       if (expired) ...[
         const SizedBox(height: PircSpacing.stackMd),
@@ -482,57 +535,59 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           text: l10n.pairExpired,
         ),
       ],
-      const SizedBox(height: PircSpacing.stackSm),
-      Text(l10n.pairV2Body, style: text.bodySmall),
-      const SizedBox(height: PircSpacing.stackLg),
-      PairingCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: PircSpacing.stackMd,
-          children: [
-            TextField(
-              key: const Key('pairing-v2-address'),
-              controller: _address,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                labelText: l10n.pairV2AddressLabel,
-                hintText: 'https://pirc.example',
+      if (manualVisible) const _PairingIntro(),
+      PairingReveal(
+        key: const ValueKey('pairing-address-reveal'),
+        expanded: manualVisible,
+        child: PairingCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: PircSpacing.stackMd,
+            children: [
+              TextField(
+                key: const Key('pairing-v2-address'),
+                controller: _address,
+                focusNode: _addressFocus,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+                scrollPadding: const EdgeInsets.only(
+                  bottom: _addressScrollMargin,
+                ),
+                decoration: InputDecoration(
+                  labelText: l10n.pairV2AddressLabel,
+                  hintText: 'https://pirc.example',
+                ),
+                onChanged: (_) {
+                  if (_scanProblem != null) {
+                    setState(() => _scanProblem = null);
+                  }
+                },
               ),
-              onChanged: (_) {
-                if (_scanProblem != null) setState(() => _scanProblem = null);
-              },
-            ),
-            TextField(
-              key: const Key('pairing-v2-name'),
-              controller: _name,
-              maxLength: 100,
-              decoration: InputDecoration(labelText: l10n.deviceName),
-            ),
-            if (problem != null)
-              PairingFeedback(
-                tone: PairingFeedbackTone.danger,
-                icon: LucideIcons.circleX,
-                text: problem,
+              TextField(
+                key: const Key('pairing-v2-name'),
+                controller: _name,
+                maxLength: 100,
+                textInputAction: TextInputAction.done,
+                scrollPadding: const EdgeInsets.only(bottom: _nameScrollMargin),
+                decoration: InputDecoration(labelText: l10n.deviceName),
+                onSubmitted: (_) => _startRequest(),
               ),
-          ],
+            ],
+          ),
         ),
       ),
-      const SizedBox(height: PircSpacing.stackLg),
-      PairingActions(
-        primary: FilledButton(
-          key: const Key('pairing-v2-start'),
-          onPressed: () {
-            if (_scanProblem != null) setState(() => _scanProblem = null);
-            ref
-                .read(pairingV2Provider.notifier)
-                .start(_address.text, _name.text);
-          },
-          child: Text(l10n.pairV2Start),
+      if (problem != null) ...[
+        const SizedBox(height: PircSpacing.stackMd),
+        PairingFeedback(
+          tone: PairingFeedbackTone.danger,
+          icon: LucideIcons.circleX,
+          text: problem,
         ),
-        secondary: secondary,
-      ),
+      ],
+      const SizedBox(height: PircSpacing.stackLg),
+      PairingActions(primary: primary, secondary: scanButton),
       const SizedBox(height: PircSpacing.stackSm),
       Wrap(
         alignment: WrapAlignment.center,
@@ -540,17 +595,31 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         spacing: PircSpacing.stackSm,
         runSpacing: PircSpacing.stackXs,
         children: [
-          TextButton.icon(
-            key: const Key('pairing-mode-toggle'),
-            onPressed: _useLinkMode,
-            icon: const Icon(LucideIcons.link),
-            label: Text(l10n.pairingUseLink),
-          ),
+          if (scanner != null)
+            Semantics(
+              expanded: manualVisible,
+              child: TextButton.icon(
+                key: const Key('pairing-manual-toggle'),
+                onPressed: _toggleAddress,
+                icon: Icon(
+                  _addressOpen
+                      ? LucideIcons.chevronUp
+                      : LucideIcons.chevronDown,
+                ),
+                label: Text(l10n.pairingAddressManual),
+              ),
+            ),
           TextButton.icon(
             key: const Key('pairing-help'),
             onPressed: () => unawaited(showPairingHelp(context)),
             icon: const Icon(LucideIcons.circleHelp),
             label: Text(l10n.pairingHelp),
+          ),
+          TextButton.icon(
+            key: const Key('pairing-mode-toggle'),
+            onPressed: _useLinkMode,
+            icon: const Icon(LucideIcons.link),
+            label: Text(l10n.pairingUseLink),
           ),
         ],
       ),
@@ -591,11 +660,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   /// only once the connection is really online.
   OnboardingMood _avatarMood({
     required PairingState pairing,
-    required PairingV2State? flow,
+    required PairingV2State flow,
     required ConnectionPhase connection,
     required bool expired,
   }) {
-    if (_v2Mode && flow != null) {
+    if (_v2Mode) {
       if (flow.phase != PairingV2Phase.address &&
           flow.phase != PairingV2Phase.paired &&
           flow.problem != null) {
@@ -643,8 +712,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final pairing = ref.watch(pairingProvider);
-    final v2 = ref.watch(pairingV2EnabledProvider);
-    final flow = v2 ? ref.watch(pairingV2Provider) : null;
+    final flow = ref.watch(pairingV2Provider);
     final scanner = ref.watch(scannerProvider);
     final (expired, connectionPhase) = ref.watch(
       connectionProvider.select(
@@ -664,7 +732,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       null => _scanProblem,
     };
     final List<Widget> children;
-    if (v2 && _v2Mode && flow != null) {
+    if (_v2Mode) {
       if (flow.phase != PairingV2Phase.address) {
         children = [
           PairingV2Flow(
@@ -691,7 +759,6 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         l10n,
         text,
         pairing,
-        v2,
         scanner,
         expired,
         checking,
@@ -713,8 +780,38 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 }
 
-/// Keep keyboard metrics local to the illustration, not the form. On short
-/// viewports the input, its status and the primary action take priority.
+/// Whether the keyboard leaves too little height for more than the form: on
+/// short viewports the input, its status and the primary action take priority.
+bool _keyboardCrowds(BuildContext context) {
+  final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+  return keyboard > 0 &&
+      MediaQuery.sizeOf(context).height - keyboard < PircBreakpoints.portrait;
+}
+
+/// What pairing v2 asks for, above its fields.
+class _PairingIntro extends StatelessWidget {
+  const _PairingIntro();
+
+  @override
+  Widget build(BuildContext context) {
+    if (_keyboardCrowds(context)) {
+      return const SizedBox(height: PircSpacing.stackLg);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(
+        top: PircSpacing.stackSm,
+        bottom: PircSpacing.stackLg,
+      ),
+      child: Text(
+        AppLocalizations.of(context).pairV2Body,
+        key: const Key('pairing-body'),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+}
+
+/// Keep keyboard metrics local to the illustration, not the form.
 class _PairingIllustration extends StatelessWidget {
   const _PairingIllustration({required this.mood});
 
@@ -722,12 +819,7 @@ class _PairingIllustration extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    if (keyboard > 0 &&
-        MediaQuery.sizeOf(context).height - keyboard <
-            PircBreakpoints.portrait) {
-      return const SizedBox.shrink();
-    }
+    if (_keyboardCrowds(context)) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
       child: Center(
@@ -795,7 +887,7 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
         children: [
           Semantics(
             header: true,
-            child: Text(l10n.pairV2Title, style: text.headlineSmall),
+            child: Text(l10n.pairTitle, style: text.headlineSmall),
           ),
           if (flow.deviceName.isNotEmpty) ...[
             const SizedBox(height: PircSpacing.stackSm),
@@ -850,7 +942,7 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
       children: [
         Semantics(
           header: true,
-          child: Text(l10n.pairV2Title, style: text.headlineSmall),
+          child: Text(l10n.pairTitle, style: text.headlineSmall),
         ),
         if (flow.deviceName.isNotEmpty) ...[
           const SizedBox(height: PircSpacing.stackSm),
@@ -940,6 +1032,7 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
               autocorrect: false,
               enableSuggestions: false,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              scrollPadding: const EdgeInsets.only(bottom: _codeScrollMargin),
               decoration: InputDecoration(labelText: l10n.pairV2CodeLabel),
               onSubmitted: (_) => _claim(),
             ),

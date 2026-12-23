@@ -136,7 +136,6 @@ void main() {
         gateway: FakeGateway(),
         saved: Saved.unpaired(),
         scanner: FakeScanner(['https://gateway.test:8443']),
-        overrides: [pairingV2EnabledProvider.overrideWithValue(true)],
       );
       await tester.tap(find.text('Scan QR code'));
       await tester.pumpAndSettle();

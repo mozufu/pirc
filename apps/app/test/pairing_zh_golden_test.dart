@@ -14,13 +14,13 @@ import 'package:pirc_app/src/preferences.dart';
 import 'support/fonts.dart';
 import 'support/harness.dart';
 
-const _pairLink = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
+const _address = 'https://gateway.test';
 const _welcomeTitleZh = '歡迎使用 pirc';
 const _welcomeStartZh = '開始使用';
 const _welcomePreferencesZh = '語言與外觀';
 const _pairingTitleZh = '配對這台裝置';
 const _pairingScanZh = '掃描 QR 碼';
-const _pairingManualZh = '手動輸入連結';
+const _pairingManualZh = '手動輸入網址';
 const _pairingHelpDeviceTokensZh = '裝置權杖與反向代理';
 const _pairingHelpTroubleshootingZh = '疑難排解';
 const _pairingHelpQuickstartZh = '快速開始：配對與第一個 pot';
@@ -39,6 +39,8 @@ const _permanentZhGoldens = <String>{
   'welcome_preferences_zh_375_dark.png',
   'welcome_preferences_zh_tail_375_light.png',
   'welcome_preferences_zh_tail_375_dark.png',
+  'pairing_zh_scanner_375_light.png',
+  'pairing_zh_scanner_375_dark.png',
 };
 
 Future<ProviderContainer> _pumpZh(
@@ -213,7 +215,7 @@ void main() {
         textScale: 1.3,
       );
 
-      final field = find.byKey(const Key('pairing-link'));
+      final field = find.byKey(const Key('pairing-v2-address'));
       if (field.hitTestable().evaluate().isEmpty) {
         final manual = find.byKey(const Key('pairing-manual-toggle'));
         if (manual.hitTestable().evaluate().isEmpty) {
@@ -240,13 +242,13 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 280);
       addTearDown(tester.view.resetViewInsets);
       await tester.tap(field);
-      await tester.enterText(field, _pairLink);
+      await tester.enterText(field, _address);
       await tester.pump();
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(field).controller!.text, _pairLink);
+      expect(tester.widget<TextField>(field).controller!.text, _address);
       expect(find.text(_pairingTitleZh), findsOneWidget);
-      final submit = find.byKey(const Key('pairing-submit'));
+      final submit = find.byKey(const Key('pairing-v2-start'));
       expect(submit.hitTestable(), findsOneWidget);
       expect(tester.getRect(submit).bottom, lessThanOrEqualTo(667 - 280 + 1));
       expect(tester.takeException(), isNull);

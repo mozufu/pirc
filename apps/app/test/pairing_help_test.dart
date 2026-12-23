@@ -60,8 +60,9 @@ void main() {
     expect(
       find.text(
         'In a browser signed in to the Gateway, open Settings → Devices → '
-        'Pair a new device. This device needs to reach the Gateway on your '
-        'private network.',
+        'Pair a phone: it shows the Gateway address as a QR code and as '
+        'text. This device needs to reach that address on your private '
+        'network.',
       ),
       findsOneWidget,
     );

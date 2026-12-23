@@ -30,24 +30,25 @@ import 'support/work_fixtures.dart';
 const _welcomeTitle = 'Welcome to pirc';
 const _welcomeStart = 'Get started';
 const _welcomePreferences = 'Language & appearance';
-const _pairingManual = 'Enter a link manually';
+const _pairingManual = 'Enter the address manually';
 const _pairingScan = 'Scan QR code';
 const _pairingSuccess = 'Paired and connected';
 const _pairingHelpIntro =
     'In a browser signed in to the Gateway, open Settings → Devices → Pair a '
-    'new device. This device needs to reach the Gateway on your private '
-    'network.';
+    'phone: it shows the Gateway address as a QR code and as text. This '
+    'device needs to reach that address on your private network.';
 const _pairingHelpDeviceTokens = 'Device tokens and the reverse proxy';
 const _pairingHelpTroubleshooting = 'Troubleshooting';
 const _pairingHelpQuickstart = 'Quick start: pairing and first pot';
 const _pairingErrorInvalid = 'This is not a pairing link.';
 const _pairingErrorScan =
-    'The scanner could not be opened. Try again, or paste the link.';
+    'The scanner could not be opened. Try again, or type it in instead.';
 const _firstPotTitle = 'Your first pot';
 const _firstPotCreate = 'Create first pot';
 
 const _pairLink = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 const _wrongLink = 'https://gateway.test/pair';
+const _address = 'https://gateway.test';
 
 /// Optional external directory for the full size/theme matrix. When set, all
 /// captured states are written there and no repository golden is compared, so
@@ -73,6 +74,10 @@ const _permanentGoldens = <String>{
   'chat_first_pot_375_dark.png',
   'pairing_scanner_375_light.png',
   'pairing_scanner_375_dark.png',
+  'pairing_scanned_address_375_light.png',
+  'pairing_scanned_address_375_dark.png',
+  'pairing_link_375_light.png',
+  'pairing_link_375_dark.png',
   'pairing_keyboard_large_375_light.png',
   'pairing_keyboard_large_375_dark.png',
   'pairing_success_375_light.png',
@@ -206,7 +211,7 @@ Future<void> _expandManualEntry(
   WidgetTester tester, {
   String label = _pairingManual,
 }) async {
-  final field = find.byKey(const Key('pairing-link'));
+  final field = find.byKey(const Key('pairing-v2-address'));
   if (field.hitTestable().evaluate().isEmpty) {
     final controls = find.text(label);
     expect(controls, findsWidgets);
@@ -356,7 +361,10 @@ void main() {
     expect(find.text('Pair this device'), findsOneWidget);
     expect(find.text(_pairingScan), findsOneWidget);
     expect(find.text(_pairingManual), findsOneWidget);
-    expect(find.byKey(const Key('pairing-link')).hitTestable(), findsNothing);
+    expect(
+      find.byKey(const Key('pairing-v2-address')).hitTestable(),
+      findsNothing,
+    );
     expect(find.byKey(const Key('pairing-body')), findsNothing);
     expect(find.byKey(const Key('pairing-scan')), findsOneWidget);
     expect(find.byKey(const Key('pairing-help')), findsOneWidget);
@@ -372,13 +380,55 @@ void main() {
       mode: mode,
       links: FakeAppLinks(),
     );
-    expect(find.byKey(const Key('pairing-link')).hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const Key('pairing-v2-address')).hitTestable(),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('pairing-body')), findsOneWidget);
     expect(find.text(_pairingScan), findsNothing);
-    expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
+    expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
     expect(find.byKey(const Key('pairing-help')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _capture(tester, 'pairing_manual', width, mode);
+  });
+
+  _goldens('pairing_link', (tester, width, mode) async {
+    await _pump(
+      tester,
+      saved: Saved.unpaired(),
+      width: width,
+      mode: mode,
+      scanner: FakeScanner(),
+      links: FakeAppLinks(),
+    );
+    await openPairingLink(tester);
+    expect(find.byKey(const Key('pairing-link')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _capture(tester, 'pairing_link', width, mode);
+  });
+
+  _goldens('pairing_scanned_address', (tester, width, mode) async {
+    final gateway = FakeGateway();
+    await _pump(
+      tester,
+      gateway: gateway,
+      saved: Saved.unpaired(),
+      width: width,
+      mode: mode,
+      scanner: FakeScanner(['https://gateway.test']),
+      links: FakeAppLinks(),
+    );
+    await tester.tap(find.byKey(const Key('pairing-scan')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('pairing-v2-address')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
+    expect(gateway.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+    await _capture(tester, 'pairing_scanned_address', width, mode);
   });
 
   _goldens('pairing_help', (tester, width, mode) async {
@@ -437,6 +487,7 @@ void main() {
       mode: mode,
       links: FakeAppLinks(),
     );
+    await openPairingLink(tester);
     final field = find.byKey(const Key('pairing-link'));
     await tester.enterText(field, _wrongLink);
     await tester.pump();
@@ -459,6 +510,7 @@ void main() {
       mode: mode,
       links: FakeAppLinks(),
     );
+    await openPairingLink(tester);
     final field = find.byKey(const Key('pairing-link'));
     await tester.enterText(field, _pairLink);
     await tester.pump();
@@ -488,7 +540,10 @@ void main() {
     expect(scanner.scans, 1);
     expect(find.text(_pairingErrorScan), findsOneWidget);
     expect(find.byKey(const Key('pairing-scan')).hitTestable(), findsOneWidget);
-    expect(find.byKey(const Key('pairing-submit')).hitTestable(), findsNothing);
+    expect(
+      find.byKey(const Key('pairing-v2-start')).hitTestable(),
+      findsNothing,
+    );
     expect(
       find.byKey(const Key('pairing-manual-toggle')).hitTestable(),
       findsOneWidget,
@@ -536,19 +591,18 @@ void main() {
     await _expandManualEntry(tester);
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     addTearDown(tester.view.resetViewInsets);
-    final field = find.byKey(const Key('pairing-link'));
+    final field = find.byKey(const Key('pairing-v2-address'));
     await tester.tap(field);
-    await tester.enterText(field, _pairLink);
+    await tester.enterText(field, _address);
     await tester.pump();
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     final textField = tester.widget<TextField>(field);
-    expect(textField.controller!.text, _pairLink);
-    expect(textField.obscureText, isTrue);
+    expect(textField.controller!.text, _address);
     expect(field.hitTestable(), findsOneWidget);
     final rect = tester.getRect(field);
     expect(rect.bottom, lessThanOrEqualTo(667 - 280 + 1));
-    final submit = find.byKey(const Key('pairing-submit'));
+    final submit = find.byKey(const Key('pairing-v2-start'));
     expect(submit.hitTestable(), findsOneWidget);
     expect(tester.getRect(submit).bottom, lessThanOrEqualTo(667 - 280 + 1));
     expect(tester.takeException(), isNull);
@@ -585,20 +639,20 @@ void main() {
         links: FakeAppLinks(),
       );
       await _expandManualEntry(tester);
-      final field = find.byKey(const Key('pairing-link'));
-      await tester.enterText(field, _pairLink);
+      final field = find.byKey(const Key('pairing-v2-address'));
+      await tester.enterText(field, _address);
       await tester.pump();
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
 
       tester.view.physicalSize = const Size(700, 900);
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(field).controller!.text, _pairLink);
+      expect(tester.widget<TextField>(field).controller!.text, _address);
       expect(field.hitTestable(), findsOneWidget);
 
       tester.view.physicalSize = const Size(320, 568);
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(field).controller!.text, _pairLink);
+      expect(tester.widget<TextField>(field).controller!.text, _address);
 
       tester.view.physicalSize = const Size(700, 900);
       await tester.pumpAndSettle();
@@ -623,6 +677,7 @@ void main() {
       container.read(startTabProvider.notifier).select('/work');
       await tester.pumpAndSettle();
 
+      await openPairingLink(tester);
       final field = find.byKey(const Key('pairing-link'));
       await tester.enterText(field, _pairLink);
       await tester.pump();

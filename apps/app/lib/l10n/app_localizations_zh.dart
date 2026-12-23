@@ -4383,16 +4383,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairScan => '掃描 QR 碼';
 
   @override
-  String get pairScanFailed => '無法開啟掃描器，請重試或貼上連結。';
+  String get pairScanFailed => '無法開啟掃描器，請重試或改為手動輸入。';
 
   @override
   String get pairScanDownloading => '掃描器仍在安裝中，請稍後再試。';
 
   @override
-  String get pairScanUnsupported => '這台裝置無法掃描 QR 碼，請改為貼上連結。';
-
-  @override
-  String get pairNotACode => '這個 QR 碼不是配對連結。';
+  String get pairScanUnsupported => '這台裝置無法掃描 QR 碼，請改為手動輸入。';
 
   @override
   String get pairNotACodeV2 => '這個 QR 碼不是配對連結，也不是 Gateway 網址。';
@@ -4406,9 +4403,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairExpired => '配對已過期；你的設定都保留著。';
 
   @override
-  String get pairV2Title => '用瀏覽器配對';
-
-  @override
   String get pairV2Body =>
       '輸入 Gateway 網址，或掃描只含網址的 QR 碼。接著在已登入 Gateway 的瀏覽器核准這台裝置。';
 
@@ -4417,6 +4411,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairV2DefaultName => 'Android 手機';
+
+  @override
+  String get pairV2DefaultNameMac => 'Mac';
 
   @override
   String get pairV2Start => '繼續';
@@ -4487,7 +4484,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairV2TooManyRequests => 'Gateway 上待處理的配對請求太多，請幾分鐘後再試。';
 
   @override
-  String get pairV2TooManyPhones => '這個帳號已配對 10 支手機。請在瀏覽器移除一支，再送出代碼。';
+  String get pairV2TooManyPhones => '這個帳號已配對 10 台裝置。請在瀏覽器移除一台，再送出代碼。';
 
   @override
   String get pairV2Failed => '配對失敗，請重新開始。';
@@ -5415,7 +5412,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairingHelpIntro =>
-      '在已登入 Gateway 的瀏覽器開啟「設定 → 裝置 → 配對新裝置」。這台裝置需要能透過私人網路連到 Gateway。';
+      '在已登入 Gateway 的瀏覽器開啟「設定 → 裝置 → 配對手機」，頁面會以 QR 碼和文字顯示 Gateway 網址。這台裝置需要能透過私人網路連到該網址。';
 
   @override
   String get pairingHelpDeviceTokens => '裝置權杖與反向代理';
@@ -5434,6 +5431,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairingUseLink => '用配對連結';
+
+  @override
+  String get pairingAddressManual => '手動輸入網址';
 
   @override
   String get pairingSuccess => '已配對並連線';
