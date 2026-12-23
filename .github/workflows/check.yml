@@ -34,6 +34,9 @@ jobs:
           toolchain: 1.98.1
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The release index (plans/updates.md step 0b, P45) is checked after the
       # push as a warning only: nothing here can stop a malformed index from
@@ -140,6 +143,9 @@ jobs:
         with:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
         id: chrome
         with:
@@ -173,6 +179,9 @@ jobs:
         with:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The Gateway and Node as the release archives build them (one cargo
       # selection, as scripts/package-release.ts: features are unified across
       # it, so another selection would be a second, different build).
@@ -229,6 +238,9 @@ jobs:
         with:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install bubblewrap, podman, capability and network tools
         run: |
           sudo apt-get update

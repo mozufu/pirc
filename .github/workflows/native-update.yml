@@ -79,6 +79,8 @@ jobs:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           shared-key: native-update-linux
       - name: Build the tree as two product versions
         run: scripts/native-update/build.sh "$RUNNER_TEMP/native"
@@ -102,6 +104,9 @@ jobs:
         with:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the tree as two product versions
         run: scripts/native-update/build.sh "$RUNNER_TEMP/native"
       - name: Update the install with the real updater
