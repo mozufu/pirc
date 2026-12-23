@@ -1596,6 +1596,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersSignedIn => '已登入。';
 
   @override
+  String get providersReplyDetail => '回覆詳細程度';
+
+  @override
+  String get providersReplyDetailNote => 'ChatGPT 帳號的回覆。從下一次請求起套用。';
+
+  @override
+  String get providersReplyDetailLow => '低';
+
+  @override
+  String get providersReplyDetailMedium => '中';
+
+  @override
+  String get providersReplyDetailHigh => '高';
+
+  @override
   String get memoryRestore => '還原';
 
   @override

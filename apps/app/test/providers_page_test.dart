@@ -95,6 +95,30 @@ Map<String, Object?> _snapshot({
   'defaultModel': defaultModel ?? {'provider': 'openrouter', 'id': 'm1'},
 };
 
+Map<String, Object?> _codexSnapshot({
+  String? level = 'low',
+  bool connected = true,
+}) => {
+  ..._snapshot(),
+  'oauthProviders': [
+    {
+      'id': 'openai-codex',
+      'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+      'providerId': 'oauth:openai-codex',
+      'connected': connected,
+      'requiresPolicyConsent': false,
+      'textVerbosity': ?level,
+    },
+  ],
+};
+
+const _detailRow = ValueKey('reply-detail-oauth:openai-codex');
+const _detailSelect = ValueKey('reply-detail-select-oauth:openai-codex');
+const _codexPath = '/api/providers/oauth%3Aopenai-codex';
+
+PircSelectField<String> _detail(WidgetTester tester) =>
+    tester.widget(find.byKey(_detailSelect));
+
 List<Map<String, Object?>> _manyModels() => [
   for (var i = 1; i <= 10; i++) {'id': 'm$i', 'name': '模型 $i'},
 ];
@@ -1246,6 +1270,130 @@ void main() {
             .onPressed,
         isNotNull,
       );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('reply detail of the ChatGPT account', () {
+    appTest('is shown only when the gateway sends a level', (tester) async {
+      await _page(tester, (g) {
+        g.json['GET /api/providers'] = (_) => _codexSnapshot(level: null);
+      });
+      expect(
+        find.text('ChatGPT Plus/Pro (Codex Subscription)'),
+        findsOneWidget,
+      );
+      expect(find.byKey(_detailRow), findsNothing);
+      expect(find.text('Reply detail'), findsNothing);
+    });
+
+    appTest('saves the chosen level and shows it', (tester) async {
+      var level = 'low';
+      final pending = Completer<ApiResponse?>();
+      final g = await _page(tester, (g) {
+        g.json['GET /api/providers'] = (_) => _codexSnapshot(level: level);
+        g.routes.add((request) {
+          if (request.method != 'PUT' || request.path != _codexPath) {
+            return null;
+          }
+          return pending.future;
+        });
+      });
+      expect(_detail(tester).value, 'low');
+      expect(_detail(tester).semanticLabel, 'Reply detail');
+      await tester.tap(find.byKey(_detailSelect));
+      await tester.pumpAndSettle();
+      for (final label in ['Low', 'Medium', 'High']) {
+        expect(
+          find.descendant(of: find.byKey(_menuKey), matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(
+        find.descendant(of: find.byKey(_menuKey), matching: find.text('High')),
+      );
+      await tester.pump();
+      // While it saves, the page's writes are off.
+      expect(_detail(tester).enabled, isFalse);
+      expect(g.sent('PUT', _codexPath).single.json, {'textVerbosity': 'high'});
+      level = 'high';
+      pending.complete(reply(200, _codexSnapshot(level: level)));
+      await tester.pumpAndSettle();
+      expect(_detail(tester).enabled, isTrue);
+      expect(_detail(tester).value, 'high');
+
+      // Choosing the current level again sends nothing.
+      await tester.tap(find.byKey(_detailSelect));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byKey(_menuKey), matching: find.text('High')),
+      );
+      await tester.pumpAndSettle();
+      expect(g.sent('PUT', _codexPath), hasLength(1));
+    });
+
+    appTest('keeps the saved level when the change is refused', (tester) async {
+      await _page(tester, (g) {
+        g.json['GET /api/providers'] = (_) => _codexSnapshot();
+        g.json['PUT $_codexPath'] = (_) =>
+            apiError(400, 'invalid_request', 'Invalid backend ID');
+      });
+      await tester.tap(find.byKey(_detailSelect));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(_menuKey),
+          matching: find.text('Medium'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('providers-action-error')),
+        findsOneWidget,
+      );
+      expect(_detail(tester).value, 'low');
+      expect(_detail(tester).enabled, isTrue);
+    });
+
+    appTest('opens as a named menu from the keyboard in Chinese', (
+      tester,
+    ) async {
+      final g = await _page(
+        tester,
+        (g) {
+          g.json['GET /api/providers'] = (_) => _codexSnapshot();
+          g.json['PUT $_codexPath'] = (_) => _codexSnapshot(level: 'medium');
+        },
+        width: 375,
+        saved: _chinese(),
+      );
+      expect(find.text('回覆詳細程度'), findsOneWidget);
+      expect(find.text('ChatGPT 帳號的回覆。從下一次請求起套用。'), findsOneWidget);
+      bool onSelect() {
+        var inside = false;
+        final target = tester.element(find.byKey(_detailSelect));
+        FocusManager.instance.primaryFocus?.context?.visitAncestorElements((e) {
+          if (e == target) inside = true;
+          return !inside;
+        });
+        return inside;
+      }
+
+      for (var i = 0; i < 20 && !onSelect(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(onSelect(), isTrue, reason: 'Tab reaches the select');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      for (final label in ['低', '中', '高']) {
+        expect(find.text(label), findsWidgets);
+      }
+      await tester.tap(find.text('中').last);
+      await tester.pumpAndSettle();
+      expect(g.sent('PUT', _codexPath).single.json, {
+        'textVerbosity': 'medium',
+      });
       expect(tester.takeException(), isNull);
     });
   });

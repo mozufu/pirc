@@ -1657,6 +1657,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersSignedIn => 'Signed in.';
 
   @override
+  String get providersReplyDetail => 'Reply detail';
+
+  @override
+  String get providersReplyDetailNote =>
+      'ChatGPT account replies. Applies from the next request.';
+
+  @override
+  String get providersReplyDetailLow => 'Low';
+
+  @override
+  String get providersReplyDetailMedium => 'Medium';
+
+  @override
+  String get providersReplyDetailHigh => 'High';
+
+  @override
   String get memoryRestore => 'Restore';
 
   @override

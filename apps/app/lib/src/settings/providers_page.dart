@@ -148,8 +148,18 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         GroupedList(
           children: [
             for (final o
-                in (value['oauthProviders'] as List? ?? const []).cast<Map>())
+                in (value['oauthProviders'] as List? ?? const [])
+                    .cast<Map>()) ...[
               _accountTile(context, ref, o, l10n, _run),
+              // The gateway sends the level only for an account that takes it.
+              if (o['textVerbosity'] case final String level)
+                _ReplyDetail(
+                  providerId: '${o['providerId']}',
+                  level: level,
+                  run: _run,
+                  enabled: !_blocked,
+                ),
+            ],
           ],
         ),
       ],
@@ -397,6 +407,54 @@ class _DefaultModel extends StatelessWidget {
       title: l10n.providersDefaultModel,
       control: select,
       controlFraction: scale >= 1.3 ? 0.42 : 0.48,
+    );
+  }
+}
+
+/// The reply detail of one account, below its row.
+class _ReplyDetail extends StatelessWidget {
+  const _ReplyDetail({
+    required this.providerId,
+    required this.level,
+    required this.run,
+    required this.enabled,
+  });
+  final String providerId;
+  final String level;
+  final Future<void> Function(Future<Object?> Function(ProvidersApi p)) run;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final options = [
+      PircSelectOption(value: 'low', label: l10n.providersReplyDetailLow),
+      PircSelectOption(value: 'medium', label: l10n.providersReplyDetailMedium),
+      PircSelectOption(value: 'high', label: l10n.providersReplyDetailHigh),
+    ];
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return SettingsControlRow(
+      key: ValueKey('reply-detail-$providerId'),
+      leading: const SettingsLeadingIcon(LucideIcons.messageSquareText),
+      title: l10n.providersReplyDetail,
+      subtitle: l10n.providersReplyDetailNote,
+      wrapSubtitle: true,
+      controlFraction: scale >= 1.3 ? 0.42 : 0.48,
+      control: PircSelectField<String>(
+        key: ValueKey('reply-detail-select-$providerId'),
+        variant: PircSelectFieldVariant.settings,
+        enabled: enabled,
+        value: options.any((o) => o.value == level) ? level : null,
+        semanticLabel: l10n.providersReplyDetail,
+        title: l10n.providersReplyDetail,
+        closeLabel: l10n.close,
+        barrierLabel: l10n.close,
+        options: options,
+        onChanged: (next) {
+          if (next == level) return;
+          run((api) => api.setReplyDetail(providerId, next));
+        },
+      ),
     );
   }
 }

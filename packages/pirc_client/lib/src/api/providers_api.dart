@@ -35,6 +35,13 @@ class ProvidersApi {
       ) ??
       const {};
 
+  /// Sets how detailed an account's replies are (`low`, `medium` or `high`).
+  /// Only an account whose snapshot has `textVerbosity` takes it.
+  Future<Map<String, Object?>> setReplyDetail(
+    String providerId,
+    String level,
+  ) => edit(providerId, {'textVerbosity': level});
+
   /// Removes a provider, or signs out of an account (`oauth:<id>`).
   Future<Map<String, Object?>> remove(String id) async =>
       object(await api.delete('/api/providers/${Uri.encodeComponent(id)}')) ??

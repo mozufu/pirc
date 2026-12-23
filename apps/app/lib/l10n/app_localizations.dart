@@ -2984,6 +2984,36 @@ abstract class AppLocalizations {
   /// **'Signed in.'**
   String get providersSignedIn;
 
+  /// No description provided for @providersReplyDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply detail'**
+  String get providersReplyDetail;
+
+  /// No description provided for @providersReplyDetailNote.
+  ///
+  /// In en, this message translates to:
+  /// **'ChatGPT account replies. Applies from the next request.'**
+  String get providersReplyDetailNote;
+
+  /// No description provided for @providersReplyDetailLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get providersReplyDetailLow;
+
+  /// No description provided for @providersReplyDetailMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get providersReplyDetailMedium;
+
+  /// No description provided for @providersReplyDetailHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get providersReplyDetailHigh;
+
   /// No description provided for @memoryRestore.
   ///
   /// In en, this message translates to:
