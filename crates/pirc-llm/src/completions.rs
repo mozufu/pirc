@@ -66,6 +66,7 @@ struct Compat {
     supports_reasoning_effort: bool,
     requires_tool_result_name: bool,
     requires_assistant_after_tool_result: bool,
+    requires_non_null_assistant_content: bool,
     requires_thinking_as_text: bool,
     requires_reasoning_content_on_assistant_messages: bool,
     zai_tool_stream: bool,
@@ -174,6 +175,7 @@ impl Compat {
             "maxTokensField",
             "requiresToolResultName",
             "requiresAssistantAfterToolResult",
+            "requiresNonNullAssistantContent",
             "requiresThinkingAsText",
             "requiresReasoningContentOnAssistantMessages",
             "thinkingFormat",
@@ -201,6 +203,9 @@ impl Compat {
             requires_tool_result_name: truthy(values.get("requiresToolResultName")),
             requires_assistant_after_tool_result: truthy(
                 values.get("requiresAssistantAfterToolResult"),
+            ),
+            requires_non_null_assistant_content: truthy(
+                values.get("requiresNonNullAssistantContent"),
             ),
             requires_thinking_as_text: truthy(values.get("requiresThinkingAsText")),
             requires_reasoning_content_on_assistant_messages: truthy(
@@ -349,7 +354,9 @@ fn convert_assistant(
 ) -> Option<Value> {
     let mut message = Map::new();
     message.insert("role".to_owned(), json!("assistant"));
-    let empty = if compat.requires_assistant_after_tool_result {
+    let empty = if compat.requires_assistant_after_tool_result
+        || compat.requires_non_null_assistant_content
+    {
         json!("")
     } else {
         Value::Null
@@ -1467,6 +1474,31 @@ mod tests {
             .insert("thinkingFormat".to_owned(), json!("future-format"));
         let pi = PiModel::new(&StreamRequest::new("test", &endpoint, &model));
         assert!(Compat::new(&pi).thinking_format == ThinkingFormat::Unknown);
+    }
+
+    #[test]
+    fn a_tool_call_replay_has_text_content_where_null_is_refused() {
+        let mut endpoint = crate::runtime::ResolvedEndpoint::new(
+            pirc_llm_types::ModelApi::OpenaiCompletions,
+            "cloudflare-workers-ai",
+            "http://localhost/v1",
+        );
+        let model = crate::runtime::ResolvedModel::new("test", 1024);
+        let call = [AssistantContent::ToolCall {
+            id: "call".into(),
+            name: "read".into(),
+            arguments: Map::new(),
+            thought_signature: None,
+        }];
+        let replayed = |endpoint: &crate::runtime::ResolvedEndpoint| {
+            let pi = PiModel::new(&StreamRequest::new("test", endpoint, &model));
+            convert_assistant(&pi, &call, &Compat::new(&pi)).expect("message")
+        };
+        assert_eq!(replayed(&endpoint)["content"], Value::Null);
+        endpoint
+            .compat
+            .insert("requiresNonNullAssistantContent".to_owned(), json!(true));
+        assert_eq!(replayed(&endpoint)["content"], json!(""));
     }
 
     #[test]
