@@ -1335,3 +1335,151 @@ async fn refreshed_multi_api_presets_keep_native_routes_without_redirecting_cust
         assert_eq!(custom.model.base_url, None);
     }
 }
+
+/// The level of the Codex account in the snapshot, `None` when not shown.
+fn shown_verbosity(backends: &BackendService) -> Option<String> {
+    backends.snapshot()["oauthProviders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "openai-codex")
+        .and_then(|p| p["textVerbosity"].as_str())
+        .map(str::to_owned)
+}
+
+/// Sign in to the Codex account with [`callback_runner`]'s flow.
+async fn sign_in_codex(backends: &Arc<BackendService>) {
+    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(|| {
+        backends.auth_status("me", &id).unwrap()["prompts"]
+            .as_array()
+            .is_some_and(|prompts| !prompts.is_empty())
+    })
+    .await;
+    let prompt = backends.auth_status("me", &id).unwrap()["prompts"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    backends
+        .auth_input("me", &id, &prompt, Some(CALLBACK))
+        .unwrap();
+    until(|| backends.auth_status("me", &id).unwrap()["status"] == "succeeded").await;
+}
+
+#[tokio::test]
+async fn the_codex_account_keeps_its_reply_detail() {
+    use pirc_llm::TextVerbosity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, changes) = service_with(dir.path(), callback_runner(None));
+    let id = "oauth:openai-codex";
+    let high = json!({ "textVerbosity": "high" });
+    assert_eq!(shown_verbosity(&backends), None);
+    assert_eq!(backends.save_account(id, &high).unwrap_err(), not_found());
+    sign_in_codex(&backends).await;
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("low"));
+    let file = dir.path().join("backends/settings.json");
+    let before = fs::read(&file).unwrap();
+    let model = crate::catalog::catalog_models("openai-codex")[0].id.clone();
+    assert_eq!(
+        resolve(&backends, id, &model).await.text_verbosity,
+        TextVerbosity::Low
+    );
+
+    for bad in [
+        json!({}),
+        json!(null),
+        json!({ "textVerbosity": "loud" }),
+        json!({ "textVerbosity": 1 }),
+        json!({ "textVerbosity": "high", "apiKey": "x" }),
+    ] {
+        assert_eq!(
+            backends.save_account(id, &bad).unwrap_err(),
+            invalid_settings(),
+            "{bad}"
+        );
+    }
+    for other in ["oauth:anthropic", "oauth:github-copilot", "openai-codex"] {
+        assert_eq!(
+            backends.save_account(other, &high).unwrap_err(),
+            invalid("Invalid backend ID"),
+            "{other}"
+        );
+    }
+    assert_eq!(fs::read(&file).unwrap(), before);
+
+    // The next request has the new level, and requests in flight go on: no
+    // change notification.
+    let notified = changes.load(Ordering::SeqCst);
+    backends.save_account(id, &high).unwrap();
+    assert_eq!(changes.load(Ordering::SeqCst), notified);
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("high"));
+    assert_eq!(
+        resolve(&backends, id, &model).await.text_verbosity,
+        TextVerbosity::High
+    );
+    // Only the account's record gains a key: an older Gateway refuses
+    // unknown keys at the top of the file, not in a record.
+    let saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let keys: Vec<&String> = saved.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["version", "providers", "oauth"]);
+    assert_eq!(saved["oauth"]["openai-codex"]["textVerbosity"], "high");
+
+    // It survives a restart and a new sign-in.
+    drop(backends);
+    let (backends, _) = service_with(dir.path(), callback_runner(None));
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("high"));
+    sign_in_codex(&backends).await;
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("high"));
+
+    // Low is the default, so it leaves no key behind.
+    backends
+        .save_account(id, &json!({ "textVerbosity": "low" }))
+        .unwrap();
+    assert!(!fs::read_to_string(&file).unwrap().contains("textVerbosity"));
+    backends.save_account(id, &high).unwrap();
+    backends.delete_provider(id).unwrap();
+    assert_eq!(shown_verbosity(&backends), None);
+    sign_in_codex(&backends).await;
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("low"));
+}
+
+#[tokio::test]
+async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
+    use pirc_llm::TextVerbosity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service_with(
+        dir.path(),
+        runner_with(
+            |_, _| Box::pin(async { Ok(creds("old", 0.0)) }),
+            // As the real flows do, the new record has only the token.
+            |_, _| Box::pin(async { Ok(creds("new", later())) }),
+        ),
+    );
+    for provider in ["openai-codex", "anthropic"] {
+        let id = backends.start_auth("me", provider, false).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        until(|| backends.auth_status("me", &id).unwrap()["status"] == "succeeded").await;
+    }
+    backends
+        .save_account("oauth:openai-codex", &json!({ "textVerbosity": "medium" }))
+        .unwrap();
+    let model = crate::catalog::catalog_models("openai-codex")[0].id.clone();
+    let resolved = resolve(&backends, "oauth:openai-codex", &model).await;
+    assert_eq!(resolved.api_key.as_deref(), Some("new"));
+    assert_eq!(resolved.text_verbosity, TextVerbosity::Medium);
+    assert_eq!(shown_verbosity(&backends).as_deref(), Some("medium"));
+    let model = crate::catalog::catalog_models("anthropic")[0].id.clone();
+    assert_eq!(
+        resolve(&backends, "oauth:anthropic", &model)
+            .await
+            .text_verbosity,
+        TextVerbosity::Low
+    );
+}

@@ -184,6 +184,34 @@ pub struct Context<'a> {
     pub tools: &'a [ToolSpec],
 }
 
+/// How detailed a reply should be (`text.verbosity`); only the Codex route
+/// sends it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextVerbosity {
+    #[default]
+    Low,
+    Medium,
+    High,
+}
+
+impl TextVerbosity {
+    /// The wire and settings name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    /// The level named `text`, or `None`.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Low, Self::Medium, Self::High]
+            .into_iter()
+            .find(|level| level.as_str() == text)
+    }
+}
+
 /// Per-run policy, separate from endpoint/model configuration.
 #[derive(Clone, Copy)]
 pub struct RequestOptions<'a> {
@@ -192,6 +220,8 @@ pub struct RequestOptions<'a> {
     pub session_id: &'a str,
     /// Exact host fingerprint, only used by the Codex route.
     pub codex_user_agent: &'a str,
+    /// Reply detail, only used by the Codex route.
+    pub text_verbosity: TextVerbosity,
     pub max_tokens: Option<u64>,
     pub tool_choice: Option<ToolChoice>,
     /// Explicit host lookup; the transport does not read environment variables.
@@ -204,6 +234,7 @@ impl Default for RequestOptions<'_> {
             thinking: ThinkingLevel::Off,
             session_id: "",
             codex_user_agent: "",
+            text_verbosity: TextVerbosity::Low,
             max_tokens: None,
             tool_choice: None,
             resolve_variable: &|_| None,

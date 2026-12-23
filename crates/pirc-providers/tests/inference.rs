@@ -11,8 +11,9 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use pirc_llm::TextVerbosity;
 use pirc_protocol::{AssistantDelta, AssistantMessage, InferenceRequest, Models, StopReason};
-use pirc_providers::Inference;
+use pirc_providers::{Inference, Resolved};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -815,4 +816,71 @@ async fn every_provider_route_places_a_tool_result_in_its_tool_result_position()
         assert!(in_tool_position, "{label}: {item}");
     }
     server.abort();
+}
+
+#[tokio::test]
+async fn the_reply_detail_is_sent_for_turns_and_recaps_and_stays_low_for_fixed_formats() {
+    let (base, mut bodies) = server_capture().await;
+    let mut configured = models(&base, "openai-codex-responses");
+    let provider = configured.providers.get_mut("fake").unwrap();
+    provider.api_key = Some(
+        "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s"
+            .into(),
+    );
+    let resolved = Resolved {
+        model: provider.models[0].clone(),
+        api_key: provider.api_key.clone(),
+        provider: provider.clone(),
+        text_verbosity: TextVerbosity::High,
+    };
+    let inference = Inference::with_cache_retention(false);
+    for (purpose, expected) in [
+        (None, "high"),
+        (Some("recap"), "high"),
+        (Some("title"), "low"),
+        (Some("classifier"), "low"),
+        (Some("compaction"), "low"),
+        (Some("memory"), "low"),
+        (Some("reader"), "low"),
+    ] {
+        let mut request = request();
+        if let Some(purpose) = purpose {
+            request.purpose = serde_json::from_value(json!(purpose)).unwrap();
+        }
+        let mut on_delta = ignore;
+        inference
+            .run(&resolved, &request, "node", &mut on_delta)
+            .await;
+        let body = bodies.try_recv().expect("a request");
+        assert_eq!(
+            body["text"],
+            json!({ "verbosity": expected }),
+            "{purpose:?}"
+        );
+        assert!(bodies.try_recv().is_err(), "one request");
+    }
+}
+
+/// A server that records each request body and refuses the request, in words
+/// the Codex route does not retry.
+async fn server_capture() -> (String, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+    async fn capture(
+        State(tx): State<tokio::sync::mpsc::UnboundedSender<Value>>,
+        body: Bytes,
+    ) -> (StatusCode, &'static str) {
+        tx.send(serde_json::from_slice(&body).unwrap()).unwrap();
+        (
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"usage limit"}}"#,
+        )
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().fallback(capture).with_state(tx);
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (base, rx)
 }

@@ -6,14 +6,14 @@ use std::sync::LazyLock;
 
 use pirc_protocol::{
     AssistantDelta, AssistantMessage, InferenceRequest, Model, ModelApi, Models, Provider,
-    StopReason, ThinkingLevel,
+    RequestPurpose, StopReason, ThinkingLevel,
 };
 use tokio::sync::watch;
 
 use crate::errors::safe_inference_error;
 use pirc_llm::{
-    Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, Route, RunRequest, Transport,
-    api_name, assistant,
+    Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, Route, RunRequest,
+    TextVerbosity, Transport, api_name, assistant,
 };
 
 mod provenance;
@@ -65,12 +65,32 @@ fn user_agent() -> String {
     format!("pi ({} {}; {})", node_platform(), os_release(), node_arch())
 }
 
+/// The reply detail of one request. The owner's choice is for answers
+/// someone reads: turns (Work, Chat, pots, subagents) and recaps. The other
+/// purposes ask for output of a fixed shape and size, and stay short: a
+/// title of a few words, a classifier's verdict, the reader's digest (longer
+/// facts and answers are dropped), and the compaction and memory records,
+/// which have to fit a budget that this route cannot send as an output cap.
+fn reply_detail(purpose: RequestPurpose, chosen: TextVerbosity) -> TextVerbosity {
+    match purpose {
+        RequestPurpose::Turn | RequestPurpose::Recap => chosen,
+        RequestPurpose::Title
+        | RequestPurpose::Classifier
+        | RequestPurpose::Compaction
+        | RequestPurpose::Memory
+        | RequestPurpose::Reader => TextVerbosity::Low,
+    }
+}
+
 /// A provider and model a request runs against, with the key to send.
 #[derive(Clone)]
 pub struct Resolved {
     pub provider: Provider,
     pub model: Model,
     pub api_key: Option<String>,
+    /// The reply detail set for this provider; low unless the owner chose
+    /// another. Only the Codex route sends it.
+    pub text_verbosity: TextVerbosity,
 }
 
 /// `BackendResolver`: finds the provider and model of a request. Errors
@@ -93,6 +113,7 @@ impl Resolve for Models {
                 provider: provider.clone(),
                 model: model.clone(),
                 api_key: provider.api_key.clone(),
+                text_verbosity: TextVerbosity::default(),
             }),
             _ => Err("Backend or authorization session not found".to_owned()),
         }
@@ -264,6 +285,7 @@ impl Inference {
                 },
                 session_id: &session_id,
                 codex_user_agent: &codex_user_agent,
+                text_verbosity: reply_detail(request.purpose, resolved.text_verbosity),
                 max_tokens: request.max_tokens,
                 tool_choice: request.tool_choice,
                 resolve_variable: &|name| std::env::var(name).ok(),

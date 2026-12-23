@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
+use pirc_llm::TextVerbosity;
 use pirc_protocol::{Model, ModelRef, Models, Provider};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -115,6 +116,34 @@ pub fn random_uuid() -> String {
 /// Subscription credentials: `access`, `refresh` and `expires` (epoch ms),
 /// plus whatever else the provider keeps (`.passthrough()`).
 pub type Credentials = Map<String, Value>;
+
+/// The subscription account whose requests take a reply detail.
+const CODEX_ACCOUNT: &str = "openai-codex";
+
+/// The reply detail in that account's record, beside the sign-in's own
+/// values. Absent means low. It is kept here, not at the top of the file,
+/// because a Gateway from before it refuses unknown keys there, but passes
+/// an account's extra values through.
+const TEXT_VERBOSITY_KEY: &str = "textVerbosity";
+
+/// The reply detail an account record asks for.
+fn text_verbosity(record: &Credentials) -> TextVerbosity {
+    record
+        .get(TEXT_VERBOSITY_KEY)
+        .and_then(Value::as_str)
+        .and_then(TextVerbosity::parse)
+        .unwrap_or_default()
+}
+
+/// `record` with the settings the owner made on `saved`, which a new token
+/// response does not carry.
+fn keep_account_settings(mut record: Credentials, saved: Option<&Credentials>) -> Credentials {
+    match saved.and_then(|saved| saved.get(TEXT_VERBOSITY_KEY)) {
+        Some(value) => record.insert(TEXT_VERBOSITY_KEY.to_owned(), value.clone()),
+        None => record.shift_remove(TEXT_VERBOSITY_KEY),
+    };
+    record
+}
 
 fn valid_credentials(credentials: &Credentials) -> bool {
     let text = |key: &str| {
@@ -435,11 +464,21 @@ impl BackendService {
         let oauth_providers: Vec<Value> = OAUTH_PROVIDERS
             .iter()
             .map(|info| {
-                json!({ "id": info.id, "name": info.name, "providerId": format!("oauth:{}", info.id),
+                let mut view = json!({ "id": info.id, "name": info.name,
+                    "providerId": format!("oauth:{}", info.id),
                     "connected": own(&inner.state.oauth, info.id),
                     "requiresPolicyConsent": info.id == "github-copilot",
                     "usesCallbackServer": info.uses_callback_server,
-                    "modelCount": catalog_models(info.id).len() })
+                    "modelCount": catalog_models(info.id).len() });
+                // Present while the setting applies: a signed-in account
+                // that no file-managed backend replaces.
+                if info.id == CODEX_ACCOUNT
+                    && !own(&inner.baseline.providers, &format!("oauth:{}", info.id))
+                    && let Some(record) = inner.state.oauth.get(info.id)
+                {
+                    view["textVerbosity"] = json!(text_verbosity(record).as_str());
+                }
+                view
             })
             .collect();
         let mut out = json!({ "providers": providers, "oauthProviders": oauth_providers });
@@ -485,6 +524,34 @@ impl BackendService {
         let mut next = inner.state.clone();
         next.providers.insert(id.to_owned(), provider);
         self.commit_and_notify(inner, next)
+    }
+
+    /// Change the settings of the ChatGPT/Codex account (`id` is
+    /// `oauth:openai-codex`): `{ "textVerbosity": "low" | "medium" | "high" }`.
+    /// The next request uses them. The model catalog does not change, so
+    /// requests in flight go on.
+    pub fn save_account(&self, id: &str, input: &Value) -> Result<(), BackendError> {
+        self.check_open()?;
+        if id != format!("oauth:{CODEX_ACCOUNT}") {
+            return Err(invalid("Invalid backend ID"));
+        }
+        let mut inner = self.lock();
+        if own(&inner.baseline.providers, id) {
+            return Err(conflict("File-managed backends are read-only"));
+        }
+        if !own(&inner.state.oauth, CODEX_ACCOUNT) {
+            return Err(not_found());
+        }
+        let level = schema::account(input).ok_or_else(invalid_settings)?;
+        let mut next = inner.state.clone();
+        if let Some(record) = next.oauth.get_mut(CODEX_ACCOUNT) {
+            if level == TextVerbosity::default() {
+                record.shift_remove(TEXT_VERBOSITY_KEY);
+            } else {
+                record.insert(TEXT_VERBOSITY_KEY.to_owned(), json!(level.as_str()));
+            }
+        }
+        self.commit(&mut inner, next)
     }
 
     /// `providerConfig`: a web-managed provider. With a catalog preset,
@@ -635,6 +702,7 @@ impl BackendService {
             model: provider.models[0].clone(),
             api_key: provider.api_key.clone(),
             provider,
+            text_verbosity: TextVerbosity::default(),
         };
         Ok(discovery::test_connection(&self.test_inference, resolved).await)
     }
@@ -709,6 +777,7 @@ impl Resolve for BackendService {
             return Err(closed_error().message);
         }
         let missing = || not_found().message;
+        let mut verbosity = TextVerbosity::default();
         let (provider, api_key) = if let Some(id) = provider_name
             .strip_prefix("oauth:")
             .filter(|_| !own(&self.lock().baseline.providers, provider_name))
@@ -727,8 +796,17 @@ impl Resolve for BackendService {
                     .await
                     .map_err(|error| error.message)?;
             }
-            if self.closed() || !self.lock().state.oauth.contains_key(id) {
+            if self.closed() {
                 return Err(missing());
+            }
+            // Read here, not from the copy above: a change made meanwhile
+            // (during a refresh) counts for this request.
+            {
+                let inner = self.lock();
+                let record = inner.state.oauth.get(id).ok_or_else(missing)?;
+                if id == CODEX_ACCOUNT {
+                    verbosity = text_verbosity(record);
+                }
             }
             let provider = oauth::provider_config(id, &credentials).ok_or_else(missing)?;
             let key = credentials
@@ -762,6 +840,7 @@ impl Resolve for BackendService {
             provider,
             model,
             api_key,
+            text_verbosity: verbosity,
         })
     }
 }

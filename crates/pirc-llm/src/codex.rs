@@ -168,7 +168,10 @@ fn build_body(
     body.insert("stream".to_owned(), json!(true));
     body.insert("instructions".to_owned(), json!(instructions));
     body.insert("input".to_owned(), Value::Array(input));
-    body.insert("text".to_owned(), json!({ "verbosity": "low" }));
+    body.insert(
+        "text".to_owned(),
+        json!({ "verbosity": request.options.text_verbosity.as_str() }),
+    );
     body.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
     body.insert(
         "prompt_cache_key".to_owned(),
@@ -762,6 +765,30 @@ mod tests {
                 assert!(emit.error.is_none());
             }
             server.abort();
+        }
+    }
+
+    #[test]
+    fn sends_the_requested_reply_detail() {
+        let endpoint = endpoint();
+        let model = crate::ResolvedModel::new("test", 128);
+        let mut request = StreamRequest::new("host", &endpoint, &model);
+        let body = |request: &StreamRequest<'_>| {
+            let pi = PiModel::new(request);
+            let prepared = Prepared {
+                context: Vec::new(),
+                headers: Vec::new(),
+                api_key: String::new(),
+            };
+            build_body(&pi, request, &prepared).map(|body| body["text"].clone())
+        };
+        assert_eq!(body(&request), Ok(json!({ "verbosity": "low" })));
+        for (level, name) in [
+            (crate::TextVerbosity::Medium, "medium"),
+            (crate::TextVerbosity::High, "high"),
+        ] {
+            request.options.text_verbosity = level;
+            assert_eq!(body(&request), Ok(json!({ "verbosity": name })));
         }
     }
 

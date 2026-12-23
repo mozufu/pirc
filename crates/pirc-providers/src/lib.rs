@@ -26,3 +26,4 @@ pub use catalog::{
 pub use errors::safe_inference_error;
 pub use inference::{Inference, Resolve, Resolved};
 pub use models_file::{ModelsFile, expand_home, list_models, load_models_file, public_models};
+pub use pirc_llm::TextVerbosity;

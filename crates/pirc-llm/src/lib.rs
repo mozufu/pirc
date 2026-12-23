@@ -24,7 +24,9 @@ mod runtime;
 #[cfg(feature = "_transport")]
 pub use outcome::{ErrorKind, LlmError, RunOutcome, Termination};
 #[cfg(feature = "_transport")]
-pub use runtime::{Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, RunRequest};
+pub use runtime::{
+    Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, RunRequest, TextVerbosity,
+};
 #[cfg(feature = "_transport")]
 mod transport;
 #[cfg(feature = "_transport")]

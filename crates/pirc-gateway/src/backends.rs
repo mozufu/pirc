@@ -151,9 +151,14 @@ fn percent_decode(segment: &str) -> String {
 async fn update(State(app): State<AppState>, uri: Uri, ReqBody(body): ReqBody) -> Handled {
     let id = last_segment(&uri);
     let id = id_param(&id)?;
-    app.backends
-        .save_provider(id, &body_or(&body, json!({})), false)
-        .map_err(api_error)?;
+    let body = body_or(&body, json!({}));
+    // A subscription account has settings of its own, not an endpoint form.
+    let saved = if id.starts_with("oauth:") {
+        app.backends.save_account(id, &body)
+    } else {
+        app.backends.save_provider(id, &body, false)
+    };
+    saved.map_err(api_error)?;
     Ok(ok(app.backends.snapshot()))
 }
 
@@ -288,6 +293,27 @@ mod tests {
             )
             .is_object()
         );
+    }
+
+    #[tokio::test]
+    async fn a_put_on_an_account_changes_its_settings_and_no_device_token_may() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let put = |id: &'static str, user, token| {
+            let app = app.clone();
+            async move {
+                let path = format!("/api/providers/{id}");
+                let body = json!({ "textVerbosity": "high" });
+                crate::test_support::call(&app, "PUT", &path, user, token, Some(body)).await
+            }
+        };
+        // Routed to the account, which is not signed in here.
+        let (code, body) = put("oauth%3Aopenai-codex", Some("alice"), None).await;
+        assert_eq!((code, &body["error"]["code"]), (404, &json!("not_found")));
+        // The other accounts have no settings.
+        let (code, _) = put("oauth%3Aanthropic", Some("alice"), None).await;
+        assert_eq!(code, 400);
+        let (code, _) = put("oauth%3Aopenai-codex", None, Some("pirc_dev_x")).await;
+        assert!(matches!(code, 401 | 403), "{code}");
     }
 
     #[test]

@@ -123,6 +123,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: the ChatGPT/Codex account takes a reply detail
+            // (`PUT /api/providers/oauth:openai-codex`), shown as
+            // `textVerbosity` in its entry of `GET /api/providers`.
+            "replyDetail": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

@@ -14,8 +14,8 @@ use tokio::task::AbortHandle;
 
 use super::oauth::flows::{BoxFuture, LoginHooks, Prompt};
 use super::{
-    BackendError, BackendService, Credentials, conflict, invalid, not_found, oauth, own,
-    random_uuid, valid_credentials,
+    BackendError, BackendService, Credentials, conflict, invalid, keep_account_settings, not_found,
+    oauth, own, random_uuid, valid_credentials,
 };
 use crate::stream::now_ms;
 
@@ -548,6 +548,7 @@ impl BackendService {
             return failed(&mut auth);
         }
         let mut next = inner.state.clone();
+        let credentials = keep_account_settings(credentials, next.oauth.get(provider));
         next.oauth.insert(provider.to_owned(), credentials);
         if self.commit(&mut inner, next).is_err() {
             drop(inner);
@@ -668,7 +669,7 @@ impl BackendService {
                     // read the credentials already rotated them; refreshing
                     // again would spend the old refresh token.
                     if let Some(saved) = self.lock().state.oauth.get(provider)
-                        && *saved != credentials
+                        && keep_account_settings(saved.clone(), Some(&credentials)) != credentials
                     {
                         return Ok(saved.clone());
                     }
@@ -730,6 +731,7 @@ impl BackendService {
             return Err(());
         }
         let mut next = inner.state.clone();
+        let fresh = keep_account_settings(fresh, next.oauth.get(provider));
         next.oauth.insert(provider.to_owned(), fresh.clone());
         self.commit(&mut inner, next).map_err(|_| ())?;
         drop(auth);

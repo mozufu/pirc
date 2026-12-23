@@ -2,6 +2,7 @@
 //! checks over JSON values: strict objects, UTF-16 string lengths, numbers
 //! that are JavaScript integers, defaults for missing keys only.
 
+use pirc_llm::TextVerbosity;
 use pirc_protocol::{ModelApi, ModelRef, ThinkingLevel};
 use serde_json::{Map, Value};
 
@@ -231,6 +232,12 @@ fn probe_with<'a>(value: &'a Value, extra: &[&str]) -> Option<(Probe, &'a Map<St
         backend_id: optional(object, "backendId", |v| string(v, 0, 100)).ok()?,
     };
     Some((probe, object))
+}
+
+/// The settings of the ChatGPT/Codex account, strict: the reply detail.
+pub fn account(value: &Value) -> Option<TextVerbosity> {
+    let object = strict(value, &["textVerbosity"])?;
+    TextVerbosity::parse(object.get("textVerbosity")?.as_str()?)
 }
 
 /// `modelRefSchema.strict()`.

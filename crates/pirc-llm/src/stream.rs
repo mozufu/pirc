@@ -68,6 +68,7 @@ impl StreamRequest<'_> {
                 thinking: self.thinking,
                 session_id: &self.session_id,
                 codex_user_agent: self.codex_user_agent,
+                text_verbosity: Default::default(),
                 max_tokens: self.max_tokens,
                 tool_choice: self.tool_choice,
                 resolve_variable: self.resolve_variable,
