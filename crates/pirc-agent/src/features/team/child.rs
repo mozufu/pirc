@@ -2,6 +2,7 @@
 //! child agent process, which leads its own process group.
 
 use crate::child_signals::DefaultSignals as _;
+use crate::socket_stdio::SocketStdio;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -82,7 +83,12 @@ impl ChildProcess {
             .stderr(Stdio::piped())
             .process_group(0)
             .default_signals();
+        // Only this agent and the child hold the child's channel.
+        let channel = SocketStdio::open(&mut command).map_err(|error| error.to_string())?;
         let mut child = command.spawn().map_err(|error| error.to_string())?;
+        channel.attach(&mut child);
+        // The child's ends: the reads here end only once they are closed.
+        drop(command);
         let pid = child.id();
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())

@@ -37,6 +37,7 @@ pub(crate) mod run_loop;
 pub mod session_store;
 pub mod signal;
 pub mod skills;
+pub mod socket_stdio;
 pub mod state_io;
 pub mod stream;
 pub mod tool_history;

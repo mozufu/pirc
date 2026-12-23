@@ -33,6 +33,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 
 use crate::LocalBoxFuture;
 use crate::signal::{AbortController, AbortSignal};
+use crate::socket_stdio::SocketStdio;
 use crate::tools::js;
 
 /// `claimSlot(name, args)`: take the execution's write slot when the call,
@@ -1045,20 +1046,26 @@ fn on_message(
 
 /// Start the guest process: no environment at all, so nothing of the
 /// agent's reaches the script's process, and `/` as its directory (not the
-/// workspace; sandboxed agents cannot write there).
+/// workspace; sandboxed agents cannot write there). Only the agent and the
+/// guest hold the channel between them.
 fn spawn_guest(guest: &[OsString]) -> std::io::Result<Child> {
     let Some((program, args)) = guest.split_first() else {
         return Err(std::io::Error::other("no guest command"));
     };
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
+        .kill_on_drop(true);
+    let channel = SocketStdio::open(&mut command)?;
+    let mut child = command.spawn()?;
+    channel.attach(&mut child);
+    // `command` goes here, and with it its copies of the child's ends.
+    Ok(child)
 }
 
 /// `execute(options)`.
