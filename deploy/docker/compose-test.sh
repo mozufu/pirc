@@ -16,6 +16,7 @@
 # the reverse proxy through the published port:
 # - the Gateway answers /api/health and the chat node is linked (nodes: 1);
 # - the chat node's agent sandbox is ready;
+# - GET /api/updates reports the install kind `docker` for both;
 # - a request without the proxy secret is refused;
 # - after recreating the Gateway as the updater does (P46) and after
 #   restarting it, the chat node is linked again without being touched;
@@ -97,6 +98,14 @@ status_without_secret() { # prints the HTTP status of a request without the secr
   docker run --rm --network host --entrypoint curl "$node" -s -o /dev/null -w '%{http_code}' \
     -H "Host: pirc.test" -H "x-pirc-user: test-user" "http://127.0.0.1:$port/api/health" || true
 }
+api() { # method path [body]: prints the answer's body and then its status, as the proxy
+  docker run --rm --network host -v "$work/secrets/proxy_secret:/proxy_secret:ro" \
+    --entrypoint bash "$node" -c 'curl -sS -X "$2" -H "Host: pirc.test" \
+      -H "Origin: https://pirc.test" -H "x-pirc-user: test-user" -H "x-pirc-client: web/2" \
+      -H "x-pirc-request: 1" -H "content-type: application/json" \
+      -H "x-pirc-proxy-secret: $(cat /proxy_secret)" ${4:+--data "$4"} \
+      -w "\n%{http_code}" "http://127.0.0.1:$1$3"' api "$port" "$@"
+}
 linked() { # label
   local body=""
   for _ in $(seq 1 60); do
@@ -116,6 +125,20 @@ linked() { # label
 }
 
 linked "fresh install"
+# The images are built as the Docker install (PIRC_INSTALL_KIND), which About
+# shows and picks the update steps by: the Gateway's own kind and the chat node's.
+document=$(api GET /api/updates || true)
+kinds=$(sed '$d' <<< "$document" | python3 -I -c '
+import json, sys
+document = json.load(sys.stdin)
+chat = [node["installKind"] for node in document["nodes"] if node["role"] == "chat"]
+print("gateway", document["gateway"]["installKind"], "chat", *chat)' || true)
+if [ "$kinds" = "gateway docker chat docker" ]; then
+  pass "install kind: $kinds"
+else
+  fail "install kind: ${kinds:-no answer}, not docker for both"
+  echo "$document"
+fi
 # The node logs its verdict just after it links, so wait for it.
 for _ in $(seq 1 30); do compose logs chat 2>&1 | grep -q 'agent sandbox ready' && break; sleep 1; done
 if compose logs chat 2>&1 | grep -q 'agent sandbox ready'; then
@@ -229,14 +252,6 @@ self_updated() { # image
     sleep 1
   done
   sed -n 2p <<< "$tried"
-}
-api() { # method path [body]: prints the answer's body and then its status, as the proxy
-  docker run --rm --network host -v "$work/secrets/proxy_secret:/proxy_secret:ro" \
-    --entrypoint bash "$node" -c 'curl -sS -X "$2" -H "Host: pirc.test" \
-      -H "Origin: https://pirc.test" -H "x-pirc-user: test-user" -H "x-pirc-client: web/2" \
-      -H "x-pirc-request: 1" -H "content-type: application/json" \
-      -H "x-pirc-proxy-secret: $(cat /proxy_secret)" ${4:+--data "$4"} \
-      -w "\n%{http_code}" "http://127.0.0.1:$1$3"' api "$port" "$@"
 }
 socket=/run/pirc-updater/updater.sock
 mode=$(compose exec -T updater stat -c '%u %a' "$socket" 2> /dev/null || true)
