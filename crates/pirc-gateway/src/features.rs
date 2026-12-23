@@ -240,8 +240,9 @@ pub fn start(app: &AppState) -> Result<(), String> {
     crate::schedules::start(app);
     crate::calendar::reminders::start(app);
     // Runs that were in flight while the Gateway was down lost their tool
-    // events: their pot contexts and pot works fail closed before any
-    // request is served (plans/security.md, Step 3).
+    // events: pot contexts with a wake in flight fail closed before any
+    // request is served, and pot work still running when its node registers
+    // (plans/security.md, Step 3).
     let owners = crate::pots::trust::gateway_started(&app.db.lock())
         .map_err(|error| format!("pot trust after a restart: {}", error.message))?;
     for owner in owners {

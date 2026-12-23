@@ -422,27 +422,34 @@ fn a_registering_node_is_told_the_work_of_a_deleted_pot() {
 }
 
 /// After a Gateway restart or a Node link that dropped, the record fails
-/// closed like any pot work.
+/// closed like any pot work: when a run of it may not have been heard, and
+/// only then.
 #[test]
 fn the_work_of_a_deleted_pot_fails_closed_like_any_pot_work() {
     let w = pots(TrustPreset::Standard);
     let mut conn = w.app.db.lock();
-    let work = open_work(&conn, &w.pot, "work-a", Trust::Clean);
+    let running = open_work(&conn, &w.pot, "work-a", Trust::Clean);
+    let returning = open_work(&conn, &w.pot, "work-b", Trust::Clean);
+    let idle = open_work(&conn, &w.pot, "work-c", Trust::Clean);
     delete_pot(&mut conn, &w.pot);
-    assert_eq!(
-        trust::events_lost(&conn, "elsewhere", &[]).unwrap().len(),
-        0
-    );
-    let owners = trust::events_lost(&conn, "node", &[]).unwrap();
-    assert_eq!(owners, vec!["alice".to_owned()]);
-    let level: String = conn
-        .query_row(
+    let level = |conn: &Connection, work: &str| {
+        conn.query_row(
             "SELECT trust FROM pot_work_tombstones WHERE session_id=?1",
-            [&work],
-            |r| r.get(0),
+            [work],
+            |r| r.get::<_, String>(0),
         )
-        .unwrap();
-    assert_eq!(level, "external");
+        .unwrap()
+    };
+    assert!(trust::gateway_started(&conn).unwrap().is_empty());
+    assert!(trust::events_lost(&conn, "node", &[]).unwrap().is_empty());
+    assert_eq!(level(&conn, &idle), "clean");
+    let owners = trust::events_lost(&conn, "node", std::slice::from_ref(&running)).unwrap();
+    assert_eq!(owners, vec!["alice".to_owned()]);
+    let owners = trust::running_at_register(&conn, std::slice::from_ref(&returning)).unwrap();
+    assert_eq!(owners, vec!["alice".to_owned()]);
+    assert_eq!(level(&conn, &running), "external");
+    assert_eq!(level(&conn, &returning), "external");
+    assert_eq!(level(&conn, &idle), "clean");
 }
 
 /// Deleting the work's session ends the record, with the cards and grants

@@ -2,14 +2,30 @@
 //! (`apps/gateway/src/daemon/app.ts`, "node link"): registration,
 //! disconnection, session events and live activity.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use pirc_protocol::{NodeRole, SessionActivity, SessionRun};
 use serde_json::{Map, Value, json};
 
 use crate::app::App;
 use crate::db::Store;
+use crate::error::ApiResult;
 use crate::nodes::ConnectedNode;
+
+/// Nodes that registered and have not yet sent their first report of open
+/// runs, which lists the runs that were going on while the Gateway could not
+/// hear them.
+#[derive(Default)]
+struct Unreported(Mutex<HashSet<String>>);
+
+impl Unreported {
+    fn nodes(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
 
 /// A session's open run and write lease, as its node reported them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,6 +118,10 @@ impl App {
     }
 
     pub fn on_node_register(&self, node: &ConnectedNode) {
+        self.slots
+            .get_or_init(Unreported::default)
+            .nodes()
+            .insert(node.id.clone());
         let workspaces: Vec<_> = node
             .workspaces
             .iter()
@@ -170,7 +190,7 @@ impl App {
 
     pub fn on_node_disconnect(&self, node_id: &str) {
         // The tool events of runs in flight may be lost with the link: their
-        // pot contexts and pot works fail closed (plans/security.md, Step 3).
+        // pot contexts and pot work fail closed (plans/security.md, Step 3).
         let running: Vec<String> = {
             let activity = self.activity.lock().unwrap_or_else(|p| p.into_inner());
             activity
@@ -184,18 +204,8 @@ impl App {
                 })
                 .unwrap_or_default()
         };
-        match crate::pots::trust::events_lost(&self.db.lock(), node_id, &running) {
-            Ok(owners) => {
-                for owner in owners {
-                    self.pots_changed(&owner);
-                    self.activity_changed(&owner);
-                }
-            }
-            Err(error) => crate::log::warn(&format!(
-                "node {node_id} trust after the link dropped: {}",
-                error.message
-            )),
-        }
+        let lowered = crate::pots::trust::events_lost(&self.db.lock(), node_id, &running);
+        self.tell_lowered(node_id, "the link dropped", lowered);
         self.replace_activity(node_id, HashMap::new(), false);
         crate::run_checks::node_lost(self, node_id);
         let sessions = self
@@ -316,7 +326,39 @@ impl App {
                 );
             }
         }
+        let first = self
+            .slots
+            .get::<Unreported>()
+            .is_some_and(|unreported| unreported.nodes().remove(node_id));
+        if first {
+            // The Node sends this report as soon as it has registered: what
+            // runs in it was going on while the link or the Gateway was down.
+            let running: Vec<String> = next
+                .iter()
+                .filter(|(_, live)| live.run.is_some())
+                .map(|(session, _)| session.clone())
+                .collect();
+            let lowered = crate::pots::trust::running_at_register(&self.db.lock(), &running);
+            self.tell_lowered(node_id, "it registered", lowered);
+        }
         self.replace_activity(node_id, next, true);
+    }
+
+    /// Tell the owners whose pot or work trust the loss of a node's events
+    /// lowered; `when` names the moment in a warning when it failed.
+    fn tell_lowered(&self, node_id: &str, when: &str, lowered: ApiResult<Vec<String>>) {
+        match lowered {
+            Ok(owners) => {
+                for owner in owners {
+                    self.pots_changed(&owner);
+                    self.activity_changed(&owner);
+                }
+            }
+            Err(error) => crate::log::warn(&format!(
+                "node {node_id} trust after {when}: {}",
+                error.message
+            )),
+        }
     }
 
     /// `settled`: the node reported its runs, so a run it no longer lists

@@ -3,11 +3,17 @@
 //! a pot's own session and for its work.
 
 use super::super::gate::{self, Answer as UserAnswer, ApprovalState};
+use super::super::tombstone;
 use super::super::tool_gate::{self, Answer, ToolRequest};
 use super::super::trust::{self, Trust, TrustPreset};
 use super::gate::{Pots, allow_for, allow_once, make_external, pot_work, pots, settle, user_run};
 use crate::db::Store;
-use pirc_protocol::effect::{EffectClass, GATE_TOOL_OP};
+use pirc_protocol::effect::{
+    Caller, EffectClass, GATE_TOOL_OP, NodeGate, decided_at_gateway_op, node_gate,
+    tool_admits_external_content,
+};
+use pirc_protocol::mode::TOOL_NAMES;
+use pirc_protocol::{SessionActivity, SessionRun};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -656,57 +662,202 @@ fn work_on(conn: &Connection, pot: &str, node: &str, remote: &str) -> String {
     session.id
 }
 
-/// After a Gateway restart every pot with a wake in flight and every pot
-/// work is external: their events while it was down are lost.
+/// The node registers, as it does after a link drop or a Gateway restart.
+fn register(w: &Pots) {
+    let node = w.app.nodes.get("node").unwrap();
+    w.app.on_node_register(&node);
+}
+
+/// The node reports its open runs: `running` are the remote ids with a run.
+fn report(w: &Pots, running: &[&str]) {
+    let sessions: Vec<SessionActivity> = running
+        .iter()
+        .map(|remote| SessionActivity {
+            id: (*remote).to_owned(),
+            run: Some(SessionRun::Running),
+            write_lease: None,
+        })
+        .collect();
+    w.app.on_node_activity("node", &sessions);
+}
+
+/// After a Gateway restart every pot with a wake in flight is external, and
+/// so is pot work its node reports as running when it registers again: what
+/// they did while the Gateway was down was not heard. Idle pots and idle
+/// work keep their level, and so does work whose run begins after the node
+/// registered.
 #[test]
 fn a_gateway_restart_fails_closed() {
     let w = pots(TrustPreset::Standard);
+    let (running, idle, later, idle_pot) = {
+        let conn = w.app.db.lock();
+        user_run(&conn, &w.pot);
+        assert_eq!(trust::context(&conn, &w.pot).unwrap().trust, Trust::Clean);
+        let idle_pot = trust::context(&conn, &w.other).unwrap().trust;
+        let running = work_on(&conn, &w.pot, "node", "work-a");
+        let idle = work_on(&conn, &w.pot, "node", "work-b");
+        let later = work_on(&conn, &w.pot, "node", "work-c");
+        let owners = trust::gateway_started(&conn).unwrap();
+        assert_eq!(owners, vec!["alice".to_owned()]);
+        assert_eq!(
+            trust::context(&conn, &w.pot).unwrap().trust,
+            Trust::External
+        );
+        // Nothing is known of work before its node registers.
+        for work in [&running, &idle, &later] {
+            assert_eq!(work_trust(&conn, work), "clean");
+        }
+        (running, idle, later, idle_pot)
+    };
+    register(&w);
+    report(&w, &["work-a"]);
+    report(&w, &["work-a", "work-c"]);
     let conn = w.app.db.lock();
-    user_run(&conn, &w.pot);
-    assert_eq!(trust::context(&conn, &w.pot).unwrap().trust, Trust::Clean);
-    let idle = trust::context(&conn, &w.other).unwrap().trust;
-    let work = work_on(&conn, &w.pot, "node", "work-a");
-    let owners = trust::gateway_started(&conn).unwrap();
-    assert_eq!(owners, vec!["alice".to_owned()]);
-    assert_eq!(
-        trust::context(&conn, &w.pot).unwrap().trust,
-        Trust::External
-    );
-    assert_eq!(work_trust(&conn, &work), "external");
+    assert_eq!(work_trust(&conn, &running), "external");
+    assert_eq!(work_trust(&conn, &idle), "clean");
+    assert_eq!(work_trust(&conn, &later), "clean");
     // A pot with no run in flight keeps its level.
-    assert_eq!(trust::context(&conn, &w.other).unwrap().trust, idle);
+    assert_eq!(trust::context(&conn, &w.other).unwrap().trust, idle_pot);
 }
 
-/// A node's link drops: every pot work on that node fails closed, even one
-/// whose run the activity snapshot had not reported yet; work on other
-/// nodes keeps its level.
+/// A node's link drops: the pot work running then fails closed, and so does
+/// work the node reports as running when it registers again. Idle work and
+/// work on other nodes keep their level, and a later drop or report does not
+/// change that.
 #[test]
-fn a_dropped_link_covers_every_pot_work_on_its_node() {
+fn a_dropped_link_covers_the_work_that_was_running() {
     let w = pots(TrustPreset::Standard);
-    let conn = w.app.db.lock();
-    conn.execute(
-        "INSERT INTO workspaces(id,node_id,name,root,mode,created_at,updated_at)
-         SELECT 'other:repo','other',name,root,mode,created_at,updated_at FROM workspaces
-         WHERE id='node:repo'",
-        [],
-    )
-    .ok();
-    let here = work_on(&conn, &w.pot, "node", "work-a");
-    let there = conn
-        .create_session(
-            "node:repo",
-            "node://other/work-b",
-            "other",
-            "work-b",
-            "alice",
+    let (running, idle, unheard, there) = {
+        let conn = w.app.db.lock();
+        conn.execute(
+            "INSERT INTO workspaces(id,node_id,name,root,mode,created_at,updated_at)
+             SELECT 'other:repo','other',name,root,mode,created_at,updated_at FROM workspaces
+             WHERE id='node:repo'",
+            [],
         )
-        .unwrap()
-        .id;
-    pot_work(&conn, &w.pot, &there, Trust::Clean);
-    let owners = trust::events_lost(&conn, "node", &[]).unwrap();
-    assert_eq!(owners, vec!["alice".to_owned()]);
-    assert_eq!(work_trust(&conn, &here), "external");
-    assert_eq!(work_trust(&conn, &there), "clean");
+        .ok();
+        let running = work_on(&conn, &w.pot, "node", "work-a");
+        let idle = work_on(&conn, &w.pot, "node", "work-b");
+        let unheard = work_on(&conn, &w.pot, "node", "work-c");
+        let there = conn
+            .create_session(
+                "node:repo",
+                "node://other/work-d",
+                "other",
+                "work-d",
+                "alice",
+            )
+            .unwrap()
+            .id;
+        pot_work(&conn, &w.pot, &there, Trust::Clean);
+        (running, idle, unheard, there)
+    };
+    let levels = || {
+        let conn = w.app.db.lock();
+        [&running, &idle, &unheard, &there].map(|work| work_trust(&conn, work))
+    };
+    register(&w);
+    report(&w, &[]);
+    // Reports after the first one are heard as they happen.
+    report(&w, &["work-a"]);
+    assert_eq!(levels(), ["clean", "clean", "clean", "clean"]);
+    w.app.on_node_disconnect("node");
+    assert_eq!(levels(), ["external", "clean", "clean", "clean"]);
+    register(&w);
+    report(&w, &["work-c"]);
+    assert_eq!(levels(), ["external", "clean", "external", "clean"]);
+}
+
+/// The tools with outside content whose every call the Gateway answers
+/// itself. It records the level as it answers: `calendar`, `schedule` and
+/// `web_search` in
+/// `session_ops.rs::reads_of_outside_text_through_agent_ops_make_the_asker_external`,
+/// `observe_read` in `observe_reads.rs`.
+const RECORDED_WHEN_ANSWERED: &[&str] = &["calendar", "observe_read", "schedule", "web_search"];
+
+/// Every tool of the table with outside content is one the Node asks the
+/// gate about, and the gate records the lower level itself when it lets the
+/// call through, or one the Gateway answers. So no level depends on the
+/// Node's events, and idle work need not fail closed when some are lost.
+#[test]
+fn every_tool_with_outside_content_is_recorded_by_the_gateway() {
+    let external: Vec<&str> = TOOL_NAMES
+        .iter()
+        .copied()
+        .filter(|name| tool_admits_external_content(name))
+        .collect();
+    let answered: Vec<&str> = external
+        .iter()
+        .copied()
+        .filter(|name| decided_at_gateway_op(name))
+        .collect();
+    assert_eq!(answered, RECORDED_WHEN_ANSWERED);
+    for name in external {
+        if decided_at_gateway_op(name) {
+            continue;
+        }
+        for caller in [Caller::Pot, Caller::Work] {
+            assert_eq!(node_gate(name, caller), NodeGate::Ask, "{name} {caller:?}");
+        }
+        // The call as the Node asks it: no event of it ever arrives.
+        let call = request(
+            name,
+            json!({ "url": "https://example.com/", "raw": true, "reason": "Needed" }),
+        );
+        for deleted in [false, true] {
+            let w = pots(TrustPreset::Trusted);
+            let conn = w.app.db.lock();
+            let work = work_on(&conn, &w.pot, "node", "work-a");
+            if deleted {
+                conn.execute(
+                    "INSERT INTO pot_work_tombstones(session_id,owner_user,trust,title,
+                       deleted_pot_name,created_at)
+                     SELECT session_id,owner_user,trust,title,'Tester',0 FROM pot_works",
+                    [],
+                )
+                .unwrap();
+                conn.execute("DELETE FROM pot_works", []).unwrap();
+            }
+            assert!(is_allowed(&ask_work(&conn, &work, &call)), "{name}");
+            let level = if deleted {
+                tombstone::level(&conn, &work).unwrap()
+            } else {
+                trust::stored(Some(work_trust(&conn, &work)))
+            };
+            assert_eq!(level, Trust::External, "{name}, deleted pot: {deleted}");
+        }
+        // The pot's own call, with every tool enabled for it.
+        let w = pots(TrustPreset::Trusted);
+        let mut conn = w.app.db.lock();
+        user_run(&conn, &w.pot);
+        let mut mode = w.context.mode.clone();
+        mode.tools = Some(TOOL_NAMES.iter().map(|tool| (*tool).to_owned()).collect());
+        let ask = |conn: &Connection| {
+            tool_gate::decide(
+                conn,
+                "alice",
+                &w.context.session.id,
+                &mode,
+                &no_models(),
+                &call,
+            )
+            .unwrap()
+            .0
+        };
+        let mut answer = ask(&conn);
+        if let Answer::Awaiting(approval) = &answer {
+            // A call that waits has read nothing yet.
+            assert_eq!(trust::context(&conn, &w.pot).unwrap().trust, Trust::Clean);
+            allow_once(&mut conn, approval);
+            answer = ask(&conn);
+        }
+        assert!(is_allowed(&answer), "{name}: {answer:?}");
+        assert_eq!(
+            trust::context(&conn, &w.pot).unwrap().trust,
+            Trust::External,
+            "{name}"
+        );
+    }
 }
 
 fn ended(tool: &str, call: &str, is_error: bool) -> Value {

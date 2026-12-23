@@ -694,8 +694,9 @@ pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
 /// The calls the gate allowed in pot and pot work sessions, by session,
 /// until the Node reports that each ended. A call of a gated tool that
 /// ended without one ran without the gate's answer ([`ended_unasked`]).
-/// Kept in memory: after a restart every pot and pot work is external
-/// anyway ([`trust::gateway_started`]).
+/// Kept in memory: after a restart, a session with a run that could still
+/// report the end of an earlier call is external anyway
+/// ([`trust::gateway_started`], [`trust::running_at_register`]).
 #[derive(Default)]
 pub struct Allowed(
     std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<String>>>,

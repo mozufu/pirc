@@ -520,23 +520,27 @@ fn lost_tool_events_fail_closed() {
     assert_eq!(trust::events_lost(&conn, "node", &[]).unwrap(), ["alice"]);
     assert_eq!(context(&conn, &w.pot), Trust::External);
     // A pot's work session with a run in flight on that node fails closed
-    // too.
-    conn.execute(
-        "INSERT INTO pot_works(id,owner_user,pot_id,session_id,workspace_id,title,provider,model,created_at,updated_at,trust)
-         VALUES('w1','alice',?1,'work-session','node:repo','Fix','p','m',0,0,'clean')",
-        [&w.pot],
-    )
-    .unwrap();
+    // too; idle work does not.
+    for (id, session) in [("w1", "work-session"), ("w2", "idle-session")] {
+        conn.execute(
+            "INSERT INTO pot_works(id,owner_user,pot_id,session_id,workspace_id,title,provider,model,created_at,updated_at,trust)
+             VALUES(?1,'alice',?2,?3,'node:repo','Fix','p','m',0,0,'clean')",
+            [id, &w.pot, session],
+        )
+        .unwrap();
+    }
     assert_eq!(
         trust::events_lost(&conn, "node", &["work-session".to_owned()]).unwrap(),
         ["alice"]
     );
-    let work: String = conn
-        .query_row("SELECT trust FROM pot_works WHERE id='w1'", [], |r| {
+    let level = |id: &str| -> String {
+        conn.query_row("SELECT trust FROM pot_works WHERE id=?1", [id], |r| {
             r.get(0)
         })
-        .unwrap();
-    assert_eq!(work, "external");
+        .unwrap()
+    };
+    assert_eq!(level("w1"), "external");
+    assert_eq!(level("w2"), "clean");
 }
 
 /// The Gateway answers every schedule and calendar operation itself: a

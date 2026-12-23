@@ -17,10 +17,14 @@
 //!   outside content in: a command's output can carry whatever it fetched.
 //!   So a pot that runs a command has an external context, and so does its
 //!   work. This is a pot's normal state (P42), not a fault.
-//! - Where the Gateway cannot know what a run read (a node's link dropped,
-//!   or the Gateway itself restarted), the sessions that may have been
-//!   running fail closed and become external ([`events_lost`],
-//!   [`gateway_started`]).
+//! - Where the Gateway could not hear a run (a node's link dropped, or the
+//!   Gateway itself restarted), the sessions with a run in flight fail closed
+//!   and become external: those running when the link dropped, pot sessions
+//!   with a wake in flight, and pot work its node reports as running when it
+//!   registers again ([`events_lost`], [`gateway_started`],
+//!   [`running_at_register`]). Idle work keeps its level: the Gateway itself
+//!   records every tool that brings outside content in, when it lets the call
+//!   through or answers it, so a lost event loses no level.
 //!
 //! Provenance is data the Gateway sets; it is never read from text. It is
 //! separate from authorization: clean content grants no permission.
@@ -269,8 +273,9 @@ fn gate_decides(tool: &str) -> bool {
 /// session here; the follower task records it, and every decision for that
 /// session records what is noted first ([`Observed::drain`]), so a call the
 /// agent makes after the tool is decided on the lowered level. A note is
-/// removed only once it is recorded. Events lost while a node's link was
-/// down are covered when the link drops ([`events_lost`]).
+/// removed only once it is recorded. This is a second record: an event lost
+/// while a node's link was down loses no level, since the Gateway records
+/// what the gate lets through and what it answers itself.
 #[derive(Default)]
 pub struct Observed(Mutex<HashMap<String, HashSet<String>>>);
 
@@ -422,48 +427,47 @@ fn pot_sessions_in_flight(conn: &Connection, node_id: Option<&str>) -> ApiResult
         .collect::<Result<_, _>>()?)
 }
 
-/// Every pot work session, also of a deleted pot, on `node_id` or on any
-/// node. A run in work can
-/// start at any time (the user's own message, a queued instruction), and
-/// the Gateway's record of live runs may be behind, so every one of them
-/// may be running.
-fn pot_work_sessions(conn: &Connection, node_id: Option<&str>) -> ApiResult<Vec<String>> {
-    Ok(conn
-        .prepare(
-            "SELECT w.session_id FROM pot_works w
-             JOIN sessions s ON s.id=w.session_id
-             WHERE ?1 IS NULL OR s.node_id=?1
-             UNION
-             SELECT t.session_id FROM pot_work_tombstones t
-             JOIN sessions s ON s.id=t.session_id
-             WHERE ?1 IS NULL OR s.node_id=?1",
-        )?
-        .query_map([node_id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?)
-}
-
 /// A node's link dropped: the tool events of the runs it had in flight may
 /// be lost (the Node does not replay them), so those sessions fail closed.
 /// `running` are its sessions with a run in flight when the link dropped;
-/// pot sessions with a wake in flight on that node and every pot work
-/// session on that node count too. Returns the owners whose levels changed.
+/// pot sessions with a wake in flight on that node count too. Returns the
+/// owners whose levels changed.
 pub fn events_lost(conn: &Connection, node_id: &str, running: &[String]) -> ApiResult<Vec<String>> {
     let mut sessions = pot_sessions_in_flight(conn, Some(node_id))?;
-    sessions.extend(pot_work_sessions(conn, Some(node_id))?);
     sessions.extend(running.iter().cloned());
     fail_closed(conn, sessions, "its node's link dropped during a run")
 }
 
 /// The Gateway started: the events of every run that was in flight while
-/// it was down are lost. Every pot with a wake in flight and every pot work
-/// session fails closed. Runs before any request is served.
+/// it was down are lost. Every pot with a wake in flight fails closed. Runs
+/// before any request is served. Pot work with a run is found when its node
+/// registers ([`running_at_register`]).
 pub fn gateway_started(conn: &Connection) -> ApiResult<Vec<String>> {
-    let mut sessions = pot_sessions_in_flight(conn, None)?;
-    sessions.extend(pot_work_sessions(conn, None)?);
+    let sessions = pot_sessions_in_flight(conn, None)?;
     fail_closed(
         conn,
         sessions,
         "the Gateway restarted while it may have been running",
+    )
+}
+
+/// A node registered, after its link dropped or the Gateway restarted, and
+/// sent its first report of open runs: `running` are its sessions with a run.
+/// What those runs did while the Gateway could not hear them is unknown, so
+/// the pot work among them, also of a deleted pot, fails closed. A run that
+/// starts once the node has registered is not in that report. Pot sessions
+/// are not decided here: their wakes cover them ([`events_lost`],
+/// [`gateway_started`]).
+pub fn running_at_register(conn: &Connection, running: &[String]) -> ApiResult<Vec<String>> {
+    let work = running
+        .iter()
+        .filter(|session| super::runtime::pot_of(conn, session).is_none())
+        .cloned()
+        .collect();
+    fail_closed(
+        conn,
+        work,
+        "it was running while its node was not connected",
     )
 }
 
