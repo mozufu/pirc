@@ -4501,7 +4501,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get pairApprovalNote => '只核准你現在正在配對的裝置。配對後，它在這個 Gateway 上能做你能做的一切。';
+  String get pairApprovalNote => '只核准你自己剛剛提出的請求。配對後，這台裝置在這個 Gateway 上能做你能做的一切。';
 
   @override
   String get pairApprovalCodeTitle => '在 App 輸入這組代碼';
@@ -4519,6 +4519,44 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairApprovalExpired => '這個請求已過期，請在 App 重新開始。';
+
+  @override
+  String get pairApprovalNameNote => '名稱由提出請求的裝置自行設定';
+
+  @override
+  String get pairApprovalAskedNow => '剛剛提出請求';
+
+  @override
+  String pairApprovalAskedMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 分鐘前提出請求',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pairApprovalAskedAt(String time) {
+    return '時間：$time';
+  }
+
+  @override
+  String pairApprovalSource(String address) {
+    return '來源：$address';
+  }
+
+  @override
+  String get pairApprovalSourceUnknown => '來源位址不明';
+
+  @override
+  String get pairApprovalSourceUnknownNote => 'Gateway 沒有收到這個請求的來源位址。';
+
+  @override
+  String get pairApprovalReplaced => '較新的請求取代了這一個。請在 App 重新開始。';
+
+  @override
+  String get pairV2Replaced => 'Gateway 上有較新的配對請求取代了這一個。請重新開始，建立新的請求。';
 
   @override
   String pairingEndsWarning(String date) {

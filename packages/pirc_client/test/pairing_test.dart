@@ -92,6 +92,24 @@ void main() {
       );
     });
 
+    test('the approval view has when, from where and whether it was '
+        'replaced, each only when the Gateway says so', () {
+      final full = PairingApproval.fromJson({
+        'id': 'p1',
+        'status': 'expired',
+        'createdAt': 40,
+        'sourceAddress': '2001:db8::7',
+        'replaced': true,
+      });
+      expect(full.createdAt, 40);
+      expect(full.sourceAddress, '2001:db8::7');
+      expect(full.replaced, isTrue);
+      final older = PairingApproval.fromJson({'id': 'p1', 'status': 'pending'});
+      expect(older.createdAt, isNull);
+      expect(older.sourceAddress, isNull);
+      expect(older.replaced, isFalse);
+    });
+
     test('the approval routes read, approve and deny', () async {
       final transport = FakeTransport(
         onSend: (request) async => reply(200, {

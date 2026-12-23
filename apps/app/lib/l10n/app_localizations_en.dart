@@ -4744,7 +4744,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairApprovalNote =>
-      'Approve only a device you are pairing now. Once paired, it can do everything you can on this Gateway.';
+      'Approve only a request you just started yourself. Once paired, the device can do everything you can on this Gateway.';
 
   @override
   String get pairApprovalCodeTitle => 'Type this code in the app';
@@ -4763,6 +4763,48 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pairApprovalExpired =>
       'This request expired. Start again in the app.';
+
+  @override
+  String get pairApprovalNameNote => 'The asking device chose this name';
+
+  @override
+  String get pairApprovalAskedNow => 'Asked just now';
+
+  @override
+  String pairApprovalAskedMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Asked $count minutes ago',
+      one: 'Asked 1 minute ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pairApprovalAskedAt(String time) {
+    return 'At $time';
+  }
+
+  @override
+  String pairApprovalSource(String address) {
+    return 'From $address';
+  }
+
+  @override
+  String get pairApprovalSourceUnknown => 'Source address unknown';
+
+  @override
+  String get pairApprovalSourceUnknownNote =>
+      'The Gateway was not told where this request came from.';
+
+  @override
+  String get pairApprovalReplaced =>
+      'A newer request took this one\'s place. Start again in the app.';
+
+  @override
+  String get pairV2Replaced =>
+      'A newer pairing request took this one\'s place on the Gateway. Start again to make a new one.';
 
   @override
   String pairingEndsWarning(String date) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,14 +13,42 @@ import '../format.dart';
 
 const double _approvalCodeLetterSpacing = 4;
 
+/// How often the page brings its "asked … ago" up to date.
+const Duration _approvalAgeInterval = Duration(seconds: 15);
+
+/// A request as the Gateway showed it, its times placed on this device's
+/// clock when it was read, so that later rebuilds do not move them.
+typedef _Shown = ({
+  PairingApproval approval,
+  DateTime endsAt,
+  DateTime? askedAt,
+});
+
+_Shown _shown(PairingApproval approval, DateTime now) {
+  final created = approval.createdAt;
+  return (
+    approval: approval,
+    endsAt: now.add(
+      Duration(milliseconds: approval.expiresAt - approval.serverNow),
+    ),
+    askedAt: created == null
+        ? null
+        : now.subtract(Duration(milliseconds: approval.serverNow - created)),
+  );
+}
+
 final _pairingApprovalProvider = FutureProvider.autoDispose
-    .family<PairingApproval, String>(
-      (ref, id) => PairingApi(requireApi(ref)).view(id),
-    );
+    .family<_Shown, String>((ref, id) async {
+      final clock = ref.watch(clockProvider);
+      final approval = await PairingApi(requireApi(ref)).view(id);
+      return _shown(approval, clock());
+    });
 
 /// The Web build's pairing v2 approval page (`/?pair=<id>`, plans/roadmap.md
-/// M8 step 2; served from M11): the device name, its platform, how long the
-/// device stays paired, and Approve or Deny. After Approve it shows the
+/// M8 step 2; served from M11): the device name, its platform, when and from
+/// where it asked, how long the device stays paired, and Approve or Deny.
+/// The time and the address are absent from an older Gateway; the address is
+/// unknown when the proxy does not tell it. After Approve it shows the
 /// 6-digit code to type in the app; on a reload it shows it again while the
 /// Gateway still gives it (only to the user who approved, while the app can
 /// claim). The Gateway accepts these calls only from a browser identity.
@@ -32,9 +62,22 @@ class PairingApprovalScreen extends ConsumerStatefulWidget {
 }
 
 class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
-  PairingApproval? _decided;
+  _Shown? _decided;
   String? _error;
   bool _busy = false;
+  late final Timer _age;
+
+  @override
+  void initState() {
+    super.initState();
+    _age = Timer.periodic(_approvalAgeInterval, (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _age.cancel();
+    super.dispose();
+  }
 
   Future<void> _decide(bool approve) async {
     final api = ref.read(apiProvider);
@@ -50,7 +93,7 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
           : await pairing.deny(widget.requestId);
       if (mounted) {
         PircHaptics.light(context);
-        setState(() => _decided = result);
+        setState(() => _decided = _shown(result, ref.read(clockProvider)()));
       }
     } on ApiError catch (error) {
       if (!mounted) return;
@@ -71,14 +114,11 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
     }
   }
 
-  Widget _code(BuildContext context, PairingApproval approved) {
+  Widget _code(BuildContext context, _Shown approved) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final code = approved.code ?? '';
-    final expires = ref
-        .read(clockProvider)()
-        .add(Duration(milliseconds: approved.expiresAt - approved.serverNow));
+    final code = approved.approval.code ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -103,7 +143,7 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
           l10n.pairApprovalCodeNote(
             clockTime(
               context,
-              expires.millisecondsSinceEpoch,
+              approved.endsAt.millisecondsSinceEpoch,
               now: ref.read(clockProvider)(),
             ),
           ),
@@ -118,20 +158,23 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
     AppLocalizations l10n,
     TextTheme text,
     PircColorTokens colors,
-    PairingApproval value,
+    _Shown read,
   ) {
+    final value = read.approval;
     final decided = _decided;
     final Widget decision;
-    if (decided != null && decided.status == 'approved') {
+    if (decided != null && decided.approval.status == 'approved') {
       decision = _code(context, decided);
     } else if (decided == null &&
         value.status == 'approved' &&
         (value.code ?? '').isNotEmpty) {
       // Approved by this user, reloaded: the Gateway gives the code again
       // while the app can still claim, so the approver can finish.
-      decision = _code(context, value);
+      decision = _code(context, read);
     } else if (decided != null) {
       decision = Text(l10n.pairApprovalDenied, style: text.titleMedium);
+    } else if (value.replaced) {
+      decision = Text(l10n.pairApprovalReplaced, style: text.titleMedium);
     } else if (value.status == 'expired') {
       decision = Text(l10n.pairApprovalExpired, style: text.titleMedium);
     } else if (value.status != 'pending') {
@@ -152,6 +195,17 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
       );
     }
     final leadingColor = colors['text.secondary'];
+    Icon leading(IconData icon) =>
+        Icon(icon, size: PircSize.iconRow, color: leadingColor);
+    final divider = Divider(
+      height: 1,
+      indent: PircSpacing.gutterPhone,
+      color: colors['line.hairline'],
+    );
+    final askedAt = read.askedAt;
+    final address = value.sourceAddress;
+    final now = ref.read(clockProvider)();
+    final minutes = askedAt == null ? 0 : now.difference(askedAt).inMinutes;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -168,28 +222,55 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              GroupedRow(
-                leading: Icon(
-                  LucideIcons.smartphone,
-                  size: PircSize.iconRow,
-                  color: leadingColor,
+              MergeSemantics(
+                child: GroupedRow(
+                  leading: leading(LucideIcons.smartphone),
+                  titleWidget: Text(value.deviceName, style: text.bodyMedium),
+                  subtitle:
+                      '${l10n.pairApprovalNameNote}\n'
+                      '${l10n.pairApprovalPlatform(value.platform)}',
+                  wrapSubtitle: true,
                 ),
-                titleWidget: Text(value.deviceName, style: text.bodyMedium),
-                subtitle: l10n.pairApprovalPlatform(value.platform),
-                wrapSubtitle: true,
               ),
-              if (value.maxDays != null) ...[
-                Divider(
-                  height: 1,
-                  indent: PircSpacing.gutterPhone,
-                  color: colors['line.hairline'],
-                ),
-                GroupedRow(
-                  leading: Icon(
-                    LucideIcons.clock,
-                    size: PircSize.iconRow,
-                    color: leadingColor,
+              // An older Gateway tells neither when nor from where.
+              if (askedAt != null) ...[
+                divider,
+                MergeSemantics(
+                  child: GroupedRow(
+                    key: const Key('pairing-approval-asked'),
+                    leading: leading(LucideIcons.history),
+                    title: minutes < 1
+                        ? l10n.pairApprovalAskedNow
+                        : l10n.pairApprovalAskedMinutes(minutes),
+                    subtitle: l10n.pairApprovalAskedAt(
+                      clockTime(
+                        context,
+                        askedAt.millisecondsSinceEpoch,
+                        now: now,
+                      ),
+                    ),
+                    wrapSubtitle: true,
                   ),
+                ),
+                divider,
+                MergeSemantics(
+                  child: GroupedRow(
+                    key: const Key('pairing-approval-source'),
+                    leading: leading(LucideIcons.network),
+                    title: address == null
+                        ? l10n.pairApprovalSourceUnknown
+                        : l10n.pairApprovalSource(address),
+                    subtitle: address == null
+                        ? l10n.pairApprovalSourceUnknownNote
+                        : null,
+                    wrapSubtitle: true,
+                  ),
+                ),
+              ],
+              if (value.maxDays != null) ...[
+                divider,
+                GroupedRow(
+                  leading: leading(LucideIcons.clock),
                   titleWidget: Text(
                     l10n.approvalPairingLifetime(
                       value.idleDays ?? 0,

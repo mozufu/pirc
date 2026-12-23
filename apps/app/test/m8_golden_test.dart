@@ -204,7 +204,9 @@ Future<ProviderContainer> _pumpPairing(
 Map<String, Object?> _approvalView(String status, {String? code}) => {
   'id': 'p1',
   'status': status,
-  'expiresAt': _now.add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+  'createdAt': _now.subtract(const Duration(minutes: 2)).millisecondsSinceEpoch,
+  'sourceAddress': '192.168.1.24',
+  'expiresAt': _now.add(const Duration(minutes: 8)).millisecondsSinceEpoch,
   'serverNow': _now.millisecondsSinceEpoch,
   'deviceName': 'Pixel 9',
   'platform': 'android',
@@ -414,6 +416,20 @@ void main() {
     await _expectCheckText(
       tester,
       'The request expired. Start again to make a new one.',
+    );
+  });
+
+  _goldens('pairing_v2_replaced', (tester, width, mode) async {
+    final pairing = _Pairing();
+    await _pumpPairing(tester, pairing, width, mode);
+    await pairing.begin(tester);
+    pairing.ended = apiError(404, 'pairing_replaced');
+    await tester.pump(_poll);
+    await tester.pumpAndSettle();
+    await _expectCheckText(
+      tester,
+      "A newer pairing request took this one's place on the Gateway. "
+      'Start again to make a new one.',
     );
   });
 

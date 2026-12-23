@@ -45,12 +45,15 @@ enum PairingV2Problem {
   unreachable,
   appTooOld,
 
-  /// 429: 20 requests are open on the Gateway, or a proxy in front of it
-  /// limits this address.
+  /// 429: the Gateway has no place for another request, or a proxy in front
+  /// of it limits this address.
   tooManyRequests,
 
   /// 409: the account already has 10 phones.
   tooManyPhones,
+
+  /// The request's place on the Gateway went to a newer one.
+  replaced,
   failed,
 }
 
@@ -443,10 +446,15 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     }
   }
 
-  /// Maps a refusal of a claim. `410` does not say whether the request was
+  /// Maps a refusal of a claim. A `404` with its own code says the place
+  /// went to a newer request. `410` does not say whether the request was
   /// denied or expired: past its end it expired, and after wrong codes it
   /// ended because of them; otherwise a browser denied it.
   void _ended(ApiError error, {required bool afterCode}) {
+    if (error.code == PairingApi.replacedCode) {
+      _end(PairingV2Phase.failed, problem: PairingV2Problem.replaced);
+      return;
+    }
     switch (error.status) {
       case 410:
         final expired = !ref
@@ -475,10 +483,18 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     }
   }
 
-  void _end(PairingV2Phase phase, {int? attemptsLeft}) {
+  void _end(
+    PairingV2Phase phase, {
+    int? attemptsLeft,
+    PairingV2Problem? problem,
+  }) {
     if (state.phase == PairingV2Phase.paired) return;
     _close();
-    state = state.copyWith(phase: phase, attemptsLeft: attemptsLeft);
+    state = state.copyWith(
+      phase: phase,
+      attemptsLeft: attemptsLeft,
+      problem: problem,
+    );
   }
 
   /// Back to the address, for a new request.

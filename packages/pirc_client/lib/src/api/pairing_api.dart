@@ -76,6 +76,9 @@ class PairingApproval {
     this.idleDays,
     this.maxDays,
     this.code,
+    this.createdAt,
+    this.sourceAddress,
+    this.replaced = false,
   });
 
   factory PairingApproval.fromJson(Object? json) => PairingApproval(
@@ -88,6 +91,9 @@ class PairingApproval {
     idleDays: number(field(field(json, 'pairing'), 'idleDays')),
     maxDays: number(field(field(json, 'pairing'), 'maxDays')),
     code: str(field(json, 'code')),
+    createdAt: number(field(json, 'createdAt')),
+    sourceAddress: str(field(json, 'sourceAddress')),
+    replaced: field(json, 'replaced') == true,
   );
 
   final String id;
@@ -106,6 +112,16 @@ class PairingApproval {
   /// The 6-digit confirmation code: only for the user who approved it, and
   /// only while the app can still claim.
   final String? code;
+
+  /// When the app asked, on the Gateway's clock; null from an older Gateway.
+  final int? createdAt;
+
+  /// The address the app asked from; null when the Gateway was not told (or
+  /// is older).
+  final String? sourceAddress;
+
+  /// The request's place went to a newer one ([status] `expired`).
+  final bool replaced;
 }
 
 /// Pairing v2 (`/api/pairing/*`). The app asks first and claims its token
@@ -126,8 +142,12 @@ class PairingApi {
       '/api/pairing/approvals/${Uri.encodeComponent(id)}'
       '${action.isEmpty ? '' : '/$action'}';
 
+  /// The code of the `404` a [claim] answers when a newer request took this
+  /// one's place; the app may ask again.
+  static const replacedCode = 'pairing_replaced';
+
   /// [challenge] is the hex SHA-256 of the verifier, which only the app
-  /// holds. `429` when 20 requests are open.
+  /// holds. `429` when the Gateway has no place for another request.
   Future<PairingRequestCreated> create({
     required String deviceName,
     required String platform,
@@ -142,8 +162,9 @@ class PairingApi {
 
   /// Without [code] it only reads whether the request was approved. Throws
   /// `403 invalid_code` (see [attemptsLeft]), `410 pairing_ended` when it was
-  /// denied, expired or ended, `404` once the Gateway forgot it, and `409`
-  /// when the account already has 10 phones.
+  /// denied, expired or ended, `404` once the Gateway forgot it or (with
+  /// [replacedCode]) gave its place to a newer request, and `409` when the
+  /// account already has 10 phones.
   Future<PairingClaim> claim(
     String id, {
     required String verifier,

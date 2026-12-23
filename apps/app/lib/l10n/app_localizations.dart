@@ -8183,7 +8183,7 @@ abstract class AppLocalizations {
   /// No description provided for @pairApprovalNote.
   ///
   /// In en, this message translates to:
-  /// **'Approve only a device you are pairing now. Once paired, it can do everything you can on this Gateway.'**
+  /// **'Approve only a request you just started yourself. Once paired, the device can do everything you can on this Gateway.'**
   String get pairApprovalNote;
 
   /// No description provided for @pairApprovalCodeTitle.
@@ -8215,6 +8215,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This request expired. Start again in the app.'**
   String get pairApprovalExpired;
+
+  /// No description provided for @pairApprovalNameNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The asking device chose this name'**
+  String get pairApprovalNameNote;
+
+  /// No description provided for @pairApprovalAskedNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Asked just now'**
+  String get pairApprovalAskedNow;
+
+  /// No description provided for @pairApprovalAskedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Asked 1 minute ago} other{Asked {count} minutes ago}}'**
+  String pairApprovalAskedMinutes(int count);
+
+  /// No description provided for @pairApprovalAskedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'At {time}'**
+  String pairApprovalAskedAt(String time);
+
+  /// No description provided for @pairApprovalSource.
+  ///
+  /// In en, this message translates to:
+  /// **'From {address}'**
+  String pairApprovalSource(String address);
+
+  /// No description provided for @pairApprovalSourceUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Source address unknown'**
+  String get pairApprovalSourceUnknown;
+
+  /// No description provided for @pairApprovalSourceUnknownNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway was not told where this request came from.'**
+  String get pairApprovalSourceUnknownNote;
+
+  /// No description provided for @pairApprovalReplaced.
+  ///
+  /// In en, this message translates to:
+  /// **'A newer request took this one\'s place. Start again in the app.'**
+  String get pairApprovalReplaced;
+
+  /// No description provided for @pairV2Replaced.
+  ///
+  /// In en, this message translates to:
+  /// **'A newer pairing request took this one\'s place on the Gateway. Start again to make a new one.'**
+  String get pairV2Replaced;
 
   /// No description provided for @pairingEndsWarning.
   ///

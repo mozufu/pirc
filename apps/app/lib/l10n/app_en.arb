@@ -2934,7 +2934,7 @@
       }
     }
   },
-  "pairApprovalNote": "Approve only a device you are pairing now. Once paired, it can do everything you can on this Gateway.",
+  "pairApprovalNote": "Approve only a request you just started yourself. Once paired, the device can do everything you can on this Gateway.",
   "pairApprovalCodeTitle": "Type this code in the app",
   "pairApprovalCodeNote": "The code works until {time}. Do not share it.",
   "@pairApprovalCodeNote": {
@@ -2947,6 +2947,36 @@
   "pairApprovalDenied": "Denied. The device was not paired.",
   "pairApprovalDecided": "This request was already decided.",
   "pairApprovalExpired": "This request expired. Start again in the app.",
+  "pairApprovalNameNote": "The asking device chose this name",
+  "pairApprovalAskedNow": "Asked just now",
+  "pairApprovalAskedMinutes": "{count, plural, =1{Asked 1 minute ago} other{Asked {count} minutes ago}}",
+  "@pairApprovalAskedMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pairApprovalAskedAt": "At {time}",
+  "@pairApprovalAskedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "pairApprovalSource": "From {address}",
+  "@pairApprovalSource": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "pairApprovalSourceUnknown": "Source address unknown",
+  "pairApprovalSourceUnknownNote": "The Gateway was not told where this request came from.",
+  "pairApprovalReplaced": "A newer request took this one's place. Start again in the app.",
+  "pairV2Replaced": "A newer pairing request took this one's place on the Gateway. Start again to make a new one.",
   "pairingEndsWarning": "Pairing ends on {date}. Open pirc on this phone before then, or pair again.",
   "@pairingEndsWarning": {
     "placeholders": {

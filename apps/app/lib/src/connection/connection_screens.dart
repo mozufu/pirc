@@ -749,6 +749,7 @@ String pairingV2ProblemText(AppLocalizations l10n, PairingV2Problem problem) =>
       PairingV2Problem.appTooOld => l10n.pairAppTooOld,
       PairingV2Problem.tooManyRequests => l10n.pairV2TooManyRequests,
       PairingV2Problem.tooManyPhones => l10n.pairV2TooManyPhones,
+      PairingV2Problem.replaced => l10n.pairV2Replaced,
       PairingV2Problem.failed => l10n.pairV2Failed,
     };
 

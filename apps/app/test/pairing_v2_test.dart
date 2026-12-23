@@ -375,6 +375,28 @@ void main() {
       expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
     });
 
+    appTest('a request that lost its place says so and can start again', (
+      tester,
+    ) async {
+      final p = _Pairing();
+      await p.pump(tester);
+      await p.begin(tester);
+      p.ended = apiError(404, 'pairing_replaced');
+      await tester.pump(_poll);
+      await tester.pumpAndSettle();
+      expect(
+        _status(tester),
+        "A newer pairing request took this one's place on the Gateway. "
+        'Start again to make a new one.',
+      );
+      final reads = p.claims.length;
+      await tester.pump(_poll * 3);
+      expect(p.claims.length, reads);
+      await tester.tap(find.byKey(const Key('pairing-v2-restart')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
+    });
+
     appTest('a request that was not approved in time expires', (tester) async {
       final p = _Pairing();
       await p.pump(tester);
