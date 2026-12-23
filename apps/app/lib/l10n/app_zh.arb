@@ -261,7 +261,7 @@
   "thinkingRow": "思考",
   "modelDefault": "預設模型",
   "modelSignInRemoved": "pirc 已移除 Claude 訂閱登入，這個模型無法再使用。請改選其他模型。",
-  "modelNoLongerAvailable": "{model}（已無法使用）",
+  "modelNoLongerAvailable": "已無法使用：{model}",
   "thinkingUnsupported": "這個模型沒有思考強度",
   "composerLocked": "接管後才能輸入一般訊息",
   "composerChecking": "正在讀取最新狀態…",

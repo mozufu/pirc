@@ -17,7 +17,7 @@ import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
 
 const _removed = 'oauth:anthropic';
-const _gone = 'claude-opus-5 (no longer available)';
+const _gone = 'Unavailable: claude-opus-5';
 const _notice =
     'Claude subscription sign-in was removed from pirc, so this model is no '
     'longer available. Choose another model.';
@@ -189,7 +189,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(_gone), findsOneWidget);
     expect(find.text(_notice), findsOneWidget);
-    final row = find.text('claude-fable-5 (no longer available)');
+    final row = find.text('Unavailable: claude-fable-5');
     await tester.ensureVisible(row);
     await tester.tap(row);
     await tester.pumpAndSettle();

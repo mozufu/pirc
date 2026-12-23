@@ -1523,7 +1523,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelNoLongerAvailable.
   ///
   /// In en, this message translates to:
-  /// **'{model} (no longer available)'**
+  /// **'Unavailable: {model}'**
   String modelNoLongerAvailable(String model);
 
   /// No description provided for @thinkingUnsupported.

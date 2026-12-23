@@ -465,7 +465,7 @@
   "thinkingRow": "Thinking",
   "modelDefault": "Default model",
   "modelSignInRemoved": "Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model.",
-  "modelNoLongerAvailable": "{model} (no longer available)",
+  "modelNoLongerAvailable": "Unavailable: {model}",
   "@modelNoLongerAvailable": {
     "placeholders": {
       "model": {

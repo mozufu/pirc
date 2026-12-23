@@ -782,7 +782,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelNoLongerAvailable(String model) {
-    return '$model（已無法使用）';
+    return '已無法使用：$model';
   }
 
   @override

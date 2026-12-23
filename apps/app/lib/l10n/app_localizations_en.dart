@@ -821,7 +821,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String modelNoLongerAvailable(String model) {
-    return '$model (no longer available)';
+    return 'Unavailable: $model';
   }
 
   @override
