@@ -650,6 +650,84 @@ abstract class AppLocalizations {
   /// **'Loading Chinese text…'**
   String get languageLoading;
 
+  /// No description provided for @questionLanguageGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Agents\' questions'**
+  String get questionLanguageGroup;
+
+  /// No description provided for @questionLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Question language'**
+  String get questionLanguage;
+
+  /// No description provided for @questionLanguageRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask me in'**
+  String get questionLanguageRow;
+
+  /// No description provided for @questionLanguageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The language agents ask you questions in, on every device. It applies when an agent next starts and does not change the app\'s language.'**
+  String get questionLanguageNote;
+
+  /// No description provided for @questionLanguageConversation.
+  ///
+  /// In en, this message translates to:
+  /// **'Match conversation'**
+  String get questionLanguageConversation;
+
+  /// No description provided for @questionLanguageTraditionalChinese.
+  ///
+  /// In en, this message translates to:
+  /// **'Traditional Chinese'**
+  String get questionLanguageTraditionalChinese;
+
+  /// No description provided for @questionLanguageEnglish.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get questionLanguageEnglish;
+
+  /// No description provided for @questionLanguageLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading the setting'**
+  String get questionLanguageLoading;
+
+  /// No description provided for @questionLanguageSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get questionLanguageSaving;
+
+  /// No description provided for @questionLanguageLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This setting could not be read.'**
+  String get questionLanguageLoadFailed;
+
+  /// No description provided for @questionLanguageOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Can be changed when the Gateway is reachable.'**
+  String get questionLanguageOffline;
+
+  /// No description provided for @questionLanguageSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The change was not saved.'**
+  String get questionLanguageSaveFailed;
+
+  /// No description provided for @questionLanguageUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the change reached the Gateway. The current setting was read again.'**
+  String get questionLanguageUnknown;
+
   /// No description provided for @appearance.
   ///
   /// In en, this message translates to:

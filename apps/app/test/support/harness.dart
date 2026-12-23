@@ -41,6 +41,10 @@ Map<String, Object?> capabilitiesJson({
   /// The Gateway runs verification checks (`features.runChecks`, version 1).
   bool runChecks = false,
 
+  /// The Gateway keeps the owner's agent preferences
+  /// (`features.agentPreferences`, version 1).
+  bool agentPreferences = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -56,6 +60,8 @@ Map<String, Object?> capabilitiesJson({
       'attachmentRetentionDays': 7,
     },
     'pots': {'supported': true, 'enabled': true, 'version': 1},
+    if (agentPreferences)
+      'agentPreferences': {'supported': true, 'enabled': true, 'version': 1},
     'environmentSwitching': {
       'supported': true,
       'enabled': environmentSwitching,

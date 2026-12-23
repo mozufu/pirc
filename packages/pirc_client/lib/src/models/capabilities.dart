@@ -141,4 +141,16 @@ class Capabilities {
 
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
+
+  /// What the owner asks of agents: `GET|PUT /api/agent-preferences`.
+  Feature get agentPreferences =>
+      features['agentPreferences'] ?? const Feature();
+
+  /// Whether the Gateway has that setting (`features.agentPreferences`
+  /// version 1 or later). A missing, below 1 or malformed version counts as
+  /// no.
+  bool get supportsAgentPreferences {
+    final version = agentPreferences.version;
+    return agentPreferences.usable && version != null && version >= 1;
+  }
 }

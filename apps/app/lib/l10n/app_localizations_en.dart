@@ -321,6 +321,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageLoading => 'Loading Chinese text…';
 
   @override
+  String get questionLanguageGroup => 'Agents\' questions';
+
+  @override
+  String get questionLanguage => 'Question language';
+
+  @override
+  String get questionLanguageRow => 'Ask me in';
+
+  @override
+  String get questionLanguageNote =>
+      'The language agents ask you questions in, on every device. It applies when an agent next starts and does not change the app\'s language.';
+
+  @override
+  String get questionLanguageConversation => 'Match conversation';
+
+  @override
+  String get questionLanguageTraditionalChinese => 'Traditional Chinese';
+
+  @override
+  String get questionLanguageEnglish => 'English';
+
+  @override
+  String get questionLanguageLoading => 'Loading the setting';
+
+  @override
+  String get questionLanguageSaving => 'Saving';
+
+  @override
+  String get questionLanguageLoadFailed => 'This setting could not be read.';
+
+  @override
+  String get questionLanguageOffline =>
+      'Can be changed when the Gateway is reachable.';
+
+  @override
+  String get questionLanguageSaveFailed => 'The change was not saved.';
+
+  @override
+  String get questionLanguageUnknown =>
+      'Not sure the change reached the Gateway. The current setting was read again.';
+
+  @override
   String get appearance => 'Appearance';
 
   @override

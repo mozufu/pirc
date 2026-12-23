@@ -315,6 +315,46 @@ class AppLocalizationsZh extends AppLocalizations {
   String get languageLoading => '正在載入中文文字…';
 
   @override
+  String get questionLanguageGroup => 'agent 的提問';
+
+  @override
+  String get questionLanguage => '提問語言';
+
+  @override
+  String get questionLanguageRow => '提問時使用';
+
+  @override
+  String get questionLanguageNote =>
+      'agent 向你提問時使用的語言，所有裝置共用，agent 下次啟動起套用。不影響 App 的介面語言。';
+
+  @override
+  String get questionLanguageConversation => '跟隨對話';
+
+  @override
+  String get questionLanguageTraditionalChinese => '繁體中文';
+
+  @override
+  String get questionLanguageEnglish => 'English';
+
+  @override
+  String get questionLanguageLoading => '正在載入設定';
+
+  @override
+  String get questionLanguageSaving => '正在儲存';
+
+  @override
+  String get questionLanguageLoadFailed => '無法讀取這個設定。';
+
+  @override
+  String get questionLanguageOffline => '連線到 Gateway 後才能變更。';
+
+  @override
+  String get questionLanguageSaveFailed => '變更沒有儲存。';
+
+  @override
+  String get questionLanguageUnknown => '不確定變更是否送達 Gateway，已重新讀取目前的設定。';
+
+  @override
   String get appearance => '外觀';
 
   @override

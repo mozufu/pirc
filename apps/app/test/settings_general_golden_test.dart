@@ -18,9 +18,15 @@ void main() {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       appTest('settings_general ${width.toInt()} ${mode.name}', (tester) async {
         await tester.runAsync(() => loadGoldenFonts(textFont: cjkGoldenFont));
+        final gateway = FakeGateway(
+          capabilities: capabilitiesJson(agentPreferences: true),
+        );
+        gateway.json['GET /api/agent-preferences'] = (_) => {
+          'questionLanguage': 'conversation',
+        };
         final container = await pumpApp(
           tester,
-          gateway: FakeGateway(),
+          gateway: gateway,
           saved: Saved(),
           width: width,
           height: goldenHeight(width),
