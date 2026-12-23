@@ -115,6 +115,13 @@ dependencies {
     implementation("com.google.crypto.tink:tink-android:1.23.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
+    // javascriptengine 1.1.1 asks for guava 32.0.1-android, which GHSA-xxph-c9ww-hj94
+    // covers (fixed from 33.7.2-android). Drop this once the library asks for a fixed one.
+    constraints {
+        implementation("com.google.guava:guava:33.8.0-android") {
+            because("GHSA-xxph-c9ww-hj94")
+        }
+    }
     // FileProvider for the files channel's share cache (the version share_plus brings).
     implementation("androidx.core:core:1.16.0")
     testImplementation("junit:junit:4.13.2")

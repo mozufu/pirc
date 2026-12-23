@@ -174,14 +174,3 @@ ecosystem = "Maven"
 ignore = true
 effectiveUntil = 2027-03-01
 reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
-
-# guava 32.0.1-android is packaged in the APK: androidx.javascriptengine 1.1.1
-# (the newest stable release) depends on it. The advisory concerns Java
-# deserialization of Guava's compact collections; the app deserializes no
-# Java-serialized data from outside. The fix is guava 33.7.2-android, which
-# the app can force with a dependency constraint when the library is updated.
-# Expires 2027-03-01: constrain guava or renew with a new reason.
-[[IgnoredVulns]]
-id = "GHSA-xxph-c9ww-hj94"
-effectiveUntil = 2027-03-01
-reason = "guava 32.0.1-android (via androidx.javascriptengine 1.1.1): Java deserialization of compact collections; the app deserializes no Java-serialized data from outside; fixed in 33.7.2-android (constraint pending)"
