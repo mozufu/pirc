@@ -241,7 +241,9 @@ void main() {
     expect(find.text(_off), findsOneWidget);
   });
 
-  appTest('the providers page names a gone default model', (tester) async {
+  appTest('the providers page tells models apart and names a gone default', (
+    tester,
+  ) async {
     Map<String, Object?> provider(String id) => {
       'id': id,
       'source': 'ui',
@@ -270,6 +272,8 @@ void main() {
     await tester.tap(find.byKey(const Key('default-model')));
     await tester.pumpAndSettle();
     expect(find.text('Same name'), findsNWidgets(2));
+    expect(find.text('OpenAI'), findsOneWidget);
+    expect(find.text('OpenRouter'), findsOneWidget);
   });
 
   appTest('the pots page names a gone reader model and main model', (

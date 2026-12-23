@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../chat/pot_form.dart' show providerLabel;
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'devices_page.dart' show AccessCard;
@@ -414,7 +415,11 @@ class _DefaultModel extends StatelessWidget {
       title: l10n.providersDefaultModel,
       options: [
         for (final (provider, id, name) in options)
-          PircSelectOption<String?>(value: '$provider/$id', label: name),
+          PircSelectOption<String?>(
+            value: '$provider/$id',
+            label: name,
+            subtitle: providerLabel(provider),
+          ),
       ],
       onChanged: (value) {
         if (value == null) return;
