@@ -1297,14 +1297,11 @@ impl Agent {
                 "contextWindow": resolved.model.context_window,
                 "reasoning": resolved.model.reasoning })
         });
-        // A model of the removed sign-in is still named, so that a client can
-        // say it is gone instead of showing that none was chosen.
+        // A model that is no longer served is still named, so that a client
+        // can show which one is gone instead of showing that none was chosen.
         let model = model.or_else(|| {
             let (provider, id) = self.model_ref.borrow().clone()?;
-            self.models
-                .borrow()
-                .removed_sign_in(&provider)
-                .then(|| json!({ "provider": provider, "id": id, "name": id }))
+            Some(json!({ "provider": provider, "id": id, "name": id }))
         });
         let store = self.store.borrow();
         json!({

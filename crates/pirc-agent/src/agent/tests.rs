@@ -1458,3 +1458,29 @@ async fn a_model_of_the_removed_sign_in_is_reported_and_never_replaced() {
         })
         .await;
 }
+
+/// A session on a model that is no longer served keeps naming it, so a client
+/// can say which one is gone, and works again once another is chosen.
+#[tokio::test]
+async fn a_model_that_is_gone_stays_named_until_another_is_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::new(Vec::new());
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            let gone = ("fake".to_owned(), "gone".to_owned());
+            *agent.model_ref.borrow_mut() = Some(gone.clone());
+            assert_eq!(
+                agent.state()["model"],
+                json!({ "provider": "fake", "id": "gone", "name": "gone" })
+            );
+            assert_eq!(
+                agent.set_model(&gone.0, &gone.1),
+                Err("Unknown model fake/gone".to_owned())
+            );
+            agent.set_model("fake", "main").unwrap();
+            assert_eq!(agent.state()["model"]["id"], "main");
+        })
+        .await;
+}
