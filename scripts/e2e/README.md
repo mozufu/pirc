@@ -175,7 +175,9 @@ still runs in the older one, where the page refuses.
   `Connection-Allowlist` header and the app's `frame-src` it all arrives, and with `frame-src` alone only the moves
   stop. A DNS lookup cannot be seen here and is not checked.
 - The page takes one document, once, from its parent only; it runs none when the header is missing or lets something
-  through, and the app's other headers stop the browser from loading it at all.
+  through, and the app's other headers stop the browser from loading it at all. With a list that allows WebRTC it
+  still refuses when no candidate reaches it in time, and when the browser says the connection failed. Where the
+  browser cannot set a description it asks again, and refuses when it never can.
 - A click in a document opens no window or dialog, starts no download, and moves neither the app nor its focus.
 - Opened by its address or framed by another site, the page does nothing, with its `Content-Security-Policy` header
   and without it; its control is the same page with its own two conditions taken out.

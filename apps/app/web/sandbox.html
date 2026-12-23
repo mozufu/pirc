@@ -39,9 +39,13 @@
           () => false,
           () => true,
         );
-        // Where WebRTC is allowed the browser finds a candidate of this machine
-        // at once, with no server asked. The answer is `undefined` when the
-        // browser could not set the description, which shows neither.
+        // Where the list blocks WebRTC, the browser says that a connection has
+        // failed as soon as it has a description. It must say so, and find no
+        // candidate, which would be a way out it opened all the same: with
+        // no server asked, one of this machine comes at once. That is watched
+        // for in short turns, so that a busy thread cannot use up the time
+        // before a candidate is handed to the page. The answer is `undefined`
+        // when the browser could not set the description, which shows neither.
         const askWebRtc = () =>
           new Promise((resolve) => {
             let connection;
@@ -56,8 +60,15 @@
                 if (connection.iceGatheringState === 'complete') done(false);
               };
               connection.createDataChannel('probe');
-              connection.setLocalDescription().catch(() => done(undefined));
-              setTimeout(done, 500, true);
+              connection.setLocalDescription().then(
+                () => {
+                  if (connection.iceConnectionState !== 'failed') return done(false);
+                  let turns = 10;
+                  const wait = () => (turns-- > 0 ? setTimeout(wait, 50) : done(true));
+                  wait();
+                },
+                () => done(undefined),
+              );
             } catch {
               done(false);
             }

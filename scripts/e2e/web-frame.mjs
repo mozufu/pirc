@@ -442,6 +442,19 @@ function descriptionFails(times) {
   };
 }
 
+/** Runs before the script of sandbox.html: no candidate reaches the page in
+ * the time it watches, as on a machine too busy to hand one over. */
+function noCandidateInTime() {
+  for (const name of ['onicecandidate', 'onicegatheringstatechange'])
+    Object.defineProperty(RTCPeerConnection.prototype, name, { set() {} });
+}
+
+/** Runs before the script of sandbox.html: the browser says that every
+ * connection has failed, whatever it goes on to find. */
+function saysFailed() {
+  Object.defineProperty(RTCPeerConnection.prototype, 'iceConnectionState', { get: () => 'failed' });
+}
+
 /** The bundle with a sandbox.html whose browser behaves as `behaviour`, run
  * with `args` before the page's own script, makes it. */
 function inBrowserThat(context, name, behaviour, ...args) {
@@ -888,6 +901,22 @@ export async function checkFrame(context, tools) {
       results.check(
         `with ${name}, no document runs`,
         said === expected && !ran,
+        `the page said ${said || 'nothing'}`,
+      );
+    }
+
+    // A list that allows WebRTC, where one of the two things the page asks of
+    // WebRTC is made to look as if the list blocked it.
+    for (const [name, slug, behaviour] of [
+      ['no candidate reaches the page in time', 'frame-no-candidate', noCandidateInTime],
+      ['the browser says the connection failed', 'frame-says-failed', saysFailed],
+    ]) {
+      const dir = inBrowserThat(context, slug, behaviour);
+      const frame = { ...frameHeaders(), 'connection-allowlist': '();webrtc=allow' };
+      const { said, ran } = await answerWith(slug, { dir, frame });
+      results.check(
+        `with a list that allows WebRTC, no document runs when ${name}`,
+        said === 'refused' && !ran,
         `the page said ${said || 'nothing'}`,
       );
     }
