@@ -25,3 +25,20 @@ const approvalLabelFileChange = 'File change';
 const approvalLabelInput = 'Input';
 const approvalLabelScript = 'Script';
 const approvalLabelCommand = 'Command';
+
+/// A file read, which only Claude Code's approval questions name
+/// (`crates/pirc-agent/src/claude_code/adapter.rs`).
+const approvalLabelFileRead = 'File read';
+
+/// The reasons of Claude Code's approval questions; the last two are followed
+/// by a path.
+const claudeCodeRunReason = 'Claude Code asks to run a command';
+const claudeCodeChangeReason = 'Claude Code asks to change ';
+const claudeCodeReadReason = 'Claude Code asks to read ';
+
+/// The question asked before a new session replaces a lost transcript.
+const claudeCodeNewSessionTitle = 'Start a new Claude Code session?';
+const claudeCodeNewSessionMessage =
+    'Claude Code no longer has the transcript of this conversation, so it '
+    'cannot continue where it left off. The history in pirc stays, but a new '
+    'session will not remember it.';

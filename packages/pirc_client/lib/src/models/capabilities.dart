@@ -131,6 +131,19 @@ class Capabilities {
     return offlineNodes.usable && version != null && version >= 1;
   }
 
+  /// Work conversations that run the user's own, installed Claude Code: the
+  /// switch (`/api/claude-code`, which `enabled` reports) and each node's
+  /// state. Without it, the app shows nothing of it.
+  Feature get claudeCode => features['claudeCode'] ?? const Feature();
+
+  /// Whether the Gateway has Claude Code conversations
+  /// (`features.claudeCode` version 1 or later), whether switched on or not.
+  /// A missing, below 1 or malformed version counts as no.
+  bool get supportsClaudeCode {
+    final version = claudeCode.version;
+    return claudeCode.supported && version != null && version >= 1;
+  }
+
   /// The owner's command domains (`/api/pots/settings/command-domains`).
   /// Without it, the app offers no list to edit.
   Feature get potCommandDomains =>

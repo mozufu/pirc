@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import 'claude_code_api.dart';
 
 /// A model the Gateway serves (`GET /api/models`).
 @immutable
@@ -97,8 +98,9 @@ enum ModelGone {
 }
 
 /// Why [model] of [provider] is not among [served], the models the Gateway
-/// serves. Null when it is among them, and when nothing can be said: [served]
-/// is null until the catalog has been read. A Gateway whose models file defines
+/// serves. Null when it is among them, for `claude-code/default`, which no
+/// catalog lists, and when nothing can be said: [served] is null until the
+/// catalog has been read. A Gateway whose models file defines
 /// a provider under the removed sign-in's ID still serves it.
 ModelGone? modelGone(
   String? provider,
@@ -109,7 +111,8 @@ ModelGone? modelGone(
       provider == null ||
       provider.isEmpty ||
       model == null ||
-      model.isEmpty) {
+      model.isEmpty ||
+      isClaudeCode(provider, model)) {
     return null;
   }
   var providerServed = false;

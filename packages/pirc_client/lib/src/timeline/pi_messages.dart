@@ -278,6 +278,28 @@ Message? _custom(Map<String, Object?> raw, String id, int createdAt) {
       );
     }
   }
+  // What a turn of Claude Code used; its `content` says the same in English.
+  if (type == 'claude-code.usage') {
+    final details = raw['details'];
+    if (details is Map) {
+      final cost = details['estimatedCostUsd'];
+      return Message(
+        id: id,
+        role: 'system',
+        systemKind: 'claude-code-usage',
+        label: 'Claude Code',
+        content: contentText(raw['content']),
+        createdAt: createdAt,
+        claudeUsage: ClaudeCodeUsage(
+          inputTokens: number(details['inputTokens']) ?? 0,
+          outputTokens: number(details['outputTokens']) ?? 0,
+          cacheReadTokens: number(details['cacheReadTokens']) ?? 0,
+          cacheWriteTokens: number(details['cacheWriteTokens']) ?? 0,
+          estimatedCostUsd: cost is num ? cost.toDouble() : null,
+        ),
+      );
+    }
+  }
   // Backend-reserved: the Gateway tells this work session the user's answer
   // to one of its calls. Shown as a system card, never as user or pot text.
   if (type == 'pot-approval') {

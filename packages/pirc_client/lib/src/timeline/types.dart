@@ -185,6 +185,7 @@ class Message {
     this.branches = const [],
     this.pot,
     this.potApproval,
+    this.claudeUsage,
   });
 
   final String id;
@@ -208,7 +209,7 @@ class Message {
   final List<InlineImage> images;
 
   /// For system entries: notice, compaction, branch, bash, custom, team,
-  /// background, pot-instruction.
+  /// background, pot-instruction, claude-code-usage.
   final String? systemKind;
 
   /// For notices and bash runs: info, warning, error.
@@ -225,6 +226,10 @@ class Message {
   /// For `pot-approval` entries: the user's answer to one of this work
   /// session's calls, from the message's `details`.
   final PotApprovalNotice? potApproval;
+
+  /// For `claude-code-usage` entries: what a turn of Claude Code used, from
+  /// the message's `details`.
+  final ClaudeCodeUsage? claudeUsage;
 
   /// `null` arguments keep the current value.
   Message copyWith({
@@ -255,7 +260,32 @@ class Message {
     branches: branches,
     pot: pot,
     potApproval: potApproval,
+    claudeUsage: claudeUsage,
   );
+}
+
+/// What Claude Code reports after a turn (`claude-code.usage`). The requests
+/// do not pass through pirc: the tokens and the cost are its own figures.
+class ClaudeCodeUsage {
+  const ClaudeCodeUsage({
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheWriteTokens = 0,
+    this.estimatedCostUsd,
+  });
+
+  /// Input tokens that did not touch the cache.
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheWriteTokens;
+
+  /// Claude Code's estimate of the cost so far; null when it gave none.
+  final double? estimatedCostUsd;
+
+  /// Every input token of the turn.
+  int get totalInputTokens => inputTokens + cacheReadTokens + cacheWriteTokens;
 }
 
 /// A `pot-approval` message: the Gateway tells a work session how the user

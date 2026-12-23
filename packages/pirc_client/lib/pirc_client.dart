@@ -8,6 +8,7 @@ export 'src/known_text.dart';
 export 'src/api/activity_api.dart';
 export 'src/api/agent_preferences_api.dart';
 export 'src/api/calendar_api.dart';
+export 'src/api/claude_code_api.dart';
 export 'src/api/clients_api.dart';
 export 'src/api/command_domains_api.dart';
 export 'src/api/decisions_api.dart';
