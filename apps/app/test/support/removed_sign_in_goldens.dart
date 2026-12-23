@@ -17,6 +17,12 @@ const _removed = 'oauth:anthropic';
 /// A real model ID long enough to be cut off at 375.
 const _long = 'claude-sonnet-4-5-20250929';
 
+/// A model that left the list of a served provider, and one of an account
+/// that is signed out.
+const _dropped = 'gpt-5.3-codex-spark';
+const _codex = 'oauth:openai-codex';
+const _signedOut = 'gpt-5.5';
+
 const _served = [
   {
     'provider': 'openai',
@@ -33,6 +39,11 @@ const _catalog = {
   'defaultModel': {'provider': _removed, 'id': _long},
 };
 
+const _signedOutCatalog = {
+  'models': _served,
+  'defaultModel': {'provider': _codex, 'id': _signedOut},
+};
+
 class _Granted extends ManagementAccess {
   @override
   AccessState build() => const AccessState(
@@ -41,8 +52,10 @@ class _Granted extends ManagementAccess {
   );
 }
 
-/// Every screen that names a model of the removed Claude subscription sign-in,
-/// with what opens from it. At 375 and 1300 in both themes, in [language].
+/// Every screen that names a model that cannot be used, with what opens from
+/// it: one of the removed Claude subscription sign-in, one that left the list
+/// and one of a signed-out account. Where a screen names several models one
+/// image shows them all. At 375 and 1300 in both themes, in [language].
 void removedSignInGoldens(String language, {String? textFont}) {
   final suffix = language == 'en' ? '' : '_zh';
 
@@ -105,7 +118,11 @@ void removedSignInGoldens(String language, {String? textFont}) {
         }, tags: ['golden']);
       }
 
-      Future<void> conversation(WidgetTester tester) async {
+      Future<void> conversation(
+        WidgetTester tester, [
+        String provider = _removed,
+        String id = _long,
+      ]) async {
         final session = FixtureSession('joined-mid-stream.json');
         (session.snapshot['session']! as Map)['binding'] = {
           'version': 1,
@@ -118,7 +135,7 @@ void removedSignInGoldens(String language, {String? textFont}) {
           },
         };
         session.snapshot['agent'] = {
-          'model': {'provider': _removed, 'id': _long, 'name': _long},
+          'model': {'provider': provider, 'id': id, 'name': id},
           'thinkingLevel': 'medium',
         };
         final gateway = WorkFixture().install(session.install());
@@ -130,15 +147,32 @@ void removedSignInGoldens(String language, {String? textFont}) {
 
       golden('composer', conversation);
 
-      golden('composer_sheet', (tester) async {
-        await conversation(tester);
+      Future<void> openModels(WidgetTester tester) async {
         await tap(tester, find.byKey(const Key('model-button')));
         await tap(tester, find.text(language == 'en' ? 'Model' : '模型').last);
+      }
+
+      golden('composer_sheet', (tester) async {
+        await conversation(tester);
+        await openModels(tester);
       });
 
-      Future<void> newConversation(WidgetTester tester) async {
+      golden(
+        'composer_dropped',
+        (tester) => conversation(tester, 'openai', _dropped),
+      );
+
+      golden('composer_sheet_dropped', (tester) async {
+        await conversation(tester, 'openai', _dropped);
+        await openModels(tester);
+      });
+
+      Future<void> newConversation(
+        WidgetTester tester, [
+        Map<String, Object?> catalog = _catalog,
+      ]) async {
         final gateway = WorkFixture().install();
-        gateway.json['GET /api/models'] = (_) => _catalog;
+        gateway.json['GET /api/models'] = (_) => catalog;
         await pump(tester, gateway, '/work?open=new');
         await tap(tester, find.byKey(const Key('new-conversation-field')));
       }
@@ -148,6 +182,16 @@ void removedSignInGoldens(String language, {String? textFont}) {
       golden('new_sheet', (tester) async {
         await newConversation(tester);
         await tap(tester, find.textContaining(_long));
+      });
+
+      golden(
+        'new_signed_out',
+        (tester) => newConversation(tester, _signedOutCatalog),
+      );
+
+      golden('new_sheet_signed_out', (tester) async {
+        await newConversation(tester, _signedOutCatalog);
+        await tap(tester, find.textContaining(_signedOut));
       });
 
       Future<void> potModels(WidgetTester tester) async {
@@ -162,12 +206,15 @@ void removedSignInGoldens(String language, {String? textFont}) {
             'main': {'provider': _removed, 'model': 'claude-opus-5'},
             'fallbacks': [
               {'provider': _removed, 'model': _long},
+              {'provider': 'openai', 'model': _dropped},
+              {'provider': _codex, 'model': _signedOut},
               {'provider': 'openai', 'model': 'gpt-5'},
             ],
             'thinking': 'medium',
             'thinkingAuto': true,
             'workModels': [
               {'provider': _removed, 'model': _long, 'mode': 'direct'},
+              {'provider': _codex, 'model': _signedOut, 'mode': 'ask'},
               {'provider': 'openai', 'model': 'gpt-5', 'mode': 'ask'},
             ],
           },
@@ -179,7 +226,7 @@ void removedSignInGoldens(String language, {String? textFont}) {
           tester,
           gateway,
           '/chat?open=settings:p-butler&section=models',
-          height: 1200,
+          height: 1500,
         );
         await Scrollable.ensureVisible(
           tester.element(find.byKey(const ValueKey('section-models'))),
@@ -194,7 +241,13 @@ void removedSignInGoldens(String language, {String? textFont}) {
         await tap(tester, find.byKey(const ValueKey('main-model')));
       });
 
-      Future<void> providers(WidgetTester tester) async {
+      Future<void> providers(
+        WidgetTester tester, [
+        Map<String, Object?> defaultModel = const {
+          'provider': _removed,
+          'id': _long,
+        },
+      ]) async {
         final gateway = FakeGateway();
         gateway.json['GET /api/providers'] = (_) => {
           'providers': [
@@ -223,7 +276,7 @@ void removedSignInGoldens(String language, {String? textFont}) {
               'connected': false,
             },
           ],
-          'defaultModel': {'provider': _removed, 'id': _long},
+          'defaultModel': defaultModel,
         };
         await pump(
           tester,
@@ -235,25 +288,37 @@ void removedSignInGoldens(String language, {String? textFont}) {
 
       golden('providers', providers);
 
+      golden(
+        'providers_signed_out',
+        (tester) =>
+            providers(tester, const {'provider': _codex, 'id': _signedOut}),
+      );
+
       golden('providers_menu', (tester) async {
         await providers(tester);
         await tap(tester, find.byKey(const Key('default-model')));
       });
 
-      Future<void> pots(WidgetTester tester) async {
+      Future<void> pots(WidgetTester tester, {double? height}) async {
         // With the command domains row that follows the reader model.
         final fixture = PotDomainsFixture()
           ..readerModel = {'provider': _removed, 'model': _long};
-        for (final (index, id) in const [(0, 'claude-opus-5'), (1, _long)]) {
+        for (final (index, provider, id) in const [
+          (0, _removed, 'claude-opus-5'),
+          (1, _removed, _long),
+          (2, 'openai', _dropped),
+          (3, _codex, _signedOut),
+        ]) {
           fixture.pots[index]['models'] = {
             ...fixture.pots[index]['models']! as Map<String, Object?>,
-            'main': {'provider': _removed, 'model': id},
+            'main': {'provider': provider, 'model': id},
           };
         }
-        await pump(tester, fixture.install(), '/settings/pots');
+        await pump(tester, fixture.install(), '/settings/pots', height: height);
       }
 
-      golden('pots', pots);
+      // Tall enough for the pot rows below the settings.
+      golden('pots', (tester) => pots(tester, height: 1500));
 
       golden('reader_picker', (tester) async {
         await pots(tester);
