@@ -23,7 +23,7 @@ mod stream;
 
 pub use catalog::{
     CatalogModel, catalog_models, catalog_price, catalog_pricing_revision, catalog_providers,
-    catalog_version,
+    catalog_version, custom_pricing_revision,
 };
 pub use claude_token::{CLAUDE_TOKEN_REFUSED, claude_token_providers};
 pub use errors::safe_inference_error;

@@ -645,6 +645,7 @@ impl BackendService {
                     reasoning: input.reasoning,
                     input: input.input.clone(),
                     compat: Map::new(),
+                    cost: None,
                 };
                 if let Some(entry) = known.iter().find(|entry| entry.id == input.id) {
                     discovery::catalog_metadata(entry, &mut model);

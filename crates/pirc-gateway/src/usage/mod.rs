@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use pirc_protocol::Usage;
 use pirc_protocol::{AssistantMessage, StopReason};
-use pirc_providers::{ModelCost, catalog_price, catalog_pricing_revision};
+use pirc_providers::{ModelCost, catalog_price, catalog_pricing_revision, custom_pricing_revision};
 
 use crate::app::AppState;
 use crate::util::now_ms;
@@ -86,7 +86,15 @@ pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -
     let catalog = backend
         .and_then(|b| b.pi_provider.as_deref())
         .unwrap_or(provider);
-    let price = catalog_price(catalog, model);
+    // A price the owner set on the model replaces the catalog's.
+    let own = backend
+        .and_then(|b| b.models.iter().find(|candidate| candidate.id == model))
+        .and_then(|model| model.cost.clone());
+    let revision = own.as_ref().map_or_else(
+        || catalog_pricing_revision().to_owned(),
+        custom_pricing_revision,
+    );
+    let price = own.or_else(|| catalog_price(catalog, model));
     Pricing {
         auth: if keyed {
             AuthKind::ApiKey
@@ -96,7 +104,7 @@ pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -
         plan: None,
         billed: if keyed { price.clone() } else { None },
         api_equivalent: price.filter(|price| !price.is_zero()),
-        revision: catalog_pricing_revision().to_owned(),
+        revision,
     }
 }
 

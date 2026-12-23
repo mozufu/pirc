@@ -35,7 +35,13 @@ fn app() -> (AppState, tempfile::TempDir) {
         "local": { "api": "openai-completions", "baseUrl": "http://127.0.0.1:1234/v1",
             "models": [{ "id": "llama" }] },
         "custom": { "api": "openai-completions", "baseUrl": "https://llm.example/v1",
-            "apiKey": "key", "models": [{ "id": "house-model" }] }
+            "apiKey": "key", "models": [{ "id": "house-model" }] },
+        "priced": { "api": "openai-completions", "piProvider": "openai",
+            "baseUrl": "https://priced.example/v1", "apiKey": "key",
+            "models": [{ "id": "gpt-6.1-sol", "cost": {
+                "input": 1, "output": 2, "cacheRead": 0.5, "cacheWrite": 0,
+                "tiers": [{ "inputTokensAbove": 1000, "input": 3, "output": 4,
+                            "cacheRead": 1.5, "cacheWrite": 0 }] } }] }
     }}))
     .unwrap();
     let backends = pirc_providers::backends::BackendService::open(&state, models).unwrap();
@@ -968,4 +974,57 @@ fn a_cap_refuses_a_request_that_could_reach_the_dearer_tier() {
     let above = bounded("work-anthropic", HAIKU, 100_001);
     let error = admission::begin(&app, "node", "remote-pot", &above).unwrap_err();
     assert_eq!(error.details.as_ref().unwrap()["unit"], "money");
+}
+
+#[test]
+fn a_price_from_models_json_replaces_the_catalog_and_has_its_own_revision() {
+    let (app, _dir) = app();
+    session(&app, "remote");
+    let own = pricing(&app, "priced", "gpt-6.1-sol");
+    let price = own.billed.clone().unwrap();
+    assert_eq!((price.input, price.tiers.len()), (1.0, 1));
+    assert_ne!(
+        Some(&price),
+        catalog_price("openai", "gpt-6.1-sol").as_ref()
+    );
+    assert!(own.revision.starts_with("custom-"), "{}", own.revision);
+    assert_eq!(own.api_equivalent, own.billed);
+
+    let request = inference("priced", "gpt-6.1-sol", None);
+    record(
+        &app,
+        "node",
+        "remote",
+        &request,
+        &split_answer(500, 100, 500, 0),
+    );
+    record(
+        &app,
+        "node",
+        "remote",
+        &request,
+        &split_answer(501, 100, 500, 0),
+    );
+    let rows: Vec<(i64, String)> = app
+        .db
+        .lock()
+        .prepare("SELECT cost_micros,pricing_revision FROM usage_events ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    // 500 + 250 + 200, then 1,503 + 750 + 400.
+    assert_eq!(
+        rows,
+        vec![(950, own.revision.clone()), (2_653, own.revision.clone())]
+    );
+
+    let mut changed = (*app.backends.merged()).clone();
+    let model = &mut changed.providers["priced"].models[0];
+    model.cost.as_mut().unwrap().tiers[0].output = 5.0;
+    assert_ne!(
+        pricing_in(&changed, "priced", "gpt-6.1-sol").revision,
+        own.revision
+    );
 }

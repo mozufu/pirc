@@ -5,6 +5,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::ModelCost;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ModelApi {
@@ -174,6 +176,10 @@ pub struct Model {
     pub input: Vec<String>,
     #[serde(default)]
     pub compat: Map<String, Value>,
+    /// The owner's own price for this model, from `models.json`; it replaces
+    /// the catalog's. Never sent to Nodes or clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<ModelCost>,
 }
 
 impl Model {
@@ -271,6 +277,7 @@ mod tests {
             reasoning,
             input: vec!["text".to_owned()],
             compat: Map::new(),
+            cost: None,
         }
     }
 

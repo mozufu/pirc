@@ -97,6 +97,10 @@ fn check_provider(name: &str, source: &ProviderSource) -> Result<(), String> {
         if model.max_tokens == 0 {
             return Err(format!("{}: Expected a positive number", at("maxTokens")));
         }
+        if let Some(cost) = &model.cost {
+            cost.validate()
+                .map_err(|error| format!("{}: {error}", at("cost")))?;
+        }
         if let Some(input) = model
             .input
             .iter()
@@ -333,6 +337,8 @@ pub fn public_models(models: &Models) -> Models {
                     reasoning: model.reasoning,
                     input: model.input.clone(),
                     compat: public_compat(provider, Some(model)),
+                    // Prices stay with the Gateway, which keeps the ledger.
+                    cost: None,
                 })
                 .collect();
             let provider = Provider {
@@ -548,6 +554,60 @@ mod tests {
         std::fs::write(&path, "{").unwrap();
         let error = load_models_file(&path, &no_env, dir.path()).unwrap_err();
         assert!(error.starts_with(&format!("Invalid JSON in {}: ", path.display())));
+    }
+
+    #[test]
+    fn a_models_own_price_is_checked_strictly() {
+        let dir = tempfile::tempdir().unwrap();
+        let rates = json!({ "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0 });
+        let priced = |cost: Value| {
+            json!({ "providers": { "p":
+            provider(json!({ "models": [{ "id": "m", "cost": cost }] })) } })
+        };
+        let mut tiered = rates.clone();
+        tiered["tiers"] = json!([{ "inputTokensAbove": 200_000,
+            "input": 2, "output": 4, "cacheRead": 0, "cacheWrite": 0 }]);
+        let path = write(dir.path(), "good.json", &priced(tiered));
+        let models = load_models_file(&path, &no_env, dir.path())
+            .unwrap()
+            .unwrap();
+        let cost = models.providers["p"].models[0].cost.as_ref().unwrap();
+        assert_eq!(cost.tiers[0].input_tokens_above, 200_000);
+        let cases = [
+            (json!({ "input": 1, "output": 2 }), "missing field"),
+            (
+                json!({ "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0, "cachRead": 1 }),
+                "unknown field `cachRead`",
+            ),
+            (
+                json!({ "input": -1, "output": 2, "cacheRead": 0, "cacheWrite": 0 }),
+                "providers.p.models.0.cost: Expected rates of zero or more",
+            ),
+            (
+                json!({ "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0,
+                    "tiers": [{ "inputTokensAbove": 0, "input": 2, "output": 4,
+                        "cacheRead": 0, "cacheWrite": 0 }] }),
+                "providers.p.models.0.cost: tiers.0.inputTokensAbove",
+            ),
+        ];
+        for (index, (cost, expected)) in cases.into_iter().enumerate() {
+            let path = write(dir.path(), &format!("{index}.json"), &priced(cost));
+            let error = load_models_file(&path, &no_env, dir.path()).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+        // A price stays with the Gateway: what Nodes are sent has none, so an
+        // older Node sees what it saw before.
+        let public = serde_json::to_value(public_models(&models)).unwrap();
+        assert_eq!(public["providers"]["p"]["models"][0].get("cost"), None);
+        // An older Gateway sends no price, and a field this build does not know
+        // is ignored, as an older build ignores this one.
+        for extra in [
+            json!({ "id": "m" }),
+            json!({ "id": "m", "later": { "x": 1 } }),
+        ] {
+            let model: Model = serde_json::from_value(extra).unwrap();
+            assert_eq!(model.cost, None);
+        }
     }
 
     #[test]

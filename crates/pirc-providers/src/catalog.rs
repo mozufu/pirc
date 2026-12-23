@@ -70,6 +70,14 @@ pub fn catalog_pricing_revision() -> &'static str {
     &REVISION
 }
 
+/// The pricing revision of a price the owner set in `models.json`.
+pub fn custom_pricing_revision(cost: &ModelCost) -> String {
+    format!(
+        "custom-{}",
+        short_hex(Sha256::new_with_prefix(price_bytes(cost)))
+    )
+}
+
 fn price_bytes(cost: &ModelCost) -> Vec<u8> {
     serde_json::to_vec(cost).expect("a price serializes")
 }

@@ -37,14 +37,14 @@ pirc 0.11.0 needs a ledger for pot budgets and for the user and usage pages.
   `scripts/model-catalog.ts` and `crates/pirc-providers/catalog.json`, add it to
   `pirc-llm-types` `Model`, and stamp the catalog with a pricing revision.
 - Custom endpoints and `models.json` providers may declare prices; without one, the
-  model is unpriced.
+  model is unpriced. A `models.json` model's `cost` replaces the catalog's.
 - **Tiers**: a price may list `tiers`, each with `inputTokensAbove` and its four
   rates. The tier with the highest limit that the request's whole prompt (input,
   cache reads and cache writes) is longer than prices all of the request, output
   included. Admission reserves at the dearest rates the prompt's upper bound can
   reach; settlement uses the tier the response reports.
 - **Revision**: `pricing_revision` is the catalog's version with a digest of its
-  prices.
+  prices, or `custom-` with a digest of the model's own price.
 - **Subscriptions** (P7): rows record tokens and the plan label. `api_equiv_micros` is
   computed when the model has a public API price and is shown only when the user turns
   on "show API-equivalent price"; the UI always marks it as an estimate. Subscription

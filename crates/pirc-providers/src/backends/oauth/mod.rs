@@ -88,6 +88,7 @@ pub fn provider_config(id: &str, credentials: &Credentials) -> Option<Provider> 
                 reasoning: model.reasoning,
                 input: model.input.clone(),
                 compat: model.compat.clone().unwrap_or_default(),
+                cost: None,
             })
             .collect(),
         api_key: None,
