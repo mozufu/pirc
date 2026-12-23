@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -60,7 +62,8 @@ const _approvalParameters = ['nativeManagement', 'pair'];
 /// (`/?nativeManagement=<id>`, `/?pair=<id>`), or null.
 String? approvalLocation(Uri address) {
   if (address.path != '/' && address.path.isNotEmpty) return null;
-  final location = Uri(path: '/', query: address.query);
+  final asked = Uri(path: '/', query: address.query);
+  final location = Uri.parse(readableLocation(asked) ?? asked.toString());
   return _approvalParameters.any(location.queryParameters.containsKey)
       ? location.toString()
       : null;
@@ -77,6 +80,25 @@ String? gateFor(ConnectionPhase phase) => switch (phase) {
   ConnectionPhase.signedOut => '/signed-out',
   _ => null,
 };
+
+/// A link can carry anything, and reading a query value that is not UTF-8
+/// behind its percent signs throws. [location] without such values, or null
+/// when every value can be read. The router compares and reads queries, so it
+/// is only ever given a location this has passed.
+String? readableLocation(Uri location) {
+  bool readable(String part) {
+    try {
+      Uri.splitQueryString(part);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  if (readable(location.query)) return null;
+  final kept = location.query.split('&').where(readable).join('&');
+  return Uri(path: location.path, query: kept.isEmpty ? null : kept).toString();
+}
 
 /// Each tab is one page whose open item is the `open` query parameter, so
 /// opening or closing an item updates the page instead of pushing another
@@ -114,8 +136,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       observer.dispose();
     }
   });
+  final initial = ref.watch(initialLocationProvider);
+  // The platform's own location (a `#/` route, a deep link) wins over
+  // [initial], unless it has to be cleaned first.
+  final cleaned = readableLocation(
+    Uri.parse(WidgetsBinding.instance.platformDispatcher.defaultRouteName),
+  );
   final router = GoRouter(
-    initialLocation: ref.watch(initialLocationProvider),
+    initialLocation: cleaned ?? readableLocation(Uri.parse(initial)) ?? initial,
+    overridePlatformDefaultLocation: cleaned != null,
     refreshListenable: refresh,
     observers: [?rootFontObserver],
     redirect: (context, state) {
@@ -290,6 +319,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  // What the platform reports later (the address edited, back and forward, a
+  // deep link) is cleaned the same way, before the router reads it.
+  final addresses = router.routeInformationProvider;
+  addresses.addListener(() {
+    final readable = readableLocation(addresses.value.uri);
+    if (readable == null) return;
+    unawaited(
+      addresses.didPushRouteInformation(
+        RouteInformation(uri: Uri.parse(readable)),
+      ),
+    );
+  });
   ref.onDispose(router.dispose);
   ref.onDispose(refresh.dispose);
   return router;
