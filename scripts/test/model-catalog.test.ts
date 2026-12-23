@@ -194,8 +194,8 @@ test('the committed catalog has new Go models with all three supported wire APIs
   assert.equal(byId.get('claude-haiku-5-5')?.api, 'anthropic-messages');
   assert.equal(byId.get('deepseek-v4.1-flash')?.api, 'openai-completions');
   assert(!byId.has('glm-5'));
-  assert(!byId.has('gemini-4-argon-contributor'));
-  assert(pin.omitted['opencode-go'].some((m) => m.id === 'gemini-4-argon-contributor'));
+  assert(!byId.has('gemini-4-argon'));
+  assert(pin.omitted['opencode-go'].some((m) => m.id === 'gemini-4-argon'));
 });
 
 test('providers are listed in order, with OpenCode merged in', () => {
@@ -311,6 +311,31 @@ test('the committed catalog holds every retained model', () => {
   for (const { provider, models } of groups) {
     for (const model of models) entry(catalog[provider], String(model.id));
   }
+});
+
+test("a newer OpenCode model takes its maker's thinking settings", () => {
+  const own = {
+    id: 'claude-opus-5-6',
+    api: 'anthropic-messages',
+    thinkingLevelMap: { off: null },
+    compat: { forceAdaptiveThinking: true, supportsStrictTools: true },
+  };
+  const listed = { id: 'claude-opus-5-6', api: 'anthropic-messages' };
+  const older = { id: 'claude-opus-5', api: 'anthropic-messages' };
+  const generated = JSON.parse(
+    snapshot(
+      'test',
+      ['anthropic'],
+      (provider) => (provider === 'anthropic' ? [own, { ...own, id: older.id }] : []),
+      {
+        opencode: [listed, older],
+      },
+    ),
+  ) as { providers: Record<string, unknown[]> };
+  assert.deepEqual(generated.providers.opencode, [
+    { ...listed, thinkingLevelMap: { off: null }, compat: { forceAdaptiveThinking: true } },
+    older,
+  ]);
 });
 
 test('the committed OpenCode models keep the carried-over compatibility data', () => {

@@ -166,6 +166,34 @@ export function checkRetained(
   }
 }
 
+/**
+ * OpenCode models newer than the carried-over compatibility data whose maker no
+ * longer accepts the request the transports send without it (a token budget, or
+ * reasoning switched off). They take their maker's thinking settings.
+ */
+const MAKER_THINKING: Readonly<Record<string, readonly string[]>> = {
+  anthropic: ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6'],
+  openai: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'],
+};
+
+function withMakerThinking(
+  model: Record<string, unknown>,
+  models: (provider: string) => CatalogModel[],
+): Record<string, unknown> {
+  const maker = Object.keys(MAKER_THINKING).find((name) =>
+    MAKER_THINKING[name].includes(String(model.id)),
+  );
+  const source = maker && models(maker).find((own) => own.id === model.id && own.api === model.api);
+  if (!source) return model;
+  const adaptive = (source.compat as { forceAdaptiveThinking?: boolean } | undefined)
+    ?.forceAdaptiveThinking;
+  return {
+    ...model,
+    ...(source.thinkingLevelMap ? { thinkingLevelMap: source.thinkingLevelMap } : {}),
+    ...(adaptive ? { compat: { ...(model.compat as object), forceAdaptiveThinking: true } } : {}),
+  };
+}
+
 export function snapshot(
   version: string,
   providers: readonly string[],
@@ -188,7 +216,7 @@ export function snapshot(
               key === 'compat' ? { ...(old[key] as object), ...(model[key] as object) } : old[key];
         }
       }
-      return moveBaseUrl(provider, model);
+      return moveBaseUrl(provider, openCode[provider] ? withMakerThinking(model, models) : model);
     });
   }
   return `${JSON.stringify({ piAi: version, providers: kept })}\n`;

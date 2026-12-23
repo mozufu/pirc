@@ -44,8 +44,8 @@ some providers charge for long prompts, for the usage page and pot budgets.
 | `moonshotai-cn`         |      6 |
 | `openai`                |     39 |
 | `openai-codex`          |     11 |
-| `opencode`              |     72 |
-| `opencode-go`           |     34 |
+| `opencode`              |     83 |
+| `opencode-go`           |     32 |
 | `openrouter`            |    452 |
 | `vercel-ai-gateway`     |    339 |
 | `xai`                   |      4 |
