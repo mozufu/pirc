@@ -179,6 +179,16 @@ A pot reads outside content, and its work does what the pot says. Their sandboxe
 - **The node's configuration still counts.** `potAllowedDomains` adds hosts on that node and `deniedDomains` refuses them, whatever the list in the app says. The Gateway does not know a node's configuration, so the app does not show it.
 - Only the signed-in owner changes the list. No pot tool, agent operation or node can, and `sandbox_allow_domains` stays refused.
 
+### Claude Code conversations
+
+A [Claude Code conversation](../guides/claude-code.md) runs the installed program inside the same sandbox as an agent of that folder, so its own tools are confined as pirc's are. Such a conversation, and no other session, also gets:
+
+- **read** of Claude Code's sign-in file (`~/.claude/.credentials.json`, or the one under `CLAUDE_CONFIG_DIR`). It stays write-denied, and a `denyRead` of yours or of the folder's grant that covers it still wins. Claude Code's own settings are told to refuse its file tools that path;
+- **write** of this folder's transcript directory under `~/.claude/projects/`, so that a conversation can resume;
+- the network host `api.anthropic.com:443`. A cloud provider or a gateway of your own (`CLAUDE_CODE_USE_BEDROCK`, `ANTHROPIC_BASE_URL`, …) needs its hosts in `allowedDomains`.
+
+The program and the sign-in share one sandbox with the commands it runs: a command in such a conversation can read what Claude Code can read. Do not use it in a folder whose content you would not give your sign-in to. Claude Code's other writes under `~/.claude` are refused, the sign-in file included, so a sign-in renewed during a conversation cannot be saved there: if runs start failing with a sign-in error, run `claude` on the node once, outside pirc.
+
 ### Git and the GitHub CLI
 
 Without setup, this is what works inside the sandbox:
