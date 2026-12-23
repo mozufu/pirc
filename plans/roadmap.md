@@ -973,7 +973,8 @@ components.
      Pots (`profile.avatarImage`), groups (`avatarImage`) and the user
      (`avatarImage` in `/api/me`) refer to one; replacing or removing it deletes the
      old picture.
-   - Budgets: a pot's money and token limits may each be `null` (off), never both;
+   - Budgets: a pot's money and token limits may each be `null` (off), both only
+     by the user's confirmation (owner, 2026-12-23; [`pots.md`](pots.md));
      new pots default to US$20 a month and 2,000,000 tokens a day. At 80 % of either
      limit, `pot.context` adds a budget notice to the pot's next run; when either is
      used up, the user gets a push and the pot's direct thread a system notice, once

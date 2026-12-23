@@ -30,7 +30,11 @@ These hold for every feature below and are tested directly.
 5. **Permissions never merge.** A pot acting in a group, or on work handed over to it,
    uses only its own permissions. Handover transfers work, not permissions.
 6. **Bounded autonomy.** Every action belongs to a causal root; roots have finite
-   depth, fan-out and budget. A missing limit is not unlimited.
+   depth and fan-out, and a budget taken from the limits in force. A missing limit
+   is not unlimited: a row that cannot be read or a value that was never written
+   refuses. The one exception is a pot's own two limits, which the user may turn
+   off together by confirming it (owner, 2026-12-23); depth, fan-out, concurrency,
+   the loop guard and any owner-wide caps still bound that pot.
 7. **At-most-once dispatch.** Instructions into work sessions are delivered at most
    once; an uncertain delivery is shown as uncertain and is not retried automatically.
 8. **Durable before push.** A decision waiting for the user is stored before any
@@ -67,8 +71,12 @@ not JSON blobs. Names are indicative.
 | `obs_notifications` (L2) | `id`, `owner_user`, `event_id`, `issuer_pot_id` (lead or null for merged), `observation_ids`, `state`; unique on (owner, event)                                                                                                          |
 | `obs_dispatches` (L3)    | `id`, `owner_user`, `event_id`, `purpose_key` (target session/workspace + action class + event), `pot_id`, `state`; at most one active per purpose                                                                                       |
 
-Limits are columns with defaults, never absent: a pot without a budget value cannot
-start model work.
+Limits are columns with defaults. A new pot has both of its budget limits; either
+may be turned off, and both only by the user's explicit confirmation (owner,
+2026-12-23). The Gateway takes the pair of nulls only from the owner's API, with
+`confirmNoLimits` on the save that turns the second one off; no pot operation,
+handover or default sets it. A later save that leaves them as they are asks nothing
+again. `features.potNoLimits` in `GET /api/capabilities` announces it.
 
 ## Reach levels
 
@@ -199,7 +207,9 @@ Layers (P10):
 - **Causal root**: created by a user message, an observed event, an autonomy review or
   a reminder. Every wake, DM, handoff and work start it causes inherits it.
   Defaults: depth 4, fan-out 4 per hop, budget = the initiating pot's remaining budget
-  capped by owner limits. New work or handovers cannot reset a root's accounting.
+  capped by owner limits (with no limit of its own, what the owner-wide caps leave;
+  with none of those either, no amount). New work or handovers cannot reset a root's
+  accounting.
 - **Reservation before calls**: before a model request, reserve a defensible upper
   bound from the request's input size, output limit and the pricing revision, across
   every concurrent child of the root. Reconcile once with actual usage; keep unknown
@@ -216,7 +226,8 @@ reason)` posts a decision card in the pot's direct thread and sends a notificati
   the user can approve (raising that pot's cap for the stated window), approve a
   different amount, or deny. Only one request per pot can be open; a denied request
   cannot be repeated for the same window without new user input. A request reserves
-  nothing and costs only its own wake.
+  nothing and costs only its own wake. A pot with both limits off has nothing to
+  ask for: the request is refused.
 
 ## Loop guard
 
