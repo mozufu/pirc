@@ -69,9 +69,9 @@ final _snapshot = {
   ],
   'oauthProviders': [
     {
-      'id': 'anthropic',
-      'name': 'Anthropic',
-      'providerId': 'oauth:anthropic',
+      'id': 'openai-codex',
+      'name': 'ChatGPT',
+      'providerId': 'oauth:openai-codex',
       'connected': true,
       'requiresPolicyConsent': false,
     },
@@ -171,7 +171,7 @@ void main() {
         g.json['PUT /api/providers/default-model'] = (_) => _snapshot;
       }, granted: ['providers']);
       expect(find.text('OpenRouter'), findsOneWidget);
-      expect(find.text('Anthropic'), findsOneWidget);
+      expect(find.text('ChatGPT'), findsOneWidget);
       expect(find.text('Signed in'), findsOneWidget);
       await tester.tap(find.byKey(const Key('default-model')));
       await tester.pumpAndSettle();
@@ -186,12 +186,12 @@ void main() {
     appTest('signing out of an account removes oauth:<id>', (tester) async {
       final g = await _page(tester, 'providers', (g) {
         g.json['GET /api/providers'] = (_) => _snapshot;
-        g.json['DELETE /api/providers/oauth%3Aanthropic'] = (_) => _snapshot;
+        g.json['DELETE /api/providers/oauth%3Aopenai-codex'] = (_) => _snapshot;
       }, granted: ['providers']);
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
       expect(
-        g.sent('DELETE', '/api/providers/oauth%3Aanthropic'),
+        g.sent('DELETE', '/api/providers/oauth%3Aopenai-codex'),
         hasLength(1),
       );
     });

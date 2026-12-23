@@ -324,13 +324,22 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         : stopping
         ? l10n.stateStopping
         : l10n.composerHint;
+    final models = ref.watch(modelsProvider).value ?? const <ModelInfo>[];
     final model = currentModel(
-      ref.watch(modelsProvider).value ?? const [],
+      models,
       state.selectedModelProvider,
       state.selectedModelId,
     );
+    final selectedId = state.selectedModelId;
     final modelLabel = [
-      model?.name ?? state.selectedModelId ?? l10n.modelDefault,
+      if (selectedId != null &&
+          isRemovedSignIn(
+            state.selectedModelProvider,
+            models.map((m) => m.provider),
+          ))
+        l10n.modelNoLongerAvailable(selectedId)
+      else
+        model?.name ?? selectedId ?? l10n.modelDefault,
       if (state.thinkingLevel != null) thinkingLabel(l10n, state.thinkingLevel),
     ].join(' · ');
     final errorText = switch (error) {

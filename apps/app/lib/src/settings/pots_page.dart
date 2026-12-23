@@ -474,7 +474,12 @@ String _potLine(BuildContext context, WidgetRef ref, Pot pot) {
   final models = ref.watch(modelsProvider).value ?? const <ModelInfo>[];
   final main = pot.models.main;
   final info = currentModel(models, main.provider, main.model);
-  final model = main.model.isEmpty ? null : info?.name ?? main.model;
+  final removed = isRemovedSignIn(main.provider, models.map((m) => m.provider));
+  final model = main.model.isEmpty
+      ? null
+      : removed
+      ? l10n.modelNoLongerAvailable(main.model)
+      : info?.name ?? main.model;
   final level = thinkingLabel(l10n, pot.models.thinking);
   // A model known to have no thinking shows no level.
   final thinks =
@@ -501,8 +506,12 @@ String _readerText(
   String name(PotModelChoice choice) =>
       currentModel(models, choice.provider, choice.model)?.name ?? choice.model;
   final effective = setting.effective;
-  if (effective == null) return l10n.potsReaderModelNone;
   final chosen = setting.readerModel;
+  if (chosen != null &&
+      isRemovedSignIn(chosen.provider, models.map((m) => m.provider))) {
+    return l10n.modelNoLongerAvailable(chosen.model);
+  }
+  if (effective == null) return l10n.potsReaderModelNone;
   return chosen != null
       ? name(chosen)
       : l10n.potsReaderModelDefault(name(effective));

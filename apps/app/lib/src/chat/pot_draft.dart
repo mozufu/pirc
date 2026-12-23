@@ -317,6 +317,9 @@ class PotDraft {
   PotDraft withDefaultModel(ModelCatalog catalog) {
     if (main != null || catalog.models.isEmpty) return this;
     final preferred = catalog.defaultModel;
+    // Its removal is no reason to pick another for the user.
+    final served = catalog.models.map((m) => m.provider);
+    if (isRemovedSignIn(preferred?.provider, served)) return this;
     final model =
         (preferred == null
             ? null

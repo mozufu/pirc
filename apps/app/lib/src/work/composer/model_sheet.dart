@@ -128,6 +128,11 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     final current = currentModel(list, widget.provider, widget.modelId);
     final levels = thinkingLevelsFor(current);
     final thinkingEnabled = levels.isNotEmpty;
+    final modelId = widget.modelId;
+    final removed = isRemovedSignIn(
+      widget.provider,
+      list.map((m) => m.provider),
+    );
     Widget check(bool on) => on
         ? Icon(LucideIcons.check, color: colors['accent.default'])
         : const SizedBox(width: 24);
@@ -137,13 +142,24 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
       children: [
         ListTile(
           title: Text(l10n.modelRow),
-          subtitle: Text(current?.name ?? widget.modelId ?? l10n.modelDefault),
+          subtitle: Text(
+            removed && modelId != null
+                ? l10n.modelNoLongerAvailable(modelId)
+                : current?.name ?? modelId ?? l10n.modelDefault,
+          ),
           trailing: Icon(
             _open == 'model' ? LucideIcons.chevronUp : LucideIcons.chevronDown,
           ),
           onTap: () =>
               setState(() => _open = _open == 'model' ? null : 'model'),
         ),
+        if (removed && models.hasValue)
+          GroupNote(
+            l10n.modelSignInRemoved,
+            error: true,
+            // In line with the sheet's rows rather than a grouped list.
+            padding: const EdgeInsets.fromLTRB(16, 0, 24, 8),
+          ),
         if (_open == 'model')
           if (models.isLoading && list.isEmpty)
             Center(

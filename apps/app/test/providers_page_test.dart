@@ -85,9 +85,9 @@ Map<String, Object?> _snapshot({
       providers ?? [_provider('openrouter', 'OpenRouter', models: models)],
   'oauthProviders': [
     {
-      'id': 'anthropic',
-      'name': 'Anthropic',
-      'providerId': 'oauth:anthropic',
+      'id': 'openai-codex',
+      'name': 'ChatGPT',
+      'providerId': 'oauth:openai-codex',
       'connected': accountConnected,
       'requiresPolicyConsent': consent,
     },
@@ -1242,7 +1242,7 @@ void main() {
       );
       await tester.tap(find.text('登入'));
       await tester.pumpAndSettle();
-      expect(find.text('登入 Anthropic'), findsOneWidget);
+      expect(find.text('登入 ChatGPT'), findsOneWidget);
       final tile = find.byType(CheckboxListTile);
       expect(tile, findsOneWidget);
       expect(find.text('我同意這個供應商透過 pirc 使用的條款。'), findsOneWidget);

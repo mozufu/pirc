@@ -95,6 +95,15 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     }
   }
 
+  /// Whether the saved default model belongs to the removed sign-in.
+  static bool _defaultRemoved(Map<String, Object?> snapshot) {
+    final current = snapshot['defaultModel'] as Map?;
+    return isRemovedSignIn(current?['provider'] as String?, [
+      for (final p in (snapshot['providers'] as List? ?? const []).cast<Map>())
+        '${p['id']}',
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -123,6 +132,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             _DefaultModel(snapshot: value, run: _run, enabled: !_blocked),
           ],
         ),
+        if (_defaultRemoved(value))
+          GroupNote(l10n.modelSignInRemoved, error: true),
         GroupLabel(l10n.providersList),
         GroupedList(
           children: [
@@ -381,7 +392,9 @@ class _DefaultModel extends StatelessWidget {
       value: options.any((o) => '${o.$1}/${o.$2}' == selected)
           ? selected
           : null,
-      hint: l10n.modelDefault,
+      hint: _ProvidersPageState._defaultRemoved(snapshot)
+          ? l10n.modelNoLongerAvailable('${current?['id']}')
+          : l10n.modelDefault,
       semanticLabel: l10n.providersDefaultModel,
       closeLabel: l10n.close,
       barrierLabel: l10n.close,

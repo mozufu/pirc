@@ -1514,6 +1514,18 @@ abstract class AppLocalizations {
   /// **'Default model'**
   String get modelDefault;
 
+  /// No description provided for @modelSignInRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model.'**
+  String get modelSignInRemoved;
+
+  /// No description provided for @modelNoLongerAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{model} (no longer available)'**
+  String modelNoLongerAvailable(String model);
+
   /// No description provided for @thinkingUnsupported.
   ///
   /// In en, this message translates to:

@@ -79,6 +79,15 @@ class ModelCatalog {
   final DefaultModel? defaultModel;
 }
 
+/// The provider ID of the Claude subscription sign-in pirc no longer offers.
+/// Sessions, pots and settings saved before its removal can still name it.
+const removedSignInProvider = 'oauth:anthropic';
+
+/// Whether [provider] is the removed sign-in. A Gateway whose models file
+/// defines a provider of that name still serves it.
+bool isRemovedSignIn(String? provider, Iterable<String> served) =>
+    provider == removedSignInProvider && !served.contains(provider);
+
 class ModelsApi {
   const ModelsApi(this.api);
   final ApiClient api;

@@ -2091,6 +2091,21 @@ class PotModelsForm extends ConsumerWidget {
         : currentModel(models, main.provider, main.model);
     final levels = thinkingLevelsOf(mainInfo);
     final level = thinkingLabel(l10n, draft.thinking);
+    final served = models.map((m) => m.provider).toSet();
+    bool removed(String? provider) =>
+        catalog.hasValue && isRemovedSignIn(provider, served);
+    String labelOf(PotModelChoice choice) => removed(choice.provider)
+        ? l10n.modelNoLongerAvailable(choice.model)
+        : modelLabel(models, choice.provider, choice.model);
+    final removedWorkModels = [
+      for (final w in draft.workModels)
+        if (removed(w.provider)) w,
+    ];
+    final anyRemoved =
+        removedWorkModels.isNotEmpty ||
+        removed(main?.provider) ||
+        draft.fallbacks.any((f) => removed(f.provider)) ||
+        (main == null && removed(catalog.value?.defaultModel?.provider));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2103,9 +2118,7 @@ class PotModelsForm extends ConsumerWidget {
               GroupedRow(
                 key: const ValueKey('main-model'),
                 title: l10n.potMainModel,
-                subtitle: main == null
-                    ? null
-                    : modelLabel(models, main.provider, main.model),
+                subtitle: main == null ? null : labelOf(main),
                 trailing: _chevron(context),
                 onTap: models.isEmpty
                     ? null
@@ -2120,11 +2133,7 @@ class PotModelsForm extends ConsumerWidget {
                 GroupedRow(
                   key: ValueKey('fallback-$i'),
                   title: l10n.potFallback(i + 1),
-                  subtitle: modelLabel(
-                    models,
-                    fallback.provider,
-                    fallback.model,
-                  ),
+                  subtitle: labelOf(fallback),
                   trailing: _chevron(context),
                   onTap: () => _pick(
                     context,
@@ -2181,6 +2190,7 @@ class PotModelsForm extends ConsumerWidget {
           GroupNote(l10n.potNoModels, error: true)
         else
           ..._errors(l10n, issues, const [PotIssue.noModel]),
+        if (anyRemoved) GroupNote(l10n.modelSignInRemoved, error: true),
         GroupNote(l10n.potModelsNote),
         GroupLabel(l10n.potGroupThinking),
         if (levels.isEmpty)
@@ -2233,10 +2243,26 @@ class PotModelsForm extends ConsumerWidget {
         if (draft.mayWork) ...[
           GroupedList(
             children: [
+              // Chosen earlier and gone since: listed so it can be unchecked.
+              for (final gone in removedWorkModels)
+                _WorkModelRow(
+                  key: ValueKey('work-model-${gone.provider}-${gone.model}'),
+                  title: l10n.modelNoLongerAvailable(gone.model),
+                  chosen: gone,
+                  access: false,
+                  onChanged: (_) => onChanged(
+                    draft.copyWith(
+                      workModels: [
+                        for (final w in draft.workModels)
+                          if (w != gone) w,
+                      ],
+                    ),
+                  ),
+                ),
               for (final model in models)
                 _WorkModelRow(
                   key: ValueKey('work-model-${model.provider}-${model.id}'),
-                  model: model,
+                  title: '${providerLabel(model.provider)} · ${model.name}',
                   chosen: _workModel(model),
                   onChanged: (mode) => onChanged(
                     draft.copyWith(
@@ -2308,13 +2334,17 @@ class PotModelsForm extends ConsumerWidget {
 class _WorkModelRow extends StatelessWidget {
   const _WorkModelRow({
     super.key,
-    required this.model,
+    required this.title,
     required this.chosen,
     required this.onChanged,
+    this.access = true,
   });
 
-  final ModelInfo model;
+  final String title;
   final PotWorkModel? chosen;
+
+  /// Whether a chosen model offers its direct / ask you switch.
+  final bool access;
 
   /// `direct`, `ask`, or null to leave it out.
   final ValueChanged<String?> onChanged;
@@ -2324,7 +2354,6 @@ class _WorkModelRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final chosen = this.chosen;
-    final title = '${providerLabel(model.provider)} · ${model.name}';
     final mode = chosen?.mode == 'ask' ? l10n.potModeAsk : l10n.potModeDirect;
     return GroupedRow(
       title: title,
@@ -2352,7 +2381,7 @@ class _WorkModelRow extends StatelessWidget {
               : null,
         ),
       ),
-      trailing: chosen == null
+      trailing: chosen == null || !access
           ? null
           : ModelAccess(
               label: mode,

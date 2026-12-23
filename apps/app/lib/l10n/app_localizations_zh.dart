@@ -778,6 +778,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelDefault => '預設模型';
 
   @override
+  String get modelSignInRemoved => 'pirc 已移除 Claude 訂閱登入，這個模型無法再使用。請改選其他模型。';
+
+  @override
+  String modelNoLongerAvailable(String model) {
+    return '$model（已無法使用）';
+  }
+
+  @override
   String get thinkingUnsupported => '這個模型沒有思考強度';
 
   @override

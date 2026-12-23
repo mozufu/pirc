@@ -816,6 +816,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelDefault => 'Default model';
 
   @override
+  String get modelSignInRemoved =>
+      'Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model.';
+
+  @override
+  String modelNoLongerAvailable(String model) {
+    return '$model (no longer available)';
+  }
+
+  @override
   String get thinkingUnsupported => 'This model has no thinking levels';
 
   @override

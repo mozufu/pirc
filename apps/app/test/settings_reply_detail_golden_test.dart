@@ -44,7 +44,6 @@ final _snapshot = <String, Object?>{
     },
   ],
   'oauthProviders': [
-    _account('anthropic', 'Anthropic (Claude Pro/Max)'),
     _account(
       'openai-codex',
       'ChatGPT Plus/Pro (Codex Subscription)',

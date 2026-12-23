@@ -233,13 +233,23 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     await showExpandedDraft(context, controller: _text, onChanged: _saveDraft);
   }
 
+  /// The Gateway's default when nothing is picked and it belongs to the removed
+  /// sign-in: sending would be refused, so it is named as unavailable.
+  DefaultModel? _removedDefault(ModelCatalog? catalog) {
+    final preferred = catalog?.defaultModel;
+    if (_model != null || catalog == null || preferred == null) return null;
+    final served = catalog.models.map((m) => m.provider);
+    return isRemovedSignIn(preferred.provider, served) ? preferred : null;
+  }
+
   Future<void> _pickModel() async {
+    final removed = _removedDefault(ref.read(modelCatalogProvider).value);
     setState(() => _modelSheetOpen = true);
     try {
       await showModelSheet(
         context,
-        provider: _model?.provider,
-        modelId: _model?.id,
+        provider: _model?.provider ?? removed?.provider,
+        modelId: _model?.id ?? removed?.id,
         thinking: _thinking,
         onModel: (model) {
           if (!mounted) return;
@@ -406,6 +416,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .firstOrNull
             ?.displayName;
     final compactHeight = composerAvailableHeight(context) < 320;
+    final removedDefault = _removedDefault(
+      ref.watch(modelCatalogProvider).value,
+    );
     return Scaffold(
       appBar: PircTopBar.appBar(
         leading: widget.showBack
@@ -642,7 +655,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                           ),
                                           child: Text(
                                             [
-                                              _model?.name ?? l10n.modelDefault,
+                                              if (removedDefault != null)
+                                                l10n.modelNoLongerAvailable(
+                                                  removedDefault.id,
+                                                )
+                                              else
+                                                _model?.name ??
+                                                    l10n.modelDefault,
                                               if (_thinking != null)
                                                 thinkingLabel(l10n, _thinking),
                                             ].join(' · '),
