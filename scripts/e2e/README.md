@@ -72,7 +72,11 @@ make that a failure (for a CI job that is meant to have one). `node scripts/e2e/
   (JSON still works, body-less and raw uploads get 415: the symptom of such a proxy).
 - `v2-proxy-config.mjs`: a static reading of `nix/module.nix` (Nix is not evaluated) and
   `docs/deploy/reverse-proxy.md` for anything that would drop, overwrite or limit `X-Pirc-*` request headers.
-  Informational lines (never failures) list what the docs do not say.
+  Informational lines (never failures) list what the docs do not say. It also reads the rules of the two pairing
+  routes without identity (nginx in the module and the docs, Traefik in the docs): `POST` only, the whole path, the
+  Gateway's id length, the proxy secret added and the identity, management and cookie headers removed, the same limits
+  in all three. Each planted fault (`GET` allowed, a prefix match, a missing secret, an identity header passed through
+  and others) must make that review fail.
 
 ## V2 `v2-pairing.mjs`: pairing without identity
 
