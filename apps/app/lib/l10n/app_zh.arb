@@ -1875,5 +1875,7 @@
   "claudeCodeOwnModel": "它自己的預設模型",
   "claudeCodeRunsOn": "在 {node} 上執行",
   "claudeCodeSwitchedOff": "「執行 Claude Code」已關閉",
-  "claudeCodeWorkOnly": "Claude Code 只能執行工作對話"
+  "claudeCodeWorkOnly": "Claude Code 只能執行工作對話",
+  "approvalAsk": "詢問",
+  "claudeCodeNotice": "這個對話在 {node} 上執行你自己的 Claude Code，部分 pirc 工具無法使用。"
 }

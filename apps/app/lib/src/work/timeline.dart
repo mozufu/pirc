@@ -26,6 +26,7 @@ class WorkTimeline extends ConsumerStatefulWidget {
   const WorkTimeline({
     super.key,
     required this.messages,
+    this.header,
     this.footer = const [],
     this.questionWaiting = false,
     this.messageBuilder,
@@ -33,6 +34,9 @@ class WorkTimeline extends ConsumerStatefulWidget {
   });
 
   final List<Message> messages;
+
+  /// Above the first message, scrolling with the history.
+  final Widget? header;
 
   /// Widgets below the last message (question cards), newest last.
   final List<Widget> footer;
@@ -546,6 +550,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
     final messages = widget.messages;
     final footer = widget.footer;
     final total = messages.length + footer.length;
+    if (value == 'work-header') return widget.header == null ? null : total;
     if (value.startsWith('work-message-')) {
       final index = _messageIndexFor(value.substring('work-message-'.length));
       return index == null ? null : total - 1 - index;
@@ -780,9 +785,18 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
                   PircSpacing.gutterPhone,
                   PircSpacing.stackLg,
                 ),
-                itemCount: total,
+                itemCount: widget.header == null ? total : total + 1,
                 findChildIndexCallback: _findItemIndex,
                 itemBuilder: (context, index) {
+                  if (index == total) {
+                    return Padding(
+                      key: const ValueKey<String>('work-header'),
+                      padding: const EdgeInsets.only(
+                        bottom: PircSpacing.stackLg,
+                      ),
+                      child: widget.header,
+                    );
+                  }
                   final entry = total - 1 - index;
                   if (entry < messages.length) {
                     return _messageRow(messages[entry]);

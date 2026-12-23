@@ -6204,4 +6204,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get claudeCodeWorkOnly => 'Claude Code 只能執行工作對話';
+
+  @override
+  String get approvalAsk => '詢問';
+
+  @override
+  String claudeCodeNotice(String node) {
+    return '這個對話在 $node 上執行你自己的 Claude Code，部分 pirc 工具無法使用。';
+  }
 }

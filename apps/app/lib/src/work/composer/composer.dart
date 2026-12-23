@@ -11,6 +11,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../claude_code.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
 import '../../connection/connection.dart';
@@ -331,18 +332,23 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       state.selectedModelId,
     );
     final selectedId = state.selectedModelId;
+    // Claude Code: its name alone on the chip, which opens nothing.
+    final claude = isClaudeCodeSession(state);
     final gone = modelGone(
       state.selectedModelProvider,
       selectedId,
       readModels(catalog),
     );
-    final modelLabel = [
-      if (gone != null && selectedId != null)
-        goneModelLabel(l10n, gone, selectedId)
-      else
-        model?.name ?? selectedId ?? l10n.modelDefault,
-      if (state.thinkingLevel != null) thinkingLabel(l10n, state.thinkingLevel),
-    ].join(' · ');
+    final modelLabel = claude
+        ? claudeCodeName
+        : [
+            if (gone != null && selectedId != null)
+              goneModelLabel(l10n, gone, selectedId)
+            else
+              model?.name ?? selectedId ?? l10n.modelDefault,
+            if (state.thinkingLevel != null)
+              thinkingLabel(l10n, state.thinkingLevel),
+          ].join(' · ');
     final errorText = switch (error) {
       null => null,
       'rejected' => l10n.commandRejected,
@@ -417,6 +423,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 canSendBase: canSendBase,
                 hint: hint,
                 modelLabel: modelLabel,
+                claudeCode: claude,
                 approvalModeEnabled: widget.approvalModeEnabled,
                 files: files,
                 onAttach: _attach,
@@ -464,6 +471,7 @@ class _WorkComposerCard extends StatefulWidget {
     required this.canSendBase,
     required this.hint,
     required this.modelLabel,
+    required this.claudeCode,
     required this.approvalModeEnabled,
     required this.files,
     required this.onAttach,
@@ -494,6 +502,10 @@ class _WorkComposerCard extends StatefulWidget {
   final bool canSendBase;
   final String hint;
   final String modelLabel;
+
+  /// Claude Code takes a message sent while it runs after its answer, so
+  /// there is no steer or queue choice, and its model cannot be changed.
+  final bool claudeCode;
   final bool approvalModeEnabled;
   final FilesPlatform? files;
   final Future<void> Function() onAttach;
@@ -842,6 +854,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             final gestureMode =
+                !widget.claudeCode &&
                 widget.active &&
                 widget.canWrite &&
                 !widget.stopping &&
@@ -925,6 +938,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                 if (!expanded && state.approvalMode == 'full-access')
                   ApprovalModeButton(
                     mode: state.approvalMode,
+                    claudeCode: widget.claudeCode,
                     enabled: widget.approvalModeEnabled,
                     onSelected: widget.onSetApprovalMode,
                     onOpenChanged: _onApprovalOpenChanged,
@@ -977,7 +991,8 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                               Flexible(
                                 child: TextButton(
                                   key: const Key('model-button'),
-                                  onPressed: widget.canCommand
+                                  onPressed:
+                                      widget.canCommand && !widget.claudeCode
                                       ? () => _withHold(
                                           Object(),
                                           widget.onOpenModel,
@@ -985,6 +1000,14 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                                       : null,
                                   style: TextButton.styleFrom(
                                     backgroundColor: colors['fill.hover'],
+                                    // A chip that names, not a control that
+                                    // is off.
+                                    disabledBackgroundColor: widget.claudeCode
+                                        ? colors['fill.hover']
+                                        : null,
+                                    disabledForegroundColor: widget.claudeCode
+                                        ? colors['text.secondary']
+                                        : null,
                                     shape: const StadiumBorder(),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: PircSpacing.stackMd,
@@ -999,6 +1022,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                               ),
                               ApprovalModeButton(
                                 mode: state.approvalMode,
+                                claudeCode: widget.claudeCode,
                                 enabled: widget.approvalModeEnabled,
                                 onSelected: widget.onSetApprovalMode,
                                 onOpenChanged: _onApprovalOpenChanged,
@@ -1029,7 +1053,8 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                             ],
                           ),
                         ),
-                        if (widget.active &&
+                        if (!widget.claudeCode &&
+                            widget.active &&
                             widget.canWrite &&
                             !widget.stopping &&
                             !gestureMode) ...[

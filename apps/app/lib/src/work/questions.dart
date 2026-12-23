@@ -778,8 +778,12 @@ class ApprovalModeButton extends ConsumerStatefulWidget {
     required this.enabled,
     required this.onSelected,
     this.onOpenChanged,
+    this.claudeCode = false,
   });
 
+  /// A Claude Code conversation has "Ask" (`read-only`, its default) and full
+  /// access only.
+  final bool claudeCode;
   final String? mode;
   final bool enabled;
   final ValueChanged<String> onSelected;
@@ -828,20 +832,22 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    String label(String? mode) => switch (mode) {
-      'read-only' => l10n.approvalReadOnly,
+    final mode = widget.mode ?? (widget.claudeCode ? 'read-only' : 'auto');
+    String label(String mode) => switch (mode) {
+      'read-only' =>
+        widget.claudeCode ? l10n.approvalAsk : l10n.approvalReadOnly,
       'full-access' => l10n.approvalFullAccess,
       _ => l10n.approvalAuto,
     };
     return PircActionMenu<String>(
       tooltip: l10n.approvalMode,
       enabled: widget.enabled,
-      icon: widget.mode == 'full-access'
+      icon: mode == 'full-access'
           ? LucideIcons.shieldOff
-          : widget.mode == 'read-only'
+          : mode == 'read-only'
           ? LucideIcons.shieldCheck
           : LucideIcons.shield,
-      value: widget.mode ?? 'auto',
+      value: mode,
       selectionGroup: true,
       onOpenChanged: (open) {
         _menuOpen = open;
@@ -849,7 +855,11 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
       },
       onSelected: _selected,
       items: [
-        for (final value in const ['read-only', 'auto', 'full-access'])
+        for (final value in [
+          'read-only',
+          if (!widget.claudeCode) 'auto',
+          'full-access',
+        ])
           PircSelectOption(value: value, label: label(value)),
       ],
     );

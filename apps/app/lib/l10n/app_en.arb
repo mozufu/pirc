@@ -4180,5 +4180,14 @@
     }
   },
   "claudeCodeSwitchedOff": "Run Claude Code is switched off",
-  "claudeCodeWorkOnly": "Claude Code runs Work conversations only"
+  "claudeCodeWorkOnly": "Claude Code runs Work conversations only",
+  "approvalAsk": "Ask",
+  "claudeCodeNotice": "This conversation runs your own Claude Code on {node}. Some pirc tools are not available in it.",
+  "@claudeCodeNotice": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  }
 }

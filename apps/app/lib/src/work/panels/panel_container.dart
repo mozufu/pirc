@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../claude_code.dart';
+import '../session_controller.dart';
 import 'browser_panel.dart';
 import 'checkpoints_panel.dart';
 import 'context_panel.dart';
@@ -30,7 +33,10 @@ String panelSide(PanelSection section) => 'panel:${section.name}';
 /// The work panels: five tabs, then "More" for Context and Checkpoints
 /// (default F). A panel loads when it opens and again when a
 /// `panel_changed` names its section.
-class PanelContainer extends StatelessWidget {
+///
+/// A Claude Code conversation has no pirc tasks, browser or context to show:
+/// it gets Files, Git, Terminal and Checkpoints.
+class PanelContainer extends ConsumerWidget {
   const PanelContainer({
     super.key,
     required this.sessionId,
@@ -44,9 +50,29 @@ class PanelContainer extends StatelessWidget {
   final ValueChanged<PanelSection> onSelect;
   final VoidCallback onClose;
 
+  static const _withoutClaudeCode = {
+    PanelSection.tasks,
+    PanelSection.browser,
+    PanelSection.context,
+  };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final claude = ref.watch(
+      sessionControllerProvider(
+        sessionId,
+      ).select((view) => isClaudeCodeSession(view.state)),
+    );
+    // A link to a hidden panel opens Files.
+    final shown = claude && _withoutClaudeCode.contains(section)
+        ? PanelSection.files
+        : section;
+    final checkpoints = PanelTab(
+      PanelSection.checkpoints,
+      LucideIcons.history,
+      l10n.panelCheckpoints,
+    );
     return Scaffold(
       appBar: PircTopBar.appBar(
         leading: IconButton(
@@ -60,7 +86,7 @@ class PanelContainer extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PanelTabs<PanelSection>(
-            selected: section,
+            selected: shown,
             onSelected: onSelect,
             moreLabel: l10n.panelMore,
             moreIcon: LucideIcons.ellipsis,
@@ -72,34 +98,36 @@ class PanelContainer extends StatelessWidget {
                 LucideIcons.squareTerminal,
                 l10n.panelTerminal,
               ),
-              PanelTab(
-                PanelSection.tasks,
-                LucideIcons.listChecks,
-                l10n.panelTasks,
-              ),
-              PanelTab(
-                PanelSection.browser,
-                LucideIcons.globe,
-                l10n.panelBrowser,
-              ),
+              if (claude)
+                checkpoints
+              else ...[
+                PanelTab(
+                  PanelSection.tasks,
+                  LucideIcons.listChecks,
+                  l10n.panelTasks,
+                ),
+                PanelTab(
+                  PanelSection.browser,
+                  LucideIcons.globe,
+                  l10n.panelBrowser,
+                ),
+              ],
             ],
             more: [
-              PanelTab(
-                PanelSection.context,
-                LucideIcons.gauge,
-                l10n.panelContext,
-              ),
-              PanelTab(
-                PanelSection.checkpoints,
-                LucideIcons.history,
-                l10n.panelCheckpoints,
-              ),
+              if (!claude) ...[
+                PanelTab(
+                  PanelSection.context,
+                  LucideIcons.gauge,
+                  l10n.panelContext,
+                ),
+                checkpoints,
+              ],
             ],
           ),
           Expanded(
             child: KeyedSubtree(
-              key: ValueKey(section),
-              child: switch (section) {
+              key: ValueKey(shown),
+              child: switch (shown) {
                 PanelSection.files => FilesPanel(sessionId: sessionId),
                 PanelSection.git => GitPanel(sessionId: sessionId),
                 PanelSection.terminal => TerminalsPanel(sessionId: sessionId),

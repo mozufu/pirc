@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../composer/composer_drafts.dart';
+import '../../claude_code.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
 import '../session_controller.dart';
@@ -324,7 +325,13 @@ class ComposerController extends Notifier<ComposerState> {
   }) async {
     if (_stopping) return;
     final submittedDraft = state.draft;
-    final effectiveWhen = when ?? state.when;
+    // Claude Code takes a message sent while it runs after its answer.
+    final effectiveWhen =
+        isClaudeCodeSession(
+          ref.read(sessionControllerProvider(sessionId)).state,
+        )
+        ? SendWhen.followUp
+        : when ?? state.when;
     final text = submittedDraft.trim();
     if ((text.isEmpty && state.attachments.isEmpty) ||
         state.sending ||

@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../claude_code.dart';
 import 'composer/composer.dart';
 import '../connection/connection.dart';
 import '../notifications/notification_check.dart';
@@ -90,6 +93,7 @@ class WorkConversation extends ConsumerWidget {
               if (switching) EnvironmentBanner(sessionId: sessionId),
             ],
           ),
+          header: (context, view) => _claudeCodeNotice(context, view.state),
           onTitleTap: switching
               ? () => showWorkspaceSheet(context, ref, sessionId)
               : null,
@@ -130,4 +134,20 @@ class WorkConversation extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// What a Claude Code conversation is, said once, above its first message.
+Widget? _claudeCodeNotice(BuildContext context, SessionState? state) {
+  final node = state?.session.nodeId;
+  if (node == null || !isClaudeCodeSession(state)) return null;
+  return Center(
+    child: Text(
+      AppLocalizations.of(context).claudeCodeNotice(node),
+      key: const ValueKey('claude-code-notice'),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: PircColorTokens.of(context)['text.muted'],
+      ),
+    ),
+  );
 }

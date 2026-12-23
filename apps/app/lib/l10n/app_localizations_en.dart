@@ -6581,4 +6581,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get claudeCodeWorkOnly => 'Claude Code runs Work conversations only';
+
+  @override
+  String get approvalAsk => 'Ask';
+
+  @override
+  String claudeCodeNotice(String node) {
+    return 'This conversation runs your own Claude Code on $node. Some pirc tools are not available in it.';
+  }
 }

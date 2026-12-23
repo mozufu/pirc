@@ -20,6 +20,7 @@ class ConversationParts {
   const ConversationParts({
     this.bottom,
     this.banner,
+    this.header,
     this.footer,
     this.messageBuilder,
     this.actions,
@@ -31,6 +32,9 @@ class ConversationParts {
 
   /// Under the top bar (the pot bar, transitions).
   final Widget? Function(BuildContext context, SessionView view)? banner;
+
+  /// Above the first message of the timeline.
+  final Widget? Function(BuildContext context, SessionView view)? header;
 
   /// Below the last message (question cards).
   final List<Widget> Function(BuildContext context, SessionView view)? footer;
@@ -96,6 +100,7 @@ class ConversationScreen extends ConsumerWidget {
       body = _ConversationTimeline(
         sessionId: sessionId,
         search: search,
+        header: parts.header?.call(context, view),
         footer: footer,
         messageBuilder: parts.messageBuilder,
       );
@@ -186,12 +191,14 @@ class _ConversationTimeline extends ConsumerWidget {
   const _ConversationTimeline({
     required this.sessionId,
     required this.search,
+    required this.header,
     required this.footer,
     required this.messageBuilder,
   });
 
   final String sessionId;
   final MessageSearchController search;
+  final Widget? header;
   final List<Widget> footer;
   final MessageBuilder? messageBuilder;
 
@@ -214,6 +221,7 @@ class _ConversationTimeline extends ConsumerWidget {
       ],
       child: WorkTimeline(
         messages: messages,
+        header: header,
         footer: footer,
         questionWaiting: interactions.any((i) => i.status == 'pending'),
         messageBuilder: messageBuilder,

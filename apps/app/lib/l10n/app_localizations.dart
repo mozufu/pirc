@@ -11131,6 +11131,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Claude Code runs Work conversations only'**
   String get claudeCodeWorkOnly;
+
+  /// No description provided for @approvalAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask'**
+  String get approvalAsk;
+
+  /// No description provided for @claudeCodeNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation runs your own Claude Code on {node}. Some pirc tools are not available in it.'**
+  String claudeCodeNotice(String node);
 }
 
 class _AppLocalizationsDelegate
