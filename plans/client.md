@@ -428,10 +428,14 @@ Marked **done** below; the rest stays for M11.
 - **Done.** Packaging: the release archives and `nix/web.nix`
   (`flutter344.buildFlutterApplication`) ship the Flutter Web build; the Client
   workflow builds it with the same script.
-- Web-only features to carry over: the management approval screen
-  (`/?nativeManagement=<id>`), creating a pairing and its QR (Settings → Devices "Pair a new device", pairing v1, on the Web build since 2026-12-15 and removed with v1 in M11), PWA install and the
-  update prompt, link parameters used by notifications (`session`, `interactionId`,
-  `open=…`, calendar parameters).
+- Web-only features: the management approval screen (`/?nativeManagement=<id>`) and
+  the pairing v2 approval screen (`/?pair=<id>`), both query parameters of the page
+  address; on Settings → Devices, "Pair a phone" (the QR of the Gateway address for
+  pairing v2) and "Pair a new device" (pairing v1, on the Web build since 2026-12-15
+  and removed with v1 in M11); PWA install, held to no orientation; the update
+  prompt. Links from notifications and inside the app are `#/` router locations
+  (`open=`, `side=`, …); the old Web client's query keys (`/?session=`) are not
+  kept, and `/` with an unknown query opens the start tab.
 - Development: a same-origin dev proxy to the Gateway with WebSockets; the dev origin
   goes in the allowlists.
 
