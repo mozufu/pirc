@@ -2895,7 +2895,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get potBudgetNote =>
-      'It and the work it opens all count. When a limit is used up it stops opening work and tells you. The token limit always applies: subscription use counts in money only when “Show API-equivalent price” is on.';
+      'It and the work it opens all count. When a limit is used up it stops opening work and tells you. Subscription use counts toward a token limit, and toward a money limit only when “Show API-equivalent price” is on.';
 
   @override
   String get potBudgetNoneNote =>

@@ -2772,7 +2772,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potBudgetNote =>
-      '它自己和它開的工作都算在裡面；用完就停止開新工作並通知你。token 上限一定有效：訂閱的用量只有在開啟「顯示 API 等值價格」時才算進金額。';
+      '它自己和它開的工作都算在裡面；用完就停止開新工作並通知你。訂閱的用量會算進 token 上限；只有在開啟「顯示 API 等價價格」時才算進金額上限。';
 
   @override
   String get potBudgetNoneNote => '兩個上限都已關閉：它沒有自己的上限能讓它停止花費。「合計上限」（有設定的話）仍然適用。';

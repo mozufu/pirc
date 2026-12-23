@@ -1593,7 +1593,7 @@
   "potBudgetDollars": "US$",
   "potBudgetTokenUnit": "tokens",
   "potBudgetInvalid": "Enter a number above 0",
-  "potBudgetNote": "It and the work it opens all count. When a limit is used up it stops opening work and tells you. The token limit always applies: subscription use counts in money only when “Show API-equivalent price” is on.",
+  "potBudgetNote": "It and the work it opens all count. When a limit is used up it stops opening work and tells you. Subscription use counts toward a token limit, and toward a money limit only when “Show API-equivalent price” is on.",
   "potBudgetNoneNote": "Both limits are off: no limit of its own stops its spending. The total limits for all pots, if you set any, still apply.",
   "potNoBudget": "No budget limit",
   "potNoLimitsTitle": "Turn off both limits?",
