@@ -805,49 +805,28 @@ Future<_ReaderPick?> _showReaderSheet(
 ) {
   final l10n = AppLocalizations.of(context);
   final chosen = setting.readerModel;
-  return showPircSheet<_ReaderPick>(
+  return showModelChoiceSheet<_ReaderPick>(
     context,
     title: l10n.potsReaderModel,
-    grouped: true,
-    maxHeightRatio: 0.85,
-    contentPadding: const EdgeInsets.only(
-      top: PircSpacing.stackSm,
-      bottom: PircSpacing.stackLg,
-    ),
-    builder: (context) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GroupedList(
-          children: [
-            RadioRow(
-              key: const ValueKey('reader-default'),
-              title: l10n.potsReaderModelUseDefault,
-              subtitle: l10n.potsReaderModelUseDefaultDetail,
-              selected: chosen == null,
-              onTap: () => Navigator.pop(context, (model: null)),
-            ),
-            for (final model in models)
-              RadioRow(
-                key: ValueKey('reader-pick-${model.provider}-${model.id}'),
-                title: model.name,
-                subtitle: providerLabel(model.provider),
-                selected:
-                    chosen?.provider == model.provider &&
-                    chosen?.model == model.id,
-                onTap: () => Navigator.pop(context, (
-                  model: PotModelChoice(
-                    provider: model.provider,
-                    model: model.id,
-                  ),
-                )),
-              ),
-          ],
-        ),
-        if (models.isEmpty) GroupNote(l10n.potNoModels),
-        GroupNote(l10n.potsReaderModelNote),
-      ],
-    ),
+    keyPrefix: 'reader-pick',
+    models: models,
+    current: chosen,
+    onPicked: (context, model) => Navigator.pop(context, (
+      model: PotModelChoice(provider: model.provider, model: model.id),
+    )),
+    leading: (context) => [
+      RadioRow(
+        key: const ValueKey('reader-default'),
+        title: l10n.potsReaderModelUseDefault,
+        subtitle: l10n.potsReaderModelUseDefaultDetail,
+        selected: chosen == null,
+        onTap: () => Navigator.pop(context, (model: null)),
+      ),
+    ],
+    trailing: (context) => [
+      if (models.isEmpty) GroupNote(l10n.potNoModels),
+      GroupNote(l10n.potsReaderModelNote),
+    ],
   );
 }
 

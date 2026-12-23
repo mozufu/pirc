@@ -263,6 +263,51 @@ Future<T?> _sheet<T>(
   builder: builder,
 );
 
+/// A sheet that picks one model: a grouped card with the [leading] choices
+/// and a radio row for each of [models], then what [trailing] builds. The
+/// row of [current] is marked, and none when it is not among them.
+Future<T?> showModelChoiceSheet<T>(
+  BuildContext context, {
+  required String title,
+  required String keyPrefix,
+  required List<ModelInfo> models,
+  required PotModelChoice? current,
+  required void Function(BuildContext context, ModelInfo model) onPicked,
+  List<Widget> Function(BuildContext context)? leading,
+  List<Widget> Function(BuildContext context)? trailing,
+}) => showPircSheet<T>(
+  context,
+  title: title,
+  grouped: true,
+  maxHeightRatio: 0.85,
+  contentPadding: const EdgeInsets.only(
+    top: PircSpacing.stackSm,
+    bottom: PircSpacing.stackLg,
+  ),
+  builder: (context) {
+    final rows = [
+      ...?leading?.call(context),
+      for (final model in models)
+        RadioRow(
+          key: ValueKey('$keyPrefix-${model.provider}-${model.id}'),
+          title: model.name,
+          subtitle: providerLabel(model.provider),
+          selected:
+              current?.provider == model.provider && current?.model == model.id,
+          onTap: () => onPicked(context, model),
+        ),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (rows.isNotEmpty) GroupedList(children: rows),
+        ...?trailing?.call(context),
+      ],
+    );
+  },
+);
+
 // ① Look and personality (E7).
 
 /// Step ①: the pot's appearance, the name and
@@ -2044,35 +2089,29 @@ class PotModelsForm extends ConsumerWidget {
     VoidCallback? onRemove,
   }) async {
     final l10n = AppLocalizations.of(context);
-    final picked = await _sheet<Object>(
+    final picked = await showModelChoiceSheet<Object>(
       context,
       title: l10n.potPickModel,
-      contentPadding: const EdgeInsets.symmetric(vertical: PircSpacing.stackSm),
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final model in models)
-            PircOptionRow(
-              key: ValueKey('pick-${model.provider}-${model.id}'),
-              label: model.name,
-              subtitle: providerLabel(model.provider),
-              selected:
-                  current?.provider == model.provider &&
-                  current?.model == model.id,
-              selectionGroup: true,
-              onTap: () => Navigator.pop(context, model),
-            ),
-          if (onRemove != null)
-            PircOptionRow(
-              key: const ValueKey('remove-fallback'),
-              icon: LucideIcons.trash2,
-              label: l10n.potRemoveFallback,
-              showCheck: false,
-              onTap: () => Navigator.pop(context, false),
-            ),
+      keyPrefix: 'pick',
+      models: models,
+      current: current,
+      onPicked: (context, model) => Navigator.pop(context, model),
+      trailing: (context) => [
+        if (models.isEmpty) GroupNote(l10n.potNoModels),
+        if (onRemove != null) ...[
+          const SizedBox(height: PircSpacing.stackMd),
+          GroupedList(
+            children: [
+              GroupedRow(
+                key: const ValueKey('remove-fallback'),
+                leading: const Icon(LucideIcons.trash2, size: PircSize.iconRow),
+                title: l10n.potRemoveFallback,
+                onTap: () => Navigator.pop(context, false),
+              ),
+            ],
+          ),
         ],
-      ),
+      ],
     );
     if (picked is ModelInfo) onPicked(picked);
     if (picked == false) onRemove?.call();
