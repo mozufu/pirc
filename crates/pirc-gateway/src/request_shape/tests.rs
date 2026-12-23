@@ -571,7 +571,8 @@ async fn every_registered_state_changing_route_requires_the_request_shape() {
             let device_only_route = matches!(who, Who::Device(_))
                 && (decoded.split('/').nth(2).is_some_and(|scope| {
                     ["devices", "providers", "provider-auth"].contains(&scope)
-                }) || decoded == "/api/assistant/node/release");
+                }) || decoded == "/api/assistant/node/release"
+                    || (method.as_str() == "PUT" && decoded == "/api/claude-code"));
             if device_only_route {
                 assert_eq!(status, 403, "{} {method} {path}", who.label());
                 continue;

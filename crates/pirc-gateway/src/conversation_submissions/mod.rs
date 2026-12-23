@@ -44,6 +44,12 @@ struct ModelChoice {
     id: String,
 }
 
+impl ModelChoice {
+    fn is_claude_code(&self) -> bool {
+        pirc_protocol::claude_code::is_reference(&self.provider, &self.id)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Attachment {
@@ -349,10 +355,12 @@ async fn prepare(
         {
             return Err(ApiError::not_found("Workspace not found"));
         }
-        app.require_conversation_start(&workspace)?;
+        let mode = app.require_conversation_start(&workspace)?;
         if let Some(model) = &input.submission.model {
             let models = app.models();
-            if !models
+            if model.is_claude_code() {
+                crate::claude_code::require_admissible(&app, &mode)?;
+            } else if !models
                 .providers
                 .get(&model.provider)
                 .is_some_and(|p| p.models.iter().any(|m| m.id == model.id))
@@ -397,5 +405,7 @@ async fn discard(
     ))
 }
 
+#[cfg(test)]
+mod claude_code_tests;
 #[cfg(test)]
 mod tests;

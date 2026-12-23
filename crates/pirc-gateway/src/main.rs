@@ -12,6 +12,7 @@ mod backends;
 mod calendar;
 mod capabilities;
 mod checkpoints;
+mod claude_code;
 mod clients;
 mod conversation_bindings;
 mod conversation_submissions;

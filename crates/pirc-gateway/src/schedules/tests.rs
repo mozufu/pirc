@@ -240,6 +240,11 @@ async fn validates_input() {
             json!({ "cron": "0 9 * * *", "model": { "provider": "gw", "id": "nope" } }),
             "Unknown model gw/nope",
         ),
+        // Claude Code runs only conversations the owner starts.
+        (
+            json!({ "cron": "0 9 * * *", "model": { "provider": "claude-code", "id": "default" } }),
+            "Unknown model claude-code/default",
+        ),
         (json!({}), "Give cron (repeating) or at (once)"),
         (json!({ "prompt": "  " }), "prompt is required"),
     ] {

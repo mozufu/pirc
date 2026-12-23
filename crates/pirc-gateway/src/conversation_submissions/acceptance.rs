@@ -96,7 +96,11 @@ pub(super) fn require_current(
     }
     Ok(())
 }
-fn choices(app: &AppState, spec: &Spec) -> ApiResult<(ModelChoice, ThinkingLevel)> {
+fn choices(
+    app: &AppState,
+    db: &Connection,
+    spec: &Spec,
+) -> ApiResult<(ModelChoice, ThinkingLevel)> {
     let models = app.models();
     let selected = spec
         .model
@@ -122,7 +126,11 @@ fn choices(app: &AppState, spec: &Spec) -> ApiResult<(ModelChoice, ThinkingLevel
                 "Select an available model before sending",
             )
         })?;
-    if !models
+    // Claude Code is never in the catalog: the switch and the mode admit it.
+    if selected.is_claude_code() {
+        let workspace = db.get_workspace(&spec.workspace_id)?;
+        crate::claude_code::require_admissible(app, &app.require_mode(&workspace)?)?;
+    } else if !models
         .providers
         .get(&selected.provider)
         .is_some_and(|p| p.models.iter().any(|m| m.id == selected.id))
@@ -331,7 +339,8 @@ fn commit_acceptance(
         ));
     }
     require_current(app, &tx, owner, &row, &current)?;
-    let (model, thinking) = choices(app, row.submission.as_ref().ok_or_else(pending_error)?)?;
+    let spec = row.submission.as_ref().ok_or_else(pending_error)?;
+    let (model, thinking) = choices(app, &tx, spec)?;
     let stamp = now_ms();
     tx.execute("INSERT INTO sessions(id,workspace_id,private_session_path,name,name_source,node_id,owner_user,created_at,updated_at) VALUES(?1,?2,?3,?4,'auto',?5,?6,?7,?7)",params![row.session_id,row.workspace_id,format!("submission://{}",row.session_id),crate::db::PLACEHOLDER_SESSION_NAME,current.node,owner,stamp])?;
     let thinking = serde_json::to_value(thinking).map_err(|_| ApiError::internal())?;
@@ -346,7 +355,7 @@ pub(super) async fn accept_intent(
     identity: &Identity,
     op: &str,
 ) -> ApiResult<Preparation> {
-    let (row, target) = {
+    let (row, target, claude) = {
         let db = app.db.lock();
         let row = lookup(&db, &identity.user, op)?;
         if row.accepted {
@@ -355,8 +364,9 @@ pub(super) async fn accept_intent(
         require_caller(app, &db, identity)?;
         let target = target(&db, &identity.user, op)?;
         require_current(app, &db, &identity.user, &row, &target)?;
-        choices(app, row.submission.as_ref().ok_or_else(pending_error)?)?;
-        (row, target)
+        let spec = row.submission.as_ref().ok_or_else(pending_error)?;
+        let claude = choices(app, &db, spec)?.0.is_claude_code();
+        (row, target, claude)
     };
     supported(
         app,
@@ -365,6 +375,9 @@ pub(super) async fn accept_intent(
         row.submission.as_ref().ok_or_else(pending_error)?,
     )
     .await?;
+    if claude {
+        crate::claude_code::require_node(app, &target.node, &identity.user).await?;
+    }
     let app = app.clone();
     let identity = identity.clone();
     let op = op.to_owned();

@@ -1972,6 +1972,22 @@ mod http {
             (status, error["error"]["code"].as_str()),
             (400, Some("unknown_model"))
         );
+        // A pot never runs on the user's Claude Code, as its own model or for
+        // work it delegates.
+        for field in ["fallbacks", "workModels"] {
+            let mut claude = body();
+            claude["models"][field] = json!([{ "provider": "claude-code", "model": "default" }]);
+            let (status, error) =
+                call(&app, "POST", "/api/pots", Some("alice"), None, Some(claude)).await;
+            assert!(
+                status == 400
+                    && matches!(
+                        error["error"]["code"].as_str(),
+                        Some("unknown_model" | "invalid_input")
+                    ),
+                "{error}"
+            );
+        }
         let mut hidden = body();
         hidden["permissions"]["workLocations"] =
             json!([{ "workspaceId": "node:missing", "access": "read" }]);

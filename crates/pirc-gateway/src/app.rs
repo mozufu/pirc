@@ -523,6 +523,7 @@ pub fn router(app: AppState) -> Router {
         .merge(routes::feature_routes())
         .merge(crate::management::routes())
         .merge(crate::backends::routes())
+        .merge(crate::claude_code::routes())
         .merge(crate::agent_preferences::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
@@ -540,6 +541,7 @@ pub fn router(app: AppState) -> Router {
 /// Routes with path parameters, by method (`{name}` segments; a `{*rest}`
 /// tail is not limited).
 const PARAM_ROUTES: &[(&str, &str)] = &[
+    ("GET", "/api/claude-code/nodes/{node_id}"),
     ("GET", "/api/sessions/{id}/terminals/{terminal_id}/stream"),
     ("GET", "/api/sessions/{id}/browser/stream"),
     ("DELETE", "/api/workspaces/{workspace_id}"),

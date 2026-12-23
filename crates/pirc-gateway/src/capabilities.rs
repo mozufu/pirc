@@ -157,6 +157,15 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": app.config.environment_switching,
                 "version": 1,
             },
+            // Version 1: the switch "Run Claude Code" (`GET|PUT
+            // /api/claude-code`, `enabled` here), each node's state
+            // (`GET /api/claude-code/nodes/{nodeId}`) and the reference
+            // `claude-code/default` for a new Work conversation.
+            "claudeCode": {
+                "supported": true,
+                "enabled": crate::claude_code::enabled(&app.config.state_dir),
+                "version": 1,
+            },
             // `GET /api/updates` (plans/updates.md step 1).
             "updates": {
                 "supported": true,

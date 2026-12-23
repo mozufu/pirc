@@ -145,10 +145,15 @@ pub(crate) fn device_token(headers: &HeaderMap) -> Option<String> {
 }
 
 /// Routes a device token may not reach: device management, model
-/// backends/credentials and releasing the chat node binding.
-fn device_denied(path: &str) -> bool {
+/// backends/credentials, changing the Claude Code switch and releasing the
+/// chat node binding.
+fn device_denied(method: &str, path: &str) -> bool {
     let decoded = percent_decode(path);
+    let reads = matches!(method, "GET" | "HEAD");
     [path, decoded.as_str()].iter().any(|path| {
+        if !reads && *path == "/api/claude-code" {
+            return true;
+        }
         [
             "/api/devices",
             "/api/providers",
@@ -327,7 +332,7 @@ pub fn validate_request(
         if !config.allowed_users.contains(&device.user) {
             return Err(forbidden());
         }
-        let management_authorized = if device_denied(request.path) {
+        let management_authorized = if device_denied(request.method.as_str(), request.path) {
             let grant = header(request.headers, MANAGEMENT_GRANT_HEADER);
             let authorized = grant.as_deref().is_some_and(|token| {
                 management.authorize(
@@ -690,6 +695,11 @@ mod tests {
             );
         }
         assert!(check("127.0.0.1", &device, "/api/devicesx", None, false).is_ok());
+        // A device reads the Claude Code switch; changing it is management.
+        assert!(!device_denied("GET", "/api/claude-code"));
+        assert!(!device_denied("GET", "/api/claude-code/nodes/n"));
+        assert!(device_denied("PUT", "/api/claude-code"));
+        assert!(device_denied("PUT", "/api/claude%2Dcode"));
         // Reading the binding stays open to a device; only releasing it is management.
         assert!(check("127.0.0.1", &device, "/api/assistant/node", None, false).is_ok());
         assert!(

@@ -733,6 +733,7 @@ fn capability_for_route(method: &str, pathname: &str) -> Option<ManagementCapabi
                 "/api/providers" | "/api/providers/discover" | "/api/providers/test"
             ))
         || (method == "PUT" && pathname == "/api/providers/default-model")
+        || (method == "PUT" && pathname == "/api/claude-code")
         || ((method == "PUT" || method == "DELETE")
             && one_segment_after(pathname, "/api/providers/"))
         || (method == "POST" && pathname == "/api/provider-auth/sessions")
@@ -1348,6 +1349,10 @@ mod tests {
         );
         assert_eq!(
             capability_for_route("POST", "/api/provider-auth/sessions/abc/input"),
+            Some(ManagementCapability::Providers)
+        );
+        assert_eq!(
+            capability_for_route("PUT", "/api/claude-code"),
             Some(ManagementCapability::Providers)
         );
         assert_eq!(

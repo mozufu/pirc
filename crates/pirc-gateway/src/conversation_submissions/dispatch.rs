@@ -171,15 +171,18 @@ fn validated_send(
     db.validate_lease_user(&row.session_id, &identity.user)?;
     let mut send = specification(db, &identity.user, op)?;
     let selected: &Value = &send.request["model"];
-    if !app
+    let provider = selected["provider"]
+        .as_str()
+        .ok_or_else(ApiError::internal)?;
+    let model = selected["id"].as_str().ok_or_else(ApiError::internal)?;
+    if pirc_protocol::claude_code::is_reference(provider, model) {
+        let workspace = db.get_workspace(&claimed.workspace_id)?;
+        crate::claude_code::require_admissible(app, &app.require_mode(&workspace)?)?;
+    } else if !app
         .models()
         .providers
-        .get(
-            selected["provider"]
-                .as_str()
-                .ok_or_else(ApiError::internal)?,
-        )
-        .is_some_and(|p| p.models.iter().any(|m| m.id == selected["id"]))
+        .get(provider)
+        .is_some_and(|p| p.models.iter().any(|m| m.id == model))
     {
         return Err(ApiError::new(
             409,
