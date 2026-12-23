@@ -45,7 +45,7 @@ Set it in the node's `config.json` (never a project's):
 Notes on these settings:
 
 - If the `sandbox` settings are invalid, the defaults stay in force and the session shows a warning.
-- A pot's own session and a pot's work get a narrower network: `allowedDomains` does not reach them, `potAllowedDomains` adds hosts for them only. See [Pots and their work](../deploy/sandbox-and-browser.md#pots-and-their-work).
+- A pot's own session and a pot's work get a narrower network: `allowedDomains` does not reach them, `potAllowedDomains` and the domains added in the app (Settings → Pots) add hosts for them only. See [Pots and their work](../deploy/sandbox-and-browser.md#pots-and-their-work).
 - Put the directory holding the node's own env file (with `PIRC_NODE_TOKEN`) in `denyRead` when it sits outside `PIRC_STATE_DIR`.
 - The node embeds its native sandbox driver. Linux hosts need bubblewrap (supplied by the Nix package); no srt, Node or socat is shipped. `PIRC_SANDBOX_SRT` is an external development-only stand-in, not the production default.
 - The sandbox cannot be turned off. When the native backend cannot sandbox on the host, no agent starts and prompts fail with the reason; for example, Linux may refuse unprivileged user namespaces (Ubuntu 23.10 and later need an [AppArmor profile for bubblewrap](../deploy/sandbox-and-browser.md#ubuntu-2310-and-later-an-apparmor-profile-for-bubblewrap)). `PIRC_SANDBOX=off` makes the node refuse to start.
