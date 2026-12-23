@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 mod admission;
 mod appearance;
 mod browser_profiles;
+mod command_domains;
 mod effects;
 mod gate;
 mod instruction_claims;

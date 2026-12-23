@@ -8,6 +8,7 @@ pub mod autonomy;
 pub mod browser_profiles;
 pub mod budget;
 pub mod combination;
+pub mod command_domains;
 pub mod delivery;
 pub mod effects;
 pub mod gate;

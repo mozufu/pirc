@@ -572,6 +572,17 @@ impl NodeRegistry {
         state.test_request = Some(Arc::new(request));
     }
 
+    /// A test node went offline.
+    #[cfg(test)]
+    pub(crate) fn drop_test_node(&self, node_id: &str) {
+        let mut state = self.lock();
+        if let Some(node) = state.test_connections.remove(node_id) {
+            state
+                .seen
+                .insert(node_id.to_owned(), OfflineNode::of(&node));
+        }
+    }
+
     /// `raw` is the node's answer the workspace was parsed from, listed
     /// as it is (see [`ConnectedNode::added`]).
     pub fn add_workspace(
@@ -1734,6 +1745,8 @@ impl LinkSession {
         let app = self.app.clone();
         let node_id = node.id.clone();
         tokio::spawn(async move {
+            // Before its pot works: narrowing one applies the current list.
+            crate::pots::command_domains::tell_node(&app, &node_id).await;
             crate::pots::delivery::tell_pot_works(&app, &node_id).await;
             crate::pots::browser_profiles::tell_node(&app, &node_id).await;
             // Devices revoked while it was away.
@@ -2393,6 +2406,47 @@ mod tests {
         session.register(frame);
         let node = app.nodes.list().into_iter().find(|node| node.id == node_id);
         (session, node)
+    }
+
+    /// Registering sends the node the owner's command domains over its link.
+    #[tokio::test]
+    async fn a_registering_node_is_sent_the_command_domains() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        app.db
+            .lock()
+            .execute(
+                "INSERT INTO pot_command_domains(owner_user,domains_json,revision,updated_at)
+                 VALUES('alice','[\"docs.example.com\"]',2,1)",
+                [],
+            )
+            .unwrap();
+        let (outbox, mut receiver) = Outbox::detached();
+        let mut session = LinkSession {
+            app: app.clone(),
+            node_id: "node-a".to_owned(),
+            link: Arc::new(Link { id: 1, outbox }),
+            registered: false,
+            update_only: None,
+            ignored: false,
+            seen: Arc::new(Mutex::new((Instant::now(), false))),
+        };
+        session.register(json!({ "type": "register", "role": "node",
+            "protocol": NODE_PROTOCOL_VERSION, "modes": [], "workspaces": [] }));
+        let sent = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = receiver.recv().await {
+                let crate::ws::Outgoing::Text(text) = frame else {
+                    continue;
+                };
+                if text.contains("/api/pot-command-domains") {
+                    return Some(text);
+                }
+            }
+            None
+        })
+        .await
+        .expect("the list is sent")
+        .expect("the link stays open");
+        assert!(sent.contains("docs.example.com"), "{sent}");
     }
 
     /// The host report only tells update checks what a node runs: one that

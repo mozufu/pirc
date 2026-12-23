@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1140;
+pub const SCHEMA_VERSION: i64 = 1141;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -94,6 +94,10 @@ pub(super) const POT_MESSAGE_HANDOVERS_SCHEMA_VERSION: i64 = 1139;
 /// Declared checks per project and the rounds that ran them (P79, UI stage 7),
 /// on top of 1139.
 pub(super) const RUN_CHECKS: &str = include_str!("../run_checks/schema.sql");
+/// Schema 1140, without the owner's command domains
+/// (pots/command_domains.sql).
+pub(super) const RUN_CHECKS_SCHEMA_VERSION: i64 = 1140;
+pub(super) const COMMAND_DOMAINS: &str = include_str!("../pots/command_domains.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -147,6 +151,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         POT_REPLIES,
         POT_MESSAGE_HANDOVERS,
         RUN_CHECKS,
+        COMMAND_DOMAINS,
     ],
     steps: &[
         Step {
@@ -224,6 +229,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: POT_MESSAGE_HANDOVERS_SCHEMA_VERSION,
             sql: RUN_CHECKS,
+        },
+        Step {
+            from: RUN_CHECKS_SCHEMA_VERSION,
+            sql: COMMAND_DOMAINS,
         },
     ],
 };

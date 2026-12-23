@@ -31,3 +31,5 @@ INSERT INTO messages (id,thread_id,seq,author_kind,author_id,body,created_at,wak
 VALUES ('m1','t',1,'user',NULL,'Hello',8,NULL),('m2','t',2,'pot','p','Hi there',9,'w');
 INSERT INTO pot_handovers (id,owner_user,from_pot_id,to_kind,proposed_by,created_at,thread_id,message_id)
 VALUES ('h','alice','p','user','pot',9,'t','m1');
+INSERT INTO pot_command_domains (owner_user,domains_json,revision,updated_at)
+VALUES ('alice','["docs.example.com"]',2,9);

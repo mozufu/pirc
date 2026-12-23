@@ -119,6 +119,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: the owner's command domains
+            // (`/api/pots/settings/command-domains`, pots/command_domains.rs).
+            "potCommandDomains": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: a project's declared checks
             // (`/api/workspaces/{id}/checks`), the rounds of a run
             // (`/api/sessions/{id}/checks`, `POST` to check again),

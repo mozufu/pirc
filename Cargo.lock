@@ -2133,6 +2133,7 @@ dependencies = [
  "pirc-config",
  "pirc-migrations",
  "pirc-node",
+ "pirc-policy",
  "pirc-protocol",
  "pirc-providers",
  "pirc-release-fetch",

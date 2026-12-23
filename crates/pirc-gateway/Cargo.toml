@@ -43,6 +43,7 @@ url = "2"
 
 pirc-config = { path = "../pirc-config" }
 pirc-migrations = { path = "../pirc-migrations" }
+pirc-policy = { path = "../pirc-policy" }
 pirc-protocol = { path = "../pirc-protocol" }
 pirc-providers = { path = "../pirc-providers" }
 pirc-release-fetch = { path = "../pirc-release-fetch" }
