@@ -6492,4 +6492,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get devicePhoneLinkHint =>
       'Another way: a one-time link for the new device to open or scan.';
+
+  @override
+  String get pairLinkQr => 'QR code of the one-time pairing link';
 }

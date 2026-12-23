@@ -10981,6 +10981,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Another way: a one-time link for the new device to open or scan.'**
   String get devicePhoneLinkHint;
+
+  /// No description provided for @pairLinkQr.
+  ///
+  /// In en, this message translates to:
+  /// **'QR code of the one-time pairing link'**
+  String get pairLinkQr;
 }
 
 class _AppLocalizationsDelegate

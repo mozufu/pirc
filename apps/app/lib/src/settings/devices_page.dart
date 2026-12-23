@@ -452,7 +452,11 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                 const SizedBox(height: 12),
                 ColoredBox(
                   color: Colors.white,
-                  child: QrImageView(data: link, size: 220),
+                  child: QrImageView(
+                    data: link,
+                    size: 220,
+                    semanticsLabel: l10n.pairLinkQr,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 // Flutter Web gives a screen reader nothing of a selectable

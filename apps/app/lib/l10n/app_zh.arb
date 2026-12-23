@@ -1850,5 +1850,6 @@
   "devicePhoneQr": "Gateway 網址 {address} 的 QR 碼",
   "devicePhoneUnreachable": "手機連不到 {host}，它指的是你現在用的這台電腦。請改用手機連得到的網址開啟這個頁面，再掃描。",
   "devicePhoneNotHttps": "手機 App 需要 HTTPS，而這個頁面是 HTTP 網址。請改用 Gateway 的 HTTPS 網址開啟，再掃描。",
-  "devicePhoneLinkHint": "另一種方式：產生一次性的配對連結，讓新裝置開啟或掃描。"
+  "devicePhoneLinkHint": "另一種方式：產生一次性的配對連結，讓新裝置開啟或掃描。",
+  "pairLinkQr": "一次性配對連結的 QR 碼"
 }

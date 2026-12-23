@@ -4117,5 +4117,6 @@
     }
   },
   "devicePhoneNotHttps": "The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.",
-  "devicePhoneLinkHint": "Another way: a one-time link for the new device to open or scan."
+  "devicePhoneLinkHint": "Another way: a one-time link for the new device to open or scan.",
+  "pairLinkQr": "QR code of the one-time pairing link"
 }

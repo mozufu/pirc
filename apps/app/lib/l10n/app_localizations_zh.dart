@@ -6119,4 +6119,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get devicePhoneLinkHint => '另一種方式：產生一次性的配對連結，讓新裝置開啟或掃描。';
+
+  @override
+  String get pairLinkQr => '一次性配對連結的 QR 碼';
 }
