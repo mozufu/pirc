@@ -6212,4 +6212,75 @@ class AppLocalizationsZh extends AppLocalizations {
   String claudeCodeNotice(String node) {
     return '這個對話在 $node 上執行你自己的 Claude Code，部分 pirc 工具無法使用。';
   }
+
+  @override
+  String get claudeCodeAllowTitle => '要允許這個動作嗎？';
+
+  @override
+  String get claudeCodeAllowDangerTitle => '要允許這個可能有風險的動作嗎？';
+
+  @override
+  String get approvalLabelFileRead => '讀取檔案';
+
+  @override
+  String get claudeCodeRunReason => 'Claude Code 要求執行指令';
+
+  @override
+  String claudeCodeChangeReason(String path) {
+    return 'Claude Code 要求修改 $path';
+  }
+
+  @override
+  String claudeCodeReadReason(String path) {
+    return 'Claude Code 要求讀取 $path';
+  }
+
+  @override
+  String get claudeCodeNewSessionTitle => '要開始新的 Claude Code 工作階段嗎？';
+
+  @override
+  String get claudeCodeNewSessionMessage =>
+      'Claude Code 已經沒有這個對話的紀錄，無法從中斷處接續。pirc 裡的歷史紀錄會保留，但新的工作階段不會記得它。';
+
+  @override
+  String get claudeCodeNoNewSession => 'Claude Code 已經沒有這個對話的紀錄，也沒有開始新的工作階段。';
+
+  @override
+  String claudeCodeKeyUsed(String source) {
+    return '這次執行使用 API 金鑰（$source），費用記在該金鑰上，而不是 Claude 訂閱。';
+  }
+
+  @override
+  String get claudeCodeSignedOut =>
+      '這台主機上的 Claude Code 尚未登入，或登入已過期。請在該主機開啟終端機並在那裡登入。';
+
+  @override
+  String get claudeCodeBilling => 'Claude Code 的要求因帳務問題被拒絕。';
+
+  @override
+  String get claudeCodeNoAnswer => 'Anthropic 的服務沒有回應 Claude Code。';
+
+  @override
+  String get claudeCodeRequestFailed => 'Claude Code 的要求失敗。';
+
+  @override
+  String get claudeCodeLimitReached => '已達到 Claude Code 的用量上限。';
+
+  @override
+  String get claudeCodeLimitClose => 'Claude Code 快要達到用量上限。';
+
+  @override
+  String claudeCodeLimitResets(String time) {
+    return '$time 重置。';
+  }
+
+  @override
+  String claudeCodeUsage(String input, String cached, String output) {
+    return 'Claude Code：輸入 $input 個 token（其中 $cached 個來自快取），輸出 $output 個 token。';
+  }
+
+  @override
+  String claudeCodeUsageCost(String cost) {
+    return '它自己估算目前的費用是 $cost，這不是帳單。';
+  }
 }

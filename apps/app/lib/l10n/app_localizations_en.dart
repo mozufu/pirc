@@ -6589,4 +6589,79 @@ class AppLocalizationsEn extends AppLocalizations {
   String claudeCodeNotice(String node) {
     return 'This conversation runs your own Claude Code on $node. Some pirc tools are not available in it.';
   }
+
+  @override
+  String get claudeCodeAllowTitle => 'Allow this action?';
+
+  @override
+  String get claudeCodeAllowDangerTitle =>
+      'Allow a potentially dangerous action?';
+
+  @override
+  String get approvalLabelFileRead => 'File read';
+
+  @override
+  String get claudeCodeRunReason => 'Claude Code asks to run a command';
+
+  @override
+  String claudeCodeChangeReason(String path) {
+    return 'Claude Code asks to change $path';
+  }
+
+  @override
+  String claudeCodeReadReason(String path) {
+    return 'Claude Code asks to read $path';
+  }
+
+  @override
+  String get claudeCodeNewSessionTitle => 'Start a new Claude Code session?';
+
+  @override
+  String get claudeCodeNewSessionMessage =>
+      'Claude Code no longer has the transcript of this conversation, so it cannot continue where it left off. The history in pirc stays, but a new session will not remember it.';
+
+  @override
+  String get claudeCodeNoNewSession =>
+      'Claude Code no longer has the transcript of this conversation, and no new session was started.';
+
+  @override
+  String claudeCodeKeyUsed(String source) {
+    return 'This run uses an API key ($source), and is billed to it rather than to a Claude subscription.';
+  }
+
+  @override
+  String get claudeCodeSignedOut =>
+      'Claude Code is not signed in on this node, or its sign-in expired. Open a terminal on the node and sign in there.';
+
+  @override
+  String get claudeCodeBilling =>
+      'Claude Code\'s request was refused for billing.';
+
+  @override
+  String get claudeCodeNoAnswer =>
+      'Anthropic\'s service did not answer Claude Code.';
+
+  @override
+  String get claudeCodeRequestFailed => 'Claude Code\'s request failed.';
+
+  @override
+  String get claudeCodeLimitReached => 'Claude Code\'s usage limit is reached.';
+
+  @override
+  String get claudeCodeLimitClose => 'Claude Code is close to its usage limit.';
+
+  @override
+  String claudeCodeLimitResets(String time) {
+    return 'It resets at $time.';
+  }
+
+  @override
+  String claudeCodeUsage(String input, String cached, String output) {
+    return 'Claude Code: $input input tokens ($cached from its cache), $output output tokens.';
+  }
+
+  @override
+  String claudeCodeUsageCost(String cost) {
+    return 'Its own estimate of the cost so far: $cost, not a bill.';
+  }
 }

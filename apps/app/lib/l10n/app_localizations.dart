@@ -11143,6 +11143,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This conversation runs your own Claude Code on {node}. Some pirc tools are not available in it.'**
   String claudeCodeNotice(String node);
+
+  /// No description provided for @claudeCodeAllowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow this action?'**
+  String get claudeCodeAllowTitle;
+
+  /// No description provided for @claudeCodeAllowDangerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow a potentially dangerous action?'**
+  String get claudeCodeAllowDangerTitle;
+
+  /// No description provided for @approvalLabelFileRead.
+  ///
+  /// In en, this message translates to:
+  /// **'File read'**
+  String get approvalLabelFileRead;
+
+  /// No description provided for @claudeCodeRunReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code asks to run a command'**
+  String get claudeCodeRunReason;
+
+  /// No description provided for @claudeCodeChangeReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code asks to change {path}'**
+  String claudeCodeChangeReason(String path);
+
+  /// No description provided for @claudeCodeReadReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code asks to read {path}'**
+  String claudeCodeReadReason(String path);
+
+  /// No description provided for @claudeCodeNewSessionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a new Claude Code session?'**
+  String get claudeCodeNewSessionTitle;
+
+  /// No description provided for @claudeCodeNewSessionMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code no longer has the transcript of this conversation, so it cannot continue where it left off. The history in pirc stays, but a new session will not remember it.'**
+  String get claudeCodeNewSessionMessage;
+
+  /// No description provided for @claudeCodeNoNewSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code no longer has the transcript of this conversation, and no new session was started.'**
+  String get claudeCodeNoNewSession;
+
+  /// No description provided for @claudeCodeKeyUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'This run uses an API key ({source}), and is billed to it rather than to a Claude subscription.'**
+  String claudeCodeKeyUsed(String source);
+
+  /// No description provided for @claudeCodeSignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code is not signed in on this node, or its sign-in expired. Open a terminal on the node and sign in there.'**
+  String get claudeCodeSignedOut;
+
+  /// No description provided for @claudeCodeBilling.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code\'s request was refused for billing.'**
+  String get claudeCodeBilling;
+
+  /// No description provided for @claudeCodeNoAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'Anthropic\'s service did not answer Claude Code.'**
+  String get claudeCodeNoAnswer;
+
+  /// No description provided for @claudeCodeRequestFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code\'s request failed.'**
+  String get claudeCodeRequestFailed;
+
+  /// No description provided for @claudeCodeLimitReached.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code\'s usage limit is reached.'**
+  String get claudeCodeLimitReached;
+
+  /// No description provided for @claudeCodeLimitClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code is close to its usage limit.'**
+  String get claudeCodeLimitClose;
+
+  /// No description provided for @claudeCodeLimitResets.
+  ///
+  /// In en, this message translates to:
+  /// **'It resets at {time}.'**
+  String claudeCodeLimitResets(String time);
+
+  /// No description provided for @claudeCodeUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code: {input} input tokens ({cached} from its cache), {output} output tokens.'**
+  String claudeCodeUsage(String input, String cached, String output);
+
+  /// No description provided for @claudeCodeUsageCost.
+  ///
+  /// In en, this message translates to:
+  /// **'Its own estimate of the cost so far: {cost}, not a bill.'**
+  String claudeCodeUsageCost(String cost);
 }
 
 class _AppLocalizationsDelegate

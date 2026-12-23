@@ -9,6 +9,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../format.dart';
+import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
@@ -1138,7 +1140,10 @@ class AssistantMessage extends StatelessWidget {
             padding: const EdgeInsets.only(top: PircSpacing.stackXs),
             child: Text(
               failed
-                  ? (message.errorMessage ?? l10n.turnFailed)
+                  ? switch (message.errorMessage) {
+                      null => l10n.turnFailed,
+                      final error => claudeCodeText(context, error),
+                    }
                   : l10n.turnStopped,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: failed ? colors['status.danger'] : colors['text.muted'],
@@ -1342,7 +1347,13 @@ class SystemEvent extends StatelessWidget {
       _ => colors['text.muted'],
     };
     final label = message.label;
-    final content = message.content.trim();
+    var content = message.content.trim();
+    if (message.systemKind == 'notice') {
+      content = claudeCodeText(context, content);
+    }
+    if (message.claudeUsage case final usage?) {
+      return _ClaudeCodeUsageLine(usage: usage);
+    }
     return Center(
       child: Text(
         [?label, if (content.isNotEmpty) content].join(' · '),
@@ -1350,6 +1361,38 @@ class SystemEvent extends StatelessWidget {
         maxLines: 4,
         overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+/// What a turn of Claude Code used. The figures are its own: these requests
+/// do not pass through pirc, and the cost is an estimate, not a bill.
+class _ClaudeCodeUsageLine extends StatelessWidget {
+  const _ClaudeCodeUsageLine({required this.usage});
+
+  final ClaudeCodeUsage usage;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cost = usage.estimatedCostUsd;
+    return Center(
+      child: Text(
+        [
+          l10n.claudeCodeUsage(
+            grouped(context, usage.totalInputTokens),
+            grouped(context, usage.cacheReadTokens),
+            grouped(context, usage.outputTokens),
+          ),
+          if (cost != null)
+            l10n.claudeCodeUsageCost('\$${cost.toStringAsFixed(4)}'),
+        ].join(sentenceGap(l10n)),
+        key: const ValueKey('claude-code-usage'),
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: PircColorTokens.of(context)['text.muted'],
+        ),
       ),
     );
   }

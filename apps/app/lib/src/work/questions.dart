@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../claude_code.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -180,6 +181,11 @@ class _QuestionList extends ConsumerWidget {
         ) ??
         const <Interaction>[];
     final questions = ref.watch(questionsProvider(sessionId));
+    final claude = ref.watch(
+      sessionControllerProvider(
+        sessionId,
+      ).select((view) => isClaudeCodeSession(view.state)),
+    );
     final cards = <Widget>[];
     final resolved = <Widget>[];
     for (final interaction in interactions) {
@@ -187,7 +193,11 @@ class _QuestionList extends ConsumerWidget {
         final summary = questions.answers[interaction.id];
         if (summary != null) {
           resolved.add(
-            _ResolvedLine(interaction: interaction, summary: summary),
+            _ResolvedLine(
+              interaction: interaction,
+              summary: summary,
+              claudeCode: claude,
+            ),
           );
         } else {
           cards.add(
@@ -203,13 +213,16 @@ class _QuestionList extends ConsumerWidget {
           _ResolvedLine(
             interaction: interaction,
             summary: questions.answers[interaction.id],
+            claudeCode: claude,
           ),
         );
       }
     }
     for (final interaction in questions.ended.values) {
       if (!interactions.any((it) => it.id == interaction.id)) {
-        resolved.add(_ResolvedLine(interaction: interaction));
+        resolved.add(
+          _ResolvedLine(interaction: interaction, claudeCode: claude),
+        );
       }
     }
     if (cards.isEmpty && resolved.isEmpty) return const SizedBox.shrink();
@@ -223,9 +236,14 @@ class _QuestionList extends ConsumerWidget {
 /// One ended question: the normal answered line for this device's answer,
 /// otherwise how and where it ended.
 class _ResolvedLine extends ConsumerWidget {
-  const _ResolvedLine({required this.interaction, this.summary});
+  const _ResolvedLine({
+    required this.interaction,
+    this.summary,
+    required this.claudeCode,
+  });
   final Interaction interaction;
   final String? summary;
+  final bool claudeCode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -238,19 +256,23 @@ class _ResolvedLine extends ConsumerWidget {
     final combined =
         summary != null || (mine && interaction.status == 'answered');
     final time = interaction.resolvedAt;
+    final title = questionTitle(
+      l10n,
+      interaction.title,
+      claudeCode: claudeCode,
+    );
     final watcher = by == null ? null : ref.read(clockProvider)();
     final String status;
     final IconData icon;
     final Color color;
     if (summary != null) {
-      status = '${questionTitle(l10n, interaction.title)} · $summary';
+      status = '$title · $summary';
       icon = LucideIcons.check;
       color = colors['status.success'];
     } else {
       switch (interaction.status) {
         case 'answered' when mine:
-          status =
-              '${questionTitle(l10n, interaction.title)} · ${l10n.questionAnswered}';
+          status = '$title · ${l10n.questionAnswered}';
           icon = LucideIcons.check;
           color = colors['status.success'];
         case 'answered':
@@ -273,7 +295,7 @@ class _ResolvedLine extends ConsumerWidget {
           icon = LucideIcons.refreshCw;
           color = colors['text.muted'];
         default:
-          status = l10n.questionEnded(questionTitle(l10n, interaction.title));
+          status = l10n.questionEnded(title);
           icon = LucideIcons.circleHelp;
           color = colors['text.muted'];
       }
@@ -291,7 +313,7 @@ class _ResolvedLine extends ConsumerWidget {
               children: [
                 if (!combined)
                   Text(
-                    questionTitle(l10n, interaction.title),
+                    title,
                     style: text,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -393,6 +415,11 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     final expired = _expired;
     final enabled = !sending && !expired;
     final error = questions.errors[_q.id];
+    final claude = ref.watch(
+      sessionControllerProvider(
+        widget.sessionId,
+      ).select((view) => isClaudeCodeSession(view.state)),
+    );
 
     Widget body;
     Map<String, Object?>? answer;
@@ -556,7 +583,7 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          questionTitle(l10n, _q.title),
+                          questionTitle(l10n, _q.title, claudeCode: claude),
                           style: text.titleMedium,
                         ),
                         if (_q.description?.isNotEmpty ?? false)

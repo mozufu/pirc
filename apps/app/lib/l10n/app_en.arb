@@ -4189,5 +4189,72 @@
         "type": "String"
       }
     }
+  },
+  "claudeCodeAllowTitle": "Allow this action?",
+  "claudeCodeAllowDangerTitle": "Allow a potentially dangerous action?",
+  "approvalLabelFileRead": "File read",
+  "claudeCodeRunReason": "Claude Code asks to run a command",
+  "claudeCodeChangeReason": "Claude Code asks to change {path}",
+  "@claudeCodeChangeReason": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeCodeReadReason": "Claude Code asks to read {path}",
+  "@claudeCodeReadReason": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeCodeNewSessionTitle": "Start a new Claude Code session?",
+  "claudeCodeNewSessionMessage": "Claude Code no longer has the transcript of this conversation, so it cannot continue where it left off. The history in pirc stays, but a new session will not remember it.",
+  "claudeCodeNoNewSession": "Claude Code no longer has the transcript of this conversation, and no new session was started.",
+  "claudeCodeKeyUsed": "This run uses an API key ({source}), and is billed to it rather than to a Claude subscription.",
+  "@claudeCodeKeyUsed": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeCodeSignedOut": "Claude Code is not signed in on this node, or its sign-in expired. Open a terminal on the node and sign in there.",
+  "claudeCodeBilling": "Claude Code's request was refused for billing.",
+  "claudeCodeNoAnswer": "Anthropic's service did not answer Claude Code.",
+  "claudeCodeRequestFailed": "Claude Code's request failed.",
+  "claudeCodeLimitReached": "Claude Code's usage limit is reached.",
+  "claudeCodeLimitClose": "Claude Code is close to its usage limit.",
+  "claudeCodeLimitResets": "It resets at {time}.",
+  "@claudeCodeLimitResets": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeCodeUsage": "Claude Code: {input} input tokens ({cached} from its cache), {output} output tokens.",
+  "@claudeCodeUsage": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "cached": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeCodeUsageCost": "Its own estimate of the cost so far: {cost}, not a bill.",
+  "@claudeCodeUsageCost": {
+    "placeholders": {
+      "cost": {
+        "type": "String"
+      }
+    }
   }
 }
