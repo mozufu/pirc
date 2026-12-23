@@ -1378,3 +1378,35 @@ async fn ask_user_question_names_the_language_the_agent_started_with() {
             .await;
     }
 }
+
+/// `set_thinking` is narrowed to the pot's main model once; what a later
+/// `pot.context` says does not change the definition the session has.
+#[tokio::test]
+async fn set_thinking_is_narrowed_to_the_main_model_once() {
+    use crate::features::pot::autonomy::{ThinkingChoices, narrow_thinking, set_thinking_tool};
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::new(Vec::new());
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            let context =
+                |model: &str| json!({ "models": { "main": { "provider": "fake", "model": model } } });
+            let levels = |choices: &ThinkingChoices| {
+                set_thinking_tool(choices.clone()).parameters()["properties"]["level"]["enum"]
+                    .clone()
+            };
+            // The catalog's `main` does not reason.
+            let choices = ThinkingChoices::default();
+            narrow_thinking(&agent, &context("main"), &choices);
+            assert_eq!(levels(&choices), json!(["off"]));
+            narrow_thinking(&agent, &context("another"), &choices);
+            assert_eq!(levels(&choices), json!(["off"]));
+            // A model the catalog does not have leaves every level.
+            let choices = ThinkingChoices::default();
+            narrow_thinking(&agent, &context("another"), &choices);
+            assert_eq!(levels(&choices).as_array().unwrap().len(), 7);
+        })
+        .await;
+}

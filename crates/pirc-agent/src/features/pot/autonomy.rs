@@ -4,14 +4,17 @@
 //! Gateway as a `pot.*` operation; the Gateway finds the pot from the session,
 //! so the agent never names one.
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 
+use pirc_protocol::Model;
 use serde_json::{Map, Value, json};
 
 use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::agent::Agent;
 use crate::channels::process_gateway;
+use crate::tools::prompts::PromptVar;
 use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, require_string, string_or};
 
 /// The pot's own range for `set_autonomy`: 1 hour to 30 days.
@@ -23,6 +26,14 @@ const MAX_NOTE: usize = 4_000;
 pub const SET_AUTONOMY_TOOL: &str = "set_autonomy";
 pub const REMIND_ME_TOOL: &str = "remind_me";
 pub const SET_THINKING_TOOL: &str = "set_thinking";
+
+/// Every thinking level, lowest first.
+const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// The definition of `set_thinking` for the pot's main model: set once, when
+/// that model is first known, so it stays as it was for the whole session.
+/// Unset, every level is listed.
+pub type ThinkingChoices = Rc<OnceCell<ToolSpec>>;
 
 fn duration(seconds: i64) -> String {
     let (count, unit) = if seconds % 86_400 == 0 {
@@ -80,7 +91,6 @@ fn reminder(args: &Map<String, Value>) -> Result<(i64, String), String> {
 
 /// `level` and its reason; only a pot with automatic thinking gets to ask.
 fn thinking(args: &Map<String, Value>) -> Result<(String, String), String> {
-    const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
     let level = args
         .get("level")
         .and_then(Value::as_str)
@@ -153,6 +163,43 @@ pub fn remember_models(agent: &Agent, context: &Value) {
     }
 }
 
+/// The levels the main model of a `pot.context` answer offers, or every level
+/// when the catalog does not have that model.
+fn main_model_levels(agent: &Agent, context: &Value) -> Vec<&'static str> {
+    let main = &context["models"]["main"];
+    let text = |key: &str| main[key].as_str().filter(|value| !value.is_empty());
+    let resolved = text("provider")
+        .zip(text("model"))
+        .and_then(|(provider, id)| {
+            agent
+                .resolve_model(Some((provider.to_owned(), id.to_owned())))
+                .ok()
+        });
+    offered_levels(resolved.as_ref().map(|resolved| &resolved.model))
+}
+
+/// `off` and the levels `model` has, or every level for an unknown model.
+fn offered_levels(model: Option<&Model>) -> Vec<&'static str> {
+    match model {
+        Some(model) => std::iter::once("off")
+            .chain(
+                model
+                    .thinking_levels()
+                    .into_iter()
+                    .map(|level| level.as_str()),
+            )
+            .collect(),
+        None => LEVELS.to_vec(),
+    }
+}
+
+/// Narrow `set_thinking` to the pot's main model. Only the first call counts.
+/// The Gateway still takes every level: a later wake may run on a fallback
+/// model, and a request uses the nearest level its model has.
+pub fn narrow_thinking(agent: &Agent, context: &Value, choices: &ThinkingChoices) {
+    choices.get_or_init(|| thinking_spec(&main_model_levels(agent, context)));
+}
+
 /// Tell the Gateway which fallback is active. Best effort: the model switch
 /// already happened, and the next wake carries the model either way.
 pub fn report_fallback(from: Option<&(String, String)>, to: &(String, String), reason: &str) {
@@ -181,8 +228,11 @@ pub fn remind_me_tool() -> Rc<dyn Tool> {
     Rc::new(RemindMeTool::new())
 }
 
-pub fn set_thinking_tool() -> Rc<dyn Tool> {
-    Rc::new(ThinkingTool::new())
+pub fn set_thinking_tool(choices: ThinkingChoices) -> Rc<dyn Tool> {
+    Rc::new(ThinkingTool {
+        every_level: thinking_spec(&LEVELS),
+        narrowed: choices,
+    })
 }
 
 struct AutonomyTool {
@@ -279,31 +329,40 @@ impl RemindMeTool {
     }
 }
 
+/// The definition of `set_thinking` offering `levels`.
+fn thinking_spec(levels: &[&str]) -> ToolSpec {
+    let listed = match levels.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => levels.join(", "),
+    };
+    ToolSpec::with_values(
+        SET_THINKING_TOOL,
+        &[("levels", PromptVar::Text(&listed))],
+        json!({
+            "type": "object",
+            "properties": {
+                "level": {
+                    "type": "string",
+                    "enum": levels,
+                    "description": "The thinking level for your next wakes",
+                },
+                "reason": { "type": "string", "description": "Why this level is right now" },
+            },
+            "required": ["level", "reason"],
+            "additionalProperties": false,
+        }),
+        result_schema(SET_THINKING_TOOL),
+    )
+}
+
 struct ThinkingTool {
-    spec: ToolSpec,
+    every_level: ToolSpec,
+    narrowed: ThinkingChoices,
 }
 
 impl ThinkingTool {
-    fn new() -> Self {
-        Self {
-            spec: ToolSpec::new(
-                SET_THINKING_TOOL,
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "level": {
-                            "type": "string",
-                            "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-                            "description": "The thinking level for your next wakes",
-                        },
-                        "reason": { "type": "string", "description": "Why this level is right now" },
-                    },
-                    "required": ["level", "reason"],
-                    "additionalProperties": false,
-                }),
-                result_schema(SET_THINKING_TOOL),
-            ),
-        }
+    fn spec(&self) -> &ToolSpec {
+        self.narrowed.get().unwrap_or(&self.every_level)
     }
 
     async fn run(&self, args: Map<String, Value>, ctx: ToolContext) -> Result<ToolResult, String> {
@@ -371,16 +430,16 @@ impl Tool for RemindMeTool {
 
 impl Tool for ThinkingTool {
     fn name(&self) -> &str {
-        self.spec.name
+        self.spec().name
     }
     fn description(&self) -> &str {
-        &self.spec.description
+        &self.spec().description
     }
     fn parameters(&self) -> &Map<String, Value> {
-        &self.spec.parameters
+        &self.spec().parameters
     }
     fn result_schema(&self) -> Option<&Value> {
-        self.spec.result_schema.as_ref()
+        self.spec().result_schema.as_ref()
     }
     fn execute<'a>(
         &'a self,
@@ -436,7 +495,7 @@ mod tests {
         for tool in [
             set_autonomy_tool() as Rc<dyn Tool>,
             remind_me_tool(),
-            set_thinking_tool(),
+            set_thinking_tool(Default::default()),
         ] {
             assert!(!tool.description().is_empty(), "{}", tool.name());
             assert_eq!(tool.parameters()["type"], "object");
@@ -448,7 +507,61 @@ mod tests {
             json!(["integer", "null"])
         );
         assert_eq!(remind_me_tool().name(), REMIND_ME_TOOL);
-        assert_eq!(set_thinking_tool().name(), SET_THINKING_TOOL);
+        assert_eq!(
+            set_thinking_tool(Default::default()).name(),
+            SET_THINKING_TOOL
+        );
+    }
+
+    #[test]
+    fn the_listed_levels_are_those_of_the_model() {
+        let model = |extra: Value| -> Model {
+            let mut model = json!({ "id": "m" });
+            for (key, value) in extra.as_object().unwrap() {
+                model[key] = value.clone();
+            }
+            serde_json::from_value(model).unwrap()
+        };
+        let offered = |extra| offered_levels(Some(&model(extra)));
+        assert_eq!(
+            offered(json!({ "reasoning": true })),
+            ["off", "minimal", "low", "medium", "high"]
+        );
+        assert_eq!(
+            offered(json!({ "reasoning": true,
+                "thinkingLevelMap": { "minimal": null, "xhigh": "xhigh", "max": "max" } })),
+            ["off", "low", "medium", "high", "xhigh", "max"]
+        );
+        assert_eq!(
+            offered(json!({ "reasoning": true, "thinkingLevelMap": { "max": "max" } })),
+            ["off", "minimal", "low", "medium", "high", "max"]
+        );
+        assert_eq!(offered(json!({})), ["off"]);
+        assert_eq!(offered_levels(None), LEVELS);
+    }
+
+    #[test]
+    fn set_thinking_lists_the_levels_it_is_given() {
+        let choices = ThinkingChoices::default();
+        let tool = set_thinking_tool(choices.clone());
+        let listed = |tool: &Rc<dyn Tool>| {
+            (
+                tool.description().to_owned(),
+                tool.parameters()["properties"]["level"]["enum"].clone(),
+            )
+        };
+        // Until the model is known, every level.
+        let (description, levels) = listed(&tool);
+        assert!(
+            description.contains("off, minimal, low, medium, high, xhigh or max."),
+            "{description}"
+        );
+        assert_eq!(levels, json!(LEVELS));
+        assert!(choices.set(thinking_spec(&["off", "high", "max"])).is_ok());
+        let (description, levels) = listed(&tool);
+        assert!(description.contains("wakes: off, high or max."));
+        assert_eq!(levels, json!(["off", "high", "max"]));
+        assert!(thinking_spec(&["off"]).description.contains("wakes: off."));
     }
 
     #[tokio::test]

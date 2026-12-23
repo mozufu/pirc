@@ -30,10 +30,13 @@ mod result_tests;
 mod send;
 mod work;
 
-pub struct PotFeature;
+#[derive(Default)]
+pub struct PotFeature {
+    thinking: autonomy::ThinkingChoices,
+}
 
 pub fn feature() -> Rc<dyn Feature> {
-    Rc::new(PotFeature)
+    Rc::new(PotFeature::default())
 }
 
 /// The shape of `tool`'s result data, from the definition the Gateway's answers
@@ -196,7 +199,11 @@ pub fn identity_section(context: &Value) -> Result<PromptSection, String> {
     ))
 }
 
-async fn load(agent: &Rc<Agent>, signal: &AbortSignal) -> Result<PromptSection, String> {
+async fn load(
+    agent: &Rc<Agent>,
+    signal: &AbortSignal,
+    thinking: &autonomy::ThinkingChoices,
+) -> Result<PromptSection, String> {
     let gateway = process_gateway().ok_or("this pot has no Gateway connection")?;
     let timeout = AbortController::child_of(signal);
     let timer = {
@@ -213,6 +220,7 @@ async fn load(agent: &Rc<Agent>, signal: &AbortSignal) -> Result<PromptSection, 
     timer.abort();
     let context = answer.map_err(|error| error.message().to_owned())?;
     autonomy::remember_models(agent, &context);
+    autonomy::narrow_thinking(agent, &context, thinking);
     identity_section(&context)
 }
 
@@ -249,7 +257,7 @@ impl Feature for PotFeature {
             let mut tools = vec![
                 autonomy::set_autonomy_tool(),
                 autonomy::remind_me_tool(),
-                autonomy::set_thinking_tool(),
+                autonomy::set_thinking_tool(self.thinking.clone()),
                 send::tool(),
             ];
             tools.extend(work::tools());
@@ -283,7 +291,7 @@ impl Feature for PotFeature {
             if !agent.config().mode().pot {
                 return Ok(None);
             }
-            let section = load(agent, signal)
+            let section = load(agent, signal, &self.thinking)
                 .await
                 .map_err(|error| format!("Your pot identity could not be loaded: {error}"))?;
             Ok(Some(BeforeStart {

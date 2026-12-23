@@ -28,7 +28,7 @@ fn pot_tools() -> Vec<Rc<dyn Tool>> {
     let mut tools = vec![
         autonomy::set_autonomy_tool(),
         autonomy::remind_me_tool(),
-        autonomy::set_thinking_tool(),
+        autonomy::set_thinking_tool(Default::default()),
         send::tool(),
     ];
     tools.extend(work::tools());

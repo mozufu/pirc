@@ -73,6 +73,18 @@ async fn a_pot_stores_the_max_thinking_level() {
         )
         .unwrap()
     };
+    // Every level is taken, whichever the main model offers: a later wake
+    // may run on a fallback model, and a request uses its nearest level.
+    for level in ["off", "minimal", "low", "medium", "high", "xhigh"] {
+        let chosen = op(
+            &w,
+            "pot.thinking.set",
+            json!({ "level": level, "reason": "a task" }),
+        )
+        .await;
+        assert_eq!(chosen["level"], level);
+        assert_eq!(stored(&w.app.db.lock()), level);
+    }
     let chosen = op(
         &w,
         "pot.thinking.set",
