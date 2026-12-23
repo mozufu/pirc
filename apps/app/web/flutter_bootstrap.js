@@ -3,6 +3,20 @@
 
 // Bootstrap configuration lives in this external file, never inline in
 // index.html: the page's Content-Security-Policy allows no inline scripts.
+
+// The one page the app may frame: the sandboxed page that shows agent HTML
+// (web/sandbox.html, lib/src/web_document_frame.dart). A policy source cannot
+// name a path without a host, which only the running page knows, so this part
+// of the page's Content-Security-Policy is added here, before the app runs. It
+// also keeps the frame on that page: a document in it cannot move the frame to
+// another address. index.html holds the rest of the policy.
+{
+  const framePolicy = document.createElement('meta');
+  framePolicy.httpEquiv = 'Content-Security-Policy';
+  framePolicy.content = `frame-src ${new URL('sandbox.html', document.baseURI).href}`;
+  document.head.append(framePolicy);
+}
+
 _flutter.loader.load({
   // No `serviceWorkerSettings`: Flutter's own worker is disabled at build time
   // (tool/build_web.sh). The app's worker is registered below.

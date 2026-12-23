@@ -38,8 +38,12 @@ const CACHE = CACHE_PREFIX + BUILD;
 const SHELL = 'index.html';
 /** How long a navigation waits for the network before the cached page is used. */
 const NAVIGATION_WAIT_MS = 3000;
-/** What the Gateway and the proxy answer themselves: never intercepted. */
-const NOT_OURS = ['api/', 'node/', '_pirc_auth'];
+/** What the worker never intercepts, and what is no window of the app: what the
+ * Gateway and the proxy answer themselves, and the sandboxed page for agent
+ * HTML. That page is framed with no origin, so no worker serves it; opened by
+ * its address it must come from the network with its own headers, and never be
+ * answered with the cached app. */
+const NOT_OURS = ['api/', 'node/', '_pirc_auth', 'sandbox.html'];
 
 const configured = MANIFEST !== null;
 

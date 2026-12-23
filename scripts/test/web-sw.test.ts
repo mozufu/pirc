@@ -37,6 +37,7 @@ const BUNDLE = [
   'fonts/roboto/v30/a.woff2',
   'fonts/LICENSE.txt',
   'fonts/SHA256SUMS',
+  'sandbox.html',
 ];
 
 function makeBundle(root: string, tag = 'one'): void {
@@ -365,6 +366,8 @@ describe('the generated worker', () => {
     expect(all).not.toContain('canvaskit/canvaskit.js.symbols');
     expect(all).not.toContain('fonts/LICENSE.txt');
     expect(all).not.toContain('sw.js');
+    // The frame for agent HTML has headers of its own from the server.
+    expect(all).not.toContain('sandbox.html');
     // Nothing of the Gateway is a file of the build.
     expect(all.some((name) => name.startsWith('api/') || name.startsWith('node/'))).toBe(false);
   });
@@ -523,6 +526,21 @@ describe('what it answers', () => {
     for (const request of untouched)
       expect((await s.dispatch('fetch', { request })).handled).toBe(false);
     expect(s.fetched).toEqual([]);
+  });
+
+  it('never answers the frame page, online or offline', async () => {
+    const s = await installed();
+    const offline = scope(source, () => new TypeError('Failed to fetch'));
+    for (const [name, cache] of s.stores) offline.stores.set(name, cache);
+    for (const worker of [s, offline]) {
+      for (const request of [
+        worker.request('/sandbox.html', { mode: 'navigate' }),
+        worker.request('/sandbox.html?x=1', { mode: 'navigate' }),
+        worker.request('/sandbox.html'),
+      ])
+        expect((await worker.dispatch('fetch', { request })).handled).toBe(false);
+      expect(worker.fetched).toEqual([]);
+    }
   });
 
   it('opens a page from the network first, and does not store what it got', async () => {

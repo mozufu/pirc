@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pirc document</title>
+    <!--
+    The sandboxed page that shows HTML an agent wrote (P15). The app frames it
+    with `sandbox="allow-scripts"` (lib/src/web_document_frame.dart), so its
+    origin is opaque: the document in it reaches no cookie, storage or API of the
+    app. The web server sends this one file with headers of its own
+    (nix/module.nix, docs/deploy/reverse-proxy.md):
+
+        Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'
+        Connection-Allowlist: ()
+
+    The frame never gets network. The policy below stops what a document would
+    load; connection hints, prerendering and WebRTC are not the subject of any
+    such policy, and the Connection-Allowlist header stops those. So the script
+    runs before the policy and has the browser show that the header is in force:
+    a document is accepted only when it is, and refused otherwise.
+
+    It talks to the app that framed it and to nothing else: it says `ready` or
+    `refused`, takes one document with a port, and sends the document's height
+    down that port. The document runs in this page, so the app believes nothing
+    of what is said here beyond a height it clamps.
+  -->
+    <script>
+      'use strict';
+      (() => {
+        // Opened by its address, or framed without the sandbox, this page would
+        // be on the app's own origin: it then does nothing at all.
+        const parent = window.parent;
+        if (parent === window || window.origin !== 'null') return;
+
+        // Asked before the policy below is in force, so only the
+        // Connection-Allowlist header can refuse it.
+        const cutOff = fetch(location.href, { mode: 'no-cors', cache: 'no-store' }).then(
+          () => false,
+          () => true,
+        );
+        // Where WebRTC is allowed the browser finds a candidate of this machine
+        // at once, with no server asked.
+        const noWebRtc = new Promise((resolve) => {
+          let connection;
+          const done = (answer) => {
+            connection?.close();
+            resolve(answer);
+          };
+          try {
+            connection = new RTCPeerConnection();
+            connection.onicecandidate = () => done(false);
+            connection.onicegatheringstatechange = () => {
+              if (connection.iceGatheringState === 'complete') done(false);
+            };
+            connection.createDataChannel('probe');
+            connection.setLocalDescription().catch(() => done(false));
+            setTimeout(done, 500, true);
+          } catch {
+            done(false);
+          }
+        });
+        const parsed = new Promise((resolve) =>
+          addEventListener('DOMContentLoaded', resolve, { once: true }),
+        );
+
+        // One document, from the app, once. `location.origin` is that of the
+        // address this file was served from, which is the app's.
+        const take = (event) => {
+          if (event.source !== parent || event.origin !== location.origin) return;
+          const data = event.data;
+          const port = event.ports[0];
+          if (data?.type !== 'pirc:document' || typeof data.html !== 'string' || !port) return;
+          removeEventListener('message', take);
+          show(data.html, port);
+        };
+
+        const show = (html, port) => {
+          const send = port.postMessage.bind(port);
+          document.open();
+          // Standards mode, whether or not the document names a doctype: in
+          // quirks mode the root fills the frame and no height could be told.
+          document.write('<!DOCTYPE html>');
+          document.write(html);
+          document.close();
+          let last;
+          const measure = () => {
+            const root = document.documentElement;
+            if (!root) return;
+            const height = Math.ceil(
+              root.scrollHeight > root.clientHeight
+                ? root.scrollHeight
+                : root.getBoundingClientRect().height,
+            );
+            if (height !== last) send({ height: (last = height) });
+          };
+          if (document.documentElement)
+            new ResizeObserver(measure).observe(document.documentElement);
+        };
+
+        Promise.all([cutOff, noWebRtc, parsed]).then(([offline, silent]) => {
+          const say = (state) => parent.postMessage({ type: 'pirc:frame', state }, location.origin);
+          if (!offline || !silent) return say('refused');
+          addEventListener('message', take);
+          say('ready');
+        });
+      })();
+    </script>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; child-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+  </head>
+  <body></body>
+</html>

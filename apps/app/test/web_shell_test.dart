@@ -84,6 +84,74 @@ void main() {
     expect(index, contains("worker-src 'self'"));
   });
 
+  test('the app may frame sandbox.html and no other page', () {
+    // A source cannot name a path without the host, so the bootstrap adds the
+    // directive.
+    expect(
+      bootstrap,
+      contains(
+        r"`frame-src ${new URL('sandbox.html', document.baseURI).href}`",
+      ),
+    );
+    expect(bootstrap, contains("httpEquiv = 'Content-Security-Policy'"));
+    expect(
+      bootstrap.indexOf('document.head.append(framePolicy)'),
+      lessThan(bootstrap.indexOf('_flutter.loader.load(')),
+    );
+    expect(policy(), isNot(contains('frame-src')));
+  });
+
+  test('the sandboxed page takes a document only when cut off', () {
+    final page = File('web/sandbox.html').readAsStringSync();
+    final markup = page.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+    final meta = RegExp(
+      r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"',
+    ).allMatches(markup).toList();
+    expect(meta, hasLength(1));
+    // One script, ahead of the policy: the fetch it asks first must be the
+    // Connection-Allowlist header's to refuse.
+    expect(RegExp(r'<script\b').allMatches(markup), hasLength(1));
+    expect(markup.indexOf('<script>'), lessThan(meta.single.start));
+    final directives = {
+      for (final part in meta.single.group(1)!.split(';'))
+        part.trim().split(' ').first: part.trim().split(' ').skip(1).toList(),
+    };
+    expect(directives['default-src'], ["'none'"]);
+    for (final name in [
+      'connect-src',
+      'child-src',
+      'frame-src',
+      'worker-src',
+      'object-src',
+      'manifest-src',
+      'form-action',
+      'base-uri',
+    ]) {
+      expect(directives[name], ["'none'"], reason: name);
+    }
+    for (final entry in directives.entries) {
+      for (final source in entry.value) {
+        expect(
+          source,
+          isIn(["'none'", "'unsafe-inline'", 'data:', 'blob:']),
+          reason: entry.key,
+        );
+      }
+    }
+    expect(
+      markup,
+      contains("if (parent === window || window.origin !== 'null') return;"),
+    );
+    expect(markup, contains("if (!offline || !silent) return say('refused');"));
+    expect(
+      markup,
+      contains(
+        'if (event.source !== parent || event.origin !== location.origin) '
+        'return;',
+      ),
+    );
+  });
+
   test('the worker template never answers the Gateway or the proxy', () {
     final worker = File('web/sw.js').readAsStringSync();
     // Filled in by tool/generate_web_sw.py, once each.
@@ -93,7 +161,7 @@ void main() {
     // proxy's paths are left to the network.
     expect(worker, contains("request.method !== 'GET'"));
     expect(worker, contains('url.origin !== self.location.origin'));
-    expect(worker, contains("'api/', 'node/', '_pirc_auth'"));
+    expect(worker, contains("'api/', 'node/', '_pirc_auth', 'sandbox.html'"));
     // A new build never takes over by itself: only the message Reload sends
     // makes the waiting worker do it, and no page is claimed.
     final code = worker.replaceAll(RegExp(r'//.*'), '');
