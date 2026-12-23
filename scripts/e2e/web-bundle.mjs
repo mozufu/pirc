@@ -7,8 +7,8 @@
  * event sockets connect with the `client=` query, and that the app shell's
  * service worker opens the app with the network off without ever storing an
  * API answer. It then serves a second build in place of the first and sees one
- * **Reload** start it, and delivers push messages to the worker through
- * DevTools. Negative controls run the same checks on copies of the bundle with
+ * **Reload** start it, delivers push messages to the worker through DevTools,
+ * and turns Web Push on and off in the app's settings. Negative controls run the same checks on copies of the bundle with
  * one planted fault each, or without the step under test, so a check that
  * cannot fail is noticed.
  *
@@ -41,7 +41,7 @@ import {
 import { findChrome, launchChrome, startChrome } from './browser.mjs';
 import { BUNDLE_DIR, copyBundle, staticApp } from './web-static.mjs';
 
-/** The whole run takes under a minute; a hang ends here. */
+/** The whole run takes a minute or two; a hang ends here. */
 const RUN_LIMIT_MS = 5 * 60 * 1000;
 /** How long one start of the app may take on a slow runner. */
 const BOOT_MS = 60000;
@@ -643,6 +643,214 @@ async function checkPush(context, sessionId) {
 }
 
 // ---------------------------------------------------------------------------
+// Turning Web Push on and off in the app. No push service is contacted: Chrome
+// can resolve none, and where a subscription must be made the page's
+// PushManager is a stand-in whose endpoint is a closed port of this machine.
+// Nothing asks the Gateway to send a test.
+
+const PUSH_SWITCH = 'Push notifications';
+const SHARED_SWITCH = 'This is a shared computer';
+const PUSH_ENDPOINT = 'https://127.0.0.1:9/e2e-push';
+
+/** Runs in the page before the app: keeps the subscription in localStorage, as
+ * a browser keeps it across a reload, and records how the permission was asked.
+ * The permission starts undecided, so the app has to ask for it. */
+function standInPush(endpoint) {
+  const KEY = 'e2e-push';
+  const random = (length) => [4, ...crypto.getRandomValues(new Uint8Array(length - 1))];
+  const made = (state) => ({
+    endpoint: state.endpoint,
+    options: { applicationServerKey: new Uint8Array(state.key).buffer },
+    getKey: (name) => new Uint8Array(state[name]).buffer,
+    unsubscribe: async () => (localStorage.removeItem(KEY), true),
+  });
+  const held = () => JSON.parse(localStorage.getItem(KEY));
+  PushManager.prototype.getSubscription = async () => (held() ? made(held()) : null);
+  PushManager.prototype.subscribe = async ({ applicationServerKey }) => {
+    const key = [...new Uint8Array(applicationServerKey)];
+    const state = { endpoint, key, p256dh: random(65), auth: random(16) };
+    localStorage.setItem(KEY, JSON.stringify(state));
+    return made(state);
+  };
+  window.e2eAsked = [];
+  Object.defineProperty(Notification, 'permission', {
+    get: () => localStorage.getItem('e2e-permission') ?? 'default',
+  });
+  Notification.requestPermission = () => {
+    // `window.event` is set only while an event is being handled.
+    window.e2eAsked.push({
+      event: window.event?.type ?? null,
+      active: navigator.userActivation.isActive,
+    });
+    localStorage.setItem('e2e-permission', 'granted');
+    return Promise.resolve('granted');
+  };
+}
+
+/** The switch labelled `label`: where its middle is, whether it is on, and the
+ * line under its label. Undefined until it is there and can be used. */
+async function switchOf(page, label, on) {
+  const find = `(() => {
+    document.querySelector('flt-semantics-placeholder')?.click();
+    const node = [...document.querySelectorAll('flt-semantics[role="switch"]')].find((n) =>
+      (n.getAttribute('aria-label') ?? n.textContent).includes(${JSON.stringify(label)}),
+    );
+    if (!node || node.getAttribute('aria-disabled') === 'true') return null;
+    const box = node.getBoundingClientRect();
+    return {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      on: node.getAttribute('aria-checked') === 'true',
+      line: node.getAttribute('aria-description') ?? '',
+    };
+  })()`;
+  return until(
+    async () => {
+      const found = await page.evaluate(find);
+      return found && (on === undefined || found.on === on) ? found : undefined;
+    },
+    `the switch "${label}"${on === undefined ? '' : on ? ', on' : ', off'}`,
+    BOOT_MS,
+  );
+}
+
+/** A click of the mouse, as the browser makes one for a user. */
+async function mouseClick(page, { x, y }) {
+  const button = { x, y, button: 'left', clickCount: 1 };
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...button });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...button });
+}
+
+const says = (text) => (nodes) => nodes.some((node) => node.name.includes(text));
+
+/** The browsers the Gateway sends to. */
+const pushTargets = async (stack) =>
+  (await stack.client.call('GET', '/api/push')).json.subscriptions;
+
+/** A browser on Settings → Notifications: allowed to notify, or with
+ * [standInPush] in place of its push. */
+async function openPushSettings(context, name, { standIn } = {}) {
+  const opened = await openBundle({ ...context, name, dir: BUNDLE_DIR, args: [OWN_NOTIFICATIONS] });
+  try {
+    const { adapter, page } = opened;
+    if (standIn) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: standIn });
+    else
+      await page.cdp.send('Browser.grantPermissions', {
+        origin: adapter.url,
+        permissions: ['notifications'],
+      });
+    await page.goto(`${adapter.url}/#/settings/notifications`, { timeout: BOOT_MS });
+    await workerState(page);
+  } catch (error) {
+    await opened.stop();
+    throw error;
+  }
+  return opened;
+}
+
+/** Chrome's own subscribe, with no push service to reach. */
+async function checkNoPushService(context) {
+  const opened = await openPushSettings(context, 'no-push-service');
+  const { page } = opened;
+  try {
+    await mouseClick(page, await switchOf(page, PUSH_SWITCH));
+    const failure = 'could not register with its push service';
+    await shown(page, says(failure), 'the failure in words', 45000);
+    const targets = await pushTargets(context.stack);
+    results.check(
+      'without a push service, turning push on says so and registers nothing',
+      targets.length === 0 && !(await switchOf(page, PUSH_SWITCH, false)).on,
+      `"${failure}", the switch can be used again, ${targets.length} targets`,
+    );
+  } finally {
+    await opened.stop();
+  }
+}
+
+async function checkWebPush(context) {
+  await checkNoPushService(context);
+
+  const standIn = `(${standInPush})(${JSON.stringify(PUSH_ENDPOINT)});`;
+  const opened = await openPushSettings(context, 'web-push', { standIn });
+  const { adapter, page } = opened;
+  const { stack } = context;
+  const held = () => page.evaluate("localStorage.getItem('e2e-push') !== null");
+  const asked = () => page.evaluate('window.e2eAsked.at(-1) ?? null');
+  const listed = (count) =>
+    until(async () => (await pushTargets(stack)).length === count, `${count} push targets`);
+  try {
+    // Where the switch is, then the page again with no semantics tree, so the
+    // click takes the way of a user without a screen reader.
+    const at = await switchOf(page, PUSH_SWITCH, false);
+    const mark = page.mark();
+    await page.reload({ timeout: BOOT_MS });
+    await page.finished(mark, (r) => new URL(r.url).pathname === '/api/push', { timeout: BOOT_MS });
+    await sleep(2000);
+    await mouseClick(page, at);
+    await listed(1);
+    const first = await asked();
+    results.check(
+      'the permission is asked while the tap is being handled',
+      first?.event === 'pointerup' && first.active === true,
+      JSON.stringify(first),
+    );
+    const on = await switchOf(page, PUSH_SWITCH, true);
+    const [target] = await pushTargets(stack);
+    results.check(
+      'turning push on registers this browser at the Gateway',
+      target.kind === 'web' &&
+        /^Chrome · \S/.test(target.name) &&
+        on.line.includes('This browser gets notifications') &&
+        (await held()),
+      `${target.kind}, "${target.name}", ${target.host}; "${on.line}"`,
+    );
+
+    await mouseClick(page, on);
+    await listed(0);
+    const off = await switchOf(page, PUSH_SWITCH, false);
+    const after = await held();
+    results.check(
+      'turning push off ends the subscription and its entry',
+      !after,
+      after ? 'the browser still holds it' : 'no subscription, no target',
+    );
+
+    // With the semantics tree on, a click reaches the app as a tap action.
+    await page.evaluate("localStorage.removeItem('e2e-permission'); window.e2eAsked = []");
+    await mouseClick(page, off);
+    await listed(1);
+    const second = await asked();
+    results.check(
+      'the permission is asked inside the tap of a screen reader too',
+      second?.event === 'click' && second.active === true,
+      JSON.stringify(second),
+    );
+    await switchOf(page, PUSH_SWITCH, true);
+
+    await page.evaluate("location.hash = '#/settings/account'");
+    await mouseClick(page, await switchOf(page, SHARED_SWITCH, false));
+    await listed(0);
+    await until(async () => !(await held()), 'the subscription to end').catch(() => undefined);
+    const kept = await held();
+    results.check(
+      'choosing "This is a shared computer" ends the subscription and its entry',
+      !kept,
+      kept ? 'the browser still holds it' : 'no subscription, no target',
+    );
+    const violations = cspViolations(opened.watch);
+    const foreign = foreignRequests(opened.watch, adapter.url);
+    results.check(
+      'turning push on and off violates no CSP and calls no other origin',
+      violations.length === 0 && foreign.length === 0,
+      list([...violations, ...foreign]) || 'none',
+    );
+  } finally {
+    await opened.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Negative controls: the checks above must fail on a faulty bundle
 
 const INLINE_SCRIPT = '<script>window.pircSmokeInline = true;</script>';
@@ -805,6 +1013,7 @@ async function main() {
     await checkBundle(context, sessionId);
     await checkReload(context);
     await checkPush(context, sessionId);
+    await checkWebPush(context);
     await checkControls(context);
   } catch (error) {
     results.add('the run completed', 'fail', error.stack ?? String(error));

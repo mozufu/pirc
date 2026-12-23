@@ -108,7 +108,14 @@ Then **Reload** and push, each in a browser of its own:
   while that session is on screen; with no window, the click asks for the address of the session, and the app
   started at that address shows it.
 
-The push browser keeps notifications to itself (`--disable-features=NativeNotifications,SystemNotifications`): handed
+- Web Push is turned on and off with the switch in Settings → Notifications, with real mouse clicks. In one browser
+  Chrome's own `pushManager.subscribe` runs and, with no push service to reach, the page must say so and register
+  nothing. In another, the page's `PushManager` and notification permission are stand-ins (the endpoint is a closed
+  port of this machine): the permission is asked while the click is being handled, with and without Flutter's
+  semantics tree; the Gateway gets one `web` target; turning push off, and choosing "This is a shared computer",
+  each end the subscription and its entry. Nothing asks the Gateway to send a test.
+
+The browser that receives push keeps notifications to itself (`--disable-features=NativeNotifications,SystemNotifications`): handed
 to macOS, one that the system does not put on screen drops out of `getNotifications()` again.
 
 What headless Chrome does not allow here:
@@ -119,7 +126,8 @@ What headless Chrome does not allow here:
 - A message delivered by DevTools does not pass through Chrome's push service code, so Chrome never adds its own
   "updated in the background" notification, whatever the worker shows. Nothing here proves that Chrome stays quiet
   after a real push.
-- No subscription is made and nothing is sent to a push service. Encryption is the Gateway's (`fake_push.rs`).
+- No real subscription is made and nothing is sent to a push service. Encryption is the Gateway's (`fake_push.rs`).
+  That a real push service accepts the subscription, and delivers, is checked on real devices.
 
 Negative controls always run afterwards, each on a temporary copy of the bundle (`build/web` is never changed) with
 one planted fault, and pass only when the matching check catches it: an inline script in `index.html` (CSP check),
