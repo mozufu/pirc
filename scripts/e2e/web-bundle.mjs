@@ -1010,9 +1010,29 @@ const placeOf = (page, text) =>
     return boxes[0] && { x: boxes[0].x + boxes[0].width / 2, y: boxes[0].y + boxes[0].height / 2 };
   })()`);
 
-/** A click of the mouse on what names `text`. */
+/** A click of the mouse on what names `text`, pressed again when the press
+ * landed beside it: a check that a tap does nothing must not pass because the
+ * tap missed. */
 async function clickOn(page, text) {
-  await mouseClick(page, await until(() => placeOf(page, text), `"${text}" on screen`));
+  for (let left = 5; left > 0; left--) {
+    const at = await until(() => placeOf(page, text), `"${text}" on screen`);
+    await page.evaluate(`addEventListener('pointerdown', (event) => {
+      const node = event.target.closest?.('flt-semantics');
+      const name = node?.getAttribute('aria-label') ?? node?.textContent ?? '';
+      window.e2eLanded = name.includes(${JSON.stringify(text)});
+    }, { capture: true, once: true }), window.e2eLanded = undefined`);
+    await mouseClick(page, at);
+    const landed = await until(
+      async () => {
+        const hit = await page.evaluate('window.e2eLanded');
+        return hit === undefined ? undefined : { hit };
+      },
+      `the press on "${text}"`,
+      BOOT_MS,
+    );
+    if (landed.hit) return;
+  }
+  throw new Error(`the press on "${text}" kept landing beside it`);
 }
 
 /** What of content the Gateway was asked for: as the server saw it, from the
@@ -1170,7 +1190,9 @@ async function checkContentControl(context) {
     results.check(
       'control: a tap on a picture the app wrongly takes is seen at the Gateway',
       caught.includes(atGateway),
-      list(caught) || 'no request seen',
+      list(caught) ||
+        `no request seen; the app opened ${JSON.stringify(await opened.page.evaluate('window.e2eOpens'))}, ` +
+          `tabs ${list(opened.tabs.map((tab) => tab.url)) || 'none'}`,
     );
   } finally {
     await opened.stop();
