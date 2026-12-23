@@ -6567,4 +6567,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get claudeCodeCheckFailed => 'This node could not be checked';
+
+  @override
+  String get claudeCodeOwnModel => 'Its own default model';
+
+  @override
+  String claudeCodeRunsOn(String node) {
+    return 'Runs on $node';
+  }
+
+  @override
+  String get claudeCodeSwitchedOff => 'Run Claude Code is switched off';
+
+  @override
+  String get claudeCodeWorkOnly => 'Claude Code runs Work conversations only';
 }

@@ -4169,5 +4169,16 @@
   "claudeCodeReady": "Ready on this node",
   "claudeCodeStateUnknown": "Update the app to see this node's state",
   "claudeCodeNodeOffline": "This node is offline",
-  "claudeCodeCheckFailed": "This node could not be checked"
+  "claudeCodeCheckFailed": "This node could not be checked",
+  "claudeCodeOwnModel": "Its own default model",
+  "claudeCodeRunsOn": "Runs on {node}",
+  "@claudeCodeRunsOn": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeCodeSwitchedOff": "Run Claude Code is switched off",
+  "claudeCodeWorkOnly": "Claude Code runs Work conversations only"
 }

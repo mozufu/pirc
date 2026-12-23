@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../chat/pot_form.dart' show providerLabel;
+import '../../claude_code.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
 
@@ -100,6 +101,10 @@ ModelInfo? currentModel(List<ModelInfo> models, String? provider, String? id) {
 
 /// C option 3: two rows, "Model" and "Thinking", each opening its list. A
 /// model without thinking disables the Thinking row.
+///
+/// [claudeCodeNode] is the node of a new Work conversation: the list then ends
+/// with the "Claude Code" group when that node may run it. No other picker
+/// passes it. Claude Code has no thinking row.
 Future<void> showModelSheet(
   BuildContext context, {
   required String? provider,
@@ -107,6 +112,7 @@ Future<void> showModelSheet(
   required String? thinking,
   required ValueChanged<ModelInfo> onModel,
   required ValueChanged<String> onThinking,
+  String? claudeCodeNode,
 }) => showPircSheet<void>(
   context,
   showCloseButton: false,
@@ -118,6 +124,7 @@ Future<void> showModelSheet(
     thinking: thinking,
     onModel: onModel,
     onThinking: onThinking,
+    claudeCodeNode: claudeCodeNode,
   ),
 );
 
@@ -128,8 +135,10 @@ class _ModelSheet extends ConsumerStatefulWidget {
     required this.thinking,
     required this.onModel,
     required this.onThinking,
+    this.claudeCodeNode,
   });
 
+  final String? claudeCodeNode;
   final String? provider;
   final String? modelId;
   final String? thinking;
@@ -155,6 +164,9 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     final modelId = widget.modelId;
     final provider = widget.provider;
     final gone = modelGone(provider, modelId, readModels(models));
+    final claude = isClaudeCode(provider, modelId);
+    final node = widget.claudeCodeNode;
+    final offered = node != null && ref.watch(claudeCodeOfferedProvider(node));
     Widget check(bool on) => on
         ? Icon(LucideIcons.check, color: colors['accent.default'])
         : const SizedBox(width: 24);
@@ -165,7 +177,9 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
         ListTile(
           title: Text(l10n.modelRow),
           subtitle: Text(
-            gone != null && modelId != null
+            claude
+                ? claudeCodeName
+                : gone != null && modelId != null
                 ? goneModelLabel(l10n, gone, modelId)
                 : current?.name ?? modelId ?? l10n.modelDefault,
           ),
@@ -182,7 +196,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
             // In line with the sheet's rows rather than a grouped list.
             padding: const EdgeInsets.fromLTRB(16, 0, 24, 8),
           ),
-        if (_open == 'model')
+        if (_open == 'model') ...[
           if (models.isLoading && list.isEmpty)
             Center(
               child: PircProgress(
@@ -202,23 +216,39 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
                   widget.onModel(model);
                 },
               ),
-        ListTile(
-          enabled: thinkingEnabled,
-          title: Text(l10n.thinkingRow),
-          subtitle: Text(
-            thinkingEnabled
-                ? thinkingLabel(l10n, widget.thinking)
-                : l10n.thinkingUnsupported,
+          if (offered) ...[
+            const GroupLabel(claudeCodeName),
+            ListTile(
+              key: const ValueKey('claude-code-model'),
+              contentPadding: const EdgeInsets.only(left: 32, right: 16),
+              title: Text(l10n.claudeCodeOwnModel),
+              subtitle: Text(l10n.claudeCodeRunsOn(node)),
+              trailing: check(claude),
+              onTap: () {
+                Navigator.pop(context);
+                widget.onModel(claudeCodeModelInfo);
+              },
+            ),
+          ],
+        ],
+        if (!claude)
+          ListTile(
+            enabled: thinkingEnabled,
+            title: Text(l10n.thinkingRow),
+            subtitle: Text(
+              thinkingEnabled
+                  ? thinkingLabel(l10n, widget.thinking)
+                  : l10n.thinkingUnsupported,
+            ),
+            trailing: Icon(
+              _open == 'thinking'
+                  ? LucideIcons.chevronUp
+                  : LucideIcons.chevronDown,
+            ),
+            onTap: () =>
+                setState(() => _open = _open == 'thinking' ? null : 'thinking'),
           ),
-          trailing: Icon(
-            _open == 'thinking'
-                ? LucideIcons.chevronUp
-                : LucideIcons.chevronDown,
-          ),
-          onTap: () =>
-              setState(() => _open = _open == 'thinking' ? null : 'thinking'),
-        ),
-        if (_open == 'thinking' && thinkingEnabled)
+        if (!claude && _open == 'thinking' && thinkingEnabled)
           for (final level in levels)
             ListTile(
               contentPadding: const EdgeInsets.only(left: 32, right: 16),

@@ -41,6 +41,18 @@ enum ClaudeCodeState {
   }
 }
 
+/// The node state behind a 409 `claude_code_node_unready`, told by the
+/// Gateway's fixed message; null for any other text.
+ClaudeCodeState? claudeCodeStateOfRefusal(String message) => switch (message) {
+  'Update this node to run Claude Code' => ClaudeCodeState.nodeTooOld,
+  'Claude Code conversations are not supported on this node yet' =>
+    ClaudeCodeState.unsupported,
+  'Install Claude Code on this node' => ClaudeCodeState.notInstalled,
+  'Update Claude Code on this node' => ClaudeCodeState.tooOld,
+  'Sign in to Claude Code on this node' => ClaudeCodeState.notSignedIn,
+  _ => null,
+};
+
 /// A node's answer (`GET /api/claude-code/nodes/{nodeId}`).
 @immutable
 class ClaudeCodeStatus {

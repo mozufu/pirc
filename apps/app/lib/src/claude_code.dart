@@ -32,6 +32,42 @@ final claudeCodeNodeProvider = FutureProvider.autoDispose
       (ref, nodeId) => ClaudeCodeApi(requireApi(ref)).node(nodeId),
     );
 
+/// The choice of Claude Code, as the model picker and the chip hold it. It is
+/// not a catalog model.
+const claudeCodeModelInfo = ModelInfo(
+  provider: claudeCodeProvider,
+  id: claudeCodeModel,
+  name: claudeCodeName,
+);
+
+/// Whether a new Work conversation on a node may choose Claude Code: the
+/// switch is on, and the node is online and ready.
+final claudeCodeOfferedProvider = Provider.autoDispose.family<bool, String>((
+  ref,
+  nodeId,
+) {
+  if (ref.watch(claudeCodeEnabledProvider).value != true) return false;
+  final online = ref.watch(
+    nodesProvider.select(
+      (nodes) =>
+          nodes.value?.any((node) => node.id == nodeId && node.online) ?? false,
+    ),
+  );
+  if (!online) return false;
+  return ref.watch(claudeCodeNodeProvider(nodeId)).value?.ready ?? false;
+});
+
+/// A refusal to start a Claude Code conversation in the app's words: the
+/// Gateway's code, or its fixed message about the node; null for any other.
+String? claudeCodeRefusalText(AppLocalizations l10n, String refusal) {
+  if (refusal == 'claude_code_disabled') return l10n.claudeCodeSwitchedOff;
+  if (refusal == 'claude_code_work_only') return l10n.claudeCodeWorkOnly;
+  final state = claudeCodeStateOfRefusal(refusal);
+  return state == null
+      ? null
+      : claudeCodeStateText(l10n, ClaudeCodeStatus(state));
+}
+
 /// A node's state in the app's words.
 String claudeCodeStateText(AppLocalizations l10n, ClaudeCodeStatus status) =>
     switch (status.state) {

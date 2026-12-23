@@ -1871,5 +1871,9 @@
   "claudeCodeReady": "這台主機已就緒",
   "claudeCodeStateUnknown": "請更新 App 以查看這台主機的狀態",
   "claudeCodeNodeOffline": "主機離線",
-  "claudeCodeCheckFailed": "無法檢查這台主機"
+  "claudeCodeCheckFailed": "無法檢查這台主機",
+  "claudeCodeOwnModel": "它自己的預設模型",
+  "claudeCodeRunsOn": "在 {node} 上執行",
+  "claudeCodeSwitchedOff": "「執行 Claude Code」已關閉",
+  "claudeCodeWorkOnly": "Claude Code 只能執行工作對話"
 }

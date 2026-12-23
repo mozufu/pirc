@@ -186,10 +186,15 @@ class FirstSendController extends Notifier<FirstSendState> {
       }
     } on PircException catch (error) {
       if (ref.read(connectionProvider.notifier).report(error)) return;
+      // A node that cannot run Claude Code is refused before the message is
+      // accepted, so nothing waits under this operation: the next send, which
+      // may choose another model, is a new one.
+      final refused =
+          error is ApiError && error.code == 'claude_code_node_unready';
       _journal(
         FirstSendState(
           phase: FirstSendPhase.notSent,
-          operationId: operationId,
+          operationId: refused ? null : operationId,
           workspaceId: workspaceId,
           message: message,
           error: _reason(error),
@@ -198,12 +203,19 @@ class FirstSendController extends Notifier<FirstSendState> {
     }
   }
 
-  /// The refusal to show: a drain for an update by its code (the screen
-  /// says it in the user's language), anything else as the Gateway said it.
-  static String _reason(PircException error) =>
-      error is ApiError && error.code == updateDrainingError
-      ? updateDrainingError
-      : error.message;
+  /// The refusal to show: a drain for an update and Claude Code's two switch
+  /// refusals by their code (the screen says them in the user's language),
+  /// anything else as the Gateway said it.
+  static String _reason(PircException error) {
+    const byCode = {
+      updateDrainingError,
+      'claude_code_disabled',
+      'claude_code_work_only',
+    };
+    return error is ApiError && byCode.contains(error.code)
+        ? error.code
+        : error.message;
+  }
 
   /// "Check status": reads the admission receipt; never resends.
   Future<void> checkStatus() async {

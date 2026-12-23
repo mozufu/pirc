@@ -6190,4 +6190,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get claudeCodeCheckFailed => '無法檢查這台主機';
+
+  @override
+  String get claudeCodeOwnModel => '它自己的預設模型';
+
+  @override
+  String claudeCodeRunsOn(String node) {
+    return '在 $node 上執行';
+  }
+
+  @override
+  String get claudeCodeSwitchedOff => '「執行 Claude Code」已關閉';
+
+  @override
+  String get claudeCodeWorkOnly => 'Claude Code 只能執行工作對話';
 }

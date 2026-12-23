@@ -11107,6 +11107,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This node could not be checked'**
   String get claudeCodeCheckFailed;
+
+  /// No description provided for @claudeCodeOwnModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Its own default model'**
+  String get claudeCodeOwnModel;
+
+  /// No description provided for @claudeCodeRunsOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs on {node}'**
+  String claudeCodeRunsOn(String node);
+
+  /// No description provided for @claudeCodeSwitchedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Claude Code is switched off'**
+  String get claudeCodeSwitchedOff;
+
+  /// No description provided for @claudeCodeWorkOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code runs Work conversations only'**
+  String get claudeCodeWorkOnly;
 }
 
 class _AppLocalizationsDelegate

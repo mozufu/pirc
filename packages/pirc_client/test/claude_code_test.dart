@@ -55,6 +55,14 @@ void main() {
     expect(modelGone('claude-code', 'opus', const []), ModelGone.providerOff);
   });
 
+  test('a refusal to start names the node state', () {
+    expect(
+      claudeCodeStateOfRefusal('Sign in to Claude Code on this node'),
+      ClaudeCodeState.notSignedIn,
+    );
+    expect(claudeCodeStateOfRefusal('The selected Node is offline'), isNull);
+  });
+
   test('a turn usage entry keeps its figures', () {
     Message? message(Object? details) => piMessage({
       'role': 'custom',

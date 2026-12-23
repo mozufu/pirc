@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../claude_code.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
 import '../../expanded_draft.dart';
@@ -247,6 +248,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     return (provider: provider, id: id, why: why);
   }
 
+  bool get _claudeCode => isClaudeCode(_model?.provider, _model?.id);
+
   Future<void> _pickModel() async {
     final gone = _goneModel(ref.read(modelCatalogProvider));
     setState(() => _modelSheetOpen = true);
@@ -256,6 +259,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         provider: _model?.provider ?? gone?.provider,
         modelId: _model?.id ?? gone?.id,
         thinking: _thinking,
+        claudeCodeNode: _workspace?.nodeId,
         onModel: (model) {
           if (!mounted) return;
           setState(() => _model = model);
@@ -326,7 +330,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           workspaceId: workspace.id,
           message: _text.text.trim(),
           model: _model,
-          thinking: _thinking,
+          // Claude Code chooses how much it thinks.
+          thinking: _claudeCode ? null : _thinking,
           attachments: List.of(_attachments),
         );
   }
@@ -421,6 +426,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .firstOrNull
             ?.displayName;
     final compactHeight = composerAvailableHeight(context) < 320;
+    // Asks the chosen folder's node once, so the model sheet knows whether to
+    // offer Claude Code.
+    final node = _workspace?.nodeId;
+    if (node != null) ref.watch(claudeCodeOfferedProvider(node));
     final goneModel = _goneModel(ref.watch(modelCatalogProvider));
     return Scaffold(
       appBar: PircTopBar.appBar(
@@ -667,7 +676,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                               else
                                                 _model?.name ??
                                                     l10n.modelDefault,
-                                              if (_thinking != null)
+                                              if (_thinking != null &&
+                                                  !_claudeCode)
                                                 thinkingLabel(l10n, _thinking),
                                             ].join(' · '),
                                             maxLines: 1,
@@ -762,7 +772,7 @@ class _Status extends ConsumerWidget {
             child: Text(
               state.error == updateDrainingError
                   ? l10n.composerUpdateDraining
-                  : state.error!,
+                  : claudeCodeRefusalText(l10n, state.error!) ?? state.error!,
               style: text.bodySmall?.copyWith(color: colors['status.danger']),
               textAlign: TextAlign.center,
             ),
