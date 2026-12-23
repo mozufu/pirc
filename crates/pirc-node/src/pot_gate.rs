@@ -125,6 +125,13 @@ pub async fn record_route(node: Node, request: Request) -> ApiResult<Response> {
     {
         return Err(ApiError::invalid_input());
     }
+    if crate::claude_code::runs(&session.private_session_path) {
+        return Err(ApiError::new(
+            409,
+            "claude_code_unsupported",
+            "A Claude Code conversation takes no pot's work",
+        ));
+    }
     record_instruction(&node.db.lock(), &session.id, Some(map))?;
     node.runners.confine_network(&session.id)?;
     Ok(Response::status(200, json!({ "recorded": true })))

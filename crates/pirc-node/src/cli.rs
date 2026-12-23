@@ -21,6 +21,11 @@ pub enum Command {
     Help,
     /// Internal: a session agent, with its arguments.
     Agent(Vec<String>),
+    /// Internal: the adapter of a Claude Code conversation, or with
+    /// `--status` its probe, with their arguments.
+    Claude(Vec<String>),
+    /// Internal: the permission server Claude Code runs.
+    ClaudePermission(Vec<String>),
     /// Internal: one `ptc` script's QuickJS process.
     PtcGuest,
     /// Internal: the native sandbox's in-sandbox bridge, with its arguments.
@@ -31,7 +36,7 @@ pub enum Command {
 
 /// The command `args` (without the program name) ask for.
 pub fn parse(args: Vec<String>) -> Command {
-    // Only the agent and bridge accept an argument tail. Never silently
+    // Only the agent, its adapters and the bridge take arguments. Never silently
     // ignore typos after public help/version commands or ptc-guest.
     let public_len = if args.first().is_some_and(|arg| arg == "chat") {
         2
@@ -39,9 +44,12 @@ pub fn parse(args: Vec<String>) -> Command {
         1
     };
     if args.len() > public_len
-        && !args
-            .first()
-            .is_some_and(|arg| arg == "agent" || arg == BRIDGE_SUBCOMMAND)
+        && !args.first().is_some_and(|arg| {
+            arg == "agent"
+                || arg == "claude"
+                || arg == "claude-permission"
+                || arg == BRIDGE_SUBCOMMAND
+        })
     {
         return Command::Unknown(args[public_len].clone());
     }
@@ -60,6 +68,8 @@ pub fn parse(args: Vec<String>) -> Command {
         "version" | "--version" => Command::Version,
         "help" | "--help" | "-h" => Command::Help,
         "agent" => Command::Agent(args.collect()),
+        "claude" => Command::Claude(args.collect()),
+        "claude-permission" => Command::ClaudePermission(args.collect()),
         "ptc-guest" => Command::PtcGuest,
         name if name == BRIDGE_SUBCOMMAND => Command::SandboxBridge(args.collect()),
         _ => Command::Unknown(command),
@@ -100,6 +110,14 @@ mod tests {
             Command::Agent(vec!["--mode".into(), "rpc".into()])
         );
         assert_eq!(parse_str(&["ptc-guest"]), Command::PtcGuest);
+        assert_eq!(
+            parse_str(&["claude", "--status"]),
+            Command::Claude(vec!["--status".into()])
+        );
+        assert_eq!(
+            parse_str(&["claude-permission", "@s"]),
+            Command::ClaudePermission(vec!["@s".into()])
+        );
         assert_eq!(
             parse_str(&["sandbox-bridge", "a"]),
             Command::SandboxBridge(vec!["a".into()])

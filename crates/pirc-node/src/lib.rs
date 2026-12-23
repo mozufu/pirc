@@ -51,6 +51,7 @@ pub mod branch_cache;
 pub mod browser;
 pub mod chat;
 pub mod checkpoints;
+pub mod claude_code;
 pub mod cli;
 pub mod command_domains;
 pub mod command_environment;

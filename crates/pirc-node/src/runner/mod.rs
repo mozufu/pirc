@@ -83,6 +83,7 @@ pub mod reducer;
 mod side;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -618,6 +619,9 @@ impl RunnerManager {
             Some(lock.lock().await)
         };
         let node = self.node()?;
+        let claude = initial.is_some_and(|settings| {
+            pirc_protocol::claude_code::is_reference(&settings.provider, &settings.model_id)
+        });
         // A plain Stop may come from any of the owner's clients without the
         // control lease (plans/roadmap.md M4 step 13); the Gateway has already
         // checked who is asking. Everything else, a stop of a transition
@@ -638,6 +642,30 @@ impl RunnerManager {
         if !matches!(payload, CommandPayload::Stop) {
             crate::command_environment::require_current(&node, session_id, command_id, lease)
                 .await?;
+        }
+        // The choice of Claude Code is recorded before the first runner starts.
+        if claude {
+            let other = self
+                .get(session_id)
+                .is_some_and(|runner| runner.alive() && !runner.claude());
+            let chosen = if other {
+                Err(ApiError::new(
+                    409,
+                    "claude_code_unavailable",
+                    "This conversation already has a model",
+                ))
+            } else {
+                crate::claude_code::choose(&node, session_id)
+            };
+            if let Err(error) = chosen {
+                node.db.lock().update_command(
+                    command_id,
+                    CommandStatus::Rejected,
+                    None,
+                    Some(&error.message),
+                )?;
+                return Err(error);
+            }
         }
         let runner = if matches!(payload, CommandPayload::Stop) {
             self.get(session_id)
@@ -696,10 +724,13 @@ impl RunnerManager {
                 .lock()
                 .update_command(command_id, CommandStatus::Dispatched, None, None)?;
             let configured: ApiResult<()> = async {
-                let commands = [
+                let mut commands = vec![
                     json!({"type":"set_model","provider":settings.provider,"modelId":settings.model_id}),
-                    json!({"type":"set_thinking_level","level":settings.thinking}),
                 ];
+                // Claude Code has no thinking level of pirc's.
+                if !claude {
+                    commands.push(json!({"type":"set_thinking_level","level":settings.thinking}));
+                }
                 for rpc in commands {
                     let answer = {
                         let db = node.db.lock();
@@ -923,6 +954,13 @@ impl RunnerManager {
         lease: (&str, i64),
         command_id: &str,
     ) -> ApiResult<Arc<Runner>> {
+        if runner.claude() {
+            return Err(ApiError::new(
+                409,
+                "claude_code_unsupported",
+                "A Claude Code conversation cannot be edited or branched",
+            ));
+        }
         let session_id = runner.session_id.clone();
         let busy = || {
             ApiError::new(
@@ -1033,6 +1071,16 @@ impl RunnerManager {
         let lock = self.command_lock(session_id);
         let _command = lock.lock().await;
         let node = self.node()?;
+        let session = node.db.lock().get_session(session_id)?;
+        // Nothing from outside wakes a Claude Code conversation: not a
+        // schedule, a pot or delegated work.
+        if crate::claude_code::runs(&session.private_session_path) {
+            return Err(ApiError::new(
+                409,
+                "claude_code_unsupported",
+                "A Claude Code conversation takes no delivered work",
+            ));
+        }
         let runner = self.ensure(session_id).await?;
         node.db.lock().require_session_available(session_id)?;
         // A pot's work keeps no network the session was allowed before.
@@ -1229,7 +1277,27 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
             session.owner_user.as_deref().unwrap_or_default(),
         )
         .await?;
-        let ledger = if recovery.is_none() {
+        // A conversation that runs Claude Code gets the adapter in place of
+        // the agent, and none of what only the agent reads.
+        let claude = crate::claude_code::runs(&session.private_session_path);
+        let launch = if claude {
+            crate::claude_code::require_work(node, session_id, &mode)?;
+            if recovery.is_some() {
+                return Err(ApiError::new(
+                    409,
+                    "claude_code_unavailable",
+                    "A recovery continuation cannot run Claude Code",
+                ));
+            }
+            Some(crate::claude_code::launch(
+                node,
+                Path::new(&session.private_session_path),
+                &root,
+            )?)
+        } else {
+            None
+        };
+        let ledger = if recovery.is_none() && !claude {
             workspace_ledger(node, &workspace, &root).await
         } else {
             None
@@ -1275,7 +1343,17 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
                 command_domains,
             }
         };
-        let prepared = node.sandbox.prepare(input).await?;
+        let prepared = match launch {
+            Some(launch) => {
+                let mut prepared = node
+                    .sandbox
+                    .prepare_claude(input, launch.access, Vec::new())
+                    .await?;
+                prepared.env.extend(launch.env);
+                prepared
+            }
+            None => node.sandbox.prepare(input).await?,
+        };
         if node.workspace_mode(&workspace)? != mode {
             prepared.cleanup();
             return Err(ApiError::runner_unavailable(

@@ -119,6 +119,14 @@ fn thrown(error: ApiError) -> String {
 }
 
 impl Runner {
+    /// Whether this runner is the Claude Code adapter's.
+    pub(super) fn claude(&self) -> bool {
+        self.prepared
+            .env
+            .iter()
+            .any(|(name, _)| name == pirc_agent::claude_code::PROGRAM_ENV)
+    }
+
     pub(crate) fn mode_snapshot(&self) -> &pirc_protocol::Mode {
         &self.mode
     }
@@ -821,7 +829,11 @@ impl Runner {
                     .get("toolName")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown_tool");
-                if !matches!(tool, "write" | "edit" | "read" | "ls" | "find" | "grep")
+                // The agent's own file tools report what they change; Claude
+                // Code's do not.
+                let reported = matches!(tool, "write" | "edit") && !self.claude();
+                if !reported
+                    && !matches!(tool, "read" | "ls" | "find" | "grep")
                     && let Some(capture) = &node.checkpoints
                     && capture.enabled(&self.workspace.id)
                     && self.mode.workdir == pirc_protocol::mode::Workdir::Workspace

@@ -115,6 +115,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             "/api/session-creations/internal",
             crate::session_creation::internal,
         ),
+        get("/api/claude-code", crate::claude_code::status_route),
         get(
             "/api/session-creations/capabilities",
             crate::session_creation::capabilities,
@@ -1026,6 +1027,19 @@ fn next_agent_settings(
     let config =
         pirc_agent::config::load_agent_config(&root.to_string_lossy(), node.models.current(), &env)
             .ok()?;
+    if crate::claude_code::runs(&session.private_session_path) {
+        // "Ask" unless the user chose full access here.
+        let chosen = pirc_agent::auto_mode::recorded_approval_mode(branch)
+            .filter(|mode| *mode == pirc_agent::auto_mode::ApprovalMode::FullAccess)
+            .unwrap_or(pirc_agent::auto_mode::ApprovalMode::ReadOnly);
+        return Some(json!({
+            "model": { "provider": pirc_protocol::claude_code::PROVIDER,
+                "id": pirc_protocol::claude_code::MODEL },
+            "thinkingLevel": "off",
+            "approvalMode": chosen.as_str(),
+            "defaultApprovalMode": pirc_agent::auto_mode::ApprovalMode::ReadOnly.as_str(),
+        }));
+    }
     let (model, thinking) =
         pirc_agent::config::session_settings(branch, config.default_model.as_ref(), &config.models);
     let default_mode = pirc_agent::auto_mode::default_approval_mode(&config.features);
