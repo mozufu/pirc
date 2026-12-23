@@ -18,3 +18,15 @@ jobs:
         run: sudo setfacl -m g:nixbld:rw /dev/kvm
       - name: Boot the disposable NixOS VM and check the live Node service
         run: nix build --no-link --print-build-logs .#checks.x86_64-linux.browser-sandbox-nixos
+
+  pairing-proxy:
+    name: Pairing routes through the module's nginx
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@448cde739abec1eaf0646249e3d25bb8d9bc7702 # v31
+      - name: Allow Nix build users to use KVM
+        run: sudo setfacl -m g:nixbld:rw /dev/kvm
+      - name: Boot the disposable NixOS VM and check the pairing routes
+        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.pairing-proxy-nixos

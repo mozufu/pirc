@@ -55,6 +55,9 @@
           browser-sandbox-nixos = import ./nix/browser-sandbox-test.nix {
             inherit pkgs pirc-gateway pirc-node;
           };
+          pairing-proxy-nixos = import ./nix/pairing-proxy-test.nix {
+            inherit pkgs pirc-gateway;
+          };
         };
         devShells.default = pkgs.mkShell {
           packages =
