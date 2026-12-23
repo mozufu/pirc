@@ -268,7 +268,8 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
             CommandDomainNodeState.unconfirmed =>
               l10n.potDomainsNodeUnconfirmed(node.id),
           },
-          error: true,
+          // Being offline is normal; the other two need a look.
+          error: node.state != CommandDomainNodeState.offline,
           key: ValueKey('pot-domains-node-${node.id}'),
         ),
       GroupNote(l10n.potDomainsFormNote),

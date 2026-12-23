@@ -9,6 +9,7 @@ import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/pot_domains_page.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'settings_pots_test.dart' show PotsSettingsFixture;
 import 'support/harness.dart';
@@ -374,6 +375,12 @@ void main() {
     ]) {
       expect(find.text(note), findsOneWidget);
     }
+    // An offline machine is a normal state; the others are not.
+    bool error(String id) =>
+        tester.widget<GroupNote>(_key('pot-domains-node-$id')).error;
+    expect(error('laptop'), isFalse);
+    expect(error('build'), isTrue);
+    expect(error('spare'), isTrue);
   });
 
   appTest('a failed read offers a retry', (tester) async {
