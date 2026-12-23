@@ -354,8 +354,7 @@ Marked **done** below; the rest stays for M11.
 - **Done.** Service worker: Flutter's generated one stays disabled; the app's own
   `sw.js` keeps the app shell (see "Cached first paint and the app shell") and
   handles Web Push (next bullet).
-- **Done.** Web Push in the worker (M11; the subscription and its settings are still
-  to come, so no browser receives a push yet). A push shows the Gateway's title and
+- **Done.** Web Push in the worker (M11). A push shows the Gateway's title and
   body, or their Traditional Chinese wording once the page has told the worker that
   the app is in Chinese; an answer elsewhere closes the question's notification; a
   push about the session on screen is not shown. A click opens the hash route that
@@ -365,7 +364,18 @@ Marked **done** below; the rest stays for M11.
   questions in a cache of its own (`pirc-push-v1`: 500 answers, two days), never
   message text. A push with nothing to show, with no window visible and no
   notification on screen, shows a silent one that closes itself, so that the browser
-  does not put up its own.
+  does not put up its own. WebKit counts every push that shows nothing and ends the
+  subscription after three ([Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)),
+  so there the worker shows that notification for each such push, whatever windows
+  are open.
+- **Done.** Web Push in the app (M11): Settings → Notifications on the Web turns it on
+  and off for this browser, with the categories, quiet hours and summary time of its
+  target and Send test. What it shows comes from the browser and the Gateway
+  together: the permission, the subscription the browser holds, the VAPID key it was
+  made with and the Gateway's list. It ends on sign-out, when another account is
+  signed in and when "This is a shared computer" is chosen. A new endpoint is sent to
+  the Gateway when the app is next open: the worker does not handle
+  `pushsubscriptionchange`, because it does not know who is signed in.
 - **Done.** nginx: `Cache-Control: no-cache` for every file (Flutter's output has no
   content-hashed names, so there is no long-cache class), and no validators for
   `index.html`, `flutter_bootstrap.js`, `flutter.js`, `version.json`, `manifest.json`
@@ -373,7 +383,7 @@ Marked **done** below; the rest stays for M11.
 - **Done.** Packaging: the release archives and `nix/web.nix`
   (`flutter344.buildFlutterApplication`) ship the Flutter Web build; the Client
   workflow builds it with the same script.
-- Web-only features to carry over: Web Push, the management approval screen
+- Web-only features to carry over: the management approval screen
   (`/?nativeManagement=<id>`), creating a pairing and its QR (Settings → Devices "Pair a new device", pairing v1, on the Web build since 2026-12-15 and removed with v1 in M11), PWA install and the
   update prompt, link parameters used by notifications (`session`, `interactionId`,
   `open=…`, calendar parameters).
