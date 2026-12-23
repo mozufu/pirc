@@ -220,7 +220,7 @@ async fn backends() {
         "id": "openai-preset", "api": "openai-responses", "baseUrl": llm,
         "apiKey": "preset-key", "preset": "openai",
         "models": [
-            { "id": "gpt-5-mini", "reasoning": true, "contextWindow": 400000,
+            { "id": "gpt-5.4-mini", "reasoning": true, "contextWindow": 400000,
                 "maxTokens": 128000, "input": ["text", "image"] },
             { "id": "not-in-the-catalog" },
         ],
@@ -427,7 +427,7 @@ async fn backends() {
         200,
         json!({ "data": [
             { "id": "gpt-4o-mini" },
-            { "id": "gpt-5-mini", "name": "Renamed by the endpoint", "context_length": 5 },
+            { "id": "gpt-5.4-mini", "name": "Renamed by the endpoint", "context_length": 5 },
             { "id": "not-in-the-catalog", "context_length": 5 },
         ] }),
     )]);
@@ -620,7 +620,7 @@ async fn backends() {
     }
 
     // 6. The default model.
-    let default = json!({ "provider": "openai-preset", "id": "gpt-5-mini", "thinking": "high" });
+    let default = json!({ "provider": "openai-preset", "id": "gpt-5.4-mini", "thinking": "high" });
     call!(
         "set the default model",
         "PUT",
@@ -635,14 +635,14 @@ async fn backends() {
         ),
         (
             "an unknown provider",
-            json!({ "provider": "nope", "id": "gpt-5-mini" }),
+            json!({ "provider": "nope", "id": "gpt-5.4-mini" }),
         ),
         ("an extra field", with(&default, &|b| b["extra"] = json!(1))),
         (
             "an unknown thinking level",
             with(&default, &|b| b["thinking"] = json!("huge")),
         ),
-        ("a string", json!("openai-preset/gpt-5-mini")),
+        ("a string", json!("openai-preset/gpt-5.4-mini")),
     ] {
         call!(
             &format!("default model: {step}"),
