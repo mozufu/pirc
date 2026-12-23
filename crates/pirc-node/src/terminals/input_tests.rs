@@ -262,6 +262,7 @@ async fn partial_write_rechecks_after_backpressure_and_does_not_send_the_tail() 
             host_management: false,
             record: None,
             binding: Some(binding),
+            network: None,
             stopping: watch::channel(false).0,
             state: Mutex::new(EntryState {
                 closing: false,

@@ -428,6 +428,7 @@ mod tests {
                 pot_work_domains: Vec::new(),
                 allow_local_binding: true,
                 allow_unix_sockets: vec!["/state/i-1/socket".into()],
+                command: Default::default(),
             },
             allow_git_config: false,
             ..SessionPolicy::default()

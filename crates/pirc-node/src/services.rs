@@ -55,6 +55,8 @@ pub struct Services {
     pub modes: RwLock<BTreeMap<ModeId, Mode>>,
     /// Frames to the gateway (layout; the client is core's).
     pub link: LinkSender,
+    /// The owners' command domains, as the gateway last told them.
+    pub command_domains: crate::command_domains::CommandDomains,
     /// Open runs or write leases changed: the link sends `activity` (TS
     /// `db.onRunsChanged` and `writes.onChange`). Whoever creates or updates
     /// a run, or changes leases, calls `node.activity.notify_one()`.
@@ -324,6 +326,7 @@ impl Services {
         }
         let recovery_roots =
             crate::checkpoints::continuation::roots(&db.lock()).map_err(|e| e.startup_text())?;
+        let command_domains = crate::command_domains::CommandDomains::open(&config.state_dir);
         let node = Arc::new_cyclic(|weak: &WeakNode| {
             let browser: Arc<dyn BrowserService> = Arc::new(crate::browser::tracked::Tracked::new(
                 weak.clone(),
@@ -337,6 +340,7 @@ impl Services {
                 models: ModelStore::new(),
                 modes: RwLock::new(BTreeMap::new()),
                 link: LinkSender::new(),
+                command_domains,
                 activity: Notify::new(),
                 router,
                 writes: WriteBroker::new(weak.clone()),

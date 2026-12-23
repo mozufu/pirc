@@ -142,6 +142,7 @@ async fn native_state_custody() {
             workspace_memory_file: Some(ledger.clone()),
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         })
         .await
         .unwrap();

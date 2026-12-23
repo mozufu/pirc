@@ -881,7 +881,7 @@ impl Runner {
                 // is granted as it is, anything else refused.
                 if self.network_confined() {
                     let reachable = crate::sandbox::proxy::Allowlist::new(
-                        self.prepared.policy.network.pot_work_domains.clone(),
+                        self.prepared.pot_domains(),
                         self.prepared.policy.network.denied_domains.clone(),
                     );
                     // What is checked, and answered: the host on the port

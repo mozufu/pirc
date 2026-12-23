@@ -511,6 +511,7 @@ pub fn session(
         uid: nix::unistd::getuid().as_raw(),
         ssh_auth_sock: env.get("SSH_AUTH_SOCK").map(str::to_owned),
         network_scope: input.network_scope,
+        command_domains: input.command_domains.clone(),
     };
     // C6a: explicit grants join the same policy every backend enforces. A deny
     // closes reads and writes and overrides any overlapping grant.
@@ -672,6 +673,7 @@ pub fn readonly_session(
         uid: nix::unistd::getuid().as_raw(),
         ssh_auth_sock: env.get("SSH_AUTH_SOCK").map(str::to_owned),
         network_scope: Default::default(),
+        command_domains: Vec::new(),
     };
     let mut policy = match session_policy(&policy_input) {
         Ok(policy) => policy,
@@ -809,6 +811,7 @@ mod tests {
             ],
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
             session_id: "s".into(),
             workspace_root: workspace.clone(),
             session_dir: root.join("state/sessions/s"),
@@ -838,8 +841,9 @@ mod tests {
     }
 
     /// The sandbox a pot's own session or a pot's work is prepared with
-    /// has the narrower network; other sessions keep the default list and
-    /// the owner's `allowedDomains`, never `potAllowedDomains`.
+    /// has the narrower network, with the owner's command domains; other
+    /// sessions keep the default list and the owner's `allowedDomains`, never
+    /// `potAllowedDomains` or those.
     #[test]
     fn pots_and_their_work_are_prepared_with_a_narrower_network() {
         use pirc_policy::session::{
@@ -868,6 +872,7 @@ mod tests {
                 inference_socket: None,
                 protected_paths: Vec::new(),
                 workspace_memory_file: None,
+                command_domains: vec!["owner.example.com".into()],
             };
             let Session { tmp, policy, .. } = session(&config, &env, &node_tmp, &input).unwrap();
             Session::remove_tmp(&tmp);
@@ -875,6 +880,7 @@ mod tests {
         };
         let mut pot_work: Vec<String> = POT_WORK_ALLOWED_DOMAINS.map(str::to_owned).to_vec();
         pot_work.push("pots.example.com:443".into());
+        pot_work.push("owner.example.com:443".into());
         let mut plain: Vec<String> = DEFAULT_ALLOWED_DOMAINS.map(str::to_owned).to_vec();
         plain.push("mine.example.com".into());
         let network = prepared(NetworkScope::Session);
@@ -884,8 +890,48 @@ mod tests {
         assert_eq!(network.allowed_domains, pot_work);
         assert_eq!(network.pot_work_domains, pot_work);
         let network = prepared(NetworkScope::Pot);
-        assert_eq!(network.allowed_domains, ["pots.example.com:443"]);
-        assert_eq!(network.pot_work_domains, ["pots.example.com:443"]);
+        let pot = ["pots.example.com:443", "owner.example.com:443"];
+        assert_eq!(network.allowed_domains, pot);
+        assert_eq!(network.pot_work_domains, pot);
+    }
+
+    /// The node's list of the owners' command domains is in its state
+    /// directory, which no session reads or writes, whatever its network.
+    #[test]
+    fn no_session_touches_the_owners_command_domains() {
+        use pirc_policy::session::NetworkScope;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (config, env) = test_support::node(&root, &[]);
+        let node_tmp = NodeTmp::new(&config, &env);
+        let workspace = root.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let file = config.state_dir.join(crate::command_domains::FILE);
+        std::fs::create_dir_all(&config.state_dir).unwrap();
+        std::fs::write(&file, r#"{"owners":{}}"#).unwrap();
+        let file = pirc_policy::real_resolve(&file.to_string_lossy());
+        for network_scope in [
+            NetworkScope::Session,
+            NetworkScope::PotWork,
+            NetworkScope::Pot,
+        ] {
+            let input = super::super::PrepareInput {
+                grants: Vec::new(),
+                recovery: None,
+                network_scope,
+                command_domains: vec!["owner.example.com".into()],
+                session_id: "s".into(),
+                workspace_root: workspace.clone(),
+                session_dir: config.sessions_dir.join("s"),
+                inference_socket: None,
+                protected_paths: Vec::new(),
+                workspace_memory_file: None,
+            };
+            let Session { tmp, policy, .. } = session(&config, &env, &node_tmp, &input).unwrap();
+            Session::remove_tmp(&tmp);
+            assert!(!pirc_policy::write_allowed(&policy.paths, &file), "{file}");
+            assert!(!pirc_policy::read_allowed(&policy.paths, &file), "{file}");
+        }
     }
 
     #[test]
@@ -910,6 +956,7 @@ mod tests {
             workspace_memory_file: None,
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         };
         let a = session(&config, &env, &node_tmp, &input("pi_a")).unwrap();
         let b = session(&config, &env, &node_tmp, &input("pi_b")).unwrap();
@@ -974,6 +1021,7 @@ mod tests {
             workspace_memory_file: None,
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         };
         let temp_warning = |node_tmp: &NodeTmp| {
             let session = session(&config, &env, node_tmp, &input).unwrap();
@@ -1015,6 +1063,7 @@ mod tests {
             workspace_memory_file: Some(memory.join(file)),
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         };
         // Another repository's ledger (one not yet made would be writable
         // where the directory lies in a write root, such as `/tmp` here

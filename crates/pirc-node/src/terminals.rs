@@ -127,6 +127,8 @@ struct Entry {
     opened_by: Option<String>,
     record: Option<journal::Record>,
     binding: Option<Binding>,
+    /// An isolated work terminal's sandbox network, while it lasts.
+    network: Option<std::sync::Weak<crate::sandbox::network::Network>>,
     stopping: watch::Sender<bool>,
     state: Mutex<EntryState>,
     pty: mpsc::UnboundedSender<PtyCommand>,
@@ -491,6 +493,7 @@ impl Terminals {
             opened_by,
             record,
             binding,
+            network: work.as_ref().map(|work| work.prepared.network()),
             stopping: watch::channel(false).0,
             state: Mutex::new(EntryState {
                 closing: false,
@@ -712,6 +715,37 @@ impl Terminals {
             kill(entry);
         }
         supervision::settle(entries).await
+    }
+
+    /// The command domains changed: take the removed ones from the sandboxes
+    /// of running work terminals. A terminal whose sandbox cannot take that
+    /// is closed.
+    pub(crate) fn keep_command_domains(&self) {
+        let Some(node) = self.node.upgrade() else {
+            return;
+        };
+        let entries: Vec<Arc<Entry>> = self.registry().terminals.values().cloned().collect();
+        for entry in entries {
+            let Some(network) = entry.network.as_ref().and_then(std::sync::Weak::upgrade) else {
+                continue;
+            };
+            // Each lock on its own: creating a terminal holds the database
+            // while it locks the entries.
+            let session = entry.state().info.session_id.clone();
+            let owner = node
+                .db
+                .lock()
+                .get_session(&session)
+                .ok()
+                .and_then(|row| row.owner_user);
+            let listed = node.command_domains.of(owner.as_deref());
+            if let Err(error) = network.keep_command_domains(&listed) {
+                crate::log::error(&format!(
+                    "terminal of session {session}: cannot remove a command domain from its network, so it is closed: {error}"
+                ));
+                kill(&entry);
+            }
+        }
     }
 
     /// Close a session's terminals and wait for their processes to exit

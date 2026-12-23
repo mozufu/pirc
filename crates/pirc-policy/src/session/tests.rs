@@ -80,6 +80,7 @@ fn input(d: &Layout, workspace_root: &str, config_value: serde_json::Value) -> S
         uid: 1000,
         ssh_auth_sock: None,
         network_scope: NetworkScope::Session,
+        command_domains: Vec::new(),
     }
 }
 
@@ -987,5 +988,74 @@ fn pots_and_their_work_get_a_narrower_network() {
     assert!(
         error.contains("sandbox.network.potAllowedDomains.0: Invalid domain"),
         "{error}"
+    );
+}
+
+/// The owner's command domains are added, on port 443, to a pot's own
+/// session and a pot's work, never to another session's list, and beside the
+/// configured `potAllowedDomains`. The policy keeps apart the entries only
+/// that list adds, so that a removed one can be taken away again.
+#[test]
+fn the_owners_command_domains_reach_pots_and_their_work_only() {
+    let d = layout();
+    let scoped = |scope: NetworkScope, config: serde_json::Value| {
+        let mut input = input(&d, &d.workspace, config);
+        input.network_scope = scope;
+        input.command_domains = [
+            "docs.example.com",
+            "*.example.org",
+            "both.example.com",
+            "localhost",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        session_policy(&input).unwrap().network
+    };
+    let configured = json!({ "network": {
+        "potAllowedDomains": ["both.example.com:443", "node.example.com"],
+        "deniedDomains": ["denied.example.com"],
+    } });
+    let added = ["docs.example.com:443", "*.example.org:443"];
+    let all_of_pot = [
+        "both.example.com:443",
+        "node.example.com",
+        "docs.example.com:443",
+        "*.example.org:443",
+    ];
+
+    let pot = scoped(NetworkScope::Pot, configured.clone());
+    assert_eq!(pot.allowed_domains, all_of_pot);
+    assert_eq!(pot.pot_work_domains, all_of_pot);
+    assert_eq!(pot.command.added, added);
+    assert!(pot.command.listed);
+    assert_eq!(pot.denied_domains, ["denied.example.com"]);
+
+    let work = scoped(NetworkScope::PotWork, configured.clone());
+    let mut expected: Vec<String> = POT_WORK_ALLOWED_DOMAINS.map(str::to_owned).to_vec();
+    expected.extend(all_of_pot.map(str::to_owned));
+    assert_eq!(work.allowed_domains, expected);
+    assert_eq!(work.pot_work_domains, expected);
+    assert_eq!(work.command.added, added);
+
+    // Another session's commands do not reach them; what it becomes as a
+    // pot's work does.
+    let plain = scoped(NetworkScope::Session, configured);
+    assert_eq!(plain.allowed_domains, DEFAULT_ALLOWED_DOMAINS);
+    assert_eq!(plain.pot_work_domains, expected);
+    assert_eq!(plain.command.added, added);
+    assert!(!plain.command.listed);
+
+    // `defaultDomains: false` keeps its meaning: the owner's list still adds.
+    let bare = scoped(
+        NetworkScope::PotWork,
+        json!({ "network": { "defaultDomains": false } }),
+    );
+    assert_eq!(
+        bare.allowed_domains,
+        [
+            "docs.example.com:443",
+            "*.example.org:443",
+            "both.example.com:443"
+        ]
     );
 }

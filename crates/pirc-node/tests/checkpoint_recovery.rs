@@ -838,6 +838,7 @@ async fn native_sandbox_keeps_source_private_store_and_other_recoveries_closed_a
             workspace_memory_file: None,
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         })
         .await
         .unwrap();

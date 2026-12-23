@@ -78,6 +78,7 @@ impl Terminals {
                     grants,
                     recovery: None,
                     network_scope,
+                    command_domains: node.command_domains.of(row.owner_user.as_deref()),
                     session_id: session.into(),
                     workspace_root: cwd.into(),
                     session_dir: row.private_session_path.into(),
@@ -130,6 +131,8 @@ impl Terminals {
                 },
             )?
         };
+        // A domain removed while the sandbox was prepared.
+        self.keep_command_domains();
         answered.await.map_err(|_| journal::unresolved())??;
         Ok(info)
     }

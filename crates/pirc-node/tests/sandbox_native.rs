@@ -288,6 +288,7 @@ impl Fixture {
                 workspace_memory_file: None,
                 recovery: None,
                 network_scope: Default::default(),
+                command_domains: Vec::new(),
             })
             .await
     }
@@ -936,6 +937,7 @@ async fn opens_only_its_own_workspace_memory_ledger() {
             workspace_memory_file: Some(ledger.clone()),
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         })
         .await
         .unwrap();
@@ -1438,6 +1440,7 @@ async fn isolated_work_terminal_guards_start_and_retires_detached_writers() {
                 grants: Vec::new(),
                 recovery: None,
                 network_scope: Default::default(),
+                command_domains: Vec::new(),
                 session_id: "work-terminal".into(),
                 workspace_root: workspace.clone(),
                 session_dir: session,

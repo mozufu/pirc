@@ -119,6 +119,7 @@ fn scrollback_drops_whole_chunks_but_never_the_last() {
         host_management: false,
         record: None,
         binding: None,
+        network: None,
         stopping: watch::channel(false).0,
         state: Mutex::new(EntryState {
             closing: false,

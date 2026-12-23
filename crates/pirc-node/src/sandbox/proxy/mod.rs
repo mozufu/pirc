@@ -533,6 +533,30 @@ enum DialError {
     Failed,
 }
 
+/// Names a test leads to a server of its own, in place of the resolver: a
+/// public name on port 443 has no local server otherwise. The allowlist
+/// still decides whether the name may be reached at all.
+#[cfg(test)]
+pub(crate) mod test_routes {
+    use std::net::SocketAddr;
+    use std::sync::Mutex;
+
+    static ROUTES: Mutex<Vec<(String, u16, SocketAddr)>> = Mutex::new(Vec::new());
+
+    pub(crate) fn add(host: &str, port: u16, to: SocketAddr) {
+        ROUTES.lock().unwrap().push((host.to_owned(), port, to));
+    }
+
+    pub(super) fn find(host: &str, port: u16) -> Option<SocketAddr> {
+        ROUTES
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(name, at, _)| name == host && *at == port)
+            .map(|(_, _, to)| *to)
+    }
+}
+
 /// `dialDirect` with the guard's lookup: an IP literal is connected to as
 /// it is; a name is resolved once, its addresses vetted, and the survivors
 /// tried in the resolver's order (Node's family fallback).
@@ -541,6 +565,13 @@ async fn dial(
     port: u16,
     session: &Session,
 ) -> Result<scopes::Guarded<TcpStream>, DialError> {
+    #[cfg(test)]
+    if let Some(address) = test_routes::find(host, port) {
+        let stream = TcpStream::connect(address).await;
+        return stream
+            .map(|stream| scopes::Guarded::new(stream, session.authority.clone()))
+            .map_err(|_| DialError::Failed);
+    }
     let attempt = async {
         let addresses: Vec<IpAddr> = match pattern::parse_ip(host) {
             Some(address) => vec![address],

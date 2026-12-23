@@ -305,6 +305,7 @@ impl Fixture {
                 workspace_memory_file: None,
                 recovery: None,
                 network_scope: Default::default(),
+                command_domains: Vec::new(),
             })
             .await
             .unwrap()
@@ -409,6 +410,15 @@ async fn confines_the_agent_to_the_session_policy() {
             false,
         ),
         (
+            "write the owner's command domains",
+            format!(
+                "echo x > {}/{}",
+                path(root, "state"),
+                pirc_node::command_domains::FILE
+            ),
+            false,
+        ),
+        (
             "read and write the session dir",
             format!("echo x > {session}/f && cat {session}/f"),
             true,
@@ -494,6 +504,7 @@ async fn opens_only_its_own_workspace_memory_ledger() {
             workspace_memory_file: Some(ledger.clone()),
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         })
         .await
         .unwrap();

@@ -17,6 +17,16 @@ impl Fixture {
     }
     /// With more node environment variables (`extra`).
     pub(crate) async fn with_env(extra: &[(&str, &str)]) -> Self {
+        Self::build(extra, None).await
+    }
+    /// With `sandbox` in place of the configured backend.
+    pub(crate) async fn with_sandbox(sandbox: std::sync::Arc<dyn crate::sandbox::Sandbox>) -> Self {
+        Self::build(&[], Some(sandbox)).await
+    }
+    async fn build(
+        extra: &[(&str, &str)],
+        sandbox: Option<std::sync::Arc<dyn crate::sandbox::Sandbox>>,
+    ) -> Self {
         let temp = tempfile::Builder::new()
             .prefix("pirc-w-")
             .tempdir_in("/tmp")
@@ -62,7 +72,11 @@ impl Fixture {
         );
         let env = Env::new(vars.iter().map(|(k, v)| (k.as_str(), v.as_str())), &root);
         let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
-        let node = Services::start(config, env).await.unwrap();
+        let node = match sandbox {
+            Some(sandbox) => Services::start_with_sandbox(config, env, sandbox).await,
+            None => Services::start(config, env).await,
+        }
+        .unwrap();
         let mode = pirc_protocol::mode::default_work();
         node.modes.write().unwrap().insert(
             pirc_protocol::mode::ModeId::new("directory").unwrap(),

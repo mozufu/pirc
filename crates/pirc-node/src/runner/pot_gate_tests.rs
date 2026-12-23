@@ -294,3 +294,230 @@ async fn an_agent_whose_network_cannot_be_narrowed_is_stopped() {
         "{errors:?}"
     );
 }
+
+/// A request to the command domain route, as the Gateway sends it for `user`.
+async fn put_domains(f: &Fixture, user: &str, body: Value) -> u16 {
+    let request = pirc_protocol::NodeHttpRequest {
+        method: pirc_protocol::HttpMethod::Put,
+        url: "/api/pot-command-domains".into(),
+        user: user.into(),
+        payload: Some(body),
+        body_base64: None,
+        content_type: None,
+    };
+    f.node.router.handle(&f.node, request).await.status
+}
+
+/// The Gateway telling the node `user`'s list.
+async fn tell(f: &Fixture, user: &str, revision: i64, domains: &[&str]) -> u16 {
+    put_domains(f, user, json!({ "revision": revision, "domains": domains })).await
+}
+
+/// What the manager does once a start finished.
+fn register(f: &Fixture, started: &Started) {
+    f.node
+        .runners
+        .lock()
+        .runners
+        .insert(f.current.clone(), started.runner.clone());
+}
+
+/// A pot's sandbox, prepared with the owner's `docs.example.com` beside the
+/// configured `kept.example.com`.
+fn start_pot(f: &Fixture, mode: pirc_protocol::Mode) -> Started {
+    let mut policy = SessionPolicy::default();
+    let domains: Vec<String> = vec!["kept.example.com:443".into(), "docs.example.com:443".into()];
+    policy.network.allowed_domains = domains.clone();
+    policy.network.pot_work_domains = domains;
+    policy.network.command.added = vec!["docs.example.com:443".into()];
+    policy.network.command.listed = true;
+    start_with(f, mode, policy)
+}
+
+/// The fixture session's user, whose list its sandbox follows.
+const OWNER: &str = "alice";
+
+/// Keeps what each agent start asked to be prepared, and prepares nothing.
+struct Asked(Arc<Mutex<Vec<crate::sandbox::PrepareInput>>>);
+
+impl crate::sandbox::Sandbox for Asked {
+    fn check(&self) -> crate::sandbox::BoxFuture<'_, crate::sandbox::SandboxStatus> {
+        Box::pin(async {
+            crate::sandbox::SandboxStatus::Active {
+                description: "records".into(),
+            }
+        })
+    }
+    fn prepare(
+        &self,
+        input: crate::sandbox::PrepareInput,
+    ) -> crate::sandbox::BoxFuture<'_, ApiResult<Prepared>> {
+        self.0.lock().unwrap().push(input);
+        Box::pin(async { Err(ApiError::internal()) })
+    }
+    fn prepare_readonly(
+        &self,
+        _: crate::sandbox::ReadonlyInput,
+    ) -> crate::sandbox::BoxFuture<'_, ApiResult<Prepared>> {
+        Box::pin(async { Err(ApiError::internal()) })
+    }
+}
+
+/// An agent's sandbox is prepared with its session owner's list as it is when
+/// it starts.
+#[tokio::test]
+async fn an_agent_starts_with_its_owners_command_domains() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let f = Fixture::with_sandbox(Arc::new(Asked(asked.clone()))).await;
+    for (revision, domains) in [
+        (1, vec!["docs.example.com"]),
+        (2, vec!["docs.example.com", "*.example.org"]),
+    ] {
+        assert_eq!(tell(&f, OWNER, revision, &domains).await, 200);
+        assert!(f.node.runners.ensure(&f.current).await.is_err());
+        assert_eq!(
+            asked.lock().unwrap().pop().unwrap().command_domains,
+            domains
+        );
+    }
+}
+
+/// Removing a domain reaches the running agent: its sandbox keeps the rest,
+/// and a `network` request for the removed one is refused. Adding it back
+/// takes effect only when an agent starts.
+#[tokio::test]
+async fn a_removed_command_domain_is_taken_from_a_running_agent() {
+    let f = Fixture::new().await;
+    assert_eq!(tell(&f, OWNER, 1, &["docs.example.com"]).await, 200);
+    // A pot's own session: its network is confined from the start.
+    let mut mode = f.mode.clone();
+    mode.pot = true;
+    f.node.modes.write().unwrap().insert(
+        pirc_protocol::mode::ModeId::new("directory").unwrap(),
+        mode.clone(),
+    );
+    let mut started = start_pot(&f, mode);
+    register(&f, &started);
+
+    // Still listed: nothing changes, and no connection is closed.
+    assert_eq!(tell(&f, OWNER, 2, &["docs.example.com"]).await, 200);
+    assert!(started.applied.lock().unwrap().is_empty());
+    let answer = ask(&mut started, "r1", "docs.example.com");
+    assert_eq!(answer["result"]["granted"], json!(["docs.example.com:443"]));
+
+    assert_eq!(tell(&f, OWNER, 3, &["new.example.com"]).await, 200);
+    assert_eq!(
+        *started.applied.lock().unwrap(),
+        ["narrowed:kept.example.com:443"]
+    );
+    for (id, domain) in [("r2", "docs.example.com"), ("r3", "new.example.com")] {
+        assert_eq!(
+            ask(&mut started, id, domain)["error"]["code"],
+            "network_confined"
+        );
+    }
+
+    started.applied.lock().unwrap().clear();
+    assert_eq!(tell(&f, OWNER, 4, &["docs.example.com"]).await, 200);
+    assert!(started.applied.lock().unwrap().is_empty());
+    assert_eq!(
+        ask(&mut started, "r4", "docs.example.com")["error"]["code"],
+        "network_confined"
+    );
+    // The configured domain was never the owner's to remove.
+    assert_eq!(
+        ask(&mut started, "r5", "kept.example.com")["result"]["granted"],
+        json!(["kept.example.com:443"])
+    );
+}
+
+/// A session not yet a pot's work has no owner domain open: a removal closes
+/// nothing, and the list it is narrowed to later leaves it out.
+#[tokio::test]
+async fn a_domain_removed_before_a_session_becomes_pot_work_stays_out() {
+    let f = Fixture::new().await;
+    assert_eq!(tell(&f, OWNER, 1, &["docs.example.com"]).await, 200);
+    let mut policy = SessionPolicy::default();
+    policy.network.allowed_domains = vec!["build.example.com".into()];
+    policy.network.pot_work_domains = vec!["docs.example.com:443".into()];
+    policy.network.command.added = vec!["docs.example.com:443".into()];
+    let started = start_with(&f, f.mode.clone(), policy);
+    register(&f, &started);
+    assert_eq!(tell(&f, OWNER, 2, &[]).await, 200);
+    assert!(started.applied.lock().unwrap().is_empty());
+    started.runner.confine_network().unwrap();
+    assert!(started.applied.lock().unwrap().is_empty());
+    assert!(started.runner.network_confined());
+    assert!(started.runner.prepared.pot_domains().is_empty());
+}
+
+/// A runner registered after the removal arrived (its sandbox was prepared
+/// with the older list) loses the domain when it is registered.
+#[tokio::test]
+async fn a_domain_removed_while_an_agent_starts_is_taken_once_registered() {
+    let f = Fixture::new().await;
+    assert_eq!(tell(&f, OWNER, 1, &["docs.example.com"]).await, 200);
+    let started = start_pot(&f, f.mode.clone());
+    assert_eq!(tell(&f, OWNER, 2, &[]).await, 200);
+    assert!(started.applied.lock().unwrap().is_empty());
+    // What the start does once the runner is registered.
+    started.runner.keep_command_domains();
+    assert_eq!(
+        *started.applied.lock().unwrap(),
+        ["narrowed:kept.example.com:443"]
+    );
+}
+
+/// When the sandbox cannot take a removal, the agent is stopped.
+#[tokio::test]
+async fn an_agent_that_keeps_a_removed_domain_is_stopped() {
+    let f = Fixture::new().await;
+    assert_eq!(tell(&f, OWNER, 1, &["docs.example.com"]).await, 200);
+    let started = start_pot(&f, f.mode.clone());
+    register(&f, &started);
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let seen = errors.clone();
+    let _subscription = f.node.events.subscribe_all(Arc::new(move |event| {
+        if event.kind == "runner_error" {
+            seen.lock().unwrap().push(event.data.clone());
+        }
+    }));
+    started.failing.store(true, Ordering::SeqCst);
+    assert_eq!(tell(&f, OWNER, 2, &[]).await, 200);
+    let errors = errors.lock().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0]
+            .to_string()
+            .contains("could not be taken from this agent's network"),
+        "{errors:?}"
+    );
+}
+
+/// Only a user of the node has a list, and the request is exact.
+#[tokio::test]
+async fn the_command_domain_route_takes_only_a_users_whole_list() {
+    let f = Fixture::new().await;
+    assert_eq!(tell(&f, "stranger@example.com", 1, &[]).await, 403);
+    assert_eq!(tell(&f, OWNER, 0, &[]).await, 400);
+    for body in [
+        json!({ "revision": 1 }),
+        json!({ "domains": [] }),
+        json!({ "revision": 1, "domains": "a.example.com" }),
+        json!({ "revision": 1, "domains": [], "owner": "other" }),
+    ] {
+        assert_eq!(put_domains(&f, OWNER, body.clone()).await, 400, "{body}");
+    }
+    // What is not a public domain never reaches a sandbox.
+    assert_eq!(
+        tell(
+            &f,
+            OWNER,
+            1,
+            &["127.0.0.1", "localhost", "*.com", "ok.example.com"]
+        )
+        .await,
+        200
+    );
+    assert_eq!(f.node.command_domains.of(Some(OWNER)), ["ok.example.com"]);
+}

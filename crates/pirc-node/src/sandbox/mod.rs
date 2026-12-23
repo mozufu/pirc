@@ -64,6 +64,7 @@ pub mod fds;
 pub(crate) mod launch_guard;
 pub mod linux;
 pub mod macos;
+pub mod network;
 pub mod processes;
 pub mod proxy;
 pub mod srt;
@@ -74,7 +75,7 @@ use std::ffi::OsString;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use pirc_config::{Env, NodeConfig};
 use pirc_policy::session::SessionPolicy;
@@ -121,6 +122,9 @@ pub struct PrepareInput {
     /// A pot's own session and a pot's work get a narrower network
     /// ([`crate::pot_gate::network_scope`]).
     pub network_scope: pirc_policy::session::NetworkScope,
+    /// The session owner's command domains, added to that narrower network
+    /// ([`crate::command_domains`]).
+    pub command_domains: Vec<String>,
 }
 
 /// A host command to run read-only ([`Sandbox::prepare_readonly`]).
@@ -270,7 +274,7 @@ pub struct Prepared {
     pub policy: SessionPolicy,
     /// For the session (config problems, exposed state).
     pub warnings: Vec<String>,
-    control: Option<Box<dyn NetworkControl>>,
+    network: Arc<network::Network>,
     /// A read-only command's writable directory ([`Prepared::with_temp_dir`]).
     temp_dir: Option<PathBuf>,
     /// A read-only command's ([`Prepared::with_wrapper_status`]).
@@ -292,12 +296,12 @@ impl Prepared {
         Self {
             terminal_guard: false,
             recovery: Mutex::new(None),
+            network: Arc::new(network::Network::new(&policy.network, control)),
             program,
             args,
             env,
             policy,
             warnings,
-            control,
             temp_dir: None,
             status: None,
             processes: None,
@@ -322,7 +326,8 @@ impl Prepared {
         }
         let mut command = tokio::process::Command::new(&self.program);
         command.args(&self.args);
-        self.control
+        self.network
+            .control
             .as_ref()
             .ok_or_else(|| std::io::Error::other("terminal control is unavailable"))?
             .prepare_terminal(&mut command, gate)?;
@@ -433,7 +438,7 @@ impl Prepared {
         &self,
         command: &mut tokio::process::Command,
     ) -> std::io::Result<()> {
-        if let Some(control) = &self.control {
+        if let Some(control) = &self.network.control {
             control.prepare_command(command)?;
         }
         if let Some(status) = &self.status {
@@ -452,29 +457,42 @@ impl Prepared {
 
     /// Whether network approvals can be applied.
     pub fn has_control(&self) -> bool {
-        self.control
+        self.network
+            .control
             .as_ref()
             .is_some_and(|control| control.is_open())
     }
 
     /// Apply the session's approved domains (all of them so far).
     pub fn approve_domains(&self, approved: &[String]) -> Result<(), String> {
-        match &self.control {
+        match &self.network.control {
             Some(control) if control.is_open() => control.approve(approved),
             _ => Err("The sandbox's control channel is closed".to_owned()),
         }
     }
 
     /// Narrow the session's network to its policy's
-    /// [`pot_work_domains`](pirc_policy::session::NetworkPolicy::pot_work_domains):
-    /// it became a pot's work while it runs.
+    /// [`pot_work_domains`](pirc_policy::session::NetworkPolicy::pot_work_domains),
+    /// without the command domains removed since: it became a pot's work
+    /// while it runs.
     pub fn confine_network(&self) -> Result<(), String> {
-        match &self.control {
-            Some(control) if control.is_open() => {
-                control.confine(&self.policy.network.pot_work_domains)
-            }
-            _ => Err("The sandbox's control channel is closed".to_owned()),
-        }
+        self.network.confine()
+    }
+
+    /// [`network::Network::pot_domains`].
+    pub fn pot_domains(&self) -> Vec<String> {
+        self.network.pot_domains()
+    }
+
+    /// [`network::Network::keep_command_domains`].
+    pub fn keep_command_domains(&self, listed: &[String]) -> Result<(), String> {
+        self.network.keep_command_domains(listed)
+    }
+
+    /// For what outlives this borrow (a terminal's entry); gone once the
+    /// sandbox is dropped.
+    pub(crate) fn network(&self) -> Weak<network::Network> {
+        Arc::downgrade(&self.network)
     }
 
     /// Whether the session's network already is what

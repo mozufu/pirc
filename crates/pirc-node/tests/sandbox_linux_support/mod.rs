@@ -189,6 +189,7 @@ impl Fixture {
             workspace_memory_file: None,
             recovery: None,
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         }
     }
 

@@ -162,6 +162,10 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             "/api/pot-browser-profiles/:id",
             crate::pot_browser::keep_route,
         ),
+        put(
+            "/api/pot-command-domains",
+            crate::command_domains::keep_route,
+        ),
         post("/api/workspace-memory/recall", recall_workspace_memory),
         post(
             "/api/session-creations/:id/admission",

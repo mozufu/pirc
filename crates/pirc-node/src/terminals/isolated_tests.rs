@@ -25,6 +25,9 @@ struct Scope {
     ready: AtomicBool,
     retired: AtomicBool,
     spawned: AtomicUsize,
+    /// Each list a terminal's sandbox was narrowed to.
+    narrowed: Mutex<Vec<Vec<String>>>,
+    refuse_narrowing: AtomicBool,
 }
 impl ProcessScope for Scope {
     fn spawned(&self, _: u32) {
@@ -56,7 +59,7 @@ impl ProcessScope for Scope {
         }
     }
 }
-struct Control;
+struct Control(Arc<Scope>);
 impl NetworkControl for Control {
     fn prepare_command(&self, _: &mut tokio::process::Command) -> std::io::Result<()> {
         Err(std::io::Error::other("only terminal fixture commands"))
@@ -81,7 +84,11 @@ impl NetworkControl for Control {
     fn approve(&self, _: &[String]) -> Result<(), String> {
         Ok(())
     }
-    fn confine(&self, _: &[String]) -> Result<(), String> {
+    fn confine(&self, allowed: &[String]) -> Result<(), String> {
+        if self.0.refuse_narrowing.load(Ordering::SeqCst) {
+            return Err("the sandbox did not take the change".into());
+        }
+        self.0.narrowed.lock().unwrap().push(allowed.to_vec());
         Ok(())
     }
 }
@@ -120,7 +127,11 @@ impl Sandbox for Backend {
     fn contains_descendants(&self) -> bool {
         true
     }
-    fn prepare_terminal(&self, _: PrepareInput, _: PathBuf) -> BoxFuture<'_, ApiResult<Prepared>> {
+    fn prepare_terminal(
+        &self,
+        input: PrepareInput,
+        _: PathBuf,
+    ) -> BoxFuture<'_, ApiResult<Prepared>> {
         assert!(
             !self.scope.panic_prepare.load(Ordering::SeqCst),
             "injected prepare panic"
@@ -142,6 +153,18 @@ impl Sandbox for Backend {
         } else {
             std::env::current_exe().unwrap()
         };
+        // As a pot's session would be prepared: the owner's list only.
+        let mut policy = pirc_policy::session::SessionPolicy::default();
+        let added: Vec<String> = input
+            .command_domains
+            .iter()
+            .map(|domain| pirc_policy::command_domains::entry(domain))
+            .collect();
+        policy.network.allowed_domains.clone_from(&added);
+        policy.network.pot_work_domains.clone_from(&added);
+        policy.network.command.added = added;
+        policy.network.command.listed = true;
+        let control = Box::new(Control(self.scope.clone()));
         Box::pin(async move {
             Ok(Prepared::new(
                 program,
@@ -155,9 +178,9 @@ impl Sandbox for Backend {
                     "PIRC_TEST_TERMINAL_REPORT".into(),
                     report.display().to_string(),
                 )],
-                Default::default(),
+                policy,
                 vec![],
-                Some(Box::new(Control)),
+                Some(control),
                 || {},
             )
             .with_process_scope(scope)
@@ -769,4 +792,46 @@ async fn kernel_containment_confirms_revocation_after_an_agent_run() {
     assert_eq!(blocked.status, "blocked");
     assert!(blocked.items.iter().all(|item| !item.acknowledgeable));
     f.node.close().await;
+}
+
+/// The Gateway telling the node alice's command domains.
+async fn tell(f: &Fixture, revision: i64, domains: &[&str]) {
+    let request = pirc_protocol::NodeHttpRequest {
+        method: pirc_protocol::HttpMethod::Put,
+        url: "/api/pot-command-domains".into(),
+        user: "alice".into(),
+        payload: Some(json!({ "revision": revision, "domains": domains })),
+        body_base64: None,
+        content_type: None,
+    };
+    assert_eq!(f.node.router.handle(&f.node, request).await.status, 200);
+}
+
+/// A removal reaches a running work terminal's sandbox; one that cannot
+/// take it is closed.
+#[tokio::test]
+async fn a_removed_command_domain_is_taken_from_a_work_terminal_or_it_is_closed() {
+    for refuse in [false, true] {
+        let f = Fixture::new(true).await;
+        tell(&f, 1, &["docs.example.com", "kept.example.com"]).await;
+        let terminal = f.open().await.unwrap().unwrap();
+        until(|| f.report.exists()).await;
+        assert!(f.scope.narrowed.lock().unwrap().is_empty());
+        f.scope.refuse_narrowing.store(refuse, Ordering::SeqCst);
+        tell(&f, 2, &["kept.example.com"]).await;
+        if refuse {
+            let entry = f.node.terminals.lookup(&f.session, &terminal.id);
+            if let Ok(entry) = entry {
+                until(|| entry.state().info.exited).await;
+            }
+        } else {
+            assert_eq!(
+                *f.scope.narrowed.lock().unwrap(),
+                [vec!["kept.example.com:443".to_owned()]]
+            );
+            let entry = f.node.terminals.lookup(&f.session, &terminal.id).unwrap();
+            assert!(!entry.state().closing);
+        }
+        f.node.close().await;
+    }
 }

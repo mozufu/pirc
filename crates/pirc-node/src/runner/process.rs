@@ -226,6 +226,32 @@ impl Runner {
         }
     }
 
+    /// Take from the running sandbox the command domains its session's
+    /// owner no longer lists; when it cannot take that, the agent is
+    /// stopped, as when it cannot be narrowed to a pot work's.
+    pub(super) fn keep_command_domains(&self) {
+        let Some(node) = self.node() else {
+            return;
+        };
+        let owner = node
+            .db
+            .lock()
+            .get_session(&self.session_id)
+            .ok()
+            .and_then(|session| session.owner_user);
+        // Read here, not passed in: the list as it is when it is applied.
+        let listed = node.command_domains.of(owner.as_deref());
+        if let Err(error) = self.prepared.keep_command_domains(&listed) {
+            crate::log::error(&format!(
+                "session {}: cannot remove a command domain from its network: {error}",
+                self.session_id
+            ));
+            self.fail(&format!(
+                "A removed domain could not be taken from this agent's network, so it was stopped: {error}"
+            ));
+        }
+    }
+
     /// [`Runner::confine_network`]; when the sandbox cannot take it, the
     /// agent is stopped: a pot's work never goes on with the wider network.
     pub(super) fn confine_network_or_stop(&self) -> Result<(), String> {

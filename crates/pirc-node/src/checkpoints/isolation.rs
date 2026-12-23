@@ -77,6 +77,7 @@ impl RecoveryIsolation {
             workspace_memory_file: None,
             recovery: Some(self.clone()),
             network_scope: Default::default(),
+            command_domains: Vec::new(),
         }
     }
     pub(crate) fn constrain(&self, input: &mut SessionPolicyInput) -> Result<()> {

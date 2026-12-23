@@ -14,8 +14,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CACHE_HOME_PATHS, PathPolicy, SENSITIVE_HOME_PATHS, expand_home_path, is_inside, real_resolve,
-    resolve_path,
+    CACHE_HOME_PATHS, PathPolicy, SENSITIVE_HOME_PATHS, command_domains, expand_home_path,
+    is_inside, real_resolve, resolve_path,
 };
 
 /// `sandbox` in the node's agent `config.json` (never the project's),
@@ -149,6 +149,10 @@ pub struct SessionPolicyInput {
     pub ssh_auth_sock: Option<String>,
     /// Which domain allowlist the session gets.
     pub network_scope: NetworkScope,
+    /// The owner's command domains ([`crate::command_domains`]), as the node
+    /// last got them: added to the allowlist of a pot's own session and of a
+    /// pot's work, on port 443.
+    pub command_domains: Vec<String>,
 }
 
 /// Whose session the sandbox is for, as far as its network goes
@@ -161,12 +165,12 @@ pub enum NetworkScope {
     /// [`DEFAULT_ALLOWED_DOMAINS`] and the configured `allowedDomains`.
     #[default]
     Session,
-    /// A pot's work: [`POT_WORK_ALLOWED_DOMAINS`] and the configured
-    /// `potAllowedDomains`.
+    /// A pot's work: [`POT_WORK_ALLOWED_DOMAINS`], the configured
+    /// `potAllowedDomains` and the owner's command domains.
     PotWork,
-    /// A pot's own session: only the configured `potAllowedDomains`. A pot
-    /// coordinates; it reads pages through the gated page tools, not its
-    /// shell, and builds nothing.
+    /// A pot's own session: only the configured `potAllowedDomains` and the
+    /// owner's command domains. A pot coordinates; it reads pages through
+    /// the gated page tools, not its shell, and builds nothing.
     Pot,
 }
 
@@ -264,6 +268,22 @@ pub struct NetworkPolicy {
     pub pot_work_domains: Vec<String>,
     pub allow_local_binding: bool,
     pub allow_unix_sockets: Vec<String>,
+    /// The part of the lists above that only the owner's command domains
+    /// add, so that a removed one can be taken from a running session. Never
+    /// serialized.
+    #[serde(skip)]
+    pub command: CommandEntries,
+}
+
+/// [`NetworkPolicy::command`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommandEntries {
+    /// The entries (`host:443`) in `pot_work_domains` that neither the
+    /// configuration nor the built-in list gives.
+    pub added: Vec<String>,
+    /// Whether `allowed_domains` holds them too (a pot's own session or a
+    /// pot's work, from its start).
+    pub listed: bool,
 }
 
 /// The node's agent `config.json` as the sandbox reads it (`AgentConfigView`).
@@ -1226,6 +1246,16 @@ pub fn session_policy(input: &SessionPolicyInput) -> Result<SessionPolicy, Strin
     .iter()
     .filter_map(|spelled| linked_path(spelled))
     .collect();
+    // What a pot's commands reach, without and with the owner's list.
+    let configured_pot = match input.network_scope {
+        NetworkScope::Pot => unique(network.pot_allowed_domains.iter().cloned()),
+        NetworkScope::Session | NetworkScope::PotWork => pot_work_domains(network),
+    };
+    let added = command_domains::added_entries(&input.command_domains, &configured_pot);
+    let pot_domains: Vec<String> = configured_pot
+        .into_iter()
+        .chain(added.iter().cloned())
+        .collect();
     Ok(SessionPolicy {
         paths,
         linked_denies,
@@ -1238,13 +1268,13 @@ pub fn session_policy(input: &SessionPolicyInput) -> Result<SessionPolicy, Strin
                         .map(|item| (*item).to_owned())
                         .chain(network.allowed_domains.iter().cloned()),
                 ),
-                NetworkScope::PotWork => pot_work_domains(network),
-                NetworkScope::Pot => unique(network.pot_allowed_domains.iter().cloned()),
+                NetworkScope::PotWork | NetworkScope::Pot => pot_domains.clone(),
             },
             denied_domains: unique(network.denied_domains.iter().cloned()),
-            pot_work_domains: match input.network_scope {
-                NetworkScope::Pot => unique(network.pot_allowed_domains.iter().cloned()),
-                NetworkScope::Session | NetworkScope::PotWork => pot_work_domains(network),
+            pot_work_domains: pot_domains,
+            command: CommandEntries {
+                added,
+                listed: input.network_scope != NetworkScope::Session,
             },
             allow_local_binding: network.allow_local_binding,
             allow_unix_sockets: unique(
@@ -1258,8 +1288,9 @@ pub fn session_policy(input: &SessionPolicyInput) -> Result<SessionPolicy, Strin
     })
 }
 
-/// [`NetworkScope::PotWork`]'s allowlist: [`POT_WORK_ALLOWED_DOMAINS`]
-/// (unless `defaultDomains` is off) and the configured `potAllowedDomains`.
+/// [`NetworkScope::PotWork`]'s configured allowlist:
+/// [`POT_WORK_ALLOWED_DOMAINS`] (unless `defaultDomains` is off) and the
+/// configured `potAllowedDomains`.
 fn pot_work_domains(network: &NetworkConfig) -> Vec<String> {
     unique(
         POT_WORK_ALLOWED_DOMAINS

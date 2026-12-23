@@ -844,3 +844,150 @@ async fn narrowing_closes_open_tunnels_and_refuses_what_it_left_out() {
     .await;
     assert!(denied.starts_with("HTTP/1.1 403"), "{denied}");
 }
+
+/// The narrowing a native backend does, without its authority check.
+struct Narrowing(Arc<Allowlist>);
+
+impl crate::sandbox::NetworkControl for Narrowing {
+    fn prepare_command(&self, _: &mut tokio::process::Command) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn is_open(&self) -> bool {
+        true
+    }
+    fn approve(&self, _: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+    fn confine(&self, allowed: &[String]) -> Result<(), String> {
+        self.0.narrow(allowed);
+        Ok(())
+    }
+}
+
+/// `CONNECT <host>:443` through the proxy: the open tunnel, or the status
+/// line of the refusal.
+async fn connect_443(socket: &Path, host: &str) -> Result<UnixStream, String> {
+    let mut stream = UnixStream::connect(socket).await.unwrap();
+    stream
+        .write_all(format!("CONNECT {host}:443 HTTP/1.1\r\n{}\r\n", authorization()).as_bytes())
+        .await
+        .unwrap();
+    let mut status = [0u8; 12];
+    stream.read_exact(&mut status).await.unwrap();
+    if &status != b"HTTP/1.1 200" {
+        return Err(String::from_utf8_lossy(&status).into_owned());
+    }
+    let mut rest = [0u8; 27];
+    stream.read_exact(&mut rest).await.unwrap();
+    // The upstream echoes what follows this line.
+    stream.write_all(b"ECHO\r\n").await.unwrap();
+    Ok(stream)
+}
+
+async fn echoes(tunnel: &mut UnixStream) {
+    tunnel.write_all(b"ping").await.unwrap();
+    let mut echoed = [0u8; 4];
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tunnel.read_exact(&mut echoed),
+    )
+    .await
+    .expect("an echo")
+    .unwrap();
+    assert_eq!(&echoed, b"ping");
+}
+
+/// The owner's command domains against the real proxy, from the policy a
+/// pot's session is prepared with: a domain on the list when it starts is
+/// reached on 443; a removed one has its open tunnel closed and is refused
+/// from then on, while the configured one stays; one added while it runs is
+/// not reached.
+#[tokio::test]
+async fn a_command_domain_is_reached_after_a_start_and_closed_when_removed() {
+    use pirc_policy::session::{NetworkScope, SessionPolicyInput, parse_sandbox_config};
+
+    let port = upstream().await;
+    let to = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    for host in [
+        "docs.pirc-test.org",
+        "kept.pirc-test.org",
+        "late.pirc-test.org",
+    ] {
+        test_routes::add(host, 443, to);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = |rest: &str| dir.path().join(rest).display().to_string();
+    let config =
+        serde_json::json!({ "network": { "potAllowedDomains": ["kept.pirc-test.org:443"] } });
+    let policy = pirc_policy::session::session_policy(&SessionPolicyInput {
+        config: parse_sandbox_config(Some(&config)).unwrap(),
+        config_dir: path("config"),
+        home: path("home"),
+        private_dirs: Vec::new(),
+        workspace_root: path("workspace"),
+        allowed_paths: Vec::new(),
+        session_dir: path("session"),
+        workspace_memory_file: None,
+        inference_socket: None,
+        tmp_dirs: Vec::new(),
+        protected_paths: Vec::new(),
+        read_only_dirs: Vec::new(),
+        platform: pirc_policy::session::Platform::Linux,
+        uid: 1000,
+        ssh_auth_sock: None,
+        network_scope: NetworkScope::Pot,
+        command_domains: vec!["docs.pirc-test.org".into()],
+    })
+    .unwrap();
+
+    let socket = dir.path().join("proxy.sock");
+    let list = Arc::new(Allowlist::new(
+        policy.network.allowed_domains.clone(),
+        policy.network.denied_domains.clone(),
+    ));
+    let task = tokio::spawn(serve(
+        ProxyListener::Unix(UnixListener::bind(&socket).unwrap()),
+        list.clone(),
+        auth(),
+        Arc::new(Semaphore::new(MAX_NODE_CONNECTIONS)),
+    ));
+    let network = crate::sandbox::network::Network::new(
+        &policy.network,
+        Some(Box::new(Narrowing(list.clone()))),
+    );
+
+    let mut docs = connect_443(&socket, "docs.pirc-test.org").await.unwrap();
+    echoes(&mut docs).await;
+    // Added while it runs: not reached until an agent starts again.
+    network
+        .keep_command_domains(&["docs.pirc-test.org".into(), "late.pirc-test.org".into()])
+        .unwrap();
+    echoes(&mut docs).await;
+    assert_eq!(
+        connect_443(&socket, "late.pirc-test.org")
+            .await
+            .unwrap_err(),
+        "HTTP/1.1 403"
+    );
+
+    network
+        .keep_command_domains(&["late.pirc-test.org".into()])
+        .unwrap();
+    let mut rest = Vec::new();
+    let ended = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        docs.read_to_end(&mut rest),
+    )
+    .await
+    .expect("the tunnel stays open");
+    assert!(ended.is_err() || rest.is_empty(), "{rest:?}");
+    assert_eq!(
+        connect_443(&socket, "docs.pirc-test.org")
+            .await
+            .unwrap_err(),
+        "HTTP/1.1 403"
+    );
+    let mut kept = connect_443(&socket, "kept.pirc-test.org").await.unwrap();
+    echoes(&mut kept).await;
+    task.abort();
+}

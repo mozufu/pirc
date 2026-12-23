@@ -329,6 +329,15 @@ impl RunnerManager {
         }
     }
 
+    /// The command domains changed: take the removed ones from the running
+    /// agents. A start in flight checks once registered.
+    pub fn keep_command_domains(&self) {
+        let runners: Vec<Arc<Runner>> = self.lock().runners.values().cloned().collect();
+        for runner in runners {
+            runner.keep_command_domains();
+        }
+    }
+
     /// An update's drain limit: the session's run stops once its running
     /// tool call ends. False when the session has no live runner.
     pub async fn stop_at_tool_boundary(&self, session_id: &str) -> ApiResult<bool> {
@@ -554,6 +563,8 @@ impl RunnerManager {
             }
             if let Ok(runner) = &result {
                 runner.confine_if_pot_work();
+                // A domain removed while this runner started.
+                runner.keep_command_domains();
             }
             done.send_replace(Some(result));
         });
@@ -1234,9 +1245,12 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
             }
             crate::pot_gate::network_scope(&db, session_id, &mode)
         };
+        // The owner's command domains as this node holds them now.
+        let command_domains = node.command_domains.of(session.owner_user.as_deref());
         let input = if let Some(ticket) = recovery {
             crate::sandbox::PrepareInput {
                 network_scope,
+                command_domains,
                 ..ticket.prepare_input(
                     session_id.to_owned(),
                     session.private_session_path.clone().into(),
@@ -1258,6 +1272,7 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
                 workspace_memory_file: ledger.as_ref().map(|ledger| ledger.file.clone()),
                 recovery: None,
                 network_scope,
+                command_domains,
             }
         };
         let prepared = node.sandbox.prepare(input).await?;

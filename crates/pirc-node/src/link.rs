@@ -924,6 +924,7 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
         } => {
             *registered = true;
             node.link.set_registered(id);
+            node.command_domains.new_link();
             node.agent_gateway.connect();
             node.reader.connect();
             node.mirror.connect(mirrors.unwrap_or_default());

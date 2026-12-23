@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub mod command_domains;
 pub mod session;
 
 /// Credential stores and private data under `$HOME` that agents never
