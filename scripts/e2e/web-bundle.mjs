@@ -722,6 +722,31 @@ async function mouseClick(page, { x, y }) {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...button });
 }
 
+/** Press the switch labelled `label`. The page can move while it settles (a
+ * banner above closes), so a press that did not land on the switch is made
+ * again where the switch is now; one that did is never repeated. */
+async function pressSwitch(page, label, on) {
+  for (let left = 5; left > 0; left--) {
+    const at = await switchOf(page, label, on);
+    await page.evaluate(`addEventListener('pointerdown', (event) => {
+      const node = event.target.closest?.('flt-semantics[role="switch"]');
+      const name = node?.getAttribute('aria-label') ?? node?.textContent ?? '';
+      window.e2eLanded = name.includes(${JSON.stringify(label)});
+    }, { capture: true, once: true }), window.e2eLanded = undefined`);
+    await mouseClick(page, at);
+    const landed = await until(
+      async () => {
+        const hit = await page.evaluate('window.e2eLanded');
+        return hit === undefined ? undefined : { hit };
+      },
+      `the press on "${label}"`,
+      BOOT_MS,
+    );
+    if (landed.hit) return;
+  }
+  throw new Error(`the switch "${label}" kept moving away from the press`);
+}
+
 const says = (text) => (nodes) => nodes.some((node) => node.name.includes(text));
 
 /** The browsers the Gateway sends to. */
@@ -754,9 +779,10 @@ async function checkNoPushService(context) {
   const opened = await openPushSettings(context, 'no-push-service');
   const { page } = opened;
   try {
-    await mouseClick(page, await switchOf(page, PUSH_SWITCH));
+    await pressSwitch(page, PUSH_SWITCH);
     const failure = 'could not register with its push service';
-    await shown(page, says(failure), 'the failure in words', 45000);
+    // The app gives its worker 15 s and the browser 30 s before it says so.
+    await shown(page, says(failure), 'the failure in words', 60000);
     const targets = await pushTargets(context.stack);
     results.check(
       'without a push service, turning push on says so and registers nothing',
@@ -806,7 +832,7 @@ async function checkWebPush(context) {
       `${target.kind}, "${target.name}", ${target.host}; "${on.line}"`,
     );
 
-    await mouseClick(page, on);
+    await pressSwitch(page, PUSH_SWITCH, true);
     await listed(0);
     const off = await switchOf(page, PUSH_SWITCH, false);
     const after = await held();
@@ -818,7 +844,7 @@ async function checkWebPush(context) {
 
     // With the semantics tree on, a click reaches the app as a tap action.
     await page.evaluate("localStorage.removeItem('e2e-permission'); window.e2eAsked = []");
-    await mouseClick(page, off);
+    await pressSwitch(page, PUSH_SWITCH, false);
     await listed(1);
     const second = await asked();
     results.check(
@@ -829,7 +855,7 @@ async function checkWebPush(context) {
     await switchOf(page, PUSH_SWITCH, true);
 
     await page.evaluate("location.hash = '#/settings/account'");
-    await mouseClick(page, await switchOf(page, SHARED_SWITCH, false));
+    await pressSwitch(page, SHARED_SWITCH, false);
     await listed(0);
     await until(async () => !(await held()), 'the subscription to end').catch(() => undefined);
     const kept = await held();
