@@ -508,6 +508,20 @@ const notifications = (page) =>
   page.evaluate(`navigator.serviceWorker.ready.then((r) => r.getNotifications())
     .then((all) => all.map((n) => ({ title: n.title, tag: n.tag, silent: n.silent })))`);
 
+/** Forgets which notifications the worker has shown, and notes the next ones
+ * once the browser has finished showing them. Asking for the notifications
+ * while one is being shown makes Chrome drop it from the list for good. */
+const NOTE_SHOWN = `(() => {
+  self.e2eShown = [];
+  if (self.e2eNoting) return;
+  self.e2eNoting = true;
+  const show = ServiceWorkerRegistration.prototype.showNotification;
+  ServiceWorkerRegistration.prototype.showNotification = async function (title, options) {
+    await show.call(this, title, options);
+    self.e2eShown.push(options?.tag);
+  };
+})()`;
+
 async function checkPush(context, sessionId) {
   const opened = await openBundle({
     ...context,
@@ -533,12 +547,16 @@ async function checkPush(context, sessionId) {
     await shown(page, signedIn, 'the signed-in app');
     await workerState(page);
     await until(() => registrationId, 'the registration id');
-    const deliver = (payload) =>
-      page.send('ServiceWorker.deliverPushMessage', {
+    const deliver = async (payload) => {
+      await inWorker(page, NOTE_SHOWN);
+      await page.send('ServiceWorker.deliverPushMessage', {
         origin,
         registrationId,
         data: JSON.stringify(payload),
       });
+    };
+    const displayed = (tag, what) =>
+      until(() => inWorker(page, `self.e2eShown?.includes(${JSON.stringify(tag)})`), what);
     const tagged = (tag) => async () => (await notifications(page)).find((n) => n.tag === tag);
 
     const language = await until(
@@ -553,6 +571,7 @@ async function checkPush(context, sessionId) {
     const other = await browser.newPage();
     await other.send('Page.bringToFront');
     await deliver({ title: '', body: '', tag: 'session:gone', kind: 'interaction_refresh' });
+    await displayed('pirc:background', 'the silent notification');
     const quiet = await until(tagged('pirc:background'), 'the silent notification');
     await until(async () => !(await tagged('pirc:background')()), 'it to close itself', 10000);
     results.check(
@@ -571,6 +590,7 @@ async function checkPush(context, sessionId) {
     };
     const location = `#/work?open=${encodeURIComponent(sessionId)}`;
     await deliver(session);
+    await displayed(session.tag, 'the notification');
     const first = await until(tagged(session.tag), 'the notification');
     results.check(
       'a delivered push is shown as a notification',
@@ -593,6 +613,7 @@ async function checkPush(context, sessionId) {
     // The session is now on screen, in a focused window.
     await deliver(session);
     await deliver({ title: 'Test', tag: 'test', target: { schedules: true } });
+    await displayed('test', 'the second notification');
     await until(tagged('test'), 'the second notification').catch(async (error) => {
       throw new Error(`${error.message}; shown ${JSON.stringify(await notifications(page))}`);
     });
@@ -616,6 +637,7 @@ async function checkPush(context, sessionId) {
       'no window of the app',
     );
     await deliver(session);
+    await displayed(session.tag, 'the notification with no window open');
     await until(
       async () =>
         inWorker(
