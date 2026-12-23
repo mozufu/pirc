@@ -12,6 +12,7 @@ import 'package:pirc_app/src/work/composer/model_sheet.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'settings_pots_test.dart' show PotsSettingsFixture;
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
@@ -147,6 +148,26 @@ void main() {
     await tester.tap(find.byKey(const Key('default-model')));
     await tester.pumpAndSettle();
     expect(find.text('Small'), findsOneWidget);
+  });
+
+  appTest('the pots page says the reader model is gone', (tester) async {
+    final fixture = PotsSettingsFixture()
+      ..readerModel = {'provider': _removed, 'model': 'claude-opus-5'};
+    await pumpApp(
+      tester,
+      gateway: fixture.install(),
+      width: 375,
+      height: 1200,
+      location: '/settings/pots',
+      reduceMotion: true,
+    );
+    expect(find.text(_gone), findsOneWidget);
+    expect(find.text(_notice), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pots-reader-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-default')));
+    await tester.pumpAndSettle();
+    expect(find.text(_notice), findsNothing);
   });
 
   testWidgets('a pot shows its removed models and lets them be taken out', (

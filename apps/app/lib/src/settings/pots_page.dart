@@ -253,7 +253,14 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     final list = listValue.value;
     final readerValue = ref.watch(readerModelProvider);
     final reader = readerValue.value;
-    final models = ref.watch(modelsProvider).value ?? const <ModelInfo>[];
+    final modelsValue = ref.watch(modelsProvider);
+    final models = modelsValue.value ?? const <ModelInfo>[];
+    final readerRemoved =
+        modelsValue.hasValue &&
+        isRemovedSignIn(
+          reader?.readerModel?.provider,
+          models.map((m) => m.provider),
+        );
     final actions = [
       IconButton(
         key: const ValueKey('pots-new'),
@@ -370,6 +377,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
           ),
         ],
       ),
+      if (readerRemoved) GroupNote(l10n.modelSignInRemoved, error: true),
       if (_readerConflict)
         GroupNote(
           l10n.potsReaderModelConflict,
