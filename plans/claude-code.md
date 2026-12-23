@@ -10,11 +10,32 @@ prompts into pirc approval cards.
 ## Decided by the owner
 
 - Work only in the first version. Pots do not use it.
-- In Settings, model providers, a switch "Claude Code". When it is switched on, pirc
+- In Settings, model providers, a switch "Run Claude Code". When it is switched on, pirc
   checks whether the machine has a Claude Code that can run `claude -p`. If not, it
   says to install it and sign in there.
 - pirc never offers the sign-in, and never reads, receives or stores its
   credentials. It starts the installed program as published.
+
+Decided on 2026-12-24:
+
+1. **Platforms.** Linux first; macOS follows. Each Mac is turned on by hand on that
+   Node, separately from the switch, with a text that names the keychain, because its
+   sandbox addition reaches further (see Security).
+2. **Sandbox additions.** Accepted for these conversations only: on Linux the one
+   credential file, on macOS the keychain folder behind that per-Node opt-in.
+3. **Commercial Terms.** Accepted by the owner for pirc. The switch links to them.
+   Before a public release the owner asks Anthropic whether a self-hosted client needs
+   anything more.
+4. **Name.** The switch reads "Run Claude Code", with the line "pirc starts the Claude
+   Code you installed and signed in to on a node."
+5. **Usage.** Shown in the conversation. Not in the usage ledger and not under pirc
+   budgets in the first version.
+6. **Approval modes.** "Ask" and "full access" only.
+7. **Model.** Claude Code's own default. No list in pirc.
+8. **Project settings.** Never loaded: no project settings, hooks or MCP servers. Only
+   `AGENTS.md` and `CLAUDE.md` are passed, as appended instructions.
+9. **A key in the Node's environment.** Passed on, and the run says that it used a key.
+10. **Minimum version.** 2.1.354, lowered only after testing.
 
 ## Anthropic's terms
 
@@ -251,7 +272,7 @@ recorded model is never replaced (read; a test must pin it).
   offered.
 - Usage: tokens and Claude Code's cost estimate are shown in the conversation,
   labelled as its estimate. The usage ledger records requests that pass through the
-  Gateway, and these do not; see the open questions.
+  Gateway, and these do not.
 - Limits: Claude Code's plan or key limits apply. pirc budgets do not. pirc never
   switches to another model or provider when a limit is reached.
 
@@ -273,7 +294,7 @@ available in it."
 ### Sandbox
 
 Claude Code runs in the native sandbox, with these additions for its conversations
-only. Each is a change of the sandbox policy and needs the owner's decision.
+only. The owner accepted them on 2026-12-24, on macOS behind the per-Node opt-in.
 
 | Addition                                                   | Why                | What it also opens to its tools                                 |
 | ---------------------------------------------------------- | ------------------ | --------------------------------------------------------------- |
@@ -337,7 +358,7 @@ may reach its commands (not tested).
 - `NODE_PROTOCOL_VERSION`: unchanged. The status query is a new Node route behind the
   existing request forwarding.
 - Database: unchanged.
-- New, for the owner: the flag file, the `claude-code/default` session record, and
+- New: the flag file, the `claude-code/default` session record, and
   the sandbox additions.
 
 ## Wording
@@ -353,40 +374,28 @@ may reach its commands (not tested).
 
 No test calls the real program; a fake `claude` replays hand-written stream records.
 
-1. Owner answers the questions below. Check: decisions recorded in the README.
-2. Trial on a Linux Node: sandbox additions, renewing a sign-in, ending shell
-   processes. Check: this table of evidence extended.
-3. Node: detection and the status route. Check: each state, with the fake program.
+First Linux:
+
+1. Node: detection and the status route. Check: each state, with the fake program.
+2. Node: the adapter. Check: the event table, approvals, questions, stop, resume, a
+   killed process, a lost transcript, a session file an older agent refuses.
+3. Linux sandbox additions. Check: present for these conversations only; every other
+   session's profile unchanged.
 4. Gateway: the flag, routes, capability and admission. Check: refused for pots,
    schedules, delegated work, switch off and Node not ready; an older Node reads as
-   too old.
-5. Node: the adapter. Check: the event table, approvals, questions, stop, resume,
-   a killed process, a lost transcript, a session file an older agent refuses.
-6. Sandbox additions. Check: present for these conversations only; every other
-   session's profile unchanged.
-7. App: switch, states, picker group, chip, hidden controls, both ARB files. Check:
+   too old. A macOS Node reads as "not supported yet" until step 8.
+5. App: switch, states, picker group, chip, hidden controls, both ARB files. Check:
    widget tests and goldens, dropdowns and sheets open.
-8. Trial by the owner with their own Claude Code, on each platform.
-9. Docs: a guide, the sandbox page and the changelog.
+6. Docs: a guide, the sandbox page and the changelog.
+7. Trial by the owner with their own Claude Code on a Linux Node, including renewing a
+   sign-in inside the sandbox and ending shell processes. Check: the table of evidence
+   extended. The switch is not released before this.
 
-## Open questions
+Then macOS:
 
-1. **Sandbox additions and the sign-in's reach.** Recommended: accept on Linux (one
-   file); on macOS only as a per-Node opt-in that names the keychain, or later.
-2. **Platforms of the first version.** Recommended: Linux first, after step 2.
-3. **Commercial Terms.** Running Claude Code in a product requires accepting them.
-   Recommended: the owner reads and decides before step 3, asks Anthropic whether a
-   self-hosted client needs anything more, and the switch links to the terms.
-4. **The switch's name.** A label "Claude Code" may read as a pirc feature name.
-   Recommended: "Run Claude Code", with the line "pirc starts the Claude Code you
-   installed and signed in to on a node."
-5. **Usage ledger.** Recommended: not in the first version; a later additive Node
-   message needs a protocol decision.
-6. **Approval modes.** Recommended: "ask" and "full access" as above.
-7. **Model choice.** Recommended: Claude Code's default, no list in the first version.
-8. **Project settings.** Recommended: never loaded; instructions files are appended.
-9. **A key in the Node's environment.** Recommended: pass it and say so in the run.
-10. **Minimum version.** Recommended: 2.1.354, lowered only after testing.
+8. The per-Node opt-in, the keychain addition and its text. Check: as step 3, and off
+   by default on every Mac.
+9. Trial by the owner on a Mac, as step 7.
 
 ## Watch
 

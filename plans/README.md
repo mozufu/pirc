@@ -16,6 +16,7 @@ specifications it links, this file wins.
 | [polish.md](polish.md)                         | M13: pot roles, export, owner trial polish                                                         |
 | [app-ui-consistency.md](app-ui-consistency.md) | M13 §3.1: Flutter baseline, shared components, styling gate, navigation and regression tests       |
 | [app-ui-f.md](app-ui-f.md)                     | M13 §3.2: approved F overrides, pot appearance, reply lifecycle, motion and delivery order         |
+| [claude-code.md](claude-code.md)               | Work conversations that run the user's own Claude Code: decisions, evidence, design and steps      |
 | [usage.md](usage.md)                           | Usage ledger, pricing, subscription accounting and the usage views                                 |
 | [client.md](client.md)                         | The single Flutter client (Android and Web): packages, transport, state, rendering, layout         |
 | [design (E)](../docs/design/README.md)         | Product design handoff: screens E1–E36, D and C specifications, tokens and prototypes              |
