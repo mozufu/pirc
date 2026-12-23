@@ -52,6 +52,37 @@ fn number(value: &Value, key: &str) -> u64 {
     value[key].as_u64().unwrap_or(0)
 }
 
+/// One of the pot's own limits for the model: what is left of it, or that
+/// there is none. Only an explicit `null` cap says so.
+fn pot_line(window: &str, unit: &str, counts: &Value, cap: &str, remaining: &str) -> String {
+    let used = number(
+        counts,
+        if unit == "tokens" {
+            "used"
+        } else {
+            "usedMicros"
+        },
+    );
+    let reserved = number(
+        counts,
+        if unit == "tokens" {
+            "reserved"
+        } else {
+            "reservedMicros"
+        },
+    );
+    let left = if counts.get(cap) == Some(&Value::Null) {
+        format!("no {unit} limit of your own")
+    } else {
+        format!(
+            "{} of {} {unit} left",
+            number(counts, remaining),
+            number(counts, cap)
+        )
+    };
+    format!("{window}: {left} ({used} used, {reserved} reserved).")
+}
+
 fn status_text(status: &Value) -> String {
     let money = &status["money"];
     let tokens = &status["tokens"];
@@ -68,19 +99,16 @@ fn status_text(status: &Value) -> String {
             format!("Owner-wide: {owner_money} micro-dollars and {owner_tokens} tokens left.")
         }
     };
+    let month = pot_line(
+        "This month",
+        "micro-dollars",
+        money,
+        "capMicros",
+        "remainingMicros",
+    );
+    let today = pot_line("Today", "tokens", tokens, "cap", "remaining");
     format!(
-        "This month: {} of {} micro-dollars left ({} used, {} reserved).\n\
-         Today: {} of {} tokens left ({} used, {} reserved).\n\
-         {owner_line}\n\
-         {}",
-        number(money, "remainingMicros"),
-        number(money, "capMicros"),
-        number(money, "usedMicros"),
-        number(money, "reservedMicros"),
-        number(tokens, "remaining"),
-        number(tokens, "cap"),
-        number(tokens, "used"),
-        number(tokens, "reserved"),
+        "{month}\n{today}\n{owner_line}\n{}",
         if owner["countSubscriptionMoney"].as_bool().unwrap_or(false) {
             "Subscription usage counts at API-equivalent prices."
         } else {
@@ -228,5 +256,19 @@ mod tests {
         assert!(text.contains("499850 of 500000 tokens left"));
         assert!(text.contains("Owner-wide: 50 micro-dollars and 60 tokens left."));
         assert!(text.contains("does not count against money caps"));
+    }
+
+    #[test]
+    fn a_limit_the_user_turned_off_is_named_as_none() {
+        let text = status_text(&json!({
+            "money": { "capMicros": null, "usedMicros": 7, "reservedMicros": 0,
+                       "remainingMicros": null },
+            "tokens": { "cap": null, "used": 100, "reserved": 50, "remaining": null },
+            "owner": {},
+        }));
+        assert!(text.contains("This month: no micro-dollars limit of your own (7 used"));
+        assert!(text.contains("Today: no tokens limit of your own (100 used, 50 reserved)."));
+        // A cap the answer does not carry is not reported as no limit.
+        assert!(!status_text(&json!({})).contains("limit of your own"));
     }
 }

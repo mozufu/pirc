@@ -190,12 +190,30 @@ pub struct Permissions {
     #[serde(default)]
     pub work_locations: Vec<Location>,
     pub max_concurrent_works: u32,
-    /// Monthly money cap, micro-US-dollars. Required: no default spending.
-    /// Money per month; `None` is no money limit (tokens still apply).
+    /// Money per calendar month, micro-US-dollars; `None` is no money limit.
     pub budget_money_month_micros: Option<u64>,
-    /// Daily token cap. Required: no default spending.
-    /// Tokens per day; `None` is no token limit.
+    /// Tokens per calendar day; `None` is no token limit. Both may be `None`
+    /// only once the user has confirmed it ([`limits_unconfirmed`]); the
+    /// owner-wide caps still apply.
     pub budget_tokens_day: Option<u64>,
+}
+
+impl Permissions {
+    /// Whether both limits are off: nothing of the pot's own stops its
+    /// spending.
+    pub fn no_limits(&self) -> bool {
+        self.budget_money_month_micros.is_none() && self.budget_tokens_day.is_none()
+    }
+}
+
+/// A save that would turn off both limits without the user's confirmation.
+fn limits_unconfirmed() -> ApiError {
+    ApiError::new(
+        409,
+        "limits_unconfirmed",
+        "With both limits off the pot wakes by itself and no limit of its own stops its \
+         spending. Confirm this to save it.",
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +373,10 @@ pub struct PotPatch {
     /// (plans/security.md, Step 5; see `combination.rs`).
     #[serde(default)]
     pub confirm_combination: bool,
+    /// The user confirmed that this save turns off both of the pot's limits.
+    /// A save of a pot that already has none needs no confirmation.
+    #[serde(default)]
+    pub confirm_no_limits: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -404,11 +426,6 @@ impl PotInput {
         }
         if perm.max_concurrent_works > 16 {
             return Err(invalid("maxConcurrentWorks must be 0 to 16"));
-        }
-        if perm.budget_money_month_micros.is_none() && perm.budget_tokens_day.is_none() {
-            return Err(invalid(
-                "Turn off at most one limit: tokens or money must apply",
-            ));
         }
         if perm.reach != Reach::Work && !perm.work_locations.is_empty() {
             return Err(invalid("Only a pot that may start work has work locations"));
@@ -591,20 +608,23 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
     Ok(())
 }
 
-/// Without the capability combination check: tests only.
+/// Without the capability combination check, and without any confirmation:
+/// tests only.
 #[cfg(test)]
 pub fn create(conn: &mut Connection, owner: &str, input: PotInput) -> ApiResult<Pot> {
-    create_checked(conn, owner, input, None)
+    create_checked(conn, owner, input, None, false)
 }
 
 /// [`create`], with the user's capability combination check
 /// (plans/security.md, Step 5) after the other refusals, and its
-/// confirmation stored in the same transaction.
+/// confirmation stored in the same transaction. `no_limits_confirmed`: the
+/// user's own request says to create it with both limits off.
 pub fn create_checked(
     conn: &mut Connection,
     owner: &str,
     input: PotInput,
     check: Option<&super::combination::Check>,
+    no_limits_confirmed: bool,
 ) -> ApiResult<Pot> {
     let input = input.normalize()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -621,6 +641,9 @@ pub fn create_checked(
         ));
     }
     validate_references(&tx, owner, None, &input)?;
+    if input.permissions.no_limits() && !no_limits_confirmed {
+        return Err(limits_unconfirmed());
+    }
     let confirmed = match check {
         Some(check) => Some(check.needs(&input)?),
         None => None,
@@ -914,6 +937,12 @@ pub fn update_checked(
     }
     let input = input.normalize()?;
     validate_references(&tx, owner, Some(id), &input)?;
+    if input.permissions.no_limits()
+        && !current.input.permissions.no_limits()
+        && !patch.confirm_no_limits
+    {
+        return Err(limits_unconfirmed());
+    }
     let confirmed = match &check {
         Some(check) => Some(check.needs(&input)?),
         None => None,

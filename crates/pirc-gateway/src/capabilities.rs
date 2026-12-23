@@ -95,6 +95,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 2,
             },
+            // Version 1: both of a pot's limits may be `null`, saved with
+            // `confirmNoLimits` (pots/store.rs).
+            "potNoLimits": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: `GET /api/threads/{id}/replies`, the stop of a direct
             // thread's reply and the `thread_replies_changed` hint
             // (pots/replies.rs).

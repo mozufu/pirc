@@ -2,7 +2,10 @@
 //! Budget admission).
 //!
 //! Money is capped per calendar month and tokens per calendar day, per pot and
-//! owner-wide. Admission holds an upper bound as a reservation in
+//! owner-wide. A pot has no limit of its own for a unit the user turned off,
+//! for both only once they confirmed it (`store.rs`); the owner-wide caps
+//! apply either way. A pot's limit that cannot be read is an error, never no
+//! limit. Admission holds an upper bound as a reservation in
 //! `budget_reservations` before a model request runs, so two requests near a
 //! cap cannot both pass. This module owns the windows, the sums the reservation
 //! checks, exhaustion and a pot's budget requests to the user.
@@ -284,7 +287,8 @@ pub fn tokens_reserved(
 }
 
 /// The first cap `used + reserved` has reached for this pot or its owner.
-/// A zero cap is exhausted from the start: no setting means unlimited.
+/// A pot's zero cap is exhausted from the start; a cap the user turned off
+/// (`None`) is never reached.
 pub fn exhaustion(
     conn: &Connection,
     owner: &str,
@@ -808,6 +812,16 @@ pub fn request(
         ));
     }
     let input = input.normalize()?;
+    // An approval raises the pot's own cap, so with both off there is
+    // nothing the user could approve.
+    if pot.input.permissions.no_limits() {
+        return Err(ApiError::new(
+            409,
+            "budget_unlimited",
+            "This pot has no limit of its own, so there is no budget to ask for; only the \
+             user changes the owner-wide caps",
+        ));
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let open: Option<String> = tx
         .query_row(

@@ -191,10 +191,14 @@ pub fn result_schema(tool: &str) -> Option<Value> {
             &[],
         ),
         "set_thinking" => object(vec![("level", string()), ("appliesFrom", string())], &[]),
+        // `null`: the pot has no limit of its own for that unit.
         "budget_status" => object(
             vec![
-                ("money", record(vec![("remainingMicros", integer())])),
-                ("tokens", record(vec![("remaining", integer())])),
+                (
+                    "money",
+                    record(vec![("remainingMicros", nullable("integer"))]),
+                ),
+                ("tokens", record(vec![("remaining", nullable("integer"))])),
                 ("owner", record(vec![])),
                 ("windows", record(vec![])),
             ],

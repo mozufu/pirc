@@ -166,7 +166,8 @@ fn permissions_grant_nothing_beyond_their_reach_and_limits_stay_finite() {
     answering.permissions.observe.clear();
     create(&mut conn, "alice", answering).unwrap();
 
-    // A limit may be turned off (null or absent), never both at once.
+    // A limit may be turned off (null or absent); both only when confirmed
+    // (the `no_limits` tests).
     let mut value = serde_json::to_value(input("No budget")).unwrap();
     value["permissions"]
         .as_object_mut()
@@ -188,7 +189,8 @@ fn permissions_grant_nothing_beyond_their_reach_and_limits_stay_finite() {
     );
     value["permissions"]["budgetMoneyMonthMicros"] = serde_json::Value::Null;
     let both = serde_json::from_value::<PotInput>(value).unwrap();
-    assert_eq!(create(&mut conn, "alice", both).unwrap_err().status, 400);
+    let refused = create(&mut conn, "alice", both).unwrap_err();
+    assert_eq!((refused.status, refused.code), (409, "limits_unconfirmed"));
 
     let mut bad = input("Bad");
     bad.permissions.work_locations[0].workspace_id = "node:unknown".into();
@@ -5627,6 +5629,29 @@ mod work {
     }
 
     #[tokio::test]
+    async fn a_pot_without_limits_still_holds_only_its_concurrent_work() {
+        let (app, _dir, _fake) = setup();
+        let mut input = super::input("Tester");
+        input.permissions.budget_money_month_micros = None;
+        input.permissions.budget_tokens_day = None;
+        let tester = super::create_checked(&mut app.db.lock(), "alice", input, None, true)
+            .unwrap()
+            .id;
+        for _ in 0..2 {
+            work::open(&app, "alice", &tester, open(None, None))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            work::open(&app, "alice", &tester, open(None, None))
+                .await
+                .unwrap_err()
+                .code,
+            "limit_reached"
+        );
+    }
+
+    #[tokio::test]
     async fn work_instructions_require_current_write_access() {
         use super::{Access, PotPatch, PotState, Reach, read, set_state, update};
 
@@ -6649,6 +6674,73 @@ mod guard {
             sender_a = !sender_a;
         }
         root
+    }
+
+    /// [`pot`] with both of its limits off, as the user confirmed it.
+    fn unlimited(conn: &mut rusqlite::Connection, name: &str) -> String {
+        let mut input = input(name);
+        input.permissions.dm.send = DmRule::All;
+        input.permissions.dm.receive = DmRule::All;
+        input.permissions.budget_money_month_micros = None;
+        input.permissions.budget_tokens_day = None;
+        create_checked(conn, "alice", input, None, true).unwrap().id
+    }
+
+    #[test]
+    fn depth_fan_out_and_the_loop_guard_still_bound_pots_without_limits() {
+        let db = db();
+        let mut conn = db.lock();
+        settings_with(&mut conn, |settings| {
+            settings.loop_depth = 2;
+            settings.loop_fanout = 2;
+        });
+        let names = ["A", "B", "C", "D"];
+        let ids: Vec<String> = names
+            .iter()
+            .map(|name| unlimited(&mut conn, name))
+            .collect();
+        let [a, b, c, d] = [&ids[0], &ids[1], &ids[2], &ids[3]];
+        let room = group(&conn, a, &ids[1..]);
+        threads::post_user(&conn, "alice", &room, "Start", vec![], true).unwrap();
+        assert!(claim(&conn, a).is_some());
+        let posted = threads::post_pot(
+            &conn,
+            "alice",
+            a,
+            Target::Thread(&room),
+            "B C D, look",
+            vec![b.clone(), c.clone(), d.clone()],
+            None,
+        )
+        .unwrap();
+        assert_eq!(posted.woken.len(), 2);
+        assert_eq!(posted.refused[0].code, "wake_fanout");
+
+        let direct = threads::direct(&conn, "alice", a).unwrap();
+        conn.execute("DELETE FROM pot_wakes", []).unwrap();
+        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false).unwrap();
+        assert!(claim(&conn, a).is_some());
+        threads::post_pot(&conn, "alice", a, Target::Pot(b), "To B", vec![], None).unwrap();
+        assert!(claim(&conn, b).is_some());
+        threads::post_pot(&conn, "alice", b, Target::Pot(c), "To C", vec![], None).unwrap();
+        assert!(claim(&conn, c).is_some());
+        let third =
+            threads::post_pot(&conn, "alice", c, Target::Pot(d), "To D", vec![], None).unwrap();
+        assert!(third.woken.is_empty());
+        assert_eq!(third.refused[0].code, "wake_depth");
+
+        settings_with(&mut conn, |settings| {
+            settings.loop_depth = 16;
+            settings.loop_no_progress_wakes = 5;
+            settings.loop_no_progress_messages = 1000;
+        });
+        let e = unlimited(&mut conn, "E");
+        let f = unlimited(&mut conn, "F");
+        let root = exchange(&mut conn, &e, &f, 3, None);
+        assert_eq!(
+            roots::read(&conn, "alice", &root).unwrap().state,
+            roots::State::Suspended
+        );
     }
 
     #[test]
@@ -8208,5 +8300,310 @@ mod memory {
             )
             .unwrap();
         assert_eq!(left, 0);
+    }
+}
+
+/// Both of a pot's limits off: only by the user's confirmed choice, and then
+/// bounded by the owner-wide caps and by the guards that are not budgets.
+mod no_limits {
+    use super::super::budget::{self, Exhaustion, RequestInput, Scope, Unit, Window};
+    use super::super::{roots, runtime, threads};
+    use super::*;
+    use rusqlite::Connection;
+
+    fn off(input: &mut PotInput) {
+        input.permissions.budget_money_month_micros = None;
+        input.permissions.budget_tokens_day = None;
+    }
+
+    fn unlimited(conn: &mut Connection) -> Pot {
+        let mut input = input("Unlimited");
+        off(&mut input);
+        create_checked(conn, "alice", input, None, true).unwrap()
+    }
+
+    fn owner_caps(conn: &mut Connection, money: u64, tokens: u64) {
+        let mut all = settings(conn, "alice").unwrap();
+        all.cap_money_month_micros = money;
+        all.cap_tokens_day = tokens;
+        // Wakes wait too, instead of being refused at their model request.
+        all.on_exhausted = "pause_all".into();
+        update_settings(conn, "alice", all).unwrap();
+    }
+
+    fn spend(conn: &Connection, pot: &str, micros: i64, tokens: i64) {
+        conn.execute(
+            "INSERT INTO usage_events(at,owner_user,node_id,node_session,actor_kind,actor_id,provider,
+               model,auth_kind,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
+               cost_micros,outcome)
+             VALUES(?1,'alice','node','past','pot',?2,'work-anthropic','claude-fable-5','api_key',
+               ?4,0,0,0,?3,'ok')",
+            rusqlite::params![crate::util::now_ms(), pot, micros, tokens],
+        )
+        .unwrap();
+    }
+
+    fn patch(pot: &Pot, change: impl FnOnce(&mut Permissions), confirm: bool) -> PotPatch {
+        let mut permissions = pot.input.permissions.clone();
+        change(&mut permissions);
+        PotPatch {
+            revision: pot.revision,
+            profile: None,
+            work: None,
+            permissions: Some(permissions),
+            models: None,
+            autonomy: None,
+            trust: None,
+            confirm_combination: false,
+            confirm_no_limits: confirm,
+        }
+    }
+
+    #[test]
+    fn both_limits_turn_off_only_with_the_users_confirmation() {
+        let db = db();
+        let mut conn = db.lock();
+        let mut none = input("None");
+        off(&mut none);
+        let refused = create_checked(&mut conn, "alice", none, None, false).unwrap_err();
+        assert_eq!((refused.status, refused.code), (409, "limits_unconfirmed"));
+        assert!(list(&conn, "alice").unwrap().is_empty(), "nothing saved");
+
+        let limited = create(&mut conn, "alice", input("Tester")).unwrap();
+        let both_off = |p: &mut Permissions| {
+            p.budget_money_month_micros = None;
+            p.budget_tokens_day = None;
+        };
+        let asked = patch(&limited, both_off, false);
+        let refused = update(&mut conn, "alice", &limited.id, asked).unwrap_err();
+        assert_eq!(refused.code, "limits_unconfirmed");
+        assert_eq!(
+            read(&conn, "alice", &limited.id).unwrap().input.permissions,
+            limited.input.permissions
+        );
+        let confirmed = patch(&limited, both_off, true);
+        let pot = update(&mut conn, "alice", &limited.id, confirmed).unwrap();
+        assert!(pot.input.permissions.no_limits());
+
+        // A save that leaves the limits as they are asks nothing again:
+        // another permission, or another section.
+        let other = patch(&pot, |p| p.max_concurrent_works = 3, false);
+        let pot = update(&mut conn, "alice", &pot.id, other).unwrap();
+        assert!(pot.input.permissions.no_limits());
+        let mut profile = pot.input.profile.clone();
+        profile.name = "Renamed".into();
+        let renamed = PotPatch {
+            permissions: None,
+            profile: Some(profile),
+            ..patch(&pot, |_| {}, false)
+        };
+        let pot = update(&mut conn, "alice", &pot.id, renamed).unwrap();
+        assert!(pot.input.permissions.no_limits());
+
+        // A limit turned on again is a limit: turning it off asks again.
+        let one = patch(&pot, |p| p.budget_tokens_day = Some(1_000), false);
+        let pot = update(&mut conn, "alice", &pot.id, one).unwrap();
+        assert_eq!(pot.input.permissions.budget_tokens_day, Some(1_000));
+        let again = patch(&pot, both_off, false);
+        assert_eq!(
+            update(&mut conn, "alice", &pot.id, again).unwrap_err().code,
+            "limits_unconfirmed"
+        );
+    }
+
+    #[test]
+    fn only_the_owner_wide_caps_stop_the_spending_of_a_pot_without_limits() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = unlimited(&mut conn);
+        let windows = budget::windows("UTC", crate::util::now_ms());
+        spend(&conn, &pot.id, 1_000_000_000, 100_000_000);
+        let found = budget::exhaustion(&conn, "alice", &pot.id, &windows).unwrap();
+        assert_eq!(found, None);
+        let status = budget::status(&conn, "alice", &pot.id, windows).unwrap();
+        assert_eq!(status["money"]["capMicros"], Value::Null);
+        assert_eq!(status["money"]["remainingMicros"], Value::Null);
+        assert_eq!(status["tokens"]["cap"], Value::Null);
+        assert_eq!(status["tokens"]["remaining"], Value::Null);
+        assert_eq!(status["money"]["usedMicros"], 1_000_000_000);
+        assert!(
+            budget::nearly_exhausted(&conn, "alice", &pot.id, &windows)
+                .unwrap()
+                .is_empty(),
+            "no limit is near"
+        );
+
+        for (money, tokens, unit) in [(1_000_000, 0, Unit::Money), (0, 1_000_000, Unit::Tokens)] {
+            owner_caps(&mut conn, money, tokens);
+            assert_eq!(
+                budget::exhaustion(&conn, "alice", &pot.id, &windows).unwrap(),
+                Some(Exhaustion {
+                    scope: Scope::Owner,
+                    unit
+                })
+            );
+            let direct = threads::direct(&conn, "alice", &pot.id).unwrap();
+            threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false).unwrap();
+            assert_eq!(
+                runtime::claim_next(&conn, "alice", &pot.id, "UTC").unwrap(),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_root_of_a_pot_without_limits_takes_what_the_owner_caps_leave() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = unlimited(&mut conn);
+        let start = |conn: &Connection, origin: &str| {
+            roots::start(
+                conn,
+                "alice",
+                &pot.id,
+                roots::Origin::UserMessage,
+                origin,
+                None,
+            )
+            .unwrap()
+        };
+        let free = start(&conn, "one");
+        assert_eq!(
+            (free.budget_money_micros, free.budget_tokens),
+            (i64::MAX, i64::MAX)
+        );
+        assert_eq!(
+            roots::hold(&conn, &free.id, "res", i64::MAX, i64::MAX).unwrap(),
+            None
+        );
+        owner_caps(&mut conn, 500, 900);
+        let capped = start(&conn, "two");
+        assert_eq!(
+            (capped.budget_money_micros, capped.budget_tokens),
+            (500, 900)
+        );
+        assert_eq!(
+            roots::hold(&conn, &capped.id, "res2", 501, 1).unwrap(),
+            Some(Exhaustion {
+                scope: Scope::Root,
+                unit: Unit::Money
+            })
+        );
+    }
+
+    #[test]
+    fn a_pot_without_limits_has_no_budget_to_ask_for() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = unlimited(&mut conn);
+        for (amount_micros, tokens, window) in
+            [(Some(1), None, Window::Month), (None, Some(1), Window::Day)]
+        {
+            let asked = RequestInput {
+                amount_micros,
+                tokens,
+                window,
+                reason: String::new(),
+            };
+            let refused = budget::request(&mut conn, "alice", &pot.id, asked).unwrap_err();
+            assert_eq!((refused.status, refused.code), (409, "budget_unlimited"));
+        }
+        assert!(budget::list(&conn, "alice", None).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_api_takes_a_confirmation_only_beside_an_explicit_null_pair() {
+        use crate::test_support::{app_with_models, call};
+
+        let (app, _dir) = app_with_models(json!({
+            "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+                "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
+            "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
+                "apiKey": "k", "models": [{ "id": "gpt-5" }] }
+        }));
+        db_setup(&app.db.lock());
+        let mut body = serde_json::to_value(input("Tester")).unwrap();
+        body["confirmCombination"] = json!(true);
+        body["permissions"]["budgetMoneyMonthMicros"] = Value::Null;
+        body["permissions"]["budgetTokensDay"] = Value::Null;
+        let post = |body: Value| call(&app, "POST", "/api/pots", Some("alice"), None, Some(body));
+
+        let (status, refused) = post(body.clone()).await;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (409, json!("limits_unconfirmed")),
+            "{refused}"
+        );
+        // Each confirmation is its own.
+        let mut only_limits = body.clone();
+        only_limits
+            .as_object_mut()
+            .unwrap()
+            .remove("confirmCombination");
+        only_limits["confirmNoLimits"] = json!(true);
+        let (status, refused) = post(only_limits).await;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (409, json!("combination_unconfirmed"))
+        );
+        let mut vague = body.clone();
+        vague["confirmNoLimits"] = json!("yes");
+        assert_eq!(post(vague).await.0, 400);
+        // Limits the request leaves out are not limits the user turned off.
+        let mut absent = body.clone();
+        absent["confirmNoLimits"] = json!(true);
+        let permissions = absent["permissions"].as_object_mut().unwrap();
+        permissions.remove("budgetMoneyMonthMicros");
+        permissions.remove("budgetTokensDay");
+        let (status, refused) = post(absent.clone()).await;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (409, json!("limits_unconfirmed"))
+        );
+
+        let mut confirmed = body.clone();
+        confirmed["confirmNoLimits"] = json!(true);
+        let (status, created) = post(confirmed).await;
+        assert_eq!(status, 201, "{created}");
+        assert_eq!(
+            created["pot"]["budgetLeft"],
+            json!({ "moneyMicros": null, "tokens": null })
+        );
+
+        // An update: the same rule.
+        let mut limited = serde_json::to_value(input("Limited")).unwrap();
+        limited["confirmCombination"] = json!(true);
+        let (status, limited) = post(limited).await;
+        assert_eq!(status, 201, "{limited}");
+        let path = format!("/api/pots/{}", limited["pot"]["id"].as_str().unwrap());
+        let patch = |body: Value| call(&app, "PATCH", &path, Some("alice"), None, Some(body));
+        let mut change = json!({
+            "revision": limited["pot"]["revision"],
+            "permissions": body["permissions"],
+            "confirmCombination": true,
+        });
+        let (status, refused) = patch(change.clone()).await;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (409, json!("limits_unconfirmed"))
+        );
+        let mut absent_change = change.clone();
+        absent_change["permissions"] = absent["permissions"].clone();
+        absent_change["confirmNoLimits"] = json!(true);
+        let (status, refused) = patch(absent_change).await;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (409, json!("limits_unconfirmed"))
+        );
+        change["confirmNoLimits"] = json!(true);
+        let (status, saved) = patch(change.clone()).await;
+        assert_eq!(status, 200, "{saved}");
+        assert_eq!(saved["pot"]["permissions"]["budgetTokensDay"], Value::Null);
+        // Saved again without the confirmation, as an app that does not know
+        // it does.
+        change.as_object_mut().unwrap().remove("confirmNoLimits");
+        change["revision"] = saved["pot"]["revision"].clone();
+        let (status, again) = patch(change).await;
+        assert_eq!(status, 200, "{again}");
     }
 }

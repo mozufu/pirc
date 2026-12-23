@@ -208,6 +208,26 @@ async fn every_pot_operation_answers_what_its_tool_declares() {
     }
 }
 
+/// A pot without limits of its own has no remainder to name; a script still
+/// reads its budget.
+#[tokio::test]
+async fn the_budget_of_a_pot_without_limits_answers_what_its_tool_declares() {
+    let w = pots(TrustPreset::Standard);
+    w.app
+        .db
+        .lock()
+        .execute(
+            "UPDATE pot_permissions SET budget_money_month_micros=NULL,budget_tokens_day=NULL
+             WHERE pot_id=?1",
+            [&w.pot],
+        )
+        .unwrap();
+    let status = run(&w, "pot.budget.status", json!({})).await;
+    let data = holds("budget_status", &status);
+    assert_eq!(data["money"]["remainingMicros"], Value::Null, "{data}");
+    assert_eq!(data["tokens"]["remaining"], Value::Null, "{data}");
+}
+
 /// A call the user is asked about is answered as waiting, whichever card it
 /// waits for, and the answer names the card.
 #[tokio::test]

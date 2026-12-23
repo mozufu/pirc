@@ -149,17 +149,25 @@ fn combination_of(app: &AppState, input: &PotInput) -> Combination {
     combination::combination(input, &Fixed::pots(app))
 }
 
-/// `confirmCombination` from a create body, removed so the rest parses as
-/// a [`PotInput`]. It must be a boolean when present.
-fn take_confirmation(body: &mut Value) -> ApiResult<bool> {
-    match body
-        .as_object_mut()
-        .and_then(|fields| fields.remove("confirmCombination"))
-    {
+/// A confirmation (`confirmCombination`, `confirmNoLimits`) from a create
+/// body, removed so the rest parses as a [`PotInput`]. It must be a boolean
+/// when present.
+fn take_confirmation(body: &mut Value, name: &str) -> ApiResult<bool> {
+    match body.as_object_mut().and_then(|fields| fields.remove(name)) {
         None => Ok(false),
         Some(Value::Bool(confirm)) => Ok(confirm),
         Some(_) => Err(ApiError::invalid_input()),
     }
+}
+
+/// Whether a request writes both of a pot's limits as `null`. A limit it
+/// only leaves out is not one the user turned off, so a confirmation that
+/// comes with it confirms nothing.
+fn writes_no_limits(body: Option<&Value>) -> bool {
+    let permissions = body.and_then(|body| body.get("permissions"));
+    ["budgetMoneyMonthMicros", "budgetTokensDay"]
+        .iter()
+        .all(|limit| permissions.and_then(|p| p.get(limit)) == Some(&Value::Null))
 }
 
 /// A pot as lists and screens read it: the stored input plus what it is doing
@@ -246,7 +254,9 @@ async fn create(
     ReqBody(body): ReqBody,
 ) -> ApiResult<(axum::http::StatusCode, axum::Json<Value>)> {
     let mut body: Value = body.parse()?;
-    let confirm = take_confirmation(&mut body)?;
+    let confirm = take_confirmation(&mut body, "confirmCombination")?;
+    let confirm_no_limits =
+        take_confirmation(&mut body, "confirmNoLimits")? && writes_no_limits(Some(&body));
     let input: PotInput = serde_json::from_value(body).map_err(|_| ApiError::invalid_input())?;
     check(&app, &identity, &input)?;
     // Step 5: all three legs and unattended action need the user's
@@ -259,7 +269,13 @@ async fn create(
     };
     let (pot, shown) = {
         let mut conn = app.db.lock();
-        let pot = store::create_checked(&mut conn, &identity.user, input, Some(&check))?;
+        let pot = store::create_checked(
+            &mut conn,
+            &identity.user,
+            input,
+            Some(&check),
+            confirm_no_limits,
+        )?;
         let shown = public(&app, &conn, &identity.user, &pot);
         (pot, shown)
     };
@@ -290,7 +306,8 @@ async fn update(
     Path(id): Path<String>,
     ReqBody(body): ReqBody,
 ) -> ApiResult<axum::Json<Value>> {
-    let patch: PotPatch = body.parse()?;
+    let mut patch: PotPatch = body.parse()?;
+    patch.confirm_no_limits &= writes_no_limits(body.json());
     // Check against the current pot without holding the lock (the visibility
     // check takes it); the store's revision check covers a change in between.
     let mut next = store::read(&app.db.lock(), &identity.user, &id)?.input;

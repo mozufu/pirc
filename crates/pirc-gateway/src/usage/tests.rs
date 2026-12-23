@@ -576,6 +576,32 @@ fn an_exhausted_cap_refuses_typed_and_logs_once_per_window() {
     assert_eq!(error.details.as_ref().unwrap()["unit"], "money");
 }
 
+#[test]
+fn a_pot_without_limits_is_admitted_until_an_owner_cap() {
+    let (app, _dir) = app();
+    let pot = pot_session(&app, "remote-pot", 1, 1);
+    app.db
+        .lock()
+        .execute(
+            "UPDATE pot_permissions SET budget_money_month_micros=NULL,budget_tokens_day=NULL
+             WHERE pot_id=?1",
+            [&pot],
+        )
+        .unwrap();
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .expect("admitted and reserved");
+    assert_eq!(reservation.pot_id, pot);
+    for (money, tokens, unit) in [(1, 0, "money"), (0, 1, "tokens")] {
+        owner_caps(&app, money, tokens);
+        let error = admission::begin(&app, "node", "remote-pot", &request).unwrap_err();
+        assert_eq!(error.code, "budget_exhausted");
+        assert_eq!(error.details.as_ref().unwrap()["scope"], "owner");
+        assert_eq!(error.details.as_ref().unwrap()["unit"], unit);
+    }
+}
+
 #[tokio::test]
 async fn a_refused_admission_pushes_the_owner_once_per_cap_and_window() {
     let (app, _dir) = app();
