@@ -37,10 +37,34 @@ enum AppTab {
   final String path;
 }
 
-/// Where the router starts (the start tab setting); tests override it.
-final initialLocationProvider = Provider<String>(
-  (ref) => ref.read(startTabProvider),
-);
+/// Where the router starts: the approval page the Web build's own address asks
+/// for, else the start tab setting. A location in the address (a `#/` route)
+/// comes before either. Tests override it.
+final initialLocationProvider = Provider<String>((ref) {
+  if (ref.read(isWebProvider)) {
+    final approval = approvalLocation(ref.read(webAddressProvider));
+    if (approval != null) return approval;
+  }
+  return ref.read(startTabProvider);
+});
+
+/// The address the Web build's page was opened at. The app's own pages are in
+/// its fragment, which the router reads by itself; its query is read here.
+final webAddressProvider = Provider<Uri>((ref) => Uri.base);
+
+/// The query parameters that name an approval page: management access and
+/// pairing v2.
+const _approvalParameters = ['nativeManagement', 'pair'];
+
+/// The router location of the approval page [address] asks for
+/// (`/?nativeManagement=<id>`, `/?pair=<id>`), or null.
+String? approvalLocation(Uri address) {
+  if (address.path != '/' && address.path.isNotEmpty) return null;
+  final location = Uri(path: '/', query: address.query);
+  return _approvalParameters.any(location.queryParameters.containsKey)
+      ? location.toString()
+      : null;
+}
 
 /// Pages shown instead of the app while the connection needs something.
 const _gatePaths = {'/pair', '/upgrade', '/signed-out'};
@@ -121,15 +145,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         return null;
       }
       if (_gatePaths.contains(here) || here == welcomeLocation) {
-        return ref.read(startTabProvider);
+        // A Web page reloaded to sign in or to get a new build still has
+        // the approval it was opened for in its address.
+        final approval = web
+            ? approvalLocation(ref.read(webAddressProvider))
+            : null;
+        return approval ?? ref.read(startTabProvider);
       }
       // `/` is only the Web build's approval pages: management access
       // (`?nativeManagement=`) and pairing v2 (`?pair=`).
       final query = state.uri.queryParameters;
-      if (here == '/' &&
-          !(web &&
-              (query.containsKey('nativeManagement') ||
-                  query.containsKey('pair')))) {
+      if (here == '/' && !(web && _approvalParameters.any(query.containsKey))) {
         return ref.read(startTabProvider);
       }
       return null;
