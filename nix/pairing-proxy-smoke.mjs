@@ -3,6 +3,7 @@
 //   exchange: a real Gateway behind nginx; pair from nothing.
 //   headers:  a recorder instead of the Gateway; what nginx passes on.
 //   limits:   the recorder again, with fresh rate limit zones.
+//   closed:   the module with exposePairingRoutes = false.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -344,7 +345,17 @@ async function limits() {
   server.close();
 }
 
-const phases = { exchange, headers, limits };
+async function closed() {
+  for (const path of [CREATE, `${CREATE}/${'a'.repeat(32)}/claim`]) {
+    const before = authCalls;
+    const refused = await send('POST', path, { body: '{}' });
+    assert.equal(refused.status, 401, `${path}: ${refused.status}`);
+    assert.equal(authCalls, before + 1, `${path} must ask forward auth`);
+  }
+  passed('with the option off the two routes need the login');
+}
+
+const phases = { exchange, headers, limits, closed };
 try {
   await phases[process.argv[2]]();
 } finally {

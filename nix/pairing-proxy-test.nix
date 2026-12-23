@@ -3,8 +3,9 @@
   pirc-gateway,
 }:
 # The module's nginx virtual host, for real: which requests reach the gateway
-# without forward auth, what they carry there, and the limits on them
-# (nix/pairing-proxy-smoke.mjs). Forward auth is a fixture of that script.
+# without forward auth, what they carry there, the limits on them and that the
+# option closes them again (nix/pairing-proxy-smoke.mjs). Forward auth is a
+# fixture of that script.
 let
   node = pkgs.lib.getExe' pkgs.nodejs_24 "node";
 in
@@ -44,6 +45,9 @@ pkgs.testers.runNixOSTest {
         deviceTokens = true;
       };
     };
+    # A test VM cannot switch configurations unless asked to.
+    system.switch.enable = true;
+    specialisation.closed.configuration.services.pirc.nginx.exposePairingRoutes = false;
     systemd.services.pirc.environment = {
       # The gateway wants a node token even with no node.
       PIRC_NODE_TOKENS = builtins.toJSON { none = "pairing-proxy-test-node-token-0001"; };
@@ -68,6 +72,12 @@ pkgs.testers.runNixOSTest {
         # Empties the rate limit zones.
         machine.succeed("systemctl restart nginx.service")
         smoke("limits")
+        machine.succeed(
+            "/run/current-system/specialisation/closed/bin/switch-to-configuration test"
+        )
+        machine.wait_for_unit("nginx.service")
+        machine.wait_for_open_port(80)
+        smoke("closed")
     except Exception:
         print(machine.execute("journalctl -b -u pirc -u nginx --no-pager -n 100")[1])
         raise
