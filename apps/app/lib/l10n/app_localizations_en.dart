@@ -6347,7 +6347,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get potDomainsBuiltInNote =>
-      'Commands in a pot\'s work reach these. A pot\'s own commands reach none of them, only the domains you add.';
+      'Commands in a pot\'s work reach these. A pot\'s own commands reach none of them, only the domains you add, so add one below if they need it.';
 
   @override
   String get potDomainsAdded => 'Added by you';
@@ -6416,10 +6416,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get potDomainsInvalid => 'That is not a domain name.';
-
-  @override
-  String get potDomainsBuiltInEntry =>
-      'That domain is already built in for pot work.';
 
   @override
   String get potDomainsDuplicate => 'That domain is already in the list.';

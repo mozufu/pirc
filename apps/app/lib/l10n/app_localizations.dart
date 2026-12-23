@@ -10763,7 +10763,7 @@ abstract class AppLocalizations {
   /// No description provided for @potDomainsBuiltInNote.
   ///
   /// In en, this message translates to:
-  /// **'Commands in a pot\'s work reach these. A pot\'s own commands reach none of them, only the domains you add.'**
+  /// **'Commands in a pot\'s work reach these. A pot\'s own commands reach none of them, only the domains you add, so add one below if they need it.'**
   String get potDomainsBuiltInNote;
 
   /// No description provided for @potDomainsAdded.
@@ -10873,12 +10873,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'That is not a domain name.'**
   String get potDomainsInvalid;
-
-  /// No description provided for @potDomainsBuiltInEntry.
-  ///
-  /// In en, this message translates to:
-  /// **'That domain is already built in for pot work.'**
-  String get potDomainsBuiltInEntry;
 
   /// No description provided for @potDomainsDuplicate.
   ///

@@ -991,3 +991,85 @@ async fn a_command_domain_is_reached_after_a_start_and_closed_when_removed() {
     echoes(&mut kept).await;
     task.abort();
 }
+
+/// A host built in for pot work, listed by the owner as well: removing it
+/// leaves pot work's built-in entry and its open tunnel, and takes it from a
+/// pot's own commands, and from pot work on a node without the default
+/// domains, where only the list had given it.
+#[tokio::test]
+async fn removing_a_built_in_host_takes_only_what_the_list_had_given() {
+    use pirc_policy::session::{NetworkScope, SessionPolicyInput, parse_sandbox_config};
+
+    let port = upstream().await;
+    test_routes::add(
+        "github.com",
+        443,
+        std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+    );
+    for (scope, default_domains, stays) in [
+        (NetworkScope::PotWork, true, true),
+        (NetworkScope::Pot, true, false),
+        (NetworkScope::PotWork, false, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |rest: &str| dir.path().join(rest).display().to_string();
+        let config = serde_json::json!({ "network": { "defaultDomains": default_domains } });
+        let policy = pirc_policy::session::session_policy(&SessionPolicyInput {
+            config: parse_sandbox_config(Some(&config)).unwrap(),
+            config_dir: path("config"),
+            home: path("home"),
+            private_dirs: Vec::new(),
+            workspace_root: path("workspace"),
+            allowed_paths: Vec::new(),
+            session_dir: path("session"),
+            workspace_memory_file: None,
+            inference_socket: None,
+            tmp_dirs: Vec::new(),
+            protected_paths: Vec::new(),
+            read_only_dirs: Vec::new(),
+            platform: pirc_policy::session::Platform::Linux,
+            uid: 1000,
+            ssh_auth_sock: None,
+            network_scope: scope,
+            command_domains: vec!["github.com".into()],
+        })
+        .unwrap();
+        let socket = dir.path().join("proxy.sock");
+        let list = Arc::new(Allowlist::new(
+            policy.network.allowed_domains.clone(),
+            policy.network.denied_domains.clone(),
+        ));
+        let task = tokio::spawn(serve(
+            ProxyListener::Unix(UnixListener::bind(&socket).unwrap()),
+            list.clone(),
+            auth(),
+            Arc::new(Semaphore::new(MAX_NODE_CONNECTIONS)),
+        ));
+        let network = crate::sandbox::network::Network::new(
+            &policy.network,
+            Some(Box::new(Narrowing(list.clone()))),
+        );
+
+        let mut tunnel = connect_443(&socket, "github.com").await.unwrap();
+        echoes(&mut tunnel).await;
+        network.keep_command_domains(&[]).unwrap();
+        if stays {
+            echoes(&mut tunnel).await;
+            echoes(&mut connect_443(&socket, "github.com").await.unwrap()).await;
+        } else {
+            let mut rest = Vec::new();
+            let ended = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                tunnel.read_to_end(&mut rest),
+            )
+            .await
+            .expect("the tunnel is closed");
+            assert!(ended.is_err() || rest.is_empty(), "{rest:?}");
+            assert_eq!(
+                connect_443(&socket, "github.com").await.unwrap_err(),
+                "HTTP/1.1 403"
+            );
+        }
+        task.abort();
+    }
+}

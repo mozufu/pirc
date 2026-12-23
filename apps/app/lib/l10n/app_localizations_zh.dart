@@ -5987,7 +5987,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potDomainsBuiltInNote =>
-      'pot 開出的工作可以用指令連到這些網域。pot 自己的指令連不到其中任何一個，只能連到你加入的網域。';
+      'pot 開出的工作可以用指令連到這些網域。pot 自己的指令連不到其中任何一個，只能連到你加入的網域；需要的話請在下面加入。';
 
   @override
   String get potDomainsAdded => '你加入的';
@@ -6048,9 +6048,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potDomainsInvalid => '這不是網域名稱。';
-
-  @override
-  String get potDomainsBuiltInEntry => '這個網域已經在 pot 工作的內建清單裡。';
 
   @override
   String get potDomainsDuplicate => '清單裡已經有這個網域。';

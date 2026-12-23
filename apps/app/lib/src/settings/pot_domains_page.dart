@@ -141,7 +141,6 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
         'domain_single_label' => l10n.potDomainsSingleLabel,
         'domain_wildcard' => l10n.potDomainsWildcard,
         'domain_invalid' => l10n.potDomainsInvalid,
-        'domain_built_in' => l10n.potDomainsBuiltInEntry,
         'domain_duplicate' => l10n.potDomainsDuplicate,
         'domain_limit' => l10n.potDomainsFull(maximum),
         _ => failure.message,

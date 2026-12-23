@@ -4008,7 +4008,7 @@
       }
     }
   },
-  "potDomainsBuiltInNote": "Commands in a pot's work reach these. A pot's own commands reach none of them, only the domains you add.",
+  "potDomainsBuiltInNote": "Commands in a pot's work reach these. A pot's own commands reach none of them, only the domains you add, so add one below if they need it.",
   "potDomainsAdded": "Added by you",
   "potDomainsEmpty": "No domains added",
   "potDomainsHint": "example.com or *.example.com",
@@ -4041,7 +4041,6 @@
   "potDomainsSingleLabel": "Enter a full domain name, such as example.com.",
   "potDomainsWildcard": "*. goes only in front of a domain such as example.com.",
   "potDomainsInvalid": "That is not a domain name.",
-  "potDomainsBuiltInEntry": "That domain is already built in for pot work.",
   "potDomainsDuplicate": "That domain is already in the list.",
   "potDomainsFull": "The list holds {count} domains at most. Remove one to add another.",
   "@potDomainsFull": {

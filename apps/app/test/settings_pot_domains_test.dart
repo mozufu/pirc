@@ -107,7 +107,8 @@ void main() {
     expect(
       find.text(
         "Commands in a pot's work reach these. A pot's own commands reach "
-        'none of them, only the domains you add.',
+        'none of them, only the domains you add, so add one below if they '
+        'need it.',
       ),
       findsOneWidget,
     );
@@ -169,6 +170,17 @@ void main() {
     expect(_key('pot-domain-second.example.com'), findsOneWidget);
   });
 
+  appTest('a built-in host can be added for a pot\'s own commands', (
+    tester,
+  ) async {
+    final (gateway, _) = await _pump(tester, PotDomainsFixture());
+    await _type(tester, 'github.com');
+    await _tap(tester, 'pot-domains-add');
+    expect((_puts(gateway).single! as Map)['domains'], contains('github.com'));
+    expect(_key('pot-domain-github.com'), findsOneWidget);
+    expect(_key('pot-domains-error'), findsNothing);
+  });
+
   appTest('nothing is sent for an empty field', (tester) async {
     final (gateway, _) = await _pump(tester, PotDomainsFixture());
     await _tap(tester, 'pot-domains-add');
@@ -214,7 +226,6 @@ void main() {
       '*. goes only in front of a domain such as example.com.',
     ),
     ('domain_invalid', 'That is not a domain name.'),
-    ('domain_built_in', 'That domain is already built in for pot work.'),
     ('domain_duplicate', 'That domain is already in the list.'),
     (
       'domain_limit',

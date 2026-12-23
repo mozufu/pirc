@@ -23,9 +23,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::{Extension, State};
 use axum::routing::get;
-use pirc_policy::command_domains::{
-    MAX_COMMAND_DOMAINS, Refusal, built_in, built_in_hosts, command_domain,
-};
+use pirc_policy::command_domains::{MAX_COMMAND_DOMAINS, Refusal, built_in_hosts, command_domain};
 use pirc_protocol::{HttpMethod, NodeHttpRequest};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
@@ -119,7 +117,8 @@ fn refused(text: &str, why: Refusal) -> ApiError {
 
 /// The list to store for `input`, given what is stored: a stored entry stays
 /// as it is, so that it can always be kept or removed; a new one must be a
-/// public domain that is neither built in nor listed already.
+/// public domain that is not listed already. A built-in host of pot work may
+/// be listed too: a pot's own commands reach only what is listed.
 fn checked(input: &[String], stored: &[String]) -> ApiResult<Vec<String>> {
     if input.len() > MAX_COMMAND_DOMAINS {
         return Err(ApiError::new(
@@ -133,15 +132,7 @@ fn checked(input: &[String], stored: &[String]) -> ApiResult<Vec<String>> {
         let domain = if stored.contains(text) {
             text.clone()
         } else {
-            let domain = canonical(text).map_err(|why| refused(text, why))?;
-            if !stored.contains(&domain) && built_in(&domain) {
-                return Err(ApiError::new(
-                    400,
-                    "domain_built_in",
-                    format!("{domain} is already in the built-in list"),
-                ));
-            }
-            domain
+            canonical(text).map_err(|why| refused(text, why))?
         };
         if out.contains(&domain) {
             return Err(ApiError::new(

@@ -143,7 +143,9 @@ async fn entries_are_public_domains_in_one_spelling() {
             "*.Example.org",
             "münchen.de",
             "*.bücher.example.com",
-            "api.github.com"
+            "api.github.com",
+            // Built in for pot work, and not for a pot's own commands.
+            " GitHub.com. "
         ]),
         1,
     )
@@ -156,7 +158,8 @@ async fn entries_are_public_domains_in_one_spelling() {
             "*.example.org",
             "xn--mnchen-3ya.de",
             "*.xn--bcher-kva.example.com",
-            "api.github.com"
+            "api.github.com",
+            "github.com"
         ])
     );
     seen.lock().unwrap().clear();
@@ -177,8 +180,6 @@ async fn entries_are_public_domains_in_one_spelling() {
         ("a.*.example.com", "domain_wildcard"),
         ("not a domain", "domain_invalid"),
         ("", "domain_invalid"),
-        ("GitHub.com", "domain_built_in"),
-        ("registry.npmjs.org.", "domain_built_in"),
     ] {
         let (status, body) = put(&app, "alice", json!([entry]), 2).await;
         assert_eq!(status, 400, "{entry}: {body}");

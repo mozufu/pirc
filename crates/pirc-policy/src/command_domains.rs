@@ -123,15 +123,6 @@ pub fn command_domain(text: &str) -> Result<String, Refusal> {
     Ok(lower.to_owned())
 }
 
-/// Whether `domain` (canonical) is in the built-in list of a pot's work
-/// ([`POT_WORK_ALLOWED_DOMAINS`]). A wildcard never is: the list names
-/// single hosts.
-pub fn built_in(domain: &str) -> bool {
-    POT_WORK_ALLOWED_DOMAINS
-        .iter()
-        .any(|entry| entry.strip_suffix(":443") == Some(domain))
-}
-
 /// The hosts of the built-in list of a pot's work, without the port.
 pub fn built_in_hosts() -> impl Iterator<Item = &'static str> {
     POT_WORK_ALLOWED_DOMAINS
@@ -260,10 +251,6 @@ mod tests {
 
     #[test]
     fn knows_the_built_in_hosts() {
-        assert!(built_in("github.com"));
-        assert!(built_in("registry.npmjs.org"));
-        assert!(!built_in("api.github.com"));
-        assert!(!built_in("*.github.com"));
         assert_eq!(built_in_hosts().count(), POT_WORK_ALLOWED_DOMAINS.len());
         assert!(built_in_hosts().all(|host| command_domain(host).as_deref() == Ok(host)));
     }

@@ -1005,6 +1005,7 @@ fn the_owners_command_domains_reach_pots_and_their_work_only() {
             "docs.example.com",
             "*.example.org",
             "both.example.com",
+            "github.com",
             "localhost",
         ]
         .map(str::to_owned)
@@ -1015,12 +1016,20 @@ fn the_owners_command_domains_reach_pots_and_their_work_only() {
         "potAllowedDomains": ["both.example.com:443", "node.example.com"],
         "deniedDomains": ["denied.example.com"],
     } });
-    let added = ["docs.example.com:443", "*.example.org:443"];
+    // A built-in host adds to a pot's own commands, which reach none of
+    // them, and not to its work, which reaches it already.
+    let added = [
+        "docs.example.com:443",
+        "*.example.org:443",
+        "github.com:443",
+    ];
+    let added_to_work = ["docs.example.com:443", "*.example.org:443"];
     let all_of_pot = [
         "both.example.com:443",
         "node.example.com",
         "docs.example.com:443",
         "*.example.org:443",
+        "github.com:443",
     ];
 
     let pot = scoped(NetworkScope::Pot, configured.clone());
@@ -1032,17 +1041,18 @@ fn the_owners_command_domains_reach_pots_and_their_work_only() {
 
     let work = scoped(NetworkScope::PotWork, configured.clone());
     let mut expected: Vec<String> = POT_WORK_ALLOWED_DOMAINS.map(str::to_owned).to_vec();
-    expected.extend(all_of_pot.map(str::to_owned));
+    expected.extend(["both.example.com:443", "node.example.com"].map(str::to_owned));
+    expected.extend(added_to_work.map(str::to_owned));
     assert_eq!(work.allowed_domains, expected);
     assert_eq!(work.pot_work_domains, expected);
-    assert_eq!(work.command.added, added);
+    assert_eq!(work.command.added, added_to_work);
 
     // Another session's commands do not reach them; what it becomes as a
     // pot's work does.
     let plain = scoped(NetworkScope::Session, configured);
     assert_eq!(plain.allowed_domains, DEFAULT_ALLOWED_DOMAINS);
     assert_eq!(plain.pot_work_domains, expected);
-    assert_eq!(plain.command.added, added);
+    assert_eq!(plain.command.added, added_to_work);
     assert!(!plain.command.listed);
 
     // `defaultDomains: false` keeps its meaning: the owner's list still adds.
@@ -1055,7 +1065,8 @@ fn the_owners_command_domains_reach_pots_and_their_work_only() {
         [
             "docs.example.com:443",
             "*.example.org:443",
-            "both.example.com:443"
+            "both.example.com:443",
+            "github.com:443"
         ]
     );
 }
