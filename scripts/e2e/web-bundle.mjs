@@ -598,8 +598,23 @@ async function checkPush(context, sessionId) {
         data: JSON.stringify(payload),
       });
     };
-    const displayed = (tag, what) =>
-      until(() => inWorker(page, `self.e2eShown?.includes(${JSON.stringify(tag)})`), what);
+    const displayed = async (tag, what) => {
+      try {
+        await until(() => inWorker(page, `self.e2eShown?.includes(${JSON.stringify(tag)})`), what);
+      } catch (error) {
+        // `shown` is missing when the browser restarted the worker meanwhile.
+        const saw = await inWorker(
+          page,
+          `(async () => JSON.stringify({
+            shown: self.e2eShown,
+            windows: (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+              .map((c) => c.visibilityState),
+            notifications: (await self.registration.getNotifications()).map((n) => n.tag),
+          }))()`,
+        );
+        throw new Error(`${error.message}; the worker: ${saw}`);
+      }
+    };
     const tagged = (tag) => async () => (await notifications(page)).find((n) => n.tag === tag);
 
     const language = await until(
@@ -613,6 +628,16 @@ async function checkPush(context, sessionId) {
     // Another tab in front, so no window of the app is visible.
     const other = await browser.newPage();
     await other.send('Page.bringToFront');
+    // The worker shows nothing while it still sees a visible window.
+    await until(
+      () =>
+        inWorker(
+          page,
+          `self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+            .then((all) => all.every((client) => client.visibilityState !== 'visible'))`,
+        ),
+      'the window of the app to be hidden',
+    );
     await deliver({ title: '', body: '', tag: 'session:gone', kind: 'interaction_refresh' });
     await displayed('pirc:background', 'the silent notification');
     const quiet = await until(tagged('pirc:background'), 'the silent notification');
