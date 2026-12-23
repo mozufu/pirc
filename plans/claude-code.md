@@ -2,10 +2,11 @@
 
 [Open work](README.md) · [Behavioral contracts](../docs/architecture/contracts.md) · [Sandbox and browser](../docs/deploy/sandbox-and-browser.md)
 
-A plan, not yet built. pirc runs the user's own, unmodified Claude Code for a Work
-conversation, on a Node. It is not a model behind pirc's agent loop: Claude Code
-runs its own loop and tools, pirc starts it, shows the run and turns its permission
-prompts into pirc approval cards.
+Steps 1 to 6 below are built. The owner's trial (step 7) and the macOS steps 8 and 9
+are open, and the switch is not released before step 7. pirc runs the user's own,
+unmodified Claude Code for a Work conversation, on a Node. It is not a model behind
+pirc's agent loop: Claude Code runs its own loop and tools, pirc starts it, shows
+the run and turns its permission prompts into pirc approval cards.
 
 ## Decided by the owner
 

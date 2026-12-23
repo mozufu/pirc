@@ -25,13 +25,27 @@ This works on Linux nodes. A macOS node reads as "not supported yet".
 
 ## Switching it on
 
-"Run Claude Code" is off until the owner switches it on for the Gateway
-(`PUT /api/claude-code` with `{"enabled": true}`; a paired device needs the grant
-that manages model providers). A new conversation can then use the model
-`claude-code/default` in a folder whose node is ready. The choice stays for the
+In the app, open Settings, then "Model providers and default model". Under "Claude
+Code", switch on "Run Claude Code"; the link to Anthropic's Commercial Terms is
+next to it. The app then lists each node with its state, such as "Ready on this
+node" or "Install Claude Code on this node". "Check again" asks the node once more;
+the app does not check on its own schedule. A paired device needs the grant that
+manages model providers.
+
+To use it, start a new Work conversation in a folder whose node is ready, open the
+model choice and pick "Its own default model" under "Claude Code". The group is not
+there while the switch is off or the node is not ready. The choice stays for the
 whole conversation.
 
+Without the app, `PUT /api/claude-code` with `{"enabled": true}` switches it on, and
+a new conversation names the model `claude-code/default`. An app or a Gateway from
+before this feature shows nothing of it.
+
 ## In a conversation
+
+The conversation carries a "Claude Code" label where the model is chosen, and says
+at its start that it runs your own Claude Code on that node. Controls that do not
+apply are not shown. Its panels are Files, Git, Terminal and Checkpoints.
 
 - **Approvals** are pirc's cards. "Ask", the default, shows a card for every call
   Claude Code asks about; it runs some read-only commands without asking, inside the
