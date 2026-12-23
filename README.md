@@ -75,7 +75,7 @@ The gateway must run behind a trusted reverse proxy that uses an Authelia-style 
 ## Requirements
 
 - Runtime: `git`; bubblewrap (`bwrap`) on Linux or the system `sandbox-exec` on macOS; Chromium or Chrome, and optionally ffmpeg, for browser features. The servers need no Bun, Node, Deno or V8 runtime.
-- A model backend, configured on the gateway: a subscription login (Claude Pro/Max, GitHub Copilot, ChatGPT/Codex), an API key or custom endpoint, or `models.json`. See [Model backends](docs/guides/model-backends.md).
+- A model backend, configured on the gateway: a subscription login (GitHub Copilot, ChatGPT/Codex), an API key or custom endpoint, or `models.json`. See [Model backends](docs/guides/model-backends.md).
 - A trusted forward-auth reverse proxy.
 - Development: Rust **1.98.1** with `clippy` and `rustfmt` (pinned in `rust-toolchain.toml`), and [Bun](https://bun.sh) 1.2 or later for tooling. The Flutter client also needs Flutter and Dart; for Android, the Android SDK and JDK 17. `nix develop` provides the matching versions.
 

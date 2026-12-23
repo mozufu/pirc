@@ -11,7 +11,7 @@ What you need before you start:
 - **A host** running Debian 12 or Ubuntu 24.04, with `sudo`. It stays on, because the Gateway and the chat node do.
 - **A name and a certificate** for the host, on a private network (your tailnet, VPN or LAN). Do not expose pirc on the public Internet.
 - **Forward auth and TLS**: an Authelia-compatible service that nginx can ask (`auth_request`). This page assumes Authelia on `127.0.0.1:9091` and nginx on the same host. Setting up Authelia itself is out of scope.
-- **A model backend**: a subscription login (Claude Pro/Max, GitHub Copilot, ChatGPT/Codex) or an API key or endpoint. You add it in the app in [Step 6](#6-your-first-pot).
+- **A model backend**: a subscription login (GitHub Copilot, ChatGPT/Codex) or an API key or endpoint. You add it in the app in [Step 6](#6-your-first-pot).
 
 pirc is a single-user tool: everyone in `PIRC_ALLOWED_USERS` is treated as the same person, and the agents run as accounts you own. Read [One user](README.md#one-user) and the [security model](../../README.md#security-model) first if that is new to you.
 

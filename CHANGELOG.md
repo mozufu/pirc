@@ -21,6 +21,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Compatibility is by API version, not release version (P71). The Gateway also keeps and reports the release file of its own version (never as an update for itself), so an app older than an updated Gateway is offered an update. The Android app installs the newest release whose `apiVersion` is the Gateway's own, even one newer than the Gateway: an app-only fix ships as a patch release the Gateway need not install, and a release with another API version is never offered to the app. Release CI refuses a patch release (`X.Y.Z`, Z > 0, pre-releases included) whose `apiVersion` differs from that of the published `X.Y.0`, or one whose `X.Y.0` is not published.
 - The Android release APK is built for `arm64-v8a` only: it runs on 64-bit ARM phones (Android 10 or later), not on 32-bit ARM or x86 devices, and is about a third of the size (36 MB against 100 MB). The asset keeps its name and the platform `android` in `pirc-release.json`. Release CI keeps the Dart debug symbols as a workflow artifact, not a release asset.
 
+### Removed
+
+- The Claude subscription sign-in (Claude Pro/Max) is gone: Anthropic does not permit third-party applications to offer it. The first start of this version erases the saved sign-in; other providers are untouched. The default model, pots, schedules and conversations that used it say that the model is no longer available until you choose another; nothing switches to another model by itself. A subscription token (`sk-ant-oat`) given as an API key, in Settings, in `models.json` or through an environment reference, is refused and never sent. Claude with an API key, GitHub Copilot and ChatGPT/Codex are unchanged ([Claude](docs/guides/model-backends.md#claude)).
+
 ### Fixed
 
 - On the Web, the approval links `/?pair=<id>` and `/?nativeManagement=<id>` open their approval page. The built app showed its start tab instead. A link with a value that cannot be decoded no longer breaks the page it opens.

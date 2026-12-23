@@ -103,7 +103,7 @@ already chosen by a caller's client builder.
 
 ## Optional OAuth
 
-The optional OAuth module provides PKCE, Anthropic/Codex authorization-code flows,
+The optional OAuth module provides PKCE, the Codex authorization-code flow,
 GitHub Copilot device/token flows, refresh and callback presentation helpers.
 Callers pass an HTTP client, explicit endpoints/callback address, presentation
 hooks and host-selected Copilot policy IDs. An empty policy-ID list causes no

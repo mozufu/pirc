@@ -1,6 +1,6 @@
 # Model Backends and Subscription Logins — Architecture Reference
 
-This documents how pirc's gateway manages model backends and subscription logins: single-user, trusted-network threat model; gateway-centralized inference; the three subscription logins built into `@mariozechner/pi-ai@0.73.1`, whose logins, catalog and transports are ported to Rust (no JS runtime). Implementation: `crates/pirc-providers/src/backends/` (settings, OAuth logins and refresh, discovery), `crates/pirc-providers/src/` (pi-ai adapter mapping in `pi.rs`, transports, gateway inference in `inference.rs`, embedded `catalog.json`), `crates/pirc-gateway/src/backends.rs` (browser routes), `crates/pirc-protocol/src/inference.rs` (inference wire), `crates/pirc-node/src/inference.rs` (node inference socket), `crates/pirc-agent/src/remote.rs` (agent client), `apps/app/lib/src/settings/providers_page.dart` (the Flutter settings page).
+This documents how pirc's gateway manages model backends and subscription logins: single-user, trusted-network threat model; gateway-centralized inference; the ChatGPT/Codex and GitHub Copilot subscription logins of `@mariozechner/pi-ai@0.73.1`, whose logins, catalog and transports are ported to Rust (no JS runtime). Implementation: `crates/pirc-providers/src/backends/` (settings, OAuth logins and refresh, discovery), `crates/pirc-providers/src/` (pi-ai adapter mapping in `pi.rs`, transports, gateway inference in `inference.rs`, embedded `catalog.json`), `crates/pirc-gateway/src/backends.rs` (browser routes), `crates/pirc-protocol/src/inference.rs` (inference wire), `crates/pirc-node/src/inference.rs` (node inference socket), `crates/pirc-agent/src/remote.rs` (agent client), `apps/app/lib/src/settings/providers_page.dart` (the Flutter settings page).
 
 Deliberate deviations from the upstream/library defaults:
 
@@ -11,7 +11,7 @@ Deliberate deviations from the upstream/library defaults:
 
 ## 1. Requirements and threat model
 
-The goal is to let the **pirc web UI configure model backends and hold real conversations using every subscription login built into the ported pi-ai version** — not just Codex, and not by requiring a CLI login on a node first.
+The goal is to let the **pirc web UI configure model backends and hold real conversations using the ChatGPT/Codex and GitHub Copilot subscription logins of the ported pi-ai version** — and not by requiring a CLI login on a node first. Claude is used with an API key only ([Claude](#claude)).
 
 pirc ports `@mariozechner/pi-ai`'s OAuth registry, login/refresh functions, model catalog and model transport layer to Rust (`crates/pirc-providers`); it keeps its own agent loop, tools, sessions, compaction, memory, and team features. The web UI bridges the interactive login flow; the gateway holds account state.
 
@@ -32,14 +32,15 @@ This is not a legal/ToS review of any provider's third-party-client policy. Upst
 
 OAuth/transport baseline: `@mariozechner/pi-ai@0.73.1` (tag `v0.73.1`, commit `781152fc24841dc54b22284514604048ebe5e2c9`).
 
-Three built-in OAuth providers:
+Two OAuth providers:
 
 | ID               | Display name                                                 | Auth flow                                                     | Model API family used                                          |
 | ---------------- | ------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| `anthropic`      | Anthropic (Claude Pro/Max)                                   | Authorization Code + PKCE; localhost callback or manual paste | `anthropic-messages`                                           |
 | `github-copilot` | GitHub Copilot                                               | Device code; optional Enterprise domain                       | `anthropic-messages`, `openai-completions`, `openai-responses` |
 | `openai-codex`   | ChatGPT Plus/Pro (Codex Subscription)                        | Authorization Code + PKCE; localhost callback or manual paste | `openai-codex-responses`                                       |
 | —                | (removed upstream in 0.71.0) Google Gemini CLI / Antigravity | —                                                             | —                                                              |
+
+pi-ai's `anthropic` login is not ported ([Claude](#claude)).
 
 Model metadata is independently refreshed from the data files of `@earendil-works/pi-ai@1.3.0` (2026-11-24), the same project under its new package name, with a separate official OpenCode pin; see [model lists](../guides/model-backends.md#built-in-provider-model-lists). This does not silently upgrade the OAuth implementation.
 
@@ -66,19 +67,9 @@ The web login bridge implements the full callback vocabulary, not just the autho
 | `onSelect({message,options})`                | not ported (no built-in provider uses it)                        |
 | `signal`                                     | cancellation, though not every provider implementation honors it |
 
-None of the three built-in 0.73.1 providers call `onSelect`, so the Rust port has no select prompts. OAuth code runs on the gateway/server only, never shipped to the browser.
+Neither ported provider calls `onSelect`, so the Rust port has no select prompts. OAuth code runs on the gateway/server only, never shipped to the browser.
 
 ## 4. Per-provider constraints
-
-### Anthropic
-
-Fixed redirect `http://localhost:53692/callback`; a callback server is started even when the user ends up pasting the code manually, and a port-bind failure fails the login.
-
-- "localhost" in the redirect is the user's own machine, not the gateway.
-- `onManualCodeInput` accepts the final redirect URL; the UI offers a paste field next to the authorization link immediately, not only after the callback would fire.
-- The login wrapper does not honor `callbacks.signal`; cancellation can reject a pending manual-input promise, but token exchange still needs a host-side deadline/task abort and must refuse to persist a late result.
-- Logins on the same fixed port must be serialized/mutexed, including multiple tabs or repeated logins by the same user; the gateway refuses a second login for a provider while one is in progress.
-- Model calls are not a plain `x-api-key`: OAuth Bearer, specific headers, a system prefix, and tool-name translation apply. This provider-specific behavior is exactly why pirc ports pi-ai's transport faithfully rather than designing its own.
 
 ### OpenAI Codex
 
@@ -99,6 +90,15 @@ Device flow suits a remote web UI well: enter an optional Enterprise domain (bla
 - **Login itself POSTs a policy-enable request for every Copilot model pi-ai knows about on the account.** This is a side effect, not just a status read; the UI must disclose and get explicit consent before starting, since the 0.73.1 public login interface has no way to skip it. Some models may still need manual enabling elsewhere.
 - A successful login does not mean every cataloged model is actually usable.
 
+### Claude
+
+pirc offers no Claude subscription sign-in: Anthropic's [legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) does not permit third-party applications to offer Claude.ai login or to route requests through plan credentials. pirc does not hold such tokens or present itself as Claude Code. Claude models are used with an API key, or through GitHub Copilot's catalog.
+
+- A value holding `sk-ant-oat` is a subscription token, not an API key. The settings API refuses to save, test or discover with one, and no request carries one as its key or in a configured header, whether it came from a saved backend, `models.json` or an environment reference. The gateway names such a provider in its log.
+- A sign-in saved by an earlier version is erased from `settings.json` when the gateway starts. The other accounts, the backends and the default model stay as they are.
+- Whatever still names `oauth:anthropic` (the default model, a pot, a session, a schedule, the reader model) says that the model is no longer available, and nothing uses another model in its place. A pot's wakes are refused with that reason, its reviews and reminders wait, and a schedule's run fails before a session is created.
+- A `models.json` provider that is itself named `oauth:anthropic` is an ordinary backend and stays.
+
 ## 5. Credential refresh and model requests: centralized gateway inference (chosen)
 
 Two architectures were considered:
@@ -111,7 +111,7 @@ Consequences of B, as built:
 - Refresh and access tokens never reach a node; account authorization stays centralized.
 - The node↔gateway link (`crates/pirc-protocol/src/link.rs`) carries model-request/chunk/end/error/cancel messages, multiplexed with size limits, timeouts, and disconnect cleanup.
 - Prompts, images, and tool schemas pass through the gateway, which is now a dependency for every model call's availability.
-- This is not "one more OpenAI-compatible proxy": Copilot's multi-API model list, and Codex/Anthropic OAuth-specific behavior, are preserved end to end.
+- This is not "one more OpenAI-compatible proxy": Copilot's multi-API model list, and Codex's OAuth-specific behavior, are preserved end to end.
 - The same model-request channel serves ordinary chat, team/subagent calls, memory, title generation, and compaction; the gateway resolves fresh credentials on every call, so agents never need a credential-update RPC or a restart when a token expires.
 - If the gateway is temporarily unreachable, new model requests fail; existing tool/session runtime on the node is unaffected, but work needing another model turn cannot complete. A disconnect must never cause a silent fallback to handing credentials to the node.
 - Refresh/login/logout are serialized per credential ID with a revision check, so a stale refresh cannot resurrect a logged-out account. Provider-reported expiry values are inconsistent (some subtract a safety margin, Codex does not); the host applies one consistent refresh policy. A 401 does not unconditionally replay a request that has already started streaming output.
@@ -155,7 +155,7 @@ The existing OpenAI prompt-cache warming path (`crates/pirc-agent/src/compaction
 ## 8. Acceptance bar
 
 - The UI's login list matches the ported version's `getOAuthProviders()` (ported as `OAUTH_PROVIDERS`); a future pi-ai bump means re-porting the registry and regenerating the catalog (`bun scripts/model-catalog.ts --check` flags a stale snapshot), not a silent gap.
-- All three providers can complete login and hold a real multi-turn conversation with tool calls from the web UI; no CLI or public callback port is required on a node.
+- Both providers can complete login and hold a real multi-turn conversation with tool calls from the web UI; no CLI or public callback port is required on a node.
 - Error states, wrong-owner access, duplicate prompts, cancel/TTL/restart/port-conflict are all handled; a late login result never gets persisted.
 - Concurrent refreshes collapse to one in-flight request; the rotated result persists; logout is never overwritten by a refresh that was already in flight.
 - Root turns, team, subagents, memory, title generation, and compaction all keep working across a token expiry.
