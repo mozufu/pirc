@@ -5,10 +5,10 @@
 //! The human watches in the side panel's Browser tab and can take over;
 //! while they hold control these tools wait.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-use pirc_protocol::UserBlock;
+use pirc_protocol::{QuestionLanguage, UserBlock};
 use serde_json::{Map, Value, json};
 
 use super::web_search::feature_enabled;
@@ -17,7 +17,7 @@ use crate::agent::Agent;
 use crate::channels::{ChannelError, NodeChannels, process_browser};
 use crate::feature::{BeforeStart, Feature, PromptAddition};
 use crate::signal::{AbortController, AbortSignal};
-use crate::tools::prompts::fixed_prompt;
+use crate::tools::prompts::{fixed_prompt, question_language};
 use crate::tools::result_schema::{
     arr, bool_, by_action, fields, int, nullable, obj, one_of_strings, str_,
 };
@@ -37,22 +37,23 @@ You have a real Chromium browser (`web_fetch` and the `browser_*` tools). It kee
 
 /// `browserFeature()`.
 pub fn feature() -> Rc<dyn Feature> {
-    let lifetime = Rc::new(RefCell::new(AbortController::new()));
-    let (tools, pot_tools) = tool_sets(&lifetime);
     Rc::new(BrowserFeature {
-        lifetime,
-        tools,
-        pot_tools,
+        lifetime: Rc::new(RefCell::new(AbortController::new())),
+        tools: OnceCell::new(),
     })
 }
 
 type Tools = Vec<Rc<dyn Tool>>;
 
-/// The tools of a work session, and of a pot's own session.
-fn tool_sets(lifetime: &Rc<RefCell<AbortController>>) -> (Tools, Tools) {
+/// The tools of a work session, and of a pot's own session; a handoff's
+/// reason is written in `language`.
+fn tool_sets(
+    lifetime: &Rc<RefCell<AbortController>>,
+    language: QuestionLanguage,
+) -> (Tools, Tools) {
     let mut tools: Tools = Vec::new();
     let mut pot_tools: Tools = Vec::new();
-    for (spec, kind) in browser_tools() {
+    for (spec, kind) in browser_tools(language) {
         // A pot states why it reads a page itself (P40); the reason is for
         // the Gateway's card, not the browser.
         let pot_spec = match crate::effect_gate::with_page_reason(&spec.parameters) {
@@ -91,10 +92,10 @@ fn enabled(agent: &Agent) -> bool {
 struct BrowserFeature {
     /// Aborted at shutdown, so no browser call outlives the agent.
     lifetime: Rc<RefCell<AbortController>>,
-    tools: Vec<Rc<dyn Tool>>,
-    /// The same tools for a pot's own session, with a `reason` argument,
-    /// and `web_read`.
-    pot_tools: Vec<Rc<dyn Tool>>,
+    /// The tools of a work session, and the same ones for a pot's own
+    /// session with a `reason` argument and `web_read`. Built once, so their
+    /// definitions stay as they were when the agent started.
+    tools: OnceCell<(Tools, Tools)>,
 }
 
 impl Feature for BrowserFeature {
@@ -104,10 +105,13 @@ impl Feature for BrowserFeature {
 
     fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
         if process_browser().is_some() && enabled(agent) {
+            let (tools, pot_tools) = self
+                .tools
+                .get_or_init(|| tool_sets(&self.lifetime, agent.config().question_language()));
             if agent.config().mode().pot {
-                self.pot_tools.clone()
+                pot_tools.clone()
             } else {
-                self.tools.clone()
+                tools.clone()
             }
         } else {
             Vec::new()
@@ -349,7 +353,7 @@ enum Kind {
 }
 
 /// The tool definitions, in TS order.
-fn browser_tools() -> Vec<(ToolSpec, Kind)> {
+fn browser_tools(language: QuestionLanguage) -> Vec<(ToolSpec, Kind)> {
     let tab = obj(
         vec![
             ("index", int(None)),
@@ -579,7 +583,10 @@ fn browser_tools() -> Vec<(ToolSpec, Kind)> {
                     "properties": {
                         "reason": {
                             "type": "string",
-                            "description": "What the user should do, in the user's language (Traditional Chinese by default)",
+                            "description": format!(
+                                "What the user should do, in {} unless the user asks for another language",
+                                question_language(language)
+                            ),
                         },
                     },
                     "required": ["reason"],
@@ -1002,7 +1009,7 @@ fn pot_page_args(kind: Kind, args: &mut Map<String, Value>) {
 
 #[cfg(test)]
 pub(crate) fn registered_tool_names() -> Vec<String> {
-    browser_tools()
+    browser_tools(QuestionLanguage::default())
         .into_iter()
         .map(|(spec, _)| spec.name.to_owned())
         .collect()
@@ -1017,7 +1024,7 @@ mod tests {
     #[test]
     fn only_a_pots_page_tools_take_a_reason() {
         let lifetime = Rc::new(RefCell::new(AbortController::new()));
-        let (work, pot) = tool_sets(&lifetime);
+        let (work, pot) = tool_sets(&lifetime, QuestionLanguage::default());
         let required = |tool: &Rc<dyn Tool>| {
             tool.parameters()
                 .get("required")
@@ -1042,7 +1049,7 @@ mod tests {
                 work.name()
             );
         }
-        let fetch = browser_tools()
+        let fetch = browser_tools(QuestionLanguage::default())
             .into_iter()
             .find(|(spec, _)| spec.name == "web_fetch")
             .unwrap()
@@ -1054,6 +1061,33 @@ mod tests {
                 .parameters(),
             &fetch.parameters
         );
+    }
+
+    #[test]
+    fn a_handoff_reason_is_written_in_the_owners_language() {
+        let lifetime = Rc::new(RefCell::new(AbortController::new()));
+        for (language, phrase) in [
+            (
+                QuestionLanguage::Conversation,
+                "the language of the conversation",
+            ),
+            (QuestionLanguage::TraditionalChinese, "Traditional Chinese"),
+            (QuestionLanguage::English, "English"),
+        ] {
+            let (work, pot) = tool_sets(&lifetime, language);
+            for tools in [work, pot] {
+                let handoff = tools
+                    .iter()
+                    .find(|tool| tool.name() == "browser_handoff")
+                    .unwrap();
+                assert_eq!(
+                    handoff.parameters()["properties"]["reason"]["description"],
+                    format!(
+                        "What the user should do, in {phrase} unless the user asks for another language"
+                    )
+                );
+            }
+        }
     }
 
     #[test]

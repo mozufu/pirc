@@ -38,7 +38,9 @@ pub use link::{
     WorkspaceRole,
 };
 pub use mode::{Mode, ModeId};
-pub use models::{InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, ThinkingLevel};
+pub use models::{
+    InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, QuestionLanguage, ThinkingLevel,
+};
 pub use reader::{ReaderDigest, ReaderError};
 pub use repo::{REPO_MAX_CHARS, normalize_origin, valid_repo};
 pub use socket_path::SocketPath;

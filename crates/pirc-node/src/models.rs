@@ -28,6 +28,7 @@ impl ModelStore {
                 providers: IndexMap::new(),
                 default_model: None,
                 inference: None,
+                question_language: None,
             }),
         }
     }
@@ -87,6 +88,7 @@ mod tests {
                 socket_path: "/other".into(),
                 token: "x".into(),
             }),
+            question_language: None,
         };
         gateway.default_model = None;
         store.set(gateway, store.inference());

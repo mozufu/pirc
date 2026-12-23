@@ -230,12 +230,23 @@ impl ToolSpec {
     /// A spec whose description is `prompts/tools/<name>.md`; `parameters`
     /// and `result_schema` are JSON objects.
     pub fn new(name: &'static str, parameters: Value, result_schema: Option<Value>) -> Self {
+        Self::with_values(name, &[], parameters, result_schema)
+    }
+
+    /// As [`ToolSpec::new`], for a description that takes values.
+    pub fn with_values(
+        name: &'static str,
+        values: &[(&str, prompts::PromptVar<'_>)],
+        parameters: Value,
+        result_schema: Option<Value>,
+    ) -> Self {
         let Value::Object(parameters) = parameters else {
             panic!("the parameters of {name} are an object");
         };
         Self {
             name,
-            description: prompts::fixed_prompt(name),
+            description: prompts::tool_prompt(name, values)
+                .expect("a tool description and its values"),
             parameters,
             result_schema,
         }

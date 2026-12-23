@@ -46,6 +46,7 @@ pub struct App {
     pub inference: pirc_providers::Inference,
     /// The feature modules' own state (push keys, schedulers, caches).
     pub slots: crate::slots::Slots,
+    pub preference_writes: crate::agent_preferences::Writes,
 }
 
 pub type AppState = Arc<App>;
@@ -86,6 +87,7 @@ impl App {
             backends,
             inference: pirc_providers::Inference::new(),
             slots: Default::default(),
+            preference_writes: Default::default(),
         });
         let weak = Arc::downgrade(&app);
         app.backends.set_on_change(move || {
@@ -258,9 +260,13 @@ impl App {
         self.backends.merged()
     }
 
-    /// The secret-free catalog nodes receive.
+    /// The secret-free catalog nodes receive, with what the owner asks of
+    /// their agents.
     pub fn public_models(&self) -> Value {
-        serde_json::to_value(pirc_providers::public_models(&self.models())).unwrap_or_default()
+        let mut models = pirc_providers::public_models(&self.models());
+        let language = crate::agent_preferences::read(&self.config.state_dir).question_language;
+        models.question_language = (language != Default::default()).then_some(language);
+        serde_json::to_value(models).unwrap_or_default()
     }
 
     /// Re-read `PIRC_MODELS_FILE` (SIGHUP): in-flight inference ends, nodes
@@ -337,6 +343,7 @@ pub fn empty_models() -> Models {
         providers: Default::default(),
         default_model: None,
         inference: None,
+        question_language: None,
     }
 }
 
@@ -503,6 +510,7 @@ pub fn router(app: AppState) -> Router {
         .merge(routes::feature_routes())
         .merge(crate::management::routes())
         .merge(crate::backends::routes())
+        .merge(crate::agent_preferences::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn_with_state(app.clone(), authenticate))

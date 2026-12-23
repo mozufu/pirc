@@ -657,6 +657,18 @@ fn checks_catalogs_as_the_models_schema_does() {
     );
     // Unknown keys are dropped, as zod strips them.
     assert!(parse_models(&json!({ "extra": 1 })).is_ok());
+    // The owner's question language comes with the catalog; one this build
+    // does not know is as if there were none.
+    let language = |value: &str| {
+        parse_models(&json!({ "questionLanguage": value }))
+            .unwrap()
+            .question_language
+    };
+    assert_eq!(
+        language("zh-Hant"),
+        Some(pirc_protocol::QuestionLanguage::TraditionalChinese)
+    );
+    assert_eq!(language("fr"), None);
 }
 
 #[test]

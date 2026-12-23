@@ -5,6 +5,8 @@
 //! its text only when the flag is true. A missing value is an error, so a
 //! prompt and its caller cannot drift apart silently.
 
+use pirc_protocol::QuestionLanguage;
+
 macro_rules! prompts {
     ($($name:ident),* $(,)?) => {
         const PROMPTS: &[(&str, &str)] = &[
@@ -109,6 +111,16 @@ mod mode_vocabulary_tests {
 pub enum PromptVar<'a> {
     Text(&'a str),
     Flag(bool),
+}
+
+/// How a description names the language to ask the user in: it completes
+/// "in …".
+pub fn question_language(language: QuestionLanguage) -> &'static str {
+    match language {
+        QuestionLanguage::Conversation => "the language of the conversation",
+        QuestionLanguage::TraditionalChinese => "Traditional Chinese",
+        QuestionLanguage::English => "English",
+    }
 }
 
 /// The tools that have a description file (`TOOL_PROMPT_NAMES`).

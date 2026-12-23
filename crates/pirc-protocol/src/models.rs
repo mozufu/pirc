@@ -2,7 +2,8 @@
 //! Shared DTOs retain their old public imports through re-exports.
 
 use indexmap::IndexMap;
-use serde::{Deserialize, Serialize};
+use serde::de::value::StrDeserializer;
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub use pirc_llm_types::{Model, ModelApi, ModelRef, Provider, ThinkingLevel};
 
@@ -16,6 +17,39 @@ pub struct Models {
     /// The node's local inference socket, added for its agents only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference: Option<InferenceConfig>,
+    /// The owner's choice of the language agents ask questions in, sent
+    /// with the catalog so an agent has it when it starts. Absent for the
+    /// default, and from a gateway without the setting.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_language"
+    )]
+    pub question_language: Option<QuestionLanguage>,
+}
+
+/// The language agents ask the owner questions in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QuestionLanguage {
+    /// The language of the conversation.
+    #[default]
+    #[serde(rename = "conversation")]
+    Conversation,
+    #[serde(rename = "zh-Hant")]
+    TraditionalChinese,
+    #[serde(rename = "en")]
+    English,
+}
+
+/// A language a newer gateway knows and this build does not reads as absent,
+/// not as a broken catalog.
+fn known_language<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<QuestionLanguage>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| {
+        QuestionLanguage::deserialize(StrDeserializer::<serde::de::value::Error>::new(&value)).ok()
+    }))
 }
 
 /// A node's private inference endpoint for its agents.

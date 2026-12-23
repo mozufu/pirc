@@ -10,7 +10,7 @@ use std::path::Path;
 use indexmap::IndexMap;
 use pirc_policy::PathPolicy;
 use pirc_protocol::mode::PromptSection as ModePromptSection;
-use pirc_protocol::{Mode, ModelRef, Models, ThinkingLevel};
+use pirc_protocol::{Mode, ModelRef, Models, QuestionLanguage, ThinkingLevel};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -749,6 +749,12 @@ impl AgentConfig {
     /// What this session's workspace allows.
     pub fn mode(&self) -> &Mode {
         &self.mode
+    }
+
+    /// The language to ask the user in, as the owner had it when this agent
+    /// started.
+    pub fn question_language(&self) -> QuestionLanguage {
+        self.models.question_language.unwrap_or_default()
     }
 
     /// Preserve a mode's default-off switch even when a feature's settings

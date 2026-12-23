@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
-use pirc_protocol::{Message, UserBlock};
+use pirc_protocol::{Message, QuestionLanguage, UserBlock};
 use serde_json::{Map, Value, json};
 
 use self::broker::{Defaults, Json, SubagentResult, Team, TeamOptions, user_question};
@@ -31,6 +31,7 @@ use crate::feature::{BeforeStart, Feature, FeatureCommand, off_in_mode};
 use crate::features::ask_question::{ask_question_schema, ask_questions, question_result_schema};
 use crate::roles::{default_roles, describe_roles, role_briefs};
 use crate::signal::{AbortController, AbortSignal};
+use crate::tools::prompts::{PromptVar, question_language};
 use crate::tools::result_schema::{arr, bool_, fields, int, literal, nullable, record, str_};
 use crate::tools::{Tool, ToolContext, ToolResult, js, prompts};
 use crate::ui::NotifyLevel;
@@ -893,7 +894,7 @@ impl TeamTool {
         };
         Rc::new(Self {
             name,
-            description: prompts::fixed_prompt(name),
+            description: description(name, agent.config().question_language()),
             parameters,
             result_schema: result_schema(name),
             kind,
@@ -1064,6 +1065,14 @@ fn with_child(
         flush_queued: Cell::new(false),
         command,
     })))
+}
+
+/// A team tool's description; a question to the user is written in
+/// `language`.
+fn description(name: &str, language: QuestionLanguage) -> String {
+    let language = PromptVar::Text(question_language(language));
+    prompts::tool_prompt(name, &[("language", language)])
+        .expect("a tool description and its values")
 }
 
 struct TeamFeature(Rc<State>);

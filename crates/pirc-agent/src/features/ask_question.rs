@@ -7,12 +7,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use pirc_protocol::QuestionLanguage;
 use serde_json::{Map, Value, json};
 
 use crate::LocalBoxFuture;
 use crate::agent::Agent;
 use crate::feature::Feature;
 use crate::signal::{AbortController, AbortSignal};
+use crate::tools::prompts::{PromptVar, question_language};
 use crate::tools::result_schema::{arr, fields, obj, one_of_strings, str_};
 use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, js, spec_tool, typed};
 use crate::ui::{Choice, DialogOptions, Ui};
@@ -411,6 +413,16 @@ pub fn feature() -> Rc<dyn Feature> {
     Rc::new(AskQuestionFeature::default())
 }
 
+/// The definition of `ask_user_question`, asking in `language`.
+fn spec(language: QuestionLanguage) -> ToolSpec {
+    ToolSpec::with_values(
+        "ask_user_question",
+        &[("language", PromptVar::Text(question_language(language)))],
+        ask_question_schema(),
+        Some(question_result_schema()),
+    )
+}
+
 #[derive(Default)]
 struct AskQuestionFeature {
     lifetime: Rc<Lifetime>,
@@ -421,13 +433,9 @@ impl Feature for AskQuestionFeature {
         "ask-question"
     }
 
-    fn tools(&self, _agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
+    fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
         vec![Rc::new(AskQuestionTool {
-            spec: ToolSpec::new(
-                "ask_user_question",
-                ask_question_schema(),
-                Some(question_result_schema()),
-            ),
+            spec: spec(agent.config().question_language()),
             lifetime: self.lifetime.clone(),
         })]
     }

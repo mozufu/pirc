@@ -5,6 +5,7 @@
 //! inspection itself.
 
 mod agent_ops;
+mod agent_preferences;
 mod app;
 mod auth;
 mod backends;

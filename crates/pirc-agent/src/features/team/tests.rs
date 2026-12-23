@@ -12,7 +12,7 @@ use super::broker::{
     Defaults, INBOX_CHUNK_CHARS, Json, OutcomeStatus, SubagentResult, Team, TeamOptions,
     compact_result, read_event, text, user_question,
 };
-use super::full_events;
+use super::{description, full_events};
 use crate::features::ask_question::{QuestionResult, QuestionStatus};
 
 #[test]
@@ -948,4 +948,22 @@ fn keeps_a_task_board() {
             "Cursor not found in this query"
         );
     });
+}
+
+#[test]
+fn a_question_to_the_user_is_asked_in_the_owners_language() {
+    let described = |language| description("agent_ask", language);
+    assert!(
+        described(pirc_protocol::QuestionLanguage::TraditionalChinese)
+            .contains("Write a question to the user in Traditional Chinese unless")
+    );
+    assert!(
+        described(Default::default())
+            .contains("Write a question to the user in the language of the conversation unless")
+    );
+    // The other team tools take no language.
+    assert_eq!(
+        description("agent_send", Default::default()),
+        description("agent_send", pirc_protocol::QuestionLanguage::English)
+    );
 }
