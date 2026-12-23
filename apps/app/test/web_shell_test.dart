@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -150,6 +151,24 @@ void main() {
         'return;',
       ),
     );
+  });
+
+  test('the manifest installs a window of its own, held to no orientation', () {
+    final manifest =
+        jsonDecode(File('web/manifest.json').readAsStringSync())
+            as Map<String, Object?>;
+    expect(manifest['display'], 'standalone');
+    expect(manifest['start_url'], '.');
+    expect(manifest['name'], 'pirc');
+    expect(manifest, isNot(contains('orientation')));
+    final icons = (manifest['icons']! as List).cast<Map<String, Object?>>();
+    expect(
+      icons.map((icon) => icon['sizes']),
+      containsAll(['192x192', '512x512']),
+    );
+    for (final icon in icons) {
+      expect(File('web/${icon['src']}').existsSync(), isTrue);
+    }
   });
 
   test('the worker template never answers the Gateway or the proxy', () {

@@ -6,7 +6,6 @@
   "background_color": "#23232B",
   "theme_color": "#23232B",
   "description": "pirc: a private workspace for persistent coding-agent sessions and named agents.",
-  "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [
     {
