@@ -6464,16 +6464,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get devicePhoneTitle => 'Pair a phone';
 
   @override
-  String get devicePhoneStepOpen => 'Open pirc on the phone.';
-
-  @override
-  String devicePhoneStepScan(String scan, String next) {
-    return 'Tap “$scan”, then “$next”.';
+  String devicePhoneStepOpen(String start) {
+    return 'Open pirc on the phone. On a new install, tap “$start”.';
   }
 
   @override
-  String get devicePhoneStepApprove =>
-      'Approve in a signed-in browser (the app opens one), then type the 6-digit code into the app.';
+  String devicePhoneStepScan(String scan, String next) {
+    return 'Tap “$scan”, scan this code, then tap “$next”.';
+  }
+
+  @override
+  String devicePhoneStepApprove(String approve, String pair) {
+    return 'In the browser that opens, tap “$approve”. Type the 6-digit code into the app, then tap “$pair”.';
+  }
 
   @override
   String devicePhoneQr(String address) {

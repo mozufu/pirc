@@ -10943,20 +10943,20 @@ abstract class AppLocalizations {
   /// No description provided for @devicePhoneStepOpen.
   ///
   /// In en, this message translates to:
-  /// **'Open pirc on the phone.'**
-  String get devicePhoneStepOpen;
+  /// **'Open pirc on the phone. On a new install, tap “{start}”.'**
+  String devicePhoneStepOpen(String start);
 
   /// No description provided for @devicePhoneStepScan.
   ///
   /// In en, this message translates to:
-  /// **'Tap “{scan}”, then “{next}”.'**
+  /// **'Tap “{scan}”, scan this code, then tap “{next}”.'**
   String devicePhoneStepScan(String scan, String next);
 
   /// No description provided for @devicePhoneStepApprove.
   ///
   /// In en, this message translates to:
-  /// **'Approve in a signed-in browser (the app opens one), then type the 6-digit code into the app.'**
-  String get devicePhoneStepApprove;
+  /// **'In the browser that opens, tap “{approve}”. Type the 6-digit code into the app, then tap “{pair}”.'**
+  String devicePhoneStepApprove(String approve, String pair);
 
   /// No description provided for @devicePhoneQr.
   ///

@@ -6093,15 +6093,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get devicePhoneTitle => '配對手機';
 
   @override
-  String get devicePhoneStepOpen => '在手機開啟 pirc。';
-
-  @override
-  String devicePhoneStepScan(String scan, String next) {
-    return '點「$scan」，再按「$next」。';
+  String devicePhoneStepOpen(String start) {
+    return '在手機開啟 pirc。新安裝時先點「$start」。';
   }
 
   @override
-  String get devicePhoneStepApprove => '在已登入的瀏覽器核准（App 會自動開啟），再把 6 位數代碼輸入 App。';
+  String devicePhoneStepScan(String scan, String next) {
+    return '點「$scan」掃描這個 QR 碼，再點「$next」。';
+  }
+
+  @override
+  String devicePhoneStepApprove(String approve, String pair) {
+    return '在自動開啟的瀏覽器點「$approve」，把 6 位數代碼輸入 App，再點「$pair」。';
+  }
 
   @override
   String devicePhoneQr(String address) {

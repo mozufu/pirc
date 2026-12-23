@@ -107,10 +107,11 @@ class PairPhonePanel extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: PircSpacing.stackMd,
       children: [
+        // The words and buttons of the app's screens.
         _Steps([
-          l10n.devicePhoneStepOpen,
+          l10n.devicePhoneStepOpen(l10n.welcomeStart),
           l10n.devicePhoneStepScan(l10n.pairScan, l10n.pairV2Start),
-          l10n.devicePhoneStepApprove,
+          l10n.devicePhoneStepApprove(l10n.approvalApprove, l10n.pairV2Claim),
         ]),
         _Address(address),
       ],

@@ -4087,8 +4087,15 @@
     }
   },
   "devicePhoneTitle": "Pair a phone",
-  "devicePhoneStepOpen": "Open pirc on the phone.",
-  "devicePhoneStepScan": "Tap “{scan}”, then “{next}”.",
+  "devicePhoneStepOpen": "Open pirc on the phone. On a new install, tap “{start}”.",
+  "@devicePhoneStepOpen": {
+    "placeholders": {
+      "start": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePhoneStepScan": "Tap “{scan}”, scan this code, then tap “{next}”.",
   "@devicePhoneStepScan": {
     "placeholders": {
       "scan": {
@@ -4099,7 +4106,17 @@
       }
     }
   },
-  "devicePhoneStepApprove": "Approve in a signed-in browser (the app opens one), then type the 6-digit code into the app.",
+  "devicePhoneStepApprove": "In the browser that opens, tap “{approve}”. Type the 6-digit code into the app, then tap “{pair}”.",
+  "@devicePhoneStepApprove": {
+    "placeholders": {
+      "approve": {
+        "type": "String"
+      },
+      "pair": {
+        "type": "String"
+      }
+    }
+  },
   "devicePhoneQr": "QR code of the Gateway address {address}",
   "@devicePhoneQr": {
     "placeholders": {

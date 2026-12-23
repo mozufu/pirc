@@ -155,12 +155,20 @@ void main() {
     ) async {
       await _open(tester);
       expect(find.text('Pair a phone'), findsOneWidget);
-      expect(find.text('Open pirc on the phone.'), findsOneWidget);
-      expect(find.text('Tap “Scan QR code”, then “Continue”.'), findsOneWidget);
       expect(
         find.text(
-          'Approve in a signed-in browser (the app opens one), then type the '
-          '6-digit code into the app.',
+          'Open pirc on the phone. On a new install, tap “Get started”.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Tap “Scan QR code”, scan this code, then tap “Continue”.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'In the browser that opens, tap “Approve”. Type the 6-digit code '
+          'into the app, then tap “Pair”.',
         ),
         findsOneWidget,
       );
