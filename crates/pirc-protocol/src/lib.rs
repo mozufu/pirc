@@ -39,7 +39,8 @@ pub use link::{
 };
 pub use mode::{Mode, ModeId};
 pub use models::{
-    InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, QuestionLanguage, ThinkingLevel,
+    InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, QuestionLanguage,
+    REMOVED_SIGN_IN_MESSAGE, REMOVED_SIGN_IN_PROVIDER, ThinkingLevel,
 };
 pub use reader::{ReaderDigest, ReaderError};
 pub use repo::{REPO_MAX_CHARS, normalize_origin, valid_repo};

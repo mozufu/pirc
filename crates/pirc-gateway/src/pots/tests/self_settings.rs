@@ -121,7 +121,7 @@ async fn a_pot_stores_the_max_thinking_level() {
         work_title: "Hard work".into(),
         workspace_id: "node:repo".into(),
         instruction: "Think hard.".into(),
-        provider: "oauth:anthropic".into(),
+        provider: "oauth:openai-codex".into(),
         model: "claude-opus-5".into(),
         thinking: Some("max".into()),
         reason: "It needs it".into(),

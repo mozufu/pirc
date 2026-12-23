@@ -56,7 +56,7 @@ async fn a_call_that_would_fail_is_refused_before_it_becomes_a_card() {
         (
             "pot.work.open",
             json!({ "workspaceId": "node:repo", "title": "Fix", "instruction": "Go.",
-                    "provider": "oauth:anthropic", "model": "not-a-work-model" }),
+                    "provider": "oauth:openai-codex", "model": "not-a-work-model" }),
         ),
     ];
     for (op, args) in refusals {

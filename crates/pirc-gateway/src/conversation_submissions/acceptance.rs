@@ -1,6 +1,7 @@
 //! Durable acceptance/publication and idempotent Node materialization. No command,
 //! lease acquisition, journal admission or model execution occurs in this module.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use pirc_protocol::{HttpMethod, NodeHttpRequest, NodeHttpResponse};
 
 use super::*;
@@ -129,7 +130,11 @@ fn choices(app: &AppState, spec: &Spec) -> ApiResult<(ModelChoice, ThinkingLevel
         return Err(ApiError::new(
             400,
             "model_unavailable",
-            "The selected model is unavailable",
+            if models.removed_sign_in(&selected.provider) {
+                REMOVED_SIGN_IN_MESSAGE
+            } else {
+                "The selected model is unavailable"
+            },
         ));
     }
     let thinking = spec

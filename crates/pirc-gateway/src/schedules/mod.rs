@@ -34,6 +34,7 @@ mod timer;
 pub use timer::release_held;
 
 use axum::Router;
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -979,6 +980,9 @@ impl Ctx<'_> {
             Some(model) => model.clone(),
         };
         if let Some(model) = &model {
+            if self.app.models().removed_sign_in(&model.provider) {
+                return Err(invalid(REMOVED_SIGN_IN_MESSAGE));
+            }
             let known = self
                 .app
                 .models()

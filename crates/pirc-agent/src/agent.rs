@@ -12,8 +12,8 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use pirc_policy::PathGuard;
 use pirc_protocol::{
-    AssistantContent, AssistantMessage, Message, ModelRef, Models, StopReason, ThinkingLevel,
-    ToolChoice, ToolSpec, UserBlock, UserContent,
+    AssistantContent, AssistantMessage, Message, ModelRef, Models, REMOVED_SIGN_IN_MESSAGE,
+    StopReason, ThinkingLevel, ToolChoice, ToolSpec, UserBlock, UserContent,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::{Notify, oneshot};
@@ -1267,6 +1267,7 @@ impl Agent {
                 provider: provider.clone(),
                 model: model.clone(),
             }),
+            _ if models.removed_sign_in(&provider_name) => Err(REMOVED_SIGN_IN_MESSAGE.to_owned()),
             _ => Err(format!("Unknown model {provider_name}/{id}")),
         }
     }
@@ -1295,6 +1296,15 @@ impl Agent {
                 "name": resolved.model.name.as_ref().unwrap_or(&resolved.model.id),
                 "contextWindow": resolved.model.context_window,
                 "reasoning": resolved.model.reasoning })
+        });
+        // A model of the removed sign-in is still named, so that a client can
+        // say it is gone instead of showing that none was chosen.
+        let model = model.or_else(|| {
+            let (provider, id) = self.model_ref.borrow().clone()?;
+            self.models
+                .borrow()
+                .removed_sign_in(&provider)
+                .then(|| json!({ "provider": provider, "id": id, "name": id }))
         });
         let store = self.store.borrow();
         json!({
@@ -1411,8 +1421,20 @@ impl Agent {
     /// the role's model patterns. A pot has its own chain from `pot.context`
     /// instead.
     fn next_fallback(&self) -> Option<(String, String)> {
+        let removed = |provider: &str| self.models.borrow().removed_sign_in(provider);
+        // The removed sign-in is not an outage: the user chooses what takes
+        // its place, so no other model is spent on quietly.
+        if self
+            .model_ref
+            .borrow()
+            .as_ref()
+            .is_some_and(|(p, _)| removed(p))
+        {
+            return None;
+        }
         if self.config.mode().pot {
-            let models = self.pot_models.borrow().clone()?;
+            let mut models = self.pot_models.borrow().clone()?;
+            models.retain(|(provider, _)| !removed(provider));
             return crate::features::pot::autonomy::next_model(
                 &models,
                 self.model_ref.borrow().as_ref(),

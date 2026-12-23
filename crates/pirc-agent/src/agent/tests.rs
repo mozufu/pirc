@@ -1410,3 +1410,51 @@ async fn set_thinking_is_narrowed_to_the_main_model_once() {
         })
         .await;
 }
+
+/// A session still on a model of the removed Claude sign-in is told so: no
+/// other model is called, not even the next in a pot's chain, and the model
+/// stays named for the client.
+#[tokio::test]
+async fn a_model_of_the_removed_sign_in_is_reported_and_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let mut mode = pirc_protocol::mode::default_work();
+    mode.pot = true;
+    config.mode = mode;
+    // Any model call panics for want of a scripted reply.
+    let run = ScriptedRun::new(Vec::new());
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    let emit: crate::rpc::Write = Rc::new(move |event| recorded.borrow_mut().push(event));
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+            let removed = ("oauth:anthropic".to_owned(), "claude-opus-5".to_owned());
+            let main = ("fake".to_owned(), "main".to_owned());
+            *agent.model_ref.borrow_mut() = Some(removed.clone());
+            agent.set_pot_models(vec![removed.clone(), main.clone()]);
+            assert_eq!(agent.next_fallback(), None);
+            assert_eq!(
+                agent.state()["model"],
+                json!({ "provider": removed.0, "id": removed.1, "name": removed.1 })
+            );
+            assert_eq!(
+                agent.set_model(&removed.0, &removed.1),
+                Err(REMOVED_SIGN_IN_MESSAGE.to_owned())
+            );
+            run_prompt(&agent, "Hello").await;
+            assert_eq!(agent.model_ref(), Some(removed.clone()));
+            assert!(
+                events
+                    .borrow()
+                    .iter()
+                    .any(|event| event.to_string().contains(REMOVED_SIGN_IN_MESSAGE))
+            );
+            // Choosing another model is all it takes.
+            agent.set_model(&main.0, &main.1).unwrap();
+            // A chain that only falls back to the removed model ends there.
+            agent.set_pot_models(vec![main.clone(), removed]);
+            assert_eq!(agent.next_fallback(), None);
+        })
+        .await;
+}

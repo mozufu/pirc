@@ -33,7 +33,7 @@ fn node() -> ConnectedNode {
 /// `(method, url, user, body)`.
 fn app() -> (crate::app::AppState, tempfile::TempDir, Seen) {
     let (app, dir) = app_with_models(json!({
-        "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+        "oauth:openai-codex": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
             "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
         "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
             "apiKey": "k", "models": [{ "id": "gpt-5" }] }

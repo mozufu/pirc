@@ -28,6 +28,7 @@
 //! still waits in the Node's queue.
 
 use pirc_protocol::InputOrigin;
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -217,6 +218,10 @@ fn plan(app: &App, conn: &Connection, pot: &store::Pot, input: &Open) -> ApiResu
             .ok_or_else(|| invalid("Name a work model: none of yours starts without approval"))?,
         _ => return Err(invalid("Give both provider and model, or neither")),
     };
+    // Refused rather than replaced by another of the work models.
+    if app.models().removed_sign_in(&chosen.provider) {
+        return Err(invalid(REMOVED_SIGN_IN_MESSAGE));
+    }
     let thinking = match thinking(input) {
         None => None,
         Some(level) if THINKING.contains(&level) => Some(level.to_owned()),

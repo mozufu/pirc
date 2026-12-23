@@ -32,11 +32,11 @@ pub(super) fn input(name: &str) -> PotInput {
             "dm": { "send": "all", "receive": "selected" },
             "workLocations": [{ "workspaceId": "node:repo", "access": "write" }],
             "maxConcurrentWorks": 2, "budgetMoneyMonthMicros": 20_000_000, "budgetTokensDay": 500_000 },
-        "models": { "main": { "provider": "oauth:anthropic", "model": "claude-fable-5" },
+        "models": { "main": { "provider": "oauth:openai-codex", "model": "claude-fable-5" },
             "fallbacks": [{ "provider": "work-openai", "model": "gpt-5" }],
             "thinking": "medium", "thinkingAuto": true,
-            "workModels": [{ "provider": "oauth:anthropic", "model": "claude-fable-5", "mode": "direct" },
-                           { "provider": "oauth:anthropic", "model": "claude-opus-5", "mode": "ask" }] }
+            "workModels": [{ "provider": "oauth:openai-codex", "model": "claude-fable-5", "mode": "direct" },
+                           { "provider": "oauth:openai-codex", "model": "claude-opus-5", "mode": "ask" }] }
     }))
     .unwrap()
 }
@@ -1216,7 +1216,7 @@ mod http {
 
     fn app() -> (crate::app::AppState, tempfile::TempDir) {
         let (app, dir) = app_with_models(json!({
-            "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+            "oauth:openai-codex": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
                 "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
             "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
                 "apiKey": "k", "models": [{ "id": "gpt-5" }] }
@@ -1238,6 +1238,21 @@ mod http {
             call(app, "POST", "/api/pots", Some("alice"), None, Some(body())).await;
         assert_eq!(status, 201, "{created}");
         created["pot"]["id"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn saving_a_pot_on_the_removed_sign_in_says_why() {
+        let (app, _dir) = app();
+        let mut body = body();
+        body["models"]["main"]["provider"] = json!("oauth:anthropic");
+        let (status, refused) =
+            call(&app, "POST", "/api/pots", Some("alice"), None, Some(body)).await;
+        assert_eq!(status, 400, "{refused}");
+        assert_eq!(refused["error"]["code"], "unknown_model", "{refused}");
+        assert_eq!(
+            refused["error"]["message"],
+            pirc_protocol::REMOVED_SIGN_IN_MESSAGE
+        );
     }
 
     #[tokio::test]
@@ -1490,7 +1505,7 @@ mod http {
                     work_title: "Fix".into(),
                     workspace_id: "node:repo".into(),
                     instruction: "Fix the build.".into(),
-                    provider: "oauth:anthropic".into(),
+                    provider: "oauth:openai-codex".into(),
                     model: "claude-opus-5".into(),
                     thinking: None,
                     reason: String::new(),
@@ -2767,7 +2782,7 @@ mod runtime {
         let first = wake(&app, &pot, "First");
         runtime::check(&app, "alice", &pot).await.unwrap();
         let delivered = fake.delivered.lock().unwrap().clone().unwrap();
-        assert_eq!(delivered["model"]["provider"], "oauth:anthropic");
+        assert_eq!(delivered["model"]["provider"], "oauth:openai-codex");
         assert_eq!(delivered["model"]["id"], "claude-fable-5");
         assert_eq!(delivered["thinking"], "medium");
 
@@ -2801,7 +2816,7 @@ mod runtime {
 
         // A reported fallback applies on the next wake too.
         let main = super::super::store::ModelChoice {
-            provider: "oauth:anthropic".into(),
+            provider: "oauth:openai-codex".into(),
             model: "claude-fable-5".into(),
         };
         let fallback = super::super::store::ModelChoice {
@@ -2822,6 +2837,86 @@ mod runtime {
         let delivered = fake.delivered.lock().unwrap().clone().unwrap();
         assert_eq!(delivered["details"]["wakeId"], fourth.as_str());
         assert_eq!(delivered["model"]["id"], "gpt-5");
+    }
+
+    /// A pot still on the removed Claude sign-in: a message is refused with
+    /// the reason, its review and reminder wait, and no other model is used,
+    /// not even its fallback. A new main model lets what waited run.
+    #[tokio::test]
+    async fn a_pot_on_the_removed_sign_in_is_told_and_starts_nothing() {
+        let (app, _dir, fake, _) = setup();
+        let mut input = super::input("Retired");
+        input.permissions.work_locations.clear();
+        input.models.work_models.clear();
+        input.permissions.reach = super::Reach::Observe;
+        input.models.main.provider = "oauth:anthropic".into();
+        input.models.fallbacks = vec![super::super::store::ModelChoice {
+            provider: "work-openai".into(),
+            model: "gpt-5".into(),
+        }];
+        let mut models = input.models.clone();
+        let pot = super::create(&mut app.db.lock(), "alice", input)
+            .unwrap()
+            .id;
+        super::super::autonomy::create_reminder(
+            &app.db.lock(),
+            "alice",
+            &pot,
+            now_ms() + 60_000,
+            "Check the deployment",
+        )
+        .unwrap();
+        app.db
+            .lock()
+            .execute(
+                "UPDATE pot_reminders SET due_at=?2 WHERE pot_id=?1",
+                rusqlite::params![pot, now_ms() - 1],
+            )
+            .unwrap();
+        let review_due = || {
+            app.db
+                .lock()
+                .execute(
+                    "UPDATE pot_runtime SET autonomy_interval_s=3600,last_engaged_at=?2,
+                      next_review_at=?3 WHERE pot_id=?1",
+                    rusqlite::params![pot, now_ms() - 3_600_000, now_ms() - 1],
+                )
+                .unwrap();
+        };
+        review_due();
+        let swept = || {
+            let models = app.models();
+            super::super::autonomy::sweep_served(&app.db.lock(), Some(&models))
+                .unwrap()
+                .into_iter()
+                .filter(|(_, id)| *id == pot)
+                .count()
+        };
+        assert_eq!(swept(), 0);
+
+        let asked = wake(&app, &pot, "Hello");
+        runtime::pump(&app, "alice", &pot).await.unwrap();
+        let state = runtime::wake(&app.db.lock(), &asked).unwrap();
+        assert_eq!(state.state, "failed");
+        assert_eq!(
+            state.error.as_deref(),
+            Some(pirc_protocol::REMOVED_SIGN_IN_MESSAGE)
+        );
+        assert!(fake.requests.lock().unwrap().is_empty());
+        assert!(fake.delivered.lock().unwrap().is_none());
+
+        // The message counted as the user's attention; the review is due again.
+        review_due();
+        let revision = super::read(&app.db.lock(), "alice", &pot).unwrap().revision;
+        models.main = models.fallbacks.remove(0);
+        super::super::store::update(
+            &mut app.db.lock(),
+            "alice",
+            &pot,
+            serde_json::from_value(json!({ "revision": revision, "models": models })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(swept(), 2);
     }
 
     #[tokio::test]
@@ -4236,7 +4331,7 @@ mod approvals {
             work_title: "Nightly release".into(),
             workspace_id: "node:repo".into(),
             instruction: "Read the release notes.".into(),
-            provider: "oauth:anthropic".into(),
+            provider: "oauth:openai-codex".into(),
             model: "claude-opus-5".into(),
             thinking: Some("high".into()),
             reason: "The release notes need a careful read".into(),
@@ -4622,7 +4717,7 @@ mod approvals {
 
         fn app() -> (crate::app::AppState, tempfile::TempDir) {
             let (app, dir) = app_with_models(json!({
-                "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+                "oauth:openai-codex": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
                     "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
                 "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
                     "apiKey": "k", "models": [{ "id": "gpt-5" }] }
@@ -5340,7 +5435,7 @@ mod work {
     fn open(model: Option<&str>, approval: Option<&str>) -> work::Open {
         serde_json::from_value(json!({
             "workspaceId": "node:repo", "title": "Fix CI", "instruction": "Make the build green.",
-            "provider": model.map(|_| "oauth:anthropic"), "model": model, "approvalId": approval,
+            "provider": model.map(|_| "oauth:openai-codex"), "model": model, "approvalId": approval,
             "reason": "Hard bug",
         }))
         .unwrap()
@@ -5354,6 +5449,21 @@ mod work {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn work_on_the_removed_sign_in_is_refused_rather_than_moved() {
+        let (app, _dir, fake) = setup();
+        let pot = pot(&app, |input| {
+            input.models.work_models[0].provider = "oauth:anthropic".into();
+        });
+        // Naming none would take the first direct one, which is the removed
+        // one; no other is taken instead.
+        let error = work::open(&app, "alice", &pot, open(None, None))
+            .await
+            .unwrap_err();
+        assert_eq!(error.message, pirc_protocol::REMOVED_SIGN_IN_MESSAGE);
+        assert_eq!(*fake.sessions_started(), 0);
     }
 
     #[tokio::test]
@@ -5383,7 +5493,7 @@ mod work {
         assert_eq!(status, 200, "{claimed}");
         assert_eq!(
             claimed["result"]["model"],
-            json!({ "provider": "oauth:anthropic", "id": "claude-fable-5" })
+            json!({ "provider": "oauth:openai-codex", "id": "claude-fable-5" })
         );
         assert!(
             delivered["content"]
@@ -7236,7 +7346,7 @@ mod guard {
             &a,
             serde_json::from_value(json!({ "workTitle": "Fix", "workspaceId": "node:repo",
                 "instruction": "Fix the build.",
-                "provider": "oauth:anthropic", "model": "claude-opus-5" }))
+                "provider": "oauth:openai-codex", "model": "claude-opus-5" }))
             .unwrap(),
         )
         .unwrap();
@@ -8615,7 +8725,7 @@ mod no_limits {
         use crate::test_support::{app_with_models, call};
 
         let (app, _dir) = app_with_models(json!({
-            "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+            "oauth:openai-codex": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
                 "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
             "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
                 "apiKey": "k", "models": [{ "id": "gpt-5" }] }

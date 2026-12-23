@@ -7,6 +7,7 @@
 use axum::Router;
 use axum::extract::{Extension, Path, State};
 use axum::routing::{get, post};
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -106,6 +107,9 @@ fn check(app: &AppState, identity: &Identity, input: &PotInput) -> ApiResult<()>
         .chain(m.fallbacks.iter().map(|c| (&c.provider, &c.model)))
         .chain(m.work_models.iter().map(|w| (&w.provider, &w.model)));
     for (provider, model) in all {
+        if config.removed_sign_in(provider) {
+            return Err(ApiError::new(400, "unknown_model", REMOVED_SIGN_IN_MESSAGE));
+        }
         if !served(provider, model) {
             return Err(ApiError::new(
                 400,

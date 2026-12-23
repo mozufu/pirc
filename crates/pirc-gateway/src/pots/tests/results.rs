@@ -250,7 +250,7 @@ async fn a_call_waiting_for_the_user_is_answered_as_waiting() {
         &w,
         "pot.work.open",
         json!({ "workspaceId": "node:repo", "title": "Fix CI", "instruction": "Make it green.",
-                "provider": "oauth:anthropic", "model": "claude-opus-5" }),
+                "provider": "oauth:openai-codex", "model": "claude-opus-5" }),
     )
     .await;
     let waiting = pot_result::awaiting(&ask).expect("a model approval");

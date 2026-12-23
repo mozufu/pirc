@@ -23,6 +23,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, post},
 };
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use pirc_protocol::ThinkingLevel;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -359,7 +360,11 @@ async fn prepare(
                 return Err(ApiError::new(
                     400,
                     "model_unavailable",
-                    "The selected model is unavailable",
+                    if models.removed_sign_in(&model.provider) {
+                        REMOVED_SIGN_IN_MESSAGE
+                    } else {
+                        "The selected model is unavailable"
+                    },
                 ));
             }
         }

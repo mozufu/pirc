@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use indexmap::IndexMap;
 use pirc_llm::TextVerbosity;
-use pirc_protocol::{Model, ModelRef, Models, Provider};
+use pirc_protocol::{Model, ModelRef, Models, Provider, REMOVED_SIGN_IN_MESSAGE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -216,6 +216,7 @@ pub struct BackendService {
     /// Probes reach user-chosen endpoints: redirects are never followed.
     probe_client: reqwest::Client,
     presets: OnceLock<Vec<BackendPreset>>,
+    erased_claude_sign_in: bool,
     /// Connection tests run on their own transports, which configuration
     /// changes (`Inference::cancel_all` of real runs) do not cancel.
     test_inference: Inference,
@@ -247,6 +248,26 @@ impl std::fmt::Debug for BackendService {
         f.debug_struct("BackendService")
             .field("file", &self.file)
             .finish_non_exhaustive()
+    }
+}
+
+/// The `oauth` entry of the removed Claude subscription sign-in.
+const REMOVED_ACCOUNT: &str = "anthropic";
+
+/// Temporary files a save left behind when the process died mid-write. They
+/// hold credentials, possibly ones erased since.
+fn remove_temporary_files(directory: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .is_some_and(|name| name.starts_with("settings.json.") && name.ends_with(".tmp"))
+        {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -290,14 +311,20 @@ impl BackendService {
             .and_then(|()| fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)))
             .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
         let file = directory.join("settings.json");
+        let mut erased_claude_sign_in = false;
         let state = match fs::read(&file) {
             Ok(bytes) => {
-                let state: DiskState = serde_json::from_slice(&bytes)
+                let mut state: DiskState = serde_json::from_slice(&bytes)
                     .ok()
-                    .filter(|state: &DiskState| {
-                        state.version == 1 && state.oauth.values().all(valid_credentials)
-                    })
+                    .filter(|state: &DiskState| state.version == 1)
                     .ok_or("Cannot read backend credential store")?;
+                // Gone before anything else is checked or can use it. The
+                // default model may still name it and is left as it is, so
+                // no other model quietly takes its place.
+                erased_claude_sign_in = state.oauth.shift_remove(REMOVED_ACCOUNT).is_some();
+                if !state.oauth.values().all(valid_credentials) {
+                    return Err("Cannot read backend credential store".to_owned());
+                }
                 fs::set_permissions(&file, fs::Permissions::from_mode(0o600))
                     .map_err(|_| "Cannot read backend credential store")?;
                 state
@@ -311,6 +338,11 @@ impl BackendService {
         if !state.providers.keys().all(|id| schema::custom_id(id)) {
             return Err("Invalid backend credential store".to_owned());
         }
+        if erased_claude_sign_in {
+            write_atomic(&file, &state)
+                .map_err(|()| "Cannot erase the Claude sign-in from the credential store")?;
+        }
+        remove_temporary_files(&directory);
         let _ = rustls::crypto::ring::default_provider().install_default();
         let probe_client = crate::proxy::apply(reqwest::Client::builder())
             .map_err(|error| format!("HTTP client: {error}"))?
@@ -333,12 +365,18 @@ impl BackendService {
             closed: AtomicBool::new(false),
             probe_client,
             presets: OnceLock::new(),
+            erased_claude_sign_in,
             test_inference: Inference::new(),
             weak: weak.clone(),
             auth: Mutex::new(auth::AuthState::default()),
             runner,
             session_timeout: options.session_timeout,
         }))
+    }
+
+    /// Whether opening the store erased a saved Claude subscription sign-in.
+    pub fn erased_claude_sign_in(&self) -> bool {
+        self.erased_claude_sign_in
     }
 
     fn auth(&self) -> MutexGuard<'_, auth::AuthState> {
@@ -781,6 +819,9 @@ impl Resolve for BackendService {
             return Err(closed_error().message);
         }
         let missing = || not_found().message;
+        if self.merged().removed_sign_in(provider_name) {
+            return Err(REMOVED_SIGN_IN_MESSAGE.to_owned());
+        }
         let mut verbosity = TextVerbosity::default();
         let (provider, api_key) = if let Some(id) = provider_name
             .strip_prefix("oauth:")
@@ -864,15 +905,20 @@ fn merge(baseline: &Models, state: &DiskState) -> Models {
         .default_model
         .as_ref()
         .or(baseline.default_model.as_ref());
-    let default_model = preferred
-        .filter(|reference| has_model(&providers, reference))
-        .cloned();
-    Models {
+    let mut merged = Models {
         providers,
-        default_model,
+        default_model: None,
         inference: None,
         question_language: None,
-    }
+    };
+    // A default from the removed sign-in stays the default: whoever would use
+    // it is told it is gone instead of being given another model.
+    merged.default_model = preferred
+        .filter(|reference| {
+            has_model(&merged.providers, reference) || merged.removed_sign_in(&reference.provider)
+        })
+        .cloned();
+    merged
 }
 
 /// Write `state` to `file` through a fresh 0600 temporary file, fsync and

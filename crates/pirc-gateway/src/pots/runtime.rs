@@ -7,6 +7,7 @@
 //! request leaves; one whose delivery outcome is unknown is never re-sent, and
 //! is failed if the session never shows it.
 
+use pirc_protocol::{Models, REMOVED_SIGN_IN_MESSAGE};
 use std::time::Duration;
 
 use pirc_protocol::InputOrigin;
@@ -299,7 +300,13 @@ struct Claim {
 
 /// Claim the pot's next queued wake, unless one is in flight or the pot is
 /// not active. The partial unique index makes a second claim fail.
-fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<Claim> {
+fn claim(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    zone: &str,
+    models: Option<&Models>,
+) -> ApiResult<Claim> {
     let pot = store::read(conn, owner, pot_id)?;
     if pot.state != PotState::Active {
         return Ok(Claim::default());
@@ -319,7 +326,15 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
                 ..Claim::default()
             });
         };
-        if let Some(refusal) = refusal(conn, owner, pot_id, &next)? {
+        // A wake would run the model; the user is told instead, and no other
+        // model is tried.
+        let gone = super::autonomy::model_removed(conn, owner, pot_id, models)?
+            .then(|| ApiError::new(409, "model_unavailable", REMOVED_SIGN_IN_MESSAGE));
+        let refusal = match gone {
+            Some(gone) => Some(gone),
+            None => refusal(conn, owner, pot_id, &next)?,
+        };
+        if let Some(refusal) = refusal {
             // Refused at delivery: the wake leaves the queue, so it never
             // blocks the wakes behind it.
             conn.execute(
@@ -498,16 +513,19 @@ pub fn claim_next(
     pot_id: &str,
     zone: &str,
 ) -> ApiResult<Option<String>> {
-    Ok(claim(conn, owner, pot_id, zone)?.wake.map(|(id, _, _)| id))
+    Ok(claim(conn, owner, pot_id, zone, None)?
+        .wake
+        .map(|(id, _, _)| id))
 }
 
 /// Deliver the pot's next wake if nothing is in flight.
 pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     // The claim records any cap notice under the lock; its hints and push are
     // sent only after the lock is released.
+    let models = app.models();
     let claimed = {
         let db = app.db.lock();
-        claim(&db, owner, pot_id, &app.config.timezone)?
+        claim(&db, owner, pot_id, &app.config.timezone, Some(&models))?
     };
     if claimed.refused {
         app.activity_changed(owner);
@@ -986,7 +1004,8 @@ pub fn start(app: &AppState) {
     tokio::spawn(async move {
         loop {
             let mut pots = pending(&app.db.lock()).unwrap_or_default();
-            match super::autonomy::sweep(&app.db.lock()) {
+            let models = app.models();
+            match super::autonomy::sweep_served(&app.db.lock(), Some(&models)) {
                 Ok(woken) => {
                     for (owner, _) in &woken {
                         app.activity_changed(owner);

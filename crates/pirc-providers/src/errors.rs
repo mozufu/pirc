@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use regex_lite::Regex;
 
 use crate::claude_token::CLAUDE_TOKEN_REFUSED;
@@ -25,8 +26,8 @@ static SAFE_NETWORK: LazyLock<Regex> =
 /// `safeInferenceError` (`backends/inference.ts`): keep actionable
 /// classifications, never reflect upstream response bodies, URLs or tokens.
 pub fn safe_inference_error(text: &str) -> String {
-    // The gateway's own fixed refusal says what to do; it quotes nothing.
-    if text == CLAUDE_TOKEN_REFUSED {
+    // The gateway's own fixed refusals say what to do; they quote nothing.
+    if text == REMOVED_SIGN_IN_MESSAGE || text == CLAUDE_TOKEN_REFUSED {
         return text.to_owned();
     }
     if SAFE_OVERFLOW.is_match(text) {
@@ -73,10 +74,9 @@ mod tests {
             safe_inference_error("Unable to connect. Is the computer able to access the url?"),
             "Model network request failed"
         );
-        assert_eq!(
-            safe_inference_error(CLAUDE_TOKEN_REFUSED),
-            CLAUDE_TOKEN_REFUSED
-        );
+        for own in [REMOVED_SIGN_IN_MESSAGE, CLAUDE_TOKEN_REFUSED] {
+            assert_eq!(safe_inference_error(own), own);
+        }
         assert_eq!(
             safe_inference_error("sk-secret"),
             "Model request failed; check backend configuration or sign in again"

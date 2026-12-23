@@ -308,6 +308,44 @@ async fn validates_input() {
 }
 
 #[tokio::test]
+async fn a_schedule_on_the_removed_sign_in_fails_without_a_session() {
+    let f = fixture();
+    let chosen = json!({ "provider": "oauth:anthropic", "id": "claude-opus-5" });
+    assert_eq!(
+        message(create(
+            &f.app,
+            json!({ "workspace": "work:test", "prompt": "Check.", "cron": hourly(),
+                "model": chosen }),
+        )),
+        (400, pirc_protocol::REMOVED_SIGN_IN_MESSAGE.to_owned())
+    );
+    // One saved before the removal fails each run before anything starts.
+    let mut schedule = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Check.", "cron": hourly() }),
+    )
+    .unwrap();
+    schedule.spec.model = Some(serde_json::from_value(chosen).unwrap());
+    let workspace = f.app.db.lock().get_workspace("work:test").unwrap();
+    let run = with(&f.app, |ctx| {
+        ctx.insert_run(&schedule, now_ms(), RunStatus::Running, None, None, None)
+    })
+    .unwrap();
+    // No Node is connected: asking it for anything would fail differently.
+    super::timer::dispatch(f.app.clone(), schedule.clone(), run, workspace).await;
+    let failed = runs(&f.app, &schedule.id).remove(0);
+    assert_eq!(failed.status, RunStatus::Failed);
+    assert_eq!(
+        failed.result,
+        Some(format!(
+            "Could not start the run: {}",
+            pirc_protocol::REMOVED_SIGN_IN_MESSAGE
+        ))
+    );
+    assert!(failed.session_id.is_none());
+}
+
+#[tokio::test]
 async fn records_missed_runs_after_downtime() {
     let f = fixture();
     let schedule = create(

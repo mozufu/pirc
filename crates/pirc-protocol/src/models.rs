@@ -52,6 +52,21 @@ fn known_language<'de, D: Deserializer<'de>>(
     }))
 }
 
+/// The provider ID of the Claude subscription sign-in pirc no longer offers.
+/// Settings saved before its removal can still name it.
+pub const REMOVED_SIGN_IN_PROVIDER: &str = "oauth:anthropic";
+
+/// What a user is told wherever a setting or a session still names it.
+pub const REMOVED_SIGN_IN_MESSAGE: &str = "Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model in the model picker or in Settings.";
+
+impl Models {
+    /// Whether `provider` is the removed sign-in. A provider a models file
+    /// defines under the same ID is an ordinary backend and still served.
+    pub fn removed_sign_in(&self, provider: &str) -> bool {
+        provider == REMOVED_SIGN_IN_PROVIDER && !self.providers.contains_key(provider)
+    }
+}
+
 /// A node's private inference endpoint for its agents.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -6,6 +6,7 @@
 //! The TS class kept its timer and pending checks in fields; the gateway's
 //! `App` has none for them, so they live in a registry keyed by the app.
 
+use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -191,6 +192,12 @@ pub(super) async fn dispatch(app: AppState, schedule: Schedule, run: Run, worksp
     let owner = schedule.owner_user.clone();
     let outcome: Result<(), String> = async {
         with(&app, |ctx| ctx.require_capability(&schedule)).map_err(|error| error.message)?;
+        // Failed before a session exists, so each due run costs nothing.
+        if let Some(model) = &schedule.spec.model
+            && app.models().removed_sign_in(&model.provider)
+        {
+            return Err(REMOVED_SIGN_IN_MESSAGE.to_owned());
+        }
         let session = start_session(&app, &workspace, &owner, &schedule.spec.title, None)
             .await
             .map_err(|failure| failure.0)?;

@@ -1501,6 +1501,87 @@ fn write_store(dir: &Path, store: &Value) -> PathBuf {
 }
 
 #[tokio::test]
+async fn erases_a_stored_claude_sign_in_and_leaves_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let codex = json!({ "access": "codex-access", "refresh": "codex-refresh",
+        "expires": later() });
+    let web = json!({ "api": "openai-completions", "baseUrl": "https://lan.example/v1",
+        "apiKey": "lan-key", "models": [{ "id": "local", "contextWindow": 1000,
+            "maxTokens": 100, "reasoning": false, "input": ["text"] }] });
+    let chosen = json!({ "provider": "oauth:anthropic", "id": "claude-opus-5" });
+    let file = write_store(
+        dir.path(),
+        &json!({ "version": 1, "providers": { "lan": web },
+            // Not even complete: it goes without being looked at.
+            "oauth": { "anthropic": { "access": CLAUDE_ACCESS, "refresh": "claude-refresh" },
+                "openai-codex": codex },
+            "defaultModel": chosen }),
+    );
+    let interrupted = file.with_file_name("settings.json.1234.tmp");
+    fs::write(&interrupted, CLAUDE_ACCESS).unwrap();
+
+    let (backends, _) = service(dir.path());
+    assert!(backends.erased_claude_sign_in());
+    let saved = fs::read_to_string(&file).unwrap();
+    for gone in [CLAUDE_ACCESS, "claude-refresh", "\"anthropic\""] {
+        assert!(!saved.contains(gone), "{gone}");
+    }
+    assert!(!interrupted.exists());
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["oauth"]["openai-codex"], codex);
+    assert_eq!(saved["providers"]["lan"]["apiKey"], "lan-key");
+    assert!(connected(&backends, "openai-codex"));
+    assert_eq!(
+        resolve(&backends, "lan", "local").await.api_key.as_deref(),
+        Some("lan-key")
+    );
+
+    // The default keeps naming it, so nothing else takes its place, not even
+    // the models file's default.
+    let default = backends.models().default_model.unwrap();
+    assert_eq!(default.provider, "oauth:anthropic");
+    assert!(backends.models().removed_sign_in(&default.provider));
+    assert_eq!(backends.snapshot()["defaultModel"], chosen);
+    assert_eq!(
+        backends
+            .resolve("oauth:anthropic", "claude-opus-5")
+            .await
+            .err()
+            .unwrap(),
+        REMOVED_SIGN_IN_MESSAGE
+    );
+    assert_eq!(
+        backends.delete_provider("oauth:anthropic").unwrap_err(),
+        not_found()
+    );
+    assert_eq!(
+        backends.start_auth("me", "anthropic", false).unwrap_err(),
+        invalid("Unknown OAuth provider")
+    );
+    drop(backends);
+    let (reopened, _) = service(dir.path());
+    assert!(!reopened.erased_claude_sign_in());
+    // The user picks another model.
+    reopened
+        .set_default(&json!({ "provider": "lan", "id": "local" }))
+        .unwrap();
+    assert_eq!(reopened.models().default_model.unwrap().provider, "lan");
+}
+
+#[tokio::test]
+async fn a_models_file_provider_of_the_same_name_is_an_ordinary_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let mut next = baseline();
+    let mut own = next.providers["file"].clone();
+    own.api_key = Some("sk-ant-api03-own".to_owned());
+    next.providers.insert("oauth:anthropic".to_owned(), own);
+    backends.set_baseline(next);
+    let resolved = resolve(&backends, "oauth:anthropic", "file-model").await;
+    assert_eq!(resolved.api_key.as_deref(), Some("sk-ant-api03-own"));
+}
+
+#[tokio::test]
 async fn refuses_a_claude_token_given_as_an_api_key() {
     let dir = tempfile::tempdir().unwrap();
     let model = json!({ "id": "m", "contextWindow": 1000, "maxTokens": 100,

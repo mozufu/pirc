@@ -476,7 +476,7 @@ async fn confirming_or_rejecting_a_sourced_handover_hints_the_source_thread() {
 #[tokio::test]
 async fn the_messages_route_carries_a_handovers_list_only_where_there_is_one() {
     let (app, _dir) = app_with_models(json!({
-        "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+        "oauth:openai-codex": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
             "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
         "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
             "apiKey": "k", "models": [{ "id": "gpt-5" }] }

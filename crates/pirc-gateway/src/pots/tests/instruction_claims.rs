@@ -224,7 +224,7 @@ async fn an_untouched_instruction_is_claimed_once_with_its_admitted_settings() {
         answer["result"],
         json!({
             "claimed": true,
-            "model": { "provider": "oauth:anthropic", "id": "claude-fable-5" },
+            "model": { "provider": "oauth:openai-codex", "id": "claude-fable-5" },
             "thinking": "high",
         })
     );
@@ -586,7 +586,7 @@ async fn a_first_instruction_of_an_approved_ask_start_is_claimed_and_ends_with_t
     let (app, _dir, _fake) = super::work::setup_for_dispatch();
     let pot = super::work::pot_for_dispatch(&app, "Tester");
     let mut ask = opening(None);
-    ask.provider = Some("oauth:anthropic".into());
+    ask.provider = Some("oauth:openai-codex".into());
     ask.model = Some("claude-opus-5".into());
     let asked = work::open(&app, "alice", &pot, ask.clone()).await.unwrap();
     let approval = asked["approvalId"].as_str().unwrap().to_owned();
@@ -662,7 +662,7 @@ async fn an_admitted_instruction_records_the_revision_and_the_model_it_was_admit
     assert_eq!(
         (provider.as_deref(), model.as_deref(), thinking.as_deref()),
         (
-            Some("oauth:anthropic"),
+            Some("oauth:openai-codex"),
             Some("claude-fable-5"),
             Some("high")
         )

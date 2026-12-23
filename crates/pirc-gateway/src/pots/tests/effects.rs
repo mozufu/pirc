@@ -658,7 +658,7 @@ async fn a_refused_open_does_not_use_its_one_time_approval() {
     use super::super::approvals::{self, Answer, Decision as Choice};
     let w = world();
     let mut ask = opening(None);
-    ask.provider = Some("oauth:anthropic".into());
+    ask.provider = Some("oauth:openai-codex".into());
     ask.model = Some("claude-opus-5".into());
     let asked = work::open(&w.app, "alice", &w.actor, ask.clone())
         .await

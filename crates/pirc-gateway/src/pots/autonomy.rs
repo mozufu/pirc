@@ -6,6 +6,7 @@
 //! The agent never names a pot: every operation resolves it from the asking
 //! session first (see [`super::ops`]).
 
+use pirc_protocol::Models;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -101,6 +102,21 @@ fn effective_model(conn: &Connection, pot: &Pot) -> ApiResult<ModelChoice> {
         .get(active.max(0) as usize)
         .cloned()
         .unwrap_or_else(|| pot.input.models.main.clone()))
+}
+
+/// Whether the model the pot would run with belongs to the removed Claude
+/// sign-in. Nothing is started for such a pot until the user chooses another.
+pub(super) fn model_removed(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    models: Option<&Models>,
+) -> ApiResult<bool> {
+    let Some(models) = models else {
+        return Ok(false);
+    };
+    let pot = store::read(conn, owner, pot_id)?;
+    Ok(models.removed_sign_in(&effective_model(conn, &pot)?.provider))
 }
 
 /// Remember what the session runs with when it was last reached: a wake only
@@ -443,13 +459,24 @@ fn review_trust(conn: &Connection, pot_id: &str) -> ApiResult<super::trust::Trus
 /// The due reviews and reminders of the sweep: create their wakes and return
 /// the pots that now have one. Both are created while their pot is paused, so
 /// they wait like any other wake and are delivered after the resume.
-pub fn sweep(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
-    let mut woken = due_reviews(conn)?;
-    woken.extend(due_reminders(conn)?);
+/// A pot whose model is gone is skipped: its review and its reminders stay due
+/// and fire once it has a model again.
+pub fn sweep_served(
+    conn: &Connection,
+    models: Option<&Models>,
+) -> ApiResult<Vec<(String, String)>> {
+    let mut woken = due_reviews(conn, models)?;
+    woken.extend(due_reminders(conn, models)?);
     Ok(woken)
 }
 
-fn due_reminders(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
+/// [`sweep_served`] for tests that have no model catalog.
+#[cfg(test)]
+pub fn sweep(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
+    sweep_served(conn, None)
+}
+
+fn due_reminders(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(String, String)>> {
     let now = now_ms();
     let due: Vec<(String, String, String, String, i64, Option<String>)> = conn
         .prepare(
@@ -471,6 +498,9 @@ fn due_reminders(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
         .collect::<Result<_, _>>()?;
     let mut woken = Vec::new();
     for (id, pot_id, owner, note, at, trust) in due {
+        if model_removed(conn, &owner, &pot_id, models)? {
+            continue;
+        }
         // The reminder's text keeps the trust recorded when it was written.
         let trust = super::trust::stored(trust);
         let tx = conn.unchecked_transaction()?;
@@ -522,7 +552,7 @@ fn due_reminders(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
     Ok(woken)
 }
 
-fn due_reviews(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
+fn due_reviews(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(String, String)>> {
     let now = now_ms();
     let rows: Vec<ReviewRow> = conn
         .prepare(
@@ -559,7 +589,7 @@ fn due_reviews(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
                 params![pot_id, scheduled],
             )?;
         }
-        if scheduled > now {
+        if scheduled > now || model_removed(conn, &owner, &pot_id, models)? {
             continue;
         }
         let in_flight: bool = conn.query_row(

@@ -876,7 +876,7 @@ async fn existing_confirmations_count_and_show_an_external_context() {
     let ask = run(
         "pot.work.open",
         json!({ "workspaceId": "node:repo", "title": "Fix CI", "instruction": "Make it green.",
-                "provider": "oauth:anthropic", "model": "claude-opus-5" }),
+                "provider": "oauth:openai-codex", "model": "claude-opus-5" }),
     )
     .await
     .unwrap();
@@ -961,7 +961,7 @@ fn every_pot_operation_has_an_effect_class() {
 async fn trust_settings_cards_and_the_reset_work_over_http() {
     use crate::test_support::{app_with_models, call};
     let (app, _dir) = app_with_models(json!({
-        "oauth:anthropic": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
+        "oauth:openai-codex": { "api": "anthropic-messages", "baseUrl": "https://api.anthropic.com",
             "models": [{ "id": "claude-fable-5" }, { "id": "claude-opus-5" }] },
         "work-openai": { "api": "openai-responses", "baseUrl": "https://api.openai.com/v1",
             "apiKey": "k", "models": [{ "id": "gpt-5" }] }

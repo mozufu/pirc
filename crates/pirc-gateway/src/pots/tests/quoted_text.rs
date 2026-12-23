@@ -70,7 +70,7 @@ fn a_model_approval_answer_quotes_the_work_title_and_the_denial_reason() {
     let mut conn = w.app.db.lock();
     let ask: NewApproval = serde_json::from_value(json!({
         "workTitle": HOSTILE, "workspaceId": "node:repo", "instruction": "Read it.",
-        "provider": "oauth:anthropic", "model": "claude-opus-5",
+        "provider": "oauth:openai-codex", "model": "claude-opus-5",
     }))
     .unwrap();
     let approval = approvals::request(&conn, "alice", &w.pot, ask).unwrap();
