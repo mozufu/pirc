@@ -1088,6 +1088,57 @@ void main() {
       expect(find.byKey(const Key('upgrade-view-release')), findsNothing);
     });
 
+    appTest('a Gateway upgraded under the running Web app offers the new '
+        'version, and Reload starts it', (tester) async {
+      var upgraded = false;
+      final gateway = _gateway(updatesJson(gatewayVersion: '0.12.2'));
+      // From the upgrade on the Gateway speaks another API and refuses this
+      // build: its sockets and every request but the two it exempts.
+      gateway.routes.add(
+        (request) => upgraded ? apiError(426, 'client_upgrade_required') : null,
+      );
+      final page = FakeWebPage();
+      final worker = FakeBuildWorker(BuildWorkerState.installed);
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        web: true,
+        location: '/chat',
+        overrides: [
+          _clock,
+          webPageProvider.overrideWithValue(page),
+          shellWorkerProvider.overrideWithValue(
+            FakeShellWorker(found: FakeShellRegistration()..waiting = worker),
+          ),
+        ],
+      );
+      expect(find.byKey(const Key('upgrade-reload')), findsNothing);
+
+      upgraded = true;
+      gateway.capabilities = capabilitiesJson(apiVersion: 3);
+      gateway.connectError = const EventSocketRefused(426, 'upgrade');
+      gateway.socket('/api/hints')!.serverClose(1001);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.upgradeRequired,
+      );
+      expect(
+        find.textContaining(
+          'Reload it to get the version your Gateway serves.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('upgrade-reload')));
+      await tester.pump();
+      expect(worker.takeOvers, 1);
+      expect(page.reloads, 0);
+      worker.state = BuildWorkerState.activated;
+      await tester.pump();
+      expect(page.reloads, 1);
+    });
+
     appTest('the Web build reloads', (tester) async {
       final page = FakeWebPage();
       final gateway = _gateway(updatesJson())
