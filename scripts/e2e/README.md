@@ -103,6 +103,8 @@ adapter, in front of a real Gateway and Node with a pot and a session, and check
 - The `/api/hints` and `/api/events` sockets connect (101) with `client=pirc-app/<API_VERSION>`.
 - The app-shell service worker installs and activates; after a reload it controls the page, and Cache Storage holds
   the shell and nothing under `/api/` or `/node/`.
+- Chrome finds the page installable (`Page.getInstallabilityErrors`, `Page.getAppManifest`) and the manifest locks no
+  orientation.
 - With the network off the app still opens. "Off" is the adapter stopped and the browser's HTTP cache emptied: the
   page and its worker have no other way to the origin, so only the worker's cache can supply the files. (The
   DevTools network emulation of a page need not reach a worker's own requests.)
@@ -180,9 +182,23 @@ still runs in the older one, where the page refuses.
 Its headers are read from `nix/module.nix` like the others. The app's side of the frame is tested by
 `apps/app/test/document_frame_test.dart` and, in Chrome, `apps/app/test/browser/web_document_frame_test.dart`.
 
+Then **pairing** (`web-pairing.mjs`), the two approval pages of the Web build. "The phone" is a second adapter that
+adds no identity, as a proxy does for a client without a login; "the browser" is the bundle behind the adapter that
+adds it.
+
+- The phone creates a pairing request, the browser opens `/?pair=<id>` and presses **Approve**, the check reads the
+  6-digit code from the screen, the phone claims its token with it and uses it on `GET /api/device`. Control: a code
+  that is not the one on the screen gets no token. A second request is denied with **Deny** and ends.
+- The paired phone asks for management access, the browser opens `/?nativeManagement=<id>` and approves, and the
+  phone's grant lists the devices.
+- Settings → Devices shows the page's address and says that a phone cannot reach it (it is `127.0.0.1` here), and
+  `/` with an unknown query opens the start tab.
+- Control: a copy of the bundle that drops the query of its address shows no approval page.
+
 Negative controls always run afterwards, each on a temporary copy of the bundle (`build/web` is never changed) with
 one planted fault, and pass only when the matching check catches it: an inline script in `index.html` (CSP check),
-a worker that stores an `/api/` answer (cache check) and a worker that calls another origin (origin check).
+a worker that stores an `/api/` answer (cache check), a worker that calls another origin (origin check) and a manifest
+that asks for a browser tab (install check).
 
 The server of `web-static.mjs` sends the static headers of `nix/module.nix` (read from the module; `sandbox.html`
 its own), no validators, and `index.html` for a path that names no file. `staticApp().serve(dir)` puts another build in its place.

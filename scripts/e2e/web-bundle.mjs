@@ -11,7 +11,9 @@
  * and turns Web Push on and off in the app's settings. It has the fake model
  * answer with addresses of the page's own server and elsewhere, and checks
  * what showing and tapping them asks. It frames the sandboxed page for agent
- * HTML with hostile documents (web-frame.mjs). Negative controls run the same
+ * HTML with hostile documents (web-frame.mjs). It pairs a phone and grants it
+ * management access through the two approval pages (web-pairing.mjs), and asks
+ * Chrome whether the page can be installed. Negative controls run the same
  * checks on copies of the bundle with one planted fault each, or without the
  * step under test, so a check that cannot fail is noticed.
  *
@@ -45,9 +47,10 @@ import {
 } from './lib.mjs';
 import { findChrome, launchChrome, startChrome } from './browser.mjs';
 import { checkFrame } from './web-frame.mjs';
+import { checkPairing } from './web-pairing.mjs';
 import { BUNDLE_DIR, copyBundle, staticApp } from './web-static.mjs';
 
-/** The whole run takes two or three minutes; a hang ends here. */
+/** The whole run takes four or five minutes; a hang ends here. */
 const RUN_LIMIT_MS = 8 * 60 * 1000;
 /** How long one start of the app may take on a slow runner. */
 const BOOT_MS = 60000;
@@ -76,7 +79,16 @@ const OWN_NOTIFICATIONS = '--disable-features=NativeNotifications,SystemNotifica
 
 /** One browser with a fresh profile on the bundle in `dir`, behind its own
  * adapter (so its own origin: no storage or worker carries over). */
-async function openBundle({ chrome, stack, root, name, dir, args = [], frame }) {
+async function openBundle({
+  chrome,
+  stack,
+  root,
+  name,
+  dir,
+  args = [],
+  frame,
+  anonymousPairing = false,
+}) {
   const app = staticApp(dir, { frame });
   const opened = { app };
   opened.stop = async () => {
@@ -89,6 +101,7 @@ async function openBundle({ chrome, stack, root, name, dir, args = [], frame }) 
       proxySecret: PROXY_SECRET,
       originOf: 'own',
       fallback: app.handler,
+      anonymousPairing,
     });
     opened.browser = await launchChrome(chrome, path.join(root, `profile-${name}`), {
       args: [...BROWSER_ARGS, ...args],
@@ -195,6 +208,21 @@ async function storedBy(page, watch, before) {
   };
 }
 
+/** What Chrome says about installing the page: the reasons it would not, those
+ * it has against the manifest, and the manifest it read. */
+async function installability(page) {
+  const { installabilityErrors } = await page.send('Page.getInstallabilityErrors');
+  const { url, errors, data } = await page.send('Page.getAppManifest');
+  return {
+    errors: [
+      ...installabilityErrors.map((e) => e.errorId),
+      ...errors.map((e) => e.message),
+      ...(url ? [] : ['no manifest']),
+    ],
+    manifest: data ? JSON.parse(data) : {},
+  };
+}
+
 const list = (items) => [...new Set(items)].slice(0, 5).join(' | ');
 
 // ---------------------------------------------------------------------------
@@ -229,6 +257,15 @@ async function checkBundle(context, sessionId) {
 
     const state = await workerState(page);
     results.check('the service worker installs and activates', state === 'activated', state);
+
+    const install = await installability(page);
+    results.check(
+      'Chrome finds the page installable, in any orientation',
+      install.errors.length === 0 && !('orientation' in install.manifest),
+      list(install.errors) ||
+        `display ${install.manifest.display}, ${install.manifest.icons?.length} icons, ` +
+          `orientation ${install.manifest.orientation ?? 'not set'}`,
+    );
 
     // Back to the chat list, then load again: now the worker controls the page.
     await page.evaluate("location.hash = '#/chat'");
@@ -1282,6 +1319,20 @@ async function checkControls(context) {
     },
   );
 
+  await control(
+    context,
+    'a manifest that asks for a plain browser tab fails the install check',
+    'no-install',
+    { 'manifest.json': (manifest) => manifest.replace('"standalone"', '"browser"') },
+    async ({ adapter, page }) => {
+      await page.goto(adapter.url + '/', { timeout: BOOT_MS });
+      await shown(page, signedIn, 'the signed-in app');
+      await workerState(page);
+      const { errors } = await installability(page);
+      return { caught: errors.length > 0, evidence: list(errors) || 'no error reported' };
+    },
+  );
+
   const other = createServer((req, res) => res.end());
   await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
   const beacon = `http://127.0.0.1:${other.address().port}/beacon`;
@@ -1364,6 +1415,7 @@ async function main() {
     await checkPush(context, sessionId);
     await checkWebPush(context);
     await checkContent(context);
+    await checkPairing(context, { results, openBundle, shown, signedIn, bootMs: BOOT_MS });
     const frameChrome = process.env.PIRC_E2E_FRAME_CHROME || chrome;
     await checkFrame(
       { ...context, chrome: frameChrome, appChrome: chrome },
