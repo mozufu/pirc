@@ -226,8 +226,9 @@ reason)` posts a decision card in the pot's direct thread and sends a notificati
   the user can approve (raising that pot's cap for the stated window), approve a
   different amount, or deny. Only one request per pot can be open; a denied request
   cannot be repeated for the same window without new user input. A request reserves
-  nothing and costs only its own wake. A pot with both limits off has nothing to
-  ask for: the request is refused.
+  nothing and costs only its own wake. A request for a limit that is off is
+  refused. While both limits are off, an open request can only be denied: an
+  approval would raise nothing, so it is refused and changes nothing.
 
 ## Loop guard
 

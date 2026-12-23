@@ -812,14 +812,22 @@ pub fn request(
         ));
     }
     let input = input.normalize()?;
-    // An approval raises the pot's own cap, so with both off there is
-    // nothing the user could approve.
-    if pot.input.permissions.no_limits() {
+    // An approval raises the pot's own cap, so for a limit that is off there
+    // is nothing the user could approve.
+    let permissions = &pot.input.permissions;
+    let off = match input.window {
+        Window::Month if permissions.budget_money_month_micros.is_none() => Some("money"),
+        Window::Day if permissions.budget_tokens_day.is_none() => Some("token"),
+        _ => None,
+    };
+    if let Some(unit) = off {
         return Err(ApiError::new(
             409,
             "budget_unlimited",
-            "This pot has no limit of its own, so there is no budget to ask for; only the \
-             user changes the owner-wide caps",
+            format!(
+                "This pot has no {unit} limit of its own, so there is no {unit} budget to ask \
+                 for; only the user changes the owner-wide caps"
+            ),
         ));
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -961,6 +969,21 @@ pub fn answer(
     let current = read(&tx, owner, id)?;
     if current.state != RequestState::Pending {
         return Err(already_answered());
+    }
+    // With both limits off an approval has nothing to raise. Not a 409: that
+    // reads as "already answered", and this request is still open.
+    if answer.answer != Decision::Deny
+        && store::read(&tx, owner, &current.pot_id)?
+            .input
+            .permissions
+            .no_limits()
+    {
+        return Err(ApiError::new(
+            422,
+            "budget_unlimited",
+            "This pot has no budget limit now, so there is no limit for an approval to raise. \
+             Nothing changed; deny the request to close it.",
+        ));
     }
     let (state, approved_micros, approved_tokens) = match answer.answer {
         Decision::Deny => (RequestState::Denied, None, None),

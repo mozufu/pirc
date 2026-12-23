@@ -8511,6 +8511,104 @@ mod no_limits {
         assert!(budget::list(&conn, "alice", None).unwrap().is_empty());
     }
 
+    fn ask(window: Window) -> RequestInput {
+        RequestInput {
+            amount_micros: (window == Window::Month).then_some(1_000_000),
+            tokens: (window == Window::Day).then_some(1_000),
+            window,
+            reason: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_limit_that_is_off_cannot_be_asked_for() {
+        for (off_window, on_window, unit) in [
+            (Window::Month, Window::Day, "money"),
+            (Window::Day, Window::Month, "token"),
+        ] {
+            let db = db();
+            let mut conn = db.lock();
+            let mut one = input("One");
+            match off_window {
+                Window::Month => one.permissions.budget_money_month_micros = None,
+                Window::Day => one.permissions.budget_tokens_day = None,
+            }
+            let pot = create(&mut conn, "alice", one).unwrap();
+            let refused =
+                budget::request(&mut conn, "alice", &pot.id, ask(off_window)).unwrap_err();
+            assert_eq!((refused.status, refused.code), (409, "budget_unlimited"));
+            assert!(refused.message.contains(unit), "{}", refused.message);
+            budget::request(&mut conn, "alice", &pot.id, ask(on_window)).unwrap();
+        }
+    }
+
+    /// A request still open when both limits are turned off: approving it
+    /// changes nothing and says so, denying it closes it, and a limit turned
+    /// on again brings the approval back.
+    #[test]
+    fn an_open_request_of_a_pot_without_limits_can_only_be_denied() {
+        use budget::{Answer, Decision, RequestState};
+
+        let db = db();
+        let mut conn = db.lock();
+        let answer = |conn: &mut Connection, id: &str, answer, amount| {
+            budget::answer(conn, "alice", id, Answer { answer, amount })
+        };
+        let count = |conn: &Connection, table: &str| -> i64 {
+            conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+        let request = budget::request(&mut conn, "alice", &pot.id, ask(Window::Month)).unwrap();
+        let off = patch(
+            &read(&conn, "alice", &pot.id).unwrap(),
+            |p| {
+                p.budget_money_month_micros = None;
+                p.budget_tokens_day = None;
+            },
+            true,
+        );
+        let pot = update(&mut conn, "alice", &pot.id, off).unwrap();
+
+        let before = (count(&conn, "messages"), count(&conn, "pot_wakes"));
+        for (decision, amount) in [
+            (Decision::Approve, None),
+            (Decision::ApproveAmount, Some(5)),
+        ] {
+            let refused = answer(&mut conn, &request.id, decision, amount).unwrap_err();
+            assert_eq!((refused.status, refused.code), (422, "budget_unlimited"));
+        }
+        assert_eq!(
+            budget::read(&conn, "alice", &request.id).unwrap().state,
+            RequestState::Pending
+        );
+        assert_eq!(
+            (count(&conn, "messages"), count(&conn, "pot_wakes")),
+            before
+        );
+
+        // Either limit on again: the request can be approved as before.
+        let on = patch(&pot, |p| p.budget_tokens_day = Some(1_000), false);
+        update(&mut conn, "alice", &pot.id, on).unwrap();
+        let approved = answer(&mut conn, &request.id, Decision::Approve, None).unwrap();
+        assert_eq!(approved.state, RequestState::Approved);
+
+        // Denying works with no limit.
+        let other = create(&mut conn, "alice", input("Other")).unwrap();
+        let request = budget::request(&mut conn, "alice", &other.id, ask(Window::Day)).unwrap();
+        let off = patch(
+            &read(&conn, "alice", &other.id).unwrap(),
+            |p| {
+                p.budget_money_month_micros = None;
+                p.budget_tokens_day = None;
+            },
+            true,
+        );
+        update(&mut conn, "alice", &other.id, off).unwrap();
+        let denied = answer(&mut conn, &request.id, Decision::Deny, None).unwrap();
+        assert_eq!(denied.state, RequestState::Denied);
+    }
+
     #[tokio::test]
     async fn the_api_takes_a_confirmation_only_beside_an_explicit_null_pair() {
         use crate::test_support::{app_with_models, call};
