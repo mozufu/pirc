@@ -10,13 +10,16 @@
  * **Reload** start it, delivers push messages to the worker through DevTools,
  * and turns Web Push on and off in the app's settings. It has the fake model
  * answer with addresses of the page's own server and elsewhere, and checks
- * what showing and tapping them asks. Negative controls run the same checks on copies of the bundle with
- * one planted fault each, or without the step under test, so a check that
- * cannot fail is noticed.
+ * what showing and tapping them asks. It frames the sandboxed page for agent
+ * HTML with hostile documents (web-frame.mjs). Negative controls run the same
+ * checks on copies of the bundle with one planted fault each, or without the
+ * step under test, so a check that cannot fail is noticed.
  *
  * Build the bundle first: `apps/app/tool/build_web.sh`.
  * Skipped (exit 0, or 1 with PIRC_E2E_REQUIRE_BROWSER=1) when no Chrome or
- * Chromium is installed; PIRC_E2E_CHROME names the executable.
+ * Chromium is installed; PIRC_E2E_CHROME names the executable. The frame takes
+ * a document only in Chromium 157 and newer: PIRC_E2E_FRAME_CHROME names one
+ * for web-frame.mjs where that executable is older.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -41,10 +44,11 @@ import {
   PROXY_SECRET,
 } from './lib.mjs';
 import { findChrome, launchChrome, startChrome } from './browser.mjs';
+import { checkFrame } from './web-frame.mjs';
 import { BUNDLE_DIR, copyBundle, staticApp } from './web-static.mjs';
 
-/** The whole run takes a minute or two; a hang ends here. */
-const RUN_LIMIT_MS = 5 * 60 * 1000;
+/** The whole run takes two or three minutes; a hang ends here. */
+const RUN_LIMIT_MS = 8 * 60 * 1000;
 /** How long one start of the app may take on a slow runner. */
 const BOOT_MS = 60000;
 /** How long one Reload may take, the download of the new build included. */
@@ -72,8 +76,8 @@ const OWN_NOTIFICATIONS = '--disable-features=NativeNotifications,SystemNotifica
 
 /** One browser with a fresh profile on the bundle in `dir`, behind its own
  * adapter (so its own origin: no storage or worker carries over). */
-async function openBundle({ chrome, stack, root, name, dir, args = [] }) {
-  const app = staticApp(dir);
+async function openBundle({ chrome, stack, root, name, dir, args = [], frame }) {
+  const app = staticApp(dir, { frame });
   const opened = { app };
   opened.stop = async () => {
     await opened.browser?.close();
@@ -1338,6 +1342,19 @@ async function main() {
     await checkPush(context, sessionId);
     await checkWebPush(context);
     await checkContent(context);
+    const frameChrome = process.env.PIRC_E2E_FRAME_CHROME || chrome;
+    await checkFrame(
+      { ...context, chrome: frameChrome, appChrome: chrome },
+      {
+        results,
+        openBundle,
+        shown,
+        signedIn,
+        workerState,
+        list,
+        bootMs: BOOT_MS,
+      },
+    );
     await checkControls(context);
   } catch (error) {
     results.add('the run completed', 'fail', error.stack ?? String(error));

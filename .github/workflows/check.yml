@@ -225,6 +225,27 @@ jobs:
         run: |
           flutter pub get
           apps/app/tool/build_web.sh --no-pub
+      # The frame for agent HTML takes a document only in Chromium 157 and
+      # newer (scripts/e2e/README.md). Its checks run on this one, the rest of
+      # the smoke test on the browser above.
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
+        id: frame-browser
+        with:
+          chrome-version: 159.0.8154.112
+      - name: Allow that browser's renderer sandbox under AppArmor
+        env:
+          CHROME: ${{ steps.frame-browser.outputs.chrome-path }}
+        run: |
+          chrome="$(readlink -f "$CHROME")"
+          sudo tee /etc/apparmor.d/pirc-frame-chromium > /dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile pirc-frame-chromium $chrome flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser -r /etc/apparmor.d/pirc-frame-chromium
       - name: Web bundle smoke test
         run: |
           node --version
@@ -232,6 +253,7 @@ jobs:
         env:
           PIRC_E2E_BIN_DIR: target/release
           PIRC_E2E_CHROME: ${{ steps.browser.outputs.chrome-path }}
+          PIRC_E2E_FRAME_CHROME: ${{ steps.frame-browser.outputs.chrome-path }}
           PIRC_E2E_REQUIRE_BROWSER: '1'
 
   sandbox-podman:

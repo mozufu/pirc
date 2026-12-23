@@ -156,12 +156,33 @@ What headless Chrome does not allow here:
 - No real subscription is made and nothing is sent to a push service. Encryption is the Gateway's (`fake_push.rs`).
   That a real push service accepts the subscription, and delivers, is checked on real devices.
 
+Then **the frame for agent HTML** (`web-frame.mjs`): `sandbox.html` of the bundle, framed in the app's page as
+`web_document_frame.dart` frames it, with documents that try to get out. The page takes a document only in Chromium 157
+and newer; where `PIRC_E2E_CHROME` is older, `PIRC_E2E_FRAME_CHROME` names the browser for these checks. One of them
+still runs in the older one, where the page refuses.
+
+- A document runs with the origin `null`, tells its height (with and without a doctype) and reads nothing of the app:
+  no page, storage, cookie, cache, service worker or API. Its control runs the same attempts in the app's page.
+- A document and the frames it makes send nothing anywhere, moving in fifteen ways and asking with connection hints,
+  prerendering and WebRTC, to ICE servers and to an address the document names itself. What listens is a server of this machine for each kind of request. Controls: without the
+  `Connection-Allowlist` header and the app's `frame-src` it all arrives, and with `frame-src` alone only the moves
+  stop. A DNS lookup cannot be seen here and is not checked.
+- The page takes one document, once, from its parent only; it runs none when the header is missing or lets something
+  through, and the app's other headers stop the browser from loading it at all.
+- A click in a document opens no window or dialog, starts no download, and moves neither the app nor its focus.
+- Opened by its address or framed by another site, the page does nothing, with its `Content-Security-Policy` header
+  and without it; its control is the same page with its own two conditions taken out.
+- The service worker neither stores the page nor answers for it, online, offline or with a new build waiting.
+
+Its headers are read from `nix/module.nix` like the others. The app's side of the frame is tested by
+`apps/app/test/document_frame_test.dart` and, in Chrome, `apps/app/test/browser/web_document_frame_test.dart`.
+
 Negative controls always run afterwards, each on a temporary copy of the bundle (`build/web` is never changed) with
 one planted fault, and pass only when the matching check catches it: an inline script in `index.html` (CSP check),
 a worker that stores an `/api/` answer (cache check) and a worker that calls another origin (origin check).
 
-The server of `web-static.mjs` sends the static headers of `nix/module.nix` (read from the module), no validators,
-and `index.html` for a path that names no file. `staticApp().serve(dir)` puts another build in its place.
+The server of `web-static.mjs` sends the static headers of `nix/module.nix` (read from the module; `sandbox.html`
+its own), no validators, and `index.html` for a path that names no file. `staticApp().serve(dir)` puts another build in its place.
 
 A missing bundle is a failure. A missing browser is a skip unless `PIRC_E2E_REQUIRE_BROWSER=1`, which CI sets (the
 release job of `.github/workflows/check.yml`).
