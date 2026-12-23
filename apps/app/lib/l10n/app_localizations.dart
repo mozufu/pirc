@@ -1517,8 +1517,8 @@ abstract class AppLocalizations {
   /// No description provided for @modelSignInRemoved.
   ///
   /// In en, this message translates to:
-  /// **'Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model.'**
-  String get modelSignInRemoved;
+  /// **'Claude subscription sign-in was removed from pirc, so you can no longer use {models}. Choose another model.'**
+  String modelSignInRemoved(String models);
 
   /// No description provided for @modelNoLongerAvailable.
   ///
@@ -1535,14 +1535,14 @@ abstract class AppLocalizations {
   /// No description provided for @modelDropped.
   ///
   /// In en, this message translates to:
-  /// **'The Gateway no longer serves this model. Choose another model.'**
-  String get modelDropped;
+  /// **'The Gateway no longer serves {models}. Choose another model.'**
+  String modelDropped(String models);
 
   /// No description provided for @modelProviderOff.
   ///
   /// In en, this message translates to:
-  /// **'{provider} is signed out or no longer set up. Sign in or set it up again in Settings, or choose another model.'**
-  String modelProviderOff(String provider);
+  /// **'{provider} is signed out or no longer set up, so you cannot use {models}. Sign in or set it up again in Settings, or choose another model.'**
+  String modelProviderOff(String provider, String models);
 
   /// No description provided for @thinkingUnsupported.
   ///

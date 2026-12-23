@@ -150,7 +150,10 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
           ],
         ),
         if (_goneDefault(value) case final gone?)
-          GroupNote(goneModelNote(l10n, gone.why, gone.provider), error: true),
+          GroupNote(
+            goneModelNote(l10n, gone.why, gone.provider, [gone.id]),
+            error: true,
+          ),
         GroupLabel(l10n.providersList),
         GroupedList(
           children: [

@@ -19,9 +19,9 @@ import 'support/work_fixtures.dart';
 
 const _removed = 'oauth:anthropic';
 const _gone = 'Unavailable: claude-opus-5';
-const _notice =
-    'Claude subscription sign-in was removed from pirc, so this model is no '
-    'longer available. Choose another model.';
+const _sentence = 'Claude subscription sign-in was removed from pirc';
+String _notice(String models) =>
+    '$_sentence, so you can no longer use $models. Choose another model.';
 
 const _models = [
   {
@@ -99,7 +99,7 @@ void main() {
     await tester.tap(find.byKey(const Key('model-button')));
     await tester.pumpAndSettle();
     expect(find.text(_gone), findsOneWidget);
-    expect(find.text(_notice), findsOneWidget);
+    expect(find.text(_notice('claude-opus-5')), findsOneWidget);
     await tester.tap(find.text('Model'));
     await tester.pumpAndSettle();
     expect(find.text('Small'), findsOneWidget);
@@ -120,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(_gone));
     await tester.pumpAndSettle();
-    expect(find.text(_notice), findsOneWidget);
+    expect(find.text(_notice('claude-opus-5')), findsOneWidget);
   });
 
   appTest('the providers page says the default model is gone', (tester) async {
@@ -148,7 +148,7 @@ void main() {
       location: '/settings/providers',
       overrides: [managementAccessProvider.overrideWith(_Granted.new)],
     );
-    expect(find.text(_notice), findsOneWidget);
+    expect(find.text(_notice('claude-opus-5')), findsOneWidget);
     await tester.tap(find.byKey(const Key('default-model')));
     await tester.pumpAndSettle();
     expect(find.text('Small'), findsOneWidget);
@@ -166,12 +166,12 @@ void main() {
       reduceMotion: true,
     );
     expect(find.text(_gone), findsOneWidget);
-    expect(find.text(_notice), findsOneWidget);
+    expect(find.text(_notice('claude-opus-5')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('pots-reader-model')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('reader-default')));
     await tester.pumpAndSettle();
-    expect(find.text(_notice), findsNothing);
+    expect(find.textContaining(_sentence), findsNothing);
   });
 
   testWidgets('a pot shows its removed models and lets them be taken out', (
@@ -213,13 +213,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(_gone), findsOneWidget);
-    expect(find.text(_notice), findsOneWidget);
+    expect(find.text(_notice('claude-opus-5, claude-fable-5')), findsOneWidget);
     final row = find.text('Unavailable: claude-fable-5');
     await tester.ensureVisible(row);
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(draft.workModels, isEmpty);
     expect(row, findsNothing);
+    expect(find.text(_notice('claude-opus-5')), findsOneWidget);
     // Picking another main model ends the notice.
     await tester.ensureVisible(find.byKey(const ValueKey('main-model')));
     await tester.tap(find.byKey(const ValueKey('main-model')));
@@ -227,6 +228,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pick-local-small')));
     await tester.pumpAndSettle();
     expect(draft.main?.provider, 'local');
-    expect(find.text(_notice), findsNothing);
+    expect(find.textContaining(_sentence), findsNothing);
   });
 }

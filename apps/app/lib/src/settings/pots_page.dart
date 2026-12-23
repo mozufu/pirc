@@ -379,7 +379,9 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
       ),
       if (readerChoice != null && readerGone != null)
         GroupNote(
-          goneModelNote(l10n, readerGone, readerChoice.provider),
+          goneModelNote(l10n, readerGone, readerChoice.provider, [
+            readerChoice.model,
+          ]),
           error: true,
         ),
       if (_readerConflict)

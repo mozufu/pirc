@@ -24,11 +24,11 @@ import 'support/work_fixtures.dart';
 
 const _codex = 'oauth:openai-codex';
 
-const _dropped =
-    'The Gateway no longer serves this model. Choose another model.';
-const _off =
-    'OpenAI Codex is signed out or no longer set up. Sign in or set it up '
-    'again in Settings, or choose another model.';
+String _dropped(String models) =>
+    'The Gateway no longer serves $models. Choose another model.';
+String _off(String models) =>
+    'OpenAI Codex is signed out or no longer set up, so you cannot use '
+    '$models. Sign in or set it up again in Settings, or choose another model.';
 
 const _models = [
   {
@@ -57,8 +57,8 @@ class _Granted extends ManagementAccess {
 void _expectSaysNothing() {
   expect(find.textContaining('Unavailable'), findsNothing);
   expect(find.textContaining('Not connected'), findsNothing);
-  expect(find.text(_dropped), findsNothing);
-  expect(find.text(_off), findsNothing);
+  expect(find.textContaining('no longer serves'), findsNothing);
+  expect(find.textContaining('signed out'), findsNothing);
 }
 
 /// A conversation on [provider]'s [id], with the composer open.
@@ -167,7 +167,7 @@ void main() {
     expect(find.textContaining('Unavailable: gpt-5'), findsOneWidget);
     await _openModelSheet(tester);
     expect(find.text('Unavailable: gpt-5'), findsOneWidget);
-    expect(find.text(_dropped), findsOneWidget);
+    expect(find.text(_dropped('gpt-5')), findsOneWidget);
     await tester.tap(find.text('Model'));
     await tester.pumpAndSettle();
     expect(find.text('GPT-6.1 Sol'), findsOneWidget);
@@ -185,7 +185,7 @@ void main() {
     expect(find.textContaining('Not connected: gpt-5.5'), findsOneWidget);
     expect(find.textContaining('Unavailable'), findsNothing);
     await _openModelSheet(tester);
-    expect(find.text(_off), findsOneWidget);
+    expect(find.text(_off('gpt-5.5')), findsOneWidget);
   });
 
   appTest('nothing is said while the models are being read', (tester) async {
@@ -238,7 +238,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Not connected: gpt-5.5'));
     await tester.pumpAndSettle();
-    expect(find.text(_off), findsOneWidget);
+    expect(find.text(_off('gpt-5.5')), findsOneWidget);
   });
 
   appTest('the providers page tells models apart and names a gone default', (
@@ -268,7 +268,7 @@ void main() {
       overrides: [managementAccessProvider.overrideWith(_Granted.new)],
     );
     expect(find.text('Unavailable: gpt-5'), findsOneWidget);
-    expect(find.text(_dropped), findsOneWidget);
+    expect(find.text(_dropped('gpt-5')), findsOneWidget);
     await tester.tap(find.byKey(const Key('default-model')));
     await tester.pumpAndSettle();
     expect(find.text('Same name'), findsNWidgets(2));
@@ -336,7 +336,7 @@ void main() {
       reduceMotion: true,
     );
     expect(find.text('Not connected: gpt-5.5'), findsOneWidget);
-    expect(find.text(_off), findsOneWidget);
+    expect(find.text(_off('gpt-5.5')), findsOneWidget);
     expect(
       find.textContaining('Unavailable: claude-sonnet-4-5'),
       findsOneWidget,
@@ -361,8 +361,34 @@ void main() {
     expect(find.text('Unavailable: gpt-5'), findsOneWidget);
     expect(find.text('Not connected: gpt-5.5'), findsOneWidget);
     expect(find.text('Unavailable: o3'), findsOneWidget);
-    expect(find.text(_dropped), findsOneWidget);
-    expect(find.text(_off), findsOneWidget);
+    expect(find.text(_dropped('gpt-5, o3')), findsOneWidget);
+    expect(find.text(_off('gpt-5.5')), findsOneWidget);
+  });
+
+  testWidgets('a note names every model that is gone for its reason', (
+    tester,
+  ) async {
+    await _pumpForm(
+      tester,
+      const PotDraft(
+        name: 'Butler',
+        reach: 'work',
+        main: PotModelChoice(provider: _codex, model: 'gpt-5.5'),
+        fallbacks: [
+          PotModelChoice(provider: _codex, model: 'gpt-5.4'),
+          PotModelChoice(provider: 'openrouter', model: 'gpt-5.5'),
+        ],
+        workModels: [PotWorkModel(provider: _codex, model: 'gpt-5.5')],
+      ),
+      () async => ModelCatalog.fromJson(_catalog('openai', 'gpt-6.1-sol')),
+    );
+    await tester.pumpAndSettle();
+    // A model chosen twice is named once, and each provider has its note.
+    expect(find.text(_off('gpt-5.5, gpt-5.4')), findsOneWidget);
+    expect(
+      find.text(_off('gpt-5.5').replaceFirst('OpenAI Codex', 'OpenRouter')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a new pot names the default it did not take', (tester) async {
@@ -373,7 +399,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Unavailable: gpt-5'), findsOneWidget);
-    expect(find.text(_dropped), findsOneWidget);
+    expect(find.text(_dropped('gpt-5')), findsOneWidget);
   });
 
   testWidgets('a pot says nothing when the models cannot be read', (

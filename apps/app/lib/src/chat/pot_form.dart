@@ -2175,16 +2175,19 @@ class PotModelsForm extends ConsumerWidget {
       for (final w in draft.workModels)
         if (goneOf(w.provider, w.model) != null) w,
     ];
-    // One note for each reason.
-    final goneNotes = <String>{
+    final goneNotes = goneModelNotes(l10n, [
       if (preferred != null && goneDefault != null)
-        goneModelNote(l10n, goneDefault, preferred.provider),
+        (why: goneDefault, provider: preferred.provider, model: preferred.id),
       for (final choice in [?main, ...draft.fallbacks])
-        if (goneOf(choice.provider, choice.model) case final gone?)
-          goneModelNote(l10n, gone, choice.provider),
+        if (goneOf(choice.provider, choice.model) case final why?)
+          (why: why, provider: choice.provider, model: choice.model),
       for (final w in goneWorkModels)
-        goneModelNote(l10n, goneOf(w.provider, w.model)!, w.provider),
-    };
+        (
+          why: goneOf(w.provider, w.model)!,
+          provider: w.provider,
+          model: w.model,
+        ),
+    ]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

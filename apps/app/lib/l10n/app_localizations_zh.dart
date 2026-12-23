@@ -778,7 +778,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelDefault => '預設模型';
 
   @override
-  String get modelSignInRemoved => 'pirc 已移除 Claude 訂閱登入，這個模型無法再使用。請改選其他模型。';
+  String modelSignInRemoved(String models) {
+    return 'pirc 已移除 Claude 訂閱登入，$models 無法再使用。請改選其他模型。';
+  }
 
   @override
   String modelNoLongerAvailable(String model) {
@@ -791,11 +793,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get modelDropped => 'Gateway 已不再提供這個模型。請改選其他模型。';
+  String modelDropped(String models) {
+    return 'Gateway 已不再提供 $models。請改選其他模型。';
+  }
 
   @override
-  String modelProviderOff(String provider) {
-    return '$provider 已登出或已不在設定中。請到設定重新登入或重新新增，或改選其他模型。';
+  String modelProviderOff(String provider, String models) {
+    return '$provider 已登出或已不在設定中，$models 無法使用。請到設定重新登入或重新新增，或改選其他模型。';
   }
 
   @override

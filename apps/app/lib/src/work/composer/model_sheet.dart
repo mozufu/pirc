@@ -34,13 +34,41 @@ String goneModelLabel(AppLocalizations l10n, ModelGone gone, String model) =>
     ? l10n.modelNotConnected(model)
     : l10n.modelNoLongerAvailable(model);
 
-/// Why a model of [provider] is gone, and what to do about it.
-String goneModelNote(AppLocalizations l10n, ModelGone gone, String provider) =>
-    switch (gone) {
-      ModelGone.signInRemoved => l10n.modelSignInRemoved,
-      ModelGone.dropped => l10n.modelDropped,
-      ModelGone.providerOff => l10n.modelProviderOff(providerLabel(provider)),
-    };
+/// Why [models] of [provider] are gone, and what to do about it. It names
+/// them: a page can have several, and a narrow row cuts a name off.
+String goneModelNote(
+  AppLocalizations l10n,
+  ModelGone gone,
+  String provider,
+  Iterable<String> models,
+) {
+  final names = models.toSet().join(l10n.potListSeparator);
+  return switch (gone) {
+    ModelGone.signInRemoved => l10n.modelSignInRemoved(names),
+    ModelGone.dropped => l10n.modelDropped(names),
+    ModelGone.providerOff => l10n.modelProviderOff(
+      providerLabel(provider),
+      names,
+    ),
+  };
+}
+
+/// One note for each reason models are gone, naming all it applies to.
+List<String> goneModelNotes(
+  AppLocalizations l10n,
+  Iterable<({ModelGone why, String provider, String model})> gone,
+) {
+  final reasons = <(ModelGone, String), List<String>>{};
+  for (final (:why, :provider, :model) in gone) {
+    // Only a missing provider is named, so only it tells two notes apart.
+    final named = why == ModelGone.providerOff ? providerLabel(provider) : '';
+    reasons.putIfAbsent((why, named), () => []).add(model);
+  }
+  return [
+    for (final MapEntry(key: (why, provider), value: models) in reasons.entries)
+      goneModelNote(l10n, why, provider, models),
+  ];
+}
 
 /// Thinking levels in order.
 const thinkingOrder = [
@@ -189,9 +217,9 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
           onTap: () =>
               setState(() => _open = _open == 'model' ? null : 'model'),
         ),
-        if (gone != null && provider != null)
+        if (gone != null && provider != null && modelId != null)
           GroupNote(
-            goneModelNote(l10n, gone, provider),
+            goneModelNote(l10n, gone, provider, [modelId]),
             error: true,
             // In line with the sheet's rows rather than a grouped list.
             padding: const EdgeInsets.fromLTRB(16, 0, 24, 8),

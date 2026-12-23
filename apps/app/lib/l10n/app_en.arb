@@ -464,7 +464,14 @@
   "modelRow": "Model",
   "thinkingRow": "Thinking",
   "modelDefault": "Default model",
-  "modelSignInRemoved": "Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model.",
+  "modelSignInRemoved": "Claude subscription sign-in was removed from pirc, so you can no longer use {models}. Choose another model.",
+  "@modelSignInRemoved": {
+    "placeholders": {
+      "models": {
+        "type": "String"
+      }
+    }
+  },
   "modelNoLongerAvailable": "Unavailable: {model}",
   "@modelNoLongerAvailable": {
     "placeholders": {
@@ -481,11 +488,21 @@
       }
     }
   },
-  "modelDropped": "The Gateway no longer serves this model. Choose another model.",
-  "modelProviderOff": "{provider} is signed out or no longer set up. Sign in or set it up again in Settings, or choose another model.",
+  "modelDropped": "The Gateway no longer serves {models}. Choose another model.",
+  "@modelDropped": {
+    "placeholders": {
+      "models": {
+        "type": "String"
+      }
+    }
+  },
+  "modelProviderOff": "{provider} is signed out or no longer set up, so you cannot use {models}. Sign in or set it up again in Settings, or choose another model.",
   "@modelProviderOff": {
     "placeholders": {
       "provider": {
+        "type": "String"
+      },
+      "models": {
         "type": "String"
       }
     }

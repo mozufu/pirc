@@ -816,8 +816,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelDefault => 'Default model';
 
   @override
-  String get modelSignInRemoved =>
-      'Claude subscription sign-in was removed from pirc, so this model is no longer available. Choose another model.';
+  String modelSignInRemoved(String models) {
+    return 'Claude subscription sign-in was removed from pirc, so you can no longer use $models. Choose another model.';
+  }
 
   @override
   String modelNoLongerAvailable(String model) {
@@ -830,12 +831,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get modelDropped =>
-      'The Gateway no longer serves this model. Choose another model.';
+  String modelDropped(String models) {
+    return 'The Gateway no longer serves $models. Choose another model.';
+  }
 
   @override
-  String modelProviderOff(String provider) {
-    return '$provider is signed out or no longer set up. Sign in or set it up again in Settings, or choose another model.';
+  String modelProviderOff(String provider, String models) {
+    return '$provider is signed out or no longer set up, so you cannot use $models. Sign in or set it up again in Settings, or choose another model.';
   }
 
   @override
