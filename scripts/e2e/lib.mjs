@@ -461,6 +461,21 @@ export async function startStack({
 }
 
 // ---------------------------------------------------------------------------
+// The two pairing routes without identity
+
+/** Whether the proxy rule of docs/deploy/reverse-proxy.md ("Pairing routes")
+ * lets this request through without a login: `POST /api/pairing/requests` and
+ * `POST /api/pairing/requests/<id>/claim`, the id as the Gateway accepts it.
+ * nginx matches the normalised path; this matches the path as written, so it
+ * lets through no more than the rule does. */
+export function isAnonymousPairingRoute(method, url) {
+  return (
+    method === 'POST' &&
+    /^\/api\/pairing\/requests(\/[A-Za-z0-9_-]{32}\/claim)?$/.test(url.split('?', 1)[0])
+  );
+}
+
+// ---------------------------------------------------------------------------
 // The local trusted-proxy adapter
 
 /** A reverse proxy in front of the Gateway.
@@ -476,7 +491,13 @@ export async function startStack({
  *    to the fixture origin; 'own' does so only for requests whose Origin is
  *    this adapter's own address (a page it served) and passes any other
  *    Origin on unchanged, as a real proxy does, so a request from another
- *    site reaches the Gateway as what it is.
+ *    site reaches the Gateway as what it is;
+ *  - `anonymousPairing`: forward the two pairing routes as the proxy rule
+ *    does (`isAnonymousPairingRoute`): no identity, no management or cookie
+ *    header, the path without its query;
+ *  - `identity` without a `user`: the adapter adds no identity to anything,
+ *    which is what a signed-out client's request would look like if the
+ *    proxy passed it on.
  */
 export async function startAdapter({
   gateway,
@@ -487,6 +508,7 @@ export async function startAdapter({
   log = [],
   rewriteHostOrigin = true,
   originOf = 'any',
+  anonymousPairing = false,
 }) {
   let ownOrigin;
   const target = new URL(gateway);
@@ -496,15 +518,16 @@ export async function startAdapter({
     'x-pirc-management-proxy',
     ...dropHeaders,
   ]);
-  const headersFor = (original) => {
+  const headersFor = (original, anonymous = false) => {
     const out = {};
     for (const [name, value] of Object.entries(original)) {
       if (strip.has(name.toLowerCase())) continue;
+      if (anonymous && ['x-pirc-management', 'cookie'].includes(name.toLowerCase())) continue;
       if (['connection', 'keep-alive', 'transfer-encoding', 'upgrade'].includes(name.toLowerCase()))
         continue;
       out[name] = value;
     }
-    out['x-pirc-user'] = identity.user;
+    if (identity.user && !anonymous) out['x-pirc-user'] = identity.user;
     if (rewriteHostOrigin) {
       out.host = identity.host;
       if (original.origin && (originOf === 'any' || original.origin === ownOrigin))
@@ -515,9 +538,11 @@ export async function startAdapter({
   };
   const server = createServer((req, res) => {
     if (!/^\/(api|node)\//.test(req.url) && fallback) return fallback(req, res);
-    const headers = headersFor(req.headers);
+    const anonymous = anonymousPairing && isAnonymousPairingRoute(req.method, req.url);
+    const headers = headersFor(req.headers, anonymous);
+    const path = anonymous ? req.url.split('?', 1)[0] : req.url;
     const outgoing = httpRequest(
-      { hostname: target.hostname, port: target.port, method: req.method, path: req.url, headers },
+      { hostname: target.hostname, port: target.port, method: req.method, path, headers },
       (incoming) => {
         log.push({
           method: req.method,

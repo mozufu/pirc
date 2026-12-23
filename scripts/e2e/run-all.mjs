@@ -22,6 +22,7 @@ const steps = [
   ['v1', 'v1-hostile-forms.mjs', { browser: true }],
   ['v2', 'v2-proxy.mjs'],
   ['v2', 'v2-proxy-config.mjs'],
+  ['v2', 'v2-pairing.mjs'],
   ['web', 'web-bundle.mjs', { browser: true }],
 ].filter(([group]) => only.includes(group));
 

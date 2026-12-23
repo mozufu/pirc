@@ -197,6 +197,13 @@ jobs:
       - run: cargo build --locked --release -p pirc-updater
       - run: bun scripts/binary-size.ts --no-build
 
+      # The reverse-proxy checks (scripts/e2e/README.md, V2), pairing through
+      # the two routes without identity among them, on the same executables.
+      - name: Reverse proxy checks
+        run: node scripts/e2e/run-all.mjs --only v2
+        env:
+          PIRC_E2E_BIN_DIR: target/release
+
       # The production Web bundle in a real browser (scripts/e2e/README.md), in
       # front of the release Gateway and Node built above. The Flutter SDK is
       # the one client.yml pins.

@@ -74,6 +74,18 @@ make that a failure (for a CI job that is meant to have one). `node scripts/e2e/
   `docs/deploy/reverse-proxy.md` for anything that would drop, overwrite or limit `X-Pirc-*` request headers.
   Informational lines (never failures) list what the docs do not say.
 
+## V2 `v2-pairing.mjs`: pairing without identity
+
+The adapter's `anonymousPairing` option forwards `POST /api/pairing/requests` and
+`POST /api/pairing/requests/<id>/claim` with no identity, as the proxy rules do, and an adapter whose identity has no
+user stands for the app, which is not signed in. Against a real Gateway with `PIRC_PROXY_SECRET`: a request without
+identity is accepted; a claim with an identity header attached by mistake is anonymous; a bearer header is refused
+`401 bearer_not_allowed`; the view, approve and deny routes, ordinary `/api/` routes and other spellings of the two
+paths are refused without identity; and the whole exchange ends with a working device token.
+
+The module's nginx itself runs on CI in a NixOS VM (`nix/pairing-proxy-test.nix`, the **NixOS browser renderer
+sandbox** workflow). check.yml runs the V2 group.
+
 ## Web bundle `web-bundle.mjs`: the production Web build in a real browser
 
 It serves an already built `apps/app/build/web` (build it with `apps/app/tool/build_web.sh`) behind the proxy
