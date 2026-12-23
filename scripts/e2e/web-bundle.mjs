@@ -746,6 +746,18 @@ async function mouseClick(page, { x, y }) {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...button });
 }
 
+/** Where the switch labelled `label` is once the page has stopped moving. */
+async function settledSwitch(page, label, on) {
+  let last = await switchOf(page, label, on);
+  for (let since = Date.now(); Date.now() - since < 1000; ) {
+    await sleep(100);
+    const now = await switchOf(page, label, on);
+    if (now.x !== last.x || now.y !== last.y) since = Date.now();
+    last = now;
+  }
+  return last;
+}
+
 /** Press the switch labelled `label`. The page can move while it settles (a
  * banner above closes), so a press that did not land on the switch is made
  * again where the switch is now; one that did is never repeated. */
@@ -832,14 +844,19 @@ async function checkWebPush(context) {
   try {
     // Where the switch is, then the page again with no semantics tree, so the
     // click takes the way of a user without a screen reader.
-    const at = await switchOf(page, PUSH_SWITCH, false);
+    const at = await settledSwitch(page, PUSH_SWITCH, false);
     const mark = page.mark();
     await page.reload({ timeout: BOOT_MS });
     await page.finished(mark, (r) => new URL(r.url).pathname === '/api/push', { timeout: BOOT_MS });
-    await sleep(2000);
-    await mouseClick(page, at);
+    // Nothing says where the switch is now: a press that reached it asks for
+    // the permission at once, one that asked nothing fell beside it.
+    let first = null;
+    for (let left = 5; left > 0 && !first; left--) {
+      await sleep(2000);
+      await mouseClick(page, at);
+      first = await until(asked, 'the permission to be asked', 2000).catch(() => null);
+    }
     await listed(1);
-    const first = await asked();
     results.check(
       'the permission is asked while the tap is being handled',
       first?.event === 'pointerup' && first.active === true,
