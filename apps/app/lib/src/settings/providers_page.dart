@@ -234,7 +234,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     Future<void> Function(Future<Object?> Function(ProvidersApi p)) run,
   ) {
     final id = '${p['id']}';
-    final name = '${p['name'] ?? id}';
+    // The Gateway names accounts; for the rest the name it sends is the ID.
+    final sent = '${p['name'] ?? id}';
+    final name = sent == id ? providerLabel(id) : sent;
     return GroupedRow(
       key: ValueKey('provider-$id'),
       leading: const SettingsLeadingIcon(LucideIcons.server),

@@ -209,7 +209,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
               ListTile(
                 contentPadding: const EdgeInsets.only(left: 32, right: 16),
                 title: Text(model.name),
-                subtitle: Text(model.provider),
+                subtitle: Text(providerLabel(model.provider)),
                 trailing: check(identical(model, current)),
                 onTap: () {
                   Navigator.pop(context);

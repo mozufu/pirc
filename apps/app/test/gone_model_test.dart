@@ -272,8 +272,10 @@ void main() {
     await tester.tap(find.byKey(const Key('default-model')));
     await tester.pumpAndSettle();
     expect(find.text('Same name'), findsNWidgets(2));
-    expect(find.text('OpenAI'), findsOneWidget);
-    expect(find.text('OpenRouter'), findsOneWidget);
+    // The provider's row on the page, and its option in the sheet.
+    expect(find.text('OpenAI'), findsNWidgets(2));
+    expect(find.text('OpenRouter'), findsNWidgets(2));
+    expect(find.text('openai'), findsNothing);
   });
 
   appTest('a change of providers is followed by a new read of the models', (

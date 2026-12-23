@@ -5,6 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../chat/pot_form.dart' show providerLabel;
 import 'panel_common.dart';
 
 /// 10e. Context (default F): what the model saw, read only, from
@@ -46,7 +47,10 @@ class ContextPanel extends ConsumerWidget {
         return ListView(
           children: [
             ListTile(
-              title: Text('${model['provider'] ?? ''} · ${model['id'] ?? ''}'),
+              title: Text(
+                '${providerLabel('${model['provider'] ?? ''}')} · '
+                '${model['id'] ?? ''}',
+              ),
               subtitle: Text(
                 l10n.contextUsage(
                   (usage['estimatedInput'] as num?)?.toInt() ?? 0,

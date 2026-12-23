@@ -11,6 +11,7 @@ import '../format.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_list_screen.dart';
+import 'pot_form.dart' show providerLabel;
 
 /// One model approval, read again on `approvals_changed` (a second device
 /// may answer it while the sheet is open).
@@ -218,7 +219,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
         SheetFact(
           l10n.approvalRowModel,
           [
-            if (approval.provider != null) _providerName(approval.provider!),
+            if (approval.provider != null) providerLabel(approval.provider!),
             modelName,
             if (approval.thinking != null)
               thinkingLabel(l10n, approval.thinking),
@@ -508,9 +509,6 @@ String? _workspaceLine(WidgetRef ref, String workspaceId) {
       ? workspaceId
       : '${workspaceId.substring(colon + 1)} · ${workspaceId.substring(0, colon)}';
 }
-
-String _providerName(String id) =>
-    id.isEmpty ? id : '${id[0].toUpperCase()}${id.substring(1)}';
 
 InputDecoration sheetFieldDecoration(BuildContext context, String hint) {
   final colors = PircColorTokens.of(context);

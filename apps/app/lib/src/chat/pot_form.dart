@@ -63,22 +63,45 @@ String reachLabel(AppLocalizations l10n, String reach) => switch (reach) {
   _ => l10n.potReachAnswer,
 };
 
+/// The names of the providers the Gateway knows: its presets and accounts,
+/// and Claude Code.
 const _providerNames = {
   'anthropic': 'Anthropic',
+  'cerebras': 'Cerebras',
+  'claude-code': 'Claude Code',
+  'cloudflare-ai-gateway': 'Cloudflare AI Gateway',
+  'cloudflare-workers-ai': 'Cloudflare Workers AI',
+  'deepseek': 'DeepSeek',
+  'fireworks': 'Fireworks',
+  'github-copilot': 'GitHub Copilot',
+  'groq': 'Groq',
+  'huggingface': 'Hugging Face',
+  'kimi-coding': 'Kimi Coding',
+  'lmstudio': 'LM Studio',
+  'minimax': 'MiniMax',
+  'minimax-cn': 'MiniMax (China)',
+  'moonshotai': 'Moonshot AI',
+  'moonshotai-cn': 'Moonshot AI (China)',
+  'ollama': 'Ollama',
   'openai': 'OpenAI',
   'openai-codex': 'OpenAI Codex',
+  'opencode': 'OpenCode Zen',
+  'opencode-go': 'OpenCode Go',
   'openrouter': 'OpenRouter',
-  'deepseek': 'DeepSeek',
+  'vercel-ai-gateway': 'Vercel AI Gateway',
   'xai': 'xAI',
-  'github-copilot': 'GitHub Copilot',
+  'xiaomi': 'Xiaomi MiMo',
+  'xiaomi-token-plan-ams': 'Xiaomi MiMo Token Plan (Amsterdam)',
+  'xiaomi-token-plan-cn': 'Xiaomi MiMo Token Plan (China)',
+  'xiaomi-token-plan-sgp': 'Xiaomi MiMo Token Plan (Singapore)',
+  'zai': 'Z.ai Coding Plan',
 };
 
 /// "Anthropic": a provider ID as a name. A subscription account goes by the
-/// name of its provider.
+/// name of its provider, and a provider the user named keeps that name.
 String providerLabel(String id) {
   final name = id.startsWith('oauth:') ? id.substring('oauth:'.length) : id;
-  return _providerNames[name] ??
-      (name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1)}');
+  return _providerNames[name] ?? name;
 }
 
 /// "Anthropic · Claude Sonnet".

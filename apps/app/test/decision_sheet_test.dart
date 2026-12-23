@@ -117,6 +117,14 @@ Finder _sheetTitle() => find.text('Butler wants to use Claude Opus');
 
 void main() {
   group('model approval', () {
+    appTest('the provider goes by its name, not its ID', (tester) async {
+      final decisions = _Decisions()
+        ..approval = {..._approval(), 'provider': 'openai'};
+      await _pump(tester, decisions: decisions);
+      await _openFromWork(tester);
+      expect(find.text('OpenAI · Claude Opus · High'), findsOneWidget);
+    });
+
     appTest('the Work tab\'s row opens the sheet with the facts', (
       tester,
     ) async {
