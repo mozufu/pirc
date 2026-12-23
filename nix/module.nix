@@ -258,6 +258,32 @@ let
   );
 
   gatewayUpstream = "http://${cfg.listenAddress}:${toString cfg.port}";
+  # The two pairing routes an app without a token calls (docs/deploy/reverse-proxy.md,
+  # "Pairing routes"): POST only, no forward auth, nothing of the login layer and
+  # nothing of the client's own identity or secret headers. An Authorization
+  # header is passed on so that the gateway refuses it. 4k is the gateway's own
+  # body limit for them.
+  pairingRouteConfig = ''
+    auth_request off;
+    limit_except POST {
+      deny all;
+    }
+    client_max_body_size 4k;
+    limit_req_status 429;
+    proxy_set_header ${cfg.identityHeader} "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    ${
+      if useProxySecret then
+        "include ${proxySecretDir}/proxy-secret[.]conf;"
+      else
+        ''proxy_set_header X-Pirc-Proxy-Secret "";''
+    }
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  '';
   # Response headers of the static app. `frame-ancestors` only works as a header
   # (the page's own Content-Security-Policy is a <meta> element in the bundle's
   # index.html). Each location that serves files repeats them: an add_header in a
@@ -623,6 +649,22 @@ in
           header, and are authenticated by the gateway itself.
         '';
       };
+      exposePairingRoutes = mkOption {
+        type = types.bool;
+        default = cfg.nginx.deviceTokens;
+        defaultText = literalExpression "config.services.pirc.nginx.deviceTokens";
+        description = ''
+          Proxy `POST /api/pairing/requests` and
+          `POST /api/pairing/requests/<id>/claim` without forward auth, so an
+          app that has no token yet can ask to pair. Anyone who can reach this
+          virtual host can then ask; a browser behind forward auth still has
+          to approve, and every other route, the approval routes included,
+          keeps its check. nginx limits these two to POST, 4 KiB bodies and a
+          rate per client address. Set it to false to keep them behind forward
+          auth; an app can then not pair through them. It follows deviceTokens
+          by default, because without that a paired app cannot use its token.
+        '';
+      };
       exposeNodeEndpoint = mkOption {
         type = types.bool;
         default = false;
@@ -798,6 +840,15 @@ in
 
     (mkIf cfg.nginx.enable {
       services.nginx.enable = true;
+      # Per client address. One app that is pairing reads its request every 2
+      # seconds (0.5 a second) until it is approved, then sends the code; 10 a
+      # second is 20 such apps, as many requests as the gateway keeps open. New
+      # requests are rare: 6 at once and then one a minute, so that one address
+      # cannot hold all 20 open requests, which live 10 minutes.
+      services.nginx.appendHttpConfig = mkIf cfg.nginx.exposePairingRoutes ''
+        limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
+        limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
+      '';
       services.nginx.virtualHosts.${cfg.nginx.hostName} = {
         inherit (cfg.nginx) forceSSL enableACME;
         sslCertificate = mkIf (cfg.nginx.sslCertificate != null) cfg.nginx.sslCertificate;
@@ -849,6 +900,29 @@ in
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
           '';
         };
+
+        # nginx matches a location against the decoded and normalised path, so
+        # neither of these forwards the path as the client wrote it: the gateway
+        # gets the route that matched and nothing else. \z, not $, which would
+        # also match before a final newline; the id is what the gateway accepts.
+        locations."= /api/pairing/requests" = mkIf cfg.nginx.exposePairingRoutes {
+          proxyPass = "${gatewayUpstream}/api/pairing/requests";
+          extraConfig = ''
+            limit_req zone=pirc_pairing_create burst=5 nodelay;
+            ${pairingRouteConfig}
+          '';
+        };
+
+        locations."~ \"^/api/pairing/requests/(?<pirc_pairing_id>[A-Za-z0-9_-]{32})/claim\\z\"" =
+          mkIf cfg.nginx.exposePairingRoutes
+            {
+              proxyPass = gatewayUpstream;
+              extraConfig = ''
+                limit_req zone=pirc_pairing_claim burst=20 nodelay;
+                rewrite ^ /api/pairing/requests/$pirc_pairing_id/claim? break;
+                ${pairingRouteConfig}
+              '';
+            };
 
         locations."= /node/connect" = mkIf cfg.nginx.exposeNodeEndpoint {
           proxyPass = gatewayUpstream;
