@@ -675,9 +675,10 @@ cutover and stage 3/G2 F avatar availability are dependencies, not open decision
   keyboard-aware (`MediaQuery.viewInsets`), focuses the field and preserves typed input across
   open/close, rotation and resize. On desktop or builds without a scanner, manual entry is expanded by
   default with **Pair** primary and no scan button; errors stay inline with input preserved for retry.
-  Keep existing v1 link paste, deep-link/QR and optional v2 (`pairingV2EnabledProvider` /
-  `PIRC_PAIRING_V2`) until M11's v2-only cutover, without changing protocols, capability gates or
-  routes. Present optional v2 as a secondary mode/panel with one primary per active state; keep all
+  Keep existing v1 link paste, deep-link/QR and v2 until M11's v2-only cutover, without changing
+  protocols, capability gates or routes. Since M11 step 8, v2 takes the primary place described here
+  (scan, or the address as the manual entry) and the v1 link is the secondary mode/panel, with one
+  primary per active state; keep all
   existing states/reasons: address/name validation, creating, waiting for browser approval, approved
   awaiting the 6-digit code, claiming, wrong code with attempts left, denied, expired, failed/429/409,
   browser failure, retry/start again, and the Web approval page pending/approved/denied/expired; restart
