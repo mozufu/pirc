@@ -7,11 +7,15 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../chat/pot_form.dart' show providerLabel;
 import '../../connection/data.dart';
+import '../../connection/hints.dart';
 
-/// The models the Gateway serves with its default model.
-final modelCatalogProvider = FutureProvider<ModelCatalog>(
-  (ref) => ModelsApi(requireApi(ref)).catalog(),
-);
+/// The models the Gateway serves with its default model. Read again on every
+/// (re)connect, since an updated Gateway serves another list, and after the
+/// providers are changed in Settings.
+final modelCatalogProvider = FutureProvider<ModelCatalog>((ref) {
+  watchHint(ref, 'directory_changed');
+  return ModelsApi(requireApi(ref)).catalog();
+});
 
 /// The models the Gateway serves.
 final modelsProvider = FutureProvider<List<ModelInfo>>(

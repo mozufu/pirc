@@ -276,6 +276,44 @@ void main() {
     expect(find.text('OpenRouter'), findsOneWidget);
   });
 
+  appTest('a change of providers is followed by a new read of the models', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    gateway.json['GET /api/models'] = (_) => _catalog('openai', 'gpt-6.1-sol');
+    gateway.json['GET /api/providers'] = (_) => {
+      'providers': [
+        {
+          'id': 'openai',
+          'source': 'ui',
+          'api': 'openai-chat',
+          'models': [
+            {'id': 'gpt-6.1-sol', 'name': 'GPT-6.1 Sol'},
+          ],
+        },
+      ],
+      'oauthProviders': <Object?>[],
+    };
+    gateway.json['PUT /api/providers/default-model'] = (_) =>
+        <String, Object?>{};
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 1300,
+      location: '/settings/providers',
+      overrides: [managementAccessProvider.overrideWith(_Granted.new)],
+    );
+    final watched = container.listen(modelsProvider, (_, _) {});
+    addTearDown(watched.close);
+    await tester.pumpAndSettle();
+    final before = gateway.sent('GET', '/api/models').length;
+    await tester.tap(find.byKey(const Key('default-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GPT-6.1 Sol').last);
+    await tester.pumpAndSettle();
+    expect(gateway.sent('GET', '/api/models').length, before + 1);
+  });
+
   appTest('the pots page names a gone reader model and main model', (
     tester,
   ) async {

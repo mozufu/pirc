@@ -13,7 +13,8 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'devices_page.dart' show AccessCard;
 import 'management_access.dart';
-import '../work/composer/model_sheet.dart' show goneModelLabel, goneModelNote;
+import '../work/composer/model_sheet.dart'
+    show goneModelLabel, goneModelNote, modelCatalogProvider;
 import 'settings_widgets.dart';
 
 /// The providers snapshot; read only with the `providers` grant.
@@ -73,6 +74,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
       if (mounted) {
         setState(() => _busy = false);
         ref.invalidate(providersProvider);
+        ref.invalidate(modelCatalogProvider);
       }
     }
   }
@@ -83,6 +85,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     if (!mounted || _checking || _busy) return;
     setState(() => _checking = true);
     ref.invalidate(providersProvider);
+    ref.invalidate(modelCatalogProvider);
     try {
       await ref.read(providersProvider.future);
       if (!mounted) return;
@@ -336,6 +339,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                     );
                     if (!mounted) return;
                     ref.invalidate(providersProvider);
+                    ref.invalidate(modelCatalogProvider);
                   },
             child: Text(l10n.providersSignIn),
           );
