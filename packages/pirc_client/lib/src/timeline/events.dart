@@ -133,7 +133,15 @@ const _snapshotEvents = {
 /// Agent lifecycle events that change run status.
 const _runEvents = {'agent_start', 'agent_end', 'agent_settled'};
 
-const thinkingLevels = {'off', 'minimal', 'low', 'medium', 'high', 'xhigh'};
+const thinkingLevels = {
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+};
 const approvalModes = {'read-only', 'auto', 'full-access'};
 
 List<QueueItem> queueItems(Object? steering, Object? followUp) => [
