@@ -794,8 +794,10 @@ impl Ctx<'_> {
         Ok(Value::Object(body))
     }
 
-    /// What an agent sees of a schedule.
-    fn brief(&self, schedule: &Schedule) -> ApiResult<Value> {
+    /// What an agent sees of a schedule. Without `with_result` the last
+    /// run's text is left out and its length alone says there is one, for
+    /// `schedule.result` to give.
+    fn brief(&self, schedule: &Schedule, with_result: bool) -> ApiResult<Value> {
         let spec = &schedule.spec;
         let last = self.last_run(&schedule.id)?;
         let mut brief = Map::new();
@@ -826,8 +828,10 @@ impl Ctx<'_> {
             run.insert("status".into(), json!(last.status));
             run.insert("due".into(), json!(format_in(last.due_at, &spec.timezone)));
             if let Some(result) = last.result.as_ref().filter(|r| !r.is_empty()) {
-                run.insert("result".into(), json!(clip(result, 300)));
-                if units(result) > 300 {
+                if with_result {
+                    run.insert("result".into(), json!(clip(result, 300)));
+                }
+                if !with_result || units(result) > 300 {
                     run.insert("resultChars".into(), json!(units(result)));
                 }
             }

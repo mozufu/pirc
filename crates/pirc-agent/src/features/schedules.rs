@@ -785,6 +785,15 @@ mod tests {
                 .unwrap()
                 .contains("All green. [5000 characters; read it with action result id=r1]")
         );
+        // A brief without the text still says how to get it.
+        let mut without = brief();
+        without["lastRun"].as_object_mut().unwrap().remove("result");
+        without["lastRun"]["resultChars"] = json!(10);
+        assert!(
+            format_schedules(&[without], "UTC")
+                .unwrap()
+                .ends_with("completed [10 characters; read it with action result id=r1]")
+        );
     }
 
     #[test]

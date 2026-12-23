@@ -371,6 +371,20 @@ pub fn admit_session_tool(
     admit_session(conn, session_id, &format!("used {tool}"))
 }
 
+/// Whether `session_id` is a pot's: its own session, also one a trust reset
+/// left behind, or work it opened or instructed, also once the pot is
+/// deleted.
+pub fn of_a_pot(conn: &Connection, session_id: &str) -> ApiResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pot_runtime WHERE session_id=?1)
+             OR EXISTS(SELECT 1 FROM pot_past_sessions WHERE session_id=?1)
+             OR EXISTS(SELECT 1 FROM pot_works WHERE session_id=?1)
+             OR EXISTS(SELECT 1 FROM pot_work_tombstones WHERE session_id=?1)",
+        [session_id],
+        |r| r.get(0),
+    )?)
+}
+
 /// External input reached `session_id`: a pot's own session lowers the
 /// pot's context, a pot's work session (also one whose pot was deleted) the
 /// work's trust. Other sessions

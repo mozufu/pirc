@@ -146,6 +146,13 @@ fn scoped(ctx: &Ctx<'_>, context: &OpContext, id: &str) -> ApiResult<Schedule> {
     Ok(schedule)
 }
 
+/// The brief `context`'s session gets. A pot's session and its work, also of
+/// a deleted pot, get a run's result from `schedule.result` only.
+fn brief_for(ctx: &Ctx<'_>, context: &OpContext, schedule: &Schedule) -> ApiResult<Value> {
+    let of_a_pot = crate::pots::trust::of_a_pot(ctx.conn, &context.session.id)?;
+    ctx.brief(schedule, !of_a_pot)
+}
+
 /// A scheduled run may not start more work.
 fn refuse_from_scheduled_run(ctx: &Ctx<'_>, context: &OpContext) -> ApiResult<()> {
     if ctx.is_run_session(&context.session.id)? {
@@ -222,7 +229,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op, call: &Call) ->
                 .list(user)?
                 .iter()
                 .filter(|schedule| allows(context, schedule))
-                .map(|schedule| ctx.brief(schedule))
+                .map(|schedule| brief_for(ctx, context, schedule))
                 .collect::<ApiResult<Vec<Value>>>()?;
             Ok(json!({ "schedules": schedules, "timezone": app.config.timezone }))
         }),
@@ -253,7 +260,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op, call: &Call) ->
                 false,
                 |ctx, _| {
                     let schedule = ctx.pause(user, &id)?;
-                    ctx.brief(&schedule)
+                    brief_for(ctx, context, &schedule)
                 },
             )
         }),
@@ -270,7 +277,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op, call: &Call) ->
                 false,
                 |ctx, _| {
                     let schedule = ctx.resume(user, &id)?;
-                    ctx.brief(&schedule)
+                    brief_for(ctx, context, &schedule)
                 },
             )
         }),

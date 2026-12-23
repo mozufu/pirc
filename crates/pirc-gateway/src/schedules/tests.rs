@@ -294,7 +294,7 @@ async fn validates_input() {
             "Changing the time zone of a one-shot needs its time (at) again".to_owned()
         )
     );
-    let brief = with(&f.app, |ctx| ctx.brief(&schedule)).unwrap();
+    let brief = with(&f.app, |ctx| ctx.brief(&schedule, true)).unwrap();
     assert_eq!(brief["when"], "cron \"30 9 * * 1-5\" (asia/taipei)");
     assert_eq!(brief["workspace"], "Test on work");
     assert_eq!(brief["model"], "gw/model-a");
