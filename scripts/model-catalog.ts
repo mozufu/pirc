@@ -5,8 +5,8 @@
  *
  * Only providers whose every model uses a wire API the gateway implements are
  * kept (the others could be neither presets nor OAuth catalogs). `cost` (US
- * dollars per million tokens) is kept for the usage ledger; the pinned pi-ai
- * version is the pricing revision. OpenCode uses a separate pinned
+ * dollars per million tokens, with its prompt-length `tiers`) is kept for the
+ * usage ledger. OpenCode uses a separate pinned
  * live-catalog snapshot; --refresh-opencode explicitly refreshes it, and
  * --refresh-providers re-fetches the pinned pi-ai data. Base URLs moved since
  * the pinned release are rewritten through BASE_URL_MOVES.
@@ -57,13 +57,45 @@ function moveBaseUrl(provider: string, model: Record<string, unknown>): Record<s
   return move && model.baseUrl === move[0] ? { ...model, baseUrl: move[1] } : model;
 }
 
-/** A catalog price, or nothing when the source has none. */
-function price(cost: unknown): { cost: Record<string, number> } | undefined {
-  if (!cost || typeof cost !== 'object') return undefined;
-  const value = cost as Record<string, unknown>;
+/**
+ * Providers whose price page puts a prompt that *reaches* a tier's limit in that
+ * tier, where the pinned data's `inputTokensAbove` means strictly longer.
+ */
+const INCLUSIVE_TIERS: ReadonlySet<string> = new Set(['xai']);
+
+function rates(value: unknown): Record<string, number> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const source = value as Record<string, unknown>;
   const keys = ['input', 'output', 'cacheRead', 'cacheWrite'];
-  if (!keys.every((key) => typeof value[key] === 'number' && value[key] >= 0)) return undefined;
-  return { cost: Object.fromEntries(keys.map((key) => [key, value[key] as number])) };
+  if (!keys.every((key) => typeof source[key] === 'number' && source[key] >= 0)) return undefined;
+  return Object.fromEntries(keys.map((key) => [key, source[key] as number]));
+}
+
+/** One prompt-length tier; a malformed one fails the generation. */
+function tier(provider: string, value: unknown) {
+  const above = (value as { inputTokensAbove?: unknown } | null)?.inputTokensAbove;
+  const prices = rates(value);
+  if (!prices || typeof above !== 'number' || !Number.isInteger(above) || above <= 0) {
+    throw new Error(`Invalid price tier for ${provider}`);
+  }
+  // A round limit is the page's "from"; an upstream correction would not be round.
+  const inclusive = INCLUSIVE_TIERS.has(provider) && above % 1000 === 0;
+  return { inputTokensAbove: inclusive ? above - 1 : above, ...prices };
+}
+
+/** A catalog price, or nothing when the source has none. */
+function price(provider: string, cost: unknown): { cost: Record<string, unknown> } | undefined {
+  const base = rates(cost);
+  if (!base) return undefined;
+  const source = (cost as { tiers?: unknown }).tiers ?? [];
+  if (!Array.isArray(source)) throw new Error(`Invalid price tiers for ${provider}`);
+  const tiers = source
+    .map((value) => tier(provider, value))
+    .sort((a, b) => a.inputTokensAbove - b.inputTokensAbove);
+  if (new Set(tiers.map((entry) => entry.inputTokensAbove)).size !== tiers.length) {
+    throw new Error(`Two price tiers share a limit for ${provider}`);
+  }
+  return { cost: { ...base, ...(tiers.length ? { tiers } : {}) } };
 }
 
 export function snapshot(
@@ -78,7 +110,7 @@ export function snapshot(
     const legacy = new Map(models(provider).map((model) => [String(model.id), model]));
     if (!entries.length || !entries.every((model) => SUPPORTED_APIS.has(model.api))) continue;
     kept[provider] = entries.map(({ cost, ...rest }) => {
-      const model: Record<string, unknown> = { ...rest, ...(price(cost) ?? {}) };
+      const model: Record<string, unknown> = { ...rest, ...(price(provider, cost) ?? {}) };
       const old = legacy.get(String(model.id));
       if (old && openCode[provider] && old.api === model.api) {
         // Retain pi-ai's tested wire compatibility, without retaining stale limits.

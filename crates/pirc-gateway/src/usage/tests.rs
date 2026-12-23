@@ -31,7 +31,7 @@ fn app() -> (AppState, tempfile::TempDir) {
     let models: Models = serde_json::from_value(json!({ "providers": {
         "work-anthropic": { "api": "anthropic-messages", "piProvider": "anthropic",
             "baseUrl": "https://api.anthropic.com", "apiKey": "key",
-            "models": [{ "id": "claude-fable-5" }] },
+            "models": [{ "id": "claude-fable-5" }, { "id": "claude-haiku-5-5" }] },
         "local": { "api": "openai-completions", "baseUrl": "http://127.0.0.1:1234/v1",
             "models": [{ "id": "llama" }] },
         "custom": { "api": "openai-completions", "baseUrl": "https://llm.example/v1",
@@ -158,6 +158,7 @@ fn micro_dollars_are_tokens_times_dollars_per_million() {
         output: 50.0,
         cache_read: 1.0,
         cache_write: 12.5,
+        tiers: vec![],
     };
     // 1,000 input tokens at $10/M is $0.01 = 10,000 micro-dollars.
     assert_eq!(micros(&usage(1_000, 0, 0, 0), &price), 10_000);
@@ -454,6 +455,7 @@ fn reservation(
             output: 50.0,
             cache_read: 1.0,
             cache_write: 12.5,
+            tiers: vec![],
         },
         pricing_revision: "old".into(),
     }
@@ -814,4 +816,156 @@ fn two_concurrent_requests_near_a_cap_cannot_both_pass() {
         )
         .unwrap();
     assert_eq!(held, 1);
+}
+
+/// Catalog `claude-haiku-5-5`: $0.10 / $0.50 / $0.01 / $0.125 per million up
+/// to a 100,000-token prompt, five times that above it.
+const HAIKU: &str = "claude-haiku-5-5";
+
+/// A response whose prompt is `input + cache_read + cache_write` tokens.
+fn split_answer(input: u64, output: u64, cache_read: u64, cache_write: u64) -> AssistantMessage {
+    let mut message = answer(input, output);
+    message.usage = usage(input, output, cache_read, cache_write);
+    message
+}
+
+/// `(input, cache read, cache write, micro-dollars)` with 1,000 output tokens:
+/// a prompt just below the limit, at it, and just above it.
+const AROUND_THE_LIMIT: [(u64, u64, u64, i64); 3] = [
+    // 99,999: 1,000 + 799.99 + 1,250 + 500.
+    (10_000, 79_999, 10_000, 3_550),
+    // 100,000: 1,000 + 800 + 1,250 + 500.
+    (10_000, 80_000, 10_000, 3_550),
+    // 100,001, so five times each: 5,000 + 4,000.05 + 6,250 + 2,500.
+    (10_000, 80_001, 10_000, 17_750),
+];
+
+#[test]
+fn the_whole_prompt_with_its_cache_picks_the_price_tier() {
+    let (app, _dir) = app();
+    let price = pricing(&app, "work-anthropic", HAIKU).billed.unwrap();
+    for (input, cache_read, cache_write, expected) in AROUND_THE_LIMIT {
+        assert_eq!(
+            micros(&usage(input, 1_000, cache_read, cache_write), &price),
+            expected,
+            "{}",
+            input + cache_read + cache_write
+        );
+    }
+    // The answer's length never moves a request into a tier.
+    assert_eq!(micros(&usage(100_000, 200_000, 0, 0), &price), 110_000);
+}
+
+#[test]
+fn each_row_keeps_the_cost_of_its_tier_and_the_summary_adds_them() {
+    let (app, _dir) = app();
+    session(&app, "remote");
+    for provider in ["work-anthropic", "oauth:github-copilot"] {
+        let request = inference(provider, HAIKU, None);
+        for (input, cache_read, cache_write, _) in AROUND_THE_LIMIT {
+            let message = split_answer(input, 1_000, cache_read, cache_write);
+            record(&app, "node", "remote", &request, &message);
+        }
+    }
+    let db = app.db.lock();
+    let rows: Vec<(Option<i64>, Option<i64>, String)> = db
+        .prepare(
+            "SELECT cost_micros,api_equiv_micros,pricing_revision FROM usage_events ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let revision = pirc_providers::catalog_pricing_revision();
+    let expected: Vec<_> = AROUND_THE_LIMIT
+        .iter()
+        .map(|row| (Some(row.3), Some(row.3), revision.to_owned()))
+        // A subscription is never billed; its estimate has the same tiers.
+        .chain(
+            AROUND_THE_LIMIT
+                .iter()
+                .map(|row| (None, Some(row.3), revision.to_owned())),
+        )
+        .collect();
+    assert_eq!(rows, expected);
+    let now = now_ms();
+    let report = api::report(
+        &db,
+        "alice",
+        &[("today".to_owned(), now - 60_000, now + 60_000)],
+    )
+    .unwrap();
+    assert_eq!(report["total"]["billedMicros"], 24_850);
+    assert_eq!(report["total"]["subscriptionApiEquivalentMicros"], 24_850);
+    assert_eq!(report["pricingRevision"], revision);
+}
+
+/// A request whose input bound is exactly `bound` tokens: its prompt bytes,
+/// two empty lists and 64 for the one item.
+fn bounded(provider: &str, model: &str, bound: usize) -> pirc_protocol::InferenceRequest {
+    let mut request = inference(provider, model, Some(1_000));
+    request.system_prompt = "x".repeat(bound - 68);
+    assert_eq!(admission::input_bound(&request), bound as i64);
+    request
+}
+
+#[test]
+fn a_reservation_holds_the_dearest_price_the_prompt_can_reach() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    pot_session(&app, "remote-pot", 10_000_000, 100_000_000);
+    // Input at the cache write rate, the dearest, and 1,000 of output.
+    for (bound, held) in [
+        (99_999, 13_000),  // 12,499.875 + 500
+        (100_000, 13_000), // 12,500 + 500
+        (100_001, 65_001), // 62,500.625 + 2,500
+    ] {
+        let request = bounded("work-anthropic", HAIKU, bound);
+        let reservation = admission::begin(&app, "node", "remote-pot", &request)
+            .unwrap()
+            .unwrap();
+        assert_eq!(reservation.money_micros, held, "{bound}");
+        // Settlement charges the tier the request really reached, whatever
+        // was held.
+        for (input, cache_read, cache_write, cost) in AROUND_THE_LIMIT {
+            let used = usage(input, 1_000, cache_read, cache_write);
+            assert_eq!(admission::actual_money(&reservation, &used), cost);
+        }
+        admission::cancel(&app, Some(&reservation));
+    }
+
+    // Held above the limit, answered below it.
+    let request = bounded("work-anthropic", HAIKU, 100_001);
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    admission::finish(&app, &reservation, &split_answer(100, 10, 900, 0));
+    let (money, revision): (i64, String) = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT actual_money_micros,pricing_revision FROM budget_reservations WHERE id=?1",
+            [&reservation.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    // 100 input at $0.10, 900 cache read at $0.01, 10 output at $0.50.
+    assert_eq!(money, 24);
+    assert_eq!(revision, pirc_providers::catalog_pricing_revision());
+}
+
+#[test]
+fn a_cap_refuses_a_request_that_could_reach_the_dearer_tier() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    pot_session(&app, "remote-pot", 20_000, 100_000_000);
+    let below = bounded("work-anthropic", HAIKU, 100_000);
+    let held = admission::begin(&app, "node", "remote-pot", &below)
+        .unwrap()
+        .unwrap();
+    admission::cancel(&app, Some(&held));
+    let above = bounded("work-anthropic", HAIKU, 100_001);
+    let error = admission::begin(&app, "node", "remote-pot", &above).unwrap_err();
+    assert_eq!(error.details.as_ref().unwrap()["unit"], "money");
 }

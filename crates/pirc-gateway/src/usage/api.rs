@@ -163,7 +163,7 @@ pub fn report(
         "byPurpose": by_purpose,
         "total": total,
         "streakDays": streak,
-        "pricingRevision": pirc_providers::catalog_version(),
+        "pricingRevision": pirc_providers::catalog_pricing_revision(),
     }))
 }
 

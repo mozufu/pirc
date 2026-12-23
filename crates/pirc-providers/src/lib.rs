@@ -22,10 +22,12 @@ pub mod proxy;
 mod stream;
 
 pub use catalog::{
-    CatalogModel, ModelCost, catalog_models, catalog_price, catalog_providers, catalog_version,
+    CatalogModel, catalog_models, catalog_price, catalog_pricing_revision, catalog_providers,
+    catalog_version,
 };
 pub use claude_token::{CLAUDE_TOKEN_REFUSED, claude_token_providers};
 pub use errors::safe_inference_error;
 pub use inference::{Inference, Resolve, Resolved};
 pub use models_file::{ModelsFile, expand_home, list_models, load_models_file, public_models};
 pub use pirc_llm::TextVerbosity;
+pub use pirc_protocol::{ModelCost, PriceTier, TokenRates};

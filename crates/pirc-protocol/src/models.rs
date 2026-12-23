@@ -5,7 +5,9 @@ use indexmap::IndexMap;
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub use pirc_llm_types::{Model, ModelApi, ModelRef, Provider, ThinkingLevel};
+pub use pirc_llm_types::{
+    Model, ModelApi, ModelCost, ModelRef, PriceTier, Provider, ThinkingLevel, TokenRates,
+};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

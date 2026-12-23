@@ -200,6 +200,41 @@ test('providers are listed in order, with OpenCode merged in', () => {
   assert.deepEqual(Object.keys(generated.providers), ['openai', 'opencode', 'zai']);
 });
 
+test('price tiers are kept in order, and a limit that is reached counts for xAI', () => {
+  const rates = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 };
+  const priced = (id: string, limits: number[]) => ({
+    id,
+    api: 'openai-completions',
+    cost: { ...rates, tiers: limits.map((inputTokensAbove) => ({ inputTokensAbove, ...rates })) },
+  });
+  const models: Record<string, ReturnType<typeof priced>[]> = {
+    openai: [priced('two', [512000, 272000]), priced('none', [])],
+    xai: [priced('round', [200000]), priced('exact', [199999])],
+  };
+  const catalog = JSON.parse(
+    snapshot('test', Object.keys(models), (provider) => models[provider] ?? [], {}),
+  ) as { providers: Record<string, { cost: { tiers?: { inputTokensAbove: number }[] } }[]> };
+  const limits = (provider: string) =>
+    catalog.providers[provider].map((m) => m.cost.tiers?.map((t) => t.inputTokensAbove));
+  assert.deepEqual(limits('openai'), [[272000, 512000], undefined]);
+  assert.deepEqual(limits('xai'), [[199999], [199999]]);
+});
+
+test('a malformed price tier fails the generation', () => {
+  const rates = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 };
+  for (const tiers of [
+    [{ inputTokensAbove: 0, ...rates }],
+    [{ inputTokensAbove: 1000, input: 1 }],
+    [
+      { inputTokensAbove: 1000, ...rates },
+      { inputTokensAbove: 1000, ...rates },
+    ],
+  ]) {
+    const model = { id: 'm', api: 'openai-completions', cost: { ...rates, tiers } };
+    assert.throws(() => snapshot('test', ['openai'], () => [model], {}));
+  }
+});
+
 test('the committed OpenCode models keep the carried-over compatibility data', () => {
   const read = (file: string) =>
     JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')) as {

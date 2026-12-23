@@ -9,7 +9,7 @@
 //! bound counted instead.
 
 use pirc_protocol::{AssistantMessage, InferenceRequest, StopReason, Usage};
-use pirc_providers::ModelCost;
+use pirc_providers::{ModelCost, TokenRates};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
 
@@ -36,7 +36,7 @@ pub struct Reservation {
     pub windows: Windows,
     pub money_micros: i64,
     pub tokens: i64,
-    /// The accepted revision's per-token prices.
+    /// The accepted revision's price; settlement picks its tier.
     pub price: ModelCost,
     pub pricing_revision: String,
 }
@@ -94,23 +94,37 @@ fn output_limit(app: &AppState, request: &InferenceRequest) -> i64 {
 /// The price money caps use: billed API cost, or the API-equivalent estimate
 /// when the owner enabled it. A model with no such price has no money bound.
 fn money_price(pricing: &Pricing, count_subscription_money: bool) -> Option<ModelCost> {
-    pricing.billed.or(if count_subscription_money {
-        pricing.api_equivalent
-    } else {
-        None
+    pricing.billed.clone().or_else(|| {
+        pricing
+            .api_equivalent
+            .clone()
+            .filter(|_| count_subscription_money)
     })
 }
 
-fn bound(request: &InferenceRequest, app: &AppState, price: Option<ModelCost>) -> Bound {
+/// What a request of at most these tokens costs at `rates`, at most. Input can
+/// be charged as ordinary input, cache read or cache write; the dearest of the
+/// three bounds all of them. Output stands alone.
+fn money_bound(input_tokens: i64, output_tokens: i64, rates: TokenRates) -> i64 {
+    let input_rate = rates.input.max(rates.cache_read).max(rates.cache_write);
+    let total = input_tokens as f64 * input_rate + output_tokens as f64 * rates.output.max(0.0);
+    total.round().max(0.0) as i64
+}
+
+/// The dearest rates among the tiers a prompt of at most `input_tokens` can
+/// reach, with the bound they give.
+fn dearest(input_tokens: i64, output_tokens: i64, price: &ModelCost) -> (i64, TokenRates) {
+    price
+        .reachable(input_tokens.max(0) as u64)
+        .map(|rates| (money_bound(input_tokens, output_tokens, rates), rates))
+        .max_by_key(|(bound, _)| *bound)
+        .unwrap_or_else(|| (0, price.base()))
+}
+
+fn bound(request: &InferenceRequest, app: &AppState, price: &ModelCost) -> Bound {
     let input_tokens = input_bound(request);
     let output_tokens = output_limit(app, request);
-    let money_micros = price.map_or(0, |price| {
-        // Input can be charged as ordinary input, cache read or cache write;
-        // the dearest of the three bounds all of them. Output stands alone.
-        let input_rate = price.input.max(price.cache_read).max(price.cache_write);
-        let total = input_tokens as f64 * input_rate + output_tokens as f64 * price.output.max(0.0);
-        total.round().max(0.0) as i64
-    });
+    let money_micros = dearest(input_tokens, output_tokens, price).0;
     Bound {
         input_tokens,
         output_tokens,
@@ -304,6 +318,9 @@ pub fn reserve(
             reservation.windows.day_end,
             reservation.money_micros,
             reservation.tokens,
+            // The base rates, as a record only: settlement reads the whole
+            // price from `reservation`, and a lost request is charged its
+            // bound.
             reservation.price.input,
             reservation.price.output,
             reservation.price.cache_read,
@@ -344,13 +361,8 @@ pub fn begin(
     let owner = who.owner.expect("checked above");
     let pot_id = who.actor_id.expect("checked above");
     let pricing = usage::pricing(app, &request.provider_name, &request.model_id);
-    let price = money_price(&pricing, caps.count_subscription_money).unwrap_or(ModelCost {
-        input: 0.0,
-        output: 0.0,
-        cache_read: 0.0,
-        cache_write: 0.0,
-    });
-    let bound = bound(request, app, Some(price));
+    let price = money_price(&pricing, caps.count_subscription_money).unwrap_or_default();
+    let bound = bound(request, app, &price);
     let reservation = Reservation {
         id: new_id("resv"),
         owner: owner.clone(),
@@ -362,7 +374,7 @@ pub fn begin(
         money_micros: bound.money_micros,
         tokens: bound.tokens,
         price,
-        pricing_revision: pirc_providers::catalog_version().to_owned(),
+        pricing_revision: pricing.revision,
     };
     let refused = {
         let db = app.db.lock();
@@ -539,6 +551,7 @@ mod tests {
             output: 50.0,
             cache_read: 1.0,
             cache_write: 12.5,
+            tiers: vec![],
         };
         let reservation = Reservation {
             id: "r".into(),

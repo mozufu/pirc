@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use pirc_protocol::Usage;
 use pirc_protocol::{AssistantMessage, StopReason};
-use pirc_providers::{ModelCost, catalog_price, catalog_version};
+use pirc_providers::{ModelCost, catalog_price, catalog_pricing_revision};
 
 use crate::app::AppState;
 use crate::util::now_ms;
@@ -42,6 +42,8 @@ pub struct Pricing {
     pub billed: Option<ModelCost>,
     /// Public API price of the same model, for the API-equivalent estimate.
     pub api_equivalent: Option<ModelCost>,
+    /// The revision of the prices above.
+    pub revision: String,
 }
 
 /// The API catalog providers whose prices a subscription's models are
@@ -76,6 +78,7 @@ pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -
             plan: Some(plan.to_owned()),
             billed: None,
             api_equivalent,
+            revision: catalog_pricing_revision().to_owned(),
         };
     }
     let backend = config.providers.get(provider);
@@ -91,13 +94,21 @@ pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -
             AuthKind::Keyless
         },
         plan: None,
-        billed: if keyed { price } else { None },
+        billed: if keyed { price.clone() } else { None },
         api_equivalent: price.filter(|price| !price.is_zero()),
+        revision: catalog_pricing_revision().to_owned(),
     }
 }
 
-/// `tokens × dollars-per-million-tokens` is exactly micro-dollars.
+/// `tokens × dollars-per-million-tokens` is exactly micro-dollars. The rates
+/// for the request's prompt length apply to all of its tokens.
 pub fn micros(usage: &Usage, price: &ModelCost) -> i64 {
+    let price = price.rates(
+        usage
+            .input
+            .saturating_add(usage.cache_read)
+            .saturating_add(usage.cache_write),
+    );
     let total = usage.input as f64 * price.input
         + usage.output as f64 * price.output
         + usage.cache_read as f64 * price.cache_read
@@ -204,9 +215,12 @@ pub fn record(
                 usage.output as i64,
                 usage.cache_read as i64,
                 usage.cache_write as i64,
-                pricing.billed.map(|price| micros(usage, &price)),
-                pricing.api_equivalent.map(|price| micros(usage, &price)),
-                catalog_version(),
+                pricing.billed.as_ref().map(|price| micros(usage, price)),
+                pricing
+                    .api_equivalent
+                    .as_ref()
+                    .map(|price| micros(usage, price)),
+                pricing.revision,
                 outcome,
                 request.purpose.as_str(),
             ],

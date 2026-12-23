@@ -13,9 +13,11 @@
 //! the serialization contract. `serde_json/preserve_order` is enabled directly by
 //! this crate's dependency, including for consumers outside the pirc workspace.
 
+mod cost;
 mod inference;
 mod models;
 
+pub use cost::{ModelCost, PriceTier, TokenRates};
 pub use inference::{
     AssistantContent, AssistantDelta, AssistantMessage, InferenceErrorCode, Message, StopReason,
     ToolChoice, ToolSpec, Usage, UserBlock, UserContent,
