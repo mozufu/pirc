@@ -272,6 +272,28 @@ documents and script-bearing HTML are shown by the browser in a sandboxed iframe
 access to the app's cookies, storage or API). The 7.2 MB Canvas-text WebAssembly and
 the script runtime bundle are not shipped to Web.
 
+**Addresses in message content** (P34). Content never makes the app ask for
+anything by itself: a remote image or media is a placeholder that shows the
+alternative text, the host and the address until the user acts on it, and inline
+`data:` images display.
+
+- Web: the app shares its origin with the Gateway, so an address is read as the
+  browser's URL parser reads it. It may be used only if it is a whole `http(s)`
+  address that means the same without the page to resolve it, carries no credentials
+  and does not name the page's own host and port (`publicContentAddress`). A tap or
+  key on the placeholder opens such an address in a new tab with
+  `noopener,noreferrer`; the page itself never loads it (the CSP allows images and
+  media of its own origin and inline data only). Anything else says that it cannot
+  be opened. The image provider refuses the same addresses, so no other path loads
+  one.
+- Audio and video stay a placeholder on Web (opening in a tab) and on macOS (which
+  has no player and no tab). The player is Android's.
+- Android is unchanged: a tap loads a remote image in the app through the checked
+  fetcher.
+- No code of the app puts a document or markup into the page (no frame, `srcdoc`,
+  `document.write` or `innerHTML`); `apps/app/test/web_guard_test.dart` checks the
+  app and its packages, and the sandboxed frame's one file is its only exception.
+
 **Desktop** (P14, P34): macOS uses `pirc_render` for tiers 1 and 2. Like Android
 today, pirc 0.11.0 opens no script document on macOS: script-bearing HTML is shown
 statically, its scripts not run, with a note that it holds scripts. When script
