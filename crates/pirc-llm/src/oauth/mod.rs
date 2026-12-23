@@ -1,8 +1,8 @@
-//! pi-ai 0.73.1's subscription logins (`utils/oauth/{anthropic,openai-codex,
-//! github-copilot,pkce,oauth-page}.js`): Anthropic and Codex authorization
-//! code + PKCE with their fixed localhost callback servers (raced with a
-//! pasted callback URL), GitHub Copilot's device flow and token minting, and
-//! each provider's token refresh.
+//! pi-ai 0.73.1's subscription logins (`utils/oauth/{openai-codex,
+//! github-copilot,pkce,oauth-page}.js`): Codex authorization code + PKCE with
+//! its fixed localhost callback server (raced with a pasted callback URL),
+//! GitHub Copilot's device flow and token minting, and each provider's token
+//! refresh.
 //!
 //! The caller injects an HTTP client, endpoints and presentation hooks. No
 //! credential persistence, browser opening or backend/catalog lookup occurs.
@@ -102,13 +102,10 @@ pub trait LoginHooks: Send + Sync {
 /// point them at local servers.
 #[derive(Clone, Debug)]
 pub struct Endpoints {
-    pub anthropic_authorize: String,
-    pub anthropic_token: String,
-    pub anthropic_callback_port: u16,
     pub codex_authorize: String,
     pub codex_token: String,
     pub codex_callback_port: u16,
-    /// The callback servers' address (`PI_OAUTH_CALLBACK_HOST`, which the
+    /// The callback server's address (`PI_OAUTH_CALLBACK_HOST`, which the
     /// TS gateway set to 127.0.0.1).
     pub callback_host: String,
     /// Replaces `https://<domain>` and `https://api.<domain>` (as
@@ -123,9 +120,6 @@ pub struct Endpoints {
 impl Default for Endpoints {
     fn default() -> Self {
         Self {
-            anthropic_authorize: "https://claude.ai/oauth/authorize".to_owned(),
-            anthropic_token: "https://platform.claude.com/v1/oauth/token".to_owned(),
-            anthropic_callback_port: 53692,
             codex_authorize: "https://auth.openai.com/oauth/authorize".to_owned(),
             codex_token: "https://auth.openai.com/oauth/token".to_owned(),
             codex_callback_port: 1455,
@@ -137,8 +131,6 @@ impl Default for Endpoints {
     }
 }
 
-const ANTHROPIC_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
-const ANTHROPIC_SCOPES: &str = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
 const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CODEX_SCOPE: &str = "openid profile email offline_access";
 const CODEX_JWT_CLAIM: &str = "https://api.openai.com/auth";
@@ -423,21 +415,6 @@ async fn send(request: reqwest::RequestBuilder) -> Result<(reqwest::StatusCode, 
     Ok((status, String::from_utf8_lossy(&body).into_owned()))
 }
 
-async fn post_json(client: &reqwest::Client, url: &str, body: &Value) -> Result<Value, String> {
-    let (status, text) = send(
-        client
-            .post(url)
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json")
-            .body(body.to_string()),
-    )
-    .await?;
-    if !status.is_success() {
-        return Err(format!("HTTP request failed. status={}", status.as_u16()));
-    }
-    serde_json::from_str(&text).map_err(|_| "invalid JSON".to_owned())
-}
-
 async fn post_form(
     client: &reqwest::Client,
     url: &str,
@@ -470,147 +447,6 @@ fn credentials(entries: Vec<(&str, Value)>) -> Credentials {
         .filter(|(_, value)| !value.is_null())
         .map(|(key, value)| (key.to_owned(), value))
         .collect()
-}
-
-/// `loginAnthropic`.
-pub async fn anthropic_login(
-    client: &reqwest::Client,
-    endpoints: &Endpoints,
-    hooks: &dyn LoginHooks,
-) -> Result<Credentials, String> {
-    let (verifier, challenge) = pkce();
-    let redirect_uri = format!(
-        "http://localhost:{}/callback",
-        endpoints.anthropic_callback_port
-    );
-    let expected = verifier.clone();
-    let mut server = CallbackServer::start(
-        &endpoints.callback_host,
-        endpoints.anthropic_callback_port,
-        move |url| {
-            if url.path() != "/callback" {
-                return CallbackReply {
-                    status: 404,
-                    html: error_html("Callback route not found.", None),
-                    code: None,
-                };
-            }
-            let (code, state, error) =
-                (query(url, "code"), query(url, "state"), query(url, "error"));
-            if let Some(error) = error {
-                return CallbackReply {
-                    status: 400,
-                    html: error_html(
-                        "Anthropic authentication did not complete.",
-                        Some(&format!("Error: {error}")),
-                    ),
-                    code: None,
-                };
-            }
-            let (Some(code), Some(state)) = (
-                code.filter(|c| !c.is_empty()),
-                state.filter(|s| !s.is_empty()),
-            ) else {
-                return CallbackReply {
-                    status: 400,
-                    html: error_html("Missing code or state parameter.", None),
-                    code: None,
-                };
-            };
-            if state != expected {
-                return CallbackReply {
-                    status: 400,
-                    html: error_html("State mismatch.", None),
-                    code: None,
-                };
-            }
-            CallbackReply {
-                status: 200,
-                html: success_html(
-                    "Anthropic authentication completed. You can close this window.",
-                ),
-                code: Some((code, Some(state))),
-            }
-        },
-    )
-    .await
-    .map_err(|error| format!("callback server: {error}"))?;
-    let mut url = reqwest::Url::parse(&endpoints.anthropic_authorize).map_err(|e| e.to_string())?;
-    url.query_pairs_mut()
-        .append_pair("code", "true")
-        .append_pair("client_id", ANTHROPIC_CLIENT_ID)
-        .append_pair("response_type", "code")
-        .append_pair("redirect_uri", &redirect_uri)
-        .append_pair("scope", ANTHROPIC_SCOPES)
-        .append_pair("code_challenge", &challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", &verifier);
-    hooks.on_auth(
-        url.as_str(),
-        Some("Complete login in your browser. If the browser is on another machine, paste the final redirect URL here."),
-    )?;
-    let (code, state) = race_for_code(&mut server, hooks, &verifier).await?;
-    let (code, state) = match code.filter(|code| !code.is_empty()) {
-        Some(code) => (code, state.unwrap_or_else(|| verifier.clone())),
-        None => {
-            let input = hooks
-                .prompt(Prompt {
-                    message: "Paste the authorization code or full redirect URL:".to_owned(),
-                    placeholder: Some(redirect_uri.clone()),
-                    allow_empty: None,
-                })
-                .await?;
-            let (code, state) = parse_authorization_input(&input);
-            if state.as_deref().is_some_and(|state| state != verifier) {
-                return Err("OAuth state mismatch".to_owned());
-            }
-            let code = code
-                .filter(|code| !code.is_empty())
-                .ok_or("Missing authorization code")?;
-            (code, state.unwrap_or_else(|| verifier.clone()))
-        }
-    };
-    drop(server);
-    hooks.on_progress("Exchanging authorization code for tokens...");
-    let data = post_json(
-        client,
-        &endpoints.anthropic_token,
-        &json!({ "grant_type": "authorization_code", "client_id": ANTHROPIC_CLIENT_ID,
-            "code": code, "state": state, "redirect_uri": redirect_uri,
-            "code_verifier": verifier }),
-    )
-    .await?;
-    Ok(credentials(vec![
-        ("refresh", data["refresh_token"].clone()),
-        ("access", data["access_token"].clone()),
-        (
-            "expires",
-            expires_at(data.get("expires_in"), FIVE_MINUTES_MS),
-        ),
-    ]))
-}
-
-/// `refreshAnthropicToken`.
-pub async fn anthropic_refresh(
-    client: &reqwest::Client,
-    endpoints: &Endpoints,
-    refresh: &str,
-) -> Result<Credentials, String> {
-    let data = post_json(
-        client,
-        &endpoints.anthropic_token,
-        &json!({ "grant_type": "refresh_token", "client_id": ANTHROPIC_CLIENT_ID,
-            "refresh_token": refresh }),
-    )
-    .await?;
-    Ok(credentials(vec![
-        ("refresh", data["refresh_token"].clone()),
-        ("access", data["access_token"].clone()),
-        (
-            "expires",
-            expires_at(data.get("expires_in"), FIVE_MINUTES_MS),
-        ),
-    ]))
 }
 
 /// `decodeJwt`: the payload of a three-part token (`atob`, so standard
@@ -1036,7 +872,6 @@ pub async fn refresh(
         .and_then(Value::as_str)
         .unwrap_or_default();
     match provider {
-        "anthropic" => anthropic_refresh(client, endpoints, refresh).await,
         "openai-codex" => codex_refresh(client, endpoints, refresh).await,
         "github-copilot" => {
             let domain = credentials.get("enterpriseUrl").and_then(Value::as_str);
@@ -1055,7 +890,6 @@ pub async fn login(
     policy_model_ids: &[String],
 ) -> Result<Credentials, String> {
     match provider {
-        "anthropic" => anthropic_login(client, endpoints, hooks).await,
         "openai-codex" => codex_login(client, endpoints, hooks).await,
         "github-copilot" => copilot_login(client, endpoints, hooks, policy_model_ids).await,
         _ => Err("Unknown provider".to_owned()),

@@ -177,12 +177,9 @@ fn backends_are_priced_by_how_they_are_paid() {
     assert!(keyed.billed.is_some());
     assert_eq!(keyed.billed, keyed.api_equivalent);
 
-    let subscription = pricing(&app, "oauth:anthropic", "claude-fable-5");
+    let subscription = pricing(&app, "oauth:github-copilot", "claude-fable-5");
     assert_eq!(subscription.auth, AuthKind::Subscription);
-    assert_eq!(
-        subscription.plan.as_deref(),
-        Some("Anthropic (Claude Pro/Max)")
-    );
+    assert_eq!(subscription.plan.as_deref(), Some("GitHub Copilot"));
     assert_eq!(subscription.billed, None);
     assert_eq!(subscription.api_equivalent, keyed.billed);
 
@@ -283,7 +280,7 @@ fn every_finished_request_is_recorded_once_with_its_price() {
     session(&app, "remote");
     let mut message: AssistantMessage = serde_json::from_value(json!({
         "role": "assistant", "content": [{ "type": "text", "text": "ok" }],
-        "api": "anthropic-messages", "provider": "oauth:anthropic", "model": "claude-fable-5",
+        "api": "anthropic-messages", "provider": "oauth:github-copilot", "model": "claude-fable-5",
         "usage": { "input": 1000, "output": 100, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 1100,
                    "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0 } },
         "stopReason": "stop", "timestamp": 1
@@ -303,7 +300,7 @@ fn every_finished_request_is_recorded_once_with_its_price() {
         max_tokens: None,
         tool_choice: None,
     };
-    let turn = request("oauth:anthropic", RequestPurpose::Turn);
+    let turn = request("oauth:github-copilot", RequestPurpose::Turn);
     record(&app, "node", "remote", &turn, &message);
     message.stop_reason = StopReason::Error;
     let title = request("work-anthropic", RequestPurpose::Title);
@@ -336,7 +333,7 @@ fn every_finished_request_is_recorded_once_with_its_price() {
         vec![
             (
                 "subscription".into(),
-                Some("Anthropic (Claude Pro/Max)".into()),
+                Some("GitHub Copilot".into()),
                 None,
                 Some(price),
                 "ok".into(),
@@ -678,7 +675,7 @@ fn subscriptions_count_against_money_only_with_api_equivalent_accounting() {
     let (app, _dir) = app();
     owner_caps(&app, 100_000_000, 100_000_000);
     let _pot = pot_session(&app, "remote-pot", 10_000_000, 100_000_000);
-    let request = inference("oauth:anthropic", "claude-fable-5", Some(100));
+    let request = inference("oauth:github-copilot", "claude-fable-5", Some(100));
     let without = admission::begin(&app, "node", "remote-pot", &request)
         .unwrap()
         .unwrap();

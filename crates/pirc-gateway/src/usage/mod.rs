@@ -48,7 +48,6 @@ pub struct Pricing {
 /// estimated with, in order.
 fn api_equivalents(subscription: &str) -> &'static [&'static str] {
     match subscription {
-        "anthropic" => &["anthropic"],
         "openai-codex" => &["openai"],
         // Copilot resells several vendors' models under their own IDs.
         "github-copilot" => &["anthropic", "openai"],

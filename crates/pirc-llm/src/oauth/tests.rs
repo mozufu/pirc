@@ -53,15 +53,6 @@ async fn provider(
     };
     let json = |value: Value| ([("content-type", "application/json")], value.to_string());
     match path.as_str() {
-        "/anthropic/token" => {
-            let request: Value = serde_json::from_str(&body).unwrap();
-            let refresh = request["grant_type"] == "refresh_token";
-            json(
-                json!({ "access_token": if refresh { "a-refreshed" } else { "a-access" },
-                "refresh_token": "a-refresh", "expires_in": 3600 }),
-            )
-            .into_response()
-        }
         "/codex/token" => json(json!({ "access_token": jwt("acct-1"),
             "refresh_token": "c-refresh", "expires_in": 600 }))
         .into_response(),
@@ -99,9 +90,6 @@ fn free_port() -> u16 {
 
 fn endpoints(base: &str) -> Endpoints {
     Endpoints {
-        anthropic_authorize: "https://claude.example/oauth/authorize".to_owned(),
-        anthropic_token: format!("{base}/anthropic/token"),
-        anthropic_callback_port: free_port(),
         codex_authorize: "https://auth.example/oauth/authorize".to_owned(),
         codex_token: format!("{base}/codex/token"),
         codex_callback_port: free_port(),
@@ -189,73 +177,45 @@ fn client() -> reqwest::Client {
 }
 
 #[tokio::test]
-async fn anthropic_exchanges_a_pasted_code_with_pkce() {
+async fn codex_exchanges_a_pasted_code_with_pkce() {
     let (base, seen) = start().await;
     let endpoints = endpoints(&base);
     let user = User {
         paste: Some(pasted_callback()),
         ..User::default()
     };
-    let credentials = anthropic_login(&client(), &endpoints, &user).await.unwrap();
-    assert_eq!(credentials["access"], "a-access");
-    assert_eq!(credentials["refresh"], "a-refresh");
-    let expires = credentials["expires"].as_f64().unwrap();
-    let expected = now_ms() as f64 + 3_300_000.0;
-    assert!((expires - expected).abs() < 5_000.0, "{expires}");
+    codex_login(&client(), &endpoints, &user).await.unwrap();
 
     let (url, instructions) = user.auth.lock().unwrap()[0].clone();
     let auth = reqwest::Url::parse(&url).unwrap();
-    let keys: Vec<String> = auth.query_pairs().map(|(k, _)| k.into_owned()).collect();
-    assert_eq!(
-        keys,
-        [
-            "code",
-            "client_id",
-            "response_type",
-            "redirect_uri",
-            "scope",
-            "code_challenge",
-            "code_challenge_method",
-            "state"
-        ]
-    );
-    assert!(url.contains("scope=org%3Acreate_api_key+user%3Aprofile"));
     assert_eq!(
         param(&auth, "redirect_uri"),
         format!(
-            "http://localhost:{}/callback",
-            endpoints.anthropic_callback_port
+            "http://localhost:{}/auth/callback",
+            endpoints.codex_callback_port
         )
     );
-    assert!(instructions.unwrap().starts_with("Complete login"));
-    let verifier = param(&auth, "state");
+    assert!(instructions.unwrap().starts_with("A browser window"));
+    let seen = seen.lock().unwrap();
+    let form: std::collections::HashMap<String, String> =
+        form_urlencoded::parse(seen.requests[0].3.as_bytes())
+            .into_owned()
+            .collect();
+    assert_eq!(form["code"], "the-code");
     assert_eq!(
         param(&auth, "code_challenge"),
-        URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
-    );
-    let seen = seen.lock().unwrap();
-    let body: Value = serde_json::from_str(&seen.requests[0].3).unwrap();
-    assert_eq!(
-        body,
-        json!({ "grant_type": "authorization_code", "client_id": ANTHROPIC_CLIENT_ID,
-            "code": "the-code", "state": verifier, "redirect_uri": param(&auth, "redirect_uri"),
-            "code_verifier": verifier })
-    );
-    assert_eq!(seen.requests[0].2["accept"], "application/json");
-    assert_eq!(
-        *user.progress.lock().unwrap(),
-        ["Exchanging authorization code for tokens..."]
+        URL_SAFE_NO_PAD.encode(Sha256::digest(form["code_verifier"].as_bytes()))
     );
 }
 
 #[tokio::test]
-async fn anthropic_accepts_the_browser_callback() {
+async fn codex_accepts_the_browser_callback() {
     let (base, _) = start().await;
     let endpoints = endpoints(&base);
     let user = Arc::new(User::default());
     let login = {
         let (endpoints, user) = (endpoints.clone(), user.clone());
-        tokio::spawn(async move { anthropic_login(&client(), &endpoints, user.as_ref()).await })
+        tokio::spawn(async move { codex_login(&client(), &endpoints, user.as_ref()).await })
     };
     let auth = loop {
         if let Some((url, _)) = user.auth.lock().unwrap().first().cloned() {
@@ -264,8 +224,8 @@ async fn anthropic_accepts_the_browser_callback() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     };
     let callback = format!(
-        "http://127.0.0.1:{}/callback",
-        endpoints.anthropic_callback_port
+        "http://127.0.0.1:{}/auth/callback",
+        endpoints.codex_callback_port
     );
     let http = client();
     let mismatch = http
@@ -276,7 +236,7 @@ async fn anthropic_accepts_the_browser_callback() {
     assert_eq!(mismatch.status(), 400);
     assert!(mismatch.text().await.unwrap().contains("State mismatch."));
     let missing = http
-        .get(format!("{callback}?state=x"))
+        .get(format!("{callback}?state={}", param(&auth, "state")))
         .send()
         .await
         .unwrap();
@@ -285,12 +245,12 @@ async fn anthropic_accepts_the_browser_callback() {
             .text()
             .await
             .unwrap()
-            .contains("Missing code or state parameter.")
+            .contains("Missing authorization code.")
     );
     let other = http
         .get(format!(
             "http://127.0.0.1:{}/elsewhere",
-            endpoints.anthropic_callback_port
+            endpoints.codex_callback_port
         ))
         .send()
         .await
@@ -307,9 +267,9 @@ async fn anthropic_accepts_the_browser_callback() {
     assert_eq!(ok.status(), 200);
     let page = ok.text().await.unwrap();
     assert!(page.contains("<title>Authentication successful</title>"));
-    assert!(page.contains("Anthropic authentication completed. You can close this window."));
+    assert!(page.contains("OpenAI authentication completed. You can close this window."));
     let credentials = login.await.unwrap().unwrap();
-    assert_eq!(credentials["access"], "a-access");
+    assert_eq!(credentials["accountId"], "acct-1");
     // The callback server is gone with the login.
     assert!(
         http.get(callback.clone())
@@ -321,7 +281,7 @@ async fn anthropic_accepts_the_browser_callback() {
 }
 
 #[tokio::test]
-async fn anthropic_refuses_a_foreign_state_and_falls_back_to_the_prompt() {
+async fn codex_refuses_a_foreign_state_and_falls_back_to_the_prompt() {
     let (base, _) = start().await;
     let endpoints = endpoints(&base);
     let user = User {
@@ -330,9 +290,7 @@ async fn anthropic_refuses_a_foreign_state_and_falls_back_to_the_prompt() {
         })),
         ..User::default()
     };
-    let error = anthropic_login(&client(), &endpoints, &user)
-        .await
-        .unwrap_err();
+    let error = codex_login(&client(), &endpoints, &user).await.unwrap_err();
     assert_eq!(error, "OAuth state mismatch");
     // A blank paste asks for the code instead.
     let user = User {
@@ -340,11 +298,10 @@ async fn anthropic_refuses_a_foreign_state_and_falls_back_to_the_prompt() {
         answers: Mutex::new(vec!["typed-code".to_owned()]),
         ..User::default()
     };
-    let credentials = anthropic_login(&client(), &endpoints, &user).await.unwrap();
-    assert_eq!(credentials["access"], "a-access");
+    codex_login(&client(), &endpoints, &user).await.unwrap();
     assert_eq!(
         user.prompts.lock().unwrap()[0].message,
-        "Paste the authorization code or full redirect URL:"
+        "Paste the authorization code (or full redirect URL):"
     );
 }
 
@@ -456,15 +413,6 @@ async fn refreshes_each_provider() {
     let fresh = refresh(
         &http,
         &endpoints,
-        "anthropic",
-        &credentials("a-old", json!({})),
-    )
-    .await
-    .unwrap();
-    assert_eq!(fresh["access"], "a-refreshed");
-    let fresh = refresh(
-        &http,
-        &endpoints,
         "openai-codex",
         &credentials("c-old", json!({})),
     )
@@ -482,12 +430,7 @@ async fn refreshes_each_provider() {
     assert_eq!(fresh["enterpriseUrl"], "ghe.example");
     assert_eq!(fresh["refresh"], "gh-token");
     let first = seen.lock().unwrap().requests[0].3.clone();
-    let anthropic: Value = serde_json::from_str(&first).unwrap();
-    assert_eq!(
-        anthropic,
-        json!({ "grant_type": "refresh_token", "client_id": ANTHROPIC_CLIENT_ID,
-            "refresh_token": "a-old" })
-    );
+    assert!(first.contains("grant_type=refresh_token&refresh_token=c-old"));
     assert!(
         refresh(&http, &endpoints, "nope", &Credentials::new())
             .await
@@ -602,11 +545,11 @@ async fn dropping_callback_server_closes_listener_and_incomplete_connections() {
 async fn aborting_a_login_releases_its_callback_port_without_token_exchange() {
     let (base, seen) = start().await;
     let endpoints = endpoints(&base);
-    let port = endpoints.anthropic_callback_port;
+    let port = endpoints.codex_callback_port;
     let user = Arc::new(User::default());
     let task = {
         let user = user.clone();
-        tokio::spawn(async move { anthropic_login(&client(), &endpoints, user.as_ref()).await })
+        tokio::spawn(async move { codex_login(&client(), &endpoints, user.as_ref()).await })
     };
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {

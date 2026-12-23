@@ -2,7 +2,8 @@
 //! `backends/service.ts`) up to the point where a provider would be
 //! contacted: the authorization pages, prompts, pasted-callback checks,
 //! cancellation, sign-out during a login and the localhost callback server.
-//! The callback servers listen on their fixed ports (53692, 1455).
+//! The callback server listens on its fixed port (1455). Claude has no
+//! subscription login.
 
 use std::time::Duration;
 
@@ -107,12 +108,20 @@ async fn provider_auth() {
         }};
     }
 
-    // ---- Anthropic: PKCE with a pasted callback URL ----
-    let started = call!(
+    // There is no Claude subscription login.
+    call!(
         "start an Anthropic login",
         "POST",
         "/api/provider-auth/sessions",
         Some(json!({ "providerId": "anthropic" }))
+    );
+
+    // ---- Codex: PKCE with a pasted callback URL ----
+    let started = call!(
+        "start a Codex login",
+        "POST",
+        "/api/provider-auth/sessions",
+        Some(json!({ "providerId": "openai-codex" }))
     );
     let id = started.body["id"].as_str().unwrap().to_owned();
     let session = format!("/api/provider-auth/sessions/{id}");
@@ -128,10 +137,10 @@ async fn provider_auth() {
     let (redirect, state) = (param(&url, "redirect_uri"), param(&url, "state"));
     let prompt = view["prompts"][0]["id"].as_str().unwrap().to_owned();
     call!(
-        "a second Anthropic login",
+        "a second Codex login",
         "POST",
         "/api/provider-auth/sessions",
-        Some(json!({ "providerId": "anthropic" }))
+        Some(json!({ "providerId": "openai-codex" }))
     );
     for (step, value) in [
         ("paste a bare code", json!("the-code")),
@@ -147,12 +156,18 @@ async fn provider_auth() {
         (
             "paste another host",
             json!(format!(
-                "http://127.0.0.1:53692/callback?code=c&state={state}"
+                "http://127.0.0.1:1455/auth/callback?code=c&state={state}"
             )),
         ),
         (
             "paste another path",
-            json!(format!("http://localhost:53692/other?code=c&state={state}")),
+            json!(format!("http://localhost:1455/other?code=c&state={state}")),
+        ),
+        (
+            "paste another port",
+            json!(format!(
+                "http://localhost:53692/auth/callback?code=c&state={state}"
+            )),
         ),
         (
             "paste with a fragment",
@@ -181,18 +196,18 @@ async fn provider_auth() {
     );
 
     // The browser lands on the callback server when it runs on this machine.
-    let port_url = "http://127.0.0.1:53692";
+    let port_url = "http://127.0.0.1:1455";
     t.note(
         "the callback server: another state",
-        callback(&format!("{port_url}/callback?code=c&state=other")).await,
+        callback(&format!("{port_url}/auth/callback?code=c&state=other")).await,
     );
     t.note(
         "the callback server: no code",
-        callback(&format!("{port_url}/callback?state={state}")).await,
+        callback(&format!("{port_url}/auth/callback?state={state}")).await,
     );
     t.note(
-        "the callback server: an error from Anthropic",
-        callback(&format!("{port_url}/callback?error=access_denied")).await,
+        "the callback server: an error from OpenAI",
+        callback(&format!("{port_url}/auth/callback?error=access_denied")).await,
     );
     t.note(
         "the callback server: another path",
@@ -209,41 +224,18 @@ async fn provider_auth() {
     call!("cancel it again", "DELETE", session.clone(), None);
     call!("its status", "GET", session.clone(), None);
 
-    // ---- Codex: the same flow with its own state ----
+    // Signing out of an account cancels its login.
     let started = call!(
-        "start a Codex login",
+        "start a Codex login again",
         "POST",
         "/api/provider-auth/sessions",
         Some(json!({ "providerId": "openai-codex", "policyConsent": true }))
     );
     let codex = started.body["id"].as_str().unwrap().to_owned();
-    let view = poll(&api, &codex, |view| {
+    poll(&api, &codex, |view| {
         view["prompts"].as_array().is_some_and(|p| p.len() == 1)
     })
     .await;
-    t.note("the Codex login", mask(view.clone()));
-    let url = view["auth"]["url"].as_str().unwrap().to_owned();
-    let state = param(&url, "state");
-    t.note(
-        "the Codex callback server: another state",
-        callback("http://127.0.0.1:1455/auth/callback?code=c&state=other").await,
-    );
-    t.note(
-        "the Codex callback server: no code",
-        callback(&format!(
-            "http://127.0.0.1:1455/auth/callback?state={state}"
-        ))
-        .await,
-    );
-    let prompt = view["prompts"][0]["id"].as_str().unwrap().to_owned();
-    call!(
-        "paste the Anthropic callback into Codex",
-        "POST",
-        format!("/api/provider-auth/sessions/{codex}/input"),
-        Some(json!({ "promptId": prompt,
-            "value": format!("http://localhost:53692/callback?code=c&state={state}") }))
-    );
-    // Signing out of an account cancels its login.
     call!(
         "sign out of Codex during the login",
         "DELETE",

@@ -84,7 +84,7 @@ APIs independently: `openai-chat`, `anthropic-messages` (native and Pi paths),
 routes return a fixed error and never fall back to another wire. Private
 `_transport` is an implementation feature; select the named wire APIs instead.
 
-`oauth` is separate and off by default. It provides Anthropic/Codex PKCE login,
+`oauth` is separate and off by default. It provides Codex PKCE login,
 Copilot device flow, refresh mechanics, opaque credential DTOs and presentation
 hooks. All HTTP clients/endpoints/hooks are explicit. Copilot post-login model
 policy IDs are supplied by the host; an empty list performs no policy requests.

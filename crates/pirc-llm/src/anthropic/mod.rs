@@ -1,8 +1,7 @@
 //! The `anthropic-messages` wire API as the TS gateway runs it through Pi:
 //! pi-adapter's mapping (`createPiStream`, `streamOptions`' Anthropic
 //! branch, `fail`) around pi-ai 0.73.1's `streamAnthropic` (client
-//! branches for API keys, OAuth subscription tokens, Copilot and Cloudflare
-//! AI Gateway; request body; its own SSE reader and event handling) and the
+//! branches for API keys, Copilot and Cloudflare AI Gateway; request body; its own SSE reader and event handling) and the
 //! `@anthropic-ai/sdk` 0.91.1 client it calls (headers, URL, error texts).
 
 mod request;
@@ -12,7 +11,7 @@ use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::RunRequest as StreamRequest;
 use std::time::Duration;
 
-use pirc_llm_types::{AssistantContent, AssistantDelta, AssistantMessage, StopReason, ToolSpec};
+use pirc_llm_types::{AssistantContent, AssistantDelta, AssistantMessage, StopReason};
 use serde_json::{Map, Value};
 
 use crate::errors::pi_failure;
@@ -22,7 +21,7 @@ use crate::json_parse::{parse_streaming_json, repair_json};
 use crate::pi::{NO_KEY, PiMessage, PiModel, api_name, history_message, pi_api, reasoning_effort};
 use crate::stream::{Cancelled, Emitter, assistant, content_index};
 
-use request::{HttpRequest, Options, from_claude_code_name, prepare};
+use request::{HttpRequest, Options, prepare};
 use sse::{Decoder, SseMessage};
 
 /// The SDK's default request timeout, which ends once headers arrive.
@@ -195,9 +194,6 @@ pub struct AnthropicRun {
     /// The adapter's snapshot from Pi's `start` event, until the first delta.
     at_start: Option<AssistantMessage>,
     scratch: Vec<Scratch>,
-    /// The caller's tools, for mapping Claude Code tool names back.
-    tools: Vec<ToolSpec>,
-    is_oauth: bool,
     started: bool,
     saw_start: bool,
     saw_stop: bool,
@@ -224,8 +220,6 @@ impl AnthropicRun {
             out,
             at_start: None,
             scratch: Vec::new(),
-            tools: request.context.tools.to_vec(),
-            is_oauth: false,
             started: false,
             saw_start: false,
             saw_stop: false,
@@ -315,7 +309,6 @@ impl AnthropicRun {
                 return Ok(self.failed(&upstream));
             }
         };
-        self.is_oauth = http.is_oauth;
         match self.stream(client, http, emit).await {
             Ok(result) => Ok(result),
             Err(Failure::Cancelled) => Err(Cancelled),
@@ -520,12 +513,7 @@ impl AnthropicRun {
                     }
                     Some("tool_use") => {
                         let raw_name = get(block, "name");
-                        let name = if self.is_oauth && !self.tools.is_empty() {
-                            let name = raw_name.and_then(Value::as_str).ok_or_else(type_error)?;
-                            from_claude_code_name(name, &self.tools)
-                        } else {
-                            raw_name.map(js::to_js_string).unwrap_or_default()
-                        };
+                        let name = raw_name.map(js::to_js_string).unwrap_or_default();
                         let id = present(get(block, "id"))
                             .map(js::to_js_string)
                             .unwrap_or_default();

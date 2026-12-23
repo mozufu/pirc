@@ -21,12 +21,7 @@ pub struct OAuthProviderInfo {
 }
 
 /// pi-ai's built-in registry, in its order.
-pub const OAUTH_PROVIDERS: [OAuthProviderInfo; 3] = [
-    OAuthProviderInfo {
-        id: "anthropic",
-        name: "Anthropic (Claude Pro/Max)",
-        uses_callback_server: true,
-    },
+pub const OAUTH_PROVIDERS: [OAuthProviderInfo; 2] = [
     OAuthProviderInfo {
         id: "github-copilot",
         name: "GitHub Copilot",
@@ -153,15 +148,19 @@ mod tests {
                 .iter()
                 .all(|m| m.base_url.as_deref() == Some("https://api.enterprise.example"))
         );
-        let anthropic = provider_config(
-            "anthropic",
+        let codex = provider_config(
+            "openai-codex",
             &credentials(json!({ "access": "a", "refresh": "r", "expires": 1 })),
         )
         .unwrap();
-        assert_eq!(anthropic.base_url, "https://api.anthropic.com");
-        assert_eq!(
-            anthropic.models[0].canonical_provider.as_deref(),
-            Some("anthropic")
+        assert_eq!(codex.pi_provider.as_deref(), Some("openai-codex"));
+        // The removed sign-in is no account, whatever is stored.
+        assert!(
+            provider_config(
+                "anthropic",
+                &credentials(json!({ "access": "a", "refresh": "r", "expires": 1 })),
+            )
+            .is_none()
         );
         assert!(provider_config("openai", &Credentials::new()).is_none());
     }

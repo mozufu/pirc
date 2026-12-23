@@ -292,7 +292,7 @@ async fn backends() {
     call!(
         "delete an OAuth backend that is not connected",
         "DELETE",
-        "/api/providers/oauth:anthropic",
+        "/api/providers/oauth:openai-codex",
         None
     );
     call!(
@@ -910,7 +910,7 @@ async fn backends() {
         ),
         (
             "an extra field",
-            Some(json!({ "providerId": "anthropic", "extra": 1 })),
+            Some(json!({ "providerId": "openai-codex", "extra": 1 })),
         ),
         ("no providerId", Some(json!({ "policyConsent": true }))),
         ("an empty providerId", Some(json!({ "providerId": "" }))),

@@ -13,15 +13,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -1697,15 +1688,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -2240,15 +2222,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -2395,15 +2368,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -2548,15 +2512,6 @@ expression: t.into_value()
         "thinking": "low"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -2810,15 +2765,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -2951,7 +2897,7 @@ expression: t.into_value()
       "cache-control": "no-store",
       "content-type": "application/json"
     },
-    "request": "DELETE /api/providers/oauth:anthropic",
+    "request": "DELETE /api/providers/oauth:openai-codex",
     "status": 200,
     "step": "delete an OAuth backend that is not connected"
   },
@@ -4134,15 +4080,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -4458,15 +4395,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -4611,15 +4539,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -4768,15 +4687,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -4923,15 +4833,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -5076,15 +4977,6 @@ expression: t.into_value()
         "thinking": "low"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -5248,15 +5140,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -5435,15 +5318,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -5565,15 +5439,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -5835,15 +5700,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -5989,15 +5845,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -6147,15 +5994,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -6292,15 +6130,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -6450,15 +6279,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -6606,15 +6426,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -6751,15 +6562,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -6909,15 +6711,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -7063,15 +6856,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -7256,15 +7040,6 @@ expression: t.into_value()
       "oauthProviders": [
         {
           "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
-        {
-          "connected": false,
           "id": "github-copilot",
           "modelCount": 36,
           "name": "GitHub Copilot",
@@ -7410,15 +7185,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",
@@ -7750,15 +7516,6 @@ expression: t.into_value()
         "thinking": "high"
       },
       "oauthProviders": [
-        {
-          "connected": false,
-          "id": "anthropic",
-          "modelCount": 17,
-          "name": "Anthropic (Claude Pro/Max)",
-          "providerId": "oauth:anthropic",
-          "requiresPolicyConsent": false,
-          "usesCallbackServer": true
-        },
         {
           "connected": false,
           "id": "github-copilot",

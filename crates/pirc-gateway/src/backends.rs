@@ -310,7 +310,7 @@ mod tests {
         let (code, body) = put("oauth%3Aopenai-codex", Some("alice"), None).await;
         assert_eq!((code, &body["error"]["code"]), (404, &json!("not_found")));
         // The other accounts have no settings.
-        let (code, _) = put("oauth%3Aanthropic", Some("alice"), None).await;
+        let (code, _) = put("oauth%3Agithub-copilot", Some("alice"), None).await;
         assert_eq!(code, 400);
         let (code, _) = put("oauth%3Aopenai-codex", None, Some("pirc_dev_x")).await;
         assert!(matches!(code, 401 | 403), "{code}");

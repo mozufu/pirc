@@ -152,7 +152,7 @@ async fn persists_ui_backends_privately_and_keys_are_write_only() {
         reopened.delete_provider("oauth:nope").unwrap_err(),
         not_found()
     );
-    reopened.delete_provider("oauth:anthropic").unwrap();
+    reopened.delete_provider("oauth:openai-codex").unwrap();
     // No temporary files are left behind.
     let names: Vec<_> = fs::read_dir(file.parent().unwrap())
         .unwrap()
@@ -196,9 +196,10 @@ fn lists_every_login_without_leaking_file_credentials() {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["anthropic", "github-copilot", "openai-codex"]);
-    assert_eq!(snapshot["oauthProviders"][1]["requiresPolicyConsent"], true);
-    assert_eq!(snapshot["oauthProviders"][1]["usesCallbackServer"], false);
+    assert_eq!(ids, ["github-copilot", "openai-codex"]);
+    assert_eq!(snapshot["oauthProviders"][0]["requiresPolicyConsent"], true);
+    assert_eq!(snapshot["oauthProviders"][0]["usesCallbackServer"], false);
+    assert_eq!(snapshot["oauthProviders"][1]["usesCallbackServer"], true);
     let providers = snapshot["providers"].as_array().unwrap();
     assert_eq!(providers.len(), 1);
     assert_eq!(providers[0]["source"], "file");
@@ -304,7 +305,7 @@ async fn file_providers_win_and_baseline_reloads_notify() {
         (Some("later"), Some("file"))
     );
     assert!(later.get("baseUrl").is_none());
-    assert!(backends.resolve("oauth:anthropic", "m").await.is_err());
+    assert!(backends.resolve("oauth:openai-codex", "m").await.is_err());
     backends.close();
     assert_eq!(
         backends.save_provider("x", &json!({}), true).unwrap_err(),
@@ -329,7 +330,7 @@ fn refuses_unreadable_or_invalid_stores() {
             "Cannot read backend credential store",
         ),
         (
-            r#"{"version":1,"providers":{},"oauth":{"anthropic":{"access":"a"}}}"#,
+            r#"{"version":1,"providers":{},"oauth":{"openai-codex":{"access":"a"}}}"#,
             "Cannot read backend credential store",
         ),
         (
@@ -929,15 +930,15 @@ async fn unsafe_authorization_pages_and_bad_credentials_fail_the_login() {
         dir.path(),
         runner(|provider, hooks| {
             Box::pin(async move {
-                if provider == "anthropic" {
+                if provider == "openai-codex" {
                     hooks.on_auth("http://insecure.example/authorize", None)?;
                 }
                 Ok(Credentials::new())
             })
         }),
     );
-    for provider in ["anthropic", "openai-codex"] {
-        let id = backends.start_auth("me", provider, false).unwrap()["id"]
+    for provider in ["openai-codex", "github-copilot"] {
+        let id = backends.start_auth("me", provider, true).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -990,7 +991,7 @@ async fn logins_expire() {
     });
     options.session_timeout = std::time::Duration::from_millis(30);
     let (backends, _) = service_with(dir.path(), options);
-    let id = backends.start_auth("me", "anthropic", false).unwrap()["id"]
+    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1019,15 +1020,15 @@ async fn refreshes_once_for_concurrent_requests_and_sign_out_discards_it() {
             },
         ),
     );
-    let id = backends.start_auth("me", "anthropic", false).unwrap()["id"]
+    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
     until(|| backends.auth_status("me", &id).unwrap()["status"] == "succeeded").await;
-    let model = crate::catalog::catalog_models("anthropic")[0].id.clone();
+    let model = crate::catalog::catalog_models("openai-codex")[0].id.clone();
     let (a, b) = tokio::join!(
-        backends.resolve("oauth:anthropic", &model),
-        backends.resolve("oauth:anthropic", &model)
+        backends.resolve("oauth:openai-codex", &model),
+        backends.resolve("oauth:openai-codex", &model)
     );
     assert_eq!(a.unwrap().api_key.as_deref(), Some("new-1"));
     assert_eq!(b.unwrap().api_key.as_deref(), Some("new-1"));
@@ -1041,21 +1042,21 @@ async fn refreshes_once_for_concurrent_requests_and_sign_out_discards_it() {
     {
         let mut inner = backends.lock();
         let mut next = inner.state.clone();
-        next.oauth["anthropic"].insert("expires".to_owned(), json!(0));
+        next.oauth["openai-codex"].insert("expires".to_owned(), json!(0));
         backends.commit(&mut inner, next).unwrap();
     }
     let permit = gate.clone().acquire_owned().await.unwrap();
     let pending = {
         let backends = backends.clone();
         let model = model.clone();
-        tokio::spawn(async move { backends.resolve("oauth:anthropic", &model).await })
+        tokio::spawn(async move { backends.resolve("oauth:openai-codex", &model).await })
     };
     until(|| refreshes.load(Ordering::SeqCst) == 2).await;
-    backends.delete_provider("oauth:anthropic").unwrap();
+    backends.delete_provider("oauth:openai-codex").unwrap();
     drop(permit);
     let error = pending.await.unwrap().err().unwrap();
     assert!(error.contains("sign in again"), "{error}");
-    assert!(!connected(&backends, "anthropic"));
+    assert!(!connected(&backends, "openai-codex"));
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     assert!(!fs::read_to_string(&file).unwrap().contains("new-2"));
 }
@@ -1074,7 +1075,9 @@ async fn closing_cancels_logins() {
         "cancelled"
     );
     assert_eq!(
-        backends.start_auth("me", "anthropic", false).unwrap_err(),
+        backends
+            .start_auth("me", "openai-codex", false)
+            .unwrap_err(),
         closed_error()
     );
 }
@@ -1094,18 +1097,18 @@ async fn a_refresh_with_rotated_credentials_returns_the_saved_ones() {
             },
         ),
     );
-    let id = backends.start_auth("me", "anthropic", false).unwrap()["id"]
+    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
     until(|| backends.auth_status("me", &id).unwrap()["status"] == "succeeded").await;
     // Credentials read before another refresh rotated them.
     let stale = creds("stale", 0.0);
-    let saved = backends.refresh("anthropic", stale).await.unwrap();
+    let saved = backends.refresh("openai-codex", stale).await.unwrap();
     assert_eq!(saved["access"], "fresh");
     assert_eq!(refreshes.load(Ordering::SeqCst), 0);
     backends.close();
-    assert!(backends.refresh("anthropic", saved).await.is_err());
+    assert!(backends.refresh("openai-codex", saved).await.is_err());
 }
 
 #[tokio::test]
@@ -1402,7 +1405,7 @@ async fn the_codex_account_keeps_its_reply_detail() {
             "{bad}"
         );
     }
-    for other in ["oauth:anthropic", "oauth:github-copilot", "openai-codex"] {
+    for other in ["oauth:github-copilot", "openai-codex"] {
         assert_eq!(
             backends.save_account(other, &high).unwrap_err(),
             invalid("Invalid backend ID"),
@@ -1460,8 +1463,8 @@ async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
             |_, _| Box::pin(async { Ok(creds("new", later())) }),
         ),
     );
-    for provider in ["openai-codex", "anthropic"] {
-        let id = backends.start_auth("me", provider, false).unwrap()["id"]
+    for provider in ["openai-codex", "github-copilot"] {
+        let id = backends.start_auth("me", provider, true).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -1475,9 +1478,11 @@ async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
     assert_eq!(resolved.api_key.as_deref(), Some("new"));
     assert_eq!(resolved.text_verbosity, TextVerbosity::Medium);
     assert_eq!(shown_verbosity(&backends).as_deref(), Some("medium"));
-    let model = crate::catalog::catalog_models("anthropic")[0].id.clone();
+    let model = crate::catalog::catalog_models("github-copilot")[0]
+        .id
+        .clone();
     assert_eq!(
-        resolve(&backends, "oauth:anthropic", &model)
+        resolve(&backends, "oauth:github-copilot", &model)
             .await
             .text_verbosity,
         TextVerbosity::Low

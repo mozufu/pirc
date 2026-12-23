@@ -619,7 +619,7 @@ impl BackendService {
                 return Err(invalid("A response is required"));
             };
             let provider = session.view.provider_id.as_str();
-            if (prompt.manual || matches!(provider, "anthropic" | "openai-codex"))
+            if (prompt.manual || provider == "openai-codex")
                 && !valid_callback(&session.view, value)
             {
                 return Err(invalid(

@@ -12,49 +12,8 @@ use crate::pi::{PiMessage, PiModel, has_images, transform_messages};
 use crate::sdk::cloudflare_base_url;
 
 const SDK_USER_AGENT: &str = "Anthropic/JS 0.91.1";
-const CLAUDE_CODE_VERSION: &str = "2.1.75";
-const CLAUDE_CODE_IDENTITY: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 const FINE_GRAINED_TOOL_STREAMING_BETA: &str = "fine-grained-tool-streaming-2025-05-14";
 const INTERLEAVED_THINKING_BETA: &str = "interleaved-thinking-2025-05-14";
-
-/// Claude Code 2.x tool names (canonical casing).
-const CLAUDE_CODE_TOOLS: [&str; 17] = [
-    "Read",
-    "Write",
-    "Edit",
-    "Bash",
-    "Grep",
-    "Glob",
-    "AskUserQuestion",
-    "EnterPlanMode",
-    "ExitPlanMode",
-    "KillShell",
-    "NotebookEdit",
-    "Skill",
-    "Task",
-    "TaskOutput",
-    "TodoWrite",
-    "WebFetch",
-    "WebSearch",
-];
-
-/// `toClaudeCodeName`: Claude Code's casing for its own tool names.
-pub fn to_claude_code_name(name: &str) -> String {
-    let lower = name.to_lowercase();
-    CLAUDE_CODE_TOOLS
-        .iter()
-        .find(|tool| tool.to_lowercase() == lower)
-        .map_or_else(|| name.to_owned(), |tool| (*tool).to_owned())
-}
-
-/// `fromClaudeCodeName`: back to the caller's tool of that name, if any.
-pub fn from_claude_code_name(name: &str, tools: &[ToolSpec]) -> String {
-    let lower = name.to_lowercase();
-    tools
-        .iter()
-        .find(|tool| tool.name.to_lowercase() == lower)
-        .map_or_else(|| name.to_owned(), |tool| tool.name.clone())
-}
 
 /// `supportsAdaptiveThinking`: Opus 4.6+ and Sonnet 4.6.
 pub fn supports_adaptive_thinking(model_id: &str) -> bool {
@@ -109,8 +68,6 @@ pub struct HttpRequest {
     pub url: String,
     pub headers: Headers,
     pub body: Map<String, Value>,
-    /// Bearer auth with Claude Code's identity: tool names are mapped.
-    pub is_oauth: bool,
 }
 
 /// `buildCopilotDynamicHeaders` over the adapter's context messages.
@@ -164,7 +121,6 @@ pub fn prepare(
     );
     // The SDK's `apiKey` (X-Api-Key) and `authToken` (Bearer).
     let (mut api_key, mut auth_token) = (None, None);
-    let mut is_oauth = false;
     let mut dynamic = Vec::new();
     let base_url = if model.provider == "cloudflare-ai-gateway" {
         set("cf-aig-authorization", Some(format!("Bearer {key}")));
@@ -181,17 +137,6 @@ pub fn prepare(
             if !betas.is_empty() {
                 set("anthropic-beta", Some(betas.join(",")));
             }
-        } else if key.contains("sk-ant-oat") {
-            auth_token = Some(key);
-            is_oauth = true;
-            let mut all = vec!["claude-code-20250219", "oauth-2025-04-20"];
-            all.extend(&betas);
-            set("anthropic-beta", Some(all.join(",")));
-            set(
-                "user-agent",
-                Some(format!("claude-cli/{CLAUDE_CODE_VERSION}")),
-            );
-            set("x-app", Some("cli".to_owned()));
         } else {
             api_key = Some(key);
             if !betas.is_empty() {
@@ -239,8 +184,7 @@ pub fn prepare(
     Ok(HttpRequest {
         url: format!("{base_url}{path}"),
         headers,
-        body: build_params(model, system_prompt, context, tools, is_oauth, options),
-        is_oauth,
+        body: build_params(model, system_prompt, context, tools, options),
     })
 }
 
@@ -250,7 +194,6 @@ fn build_params(
     system_prompt: &str,
     context: &[PiMessage],
     tools: &[ToolSpec],
-    is_oauth: bool,
     options: &Options,
 ) -> Map<String, Value> {
     let compat = Compat::resolve(model);
@@ -268,25 +211,19 @@ fn build_params(
     params.insert("model".to_owned(), json!(model.id));
     params.insert(
         "messages".to_owned(),
-        Value::Array(convert_messages(context, model, is_oauth, &cache_control)),
+        Value::Array(convert_messages(context, model, &cache_control)),
     );
     params.insert("max_tokens".to_owned(), json!(max_tokens));
     params.insert("stream".to_owned(), json!(true));
     let text = |text: &str| json!({ "type": "text", "text": text, "cache_control": cache_control });
-    if is_oauth {
-        let mut system = vec![text(CLAUDE_CODE_IDENTITY)];
-        if !system_prompt.is_empty() {
-            system.push(text(system_prompt));
-        }
-        params.insert("system".to_owned(), Value::Array(system));
-    } else if !system_prompt.is_empty() {
+    if !system_prompt.is_empty() {
         params.insert("system".to_owned(), json!([text(system_prompt)]));
     }
     if !tools.is_empty() {
         let eager = compat.eager_tool_input_streaming;
         params.insert(
             "tools".to_owned(),
-            Value::Array(convert_tools(tools, is_oauth, eager, &cache_control)),
+            Value::Array(convert_tools(tools, eager, &cache_control)),
         );
     }
     if model.reasoning {
@@ -381,12 +318,7 @@ fn tool_result(tool_call_id: &str, content: &[UserBlock], is_error: bool) -> Val
 }
 
 /// `convertMessages`, with cache control on the last user message.
-fn convert_messages(
-    messages: &[PiMessage],
-    model: &PiModel,
-    is_oauth: bool,
-    cache_control: &Value,
-) -> Vec<Value> {
+fn convert_messages(messages: &[PiMessage], model: &PiModel, cache_control: &Value) -> Vec<Value> {
     let transformed = transform_messages(messages.to_vec(), model, &|id, _, _| {
         normalize_tool_call_id(id)
     });
@@ -413,7 +345,7 @@ fn convert_messages(
                 }
             }
             PiMessage::Assistant { content, .. } => {
-                let blocks = convert_assistant(content, is_oauth);
+                let blocks = convert_assistant(content);
                 if !blocks.is_empty() {
                     params.push(json!({ "role": "assistant", "content": blocks }));
                 }
@@ -461,7 +393,7 @@ fn convert_messages(
     params
 }
 
-fn convert_assistant(content: &[AssistantContent], is_oauth: bool) -> Vec<Value> {
+fn convert_assistant(content: &[AssistantContent]) -> Vec<Value> {
     let mut blocks = Vec::new();
     for block in content {
         match block {
@@ -502,11 +434,6 @@ fn convert_assistant(content: &[AssistantContent], is_oauth: bool) -> Vec<Value>
                 arguments,
                 ..
             } => {
-                let name = if is_oauth {
-                    to_claude_code_name(name)
-                } else {
-                    name.clone()
-                };
                 blocks.push(
                     json!({ "type": "tool_use", "id": id, "name": name, "input": arguments }),
                 );
@@ -516,23 +443,13 @@ fn convert_assistant(content: &[AssistantContent], is_oauth: bool) -> Vec<Value>
     blocks
 }
 
-fn convert_tools(
-    tools: &[ToolSpec],
-    is_oauth: bool,
-    eager: bool,
-    cache_control: &Value,
-) -> Vec<Value> {
+fn convert_tools(tools: &[ToolSpec], eager: bool, cache_control: &Value) -> Vec<Value> {
     tools
         .iter()
         .enumerate()
         .map(|(index, tool)| {
             let mut out = Map::new();
-            let name = if is_oauth {
-                to_claude_code_name(&tool.name)
-            } else {
-                tool.name.clone()
-            };
-            out.insert("name".to_owned(), json!(name));
+            out.insert("name".to_owned(), json!(tool.name));
             out.insert("description".to_owned(), json!(tool.description));
             if eager {
                 out.insert("eager_input_streaming".to_owned(), json!(true));
@@ -563,20 +480,6 @@ mod tests {
         assert_eq!(normalize_tool_call_id("call_x+y|z"), "call_x_y_z");
         assert_eq!(normalize_tool_call_id("a\u{1F600}b"), "a__b");
         assert_eq!(normalize_tool_call_id(&"x".repeat(70)).len(), 64);
-    }
-
-    #[test]
-    fn maps_claude_code_tool_names() {
-        assert_eq!(to_claude_code_name("bash"), "Bash");
-        assert_eq!(to_claude_code_name("TODOWRITE"), "TodoWrite");
-        assert_eq!(to_claude_code_name("my_tool"), "my_tool");
-        let tools = [ToolSpec {
-            name: "read".to_owned(),
-            description: String::new(),
-            parameters: Map::new(),
-        }];
-        assert_eq!(from_claude_code_name("Read", &tools), "read");
-        assert_eq!(from_claude_code_name("Grep", &tools), "Grep");
     }
 
     #[test]
