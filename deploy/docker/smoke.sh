@@ -84,7 +84,7 @@ fi
 
 # -- chat node ------------------------------------------------------------------
 curl -fsSL "$profile_url" -o "$work/default.json"
-python3 -I "$here/spike/seccomp.py" "$work/default.json" "$work/narrow.json" "${narrow[@]}"
+python3 -I "$here/seccomp.py" "$work/default.json" "$work/narrow.json" "${narrow[@]}"
 apparmor=()
 if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   apparmor=(--security-opt "apparmor=${PIRC_SMOKE_APPARMOR:-pirc-bwrap}")

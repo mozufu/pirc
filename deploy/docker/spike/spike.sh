@@ -33,7 +33,7 @@ curl -fsSL "$profile_url" -o "$work/default.json"
 profile() { # name syscall...: write a profile, print its path
   local name=$1
   shift
-  python3 -I seccomp.py "$work/default.json" "$work/$name.json" "$@"
+  python3 -I ../seccomp.py "$work/default.json" "$work/$name.json" "$@"
   echo "$work/$name.json"
 }
 

@@ -13,7 +13,7 @@ an install.
 - `spike.sh <docker|podman> [level...]` (bash 4.4 or later): the same checks
   under each level of container settings, and the level `proc`, what an
   unmasked `/proc` lets the node's user and container root read or write;
-  `seccomp.py` writes the seccomp levels from Docker's pinned default profile;
+  `../seccomp.py` writes the seccomp levels from Docker's pinned default profile;
   the AppArmor candidate it measured is now the install's profile,
   `../apparmor-pirc-bwrap`.
 - `compose-check.sh`: the updater's path, the Compose CLI in a container with
