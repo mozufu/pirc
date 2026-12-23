@@ -554,12 +554,28 @@ impl NativeSandbox {
         input: PrepareInput,
         agent: Vec<OsString>,
         terminal: bool,
+        claude: Option<super::claude::ClaudeAccess>,
     ) -> ApiResult<Prepared> {
         let Session {
             tmp,
-            policy,
+            mut policy,
             warnings,
         } = common::spawn_session(&self.config, &self.env, &self.node_tmp, &input).await?;
+        // Before the mounts and the proxy's allowlist are built from it.
+        if let Some(access) = &claude {
+            let denied: Vec<String> = input
+                .grants
+                .iter()
+                .filter(|grant| grant.access == crate::grants::Access::Deny)
+                .map(|grant| grant.path.display().to_string())
+                .collect();
+            access.apply(
+                &mut policy,
+                &self.config.config_dir.display().to_string(),
+                &self.env.home().display().to_string(),
+                &denied,
+            );
+        }
         let fail = |tmp: &Path, error: ApiError| {
             Session::remove_tmp(tmp);
             Err(error)
@@ -690,12 +706,30 @@ impl Sandbox for NativeSandbox {
         input: PrepareInput,
         shell: PathBuf,
     ) -> BoxFuture<'_, ApiResult<Prepared>> {
-        Box::pin(self.prepare_command(input, vec![shell.into(), "-l".into()], true))
+        Box::pin(self.prepare_command(input, vec![shell.into(), "-l".into()], true, None))
     }
     fn prepare(&self, input: PrepareInput) -> BoxFuture<'_, ApiResult<Prepared>> {
         let mut agent = vec![self.config.agent_command.clone().into()];
         agent.extend(self.config.agent_args.iter().map(OsString::from));
-        Box::pin(self.prepare_command(input, agent, false))
+        Box::pin(self.prepare_command(input, agent, false, None))
+    }
+
+    fn prepare_claude(
+        &self,
+        input: PrepareInput,
+        access: super::claude::ClaudeAccess,
+        args: Vec<String>,
+    ) -> BoxFuture<'_, ApiResult<Prepared>> {
+        // It is the agent executable's own subcommand.
+        let own = self.config.agent_args.first().is_some_and(|a| a == "agent");
+        if !cfg!(target_os = "linux") || !own {
+            return Box::pin(async { Err(super::claude::unsupported()) });
+        }
+        let mut agent: Vec<OsString> =
+            vec![self.config.agent_command.clone().into(), "claude".into()];
+        agent.extend(self.config.agent_args.iter().skip(1).map(OsString::from));
+        agent.extend(args.into_iter().map(OsString::from));
+        Box::pin(self.prepare_command(input, agent, false, Some(access)))
     }
 
     fn prepare_readonly(&self, input: ReadonlyInput) -> BoxFuture<'_, ApiResult<Prepared>> {

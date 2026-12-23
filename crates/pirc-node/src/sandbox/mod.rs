@@ -59,6 +59,7 @@
 //! that does not keep writes out of it).
 
 pub mod bridge;
+pub mod claude;
 mod common;
 pub mod fds;
 pub(crate) mod launch_guard;
@@ -181,6 +182,18 @@ pub trait Sandbox: Send + Sync {
     /// [`Prepared::cleanup`] when the agent exits or fails to start
     /// (dropping it does too).
     fn prepare(&self, input: PrepareInput) -> BoxFuture<'_, ApiResult<Prepared>>;
+
+    /// [`Sandbox::prepare`] for a Claude Code conversation: the agent's
+    /// `claude` subcommand with `args`, and what `access` adds. Only the
+    /// native Linux sandbox has it; no other session's sandbox changes.
+    fn prepare_claude(
+        &self,
+        _input: PrepareInput,
+        _access: claude::ClaudeAccess,
+        _args: Vec<String>,
+    ) -> BoxFuture<'_, ApiResult<Prepared>> {
+        Box::pin(async { Err(claude::unsupported()) })
+    }
 
     /// `input.command` read-only and without network, or 503
     /// [`unavailable_error`]. The [`Prepared`] has no network control, its
