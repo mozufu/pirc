@@ -2,6 +2,7 @@
 //! `handleValue` order, run bookkeeping, exit and stop.
 
 use pirc_agent::child_signals::DefaultSignals as _;
+use pirc_agent::socket_stdio::SocketStdio;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -1086,6 +1087,17 @@ fn spawn_child(
         .process_group(0)
         .default_signals()
         .kill_on_drop(prepared.requires_launch_guard());
+    // The builtin agent's channel: only the node and the agent's side hold it.
+    let channel = node
+        .config
+        .agent_args
+        .first()
+        .is_some_and(|arg| arg == "agent")
+        .then(|| SocketStdio::open(&mut command))
+        .transpose()
+        .map_err(|error| {
+            ApiError::runner_unavailable(format!("Runner is not available: {error}"))
+        })?;
     // Serialize the final spawn with transition acceptance. A start that waited
     // for sandbox preparation cannot spawn behind a durable admission fence.
     let db = node.db.lock();
@@ -1100,7 +1112,12 @@ fn spawn_child(
         prepared.requires_launch_guard(),
     )?;
     let child = match command.spawn() {
-        Ok(child) => child,
+        Ok(mut child) => {
+            if let Some(channel) = channel {
+                channel.attach(&mut child);
+            }
+            child
+        }
         Err(error) => {
             // A durable reservation is required before spawn. Only an actual
             // spawn error establishes that no process started in this attempt.

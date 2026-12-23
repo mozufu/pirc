@@ -12,7 +12,9 @@
 //! descriptor: the node closed what it inherited at start-up and the
 //! bridge closes the rest ([`super::fds`]). `--die-with-parent`, and the
 //! agent runs in its own PID namespace, so killing bubblewrap (the runner's process group) ends
-//! everything inside.
+//! everything inside. In a session's sandbox the bridge is that namespace's
+//! init (`--as-pid-1`), and only the node and the agent hold the agent's
+//! channel once it runs.
 //!
 //! Parts, each ported from sandbox-runtime 0.0.78 (Apache-2.0, see
 //! `crates/pirc-node/NOTICE`):
@@ -625,6 +627,10 @@ impl NativeSandbox {
                 super::launch_guard::ENV.into(),
                 super::terminal_gate::MODE.into(),
             ]);
+        } else {
+            // The bridge is the namespace's init: no other process of the
+            // sandbox holds the agent's channel.
+            options.options.push("--as-pid-1".to_owned());
         }
         let processes = Arc::new(processes::Scope::default());
         let tail = self.command_args(Vec::new(), &socket, &agent);

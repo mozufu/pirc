@@ -10,21 +10,27 @@
 //!   there first) to the node's proxy socket, which tells HTTP and SOCKS
 //!   apart itself (srt's mux; both of srt's sockets were the mux's too),
 //!   then runs the command. The command inherits stdin, stdout and stderr
-//!   untouched (the agent's JSONL RPC); the bridge exits with its status
-//!   (128 + n for a signal).
+//!   untouched (the agent's JSONL RPC); once it runs, the bridge gives up
+//!   its own stdin and stdout, so only the node and the agent hold that
+//!   channel (a terminal keeps its PTY). The bridge is non-dumpable from its
+//!   first action. A session's bridge is the init of its PID namespace
+//!   (bubblewrap's `--as-pid-1`), so it reaps what is left to it, and exits
+//!   with the command's status (128 + n for a signal).
 //! - `sandbox-bridge connect <proxy host:port> <user:password> <host>
 //!   <port>`: the ssh `ProxyCommand` of the sandbox's `GIT_SSH_COMMAND`
 //!   (srt's `socat - PROXY:localhost:%h:%p,proxyport=3128,proxyauth=…`):
 //!   an HTTP `CONNECT` with the credential, then stdin and stdout relayed
 //!   through the tunnel. A refusal is printed on stderr (exit 1).
 
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::thread;
+
+use rustix::process::{WaitOptions, wait};
 
 use super::linux::{BRIDGE_PORT, BRIDGE_SOCKS_PORT};
 use super::proxy::basic_authorization;
@@ -33,6 +39,12 @@ use super::proxy::basic_authorization;
 pub fn run(args: Vec<String>) -> ExitCode {
     if args.first().map(String::as_str) == Some("connect") {
         return connect(&args[1..]);
+    }
+    // Before anything else: this process holds the agent's channel.
+    #[cfg(target_os = "linux")]
+    if let Err(error) = nix::sys::prctl::set_dumpable(false) {
+        eprintln!("pirc-node sandbox-bridge: cannot protect the agent's channel: {error}");
+        return ExitCode::from(125);
     }
     let mut args = args.into_iter();
     let (Some(socket), Some(separator)) = (args.next(), args.next()) else {
@@ -44,6 +56,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
     let socket = PathBuf::from(socket);
     let guard = std::env::var(super::launch_guard::ENV);
+    let terminal = guard.as_deref() == Ok(super::terminal_gate::MODE);
     let authorized = match guard.as_deref() {
         Ok(super::terminal_gate::MODE) => super::terminal_gate::enter(),
         Ok("1") => {
@@ -88,21 +101,56 @@ pub fn run(args: Vec<String>) -> ExitCode {
             });
         }
     }
-    match Command::new(&command[0])
+    let child = match Command::new(&command[0])
         .args(&command[1..])
         .env_remove(super::launch_guard::ENV)
-        .status()
+        .spawn()
     {
-        Ok(status) => {
-            let code = status
-                .code()
-                .or_else(|| status.signal().map(|signal| 128 + signal))
-                .unwrap_or(1);
-            ExitCode::from(u8::try_from(code & 0xff).unwrap_or(1))
-        }
+        Ok(child) => child,
         Err(error) => {
             eprintln!("pirc-node sandbox-bridge: {}: {error}", command[0]);
-            ExitCode::from(127)
+            return ExitCode::from(127);
+        }
+    };
+    if !terminal && let Err(error) = give_up_channel() {
+        eprintln!("pirc-node sandbox-bridge: cannot give up the agent's channel: {error}");
+        return ExitCode::from(125);
+    }
+    match status_of(child.id()) {
+        Ok(code) => ExitCode::from(u8::try_from(code & 0xff).unwrap_or(1)),
+        Err(error) => {
+            eprintln!("pirc-node sandbox-bridge: {}: {error}", command[0]);
+            ExitCode::from(125)
+        }
+    }
+}
+
+/// Put `/dev/null` in place of stdin and stdout: the command has its own
+/// copies, and end of file and a broken pipe are then its alone to cause.
+/// stderr stays for this process's messages.
+fn give_up_channel() -> io::Result<()> {
+    let null = File::options().read(true).write(true).open("/dev/null")?;
+    nix::unistd::dup2_stdin(&null)?;
+    nix::unistd::dup2_stdout(&null)?;
+    Ok(())
+}
+
+/// Wait for `child`, reaping every other process that ends meanwhile (as the
+/// namespace's init, the bridge inherits the orphans). Its exit code, or
+/// 128 + n for a signal.
+fn status_of(child: u32) -> io::Result<i32> {
+    loop {
+        match wait(WaitOptions::empty()) {
+            Ok(Some((pid, status))) if pid.as_raw_nonzero().get().cast_unsigned() == child => {
+                if let Some(code) = status.exit_status() {
+                    return Ok(code);
+                }
+                if let Some(signal) = status.terminating_signal() {
+                    return Ok(128 + signal);
+                }
+            }
+            Ok(_) | Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
         }
     }
 }

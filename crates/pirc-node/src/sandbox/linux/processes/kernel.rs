@@ -81,7 +81,8 @@ mod linux {
             // before it drops privilege. Reading /proc/child/ns/pid here would
             // require ptrace access to the namespace init on some hosts. PPid +
             // NSpid + both live pinned identities validate the same sole child.
-            // No setns or as-pid-1 option is used by our native invocation.
+            // No setns option is used by our native invocation. The child is
+            // the namespace init with `--as-pid-1` or without it.
             if !namespace_child(&status, wrapper_pid, child.pid)
                 || child.namespace == host
                 || pinned.exited()?
