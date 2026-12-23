@@ -17,6 +17,7 @@ use std::time::Duration;
 use nix::fcntl::OFlag;
 use pirc_agent::claude_code as adapter;
 use pirc_agent::session_store::{EntryData, SessionStore, read_session_branch};
+use pirc_agent::socket_stdio::SocketStdio;
 use pirc_config::Env;
 use pirc_config::env_allowlist::without_secrets;
 use pirc_protocol::claude_code::{MODEL, NodeState, NodeStatus, PROVIDER, is_reference};
@@ -414,7 +415,12 @@ async fn run_probe(
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    let child = command.spawn().map_err(|e| failed(e.to_string()))?;
+    // As a runner's: only the node and the adapter's side hold the answer's
+    // channel. The command holds the child's ends until it is dropped.
+    let channel = SocketStdio::open(&mut command).map_err(|e| failed(e.to_string()))?;
+    let mut child = command.spawn().map_err(|e| failed(e.to_string()))?;
+    channel.attach(&mut child);
+    drop(command);
     if let Some(pid) = child.id() {
         prepared.process_spawned(pid);
     }

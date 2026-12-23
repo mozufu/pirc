@@ -13,6 +13,7 @@ use pirc_protocol::claude_code::{MINIMUM_VERSION, NodeState, NodeStatus};
 use serde_json::Value;
 
 use crate::child_signals::DefaultSignals as _;
+use crate::socket_stdio::SocketStdio;
 
 /// Each of the two calls has this long.
 const WAIT: Duration = Duration::from_secs(20);
@@ -31,7 +32,8 @@ fn version(text: &str) -> Option<(u64, u64, u64)> {
 /// Run `program` with `args`: whether it succeeded, and what it printed.
 /// `None` when it could not run or did not end.
 async fn call(program: &Path, args: &[&str], env: &[(String, String)]) -> Option<(bool, String)> {
-    let output = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    command
         .args(args)
         .env_clear()
         .envs(env.iter().map(|(name, value)| (name, value)))
@@ -39,9 +41,17 @@ async fn call(program: &Path, args: &[&str], env: &[(String, String)]) -> Option
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .default_signals()
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(WAIT, output).await.ok()?.ok()?;
+        .kill_on_drop(true);
+    // As a conversation's: only the adapter and the program hold the answer's
+    // channel. The command holds the program's ends until it is dropped.
+    let channel = SocketStdio::open(&mut command).ok()?;
+    let mut child = command.spawn().ok()?;
+    channel.attach(&mut child);
+    drop(command);
+    let output = tokio::time::timeout(WAIT, child.wait_with_output())
+        .await
+        .ok()?
+        .ok()?;
     Some((
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),

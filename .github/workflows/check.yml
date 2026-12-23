@@ -325,15 +325,21 @@ jobs:
           PIRC_PROCESS_SCOPE_REQUIRED: '1'
       # The step above runs under the runner's Yama ptrace_scope (1, only a
       # descendant may be attached). The agent's channel must hold with 0 too,
-      # where a process may attach to any other of its account.
+      # where a process may attach to any other of its account; so must a
+      # Claude Code conversation's.
       - name: Agent channel with Yama ptrace_scope 0
         run: |
+          cargo build --locked -p pirc-gateway -p pirc-node
           before="$(sysctl -n kernel.yama.ptrace_scope)"
           sudo sysctl -w kernel.yama.ptrace_scope=0
           cargo test -p pirc-node --test sandbox_linux_agent only_the_node_and_the_agent -- --nocapture
+          cargo test --locked -p pirc-conformance --test claude_code -- --nocapture
           sudo sysctl -w "kernel.yama.ptrace_scope=$before"
         env:
           PIRC_PROCESS_SCOPE_REQUIRED: '1'
+          PIRC_CONFORMANCE_BIN_DIR: target/debug
+          PIRC_CONFORMANCE_REQUIRED: '1'
+          PIRC_CHECKPOINT_NATIVE_REQUIRED: '1'
       # Native checkpoint continuation uses real Gateway/Node/Agent processes;
       # its assertion-based suite runs on macOS too, without Linux snapshots.
       - name: Native checkpoint end-to-end acceptance

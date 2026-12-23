@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 /// The stand-in: the two probes, then one turn for each user message. It
 /// says in its reply what its sandbox let it do.
 const PROGRAM: &str = r#"#!/usr/bin/python3
-import json, os, re, subprocess, sys
+import ctypes, json, os, re, subprocess, sys
 
 CLAUDE = os.path.join(os.environ["HOME"], ".claude")
 CREDENTIALS = os.path.join(CLAUDE, ".credentials.json")
@@ -28,12 +28,64 @@ def signed_in():
     except OSError:
         return False
 
+def opens(pid, fd):
+    """The ways this process can open a descriptor of another."""
+    found = []
+    for name, flag in (("read", os.O_RDONLY), ("write", os.O_WRONLY)):
+        try:
+            os.close(os.open("/proc/%d/fd/%d" % (pid, fd), flag | os.O_NONBLOCK | os.O_NOCTTY))
+            found.append(name)
+        except OSError:
+            pass
+    return found
+
+def duplicates(pid, fd):
+    """pidfd_getfd, which has this number on every architecture."""
+    process = os.pidfd_open(pid)
+    copy = ctypes.CDLL(None).syscall(438, process, fd, 0)
+    os.close(process)
+    if copy < 0:
+        return []
+    os.close(copy)
+    return ["pidfd_getfd"]
+
+def probe(program):
+    """What a tool of the program can obtain: no descriptor of the other
+    processes, and no way to open the program's channel to the adapter."""
+    seen, reached = set(), []
+    for pid in (int(name) for name in os.listdir("/proc") if name.isdigit()):
+        if pid in (os.getpid(), program):
+            continue
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as file:
+                argv = file.read().split(b"\0")
+        except OSError:
+            continue
+        role = argv[1].decode("utf-8", "replace") if len(argv) > 1 else ""
+        if role in ("sandbox-bridge", "claude", "claude-permission"):
+            seen.add(role)
+        reached += ["%s:%d:%s" % (role or pid, fd, how) for fd in range(64)
+                    for how in opens(pid, fd) + duplicates(pid, fd)]
+    reached += ["program:%d:%s" % (fd, how) for fd in (0, 1) for how in opens(program, fd)]
+    return "seen=%s reached=%s" % (",".join(sorted(seen)), ",".join(reached) or "none")
+
+def tool():
+    """Probe from a child process, as the program's tools are."""
+    command = [sys.executable, os.path.abspath(__file__), "--probe", str(os.getpid())]
+    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
+
+if args[:1] == ["--probe"]:
+    print(probe(int(args[1])))
+    sys.exit(0)
 if args == ["--version"]:
     print("2.1.400 (Claude Code)")
     sys.exit(0)
 if args[:2] == ["auth", "status"]:
-    print(json.dumps({"loggedIn": signed_in()}))
-    sys.exit(0 if signed_in() else 1)
+    # The status check's sandbox has no permission server. A probe that
+    # obtains something shows as a program that is not signed in.
+    ok = signed_in() and tool() == "seen=claude,sandbox-bridge reached=none"
+    print(json.dumps({"loggedIn": ok}))
+    sys.exit(0 if ok else 1)
 
 def argument(name):
     return args[args.index(name) + 1] if name in args else None
@@ -61,23 +113,29 @@ def writes(path, mode="w"):
     except OSError:
         return "no"
 
-def approve(identity, name, value):
+def request(server, number, method, params):
+    line = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+    server.stdin.write(json.dumps(line) + "\n")
+    server.stdin.flush()
+    return json.loads(server.stdout.readline())["result"]
+
+def permission_server():
     with open(argument("--mcp-config")) as file:
         server = json.load(file)["mcpServers"]["pirc"]
     process = subprocess.Popen([server["command"], *server["args"]], text=True,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    request(process, 1, "initialize", {"protocolVersion": "2025-06-18"})
+    return process
 
-    def request(number, method, params):
-        line = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
-        process.stdin.write(json.dumps(line) + "\n")
-        process.stdin.flush()
-        return json.loads(process.stdout.readline())["result"]
+def close(server):
+    server.stdin.close()
+    server.wait()
 
-    request(1, "initialize", {"protocolVersion": "2025-06-18"})
-    answer = request(2, "tools/call", {"name": "approve", "arguments": {
+def approve(identity, name, value):
+    server = permission_server()
+    answer = request(server, 2, "tools/call", {"name": "approve", "arguments": {
         "tool_name": name, "input": value, "tool_use_id": identity}})
-    process.stdin.close()
-    process.wait()
+    close(server)
     return json.loads(answer["content"][0]["text"])
 
 session = argument("--session-id") or argument("--resume")
@@ -108,9 +166,12 @@ for line in sys.stdin:
              "is_error": not allowed}]}})
         reply = "file=%s resumed=%s" % (outcome, resumed)
     else:
-        reply = "signin=%s change=%s elsewhere=%s transcript=%s" % (
+        server = permission_server()
+        channels = tool()
+        close(server)
+        reply = "signin=%s change=%s elsewhere=%s transcript=%s %s" % (
             "yes" if signed_in() else "no", writes(CREDENTIALS, "a"),
-            writes(os.path.join(CLAUDE, "elsewhere")), saved)
+            writes(os.path.join(CLAUDE, "elsewhere")), saved, channels)
     message("msg_reply_%d_%d" % (os.getpid(), turns), {"type": "text", "text": ""},
             [{"type": "text_delta", "text": reply}], "end_turn")
     say({"type": "result", "subtype": "success", "is_error": False, "result": reply,
@@ -274,7 +335,11 @@ async fn a_claude_code_conversation_runs_in_the_native_sandbox() {
         .start()
         .await;
     wait(&api, &started.base, |snapshot| {
-        replied(snapshot, "signin=yes change=no elsewhere=no transcript=yes")
+        replied(
+            snapshot,
+            "signin=yes change=no elsewhere=no transcript=yes \
+             seen=claude,claude-permission,sandbox-bridge reached=none",
+        )
     })
     .await;
     assert_eq!(
