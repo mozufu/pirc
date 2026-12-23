@@ -2,7 +2,8 @@
  *
  * Reads nix/module.nix (the nginx virtual host it generates; Nix is NOT
  * evaluated here) and docs/deploy/reverse-proxy.md (nginx and Traefik
- * examples; Caddy appears only as a static-file server) and looks for
+ * examples; Caddy appears only as a static-file server), the nginx example
+ * of docs/deploy/quickstart-linux.md, and looks for
  * anything that would drop, overwrite or limit the X-Pirc-Request request
  * header. It also reads the rules for the two pairing routes without identity
  * (docs/deploy/reverse-proxy.md, "Pairing routes") and fails if they would let
@@ -19,6 +20,7 @@ const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 const files = {
   'nix/module.nix': read('nix/module.nix'),
   'docs/deploy/reverse-proxy.md': read('docs/deploy/reverse-proxy.md'),
+  'docs/deploy/quickstart-linux.md': read('docs/deploy/quickstart-linux.md'),
 };
 console.log('V2b coverage: HEAD', coverage().head);
 
@@ -363,9 +365,11 @@ function traefikLimits(source) {
 function reviewPairingRules() {
   const module = files['nix/module.nix'];
   const doc = files['docs/deploy/reverse-proxy.md'];
+  const quickstart = files['docs/deploy/quickstart-linux.md'];
   const sources = [
     ['nix/module.nix', module, (text) => reviewNginx(text, moduleLocations)],
     ['docs nginx example', doc, (text) => reviewNginx(text, docLocations)],
+    ['quickstart nginx example', quickstart, (text) => reviewNginx(text, docLocations)],
     ['docs Traefik example', doc, reviewTraefik],
   ];
   for (const [label, text, review] of sources) {
@@ -388,14 +392,25 @@ function reviewPairingRules() {
       doc.includes('`PIRC_CLIENT_ADDRESS_HEADER=x-real-ip`'),
     'x-pirc-client-address, x-real-ip',
   );
+  // A paired app sends its token and has no login: without this line forward
+  // auth would turn it away after it paired.
+  const deviceTokens = 'if ($http_authorization ~* "^bearer\\s+pirc_dev_") { return 200; }';
+  results.check(
+    'the nginx examples let a paired device past forward auth, and name the client address',
+    doc.includes(deviceTokens) &&
+      quickstart.includes(deviceTokens) &&
+      quickstart.includes('`PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address`'),
+    'device token line in both, PIRC_CLIENT_ADDRESS_HEADER in the quickstart',
+  );
 
   const stated = {
     module: nginxLimits(moduleLocations(module)),
     nginx: nginxLimits(docLocations(doc)),
+    quickstart: nginxLimits(docLocations(quickstart)),
     traefik: traefikLimits(doc),
   };
   results.check(
-    'the three sources state the same rate limits',
+    'all sources state the same rate limits',
     new Set(Object.values(stated).map((limits) => JSON.stringify([limits.create, limits.claim])))
       .size === 1,
     JSON.stringify(stated.module),

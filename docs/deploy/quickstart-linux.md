@@ -345,9 +345,13 @@ On Compose, read the secret from `deploy/docker/secrets/proxy_secret` instead.
 
 ### nginx
 
-A minimal example for `/etc/nginx/sites-available/pirc` (link it into `sites-enabled`), from the Authelia `auth_request` example in [Reverse proxy](reverse-proxy.md#nginx-authelia-auth_request). It leaves out two routes you do not need yet: phones' device tokens ([Device tokens](reverse-proxy.md#device-tokens)) and `/node/connect` for nodes on other machines (the nodes on this host connect to `127.0.0.1:8787` directly). Add them from the reference when you need them.
+A minimal example for `/etc/nginx/sites-available/pirc` (link it into `sites-enabled`), from the Authelia `auth_request` example in [Reverse proxy](reverse-proxy.md#nginx-authelia-auth_request). It includes what a phone needs: the two [pairing routes](reverse-proxy.md#pairing-routes) and the line that lets [device tokens](reverse-proxy.md#device-tokens) through. It leaves out `/node/connect` for nodes on other machines (the nodes on this host connect to `127.0.0.1:8787` directly). Add it from the reference when you need it.
 
 ```nginx
+# Included in http {}: the rate limits of the two pairing routes, per client address.
+limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
+limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
+
 server {
   listen 443 ssl http2;
   # EDIT: your host name and certificate.
@@ -360,6 +364,8 @@ server {
 
   location = /_pirc_auth {
     internal;
+    # Device tokens: no identity, the gateway checks the token.
+    if ($http_authorization ~* "^bearer\s+pirc_dev_") { return 200; }
     # EDIT if your Authelia listens elsewhere.
     proxy_pass http://127.0.0.1:9091/api/authz/auth-request;
     proxy_pass_request_body off;
@@ -391,6 +397,47 @@ server {
     client_max_body_size 12m;
   }
 
+  # Pairing: an app with no token (reverse-proxy.md, "Pairing routes"). nginx matches the decoded,
+  # normalised path, so both locations forward the route they matched and not
+  # the path as written. \z, not $, which also matches before a final newline.
+  # Keep the second above any regex location of yours that matches /api/.
+  location = /api/pairing/requests {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_create burst=5 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    proxy_pass http://127.0.0.1:8787/api/pairing/requests;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location ~ "^/api/pairing/requests/(?<pairing_id>[A-Za-z0-9_-]{32})/claim\z" {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_claim burst=20 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    rewrite ^ /api/pairing/requests/$pairing_id/claim? break;
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
   # The frame for HTML an agent wrote has headers of its own (reverse-proxy.md).
   location = /sandbox.html {
     auth_request /_pirc_auth;
@@ -413,6 +460,8 @@ server {
   }
 }
 ```
+
+The two pairing locations tell the Gateway the address of the device that asks. Once nginx is reloaded with them, name that header to the Gateway: add `PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address` to `gateway.env` and restart the Gateway. Not before: the Gateway believes what the header says.
 
 Authelia needs an access rule for the host name that applies forward auth (and the login) to it. nginx always overwrites `x-pirc-user` with Authelia's `Remote-User`, so a header sent by a client never reaches the Gateway. Then:
 
@@ -495,7 +544,7 @@ These are the environment checks, in the order you can run them. They cover item
    4. **Models**: the **Main model** is already the Gateway's default model. Choose **Create** (**Create** followed by the pot's name).
 4. **Send a message.** The pot opens, with **Only answers you** in its header. Type in **Message…** and choose **Send**. A reply means the Gateway, the chat node, the sandbox and the model all work.
 
-To use the Android app instead, pair it from the Web app's **Settings → Devices → Pair a new device** ([Device tokens](reverse-proxy.md#device-tokens) shows the proxy route phones need). The phone must reach the Gateway host on your private network over TLS and the proxy must route device-token requests. On the first native launch, a short welcome offers **Language & appearance** (language, appearance, text size and motion effects) and **Get started** goes to pairing. With a camera, **Scan QR code** is primary and **Enter a link manually** expands the paste field; without a scanner, the field is shown directly. A build with optional pairing v2 enabled also offers **Pair with a browser**: approve the device in a signed-in browser, then type the 6-digit code. Success shows **Paired and connected** only after the token is saved and the connection is online. The welcome appears once per install; later launches, unpairing and re-pairing go straight to pairing, and there is no in-app reset (clear app data or reinstall). **Help** on the pairing screen links to this page and the deployment docs. Phone pairing is not yet supported on Compose.
+To use the Android app instead, pair it from the Web app: **Settings → Devices → Pair a phone** shows the Gateway address as a QR code ([Pairing routes](reverse-proxy.md#pairing-routes) shows the proxy rules an app that has no token needs, [Device tokens](reverse-proxy.md#device-tokens) the one a paired phone needs). The phone must reach the Gateway host on your private network over TLS. On the first native launch, a short welcome offers **Language & appearance** (language, appearance, text size and motion effects) and **Get started** goes to pairing. With a camera, **Scan QR code** is primary and **Enter the address manually** opens the fields; without a scanner the fields are shown directly. Press **Continue**, press **Approve** in the signed-in browser that opens, then type the 6-digit code into the app and press **Pair**. **Use a pairing link** is the older second way: a one-time link from **Pair a new device**. Success shows **Paired and connected** only after the token is saved and the connection is online. The welcome appears once per install; later launches, unpairing and re-pairing go straight to pairing, and there is no in-app reset (clear app data or reinstall). **Help** on the pairing screen links to this page and the deployment docs.
 
 ## 7. When something fails
 
