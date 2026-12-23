@@ -616,8 +616,13 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                     title: '${t['name']}',
                     subtitle: t['failing'] == true
                         ? l10n.pushFailing
-                        : web && t['id'] == recordId
-                        ? l10n.pushThisBrowser
+                        : web && t['kind'] == 'web'
+                        // Its name says which browser; this says which push
+                        // service it goes through.
+                        ? [
+                            if (t['id'] == recordId) l10n.pushThisBrowser,
+                            '${t['host']}',
+                          ].join(' · ')
                         : t['id'] == _push?.subscriptionId
                         ? l10n.pushThisDevice
                         : '${t['kind']}',

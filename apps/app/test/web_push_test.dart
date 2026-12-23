@@ -107,8 +107,9 @@ void main() {
       expect(_row(tester).value, isTrue);
       expect(find.text('This browser gets notifications'), findsOneWidget);
       expect(await _record(), contains('"id":"push-1"'));
-      // In the list as this browser, with its preferences and no lock screen.
-      expect(find.text('This browser'), findsNWidgets(2));
+      // In the list as this browser with its push service, with its
+      // preferences and no lock screen.
+      expect(find.text('This browser · push.example.test'), findsOneWidget);
       expect(find.text('Needs you'), findsOneWidget);
       expect(find.text('Quiet hours'), findsWidgets);
       expect(find.text('Times are in Asia/Taipei.'), findsOneWidget);
@@ -380,8 +381,9 @@ void main() {
       );
       await _open(tester, server, browser, saved: subscribed());
       // One of the two targets is this browser; its preferences are shown.
-      expect(find.text('This browser'), findsNWidgets(2));
+      expect(find.text('This browser · push.example.test'), findsOneWidget);
       expect(find.text('Safari · iPhone'), findsOneWidget);
+      expect(find.text('push.example.test'), findsOneWidget);
       expect(find.text('Times are in Asia/Taipei.'), findsOneWidget);
       await tester.tap(find.text('Remove').first);
       await tester.pumpAndSettle();
