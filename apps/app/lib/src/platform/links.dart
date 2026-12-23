@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Links into and out of the app, through the `org.mozufu.pirc/links`
 /// channel (plans/roadmap.md M8 step 2): the `pirc://pair` links that open
-/// the app, and the browser for the pairing v2 approval page. A pairing link
+/// the app (Android), and the browser for the pairing v2 approval page
+/// (Android and macOS). A pairing link
 /// holds a token, so it is never logged.
 abstract interface class AppLinks {
   /// The pairing link that opened the app, or one that arrived before Dart
@@ -78,10 +79,14 @@ class FakeAppLinks implements AppLinks {
   }
 }
 
-/// The links of this platform: Android only. Elsewhere the approval address
-/// is shown to open by hand.
+/// The links of this platform: Android, and macOS for the browser (it
+/// registers no URL scheme, so no link comes in). Elsewhere the approval
+/// address is shown to open by hand.
 final appLinksProvider = Provider<AppLinks?>(
-  (ref) => !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+  (ref) =>
+      !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.macOS)
       ? ChannelAppLinks()
       : null,
 );

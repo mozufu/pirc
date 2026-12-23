@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/scanner.dart';
@@ -90,6 +92,22 @@ void main() {
       );
       expect(calls.single.method, 'openBrowser');
       expect(calls.single.arguments, {'url': 'https://gateway.test/?pair=p1'});
+    });
+
+    test('Android and macOS use it, other platforms none', () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      for (final platform in TargetPlatform.values) {
+        debugDefaultTargetPlatformOverride = platform;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        expect(
+          container.read(appLinksProvider),
+          platform == TargetPlatform.android || platform == TargetPlatform.macOS
+              ? isA<ChannelAppLinks>()
+              : isNull,
+          reason: '$platform',
+        );
+      }
     });
   });
 }

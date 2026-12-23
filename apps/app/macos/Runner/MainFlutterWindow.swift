@@ -10,6 +10,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     AppIconChannel.register(with: flutterViewController.engine.binaryMessenger)
+    LinksChannel.register(with: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
@@ -43,5 +44,45 @@ enum AppIconChannel {
         result(FlutterError(code: "BAD_ARGUMENT", message: "variant is dark or light", details: nil))
       }
     }
+  }
+}
+
+/// Addresses out to the browser (`org.mozufu.pirc/links`): `openBrowser {url}` opens an
+/// http(s) address, such as the pairing approval page. Errors: `INVALID`, `NO_BROWSER`.
+/// The app registers no URL scheme on macOS, so no link comes in and `initialLink`
+/// answers nil.
+enum LinksChannel {
+  private static let maxAddressLength = 4096
+
+  static func register(with messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "org.mozufu.pirc/links", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "initialLink":
+        result(nil)
+      case "openBrowser":
+        let text = (call.arguments as? [String: Any])?["url"] as? String
+        guard let url = text.flatMap(browserAddress) else {
+          result(FlutterError(code: "INVALID", message: "url must be an http or https address", details: nil))
+          return
+        }
+        if NSWorkspace.shared.open(url) {
+          result(nil)
+        } else {
+          result(FlutterError(code: "NO_BROWSER", message: "No app can open this address", details: nil))
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// An address the browser may open: http or https with a host.
+  private static func browserAddress(_ text: String) -> URL? {
+    guard text.count <= maxAddressLength, let url = URL(string: text),
+      let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+      url.host?.isEmpty == false
+    else { return nil }
+    return url
   }
 }
