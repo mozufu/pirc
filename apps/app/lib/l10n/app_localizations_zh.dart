@@ -260,6 +260,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get budgetDismiss => '略過這個申請';
+
+  @override
   String budgetNote(String pot) {
     return '核准只會提高$pot這一期的上限。';
   }

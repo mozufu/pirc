@@ -181,6 +181,7 @@
       }
     }
   },
+  "budgetDismiss": "Dismiss request",
   "budgetNote": "Approving raises {pot}'s limit for the current period only.",
   "@budgetNote": {
     "placeholders": {

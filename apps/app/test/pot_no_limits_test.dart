@@ -38,6 +38,35 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+final _card = find.byKey(const ValueKey('card-budget-b1'));
+final _nothingToRaise = find.textContaining(
+  'there is no limit for an approval to raise',
+);
+
+Finder _inCard(Finder matching) =>
+    find.descendant(of: _card, matching: matching);
+
+/// Butler with an open budget request and [money] left this month (null: no
+/// limit at all); the answers it gets go to [answers].
+FakeGateway _openRequest(
+  ConversationFixture fixture, {
+  required int? money,
+  required List<Object?> answers,
+}) {
+  fixture.pots[0]['budgetLeft'] = {'moneyMicros': money, 'tokens': null};
+  fixture.budget = {...fixture.budget, 'state': 'pending'};
+  final gateway = noLimitsGateway(fixture);
+  gateway.json['GET /api/pots/p-butler'] = (_) => {
+    'pot': fullPotJson(fixture.pots.first, moneyMicros: money, tokens: null),
+  };
+  gateway.json['POST /api/budget-requests/b1/answer'] = (request) {
+    answers.add(request.json);
+    fixture.budget = {...fixture.budget, 'state': 'denied'};
+    return {'budgetRequest': fixture.budget};
+  };
+  return gateway;
+}
+
 bool _on(WidgetTester tester, Finder finder) =>
     tester.widget<PircSwitch>(finder).value;
 
@@ -196,26 +225,83 @@ void main() {
     tester,
   ) async {
     final fixture = ConversationFixture();
-    fixture.pots[0]['budgetLeft'] = {'moneyMicros': null, 'tokens': null};
-    fixture.budget = {...fixture.budget, 'state': 'pending'};
-    final gateway = noLimitsGateway(fixture);
-    gateway.json['GET /api/pots/p-butler'] = (_) => {
-      'pot': fullPotJson(fixture.pots.first, moneyMicros: null, tokens: null),
-    };
+    final answers = <Object?>[];
+    final gateway = _openRequest(fixture, money: null, answers: answers);
     await _pump(tester, gateway, location: '/chat?open=t-butler');
     expect(find.textContaining('Observing · No budget limit'), findsOneWidget);
-    final card = find.byKey(const ValueKey('card-budget-b1'));
-    expect(
-      find.descendant(of: card, matching: find.text('No budget limit')),
-      findsOneWidget,
-    );
-    unawaited(showBudgetRequestSheet(tester.element(card), 'b1'));
+    // An approval has nothing to raise, so only dismissing is offered.
+    expect(_inCard(_nothingToRaise), findsOneWidget);
+    expect(_inCard(find.text('Dismiss request')), findsOneWidget);
+    for (final label in ['Deny', 'Approve', 'Approve another amount']) {
+      expect(_inCard(find.text(label)), findsNothing, reason: label);
+    }
+
+    unawaited(showBudgetRequestSheet(tester.element(_card), 'b1'));
     await tester.pumpAndSettle();
-    expect(find.text('No budget limit'), findsNWidgets(2));
+    expect(find.text('No budget limit'), findsOneWidget);
+    expect(_nothingToRaise, findsNWidgets(2));
+    expect(find.text('Dismiss request'), findsNWidgets(2));
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Approve another amount'), findsNothing);
+
+    await _tap(tester, find.text('Dismiss request').last);
+    expect(answers, [
+      {'answer': 'deny'},
+    ]);
+  });
+
+  testWidgets('dismissing on the card denies the request', (tester) async {
+    final answers = <Object?>[];
+    final gateway = _openRequest(
+      ConversationFixture(),
+      money: null,
+      answers: answers,
+    );
+    await _pump(tester, gateway, location: '/chat?open=t-butler');
+    await _tap(tester, _inCard(find.text('Dismiss request')));
+    expect(answers, [
+      {'answer': 'deny'},
+    ]);
+  });
+
+  testWidgets('a limit turned on again brings the approval back', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    final gateway = _openRequest(fixture, money: null, answers: []);
+    await _pump(tester, gateway, location: '/chat?open=t-butler');
+    expect(_inCard(find.text('Approve')), findsNothing);
+
+    fixture.pots[0]['budgetLeft'] = {'moneyMicros': 5000000, 'tokens': null};
+    gateway.socket('/api/hints')!.push({'type': 'pots_changed'});
+    await tester.pumpAndSettle();
+    for (final label in ['Deny', 'Approve', 'Approve another amount']) {
+      expect(_inCard(find.text(label)), findsOneWidget, reason: label);
+    }
+    expect(find.text('Dismiss request'), findsNothing);
+    expect(_nothingToRaise, findsNothing);
+  });
+
+  testWidgets('an approval the Gateway refuses says why', (tester) async {
+    // The limits went off elsewhere and this device has not heard yet.
+    final gateway = _openRequest(
+      ConversationFixture(),
+      money: 5000000,
+      answers: [],
+    );
+    gateway.json['POST /api/budget-requests/b1/answer'] = (_) => reply(422, {
+      'error': {
+        'code': 'budget_unlimited',
+        'message': 'This pot has no budget limit now.',
+      },
+    });
+    await _pump(tester, gateway, location: '/chat?open=t-butler');
+    await _tap(tester, _inCard(find.text('Approve')));
     expect(
-      find.textContaining('there is no limit for an approval to raise'),
+      _inCard(find.text('This pot has no budget limit now.')),
       findsOneWidget,
     );
+    expect(_inCard(find.text('Approve')), findsOneWidget);
   });
 
   testWidgets('a new pot is created without limits only once confirmed', (

@@ -407,7 +407,9 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
         ? l10n.budgetMoreMoney(usd(micros ?? 0))
         : l10n.budgetMoreTokens(grouped(context, tokens ?? 0));
     final left = pot?.budgetLeft;
-    final leftText = left?.noLimits ?? false
+    // With no limit at all an approval has nothing to raise.
+    final unlimited = left?.noLimits ?? false;
+    final leftText = unlimited
         ? l10n.potNoBudget
         : money
         ? (left?.moneyMicros == null
@@ -433,9 +435,8 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       ],
       note: [
         if (request.contextTrust == 'external') l10n.trustExternalNote,
-        // With no limit at all there is nothing for an approval to raise.
         if (request.pending)
-          left?.noLimits ?? false
+          unlimited
               ? l10n.potNoLimitsApproveNote(potName)
               : l10n.budgetNote(potName),
       ].join('\n\n').nullIfEmpty,
@@ -449,6 +450,12 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
                 ),
                 _ => l10n.answeredApproved,
               },
+            )
+          : unlimited
+          ? OutlinedButton(
+              style: ghostButtonStyle(context),
+              onPressed: _busy ? null : () => _answer('deny'),
+              child: Text(l10n.budgetDismiss),
             )
           : _other
           ? SheetField(

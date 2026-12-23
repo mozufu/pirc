@@ -709,9 +709,10 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
       );
     }
     final left = pot?.budgetLeft;
-    final leftText = left?.noLimits ?? false
-        ? l10n.potNoBudget
-        : money
+    // With no limit at all an approval has nothing to raise: the request can
+    // only be dismissed (denied).
+    final unlimited = left?.noLimits ?? false;
+    final leftText = money
         ? (left?.moneyMicros == null
               ? null
               : l10n.budgetLeftMoney(usd(left!.moneyMicros!)))
@@ -727,30 +728,43 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
         if (request.reason.isNotEmpty) request.reason,
       ].join(' · '),
       meta: [
-        ?leftText,
+        if (unlimited)
+          l10n.potNoLimitsApproveNote(pot?.name ?? '')
+        else
+          ?leftText,
         if (request.contextTrust == 'external') l10n.trustExternalNote,
       ].join('\n'),
       error: _error,
       note: widget.waiting ? l10n.savedStateWaiting : null,
-      actions: _Actions(
-        secondary: _Button(
-          l10n.deny,
-          'ghost',
-          busy ? null : () => _answer('deny'),
-        ),
-        main: _Button(
-          l10n.approve,
-          'primary',
-          busy ? null : () => _answer('approve'),
-        ),
-        extra: _Button(
-          l10n.approveOtherAmount,
-          'plain',
-          busy
-              ? null
-              : () => showBudgetRequestSheet(context, id, otherAmount: true),
-        ),
-      ),
+      actions: unlimited
+          ? _Button(
+              l10n.budgetDismiss,
+              'ghost',
+              busy ? null : () => _answer('deny'),
+            )
+          : _Actions(
+              secondary: _Button(
+                l10n.deny,
+                'ghost',
+                busy ? null : () => _answer('deny'),
+              ),
+              main: _Button(
+                l10n.approve,
+                'primary',
+                busy ? null : () => _answer('approve'),
+              ),
+              extra: _Button(
+                l10n.approveOtherAmount,
+                'plain',
+                busy
+                    ? null
+                    : () => showBudgetRequestSheet(
+                        context,
+                        id,
+                        otherAmount: true,
+                      ),
+              ),
+            ),
     );
   }
 }

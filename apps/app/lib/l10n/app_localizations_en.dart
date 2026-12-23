@@ -266,6 +266,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get budgetDismiss => 'Dismiss request';
+
+  @override
   String budgetNote(String pot) {
     return 'Approving raises $pot\'s limit for the current period only.';
   }

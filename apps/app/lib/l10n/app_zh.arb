@@ -75,6 +75,7 @@
   "budgetMoreTokens": "今天多 {tokens} token",
   "budgetLeftMoney": "本月還剩 {amount}",
   "budgetLeftTokens": "今天還剩 {tokens} token",
+  "budgetDismiss": "略過這個申請",
   "budgetNote": "核准只會提高{pot}這一期的上限。",
   "approve": "核准",
   "approveOtherAmount": "核准其他數量",

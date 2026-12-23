@@ -548,6 +548,12 @@ abstract class AppLocalizations {
   /// **'{tokens} tokens left today'**
   String budgetLeftTokens(String tokens);
 
+  /// No description provided for @budgetDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss request'**
+  String get budgetDismiss;
+
   /// No description provided for @budgetNote.
   ///
   /// In en, this message translates to:
