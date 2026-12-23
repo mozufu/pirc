@@ -118,6 +118,21 @@ void main() {
     expect(code, contains('response.redirected'));
   });
 
+  test('ending push forgets what the worker remembers, where it keeps it', () {
+    final worker = File('web/sw.js').readAsStringSync();
+    final page = File('lib/src/platform/web_push_web.dart').readAsStringSync();
+    for (final (inWorker, inPage) in [
+      ("const MEMORY = 'pirc-push-v1';", "const _memory = 'pirc-push-v1';"),
+      (
+        "const ANSWERED_KEY = '__pirc_push__/answered/';",
+        "const _answered = '__pirc_push__/answered/';",
+      ),
+    ]) {
+      expect(worker, contains(inWorker));
+      expect(page, contains(inPage));
+    }
+  });
+
   test('mirrored fallback fonts carry their licence', () {
     final fonts = Directory('web/fonts');
     final license = File('web/fonts/LICENSE.txt').readAsStringSync();

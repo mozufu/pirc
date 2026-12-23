@@ -17,6 +17,7 @@ import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
 import 'first_run/first_run.dart';
 import 'first_run/onboarding_avatar.dart';
 import 'notifications/notification_open.dart';
+import 'notifications/web_push_controller.dart';
 import 'platform/app_icon.dart';
 import 'platform/shell_worker.dart';
 import 'preferences.dart';
@@ -71,6 +72,9 @@ class PircApp extends ConsumerWidget {
     // where the Gateway is (Android).
     ref.listen(notificationTapsProvider, (_, _) {});
     ref.listen(backgroundTargetProvider, (_, _) {});
+    // Keeps this browser's Web Push in step with the sign-in, the account and
+    // "This is a shared computer" (the Web build).
+    ref.listen(webPushProvider, (_, _) {});
     final textScale = ref.watch(textScaleProvider);
     final motionPreference = ref.watch(motionPreferenceProvider);
     final haptics = ref.watch(hapticsProvider);

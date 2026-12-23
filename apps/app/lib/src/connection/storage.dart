@@ -61,6 +61,10 @@ abstract final class PrefKeys {
   /// Web only: this is a shared computer, so saved answers stay in memory.
   static const sharedComputer = 'sharedComputer';
 
+  /// Web only: the account that turned Web Push on here, the ID the Gateway
+  /// gave this browser's subscription ("this browser") and its endpoint.
+  static const webPush = 'webPush';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';

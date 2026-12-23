@@ -7,12 +7,16 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
+import '../notifications/web_push_controller.dart';
 import '../platform/notifications.dart';
 import '../platform/push.dart';
+import '../platform/web_push.dart';
 import 'settings_widgets.dart';
+import 'web_push_group.dart';
 
 /// `GET /api/push`: the push targets the Gateway knows.
 final pushTargetsProvider = FutureProvider.autoDispose<Map<String, Object?>>(
@@ -34,7 +38,9 @@ const _defaultLevels = {
 /// phone's push (on or off, the UnifiedPush distributor, "Send test"), its
 /// preferences at the Gateway (the four levels, the summary time, quiet
 /// hours, the lock screen), the notification permission and the quick-reply
-/// overlay switch. Every platform lists where notifications go.
+/// overlay switch. On the Web this browser's Web Push takes the place of the
+/// UnifiedPush group, with the same preferences but no lock screen setting.
+/// Every platform lists where notifications go.
 ///
 /// Preferences are saved one change at a time with the target's revision; a
 /// change made elsewhere meanwhile shows the current values and says so.
@@ -93,6 +99,14 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
     unawaited(_loadPush());
     unawaited(_loadSystem());
+    // The browser's settings may have changed since it was read last.
+    if (ref.read(webPushPlatformProvider) != null) {
+      unawaited(
+        Future.microtask(() {
+          if (mounted) return ref.read(webPushProvider.notifier).sync();
+        }),
+      );
+    }
   }
 
   @override
@@ -169,6 +183,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       if (!mounted) return;
       await _refreshPushState();
       if (!mounted) return;
+      if (ref.read(webPushPlatformProvider) != null) {
+        await ref.read(webPushProvider.notifier).sync();
+        if (!mounted) return;
+      }
       setState(() {
         _failure = null;
         _failureUnknown = false;
@@ -291,8 +309,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       final unknown = error is TransportException;
       // There is no receipt route for a test push; the warning asks the
       // person to check this phone rather than claiming it arrived.
+      final web = ref.read(webPushPlatformProvider) != null;
       _fail(
-        unknown ? l10n.pushTestUnknown : l10n.pushTestFailed,
+        unknown
+            ? (web ? l10n.pushWebTestUnknown : l10n.pushTestUnknown)
+            : l10n.pushTestFailed,
         unknown: unknown,
         retry: unknown ? null : _sendTest,
       );
@@ -377,8 +398,13 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   /// Removes one target; the page reads the list again after success or
   /// failure. An unknown removal blocks the next removal until a check reads.
+  /// Removing this browser turns its Web Push off, the browser's side too.
   Future<void> _removeTarget(String id) async {
     if (!mounted || _removing.contains(id) || _blocked) return;
+    if (ref.read(webPushProvider).record?.id == id) {
+      await ref.read(webPushProvider.notifier).disable();
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     setState(() {
       _removing.add(id);
@@ -408,8 +434,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   }
 
   /// This phone's target: the newer of the listed one and the last saved.
-  Map<String, Object?>? _target(List<Map<String, Object?>> targets) {
-    final id = _push?.subscriptionId;
+  Map<String, Object?>? _target(
+    List<Map<String, Object?>> targets,
+    String? id,
+  ) {
     if (id == null) return null;
     final listed = targets.where((t) => t['id'] == id).firstOrNull;
     final saved = _saved;
@@ -425,6 +453,18 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(pushTargetsProvider);
     final android = ref.watch(pushPlatformProvider) != null;
+    final web = ref.watch(webPushPlatformProvider) != null;
+    final browser = web ? ref.watch(webPushProvider) : const WebPushState();
+    final data = value.value;
+    final webStatus = browser.status(
+      shared: ref.watch(sharedComputerProvider),
+      publicKey: data?['publicKey'] as String?,
+      targets: data == null
+          ? null
+          : {for (final t in _targets(data)) '${t['id']}'},
+    );
+    // This browser's target, once it really gets notifications.
+    final browserId = webStatus == WebPushStatus.on ? browser.record?.id : null;
     final List<Widget> children = [
       if (_failure != null)
         Padding(
@@ -446,8 +486,29 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 : _failureRetry,
           ),
         ),
+      // Outside the list's states: push can be turned off while the Gateway
+      // cannot be reached.
+      if (web)
+        WebPushGroup(
+          status: webStatus,
+          publicKey: data?['publicKey'] as String?,
+          lastDelivered:
+              (_target(
+                        data == null ? const [] : _targets(data),
+                        browserId,
+                      )?['lastSuccessAt']
+                      as num?)
+                  ?.toInt(),
+        ),
       ...switch (value) {
-        AsyncValue(:final value?) => _page(context, value, android),
+        AsyncValue(:final value?) => _page(
+          context,
+          value,
+          android: android,
+          web: web,
+          browserId: browserId,
+          recordId: browser.record?.id,
+        ),
         AsyncValue(:final error?) when error is! NotConnected => [
           SettingsErrorState(
             message: l10n.listFailed,
@@ -461,17 +522,22 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     return SettingsPage(title: l10n.settingsNotifications, children: children);
   }
 
+  static List<Map<String, Object?>> _targets(Map<String, Object?> data) => [
+    for (final t in (data['subscriptions'] as List? ?? const []))
+      if (t is Map) t.cast<String, Object?>(),
+  ];
+
   List<Widget> _page(
     BuildContext context,
-    Map<String, Object?> data,
-    bool android,
-  ) {
+    Map<String, Object?> data, {
+    required bool android,
+    required bool web,
+    required String? browserId,
+    required String? recordId,
+  }) {
     final l10n = AppLocalizations.of(context);
-    final targets = [
-      for (final t in (data['subscriptions'] as List? ?? const []))
-        if (t is Map) t.cast<String, Object?>(),
-    ];
-    final target = _target(targets);
+    final targets = _targets(data);
+    final target = _target(targets, web ? browserId : _push?.subscriptionId);
     final blocked = _blocked;
     return [
       if (android) ...[
@@ -509,7 +575,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               icon: LucideIcons.circleAlert,
             ),
           ),
-        if (target != null) ..._preferences(context, target),
+        if (target != null) ..._preferences(context, target, lockScreen: true),
         KeyedSubtree(
           key: const ValueKey('push-permission'),
           child: _permissionGroup(context),
@@ -518,6 +584,18 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           key: const ValueKey('push-style'),
           child: _styleGroup(context),
         ),
+      ],
+      if (web) ...[
+        if (_conflict)
+          KeyedSubtree(
+            key: const ValueKey('push-conflict'),
+            child: SettingsNote(
+              l10n.pushConflict,
+              icon: LucideIcons.circleAlert,
+            ),
+          ),
+        // A browser has no lock screen setting of its own.
+        if (target != null) ..._preferences(context, target, lockScreen: false),
       ],
       KeyedSubtree(
         key: const ValueKey('push-targets'),
@@ -538,6 +616,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                     title: '${t['name']}',
                     subtitle: t['failing'] == true
                         ? l10n.pushFailing
+                        : web && t['id'] == recordId
+                        ? l10n.pushThisBrowser
                         : t['id'] == _push?.subscriptionId
                         ? l10n.pushThisDevice
                         : '${t['kind']}',
@@ -636,7 +716,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     );
   }
 
-  List<Widget> _preferences(BuildContext context, Map<String, Object?> target) {
+  List<Widget> _preferences(
+    BuildContext context,
+    Map<String, Object?> target, {
+    required bool lockScreen,
+  }) {
     final l10n = AppLocalizations.of(context);
     final levels = {
       ..._defaultLevels,
@@ -772,48 +856,50 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           ],
         ),
       ),
-      KeyedSubtree(
-        key: const ValueKey('pref-lock'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            GroupLabel(l10n.pushLockScreen),
-            GroupedList(
-              children: [
-                SettingsControlRow(
-                  title: l10n.pushLockScreenShows,
-                  control: PircSelectField<String>(
-                    key: const Key('lock-screen'),
-                    variant: PircSelectFieldVariant.settings,
-                    value: lock,
-                    hint: l10n.pushChooseDistributor,
-                    title: l10n.pushLockScreen,
-                    closeLabel: l10n.close,
-                    enabled: enabled,
-                    onChanged: (value) {
-                      if (value != lock) _save(target, lockScreen: value);
-                    },
-                    options: [
-                      for (final (value, label) in [
-                        ('hidden', l10n.pushLockHidden),
-                        ('title', l10n.pushLockTitle),
-                        ('full', l10n.pushLockFull),
-                      ])
-                        PircSelectOption<String>(value: value, label: label),
-                    ],
+      if (lockScreen) ...[
+        KeyedSubtree(
+          key: const ValueKey('pref-lock'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GroupLabel(l10n.pushLockScreen),
+              GroupedList(
+                children: [
+                  SettingsControlRow(
+                    title: l10n.pushLockScreenShows,
+                    control: PircSelectField<String>(
+                      key: const Key('lock-screen'),
+                      variant: PircSelectFieldVariant.settings,
+                      value: lock,
+                      hint: l10n.pushChooseDistributor,
+                      title: l10n.pushLockScreen,
+                      closeLabel: l10n.close,
+                      enabled: enabled,
+                      onChanged: (value) {
+                        if (value != lock) _save(target, lockScreen: value);
+                      },
+                      options: [
+                        for (final (value, label) in [
+                          ('hidden', l10n.pushLockHidden),
+                          ('title', l10n.pushLockTitle),
+                          ('full', l10n.pushLockFull),
+                        ])
+                          PircSelectOption<String>(value: value, label: label),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
-      // Android uses the public version only while its own lock screen
-      // setting hides sensitive content.
-      KeyedSubtree(
-        key: const ValueKey('pref-lock-note'),
-        child: SettingsNote(l10n.pushLockScreenNote),
-      ),
+        // Android uses the public version only while its own lock screen
+        // setting hides sensitive content.
+        KeyedSubtree(
+          key: const ValueKey('pref-lock-note'),
+          child: SettingsNote(l10n.pushLockScreenNote),
+        ),
+      ],
       if ('${target['timeZone'] ?? ''}'.isNotEmpty)
         KeyedSubtree(
           key: const ValueKey('pref-timezone'),

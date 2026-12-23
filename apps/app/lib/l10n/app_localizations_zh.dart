@@ -1804,6 +1804,85 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get pushThisBrowser => '這個瀏覽器';
+
+  @override
+  String get pushWebOn => '這個瀏覽器會收到通知';
+
+  @override
+  String get pushWebOff => '這個瀏覽器不會收到通知';
+
+  @override
+  String get pushWebAsking => '正在等你回答瀏覽器的詢問…';
+
+  @override
+  String get pushWebTurningOn => '正在開啟…';
+
+  @override
+  String get pushWebTurningOff => '正在關閉…';
+
+  @override
+  String get pushWebShared =>
+      '共用電腦上不開啟：通知會顯示名稱和訊息內容，關閉分頁後仍會送達。要使用通知，請到「設定 → 帳號與這台裝置」關閉「這是共用電腦」。';
+
+  @override
+  String get pushWebInsecure => '通知需要 https。請用 pirc 的 https 網址開啟。';
+
+  @override
+  String get pushWebHomeScreen =>
+      '在 iPhone 和 iPad 上，只有加入主畫面的 pirc 能收到通知（需 iOS 16.4 以上）。請從分享選單加入主畫面，再從主畫面開啟。';
+
+  @override
+  String get pushWebUnsupported => '這個瀏覽器不支援 Web Push。無痕視窗也可能停用它。';
+
+  @override
+  String get pushWebBlocked => '瀏覽器封鎖了這個網站的通知。只能在瀏覽器的網站設定中重新允許。';
+
+  @override
+  String get pushWebDismissed => '沒有允許通知。請重試並選擇允許。';
+
+  @override
+  String get pushWebUnanswered => '瀏覽器沒有回應。請查看網址列附近的權限詢問，再重試。';
+
+  @override
+  String get pushWebNoWorker => 'pirc 的背景服務沒有在這個瀏覽器執行。請重新載入頁面後再重試。';
+
+  @override
+  String get pushWebSubscribeFailed =>
+      '瀏覽器無法向它的推播服務註冊。請確認網路後重試。有些瀏覽器會在隱私權設定中封鎖推播服務。';
+
+  @override
+  String get pushWebGatewayRefused => 'Gateway 沒有接受這個瀏覽器。請重試。';
+
+  @override
+  String get pushWebGatewayUnknown => '不確定 Gateway 是否收到這個瀏覽器的訂閱。請重試。';
+
+  @override
+  String get pushWebTurnOffFailed => '瀏覽器無法關閉通知。請重試，或在瀏覽器設定中封鎖這個網站的通知。';
+
+  @override
+  String get pushWebStillListed =>
+      '這個瀏覽器不會再收到通知，但無法告知 Gateway，它可能仍列著這個瀏覽器。通知送不到時 Gateway 會自行移除，也可以在「通知送到哪裡」移除。';
+
+  @override
+  String get pushWebDropped => '瀏覽器已捨棄這個訂閱。請重新開啟通知。';
+
+  @override
+  String get pushWebKeyChanged => 'Gateway 的推播金鑰已變更，這個訂閱無法再使用。請重新開啟通知。';
+
+  @override
+  String get pushWebGone => 'Gateway 已沒有這個瀏覽器。請重新開啟通知。';
+
+  @override
+  String get pushWebUnconfirmed => 'Gateway 尚未確認這個瀏覽器。請重試。';
+
+  @override
+  String get pushWebTurnOnAgain => '重新開啟';
+
+  @override
+  String get pushWebTestUnknown => '不確定測試通知是否已送出。請確認這個瀏覽器的通知。';
+
+  @override
   String get pushPermissionTitle => '權限';
 
   @override

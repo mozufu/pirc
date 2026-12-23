@@ -1872,6 +1872,99 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get pushThisBrowser => 'This browser';
+
+  @override
+  String get pushWebOn => 'This browser gets notifications';
+
+  @override
+  String get pushWebOff => 'This browser gets no notifications';
+
+  @override
+  String get pushWebAsking => 'Waiting for your answer to the browser…';
+
+  @override
+  String get pushWebTurningOn => 'Turning on…';
+
+  @override
+  String get pushWebTurningOff => 'Turning off…';
+
+  @override
+  String get pushWebShared =>
+      'Off on a shared computer: notifications show names and message text, and arrive after the tab is closed. To use them, turn off \"This is a shared computer\" in Settings → Account and this device.';
+
+  @override
+  String get pushWebInsecure =>
+      'Notifications need https. Open pirc at its https address.';
+
+  @override
+  String get pushWebHomeScreen =>
+      'On iPhone and iPad, notifications work only in pirc added to the Home Screen (iOS 16.4 or later). Add it from the Share menu, then open it from the Home Screen.';
+
+  @override
+  String get pushWebUnsupported =>
+      'This browser does not support Web Push. A private window can also turn it off.';
+
+  @override
+  String get pushWebBlocked =>
+      'The browser blocks notifications from this site. Only the site settings of the browser can allow them again.';
+
+  @override
+  String get pushWebDismissed =>
+      'Notifications were not allowed. Try again and choose to allow them.';
+
+  @override
+  String get pushWebUnanswered =>
+      'The browser did not answer. Look for its permission question near the address bar, then try again.';
+
+  @override
+  String get pushWebNoWorker =>
+      'pirc\'s background service is not running in this browser. Reload the page, then try again.';
+
+  @override
+  String get pushWebSubscribeFailed =>
+      'The browser could not register with its push service. Check the network and try again. Some browsers block push services in their privacy settings.';
+
+  @override
+  String get pushWebGatewayRefused =>
+      'The Gateway did not accept this browser. Try again.';
+
+  @override
+  String get pushWebGatewayUnknown =>
+      'Not sure the Gateway got this browser\'s subscription. Try again.';
+
+  @override
+  String get pushWebTurnOffFailed =>
+      'The browser could not turn notifications off. Try again, or block notifications from this site in the browser\'s settings.';
+
+  @override
+  String get pushWebStillListed =>
+      'This browser gets no more notifications, but the Gateway could not be told and may still list it. The Gateway drops it when a notification cannot be delivered, or you can remove it under \"Where notifications go\".';
+
+  @override
+  String get pushWebDropped =>
+      'The browser dropped this subscription. Turn notifications on again.';
+
+  @override
+  String get pushWebKeyChanged =>
+      'The Gateway\'s push key changed, so this subscription no longer works. Turn notifications on again.';
+
+  @override
+  String get pushWebGone =>
+      'The Gateway no longer has this browser. Turn notifications on again.';
+
+  @override
+  String get pushWebUnconfirmed =>
+      'The Gateway has not confirmed this browser yet. Try again.';
+
+  @override
+  String get pushWebTurnOnAgain => 'Turn on again';
+
+  @override
+  String get pushWebTestUnknown =>
+      'Not sure the test notification was sent. Check this browser\'s notifications.';
+
+  @override
   String get pushPermissionTitle => 'Permission';
 
   @override

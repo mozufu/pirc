@@ -13,8 +13,36 @@ class PushApi {
   Future<Map<String, Object?>> status() async =>
       object(await api.get('/api/push')) ?? const {};
 
+  /// `POST /api/push/subscriptions` for a browser (`kind: web`). A
+  /// subscription the Gateway already has under this account keeps its ID and
+  /// preferences. Returns the target.
+  Future<Map<String, Object?>> subscribeBrowser({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+    required String name,
+  }) async {
+    final reply = await api.post('/api/push/subscriptions', {
+      'endpoint': endpoint,
+      'keys': {'p256dh': p256dh, 'auth': auth},
+      'kind': 'web',
+      'name': name,
+    });
+    return object(field(reply, 'subscription')) ?? const {};
+  }
+
   Future<void> remove(String id) => api.json(
     ApiRequest('DELETE', '/api/push/subscriptions', json: {'id': id}),
+  );
+
+  /// Removes the target of [endpoint], for a browser that does not know the
+  /// ID its subscription got.
+  Future<void> removeEndpoint(String endpoint) => api.json(
+    ApiRequest(
+      'DELETE',
+      '/api/push/subscriptions',
+      json: {'endpoint': endpoint},
+    ),
   );
 
   /// `PATCH /api/push/subscriptions/{id}`: changes one target's
