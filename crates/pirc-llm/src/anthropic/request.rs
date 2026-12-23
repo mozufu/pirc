@@ -29,11 +29,18 @@ pub fn supports_adaptive_thinking(model_id: &str) -> bool {
     .any(|part| model_id.contains(part))
 }
 
+/// Whether the model takes adaptive thinking: the catalog says so with
+/// `forceAdaptiveThinking`, and the ID list covers configurations without it.
+fn uses_adaptive_thinking(model: &PiModel) -> bool {
+    truthy(model.compat.get("forceAdaptiveThinking")) || supports_adaptive_thinking(&model.id)
+}
+
 /// Resolve compatibility coercion once; JSON extensions remain in PiModel.
 #[derive(Clone, Copy)]
 struct Compat {
     eager_tool_input_streaming: bool,
     long_cache_retention: bool,
+    cache_control_on_tools: bool,
 }
 
 impl Compat {
@@ -43,6 +50,7 @@ impl Compat {
         Self {
             eager_tool_input_streaming: flag("supportsEagerToolInputStreaming"),
             long_cache_retention: flag("supportsLongCacheRetention"),
+            cache_control_on_tools: flag("supportsCacheControlOnTools"),
         }
     }
 }
@@ -105,7 +113,7 @@ pub fn prepare(
     if !tools.is_empty() && !compat.eager_tool_input_streaming {
         betas.push(FINE_GRAINED_TOOL_STREAMING_BETA);
     }
-    if !supports_adaptive_thinking(&model.id) {
+    if !uses_adaptive_thinking(model) {
         betas.push(INTERLEAVED_THINKING_BETA);
     }
     let key = options.api_key.as_str();
@@ -221,14 +229,15 @@ fn build_params(
     }
     if !tools.is_empty() {
         let eager = compat.eager_tool_input_streaming;
+        let cached = compat.cache_control_on_tools.then_some(&cache_control);
         params.insert(
             "tools".to_owned(),
-            Value::Array(convert_tools(tools, eager, &cache_control)),
+            Value::Array(convert_tools(tools, eager, cached)),
         );
     }
     if model.reasoning {
         if options.thinking_enabled {
-            if supports_adaptive_thinking(&model.id) {
+            if uses_adaptive_thinking(model) {
                 params.insert(
                     "thinking".to_owned(),
                     json!({ "type": "adaptive", "display": "summarized" }),
@@ -247,8 +256,12 @@ fn build_params(
                     json!({ "type": "enabled", "budget_tokens": budget, "display": "summarized" }),
                 );
             }
-        } else {
+        } else if model.level_map("off") != Some(None) {
             params.insert("thinking".to_owned(), json!({ "type": "disabled" }));
+        } else if uses_adaptive_thinking(model) {
+            // `off: null`: the model cannot stop thinking and refuses
+            // `disabled`, so ask for the least effort instead.
+            params.insert("output_config".to_owned(), json!({ "effort": "low" }));
         }
     }
     if let Some(choice) = options.tool_choice {
@@ -443,7 +456,7 @@ fn convert_assistant(content: &[AssistantContent]) -> Vec<Value> {
     blocks
 }
 
-fn convert_tools(tools: &[ToolSpec], eager: bool, cache_control: &Value) -> Vec<Value> {
+fn convert_tools(tools: &[ToolSpec], eager: bool, cache_control: Option<&Value>) -> Vec<Value> {
     tools
         .iter()
         .enumerate()
@@ -463,7 +476,7 @@ fn convert_tools(tools: &[ToolSpec], eager: bool, cache_control: &Value) -> Vec<
                     "required": present(schema.get("required")).cloned().unwrap_or_else(|| json!([])),
                 }),
             );
-            if index == tools.len() - 1 {
+            if let Some(cache_control) = cache_control.filter(|_| index == tools.len() - 1) {
                 out.insert("cache_control".to_owned(), cache_control.clone());
             }
             Value::Object(out)
@@ -488,6 +501,112 @@ mod tests {
         assert!(supports_adaptive_thinking("anthropic/claude-sonnet-4.6"));
         assert!(!supports_adaptive_thinking("claude-sonnet-4-5"));
     }
+    fn model(id: &str, compat: Value, map: Value) -> PiModel {
+        PiModel {
+            id: id.to_owned(),
+            api: "anthropic-messages".to_owned(),
+            provider: "anthropic".to_owned(),
+            base_url: "http://localhost".to_owned(),
+            reasoning: true,
+            thinking_level_map: serde_json::from_value(map).expect("map"),
+            input: vec![],
+            headers: Default::default(),
+            compat: serde_json::from_value(compat).expect("compat"),
+        }
+    }
+
+    /// The request for one tool, with thinking at `effort` or off.
+    fn request(model: &PiModel, effort: Option<&str>) -> (HttpRequest, Map<String, Value>) {
+        let tool = ToolSpec {
+            name: "read".to_owned(),
+            description: String::new(),
+            parameters: Map::new(),
+        };
+        let options = Options {
+            api_key: "key".to_owned(),
+            max_tokens: 8_000,
+            model_max_tokens: 64_000,
+            thinking_enabled: effort.is_some(),
+            effort: effort.map(str::to_owned),
+            thinking_budget_tokens: 2_048,
+            tool_choice: None,
+            headers: vec![],
+            long_cache_retention: false,
+        };
+        let request = prepare(model, "system", &[], &[tool], &options, &|_| None).expect("request");
+        let body = request.body.clone();
+        (request, body)
+    }
+
+    #[test]
+    fn force_adaptive_thinking_replaces_the_token_budget() {
+        // An ID the list does not know, as every newer model is.
+        let newer = model(
+            "claude-sonnet-5-6",
+            json!({ "forceAdaptiveThinking": true }),
+            json!({}),
+        );
+        let (sent, body) = request(&newer, Some("high"));
+        assert_eq!(
+            body["thinking"],
+            json!({ "type": "adaptive", "display": "summarized" })
+        );
+        assert_eq!(body["output_config"], json!({ "effort": "high" }));
+        assert_eq!(sent.headers.get("anthropic-beta"), None);
+
+        let older = model("claude-sonnet-4-5", json!({}), json!({}));
+        let (sent, body) = request(&older, Some("high"));
+        assert_eq!(body["thinking"]["type"], "enabled");
+        assert_eq!(body["thinking"]["budget_tokens"], 2_048);
+        assert_eq!(
+            sent.headers.get("anthropic-beta"),
+            Some(INTERLEAVED_THINKING_BETA)
+        );
+    }
+
+    #[test]
+    fn a_model_that_cannot_stop_thinking_is_never_sent_disabled() {
+        let always = model(
+            "claude-opus-5-6",
+            json!({ "forceAdaptiveThinking": true }),
+            json!({ "off": null }),
+        );
+        let (_, body) = request(&always, None);
+        assert_eq!(body.get("thinking"), None);
+        assert_eq!(body["output_config"], json!({ "effort": "low" }));
+
+        let budgeted = model("third-party", json!({}), json!({ "off": null }));
+        let (_, body) = request(&budgeted, None);
+        assert_eq!(body.get("thinking"), None);
+        assert_eq!(body.get("output_config"), None);
+
+        let stoppable = model(
+            "claude-sonnet-5",
+            json!({ "forceAdaptiveThinking": true }),
+            json!({}),
+        );
+        let (_, body) = request(&stoppable, None);
+        assert_eq!(body["thinking"], json!({ "type": "disabled" }));
+        assert_eq!(body.get("output_config"), None);
+    }
+
+    #[test]
+    fn tools_carry_cache_control_only_where_the_endpoint_takes_it() {
+        let supported = model("m", json!({}), json!({}));
+        let (_, body) = request(&supported, None);
+        assert_eq!(body["tools"][0]["cache_control"]["type"], "ephemeral");
+
+        let unsupported = model(
+            "m",
+            json!({ "supportsCacheControlOnTools": false }),
+            json!({}),
+        );
+        let (_, body) = request(&unsupported, None);
+        assert_eq!(body["tools"][0].get("cache_control"), None);
+        // The system prompt stays cached.
+        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+    }
+
     #[test]
     fn typed_compat_preserves_absent_null_and_truthy_extensions() {
         let mut model = PiModel {
