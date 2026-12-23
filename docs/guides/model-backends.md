@@ -25,8 +25,20 @@ still names it keeps that name and is refused as unavailable until you choose
 another; only the fallbacks you configured yourself (a pot's fallback models, or
 a role's model patterns) take over.
 
-The catalog also carries each model's public price, including the higher rates
-some providers charge for long prompts, for the usage page and pot budgets.
+The app shows such a model as **Unavailable** while its provider is served. When
+nothing of the provider is served, because its account is signed out or the
+provider is no longer set up, it shows **Not connected**. Until the model list
+has been read, it says neither.
+
+The catalog also carries each model's public price, for the usage page and pot
+budgets. Some providers charge more for a long prompt: once the prompt, cached
+tokens included, passes the threshold, the whole request is priced at the higher
+rates. A budget sets aside the highest price a request can reach and settles at
+the rate that applied.
+
+A `cost` on a model in `models.json` is used in place of the catalog's and is
+checked. An invalid one stops the Gateway at startup, and a reload keeps the
+previous providers ([model prices](../deploy/gateway.md#model-backends)).
 
 | Provider catalog        | Models |
 | ----------------------- | -----: |
