@@ -331,15 +331,20 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
   ]);
   const portFile = path.join(profileDir, 'DevToolsActivePort');
   const deadline = Date.now() + 30000;
-  while (!existsSync(portFile)) {
+  // The file can be seen before the browser has written both of its lines.
+  const lines = () =>
+    existsSync(portFile) ? readFileSync(portFile, 'utf8').trim().split('\n') : [];
+  let written = lines();
+  while (written.length < 2) {
     if (exited()) throw new Error('the browser exited during startup');
     if (Date.now() > deadline) {
       child.kill('SIGKILL');
       throw new Error('the browser did not open its debugging port');
     }
     await sleep(50);
+    written = lines();
   }
-  const [port, socketPath] = readFileSync(portFile, 'utf8').trim().split('\n');
+  const [port, socketPath] = written;
   const socket = new WebSocket(`ws://127.0.0.1:${port}${socketPath}`);
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
