@@ -495,6 +495,10 @@ export function isAnonymousPairingRoute(method, url) {
  *  - `anonymousPairing`: forward the two pairing routes as the proxy rule
  *    does (`isAnonymousPairingRoute`): no identity, no management or cookie
  *    header, the path without its query;
+ *  - `clientAddress`: a function of the request giving the client's address,
+ *    which the adapter states in `x-pirc-client-address` on the pairing
+ *    routes, replacing what the client sent; without it the header passes as
+ *    a proxy that does not know it lets it pass;
  *  - `identity` without a `user`: the adapter adds no identity to anything,
  *    which is what a signed-out client's request would look like if the
  *    proxy passed it on.
@@ -509,6 +513,7 @@ export async function startAdapter({
   rewriteHostOrigin = true,
   originOf = 'any',
   anonymousPairing = false,
+  clientAddress,
 }) {
   let ownOrigin;
   const target = new URL(gateway);
@@ -540,6 +545,7 @@ export async function startAdapter({
     if (!/^\/(api|node)\//.test(req.url) && fallback) return fallback(req, res);
     const anonymous = anonymousPairing && isAnonymousPairingRoute(req.method, req.url);
     const headers = headersFor(req.headers, anonymous);
+    if (anonymous && clientAddress) headers['x-pirc-client-address'] = clientAddress(req);
     const path = anonymous ? req.url.split('?', 1)[0] : req.url;
     const outgoing = httpRequest(
       { hostname: target.hostname, port: target.port, method: req.method, path, headers },

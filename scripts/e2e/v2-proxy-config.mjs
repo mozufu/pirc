@@ -254,6 +254,11 @@ function reviewNginx(source, parse) {
     need(identity === '""', 'the identity header is passed on');
     need(header(body, 'X-Pirc-Management') === '""', 'X-Pirc-Management is passed on');
     need(header(body, 'Cookie') === '""', 'Cookie is passed on');
+    // Replaced with what the proxy sees, not appended to what was sent.
+    need(
+      header(body, 'X-Pirc-Client-Address') === '$remote_addr',
+      "the client's address is not stated by the proxy",
+    );
     need(/include [^;]*proxy-secret[^;]*;/.test(body), 'no proxy secret');
     need(header(body, 'Authorization') === undefined, 'Authorization is changed');
     for (const forwarded of ['Host', 'Origin', 'X-Forwarded-Proto', 'X-Forwarded-For'])
@@ -335,6 +340,8 @@ function reviewTraefik(source) {
     need(/X-Pirc-Proxy-Secret: '<secret>'/.test(all), 'no proxy secret');
     need(/maxRequestBodyBytes: 4096\b/.test(all), 'body limit');
     need(/rateLimit:/.test(all), 'no rate limit');
+    // Traefik sets X-Real-Ip itself; a middleware must not set it.
+    need(!/X-Real-Ip:/i.test(all), "the client's address is overwritten");
   }
   return problems;
 }
@@ -370,6 +377,18 @@ function reviewPairingRules() {
     );
   }
 
+  results.check(
+    'nix/module.nix names the header it sets for the Gateway',
+    /PIRC_CLIENT_ADDRESS_HEADER = "x-pirc-client-address";/.test(module),
+    'PIRC_CLIENT_ADDRESS_HEADER = "x-pirc-client-address"',
+  );
+  results.check(
+    'docs name the Gateway setting for the nginx and Traefik examples',
+    doc.includes('`PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address`') &&
+      doc.includes('`PIRC_CLIENT_ADDRESS_HEADER=x-real-ip`'),
+    'x-pirc-client-address, x-real-ip',
+  );
+
   const stated = {
     module: nginxLimits(moduleLocations(module)),
     nginx: nginxLimits(docLocations(doc)),
@@ -392,6 +411,13 @@ function reviewPairingRules() {
     // The first one after a rate limit: /api/ has an include of its own.
     ['missing secret', /(limit_req_status 429;[\s\S]*?)include [^\n]*proxy-secret[^\n;]*;/, '$1'],
     ['identity passed through', /proxy_set_header (x-pirc-user|\$\{cfg\.identityHeader\}) "";/, ''],
+    // The directive on a line of its own, not the one the docs quote in a table.
+    ['address passed through', /^ +proxy_set_header X-Pirc-Client-Address \$remote_addr;/m, ''],
+    [
+      'address appended to',
+      /^( +proxy_set_header X-Pirc-Client-Address )\$remote_addr;/m,
+      '$1$$proxy_add_x_forwarded_for;',
+    ],
     ['the path as written', /(proxy_?[Pp]ass[^\n;]*?)\/api\/pairing\/requests/, '$1'],
   ];
   const traefikFaults = [
@@ -401,6 +427,11 @@ function reviewPairingRules() {
     ['missing secret', /pirc-pair-headers, pirc-proxy-secret/, 'pirc-pair-headers'],
     ['identity passed through', /(pirc-pair-headers:[\s\S]*?)X-Pirc-User: ''\n/, '$1\n'],
     ['forward auth', /\[pirc-pair-claim-limit, /, '[authelia, pirc-pair-claim-limit, '],
+    [
+      'address overwritten',
+      /(pirc-pair-headers:[\s\S]*?)(X-Pirc-User: '')/,
+      "$1X-Real-Ip: ''\n          $2",
+    ],
   ];
   for (const [label, text, review] of sources) {
     const faults = label.includes('Traefik') ? traefikFaults : nginxFaults;

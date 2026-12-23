@@ -223,6 +223,33 @@ fn trusted_proxy_and_host(request: &RequestInfo<'_>, config: &BrowserAuth) -> Ap
     Ok(())
 }
 
+/// Where a request came from, as the proxy states it in
+/// `PIRC_CLIENT_ADDRESS_HEADER`; none when the Gateway was not told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientAddress(pub Option<IpAddr>);
+
+/// The header's address: only when the setting names the header and the
+/// request has it exactly once with one IP address and nothing else (no
+/// list, port or zone). Anything else is unknown. Read it only after
+/// [`trusted_proxy_and_host`]: from any other sender it says nothing.
+fn client_address(headers: &HeaderMap, config: &BrowserAuth) -> ClientAddress {
+    let Some(name) = &config.client_address_header else {
+        return ClientAddress(None);
+    };
+    let mut values = headers.get_all(name.as_str()).iter();
+    let (Some(value), None) = (values.next(), values.next()) else {
+        return ClientAddress(None);
+    };
+    ClientAddress(
+        value
+            .to_str()
+            .ok()
+            .and_then(|text| text.parse::<IpAddr>().ok())
+            .map(pirc_config::canonical_address)
+            .filter(|address| !address.is_unspecified()),
+    )
+}
+
 /// A route that needs no identity (pairing v2's request and claim): the
 /// proxy and `Host` checks, and an `Origin` that is sent must be allowed.
 ///
@@ -233,7 +260,11 @@ fn trusted_proxy_and_host(request: &RequestInfo<'_>, config: &BrowserAuth) -> Ap
 /// `Authorization` header: the proxy rules for a `POST` to these two paths let
 /// it through without a login (docs/deploy/reverse-proxy.md, "Pairing
 /// routes"). A forward-auth identity header, when present, is ignored.
-pub fn validate_anonymous(request: &RequestInfo<'_>, config: &BrowserAuth) -> ApiResult<()> {
+/// Returns where the proxy says the request came from.
+pub fn validate_anonymous(
+    request: &RequestInfo<'_>,
+    config: &BrowserAuth,
+) -> ApiResult<ClientAddress> {
     trusted_proxy_and_host(request, config)?;
     if request
         .headers
@@ -256,7 +287,7 @@ pub fn validate_anonymous(request: &RequestInfo<'_>, config: &BrowserAuth) -> Ap
             "Origin is not allowed",
         ));
     }
-    Ok(())
+    Ok(client_address(request.headers, config))
 }
 
 /// Identify the caller of a browser-API request (`validateRequest`).
@@ -440,6 +471,7 @@ mod tests {
             allowed_hosts: set(&["a.example"]),
             identity_header: "x-pirc-user".into(),
             proxy_secret: secret.map(str::to_owned),
+            client_address_header: None,
         }
     }
 
@@ -521,6 +553,63 @@ mod tests {
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn the_client_address_is_taken_only_from_a_proxy_that_is_set_up_for_it() {
+        const NAME: &str = "x-pirc-client-address";
+        let mut told = config(None);
+        told.client_address_header = Some(NAME.into());
+        let ask = |config: &BrowserAuth, peer: &str, pairs: &[(&'static str, &str)]| {
+            let mut all = vec![("host", "a.example")];
+            all.extend_from_slice(pairs);
+            let headers = headers(&all);
+            validate_anonymous(
+                &RequestInfo {
+                    peer,
+                    headers: &headers,
+                    path: "/api/pairing/requests",
+                    method: &Method::POST,
+                },
+                config,
+            )
+            .map(|ClientAddress(address)| address.map(|address| address.to_string()))
+        };
+        for (value, address) in [
+            ("192.0.2.7", "192.0.2.7"),
+            ("::ffff:192.0.2.7", "192.0.2.7"),
+            ("2001:DB8::1", "2001:db8::1"),
+        ] {
+            let got = ask(&told, "127.0.0.1", &[(NAME, value)]).unwrap();
+            assert_eq!(got.as_deref(), Some(address), "{value}");
+        }
+        for value in [
+            "",
+            "unknown",
+            "192.0.2.7, 192.0.2.8",
+            "192.0.2.7:80",
+            "[2001:db8::1]",
+            "fe80::1%eth0",
+            "192.0.2.0/24",
+            "0.0.0.0",
+            "::",
+        ] {
+            let got = ask(&told, "127.0.0.1", &[(NAME, value)]).unwrap();
+            assert_eq!(got, None, "{value:?}");
+        }
+        // Repeated, even with the same value: ambiguous.
+        let twice = [(NAME, "192.0.2.7"), (NAME, "192.0.2.7")];
+        assert_eq!(ask(&told, "127.0.0.1", &twice).unwrap(), None);
+        // Another header says nothing, and without the setting none does.
+        let other = [("x-forwarded-for", "192.0.2.7"), ("x-real-ip", "192.0.2.7")];
+        assert_eq!(ask(&told, "127.0.0.1", &other).unwrap(), None);
+        let sent = [(NAME, "192.0.2.7")];
+        assert_eq!(ask(&config(None), "127.0.0.1", &sent).unwrap(), None);
+        // Not from a trusted proxy, or without its secret: refused outright.
+        assert!(ask(&told, "10.0.0.1", &sent).is_err());
+        let mut secret = config(Some("s"));
+        secret.client_address_header = Some(NAME.into());
+        assert!(ask(&secret, "127.0.0.1", &sent).is_err());
     }
 
     #[test]

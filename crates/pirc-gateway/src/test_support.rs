@@ -17,16 +17,24 @@ pub fn app_with_models(providers: Value) -> (AppState, tempfile::TempDir) {
 /// An app on an in-memory database with a whole models file: `providers` and
 /// an optional `defaultModel`.
 pub fn app_with_catalog(catalog: Value) -> (AppState, tempfile::TempDir) {
-    app_with_node_tokens(catalog, r#"{"node":"0123456789abcdef0123456789abcdef"}"#)
+    app_with_env(catalog, &[])
 }
 
 /// As [`app_with_catalog`], with `PIRC_NODE_TOKENS` set to `tokens`.
 pub fn app_with_node_tokens(catalog: Value, tokens: &str) -> (AppState, tempfile::TempDir) {
+    app_with_env(catalog, &[("PIRC_NODE_TOKENS", tokens)])
+}
+
+/// As [`app_with_catalog`], with `extra` settings over the usual ones.
+pub fn app_with_env(catalog: Value, extra: &[(&str, &str)]) -> (AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let env = pirc_config::Env::new(
         [
-            ("PIRC_NODE_TOKENS", tokens),
+            (
+                "PIRC_NODE_TOKENS",
+                r#"{"node":"0123456789abcdef0123456789abcdef"}"#,
+            ),
             ("PIRC_TRUSTED_PROXIES", "127.0.0.1"),
             ("PIRC_PROXY_SECRET_REQUIRED", "false"),
             ("PIRC_ALLOWED_ORIGINS", "https://a.example"),
@@ -36,7 +44,9 @@ pub fn app_with_node_tokens(catalog: Value, tokens: &str) -> (AppState, tempfile
             ("PIRC_CONFIG_DIR", dir.path().to_str().unwrap()),
             ("PIRC_TIMEZONE", "UTC"),
             ("HOME", "/home/test"),
-        ],
+        ]
+        .into_iter()
+        .chain(extra.iter().copied()),
         "/work",
     );
     let models = serde_json::from_value(catalog).unwrap();

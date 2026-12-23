@@ -74,9 +74,9 @@ make that a failure (for a CI job that is meant to have one). `node scripts/e2e/
   `docs/deploy/reverse-proxy.md` for anything that would drop, overwrite or limit `X-Pirc-*` request headers.
   Informational lines (never failures) list what the docs do not say. It also reads the rules of the two pairing
   routes without identity (nginx in the module and the docs, Traefik in the docs): `POST` only, the whole path, the
-  Gateway's id length, the proxy secret added and the identity, management and cookie headers removed, the same limits
-  in all three. Each planted fault (`GET` allowed, a prefix match, a missing secret, an identity header passed through
-  and others) must make that review fail.
+  Gateway's id length, the proxy secret added and the identity, management and cookie headers removed, the client's
+  address stated by the proxy, the same limits in all three. Each planted fault (`GET` allowed, a prefix match, a
+  missing secret, an identity header or a client's own address passed through and others) must make that review fail.
 
 ## V2 `v2-pairing.mjs`: pairing without identity
 
@@ -85,7 +85,10 @@ The adapter's `anonymousPairing` option forwards `POST /api/pairing/requests` an
 user stands for the app, which is not signed in. Against a real Gateway with `PIRC_PROXY_SECRET`: a request without
 identity is accepted; a claim with an identity header attached by mistake is anonymous; a bearer header is refused
 `401 bearer_not_allowed`; the view, approve and deny routes, ordinary `/api/` routes and other spellings of the two
-paths are refused without identity; and the whole exchange ends with a working device token.
+paths are refused without identity; and the whole exchange ends with a working device token. The adapter's
+`clientAddress` option states the address as the proxy rules do: an address the client states itself is replaced, one
+address has at most eight open requests, and with all twenty places taken a new address still pairs while an approved
+request and one a browser has read keep theirs.
 
 The module's nginx itself runs on CI in a NixOS VM (`nix/pairing-proxy-test.nix`, the **NixOS browser renderer
 sandbox** workflow). check.yml runs the V2 group.

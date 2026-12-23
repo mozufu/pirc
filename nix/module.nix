@@ -102,6 +102,11 @@ let
   // lib.optionalAttrs (cfg.nginx.enable && !cfg.nginx.proxySecret) {
     PIRC_PROXY_SECRET_REQUIRED = "false";
   }
+  # The header the two pairing locations below overwrite with the client's
+  # address. With the routes closed no location sets it, so it is not named.
+  // lib.optionalAttrs (cfg.nginx.enable && cfg.nginx.exposePairingRoutes) {
+    PIRC_CLIENT_ADDRESS_HEADER = "x-pirc-client-address";
+  }
   // cfg.environment;
 
   nodeEnvironment = {
@@ -273,6 +278,8 @@ let
     proxy_set_header ${cfg.identityHeader} "";
     proxy_set_header X-Pirc-Management "";
     proxy_set_header Cookie "";
+    # Whatever the client sent in it is replaced (PIRC_CLIENT_ADDRESS_HEADER).
+    proxy_set_header X-Pirc-Client-Address $remote_addr;
     ${
       if useProxySecret then
         "include ${proxySecretDir}/proxy-secret[.]conf;"

@@ -66,6 +66,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_open_port(80)
     try:
         smoke("exchange")
+        smoke("full")
         # A recorder takes the gateway's place, to see what nginx sends it.
         machine.succeed("systemctl stop pirc.service")
         smoke("headers")

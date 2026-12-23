@@ -1,6 +1,7 @@
 // The two pairing routes through the module's nginx (nix/pairing-proxy-test.nix).
 // Runs as the VM test driver user (root). Forward auth is the fixture below.
 //   exchange: a real Gateway behind nginx; pair from nothing.
+//   full:     the same Gateway with every place taken.
 //   headers:  a recorder instead of the Gateway; what nginx passes on, and what
 //             it sends static files with.
 //   limits:   the recorder again, with fresh rate limit zones.
@@ -85,7 +86,12 @@ async function exchange() {
   const challenge = createHash('sha256').update(verifier).digest('hex');
   const ask = JSON.stringify({ deviceName: 'vm phone', platform: 'android', challenge });
 
-  const created = await send('POST', CREATE, { body: ask });
+  const asker = '127.7.0.1';
+  const created = await send('POST', CREATE, {
+    body: ask,
+    from: asker,
+    headers: { 'x-pirc-client-address': '198.51.100.66' },
+  });
   assert.equal(created.status, 201, created.text);
   const { id } = created.json;
   const claim = `${CREATE}/${id}/claim`;
@@ -136,6 +142,12 @@ async function exchange() {
   }
   passed('the approval routes and other /api/ routes still need the login');
 
+  const shown = await send('GET', approval, { headers: { cookie: SESSION } });
+  assert.equal(shown.status, 200, shown.text);
+  assert.equal(shown.json.sourceAddress, asker, shown.text);
+  assert(Number.isInteger(shown.json.createdAt), shown.text);
+  passed('the gateway is told the address nginx sees, not the one the client states');
+
   const approved = await send('POST', `${approval}/approve`, {
     headers: { origin: ORIGIN, cookie: SESSION },
     body: '{}',
@@ -180,6 +192,43 @@ async function exchange() {
   passed('no log of nginx or the gateway holds the verifier, the challenge or the token');
 }
 
+/** Every place taken, from addresses of their own beyond one rate limit each. */
+async function full() {
+  const ask = async (from) => {
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('hex');
+    const body = JSON.stringify({ deviceName: 'vm phone', platform: 'android', challenge });
+    const created = await send('POST', CREATE, { body, from });
+    assert.equal(created.status, 201, `${from}: ${created.text}`);
+    return { id: created.json.id, verifier };
+  };
+  const read = ({ id, verifier }) =>
+    send('POST', `${CREATE}/${id}/claim`, { body: JSON.stringify({ verifier }) });
+
+  const held = [];
+  for (const [from, count] of [
+    ['127.8.0.1', 6],
+    ['127.8.0.2', 6],
+    ['127.8.0.3', 6],
+    ['127.8.0.4', 2],
+  ]) {
+    for (let i = 0; i < count; i++) held.push(await ask(from));
+  }
+  const approved = await send('POST', `/api/pairing/approvals/${held[0].id}/approve`, {
+    headers: { origin: ORIGIN, cookie: SESSION },
+    body: '{}',
+  });
+  assert.equal(approved.status, 200, approved.text);
+
+  await ask('127.8.0.5');
+  const replaced = await read(held[1]);
+  assert.equal(replaced.status, 404, replaced.text);
+  assert.equal(replaced.json?.error?.code, 'pairing_replaced', replaced.text);
+  const kept = await read(held[0]);
+  assert.equal(kept.json?.status, 'approved', kept.text);
+  passed('with every place taken a new address still pairs; an approved request stays');
+}
+
 /** A server in the Gateway's place that records what arrives. */
 async function recorder() {
   const seen = [];
@@ -209,6 +258,7 @@ async function headers() {
     'x-pirc-management': 'forged',
     'x-forwarded-proto': 'https',
     'x-forwarded-for': '203.0.113.9',
+    'x-pirc-client-address': '198.51.100.66',
   };
   for (const path of [CREATE, claim]) {
     seen.length = 0;
@@ -225,10 +275,13 @@ async function headers() {
     assert.equal(got.origin, ORIGIN);
     assert.equal(got['x-forwarded-proto'], 'http');
     assert.equal(got['x-forwarded-for'], `203.0.113.9, ${from}`);
+    assert.equal(got['x-pirc-client-address'], from, `${path}: the client's address`);
     assert.equal(got['x-pirc-client'], 'pirc-app/2');
     assert.equal(got['x-pirc-request'], '1');
   }
-  passed('identity, management, cookie and a forged secret are removed; the secret is added');
+  passed(
+    'identity, management, cookie and a forged secret are removed; the secret and address are set',
+  );
 
   // The Host reaches the gateway as sent, port included, on every location.
   for (const path of [CREATE, claim, '/api/sessions']) {
@@ -392,7 +445,7 @@ async function closed() {
   passed('with the option off the two routes need the login');
 }
 
-const phases = { exchange, headers, limits, closed };
+const phases = { exchange, full, headers, limits, closed };
 try {
   await phases[process.argv[2]]();
 } finally {

@@ -74,6 +74,7 @@ For these two the proxy must:
 - match the method and the whole path, nothing shorter or longer, and forward the route it matched rather than the path as the client wrote it where the two can differ (nginx matches a decoded, normalised path);
 - leave out forward auth, with its redirect and its cookies;
 - remove the identity header, `X-Pirc-Management` and `Cookie`, add the proxy secret, and pass `Host`, `Origin`, the client address and the scheme as on `/api/`;
+- state the client's address in a header of its own, replacing whatever the client sent in it ([Client address](#client-address));
 - pass `Authorization` on, so that the Gateway refuses a request that carries a bearer token (`401 bearer_not_allowed`);
 - refuse a body over 4 KiB, the Gateway's own limit;
 - limit the rate per client address.
@@ -86,10 +87,33 @@ The limits of the examples below, which the [NixOS module](nixos.md) uses too:
 | `POST /api/pairing/requests/<id>/claim` | 10 a second             | 21      |
 
 - An app reads its request every 2 seconds until a browser has approved it, then sends the code; the fifth wrong code ends the request. 10 a second is 20 apps pairing from one address, as many requests as the Gateway keeps open.
-- New requests are rare. A request lives 10 minutes and the Gateway keeps 20 open; with 6 at once and then 1 a minute, one address cannot hold all of them.
+- New requests are rare. A request lives 10 minutes and the Gateway keeps 20 open, at most 8 of them from one address it is told ([Client address](#client-address)).
 - A limited request is answered `429` by the proxy. An app that is asking then says that too many pairing requests are open and to try again in a few minutes; an app that is waiting for its approval asks again 2 seconds later.
 - The limit counts the address the proxy sees. Behind another proxy (a load balancer, a tunnel, `tailscale serve`) every client has that one address and shares its budget: tell the proxy which header holds the real one (nginx: `set_real_ip_from <that proxy>;` and `real_ip_header X-Forwarded-For;`; Traefik: `sourceCriterion.ipStrategy.depth` on the rate limits).
 - Access logs record the path, which holds the request's id (it claims nothing alone). The verifier, the code and the token travel in bodies, which the examples do not log.
+
+### Client address
+
+The Gateway shares the open requests fairly between the addresses they come from, and the approval page shows the address a request came from. It learns the address from the proxy:
+
+- the proxy sets one header to the address it sees, on the two pairing routes, and replaces whatever the client sent in that header. A list the proxy appends to, such as `X-Forwarded-For`, is not such a header;
+- `PIRC_CLIENT_ADDRESS_HEADER` on the Gateway names that header. The Gateway reads it only from a peer in `PIRC_TRUSTED_PROXIES`, with the proxy secret when one is set, and takes it only when it is there once with one IP address. Anything else counts as unknown.
+
+| Proxy        | What the proxy does                                                              | Gateway setting                                    |
+| ------------ | -------------------------------------------------------------------------------- | -------------------------------------------------- |
+| NixOS module | The pairing locations set `X-Pirc-Client-Address`                                | Set by the module                                  |
+| nginx        | `proxy_set_header X-Pirc-Client-Address $remote_addr;` in both pairing locations | `PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address` |
+| Traefik      | Sets `X-Real-Ip` itself and drops the client's                                   | `PIRC_CLIENT_ADDRESS_HEADER=x-real-ip`             |
+
+**With an existing proxy configuration**, add the nginx line (or nothing, for Traefik) and then the Gateway setting, in that order: name a header only once the proxy replaces it, because the Gateway believes what it says. If you add neither, pairing works as before: every request is of unknown source, the only limit is the 20 open requests, and the approval page says that the address is unknown.
+
+Behind another proxy, the address the pairing proxy sees is that other one's, so set it up to use the real one as for the rate limits above (nginx: `set_real_ip_from` and `real_ip_header`). Traefik keeps the `X-Real-Ip` of a peer in `forwardedHeaders.trustedIPs`; that peer must then replace the client's itself. Otherwise everyone shares one address and its 8 open requests.
+
+How the places are shared:
+
+- one source, an IPv4 address or an IPv6 /64, has at most 8 open requests;
+- when all 20 places are taken, a new request takes the place of the oldest waiting request of the source that holds most, if its own source holds none or at least two fewer. An approved request, and one that a signed-in browser has opened, keep their places. The app whose request lost its place says so and can ask again;
+- requests of unknown source have no limit of their own, take nobody's place and give way to those of a known source.
 
 **To keep them closed**, leave the two rules out (NixOS: `services.pirc.nginx.exposePairingRoutes = false;`). The requests then go through forward auth like the rest of `/api/`, an app with no login cannot pair with a browser, and pairing with a link or QR code is unaffected.
 
@@ -155,6 +179,7 @@ server {
     proxy_set_header x-pirc-user "";
     proxy_set_header X-Pirc-Management "";
     proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
     include /etc/nginx/pirc-proxy-secret.conf;
     proxy_set_header Host $http_host;
     proxy_set_header Origin $http_origin;
@@ -173,6 +198,7 @@ server {
     proxy_set_header x-pirc-user "";
     proxy_set_header X-Pirc-Management "";
     proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
     include /etc/nginx/pirc-proxy-secret.conf;
     proxy_set_header Host $http_host;
     proxy_set_header Origin $http_origin;

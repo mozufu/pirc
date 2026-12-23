@@ -219,14 +219,14 @@ impl App {
     }
 
     /// The proxy and `Host` checks alone, for the routes that need no
-    /// identity.
+    /// identity, and where the proxy says the request came from.
     pub fn validate_anonymous(
         &self,
         peer: &SocketAddr,
         headers: &HeaderMap,
         uri: &Uri,
         method: &Method,
-    ) -> ApiResult<()> {
+    ) -> ApiResult<auth::ClientAddress> {
         let peer = auth::peer_address(peer.ip());
         auth::validate_anonymous(
             &RequestInfo {
@@ -710,18 +710,19 @@ async fn authenticate(
     }
     // Pairing v2's request and claim come from an app with no token yet.
     if crate::management::is_anonymous_route(request.method(), request.uri().path()) {
-        if let Err(error) =
-            app.validate_anonymous(&peer, request.headers(), request.uri(), request.method())
-        {
-            return error.into_response();
-        }
+        let address =
+            match app.validate_anonymous(&peer, request.headers(), request.uri(), request.method())
+            {
+                Ok(address) => address,
+                Err(error) => return error.into_response(),
+            };
         // These bodies are a few short strings: keep them small whatever
         // shape the request declares.
         let request = match small_body(request, ANONYMOUS_BODY_MAX_BYTES).await {
             Ok(request) => request,
             Err(error) => return error.into_response(),
         };
-        let request =
+        let mut request =
             match crate::request_shape::enforce(request, app.config.upload_max_bytes).await {
                 Ok(request) => request,
                 Err(error) => return error.into_response(),
@@ -729,6 +730,7 @@ async fn authenticate(
         if let Err(error) = crate::capabilities::require(request.headers(), request.uri(), false) {
             return error.into_response();
         }
+        request.extensions_mut().insert(address);
         return next.run(request).await;
     }
     // A WebSocket upgrade is made by a browser page, which always sends its

@@ -6,6 +6,14 @@
 //! Requests live in the management request store, in memory: a restart ends
 //! every open pairing request. The token is the same `pirc_dev_` token as
 //! v1 (`POST /api/devices`), with the same limits.
+//!
+//! The open requests are shared fairly between the sources they come from,
+//! as the proxy states them (`PIRC_CLIENT_ADDRESS_HEADER`); see
+//! [`make_room`].
+
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 
 use axum::Router;
 use axum::extract::{Extension, Path, State};
@@ -18,11 +26,11 @@ use serde_json::json;
 use subtle::ConstantTimeEq;
 
 use super::{
-    GrantState, MAX_RECORDS, ManagementRequest, ManagementRequestStatus, NativeManagementGrants,
-    PairingTerms, RequestKind, TERMINAL_RETENTION_MS, body_value, valid_hex_sha256, valid_verifier,
+    GrantState, ManagementRequest, ManagementRequestStatus, NativeManagementGrants, PairingTerms,
+    RequestKind, TERMINAL_RETENTION_MS, body_value, valid_hex_sha256, valid_verifier,
 };
 use crate::app::{AppState, ReqBody};
-use crate::auth::Identity;
+use crate::auth::{ClientAddress, Identity};
 use crate::devices::DeviceSummary;
 use crate::error::{ApiError, ApiResult, json_response};
 use crate::http::ok;
@@ -32,6 +40,12 @@ use crate::util::{random_bytes, sha256_hex};
 pub const PAIRING_REQUEST_TTL_MS: i64 = 10 * 60_000;
 /// Open (pending or approved) pairing requests at one time.
 pub const MAX_OPEN_PAIRING_REQUESTS: usize = 20;
+/// Of those, at most this many from one source: an IPv4 address or an IPv6
+/// /64. Requests of unknown source have no limit of their own.
+pub const MAX_OPEN_PAIRING_REQUESTS_PER_SOURCE: usize = 8;
+/// Ended pairing requests that are kept, so that their app or page learns how
+/// they ended; past this the oldest are forgotten early.
+const MAX_ENDED_PAIRING_REQUESTS: usize = 100;
 /// Wrong confirmation codes that end a request.
 pub const MAX_WRONG_CODES: u32 = 5;
 const MAX_PLATFORM: usize = 20;
@@ -46,6 +60,34 @@ pub(super) struct Pairing {
     /// request ends.
     pub(super) code: String,
     wrong_codes: u32,
+    /// Where the request came from, when the proxy told it. Kept in memory
+    /// with the request only, and never logged.
+    address: Option<IpAddr>,
+    /// The order of creation.
+    sequence: u64,
+    /// A signed-in browser read it while it waited: it keeps its place.
+    viewed: bool,
+    /// Its place went to a newer request.
+    replaced: bool,
+}
+
+/// What the open requests are shared between.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Source {
+    Unknown,
+    V4(Ipv4Addr),
+    /// The /64 prefix of an IPv6 address.
+    V6(u64),
+}
+
+impl Source {
+    fn of(address: Option<IpAddr>) -> Self {
+        match address.map(pirc_config::canonical_address) {
+            None => Self::Unknown,
+            Some(IpAddr::V4(address)) => Self::V4(address),
+            Some(IpAddr::V6(address)) => Self::V6((u128::from(address) >> 64) as u64),
+        }
+    }
 }
 
 /// What the browser's approval page shows.
@@ -60,6 +102,14 @@ pub struct PairingApprovalView {
     pub platform: String,
     /// How long the paired device lives.
     pub pairing: PairingTerms,
+    /// When the app asked.
+    pub created_at: i64,
+    /// The address it asked from; absent when the proxy did not tell it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_address: Option<String>,
+    /// Its place went to a newer request (`status` is `expired`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub replaced: bool,
     /// The confirmation code, only for the user who approved it and only
     /// while the app can still claim.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -103,6 +153,95 @@ fn ended() -> ApiError {
 
 fn pairing_not_found() -> ApiError {
     ApiError::not_found("Pairing request not found")
+}
+
+/// `404`, which an app that does not know the code takes for a request that is
+/// over, and offers to start again.
+fn replaced() -> ApiError {
+    ApiError::new(
+        404,
+        "pairing_replaced",
+        "A newer pairing request took this one's place; start again",
+    )
+}
+
+fn too_many() -> ApiError {
+    ApiError::new(
+        429,
+        "too_many_requests",
+        "Too many pairing requests are open; try again in a few minutes",
+    )
+}
+
+/// Makes sure a new request from `source` has a place. A known source has a
+/// limit of its own. When all places are taken, the new request takes the
+/// place of the oldest waiting one of the source that holds most, if its own
+/// source holds none or at least two fewer. An approved request and one that a
+/// browser has read keep their places, and a request of unknown source takes
+/// nobody's.
+fn make_room(state: &mut GrantState, source: Source, stamp: i64) -> ApiResult<()> {
+    let open: Vec<(&str, Source, &Pairing, ManagementRequestStatus)> = state
+        .requests
+        .values()
+        .filter(|request| request.is_open())
+        .filter_map(|request| {
+            let pairing = request.pairing()?;
+            let source = Source::of(pairing.address);
+            Some((request.id.as_str(), source, pairing, request.status))
+        })
+        .collect();
+    let mut held: HashMap<Source, usize> = HashMap::new();
+    for (_, holder, _, _) in &open {
+        *held.entry(*holder).or_default() += 1;
+    }
+    let own = held.get(&source).copied().unwrap_or(0);
+    if source != Source::Unknown && own >= MAX_OPEN_PAIRING_REQUESTS_PER_SOURCE {
+        return Err(too_many());
+    }
+    if open.len() < MAX_OPEN_PAIRING_REQUESTS {
+        return Ok(());
+    }
+    if source == Source::Unknown {
+        return Err(too_many());
+    }
+    let oldest_of_largest = open
+        .iter()
+        .filter(|(_, _, pairing, status)| {
+            *status == ManagementRequestStatus::Pending && !pairing.viewed
+        })
+        .max_by_key(|(_, holder, pairing, _)| (held[holder], Reverse(pairing.sequence)));
+    let id = match oldest_of_largest {
+        Some((id, holder, _, _)) if own == 0 || held[holder] >= own + 2 => (*id).to_owned(),
+        _ => return Err(too_many()),
+    };
+    NativeManagementGrants::finish(state, &id, ManagementRequestStatus::Expired, stamp);
+    if let Some(pairing) = state
+        .requests
+        .get_mut(&id)
+        .and_then(ManagementRequest::pairing_mut)
+    {
+        pairing.replaced = true;
+    }
+    Ok(())
+}
+
+/// Bounds the ended pairing requests: with the open ones, pairing holds a
+/// fixed number of records however often it is asked.
+fn forget_ended(state: &mut GrantState) {
+    let mut ended: Vec<(i64, u64, String)> = state
+        .requests
+        .values()
+        .filter(|request| !request.is_open())
+        .filter_map(|request| {
+            let sequence = request.pairing()?.sequence;
+            Some((request.cleanup_at, sequence, request.id.clone()))
+        })
+        .collect();
+    let excess = ended.len().saturating_sub(MAX_ENDED_PAIRING_REQUESTS);
+    ended.sort_unstable();
+    for (_, _, id) in ended.into_iter().take(excess) {
+        state.requests.remove(&id);
+    }
 }
 
 /// Six digits, uniform: values at or above the largest multiple of 10^6
@@ -193,6 +332,14 @@ impl ManagementRequest {
         }
     }
 
+    /// Pending or approved.
+    fn is_open(&self) -> bool {
+        matches!(
+            self.status,
+            ManagementRequestStatus::Pending | ManagementRequestStatus::Approved
+        )
+    }
+
     fn approval_view(&self, stamp: i64, terms: PairingTerms, user: &str) -> PairingApprovalView {
         let pairing = self.pairing();
         let code = pairing
@@ -212,6 +359,11 @@ impl ManagementRequest {
                 .map(|pairing| pairing.platform.clone())
                 .unwrap_or_default(),
             pairing: terms,
+            created_at: self.created_at,
+            source_address: pairing
+                .and_then(|pairing| pairing.address)
+                .map(|address| address.to_string()),
+            replaced: pairing.is_some_and(|pairing| pairing.replaced),
             code,
         }
     }
@@ -219,11 +371,13 @@ impl ManagementRequest {
 
 impl NativeManagementGrants {
     /// Start a pairing request. Needs no identity: the caller has no token yet.
+    /// `address` is where the proxy says it came from.
     pub fn create_pairing(
         &self,
         device_name: &str,
         platform: &str,
         challenge: &str,
+        address: Option<IpAddr>,
     ) -> ApiResult<PairingCreated> {
         if !valid_hex_sha256(challenge) || !valid_platform(platform) {
             return Err(ApiError::invalid_input());
@@ -231,24 +385,10 @@ impl NativeManagementGrants {
         let stamp = self.stamp();
         let mut state = self.lock();
         self.sweep_locked(&mut state, stamp)?;
-        let open = state
-            .requests
-            .values()
-            .filter(|request| {
-                request.pairing().is_some()
-                    && matches!(
-                        request.status,
-                        ManagementRequestStatus::Pending | ManagementRequestStatus::Approved
-                    )
-            })
-            .count();
-        if open >= MAX_OPEN_PAIRING_REQUESTS || state.requests.len() >= MAX_RECORDS {
-            return Err(ApiError::new(
-                429,
-                "too_many_requests",
-                "Too many pairing requests are open; try again in a few minutes",
-            ));
-        }
+        make_room(&mut state, Source::of(address), stamp)?;
+        forget_ended(&mut state);
+        state.pairing_sequence += 1;
+        let sequence = state.pairing_sequence;
         let id = URL_SAFE_NO_PAD.encode(random_bytes::<24>());
         let request_expires_at = stamp.saturating_add(PAIRING_REQUEST_TTL_MS);
         state.requests.insert(
@@ -260,6 +400,10 @@ impl NativeManagementGrants {
                     platform: platform.to_owned(),
                     code: String::new(),
                     wrong_codes: 0,
+                    address,
+                    sequence,
+                    viewed: false,
+                    replaced: false,
                 }),
                 owner: String::new(),
                 device_id: String::new(),
@@ -314,6 +458,11 @@ impl NativeManagementGrants {
         let stamp = self.stamp();
         let mut state = self.lock();
         let request = self.visible_pairing(&mut state, user, id, stamp)?;
+        if request.status == ManagementRequestStatus::Pending
+            && let Some(pairing) = request.pairing_mut()
+        {
+            pairing.viewed = true;
+        }
         Ok(request.approval_view(stamp, self.devices.pairing_terms(), user))
     }
 
@@ -369,13 +518,13 @@ impl NativeManagementGrants {
         let mut state = self.lock();
         self.sweep_locked(&mut state, stamp)?;
         let request = state.requests.get_mut(id).ok_or_else(pairing_not_found)?;
-        if request.pairing().is_none() {
+        let Some(pairing) = request.pairing() else {
             return Err(pairing_not_found());
+        };
+        if pairing.replaced {
+            return Err(replaced());
         }
-        if !matches!(
-            request.status,
-            ManagementRequestStatus::Pending | ManagementRequestStatus::Approved
-        ) {
+        if !request.is_open() {
             return Err(ended());
         }
         let supplied = sha256_hex(verifier);
@@ -474,14 +623,18 @@ struct ClaimBody {
     code: Option<String>,
 }
 
-async fn create(State(app): State<AppState>, ReqBody(body): ReqBody) -> ApiResult<Response> {
+async fn create(
+    State(app): State<AppState>,
+    Extension(ClientAddress(address)): Extension<ClientAddress>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<Response> {
     let body: CreateBody = body.parse()?;
     // The length rule of `POST /api/devices`, and no control or format
     // characters.
     let name = checked_device_name(&body.device_name).ok_or_else(ApiError::invalid_input)?;
     let created = app
         .management
-        .create_pairing(name, &body.platform, &body.challenge)?;
+        .create_pairing(name, &body.platform, &body.challenge, address)?;
     Ok(json_response(201, &body_value(&created)))
 }
 
@@ -549,5 +702,7 @@ async fn deny(
     Ok(ok(body_value(&view)))
 }
 
+#[cfg(test)]
+mod fairness_tests;
 #[cfg(test)]
 mod tests;

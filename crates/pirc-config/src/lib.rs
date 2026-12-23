@@ -239,6 +239,10 @@ pub struct BrowserAuth {
     /// Shared secret the proxy proves itself with (`PIRC_PROXY_SECRET`,
     /// sent as `x-pirc-proxy-secret`).
     pub proxy_secret: Option<String>,
+    /// The header in which the proxy states a request's client address
+    /// (`PIRC_CLIENT_ADDRESS_HEADER`, lowercase). Unset, the address is
+    /// unknown: set it only when the proxy overwrites that header.
+    pub client_address_header: Option<String>,
 }
 
 /// `pirc-gateway`: the central daemon. It serves the browser API, never runs
@@ -337,6 +341,12 @@ impl GatewayConfig {
                  proxy, set PIRC_PROXY_SECRET_REQUIRED=false",
             );
         }
+        let identity_header = env
+            .get("PIRC_IDENTITY_HEADER")
+            .unwrap_or("x-pirc-user")
+            .to_lowercase();
+        let client_address_header =
+            client_address_header(env.get("PIRC_CLIENT_ADDRESS_HEADER"), &identity_header)?;
         let upload_max_bytes = upload_limit(env)?;
         let port = integer(env.get("PIRC_PORT"), 8787);
         let port = u16::try_from(port)
@@ -357,11 +367,9 @@ impl GatewayConfig {
                 allowed_users,
                 allowed_origins,
                 allowed_hosts,
-                identity_header: env
-                    .get("PIRC_IDENTITY_HEADER")
-                    .unwrap_or("x-pirc-user")
-                    .to_lowercase(),
+                identity_header,
                 proxy_secret,
+                client_address_header,
             },
             node_tokens,
             event_buffer_size: integer(env.get("PIRC_EVENT_BUFFER_SIZE"), 1000) as usize,
@@ -475,6 +483,37 @@ fn proxy_secret(value: Option<&str>) -> Result<Option<String>, ConfigError> {
         return error("PIRC_PROXY_SECRET must be at least 32 characters");
     }
     Ok(Some(secret.to_owned()))
+}
+
+/// `PIRC_CLIENT_ADDRESS_HEADER`: a header name that carries nothing else.
+fn client_address_header(
+    value: Option<&str>,
+    identity_header: &str,
+) -> Result<Option<String>, ConfigError> {
+    let name = value.unwrap_or_default().trim().to_lowercase();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let token = name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+    let taken = [
+        identity_header,
+        "authorization",
+        "cookie",
+        "host",
+        "origin",
+        "x-pirc-proxy-secret",
+        "x-pirc-management",
+    ]
+    .contains(&name.as_str());
+    if !token || taken {
+        return error(format!(
+            "PIRC_CLIENT_ADDRESS_HEADER \"{name}\" must name a header of its own, such as \
+             x-pirc-client-address"
+        ));
+    }
+    Ok(Some(name))
 }
 
 /// An IANA time zone (`PIRC_TIMEZONE`), else the system's (`$TZ` first, as
@@ -723,6 +762,41 @@ mod tests {
         ))
         .unwrap();
         assert!(waived.auth.proxy_secret.is_none());
+    }
+
+    #[test]
+    fn the_client_address_header_is_off_until_it_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().to_str().unwrap();
+        let load = |value: &str| {
+            GatewayConfig::load(&base(dir, &[("PIRC_CLIENT_ADDRESS_HEADER", value)]))
+                .map(|config| config.auth.client_address_header)
+        };
+        let config = GatewayConfig::load(&base(dir, &[])).unwrap();
+        assert_eq!(config.auth.client_address_header, None);
+        assert_eq!(load("  ").unwrap(), None);
+        assert_eq!(
+            load(" X-Pirc-Client-Address ").unwrap().as_deref(),
+            Some("x-pirc-client-address")
+        );
+        assert_eq!(load("X-Real-IP").unwrap().as_deref(), Some("x-real-ip"));
+        for refused in [
+            "x-pirc-user",
+            "Authorization",
+            "Cookie",
+            "Host",
+            "Origin",
+            "X-Pirc-Proxy-Secret",
+            "X-Pirc-Management",
+            "two words",
+            "a,b",
+        ] {
+            let error = load(refused).unwrap_err();
+            assert!(
+                error.0.contains("PIRC_CLIENT_ADDRESS_HEADER"),
+                "{refused}: {error}"
+            );
+        }
     }
 
     #[test]

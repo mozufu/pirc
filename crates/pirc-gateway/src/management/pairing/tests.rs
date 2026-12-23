@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
 
+use super::super::MAX_RECORDS;
 use super::*;
 use crate::db::Db;
 use crate::devices::DeviceTokens;
@@ -267,7 +268,7 @@ fn concurrent_claims_get_no_more_than_five_tries() {
     let grants = Arc::new(grants);
     let secret = verifier();
     let created = grants
-        .create_pairing("Pixel", "android", &sha256_hex(&secret))
+        .create_pairing("Pixel", "android", &sha256_hex(&secret), None)
         .unwrap();
     let code = grants
         .decide_pairing("alice", None, &created.id, true)
@@ -308,17 +309,17 @@ fn requests_expire_after_ten_minutes_and_at_most_twenty_are_open() {
     let (_, grants, clock) = store();
     let secret = verifier();
     let first = grants
-        .create_pairing("Pixel", "android", &sha256_hex(&secret))
+        .create_pairing("Pixel", "android", &sha256_hex(&secret), None)
         .unwrap();
     assert_eq!(first.expires_at - first.server_now, PAIRING_REQUEST_TTL_MS);
     assert_eq!(first.approve_path, format!("/?pair={}", first.id));
     for _ in 1..MAX_OPEN_PAIRING_REQUESTS {
         grants
-            .create_pairing("Pixel", "android", &sha256_hex(verifier()))
+            .create_pairing("Pixel", "android", &sha256_hex(verifier()), None)
             .unwrap();
     }
     let refused = grants
-        .create_pairing("Pixel", "android", &sha256_hex(verifier()))
+        .create_pairing("Pixel", "android", &sha256_hex(verifier()), None)
         .unwrap_err();
     assert_eq!(refused.status, 429, "the 21st request");
 
@@ -338,7 +339,7 @@ fn requests_expire_after_ten_minutes_and_at_most_twenty_are_open() {
     assert_eq!(view.code, None);
     // Expired requests no longer count as open.
     grants
-        .create_pairing("Pixel", "android", &sha256_hex(verifier()))
+        .create_pairing("Pixel", "android", &sha256_hex(verifier()), None)
         .unwrap();
 }
 
@@ -347,7 +348,7 @@ fn a_denied_request_ends_and_the_ten_phone_limit_keeps_it_approved() {
     let (devices, grants, _) = store();
     let secret = verifier();
     let denied = grants
-        .create_pairing("Pixel", "android", &sha256_hex(&secret))
+        .create_pairing("Pixel", "android", &sha256_hex(&secret), None)
         .unwrap();
     let view = grants
         .decide_pairing("alice", None, &denied.id, false)
@@ -365,7 +366,7 @@ fn a_denied_request_ends_and_the_ten_phone_limit_keeps_it_approved() {
         devices.create("alice", &format!("d{index}")).unwrap();
     }
     let full = grants
-        .create_pairing("Pixel", "android", &sha256_hex(&secret))
+        .create_pairing("Pixel", "android", &sha256_hex(&secret), None)
         .unwrap();
     let code = grants
         .decide_pairing("alice", None, &full.id, true)
@@ -392,7 +393,7 @@ fn pairing_and_management_requests_do_not_see_each_other() {
     let (devices, grants, _) = store();
     let (phone, _) = devices.create("alice", "Pixel").unwrap();
     let pairing = grants
-        .create_pairing("Pixel", "android", &sha256_hex(verifier()))
+        .create_pairing("Pixel", "android", &sha256_hex(verifier()), None)
         .unwrap();
     assert_eq!(
         grants.view("alice", None, &pairing.id).unwrap_err().status,
@@ -531,6 +532,64 @@ async fn identity_less_routes_still_need_the_proxy_and_an_allowed_host() {
         &axum::http::Method::GET,
         "/api/pairing/requests"
     ));
+}
+
+#[test]
+fn pairing_holds_a_bounded_number_of_records() {
+    let (_, grants, _) = store();
+    for index in 0..500_u16 {
+        let [high, low] = index.to_be_bytes();
+        let address = std::net::IpAddr::from([198, 51, high, low]);
+        grants
+            .create_pairing("Pixel", "android", &sha256_hex(verifier()), Some(address))
+            .unwrap();
+    }
+    assert_eq!(
+        grants.lock().requests.len(),
+        MAX_OPEN_PAIRING_REQUESTS + MAX_ENDED_PAIRING_REQUESTS
+    );
+}
+
+#[test]
+fn management_records_at_their_bound_do_not_stop_pairing() {
+    let (devices, grants, _) = store();
+    let mut records = 0;
+    'users: for user in 0.. {
+        for device in 0..10 {
+            let (phone, _) = devices
+                .create(&format!("user{user}"), &format!("phone{device}"))
+                .unwrap();
+            for _ in 0..super::super::MAX_REQUESTS_PER_DEVICE_WINDOW {
+                grants
+                    .create(
+                        &format!("user{user}"),
+                        &phone.id,
+                        &sha256_hex(verifier()),
+                        vec![super::super::ManagementCapability::Providers],
+                        true,
+                    )
+                    .unwrap();
+                records += 1;
+                if records == MAX_RECORDS {
+                    break 'users;
+                }
+            }
+        }
+    }
+    let (phone, _) = devices.create("alice", "Pixel").unwrap();
+    let busy = grants
+        .create(
+            "alice",
+            &phone.id,
+            &sha256_hex(verifier()),
+            vec![super::super::ManagementCapability::Providers],
+            false,
+        )
+        .unwrap_err();
+    assert_eq!(busy.status, 429, "management is at its own bound");
+    grants
+        .create_pairing("Pixel", "android", &sha256_hex(verifier()), None)
+        .unwrap();
 }
 
 #[test]

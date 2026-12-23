@@ -214,10 +214,13 @@ struct GrantState {
     requests: HashMap<String, ManagementRequest>,
     /// SHA-256 token hash → request ID. Raw grant credentials are never kept.
     grant_index: HashMap<String, String>,
+    /// Pairing requests made so far: the order among them.
+    pairing_sequence: u64,
 }
 
-/// In-memory by design. Records are bounded, only one active request/grant
-/// can exist per device, and short-lived terminal records support status UI.
+/// In-memory by design. Records are bounded, each kind on its own, only one
+/// active request/grant can exist per device, and short-lived terminal records
+/// support status UI.
 pub struct NativeManagementGrants {
     devices: Arc<DeviceTokens>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
@@ -472,7 +475,14 @@ impl NativeManagementGrants {
                 "Too many management requests for this device",
             ));
         }
-        if state.requests.len() >= MAX_RECORDS {
+        // Pairing requests, which need no identity, have bounds of their own
+        // and take none of these places.
+        let records = state
+            .requests
+            .values()
+            .filter(|request| request.is_management())
+            .count();
+        if records >= MAX_RECORDS {
             return Err(ApiError::new(
                 429,
                 "too_many_requests",
