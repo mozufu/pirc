@@ -8,7 +8,9 @@
  * service worker opens the app with the network off without ever storing an
  * API answer. It then serves a second build in place of the first and sees one
  * **Reload** start it, delivers push messages to the worker through DevTools,
- * and turns Web Push on and off in the app's settings. Negative controls run the same checks on copies of the bundle with
+ * and turns Web Push on and off in the app's settings. It has the fake model
+ * answer with addresses of the page's own server and elsewhere, and checks
+ * what showing and tapping them asks. Negative controls run the same checks on copies of the bundle with
  * one planted fault each, or without the step under test, so a check that
  * cannot fail is noticed.
  *
@@ -899,6 +901,262 @@ async function checkWebPush(context) {
 }
 
 // ---------------------------------------------------------------------------
+// Addresses written in message content (plans/client.md, Rendering). The app
+// shares its origin with the Gateway, so nothing of a message may make the
+// browser ask the Gateway for it, and a remote picture opens in a tab of its
+// own.
+
+/** No route of the Gateway: whatever asks for it got the address from content. */
+const PROBE = '/api/e2e-content-';
+const REMOTE_PICTURE = 'https://img.example.test/e2e-picture.png';
+const REMOTE_CLIP = 'https://media.example.test/e2e-clip.mp4';
+const OPENS = 'Tap to open in a new tab';
+const REFUSED = 'This address cannot be opened here';
+
+/** Pictures that name the page's own server, by their alternative text. */
+const OWN_PICTURES = [
+  'relative picture',
+  'protocol picture',
+  'own picture',
+  'html picture',
+  'set picture',
+  'source picture',
+  'cell picture',
+];
+
+/** A reply that names the page's own server in every way content can, and two
+ * addresses elsewhere. */
+function contentReply(origin) {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">' +
+    `<image href="${origin}${PROBE}data-svg" width="20" height="20"/></svg>`;
+  return [
+    `![relative picture](${PROBE}relative)`,
+    `![protocol picture](//${new URL(origin).host}${PROBE}protocol)`,
+    `![own picture](${origin}${PROBE}own)`,
+    `<img src="${PROBE}html" alt="html picture">`,
+    `<img srcset="${PROBE}set 1x, ${PROBE}set2 2x" alt="set picture">`,
+    `<picture><source srcset="${PROBE}source"><img src="${PROBE}fallback" alt="source picture"></picture>`,
+    `| table |\n| --- |\n| ![cell picture](${PROBE}cell) |`,
+    `<div style="background:url(${PROBE}background);height:20px">background</div>`,
+    `<svg width="20" height="20" xmlns="http://www.w3.org/2000/svg"><image href="${PROBE}svg" width="20" height="20"/></svg>`,
+    `![svg data](data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')})`,
+    `![remote picture](${REMOTE_PICTURE})`,
+    `<video controls poster="${PROBE}poster" src="${REMOTE_CLIP}"></video>`,
+  ].join('\n\n');
+}
+
+/** A conversation whose first message is sent for real and answered by the
+ * fake model with `reply`. Returns the session id. */
+async function answeredSession({ client, llm }, operationId, reply) {
+  const step = async (route, json) => {
+    const answer = await client.call('POST', route, json === undefined ? {} : { json });
+    if (answer.status < 200 || answer.status > 299)
+      throw new Error(`POST ${route}: ${answer.status} ${answer.text}`);
+    return answer.json;
+  };
+  const submission = `/api/conversation-submissions/${encodeURIComponent(operationId)}`;
+  const prepared = await step('/api/conversation-submissions/prepare', {
+    operationId,
+    submission: { workspaceId: 'test:test', message: 'Show me.', attachments: [] },
+  });
+  const sessionId = prepared.preparation.sessionId;
+  await step(`${submission}/accept`);
+  await step(`${submission}/materialize`);
+  const clientId = 'e2e';
+  const lease = await step(`/api/sessions/${encodeURIComponent(sessionId)}/control/acquire`, {
+    clientId,
+  });
+  const asked = llm.requests.length;
+  llm.push({ text: reply });
+  await step(`${submission}/dispatch`, { clientId, generation: lease.lease.generation });
+  await until(() => llm.requests.length > asked, 'the fake model to be asked');
+  return sessionId;
+}
+
+/** Where the middle of the smallest node naming `text` is; undefined until
+ * there is one. */
+const placeOf = (page, text) =>
+  page.evaluate(`(() => {
+    document.querySelector('flt-semantics-placeholder')?.click();
+    const boxes = [...document.querySelectorAll('flt-semantics')]
+      .filter((n) =>
+        (n.getAttribute('aria-label') ?? n.textContent).includes(${JSON.stringify(text)}),
+      )
+      .map((n) => n.getBoundingClientRect())
+      .filter((box) => box.width > 0 && box.height > 0)
+      .sort((a, b) => a.width * a.height - b.width * b.height);
+    return boxes[0] && { x: boxes[0].x + boxes[0].width / 2, y: boxes[0].y + boxes[0].height / 2 };
+  })()`);
+
+/** A click of the mouse on what names `text`. */
+async function clickOn(page, text) {
+  await mouseClick(page, await until(() => placeOf(page, text), `"${text}" on screen`));
+}
+
+/** What of content the Gateway was asked for: as the server saw it, from the
+ * page and its worker alike, and as the browser reports it. */
+function probed({ adapter, watch }) {
+  return [
+    ...adapter.log.filter((r) => r.path.startsWith(PROBE)).map((r) => `server: ${r.path}`),
+    ...ofApp(watch.requests)
+      .filter(({ url }) => url.startsWith('http') && new URL(url).pathname.startsWith(PROBE))
+      .map((r) => `${r.target.type}: ${new URL(r.url).pathname}`),
+  ];
+}
+
+/** Runs in the page before the app: keeps what each `window.open` was asked,
+ * since the browser does not report `noreferrer` among a window's features. */
+function recordOpens() {
+  const open = window.open.bind(window);
+  window.e2eOpens = [];
+  window.open = (...call) => {
+    window.e2eOpens.push(call.map(String));
+    return open(...call);
+  };
+}
+
+/** A browser on the reply, tall enough that nothing of it is folded away.
+ * `before` runs in the page ahead of the app. */
+async function openContent(context, name, before) {
+  const opened = await openBundle({
+    ...context,
+    name,
+    dir: BUNDLE_DIR,
+    args: ['--window-size=1200,3200'],
+  });
+  try {
+    const { adapter, page } = opened;
+    opened.tabs = [];
+    page.cdp.on((message) => {
+      if (message.sessionId === page.sessionId && message.method === 'Page.windowOpen')
+        opened.tabs.push(message.params);
+    });
+    await page.send('Page.enable');
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${recordOpens})();` });
+    if (before) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: before });
+    await page.goto(adapter.url + '/', { timeout: BOOT_MS });
+    await workerState(page);
+    // Loaded again, so the worker is between the page and the Gateway.
+    await page.reload({ timeout: BOOT_MS });
+    const sessionId = await answeredSession(
+      context.stack,
+      `e2e-web-${name}`,
+      contentReply(adapter.url),
+    );
+    await page.evaluate(`location.hash = '#/work?open=${encodeURIComponent(sessionId)}'`);
+    // A reply this long is folded at first.
+    await shown(page, says('Show full message'), 'the folded reply');
+    await clickOn(page, 'Show full message');
+    await shown(page, says('remote picture'), 'the reply with its pictures');
+  } catch (error) {
+    await opened.stop();
+    throw error;
+  }
+  return opened;
+}
+
+async function checkContent(context) {
+  const opened = await openContent(context, 'content');
+  const { adapter, watch, page, tabs } = opened;
+  try {
+    const nodes = await semantics(page);
+    const named = (alt) => nodes.find((node) => node.name.startsWith(`${alt}. `));
+    const missed = OWN_PICTURES.filter((alt) => !named(alt)?.name.endsWith(REFUSED));
+    results.check(
+      "a picture of the page's own server says it cannot be opened",
+      missed.length === 0,
+      missed.length
+        ? `${list(missed)}; shown ${list(nodes.map((node) => node.name).filter((n) => /picture/.test(n)))}`
+        : `${OWN_PICTURES.length} ways of naming it`,
+    );
+    const foreign = foreignRequests(watch, adapter.url);
+    results.check(
+      'showing a reply asks nothing of its addresses',
+      probed(opened).length === 0 && foreign.length === 0 && tabs.length === 0,
+      list([...probed(opened), ...foreign]) || 'no request, no tab',
+    );
+
+    for (const alt of OWN_PICTURES) await clickOn(page, `${alt}. `);
+    await sleep(1500);
+    results.check(
+      'a tap on one asks the Gateway for nothing and opens no tab',
+      probed(opened).length === 0 && tabs.length === 0,
+      list([...probed(opened), ...tabs.map((tab) => tab.url)]) || 'no request, no tab',
+    );
+
+    for (const [what, text, address] of [
+      ['remote picture', 'remote picture. ', REMOTE_PICTURE],
+      ['remote clip', 'Remote media from media.example.test', REMOTE_CLIP],
+    ]) {
+      const before = tabs.length;
+      await clickOn(page, text);
+      await until(() => tabs.length > before, `the tab of the ${what}`, 10000).catch(
+        () => undefined,
+      );
+      const tab = tabs[before];
+      const asked = (await page.evaluate('window.e2eOpens')).at(-1);
+      results.check(
+        `a tap on the ${what} opens it in a new tab, with no opener or referrer`,
+        tabs.length === before + 1 &&
+          tab.url === address &&
+          tab.userGesture === true &&
+          tab.windowFeatures.includes('noopener') &&
+          asked?.join(' ') === `${address} _blank noopener,noreferrer`,
+        tab ? `${tab.url}, in the tap ${tab.userGesture}; open(${list(asked ?? [])})` : 'no tab',
+      );
+    }
+    const violations = cspViolations(watch);
+    results.check(
+      'the reply and its taps violate no CSP and reach no /api/ address of content',
+      violations.length === 0 && probed(opened).length === 0,
+      list([...violations, ...probed(opened)]) || 'none',
+    );
+  } finally {
+    await opened.stop();
+  }
+  await checkContentControl(context);
+}
+
+/** Runs in the page before the app: the browser's URL parser answers as if
+ * every reference were whole and of another server. The app decides by that
+ * parser, so now it lets the page's own addresses through. */
+function lenientUrls() {
+  const Real = URL;
+  let hosts = 0;
+  window.URL = class extends Real {
+    constructor(address, base) {
+      super(address, base ?? document.baseURI);
+    }
+    get hostname() {
+      return `other-${hosts++}.invalid`;
+    }
+  };
+}
+
+/** The check above must fail when the app does take an address of its own
+ * server: the same tap then reaches the Gateway. */
+async function checkContentControl(context) {
+  const opened = await openContent(context, 'content-control', `(${lenientUrls})();`);
+  try {
+    await clickOn(opened.page, 'relative picture. ');
+    // The browser reports the request before the server has logged it.
+    const atGateway = `server: ${PROBE}relative`;
+    await until(() => probed(opened).includes(atGateway), 'the request', 15000).catch(
+      () => undefined,
+    );
+    const caught = probed(opened);
+    results.check(
+      'control: a tap on a picture the app wrongly takes is seen at the Gateway',
+      caught.includes(atGateway),
+      list(caught) || 'no request seen',
+    );
+  } finally {
+    await opened.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Negative controls: the checks above must fail on a faulty bundle
 
 const INLINE_SCRIPT = '<script>window.pircSmokeInline = true;</script>';
@@ -1062,6 +1320,7 @@ async function main() {
     await checkReload(context);
     await checkPush(context, sessionId);
     await checkWebPush(context);
+    await checkContent(context);
     await checkControls(context);
   } catch (error) {
     results.add('the run completed', 'fail', error.stack ?? String(error));

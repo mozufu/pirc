@@ -118,6 +118,17 @@ Then **Reload** and push, each in a browser of its own:
 The browser that receives push keeps notifications to itself (`--disable-features=NativeNotifications,SystemNotifications`): handed
 to macOS, one that the system does not put on screen drops out of `getNotifications()` again.
 
+Then **message content**: the fake model answers a real first message with pictures and media that name the page's
+own server (relative, protocol-relative, absolute, in HTML `img`, `srcset`, `picture`, a table cell, a CSS background,
+inline SVG, a `data:` SVG and a video poster) and with two addresses elsewhere.
+
+- Showing the reply and tapping every picture of the own server asks the Gateway for none of them and opens no tab.
+  "Asks" is read at the proxy adapter, which sees the page and its worker alike, and in the browser's requests.
+- A tap on the remote picture and on the remote clip opens that address in a new tab, inside the user's gesture, with
+  `noopener` and `noreferrer`.
+- Control: with a stand-in for the browser's `URL` that calls every reference whole and foreign, the same tap does
+  reach the Gateway.
+
 What headless Chrome does not allow here:
 
 - DevTools cannot click a notification. The check dispatches `notificationclick` inside the worker. That is not a
