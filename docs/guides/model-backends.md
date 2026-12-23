@@ -3,14 +3,14 @@
 [User guides](README.md) · [All documentation](../README.md)
 
 - **Models (gateway)**: model backends and their credentials live only on the gateway, which also **runs every model request**. Agents stay on their nodes and send requests over the node link (via a private, token-protected Unix socket from agent to node); the gateway resolves the backend, calls the model, and streams the reply back. Nodes and agents receive only a secret-free model catalog: no API key, OAuth token, endpoint URL or header. Because credentials are resolved per request, a changed key, a token refresh, a new login or a logout reaches running sessions on their next request; a settings change cancels requests in flight (except [reply detail](#reply-detail-chatgptcodex), which the next request picks up). Backends come from two sources:
-  - **Settings → AI → Model providers and default model** (`$PIRC_STATE_DIR/backends/settings.json`, mode 0600, written atomically): every subscription login built into the pinned [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai) version (`@mariozechner/pi-ai@0.73.1`: **Anthropic Claude Pro/Max**, **GitHub Copilot**, **ChatGPT Plus/Pro (Codex)**), API-key or keyless custom endpoints (`openai-completions`, `openai-responses`, `anthropic-messages`, legacy `openai-chat`), and the default model. See [Subscription logins](./model-backends.md#subscription-logins).
+  - **Settings → AI → Model providers and default model** (`$PIRC_STATE_DIR/backends/settings.json`, mode 0600, written atomically): every subscription login of the [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai) version pirc's logins are ported from (`@mariozechner/pi-ai@0.73.1`: **Anthropic Claude Pro/Max**, **GitHub Copilot**, **ChatGPT Plus/Pro (Codex)**), API-key or keyless custom endpoints (`openai-completions`, `openai-responses`, `anthropic-messages`, legacy `openai-chat`), and the default model. See [Subscription logins](./model-backends.md#subscription-logins).
   - **`models.json`** (`PIRC_MODELS_FILE`, default `$PIRC_CONFIG_DIR/models.json`, i.e. `~/.config/.pirc/models.json`): `providers` and `defaultModel`, read-only in the web UI. Reference API keys with `apiKeyEnv`, `apiKeyFile`, or `apiKeyCommand` (resolved on the gateway). A file backend wins over a web backend with the same ID; the web default model wins over the file default. Send the gateway `SIGHUP` to reload the file. An invalid file is fatal at startup, and on reload it is logged and ignored.
 
   Endpoints must be reachable from the gateway (a model server that only listens on a node's `localhost` is not). Nodes have no provider settings of their own; `providers` and `defaultModel` in a node's `config.json` are ignored with a warning.
 
 ## Built-in provider model lists
 
-The model metadata was refreshed on **2026-10-20** from the published,
+The model metadata was refreshed on **2026-11-24** from the published,
 integrity-checked `@earendil-works/pi-ai@1.3.0` data files. OpenCode Zen and
 Go use their separately pinned official live metadata. All existing provider IDs
 are retained; only chat models using a transport pirc implements are included.
@@ -63,7 +63,10 @@ bun scripts/model-catalog.ts --check
 ```
 
 The refresh downloads public package data without installing or executing package
-code. Review `scripts/catalog/providers.json`, `scripts/catalog/opencode.json` and
+code; pirc has no dependency on the package. It re-fetches the version pinned in
+`scripts/catalog/providers.json`. To move the pin, run
+`python3 scripts/refresh-provider-catalog.py <version>` and then
+`bun scripts/model-catalog.ts`. Review `scripts/catalog/providers.json`, `scripts/catalog/opencode.json` and
 the generated Rust catalog together; unsupported APIs are recorded in the pins.
 
 ## OpenCode Zen and Go

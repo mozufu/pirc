@@ -1,13 +1,15 @@
 /**
  * The model catalog the Rust gateway embeds (crates/pirc-providers/catalog.json),
- * generated from the pinned pi-ai package's catalog (docs/development/historical-records.md).
+ * generated from the committed pins in scripts/catalog/ (see its README.md);
+ * no package is installed or run for it.
  *
  * Only providers whose every model uses a wire API the gateway implements are
  * kept (the others could be neither presets nor OAuth catalogs). `cost` (US
  * dollars per million tokens) is kept for the usage ledger; the pinned pi-ai
  * version is the pricing revision. OpenCode uses a separate pinned
- * live-catalog snapshot; --refresh-opencode explicitly refreshes it. Base URLs
- * moved since the pinned release are rewritten through BASE_URL_MOVES.
+ * live-catalog snapshot; --refresh-opencode explicitly refreshes it, and
+ * --refresh-providers re-fetches the pinned pi-ai data. Base URLs moved since
+ * the pinned release are rewritten through BASE_URL_MOVES.
  *
  *   bun scripts/model-catalog.ts          write the snapshot
  *   bun scripts/model-catalog.ts --check  fail when the snapshot is stale
@@ -19,9 +21,10 @@ import { fileURLToPath } from 'node:url';
 import { refreshOpenCodeCatalog } from './opencode-catalog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const piAi = path.join(root, 'node_modules/@mariozechner/pi-ai');
 const output = path.join(root, 'crates/pirc-providers/catalog.json');
-const openCodePath = path.join(root, 'scripts/catalog/opencode.json');
+const pinPath = (name: string) => path.join(root, 'scripts/catalog', name);
+const openCodePath = pinPath('opencode.json');
+const readPin = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
 export const SUPPORTED_APIS: ReadonlySet<string> = new Set([
   'anthropic-messages',
@@ -67,11 +70,10 @@ export function snapshot(
   version: string,
   providers: readonly string[],
   models: (provider: string) => CatalogModel[],
-  openCode: Record<string, CatalogModel[]> = JSON.parse(readFileSync(openCodePath, 'utf8'))
-    .providers,
+  openCode: Record<string, CatalogModel[]> = readPin(openCodePath).providers,
 ): string {
   const kept: Record<string, Record<string, unknown>[]> = {};
-  for (const provider of new Set([...providers, ...Object.keys(openCode)])) {
+  for (const provider of [...new Set([...providers, ...Object.keys(openCode)])].sort()) {
     const entries = openCode[provider] ?? models(provider);
     const legacy = new Map(models(provider).map((model) => [String(model.id), model]));
     if (!entries.length || !entries.every((model) => SUPPORTED_APIS.has(model.api))) continue;
@@ -111,23 +113,14 @@ if (import.meta.main) {
       stdio: 'inherit',
     });
   }
-  const providerPin = JSON.parse(
-    readFileSync(path.join(root, 'scripts/catalog/providers.json'), 'utf8'),
-  );
-  const { version: _legacyVersion } = JSON.parse(
-    readFileSync(path.join(piAi, 'package.json'), 'utf8'),
-  ) as {
-    version: string;
-  };
-  const { getModels, getProviders } = (await import(path.join(piAi, 'dist/models.js'))) as {
-    getProviders(): string[];
-    getModels(provider: string): CatalogModel[];
-  };
+  const providerPin = readPin(pinPath('providers.json'));
+  // OpenCode's models come from opencode.json; this only adds their compatibility data.
+  const compatPin = readPin(pinPath('opencode-compat.json'));
   const version = providerPin.version as string;
   const text = snapshot(
     version,
-    getProviders(),
-    (provider) => providerPin.providers[provider] ?? getModels(provider),
+    Object.keys(providerPin.providers),
+    (provider) => providerPin.providers[provider] ?? compatPin.providers[provider] ?? [],
   );
   if (process.argv.includes('--check')) {
     let current = '';

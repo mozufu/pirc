@@ -21,9 +21,11 @@ def fetch(url):
         raise ValueError("Public catalog exceeded the download limit")
     return data
 
-def refresh(version="latest"):
-    """Pin `version` (a published pi-ai version, or "latest")."""
-    metadata_url = f"https://registry.npmjs.org/@earendil-works%2fpi-ai/{version}"
+def refresh(version=None):
+    """Re-fetch the pinned version, or move the pin to `version` (or "latest")."""
+    destination = ROOT / "scripts/catalog/providers.json"
+    pinned = json.loads(destination.read_text())
+    metadata_url = f"https://registry.npmjs.org/@earendil-works%2fpi-ai/{version or pinned['version']}"
     metadata = json.loads(fetch(metadata_url))
     url = metadata["dist"]["tarball"]
     parsed = urlparse(url)
@@ -33,6 +35,8 @@ def refresh(version="latest"):
     integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
     if integrity != metadata["dist"]["integrity"]:
         raise ValueError("Package integrity mismatch")
+    if metadata["version"] == pinned["version"] and integrity != pinned["integrity"]:
+        raise ValueError("Package differs from the pinned integrity")
     existing = json.loads((ROOT / "crates/pirc-providers/catalog.json").read_text())["providers"]
     providers, omitted = {}, {}
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -60,11 +64,10 @@ def refresh(version="latest"):
     pin = {"package": metadata["name"], "version": metadata["version"],
            "updated": datetime.now(timezone.utc).date().isoformat(),
            "source": url, "integrity": integrity, "providers": providers, "omitted": omitted}
-    destination = ROOT / "scripts/catalog/providers.json"
     # Like the embedded catalog, keep machine data compact, not thousands of diff lines.
     destination.write_text(json.dumps(pin, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"Updated {len(providers)} provider catalogs from {pin['package']} {pin['version']}")
 
 if __name__ == "__main__":
     import sys
-    refresh(sys.argv[1] if len(sys.argv) > 1 else "latest")
+    refresh(sys.argv[1] if len(sys.argv) > 1 else None)

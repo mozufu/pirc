@@ -191,3 +191,33 @@ test('the committed catalog has new Go models with all three supported wire APIs
   assert(!byId.has('gemini-4-argon-contributor'));
   assert(pin.omitted['opencode-go'].some((m) => m.id === 'gemini-4-argon-contributor'));
 });
+
+test('providers are listed in order, with OpenCode merged in', () => {
+  const chat = [{ id: 'chat', api: 'openai-completions' }];
+  const generated = JSON.parse(
+    snapshot('test', ['zai', 'openai'], () => chat, { opencode: chat }),
+  ) as { providers: Record<string, unknown> };
+  assert.deepEqual(Object.keys(generated.providers), ['openai', 'opencode', 'zai']);
+});
+
+test('the committed OpenCode models keep the carried-over compatibility data', () => {
+  const read = (file: string) =>
+    JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')) as {
+      providers: Record<string, Record<string, unknown>[]>;
+    };
+  const compat = read('../catalog/opencode-compat.json').providers;
+  const catalog = read('../../crates/pirc-providers/catalog.json').providers;
+  for (const [provider, carried] of Object.entries(compat)) {
+    let applied = 0;
+    for (const old of carried) {
+      const model = catalog[provider].find((m) => m.id === old.id && m.api === old.api);
+      if (!model) continue;
+      applied += 1;
+      assert.deepEqual(model.thinkingLevelMap, old.thinkingLevelMap, `${provider}/${old.id}`);
+      for (const [key, value] of Object.entries((old.compat ?? {}) as object)) {
+        assert.deepEqual((model.compat as Record<string, unknown>)[key], value);
+      }
+    }
+    assert(applied, `no carried-over data applies to ${provider}`);
+  }
+});

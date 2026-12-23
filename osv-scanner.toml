@@ -13,26 +13,6 @@
 # date passes the advisory is reported again and the check fails: re-check the
 # exception and either renew it with a new reason and date or remove it.
 
-# basic-ftp 5.3.1 is a transitive dependency of the release tooling's model
-# catalog script (@mariozechner/pi-ai -> proxy-agent -> pac-proxy-agent ->
-# get-uri), which allows only basic-ftp 5.x. pirc never opens an FTP
-# connection; the fixes exist only in basic-ftp 6.
-# Expires 2027-03-01: renew once get-uri accepts basic-ftp 6.
-[[IgnoredVulns]]
-id = "GHSA-5pm8-86m8-9m6r"
-effectiveUntil = 2027-03-01
-reason = "basic-ftp: FTP client parser issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
-
-[[IgnoredVulns]]
-id = "GHSA-c475-qrg2-pj4r"
-effectiveUntil = 2027-03-01
-reason = "basic-ftp: FTP client parser issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
-
-[[IgnoredVulns]]
-id = "GHSA-r4jh-29pc-gfqr"
-effectiveUntil = 2027-03-01
-reason = "basic-ftp: FTP client login issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
-
 # The Android build. The verification metadata lists everything Gradle
 # resolves, which includes the build tools themselves (the Android Gradle
 # plugin 9.0.1, the Kotlin Gradle plugin and Flutter's Gradle plugin). The

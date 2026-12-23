@@ -1,0 +1,209 @@
+{
+  "package": "@mariozechner/pi-ai",
+  "version": "0.73.1",
+  "source": "https://registry.npmjs.org/@mariozechner/pi-ai/-/pi-ai-0.73.1.tgz",
+  "integrity": "sha512-Jh4lXawZYuC83HzSIYuVum9NBqJD49i4JOt3H96cGW/924cwJMOyUs1Mv/e4QPzTXnzrqMoGviNQnvGgSu1LSg==",
+  "providers": {
+    "opencode": [
+      {
+        "id": "claude-opus-4-6",
+        "api": "anthropic-messages",
+        "thinkingLevelMap": {
+          "xhigh": "max"
+        }
+      },
+      {
+        "id": "claude-opus-4-7",
+        "api": "anthropic-messages",
+        "thinkingLevelMap": {
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gemini-3-flash",
+        "api": "google-generative-ai",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gemini-3.1-pro",
+        "api": "google-generative-ai",
+        "thinkingLevelMap": {
+          "off": null,
+          "minimal": null,
+          "low": "LOW",
+          "medium": null,
+          "high": "HIGH"
+        }
+      },
+      {
+        "id": "gpt-5",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5-codex",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5-nano",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5.1",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5.1-codex",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5.1-codex-max",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5.1-codex-mini",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null
+        }
+      },
+      {
+        "id": "gpt-5.2",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.2-codex",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.3-codex",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.4",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.4-mini",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.4-nano",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.4-pro",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.5",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      },
+      {
+        "id": "gpt-5.5-pro",
+        "api": "openai-responses",
+        "thinkingLevelMap": {
+          "off": null,
+          "xhigh": "xhigh"
+        }
+      }
+    ],
+    "opencode-go": [
+      {
+        "id": "deepseek-v4-flash",
+        "api": "openai-completions",
+        "compat": {
+          "requiresReasoningContentOnAssistantMessages": true,
+          "thinkingFormat": "deepseek"
+        },
+        "thinkingLevelMap": {
+          "minimal": null,
+          "low": null,
+          "medium": null,
+          "high": "high",
+          "xhigh": "max"
+        }
+      },
+      {
+        "id": "deepseek-v4-pro",
+        "api": "openai-completions",
+        "compat": {
+          "requiresReasoningContentOnAssistantMessages": true,
+          "thinkingFormat": "deepseek"
+        },
+        "thinkingLevelMap": {
+          "minimal": null,
+          "low": null,
+          "medium": null,
+          "high": "high",
+          "xhigh": "max"
+        }
+      },
+      {
+        "id": "qwen3.5-plus",
+        "api": "openai-completions",
+        "compat": {
+          "thinkingFormat": "qwen"
+        }
+      },
+      {
+        "id": "qwen3.6-plus",
+        "api": "openai-completions",
+        "compat": {
+          "thinkingFormat": "qwen"
+        }
+      }
+    ]
+  }
+}

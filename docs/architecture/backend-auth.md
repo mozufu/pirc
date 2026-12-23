@@ -1,6 +1,6 @@
 # Model Backends and Subscription Logins — Architecture Reference
 
-This documents how pirc's gateway manages model backends and subscription logins: single-user, trusted-network threat model; gateway-centralized inference; the three subscription logins built into the pinned `@mariozechner/pi-ai@0.73.1`, whose logins, catalog and transports are ported to Rust (no JS runtime). Implementation: `crates/pirc-providers/src/backends/` (settings, OAuth logins and refresh, discovery), `crates/pirc-providers/src/` (pi-ai adapter mapping in `pi.rs`, transports, gateway inference in `inference.rs`, embedded `catalog.json`), `crates/pirc-gateway/src/backends.rs` (browser routes), `crates/pirc-protocol/src/inference.rs` (inference wire), `crates/pirc-node/src/inference.rs` (node inference socket), `crates/pirc-agent/src/remote.rs` (agent client), `apps/app/lib/src/settings/providers_page.dart` (the Flutter settings page).
+This documents how pirc's gateway manages model backends and subscription logins: single-user, trusted-network threat model; gateway-centralized inference; the three subscription logins built into `@mariozechner/pi-ai@0.73.1`, whose logins, catalog and transports are ported to Rust (no JS runtime). Implementation: `crates/pirc-providers/src/backends/` (settings, OAuth logins and refresh, discovery), `crates/pirc-providers/src/` (pi-ai adapter mapping in `pi.rs`, transports, gateway inference in `inference.rs`, embedded `catalog.json`), `crates/pirc-gateway/src/backends.rs` (browser routes), `crates/pirc-protocol/src/inference.rs` (inference wire), `crates/pirc-node/src/inference.rs` (node inference socket), `crates/pirc-agent/src/remote.rs` (agent client), `apps/app/lib/src/settings/providers_page.dart` (the Flutter settings page).
 
 Deliberate deviations from the upstream/library defaults:
 
@@ -11,7 +11,7 @@ Deliberate deviations from the upstream/library defaults:
 
 ## 1. Requirements and threat model
 
-The goal is to let the **pirc web UI configure model backends and hold real conversations using every subscription login built into the pinned pi-ai version** — not just Codex, and not by requiring a CLI login on a node first.
+The goal is to let the **pirc web UI configure model backends and hold real conversations using every subscription login built into the ported pi-ai version** — not just Codex, and not by requiring a CLI login on a node first.
 
 pirc ports `@mariozechner/pi-ai`'s OAuth registry, login/refresh functions, model catalog and model transport layer to Rust (`crates/pirc-providers`); it keeps its own agent loop, tools, sessions, compaction, memory, and team features. The web UI bridges the interactive login flow; the gateway holds account state.
 
@@ -41,7 +41,7 @@ Three built-in OAuth providers:
 | `openai-codex`   | ChatGPT Plus/Pro (Codex Subscription)                        | Authorization Code + PKCE; localhost callback or manual paste | `openai-codex-responses`                                       |
 | —                | (removed upstream in 0.71.0) Google Gemini CLI / Antigravity | —                                                             | —                                                              |
 
-Model metadata is independently refreshed from `@earendil-works/pi-ai@1.3.0` (2026-10-20), with a separate official OpenCode pin; see [model lists](../guides/model-backends.md#built-in-provider-model-lists). This does not silently upgrade the OAuth implementation.
+Model metadata is independently refreshed from the data files of `@earendil-works/pi-ai@1.3.0` (2026-11-24), the same project under its new package name, with a separate official OpenCode pin; see [model lists](../guides/model-backends.md#built-in-provider-model-lists). This does not silently upgrade the OAuth implementation.
 
 The published model catalog per provider is a static list, not a live query of what the logged-in account can actually use; the UI distinguishes "pi-ai knows this model" from "the account has verified access to it".
 
@@ -154,7 +154,7 @@ The existing OpenAI prompt-cache warming path (`crates/pirc-agent/src/compaction
 
 ## 8. Acceptance bar
 
-- The UI's login list matches the pinned version's `getOAuthProviders()` (ported as `OAUTH_PROVIDERS`); a future pi-ai bump means re-porting the registry and regenerating the catalog (`bun scripts/model-catalog.ts --check` flags a stale snapshot), not a silent gap.
+- The UI's login list matches the ported version's `getOAuthProviders()` (ported as `OAUTH_PROVIDERS`); a future pi-ai bump means re-porting the registry and regenerating the catalog (`bun scripts/model-catalog.ts --check` flags a stale snapshot), not a silent gap.
 - All three providers can complete login and hold a real multi-turn conversation with tool calls from the web UI; no CLI or public callback port is required on a node.
 - Error states, wrong-owner access, duplicate prompts, cancel/TTL/restart/port-conflict are all handled; a late login result never gets persisted.
 - Concurrent refreshes collapse to one in-flight request; the rotated result persists; logout is never overwritten by a refresh that was already in flight.

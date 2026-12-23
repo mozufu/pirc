@@ -27,7 +27,6 @@
     "conformance:record": "bun scripts/conformance.ts --record"
   },
   "devDependencies": {
-    "@mariozechner/pi-ai": "0.73.1",
     "playwright-core": "1.63.0",
     "@types/bun": "^1.2.0",
     "prettier": "3.6.2",
