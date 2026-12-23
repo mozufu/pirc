@@ -2775,6 +2775,28 @@ class AppLocalizationsZh extends AppLocalizations {
       '它自己和它開的工作都算在裡面；用完就停止開新工作並通知你。token 上限一定有效：訂閱的用量只有在開啟「顯示 API 等值價格」時才算進金額。';
 
   @override
+  String get potBudgetNoneNote => '兩個上限都已關閉：它沒有自己的上限能讓它停止花費。「合計上限」（有設定的話）仍然適用。';
+
+  @override
+  String get potNoBudget => '沒有額度上限';
+
+  @override
+  String get potNoLimitsTitle => '要關掉兩個上限嗎？';
+
+  @override
+  String potNoLimitsBody(String name) {
+    return '$name會自己醒來做事。兩個上限都關掉後，它沒有任何自己的上限能讓它停止花費；只有「合計上限」（有設定的話）或由你暫停它才會停。暫停不會停掉它已經開的工作，要停請到那個工作按停止。';
+  }
+
+  @override
+  String get potNoLimitsConfirm => '兩個都關掉';
+
+  @override
+  String potNoLimitsApproveNote(String name) {
+    return '$name現在沒有額度上限，沒有可以提高的上限。';
+  }
+
+  @override
   String get potGroupReview => '自主檢視';
 
   @override
@@ -3994,6 +4016,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potsCapsNote => '每位 pots 還有自己的額度；兩個上限先到哪個就停在哪個。';
+
+  @override
+  String get potsCapsNoteNone =>
+      'pots 自己的額度也適用，先到哪個上限就停在哪個。沒有自己上限的 pots 只受合計上限限制。';
 
   @override
   String get potsSettingsConflict => '設定在別的裝置上改過了，已重新讀取。你的修改還在，再儲存一次即可套用。';

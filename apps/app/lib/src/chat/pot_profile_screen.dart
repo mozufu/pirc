@@ -432,11 +432,13 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
       row(
         'budget',
         l10n.potGroupBudget,
-        [
-          if (money != null) l10n.potProfileMoneyMonth(dollars(money)),
-          if (tokens != null)
-            l10n.potProfileTokensDay(grouped(context, tokens)),
-        ].join(' · '),
+        p.noLimits
+            ? l10n.potNoBudget
+            : [
+                if (money != null) l10n.potProfileMoneyMonth(dollars(money)),
+                if (tokens != null)
+                  l10n.potProfileTokensDay(grouped(context, tokens)),
+              ].join(' · '),
       ),
       row(
         'review',

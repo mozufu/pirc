@@ -140,22 +140,74 @@ void main() {
       expect(pot.needsYou, 0);
     });
 
-    test('a pot input needs at least one budget limit', () {
-      const input = PotInput(
-        profile: PotProfile(name: 'Ada'),
-        work: PotWorkSection(),
-        permissions: PotPermissions(
-          budgetMoneyMonthMicros: null,
-          budgetTokensDay: null,
-        ),
-        models: PotModels(
-          main: PotModelChoice(provider: 'p', model: 'm'),
-        ),
+    test('both limits off are written as null and confirmed apart', () async {
+      const permissions = PotPermissions(
+        budgetMoneyMonthMicros: null,
+        budgetTokensDay: null,
       );
-      expect(input.toJson, throwsArgumentError);
-      // One limit off is fine.
-      const oneOff = PotPermissions(budgetMoneyMonthMicros: null);
-      expect(oneOff.toJson()['budgetTokensDay'], 2000000);
+      expect(permissions.noLimits, isTrue);
+      expect(
+        const PotPermissions(budgetMoneyMonthMicros: null).noLimits,
+        false,
+      );
+      expect(permissions.toJson(), containsPair('budgetTokensDay', null));
+      expect(
+        permissions.toJson(),
+        containsPair('budgetMoneyMonthMicros', null),
+      );
+
+      final (api, transport) = _answering({'pot': _potJson()});
+      final pots = PotsApi(api);
+      await pots.update('pot1', revision: 4, permissions: permissions);
+      expect(transport.requests.last.json, isNot(contains('confirmNoLimits')));
+      await pots.update(
+        'pot1',
+        revision: 4,
+        permissions: permissions,
+        confirmNoLimits: true,
+      );
+      expect(
+        transport.requests.last.json,
+        containsPair('confirmNoLimits', true),
+      );
+      await pots.create(_input, confirmNoLimits: true);
+      expect(
+        transport.requests.last.json,
+        containsPair('confirmNoLimits', true),
+      );
+    });
+
+    test('a save that needs the confirmation says so', () async {
+      final (api, _) = _answering({
+        'error': {'code': 'limits_unconfirmed', 'message': 'Confirm this.'},
+      }, status: 409);
+      await expectLater(
+        PotsApi(api).create(_input),
+        throwsA(isA<LimitsUnconfirmed>()),
+      );
+    });
+
+    test('the Gateway announces that both limits may be off', () {
+      Capabilities read(Object? feature) => Capabilities.fromJson({
+        'features': {'potNoLimits': ?feature},
+      });
+      expect(
+        read({
+          'supported': true,
+          'enabled': true,
+          'version': 1,
+        }).supportsPotNoLimits,
+        isTrue,
+      );
+      expect(read(null).supportsPotNoLimits, isFalse);
+      expect(
+        read({
+          'supported': true,
+          'enabled': false,
+          'version': 1,
+        }).supportsPotNoLimits,
+        isFalse,
+      );
     });
 
     test('list reads every pot in full', () async {

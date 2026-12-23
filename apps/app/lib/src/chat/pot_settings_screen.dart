@@ -209,6 +209,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         models: step == PotStep.models ? draft.models : null,
         confirmCombination:
             step == PotStep.reach && _warn && _combinationTicked,
+        confirmNoLimits: step == PotStep.reach && draft.confirmNoLimits,
       );
       if (!mounted) return;
       setState(() {
@@ -233,6 +234,15 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         _combinationTicked = false;
       });
       PircHaptics.light(context);
+    } on LimitsUnconfirmed {
+      // The pot got a limit again (another device) since both were turned
+      // off here: ask again, and save only on a yes.
+      if (!mounted) return;
+      setState(() => _busy.remove(step));
+      final confirmed = await showNoLimitsSheet(context, draft.name.trim());
+      if (!confirmed || !mounted) return;
+      setState(() => _draft = _draft?.copyWith(noLimitsConfirmed: true));
+      await _save(step);
     } on ApiError catch (error) {
       if (error.status == 409 && error.code == 'revision_conflict') {
         await _reload(pots, step);

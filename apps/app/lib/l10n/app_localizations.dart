@@ -5210,6 +5210,42 @@ abstract class AppLocalizations {
   /// **'It and the work it opens all count. When a limit is used up it stops opening work and tells you. The token limit always applies: subscription use counts in money only when “Show API-equivalent price” is on.'**
   String get potBudgetNote;
 
+  /// No description provided for @potBudgetNoneNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Both limits are off: no limit of its own stops its spending. The total limits for all pots, if you set any, still apply.'**
+  String get potBudgetNoneNote;
+
+  /// No description provided for @potNoBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'No budget limit'**
+  String get potNoBudget;
+
+  /// No description provided for @potNoLimitsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off both limits?'**
+  String get potNoLimitsTitle;
+
+  /// No description provided for @potNoLimitsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} wakes by itself. With both limits off, no limit of its own stops its spending. Only the total limits for all pots, if you set any, stop it, or you pausing it. Pausing does not stop work it already opened; stop that in the work.'**
+  String potNoLimitsBody(String name);
+
+  /// No description provided for @potNoLimitsConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off both'**
+  String get potNoLimitsConfirm;
+
+  /// No description provided for @potNoLimitsApproveNote.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} has no budget limit now, so there is no limit for an approval to raise.'**
+  String potNoLimitsApproveNote(String name);
+
   /// No description provided for @potGroupReview.
   ///
   /// In en, this message translates to:
@@ -7309,6 +7345,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Each pot also has its own limits; whichever is reached first applies.'**
   String get potsCapsNote;
+
+  /// No description provided for @potsCapsNoteNone.
+  ///
+  /// In en, this message translates to:
+  /// **'A pot\'s own limits apply too; whichever is reached first applies. A pot with no limit of its own is stopped only by these total limits.'**
+  String get potsCapsNoteNone;
 
   /// No description provided for @potsSettingsConflict.
   ///

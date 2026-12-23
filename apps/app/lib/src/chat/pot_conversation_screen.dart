@@ -614,8 +614,10 @@ String? potReachLine(AppLocalizations l10n, Pot? pot) =>
       _ => null,
     };
 
-/// "This month $4.20 / $20", or today's tokens when money has no limit.
+/// "This month $4.20 / $20", or today's tokens when money has no limit, or
+/// that the pot has no limit at all.
 String? potBudgetLine(AppLocalizations l10n, Pot pot) {
+  if (pot.permissions.noLimits) return l10n.potNoBudget;
   final left = pot.budgetLeft;
   final money = pot.permissions.budgetMoneyMonthMicros;
   if (money != null && left?.moneyMicros != null) {

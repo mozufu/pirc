@@ -97,6 +97,14 @@ class CombinationUnconfirmed extends ApiError {
   final PotCombination? combination;
 }
 
+/// 409 `limits_unconfirmed`: the save turns off both of a pot's limits and
+/// did not confirm it. Nothing was saved; send it again with
+/// `confirmNoLimits` once the user confirmed.
+class LimitsUnconfirmed extends ApiError {
+  const LimitsUnconfirmed(String message, {Object? details})
+    : super(409, 'limits_unconfirmed', message, details: details);
+}
+
 /// The request did not complete: no connection, a dropped connection or a
 /// timeout. Whether the gateway acted on it is unknown.
 class TransportException extends PircException {

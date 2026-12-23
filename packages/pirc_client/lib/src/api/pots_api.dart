@@ -18,6 +18,9 @@ List<String> _strings(Object? json) => [
 class BudgetLeft {
   const BudgetLeft({this.moneyMicros, this.tokens});
 
+  /// The Gateway names no remainder for either unit: the pot has no limit.
+  bool get noLimits => moneyMicros == null && tokens == null;
+
   static BudgetLeft? fromJson(Object? json) => json is Map
       ? BudgetLeft(
           moneyMicros: number(field(json, 'moneyMicros')),
@@ -489,26 +492,20 @@ class PotPermissions {
   /// Tokens per day; null turns the limit off (step 0).
   final int? budgetTokensDay;
 
-  /// Throws [ArgumentError] when both limits are off: the Gateway refuses
-  /// that.
-  Map<String, Object?> toJson() {
-    if (budgetMoneyMonthMicros == null && budgetTokensDay == null) {
-      throw ArgumentError(
-        'Turn off at most one limit: tokens or money must apply',
-      );
-    }
-    return {
-      'reach': reach,
-      'observe': [for (final scope in observe) scope.toJson()],
-      'dm': dm.toJson(),
-      'workLocations': [
-        for (final location in workLocations) location.toJson(),
-      ],
-      'maxConcurrentWorks': maxConcurrentWorks,
-      'budgetMoneyMonthMicros': budgetMoneyMonthMicros,
-      'budgetTokensDay': budgetTokensDay,
-    };
-  }
+  /// Both limits are off. The Gateway saves that only with
+  /// `confirmNoLimits`, or for a pot that already has none.
+  bool get noLimits =>
+      budgetMoneyMonthMicros == null && budgetTokensDay == null;
+
+  Map<String, Object?> toJson() => {
+    'reach': reach,
+    'observe': [for (final scope in observe) scope.toJson()],
+    'dm': dm.toJson(),
+    'workLocations': [for (final location in workLocations) location.toJson()],
+    'maxConcurrentWorks': maxConcurrentWorks,
+    'budgetMoneyMonthMicros': budgetMoneyMonthMicros,
+    'budgetTokensDay': budgetTokensDay,
+  };
 }
 
 /// A model by provider and model ID.
@@ -1379,17 +1376,22 @@ class PotsApi {
 
   /// Creates a pot. A configuration that needs confirmation (see
   /// [PotCombination]) is refused with [CombinationUnconfirmed] unless
-  /// [confirmCombination] is true.
-  Future<Pot> create(PotInput input, {bool confirmCombination = false}) async =>
-      Pot.fromJson(
-        field(
-          await api.post('/api/pots', {
-            ...input.toJson(includeAppearance: _supportsAppearance),
-            if (confirmCombination) 'confirmCombination': true,
-          }),
-          'pot',
-        ),
-      );
+  /// [confirmCombination] is true. Both limits off is refused with
+  /// [LimitsUnconfirmed] unless [confirmNoLimits] is true.
+  Future<Pot> create(
+    PotInput input, {
+    bool confirmCombination = false,
+    bool confirmNoLimits = false,
+  }) async => Pot.fromJson(
+    field(
+      await api.post('/api/pots', {
+        ...input.toJson(includeAppearance: _supportsAppearance),
+        if (confirmCombination) 'confirmCombination': true,
+        if (confirmNoLimits) 'confirmNoLimits': true,
+      }),
+      'pot',
+    ),
+  );
 
   Future<Pot> read(String id) async =>
       Pot.fromJson(field(await api.get(path(id)), 'pot'));
@@ -1397,7 +1399,9 @@ class PotsApi {
   /// Replaces each given section whole. A stale [revision] is answered 409.
   /// A save with [permissions], [autonomy] or [trust] whose result needs
   /// confirmation (see [PotCombination]) is refused with
-  /// [CombinationUnconfirmed] unless [confirmCombination] is true.
+  /// [CombinationUnconfirmed] unless [confirmCombination] is true. A save
+  /// that turns off both limits is refused with [LimitsUnconfirmed] unless
+  /// [confirmNoLimits] is true.
   Future<Pot> update(
     String id, {
     required int revision,
@@ -1408,11 +1412,13 @@ class PotsApi {
     PotAutonomy? autonomy,
     PotTrust? trust,
     bool confirmCombination = false,
+    bool confirmNoLimits = false,
   }) async => Pot.fromJson(
     field(
       await api.patch(path(id), {
         'revision': revision,
         if (confirmCombination) 'confirmCombination': true,
+        if (confirmNoLimits) 'confirmNoLimits': true,
         'profile': ?profile?.toJson(includeAppearance: _supportsAppearance),
         'work': ?work?.toJson(),
         'permissions': ?permissions?.toJson(),

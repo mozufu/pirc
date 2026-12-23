@@ -407,7 +407,9 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
         ? l10n.budgetMoreMoney(usd(micros ?? 0))
         : l10n.budgetMoreTokens(grouped(context, tokens ?? 0));
     final left = pot?.budgetLeft;
-    final leftText = money
+    final leftText = left?.noLimits ?? false
+        ? l10n.potNoBudget
+        : money
         ? (left?.moneyMicros == null
               ? null
               : l10n.budgetLeftMoney(usd(left!.moneyMicros!)))
@@ -431,7 +433,11 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       ],
       note: [
         if (request.contextTrust == 'external') l10n.trustExternalNote,
-        if (request.pending) l10n.budgetNote(potName),
+        // With no limit at all there is nothing for an approval to raise.
+        if (request.pending)
+          left?.noLimits ?? false
+              ? l10n.potNoLimitsApproveNote(potName)
+              : l10n.budgetNote(potName),
       ].join('\n\n').nullIfEmpty,
       error: _error,
       actions: !request.pending

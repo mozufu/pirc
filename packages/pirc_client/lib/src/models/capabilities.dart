@@ -139,6 +139,16 @@ class Capabilities {
     return version != null && version >= 2;
   }
 
+  Feature get potNoLimits => features['potNoLimits'] ?? const Feature();
+
+  /// Whether both of a pot's limits may be turned off, saved with
+  /// `confirmNoLimits` (`features.potNoLimits` version 1 or later). A
+  /// missing, below 1 or malformed version counts as no.
+  bool get supportsPotNoLimits {
+    final version = potNoLimits.version;
+    return potNoLimits.usable && version != null && version >= 1;
+  }
+
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 

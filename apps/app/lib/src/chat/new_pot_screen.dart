@@ -151,10 +151,11 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       return;
     }
     try {
-      final pot = await PotsApi(
-        api,
-        capabilities: capabilities,
-      ).create(send.toInput(), confirmCombination: _combination && _confirmed);
+      final pot = await PotsApi(api, capabilities: capabilities).create(
+        send.toInput(),
+        confirmCombination: _combination && _confirmed,
+        confirmNoLimits: send.confirmNoLimits,
+      );
       if (!mounted) return;
       ref.invalidate(potsProvider);
       context.go(chatLocation(potChatKey(pot.id)));

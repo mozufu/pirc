@@ -2898,6 +2898,29 @@ class AppLocalizationsEn extends AppLocalizations {
       'It and the work it opens all count. When a limit is used up it stops opening work and tells you. The token limit always applies: subscription use counts in money only when “Show API-equivalent price” is on.';
 
   @override
+  String get potBudgetNoneNote =>
+      'Both limits are off: no limit of its own stops its spending. The total limits for all pots, if you set any, still apply.';
+
+  @override
+  String get potNoBudget => 'No budget limit';
+
+  @override
+  String get potNoLimitsTitle => 'Turn off both limits?';
+
+  @override
+  String potNoLimitsBody(String name) {
+    return '$name wakes by itself. With both limits off, no limit of its own stops its spending. Only the total limits for all pots, if you set any, stop it, or you pausing it. Pausing does not stop work it already opened; stop that in the work.';
+  }
+
+  @override
+  String get potNoLimitsConfirm => 'Turn off both';
+
+  @override
+  String potNoLimitsApproveNote(String name) {
+    return '$name has no budget limit now, so there is no limit for an approval to raise.';
+  }
+
+  @override
   String get potGroupReview => 'Reviews its own work';
 
   @override
@@ -4200,6 +4223,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get potsCapsNote =>
       'Each pot also has its own limits; whichever is reached first applies.';
+
+  @override
+  String get potsCapsNoteNone =>
+      'A pot\'s own limits apply too; whichever is reached first applies. A pot with no limit of its own is stopped only by these total limits.';
 
   @override
   String get potsSettingsConflict =>

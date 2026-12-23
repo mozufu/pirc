@@ -153,6 +153,8 @@ ApiError? errorFor(ApiResponse response) {
           ),
           details: details,
         );
+      case 'limits_unconfirmed':
+        return LimitsUnconfirmed(message, details: details);
     }
   }
   return ApiError(

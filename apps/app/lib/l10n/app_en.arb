@@ -1594,6 +1594,26 @@
   "potBudgetTokenUnit": "tokens",
   "potBudgetInvalid": "Enter a number above 0",
   "potBudgetNote": "It and the work it opens all count. When a limit is used up it stops opening work and tells you. The token limit always applies: subscription use counts in money only when “Show API-equivalent price” is on.",
+  "potBudgetNoneNote": "Both limits are off: no limit of its own stops its spending. The total limits for all pots, if you set any, still apply.",
+  "potNoBudget": "No budget limit",
+  "potNoLimitsTitle": "Turn off both limits?",
+  "potNoLimitsBody": "{name} wakes by itself. With both limits off, no limit of its own stops its spending. Only the total limits for all pots, if you set any, stop it, or you pausing it. Pausing does not stop work it already opened; stop that in the work.",
+  "@potNoLimitsBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potNoLimitsConfirm": "Turn off both",
+  "potNoLimitsApproveNote": "{name} has no budget limit now, so there is no limit for an approval to raise.",
+  "@potNoLimitsApproveNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "potGroupReview": "Reviews its own work",
   "potReviewOff": "Off",
   "potReviewDay": "1 day",
@@ -2569,6 +2589,7 @@
   "potsApiEquivalent": "Show API-equivalent price",
   "potsApiEquivalentDetail": "Subscription use counts toward money limits at API prices, marked as an estimate.",
   "potsCapsNote": "Each pot also has its own limits; whichever is reached first applies.",
+  "potsCapsNoteNone": "A pot's own limits apply too; whichever is reached first applies. A pot with no limit of its own is stopped only by these total limits.",
   "potsSettingsConflict": "The settings changed on another device and are read again. Your edit is kept; save again to use it.",
   "potsNone": "No pots yet.",
   "potsReaderGroup": "Reading web pages",

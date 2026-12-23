@@ -1213,6 +1213,20 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
   PotDraft get _draft => widget.draft;
   void _set(PotDraft draft) => widget.onChanged(draft);
 
+  /// Turns a budget limit on or off. Turning off the second one is asked
+  /// first; Cancel leaves it on.
+  Future<void> _setLimit({bool? money, bool? tokens}) async {
+    PotDraft apply() => _draft.copyWith(moneyOn: money, tokensOn: tokens);
+    if (!apply().noLimits) {
+      _set(apply().copyWith(noLimitsConfirmed: false));
+      return;
+    }
+    final confirmed = await showNoLimitsSheet(context, _draft.name.trim());
+    if (confirmed && mounted) {
+      _set(apply().copyWith(noLimitsConfirmed: true));
+    }
+  }
+
   @override
   void didUpdateWidget(PotReachForm old) {
     super.didUpdateWidget(old);
@@ -1747,8 +1761,10 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     }
 
     final count = _draft.maxConcurrentWorks;
-    final moneyLocked = _draft.moneyOn && !_draft.tokensOn;
-    final tokensLocked = _draft.tokensOn && !_draft.moneyOn;
+    // A Gateway that cannot save a pot without limits keeps one of them on.
+    final mayBeNone = ref.watch(potNoLimitsEnabledProvider);
+    final moneyLocked = !mayBeNone && _draft.moneyOn && !_draft.tokensOn;
+    final tokensLocked = !mayBeNone && _draft.tokensOn && !_draft.moneyOn;
     final muted = TextStyle(
       fontSize: PircType.row.size,
       color: colors['text.muted'],
@@ -1855,9 +1871,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
             switchKey: const ValueKey('budget-money-switch'),
             title: l10n.potBudgetMoney,
             value: _draft.moneyOn,
-            onChanged: moneyLocked
-                ? null
-                : (on) => _set(_draft.copyWith(moneyOn: on)),
+            onChanged: moneyLocked ? null : (on) => _setLimit(money: on),
           ),
           if (_draft.moneyOn)
             FormInputRow(
@@ -1881,9 +1895,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
             switchKey: const ValueKey('budget-tokens-switch'),
             title: l10n.potBudgetTokens,
             value: _draft.tokensOn,
-            onChanged: tokensLocked
-                ? null
-                : (on) => _set(_draft.copyWith(tokensOn: on)),
+            onChanged: tokensLocked ? null : (on) => _setLimit(tokens: on),
           ),
           if (_draft.tokensOn)
             FormInputRow(
@@ -1905,9 +1917,29 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
         PotIssue.moneyInvalid,
         PotIssue.tokensInvalid,
       ]).take(1),
-      GroupNote(l10n.potBudgetNote),
+      GroupNote(
+        _draft.noLimits ? l10n.potBudgetNoneNote : l10n.potBudgetNote,
+        key: const ValueKey('budget-note'),
+      ),
     ];
   }
+}
+
+/// Asks before both of [name]'s limits are off: nothing of its own stops
+/// its spending then.
+Future<bool> showNoLimitsSheet(BuildContext context, String name) {
+  final l10n = AppLocalizations.of(context);
+  return showPircConfirmSheet(
+    context,
+    key: const ValueKey('no-limits-sheet'),
+    title: l10n.potNoLimitsTitle,
+    message: l10n.potNoLimitsBody(name),
+    cancelLabel: l10n.cancel,
+    confirmLabel: l10n.potNoLimitsConfirm,
+    cancelKey: const ValueKey('cancel-no-limits'),
+    confirmKey: const ValueKey('confirm-no-limits'),
+    danger: true,
+  );
 }
 
 String _workspaceName(List<WorkspaceInfo> workspaces, String id) {

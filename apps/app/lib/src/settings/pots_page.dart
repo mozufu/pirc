@@ -314,7 +314,11 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
       ),
       if (_error != null)
         GroupNote(_error!, error: true, key: const ValueKey('pots-error')),
-      GroupNote(l10n.potsCapsNote),
+      GroupNote(
+        active.any((pot) => pot.permissions.noLimits)
+            ? l10n.potsCapsNoteNone
+            : l10n.potsCapsNote,
+      ),
       GroupLabel(l10n.potsReaderGroup),
       GroupedList(
         children: [

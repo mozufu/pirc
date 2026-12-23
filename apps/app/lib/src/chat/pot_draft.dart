@@ -78,6 +78,7 @@ class PotDraft {
     this.moneyMicros = 20000000,
     this.tokensOn = true,
     this.tokens = 2000000,
+    this.noLimitsConfirmed = false,
     this.reviewIntervalS,
     this.reviewPicked = false,
     this.main,
@@ -180,6 +181,17 @@ class PotDraft {
   /// Tokens per day (0 while the field is not a positive number).
   final int tokens;
 
+  /// The user confirmed, while editing this draft, that both limits are
+  /// off. Not part of what a section sends: it goes beside it as
+  /// `confirmNoLimits` ([confirmNoLimits]).
+  final bool noLimitsConfirmed;
+
+  /// Both limits are off.
+  bool get noLimits => !moneyOn && !tokensOn;
+
+  /// What a save of this draft's permissions confirms.
+  bool get confirmNoLimits => noLimits && noLimitsConfirmed;
+
   /// Seconds between autonomy reviews; null turns them off. A new draft
   /// starts at the default of its reach (off: it only answers).
   final int? reviewIntervalS;
@@ -228,6 +240,7 @@ class PotDraft {
     int? moneyMicros,
     bool? tokensOn,
     int? tokens,
+    bool? noLimitsConfirmed,
     Object? reviewIntervalS = _keep,
     bool? reviewPicked,
     Object? main = _keep,
@@ -262,6 +275,7 @@ class PotDraft {
     moneyMicros: moneyMicros ?? this.moneyMicros,
     tokensOn: tokensOn ?? this.tokensOn,
     tokens: tokens ?? this.tokens,
+    noLimitsConfirmed: noLimitsConfirmed ?? this.noLimitsConfirmed,
     reviewIntervalS: identical(reviewIntervalS, _keep)
         ? this.reviewIntervalS
         : reviewIntervalS as int?,
@@ -398,20 +412,12 @@ class PotDraft {
   Object? sectionJson(int step) => switch (step) {
     PotStep.look => profile.toJson(),
     PotStep.work => work.toJson(),
-    PotStep.reach => [_permissionsJson(), autonomy.toJson(), trust.toJson()],
+    PotStep.reach => [permissions.toJson(), autonomy.toJson(), trust.toJson()],
     _ => models.toJson(),
   };
 
   PotImageEdit? get _pendingImage =>
       look?.kind == PotAppearance.imageKind ? look?.edit : null;
-
-  Object? _permissionsJson() {
-    try {
-      return permissions.toJson();
-    } on ArgumentError {
-      return null;
-    }
-  }
 
   /// Whether [step] sends the same as in [other].
   bool sameSection(int step, PotDraft other) =>
@@ -445,6 +451,7 @@ class PotDraft {
       moneyMicros: other.moneyMicros,
       tokensOn: other.tokensOn,
       tokens: other.tokens,
+      noLimitsConfirmed: other.noLimitsConfirmed,
       reviewIntervalS: other.reviewIntervalS,
       reviewPicked: other.reviewPicked,
       trustPreset: other.trustPreset,
@@ -550,6 +557,15 @@ final potAppearanceEnabledProvider = Provider<bool>((ref) {
     connectionProvider.select((status) => status.connection?.capabilities),
   );
   return capabilities?.supportsPotAppearance ?? false;
+});
+
+/// Whether the connected Gateway lets both of a pot's limits be turned off
+/// (`features.potNoLimits`). Without it, the form keeps one of them on.
+final potNoLimitsEnabledProvider = Provider<bool>((ref) {
+  final capabilities = ref.watch(
+    connectionProvider.select((status) => status.connection?.capabilities),
+  );
+  return capabilities?.supportsPotNoLimits ?? false;
 });
 
 /// The creature a new pot starts with before the existing pots are read.

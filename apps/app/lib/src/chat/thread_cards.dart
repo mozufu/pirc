@@ -709,7 +709,9 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
       );
     }
     final left = pot?.budgetLeft;
-    final leftText = money
+    final leftText = left?.noLimits ?? false
+        ? l10n.potNoBudget
+        : money
         ? (left?.moneyMicros == null
               ? null
               : l10n.budgetLeftMoney(usd(left!.moneyMicros!)))
