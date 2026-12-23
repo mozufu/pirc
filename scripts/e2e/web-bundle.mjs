@@ -625,19 +625,26 @@ async function checkPush(context, sessionId) {
     );
     results.check('the page tells the worker its language', language === 'en', language);
 
-    // Another tab in front, so no window of the app is visible.
+    // Another tab in front, so no window of the app is visible. The worker
+    // shows nothing while it still sees one, and a busy browser now and then
+    // misses the switch, so it is made again.
     const other = await browser.newPage();
-    await other.send('Page.bringToFront');
-    // The worker shows nothing while it still sees a visible window.
-    await until(
-      () =>
-        inWorker(
-          page,
-          `self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-            .then((all) => all.every((client) => client.visibilityState !== 'visible'))`,
-        ),
-      'the window of the app to be hidden',
-    );
+    const hidden = () =>
+      inWorker(
+        page,
+        `self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+          .then((all) => all.every((client) => client.visibilityState !== 'visible'))`,
+      );
+    for (let tries = 5; ; tries--) {
+      await other.send('Page.bringToFront');
+      try {
+        await until(hidden, 'the window of the app to be hidden', 3000);
+        break;
+      } catch (error) {
+        if (tries === 1) throw error;
+        await page.send('Page.bringToFront');
+      }
+    }
     await deliver({ title: '', body: '', tag: 'session:gone', kind: 'interaction_refresh' });
     await displayed('pirc:background', 'the silent notification');
     const quiet = await until(tagged('pirc:background'), 'the silent notification');
