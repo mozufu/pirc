@@ -1593,6 +1593,10 @@ mod memory_concurrency_tests {
 mod admission_tests;
 
 #[cfg(test)]
+#[path = "claude_code_tests.rs"]
+mod claude_code_tests;
+
+#[cfg(test)]
 #[path = "launch_tests.rs"]
 mod launch_tests;
 
