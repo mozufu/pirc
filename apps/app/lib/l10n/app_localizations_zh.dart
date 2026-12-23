@@ -856,6 +856,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get firstNotSent => '沒有送出。';
 
   @override
+  String get firstEarlierHeld => 'Gateway 可能仍保留先前那則訊息，所以改過的這則沒有送出。';
+
+  @override
   String get newConversationEmpty => '選擇專案並寫下第一則訊息。';
 
   @override

@@ -546,6 +546,74 @@ void main() {
       },
     );
 
+    test(
+      'an accepted operation is resumed without staging or accepting it',
+      () async {
+        var accepting = 0;
+        final transport = FakeTransport(
+          onSend: (request) async {
+            if (request.path.endsWith('/acquire')) {
+              return reply(200, {
+                'lease': {'clientId': 'client-1', 'generation': 1},
+              });
+            }
+            return reply(200, {
+              'preparation': {
+                ...preparation('ready')['preparation']! as Map,
+                'accepted': true,
+              },
+            });
+          },
+        );
+        await FirstSendClient(ApiClient(transport)).send(
+          operationId: 'op-1',
+          submission: const Submission(
+            workspaceId: 'w',
+            message: 'see attached',
+            attachments: [
+              SubmissionAttachment(
+                id: 'file-1',
+                name: 'notes.txt',
+                mimeType: 'text/plain',
+                byteSize: 2,
+                sha256: 'abc',
+              ),
+            ],
+          ),
+          attachments: const {
+            'file-1': [123, 125],
+          },
+          clientId: 'client-1',
+          onAccept: () => accepting++,
+        );
+        expect(accepting, 1);
+        expect(transport.requests.map(_route), [
+          'POST /api/conversation-submissions/prepare',
+          'POST /api/conversation-submissions/op-1/materialize',
+          'POST /api/sessions/s-new/control/acquire',
+          'POST /api/conversation-submissions/op-1/dispatch',
+        ]);
+      },
+    );
+
+    test('a cancelled operation is refused before anything else', () async {
+      final transport = FakeTransport(
+        onSend: (request) async => reply(200, preparation('cancelled')),
+      );
+      await expectLater(
+        FirstSendClient(ApiClient(transport)).send(
+          operationId: 'op-1',
+          submission: const Submission(workspaceId: 'w', message: 'hello'),
+          clientId: 'client-1',
+          onAccept: () => fail('nothing is accepted'),
+        ),
+        throwsA(
+          isA<ApiError>().having((e) => e.code, 'code', 'submission_cancelled'),
+        ),
+      );
+      expect(transport.requests, hasLength(1));
+    });
+
     test('a dispatch without a reply is uncertain and not re-sent', () async {
       final transport = FakeTransport(
         onSend: (request) async {

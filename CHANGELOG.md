@@ -33,6 +33,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- A new Work conversation whose first message said **Not sent** can be changed and sent. Changing the text, model, thinking level, project or attachments was refused from then on, and so was sending the same message with its attachments again. The same message still goes out only once; a changed one replaces it (an empty conversation made for the unsent one is deleted), and when the earlier message turns out to have been sent, its conversation opens and your change stays in the draft. The saved draft is also what you see again after restarting the app.
 - On the Web, the approval links `/?pair=<id>` and `/?nativeManagement=<id>` open their approval page. The built app showed its start tab instead. A link with a value that cannot be decoded no longer breaks the page it opens.
 - The QR code of a one-time pairing link is named in the app's language to a screen reader.
 - The Linux quick start's nginx example has the proxy rules a phone needs to pair and to stay paired.

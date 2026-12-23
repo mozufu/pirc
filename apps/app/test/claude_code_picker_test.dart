@@ -34,9 +34,9 @@ FakeGateway _gateway({Object? Function(ApiRequest)? accept}) {
     if (!request.path.startsWith('/api/conversation-submissions/')) return null;
     final parts = request.path.split('/');
     final step = parts.last;
-    final operation = parts.length > 4
-        ? parts[3]
-        : (request.json! as Map)['operationId'] as String;
+    final operation = step == 'prepare'
+        ? (request.json! as Map)['operationId'] as String
+        : parts[3];
     if (step == 'accept' && accept != null) {
       final refused = accept(request);
       if (refused is ApiResponse) return refused;

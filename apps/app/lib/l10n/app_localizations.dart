@@ -1658,6 +1658,12 @@ abstract class AppLocalizations {
   /// **'Not sent.'**
   String get firstNotSent;
 
+  /// No description provided for @firstEarlierHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway may still hold the earlier message, so the changed one was not sent.'**
+  String get firstEarlierHeld;
+
   /// No description provided for @newConversationEmpty.
   ///
   /// In en, this message translates to:

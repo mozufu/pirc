@@ -897,6 +897,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get firstNotSent => 'Not sent.';
 
   @override
+  String get firstEarlierHeld =>
+      'The Gateway may still hold the earlier message, so the changed one was not sent.';
+
+  @override
   String get newConversationEmpty =>
       'Choose a project and write the first message.';
 

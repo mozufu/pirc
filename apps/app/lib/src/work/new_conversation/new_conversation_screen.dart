@@ -114,10 +114,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       initial = stored;
     } else {
       final first = ref.read(firstSendProvider);
+      // The saved draft is the newer one: it may have been changed since the
+      // message the journal holds.
       final text =
-          first.message.isNotEmpty && first.phase != FirstSendPhase.idle
-          ? first.message
-          : ref.read(sharedPreferencesProvider).getString(_draftKey) ?? '';
+          ref.read(sharedPreferencesProvider).getString(_draftKey) ??
+          (first.phase != FirstSendPhase.idle ? first.message : '');
       initial = TextEditingValue(
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
@@ -393,8 +394,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     final first = ref.watch(firstSendProvider);
     ref.listen(firstSendProvider, (_, next) {
       if (next.phase == FirstSendPhase.done && next.sessionId != null) {
-        ref.read(sharedPreferencesProvider).remove(_draftKey);
-        _drafts.remove(newConversationKey);
+        if (!next.draftKept) {
+          ref.read(sharedPreferencesProvider).remove(_draftKey);
+          _drafts.remove(newConversationKey);
+        }
         ref.read(firstSendProvider.notifier).reset();
         context.go(
           Uri(
@@ -762,6 +765,15 @@ class _Status extends ConsumerWidget {
               state.message,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
+              style: text.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (state.held)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              l10n.firstEarlierHeld,
               style: text.bodySmall,
               textAlign: TextAlign.center,
             ),

@@ -284,6 +284,7 @@
   "firstRefused": "第一則訊息被拒絕。",
   "sendAgain": "再送一次",
   "firstNotSent": "沒有送出。",
+  "firstEarlierHeld": "Gateway 可能仍保留先前那則訊息，所以改過的這則沒有送出。",
   "newConversationEmpty": "選擇專案並寫下第一則訊息。",
   "noWorkspaces": "還沒有專案。",
   "hostOffline": "{host} · 離線",

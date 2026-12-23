@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -23,8 +24,8 @@ enum FirstSendPhase {
   /// The node refused the first message; "Send again" is a separate action.
   refused,
 
-  /// It was never dispatched (a failure before the send); sending again is
-  /// safe and uses the same operation.
+  /// It was never dispatched (a failure before the send). The same content is
+  /// sent again under the same operation; changed content replaces it.
   notSent,
 
   /// Admitted: the conversation exists and opens.
@@ -42,6 +43,10 @@ class FirstSendState {
     this.commandId,
     this.retryEligible = false,
     this.error,
+    this.digest,
+    this.acceptRequested = false,
+    this.draftKept = false,
+    this.held = false,
   });
 
   final FirstSendPhase phase;
@@ -55,18 +60,36 @@ class FirstSendState {
   final bool retryEligible;
   final String? error;
 
+  /// Identifies the content sent under [operationId], which the Gateway binds
+  /// to it for good.
+  final String? digest;
+
+  /// The Gateway may have accepted the message under [operationId].
+  final bool acceptRequested;
+
+  /// The draft was changed after this message and has not been sent: it stays
+  /// when this conversation opens.
+  final bool draftKept;
+
+  /// The changed draft was not sent, because the earlier message could not be
+  /// discarded.
+  final bool held;
+
   Map<String, Object?> toJson() => {
     'operationId': operationId,
     'sessionId': sessionId,
     'workspaceId': workspaceId,
     'message': message,
+    'digest': digest,
+    'accepting': acceptRequested,
+    'draftKept': draftKept,
   };
 }
 
 /// The phase a preparation is in, as the screen shows it.
 FirstSendPhase phaseOf(Preparation preparation) => switch (preparation.state) {
   'admitted' => FirstSendPhase.done,
-  'admission_failed' || 'stopped' || 'cancelled' => FirstSendPhase.refused,
+  'admission_failed' || 'stopped' => FirstSendPhase.refused,
   'outcome_unknown' || 'sending' || 'stopping' => FirstSendPhase.uncertain,
   _ => FirstSendPhase.notSent,
 };
@@ -96,6 +119,10 @@ class FirstSendController extends Notifier<FirstSendState> {
       sessionId: json['sessionId'] as String?,
       workspaceId: json['workspaceId'] as String?,
       message: json['message'] as String? ?? '',
+      digest: json['digest'] as String?,
+      // A journal that does not say was written before it could.
+      acceptRequested: json['accepting'] != false,
+      draftKept: json['draftKept'] == true,
     );
   }
 
@@ -116,17 +143,27 @@ class FirstSendController extends Notifier<FirstSendState> {
     }
   }
 
-  FirstSendState _from(Preparation preparation, {String? error}) {
+  /// [preparation] as the state of the operation [earlier] describes.
+  FirstSendState _from(
+    Preparation preparation, {
+    FirstSendState? earlier,
+    bool draftKept = false,
+  }) {
+    final base = earlier ?? state;
     final admission = preparation.messageAdmission;
+    // Its conversation was deleted: there is no operation left to resume.
+    final cancelled = preparation.state == 'cancelled';
     return FirstSendState(
       phase: phaseOf(preparation),
-      operationId: preparation.operationId,
-      sessionId: preparation.sessionId ?? state.sessionId,
-      workspaceId: preparation.workspaceId ?? state.workspaceId,
-      message: state.message,
+      operationId: cancelled ? null : preparation.operationId,
+      sessionId: cancelled ? null : preparation.sessionId ?? base.sessionId,
+      workspaceId: preparation.workspaceId ?? base.workspaceId,
+      message: base.message,
       commandId: admission?.commandId,
       retryEligible: admission?.retryEligible ?? false,
-      error: error,
+      digest: base.digest,
+      acceptRequested: base.acceptRequested || preparation.accepted,
+      draftKept: base.draftKept || draftKept,
     );
   }
 
@@ -140,10 +177,42 @@ class FirstSendController extends Notifier<FirstSendState> {
   }) async {
     final client = _client;
     if (client == null || state.phase == FirstSendPhase.sending) return;
-    // After "not sent" the same operation is sent again: prepare is
-    // idempotent and nothing was dispatched.
-    final operationId = state.phase == FirstSendPhase.notSent
-        ? state.operationId ?? FirstSendClient.newOperationId()
+    final submission = Submission(
+      workspaceId: workspaceId,
+      message: message,
+      modelProvider: model?.provider,
+      modelId: model?.id,
+      thinking: thinking,
+      attachments: [for (final a in attachments) a.declaration],
+    );
+    final digest = sha256
+        .convert(utf8.encode(jsonEncode(submission.toJson())))
+        .toString();
+    // After "not sent" the same content goes out under the same operation:
+    // the Gateway dispatches an operation at most once. Changed content needs
+    // a new one, and only when the earlier one can no longer be sent.
+    final earlier =
+        state.phase == FirstSendPhase.notSent && state.operationId != null
+        ? state
+        : null;
+    final again = earlier != null && earlier.digest == digest;
+    if (earlier != null && !again) {
+      // Sending from here on, so that nothing else starts meanwhile. The
+      // journal keeps the earlier operation until it is gone.
+      state = FirstSendState(
+        phase: FirstSendPhase.sending,
+        operationId: earlier.operationId,
+        workspaceId: workspaceId,
+        message: message,
+      );
+      final kept = await _discard(client, earlier);
+      if (kept != null) {
+        _journal(kept);
+        return;
+      }
+    }
+    final operationId = again
+        ? earlier.operationId!
         : FirstSendClient.newOperationId();
     _journal(
       FirstSendState(
@@ -151,6 +220,8 @@ class FirstSendController extends Notifier<FirstSendState> {
         operationId: operationId,
         workspaceId: workspaceId,
         message: message,
+        digest: digest,
+        acceptRequested: again && earlier.acceptRequested,
       ),
     );
     try {
@@ -160,15 +231,18 @@ class FirstSendController extends Notifier<FirstSendState> {
         clientName: ref.read(isWebProvider)
             ? ref.read(webClientNameProvider)
             : null,
-        submission: Submission(
-          workspaceId: workspaceId,
-          message: message,
-          modelProvider: model?.provider,
-          modelId: model?.id,
-          thinking: thinking,
-          attachments: [for (final a in attachments) a.declaration],
-        ),
+        submission: submission,
         attachments: {for (final a in attachments) a.id: a.bytes},
+        onAccept: () => _journal(
+          FirstSendState(
+            phase: FirstSendPhase.sending,
+            operationId: operationId,
+            workspaceId: workspaceId,
+            message: message,
+            digest: digest,
+            acceptRequested: true,
+          ),
+        ),
       );
       switch (outcome) {
         case FirstSendDispatched(:final preparation):
@@ -181,27 +255,96 @@ class FirstSendController extends Notifier<FirstSendState> {
               sessionId: sessionId,
               workspaceId: workspaceId,
               message: message,
+              digest: digest,
+              acceptRequested: true,
             ),
           );
       }
     } on PircException catch (error) {
       if (ref.read(connectionProvider.notifier).report(error)) return;
-      // A node that cannot run Claude Code is refused before the message is
-      // accepted, so nothing waits under this operation: the next send, which
-      // may choose another model, is a new one.
-      final refused =
-          error is ApiError && error.code == 'claude_code_node_unready';
+      // The conversation this operation made was deleted, so it can never be
+      // sent: the message goes out as a new one.
+      if (again && error is ApiError && error.code == 'submission_cancelled') {
+        _journal(
+          FirstSendState(
+            phase: FirstSendPhase.notSent,
+            workspaceId: workspaceId,
+            message: message,
+          ),
+        );
+        return send(
+          workspaceId: workspaceId,
+          message: message,
+          model: model,
+          thinking: thinking,
+          attachments: attachments,
+        );
+      }
       _journal(
         FirstSendState(
           phase: FirstSendPhase.notSent,
-          operationId: refused ? null : operationId,
+          operationId: operationId,
           workspaceId: workspaceId,
           message: message,
+          digest: digest,
+          acceptRequested: state.acceptRequested,
           error: _reason(error),
         ),
       );
     }
   }
+
+  /// Gives up [earlier], whose content the user has changed. Null when a new
+  /// operation may start. Otherwise what to show instead: its message was or
+  /// may have been sent, or it could not be discarded.
+  Future<FirstSendState?> _discard(
+    FirstSendClient client,
+    FirstSendState earlier,
+  ) async {
+    final operationId = earlier.operationId!;
+    try {
+      await client.cancel(operationId);
+      return null;
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return earlier;
+      if (error is ApiError && error.status == 404) return null;
+      if (error is! ApiError || error.code != 'submission_accepted') {
+        // Nothing sends a message that was never accepted, and the Gateway
+        // drops its files after a few days.
+        return earlier.acceptRequested ? _held(earlier, error) : null;
+      }
+    }
+    try {
+      final found = await client.receipt(operationId);
+      if (found.state == 'cancelled') return null;
+      final sessionId = found.sessionId;
+      final neverDispatched =
+          (found.state == 'accepted' || found.state == 'ready') &&
+          found.messageAdmission == null;
+      if (!neverDispatched || sessionId == null) {
+        return _from(found, earlier: earlier, draftKept: true);
+      }
+      // Its conversation holds nothing but the message that was never sent.
+      // Deleting it also bars a late dispatch of that message.
+      await SessionsApi(client.api).delete(sessionId);
+      return null;
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return earlier;
+      return _held(earlier, error);
+    }
+  }
+
+  FirstSendState _held(FirstSendState earlier, PircException error) =>
+      FirstSendState(
+        phase: FirstSendPhase.notSent,
+        operationId: earlier.operationId,
+        workspaceId: earlier.workspaceId,
+        message: earlier.message,
+        digest: earlier.digest,
+        acceptRequested: true,
+        error: _reason(error),
+        held: true,
+      );
 
   /// The refusal to show: a drain for an update and Claude Code's two switch
   /// refusals by their code (the screen says them in the user's language),
@@ -235,14 +378,7 @@ class FirstSendController extends Notifier<FirstSendState> {
           ),
         );
       } else {
-        state = FirstSendState(
-          phase: state.phase,
-          operationId: operationId,
-          sessionId: state.sessionId,
-          workspaceId: state.workspaceId,
-          message: state.message,
-          error: error.message,
-        );
+        state = _copy(state.phase, error: error.message);
       }
     } on PircException catch (error) {
       ref.read(connectionProvider.notifier).report(error);
@@ -297,6 +433,9 @@ class FirstSendController extends Notifier<FirstSendState> {
     commandId: state.commandId,
     retryEligible: state.retryEligible,
     error: error,
+    digest: state.digest,
+    acceptRequested: state.acceptRequested,
+    draftKept: state.draftKept,
   );
 
   /// Back to an empty draft once the conversation opened.

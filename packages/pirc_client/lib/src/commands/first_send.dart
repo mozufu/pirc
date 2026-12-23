@@ -131,6 +131,11 @@ class FirstSendClient {
 
   /// prepare → upload → accept → materialize → acquire lease → dispatch.
   /// A dispatch whose reply never arrived comes back as [FirstSendUncertain].
+  ///
+  /// Sending an operation again resumes it: one the Gateway already accepted
+  /// takes no more uploads. One whose conversation was deleted throws the
+  /// `submission_cancelled` [ApiError]. [onAccept] is called before the
+  /// Gateway can have accepted the message, after which [cancel] may refuse.
   Future<FirstSendOutcome> send({
     required String operationId,
     required Submission submission,
@@ -138,22 +143,35 @@ class FirstSendClient {
     Map<String, List<int>> attachments = const {},
     String? expectedOwner,
     String? clientName,
+    void Function()? onAccept,
   }) async {
-    await prepare(
+    final prepared = await prepare(
       operationId: operationId,
       submission: submission,
       expectedOwner: expectedOwner,
     );
-    for (final attachment in submission.attachments) {
-      final bytes = attachments[attachment.id];
-      if (bytes == null) {
-        throw ArgumentError('No bytes for attachment ${attachment.id}');
-      }
-      // Staging always takes raw bytes; the prepared manifest owns the MIME
-      // type, and the Gateway refuses any other content type.
-      await uploadAttachment(operationId, attachment.id, bytes);
+    if (prepared.state == 'cancelled') {
+      throw const ApiError(
+        409,
+        'submission_cancelled',
+        'This submission was cancelled',
+      );
     }
-    await accept(operationId);
+    if (prepared.accepted) {
+      onAccept?.call();
+    } else {
+      for (final attachment in submission.attachments) {
+        final bytes = attachments[attachment.id];
+        if (bytes == null) {
+          throw ArgumentError('No bytes for attachment ${attachment.id}');
+        }
+        // Staging always takes raw bytes; the prepared manifest owns the MIME
+        // type, and the Gateway refuses any other content type.
+        await uploadAttachment(operationId, attachment.id, bytes);
+      }
+      onAccept?.call();
+      await accept(operationId);
+    }
     final ready = await materialize(operationId);
     final sessionId = ready.sessionId;
     if (sessionId == null) {
