@@ -28,6 +28,26 @@ async fn receive(socket: &mut WebSocket, what: &str) -> Value {
     frame
 }
 
+/// The request every registration brings first (`PUT
+/// /api/pot-command-domains`, once per allowed user): received, then answered
+/// as the real node does.
+async fn command_domains(socket: &mut WebSocket) {
+    let request = receive(socket, "the command domains request").await;
+    assert_eq!(request["type"], "request", "{request}");
+    assert_eq!(
+        request["data"]["payload"],
+        json!({ "revision": 1, "domains": [] }),
+        "{request}"
+    );
+    let data = pirc_conformance::command_domains_answer(&request["data"])
+        .unwrap_or_else(|| panic!("not the command domains request: {request}"));
+    send(
+        socket,
+        &json!({ "type": "response", "requestId": request["requestId"], "data": data }),
+    )
+    .await;
+}
+
 /// The request every registration brings (`POST /api/pot-browser-profiles`,
 /// once per allowed user): received, then answered as the real node does.
 async fn kept_browser_logins(socket: &mut WebSocket) -> Value {
@@ -151,6 +171,7 @@ async fn node_link() {
     let registered = receive(&mut node, "registered").await;
     t.note("register", registered);
     assert_eq!(receive(&mut node, "modes").await["type"], "modes");
+    command_domains(&mut node).await;
     t.note(
         "the gateway sends the kept browser logins",
         kept_browser_logins(&mut node).await,
@@ -212,8 +233,9 @@ async fn node_link() {
     );
     let registered = receive(&mut replacement, "registered").await;
     t.note("the replacement registers", registered);
-    // The modes catalog, then the request every registration brings.
+    // The modes catalog, then the requests every registration brings.
     assert_eq!(receive(&mut replacement, "modes").await["type"], "modes");
+    command_domains(&mut replacement).await;
     kept_browser_logins(&mut replacement).await;
 
     replacement

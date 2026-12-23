@@ -116,17 +116,38 @@ async fn serve_node(api: &Api) -> (Arc<Mutex<Vec<Value>>>, tokio::task::JoinHand
     assert_eq!(node.next_json().await.unwrap()["type"], "registered");
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
+    let (registered, told) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
+        let mut registered = Some(registered);
         while let Ok(frame) = node.next_json().await {
             if frame["type"] != "request" {
                 continue;
             }
-            log.lock().unwrap().push(frame["data"].clone());
+            // The command domains sent at registration are answered and not
+            // collected: they are no browser request's.
+            let data = match pirc_conformance::command_domains_answer(&frame["data"]) {
+                Some(data) => data,
+                None => {
+                    log.lock().unwrap().push(frame["data"].clone());
+                    if frame["data"]["url"] == "/api/pot-browser-profiles"
+                        && let Some(registered) = registered.take()
+                    {
+                        let _ = registered.send(());
+                    }
+                    answer(&frame["data"])
+                }
+            };
             let reply = json!({ "type": "response", "requestId": frame["requestId"],
-                "data": answer(&frame["data"]) });
+                "data": data });
             node.send_json(&reply).await;
         }
     });
+    // What registration brings arrives before the first call, so that the
+    // transcript does not depend on which of the two is first.
+    tokio::time::timeout(std::time::Duration::from_secs(10), told)
+        .await
+        .expect("the registration requests")
+        .expect("the fake node is running");
     (seen, task)
 }
 

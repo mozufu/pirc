@@ -336,9 +336,12 @@ pub async fn serve_first_send_idle(socket: &mut WebSocket, remote_session: &str)
         if frame["type"] != "request" {
             continue;
         }
-        // The kept browser logins the Gateway sends after every registration
-        // are not part of first-send: answered, then skipped.
-        if let Some(data) = crate::client::kept_browser_logins_answer(&frame["data"]) {
+        // The command domains and kept browser logins the Gateway sends after
+        // every registration are not part of first-send: answered, then
+        // skipped.
+        if let Some(data) = crate::client::command_domains_answer(&frame["data"])
+            .or_else(|| crate::client::kept_browser_logins_answer(&frame["data"]))
+        {
             socket
                 .send_json(
                     &json!({ "type": "response", "requestId": frame["requestId"], "data": data }),

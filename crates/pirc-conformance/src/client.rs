@@ -221,6 +221,18 @@ pub fn kept_browser_logins_answer(data: &Value) -> Option<Value> {
     Some(serde_json::json!({ "status": 200, "body": { "kept": kept, "removed": 0 } }))
 }
 
+/// The node's answer when `data` is the Gateway telling it a user's command
+/// domains (`PUT /api/pot-command-domains`, sent for every allowed user after
+/// every registration, before the kept browser logins); `None` for any other
+/// request. It answers like the real node: 200 with the revision it took.
+pub fn command_domains_answer(data: &Value) -> Option<Value> {
+    if data["method"] != "PUT" || data["url"] != "/api/pot-command-domains" {
+        return None;
+    }
+    let revision = &data["payload"]["revision"];
+    Some(serde_json::json!({ "status": 200, "body": { "revision": revision } }))
+}
+
 /// The node's answer when the relayed request `data` is the Gateway telling
 /// it a paired device was revoked (`POST /api/devices/revoke`: end the
 /// terminals the device opened, release the control its clients held); `None`

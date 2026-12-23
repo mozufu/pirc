@@ -82,12 +82,11 @@ impl FakeNode {
                     }
                     Step::In(Ok(frame))
                         if frame["type"] == "request"
-                            && pirc_conformance::kept_browser_logins_answer(&frame["data"])
-                                .is_some() =>
+                            && registration_answer(&frame["data"]).is_some() =>
                     {
-                        // Not a relayed request: the kept browser logins the
-                        // Gateway sends after every registration.
-                        let data = pirc_conformance::kept_browser_logins_answer(&frame["data"]);
+                        // Not a relayed request: what the Gateway sends after
+                        // every registration.
+                        let data = registration_answer(&frame["data"]);
                         let reply = json!({ "type": "response", "requestId": frame["requestId"],
                             "data": data });
                         socket.send_json(&reply).await;
@@ -171,6 +170,13 @@ impl FakeNode {
 fn lease(request: &Value) -> Value {
     json!({ "status": 200, "body": { "lease": { "clientId": request["payload"]["clientId"],
         "generation": 1, "expiresAt": 4_000_000_000_000u64 } } })
+}
+
+/// The fake node's answer to what the Gateway sends after every
+/// registration; `None` for a relayed request.
+fn registration_answer(data: &Value) -> Option<Value> {
+    pirc_conformance::command_domains_answer(data)
+        .or_else(|| pirc_conformance::kept_browser_logins_answer(data))
 }
 
 /// The chat node's answers. Sessions are `remote-a`, then `remote-b`.

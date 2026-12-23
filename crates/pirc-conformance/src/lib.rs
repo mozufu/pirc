@@ -24,7 +24,8 @@ pub use agent::{
     AgentOptions, AgentRun, Answers, Gate, ModelReply, Recorder, Responder, fake_models,
 };
 pub use client::{
-    Api, Connection, Response, WebSocket, kept_browser_logins_answer, revoked_device_answer,
+    Api, Connection, Response, WebSocket, command_domains_answer, kept_browser_logins_answer,
+    revoked_device_answer,
 };
 pub use cluster::{
     CHATS_WORKSPACE_ID, Cluster, FAKE_SRT_CONTROL_LOG, GatewayOptions, HOST, LoneNode, NODE_ID,
