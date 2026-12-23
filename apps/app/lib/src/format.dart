@@ -7,8 +7,9 @@ import '../l10n/app_localizations.dart';
 /// The current time; tests fix it.
 final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
-/// List time: the time today, "Yesterday", the weekday within a week, else
-/// the date.
+/// List time, for something that has happened: the time today, "Yesterday",
+/// the weekday within a week, else the date. A time that lies ahead would
+/// show as a clock time alone: use [clockTime] for those.
 String listTime(BuildContext context, int millis, {DateTime? now}) {
   if (millis <= 0) return '';
   final locale = Localizations.localeOf(context).toLanguageTag();
@@ -35,12 +36,17 @@ String grouped(BuildContext context, int value) => NumberFormat.decimalPattern(
   Localizations.localeOf(context).toLanguageTag(),
 ).format(value);
 
-/// A clock time with the date when it is not today.
+/// A clock time with the date when it is not today, and the year when it is
+/// in another year.
 String clockTime(BuildContext context, int millis, {DateTime? now}) {
   final locale = Localizations.localeOf(context).toLanguageTag();
   final time = DateTime.fromMillisecondsSinceEpoch(millis);
   final today = DateUtils.dateOnly(now ?? DateTime.now());
-  return DateUtils.isSameDay(time, today)
-      ? DateFormat.Hm(locale).format(time)
-      : DateFormat.MMMd(locale).add_Hm().format(time);
+  if (DateUtils.isSameDay(time, today)) {
+    return DateFormat.Hm(locale).format(time);
+  }
+  final date = time.year == today.year
+      ? DateFormat.MMMd(locale)
+      : DateFormat.yMMMd(locale);
+  return date.add_Hm().format(time);
 }

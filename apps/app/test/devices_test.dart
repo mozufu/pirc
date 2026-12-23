@@ -55,13 +55,16 @@ class _Management {
       'device': {
         'id': 'd2',
         'name': (request.json! as Map)['name'],
-        'expiresAt': _ms(const Duration(days: 30)),
+        'expiresAt': _ms(newDeviceLasts),
       },
       'token': 'pirc_dev_new',
     });
   }
 
   final gateway = FakeGateway();
+
+  /// How long a device paired here works without being renewed.
+  Duration newDeviceLasts = const Duration(days: 30);
 
   /// `pendingRevocations` in the devices list.
   List<Map<String, Object?>> pending = [];
@@ -551,6 +554,28 @@ void main() {
       }
       expect(await saved.secrets.read(deviceTokenKey), isNull);
     });
+
+    // The dialog's expiry lies ahead, so it is a date unless it is today.
+    for (final (day, lasts, shown) in [
+      ('today', const Duration(hours: 6), '17:00'),
+      ('on another day', const Duration(days: 30), 'Dec 25 11:00'),
+      ('in another year', const Duration(days: 60), 'Jan 24, 2027 11:00'),
+    ]) {
+      appTest('the new device works until a time $day', (tester) async {
+        final m = await openWeb(tester);
+        m.newDeviceLasts = lasts;
+        await tester.ensureVisible(find.text('Pair a new device'));
+        await tester.tap(find.text('Pair a new device'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
+        await tester.tap(find.text('Pair'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('The new device works until $shown unless it is renewed.'),
+          findsOneWidget,
+        );
+      });
+    }
 
     appTest('a device is removed from the browser after asking', (
       tester,

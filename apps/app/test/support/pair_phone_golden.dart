@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 
 import 'fonts.dart';
@@ -51,6 +52,10 @@ FakeGateway _gateway() => FakeGateway()
     'token': 'pirc_dev_golden',
   });
 
+/// The day the images are made on: the list shows the phone as used yesterday
+/// and the link of a new device expires in the next year.
+final _now = DateTime(2026, 12, 23, 11);
+
 /// The panel that pairs a phone, on its page. There is no design mock: it is a
 /// settings group (label and grouped card) with the page's inline notice. A
 /// phone-width image is tall enough to hold the whole page.
@@ -88,6 +93,7 @@ void pairPhoneGolden(
         },
       ),
       reduceMotion: true,
+      overrides: [clockProvider.overrideWithValue(() => _now)],
     );
     container.read(themeModeProvider.notifier).select(mode);
     await tester.pumpAndSettle();

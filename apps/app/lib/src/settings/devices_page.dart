@@ -435,7 +435,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       final expiresAt = device.expiresAt;
       final expires = expiresAt > 0
           ? l10n.deviceExpires(
-              listTime(context, expiresAt, now: ref.read(clockProvider)()),
+              clockTime(context, expiresAt, now: ref.read(clockProvider)()),
             )
           : null;
       await showDialog<void>(
