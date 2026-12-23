@@ -43,7 +43,9 @@ default). The generated local-node token is passed to the node as a systemd
 credential; proxy secrets and provider credentials remain gateway-only. Explicit
 identity, Host, Origin and trusted-proxy allowlists are required. nginx can serve
 the web output behind forward auth; device tokens and remote-node routing remain
-explicit opt-ins. Keep credentials out of Nix expressions/store paths.
+explicit opt-ins. With `nginx.deviceTokens` the two pairing routes are also
+proxied without forward auth, unless `nginx.exposePairingRoutes = false`
+([Pairing routes](../docs/deploy/reverse-proxy.md#pairing-routes)). Keep credentials out of Nix expressions/store paths.
 
 `localNode.enable = false` makes a routing-only gateway. Chat nodes require empty
 `workspaces`; coding nodes use the explicit workspace allowlist. `extraPackages`
@@ -62,6 +64,15 @@ starts Chromium with its renderer sandbox on. It asserts renderer PID namespace
 and seccomp isolation, a working browser stream on a local fixture, and no saved
 fixture download. Re-run it after a change to Chromium's switches or the node
 service's restrictions. It does not test outbound network confinement.
+
+### Pairing routes through nginx
+
+On an x86_64 Linux host with KVM, run
+`nix build --print-build-logs .#checks.x86_64-linux.pairing-proxy-nixos`; the
+same workflow runs it. The VM uses the module's nginx in front of the shipped
+Gateway and checks which requests reach it without forward auth, what they carry,
+the body and rate limits and that no log holds a pairing secret. Re-run it after a
+change to the module's locations.
 
 ## Cutover and dependency hashes
 

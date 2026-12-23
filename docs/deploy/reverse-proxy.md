@@ -9,12 +9,14 @@ The gateway has no login of its own. It trusts an identity header **only** from 
 | `/` (static web bundle)                          | yes          | not needed                     | Serve the Flutter Web build ([Web bundle](#web-bundle)) with a fallback to `index.html`. |
 | `/api/…`, browser requests                       | yes          | **set** from the auth response | HTTP and WebSocket (`/api/events`, terminal and browser streams). Long-lived upgrades.   |
 | `/api/…` with `Authorization: Bearer pirc_dev_…` | **no**       | **stripped**                   | Phone device tokens; the gateway validates them itself.                                  |
+| `POST /api/pairing/requests`                     | **no**       | **stripped**                   | An app with no token asks to pair ([Pairing routes](#pairing-routes)).                   |
+| `POST /api/pairing/requests/<id>/claim`          | **no**       | **stripped**                   | The app reads that request and claims its token. No other method or path.                |
 | `/node/connect`                                  | **no**       | **stripped**                   | WebSocket from nodes, authenticated by `PIRC_NODE_TOKEN`. Only needed for remote nodes.  |
 
 Rules that hold for every route:
 
 - Always overwrite the identity header. A client-supplied `x-pirc-user` must never reach the gateway; on the device-token and node routes it must be removed. The gateway refuses a request carrying both a device token and an identity header (fail-closed), but that only protects you if the header is absent when it should be.
-- Add `x-pirc-proxy-secret: <secret>` (the gateway's `PIRC_PROXY_SECRET`) to every `/api/` request, browser and device-token alike (see [below](#proxy-shared-secret)).
+- Add `x-pirc-proxy-secret: <secret>` (the gateway's `PIRC_PROXY_SECRET`) to every `/api/` request, browser, device-token and pairing alike (see [below](#proxy-shared-secret)).
 - Pass `Host` and `Origin` through unchanged; the gateway compares them exactly against `PIRC_ALLOWED_HOSTS` and `PIRC_ALLOWED_ORIGINS`.
 - Pass the client's `X-Pirc-Request` and `X-Pirc-Client` headers through unchanged, and never add them: the gateway refuses a state-changing request without `X-Pirc-Request`, which an HTML form cannot send, so a proxy that adds it would let a hostile page's form through.
 - Allow request bodies of at least 12 MiB on `/api/` (`client_max_body_size 12m;` in nginx, whose default is 1 MiB): uploads go up to `PIRC_UPLOAD_MAX_BYTES`, at most 11 MiB, plus the multipart framing.
@@ -57,11 +59,48 @@ Ordinary device tokens cannot reach `/api/devices*`, `/api/providers*`, `/api/pr
 
 Pairing expiry is `PIRC_DEVICE_TOKEN_IDLE_DAYS` / `PIRC_DEVICE_TOKEN_MAX_DAYS` on the gateway. Revoking or expiring the primary device token also prevents use of any temporary management grant. See [native management authorization](../architecture/native-management.md) for cancellation, restart and offline behavior.
 
+## Pairing routes
+
+An app that has no token yet has no login session either, so it cannot pass forward auth. [Pairing v2](../development/gateway-and-node.md#pairing-v2) needs exactly two routes without it:
+
+- `POST /api/pairing/requests`
+- `POST /api/pairing/requests/<id>/claim`, where `<id>` is 32 characters of `A-Z`, `a-z`, `0-9`, `-` and `_`
+
+Anyone who can reach the proxy can then ask to pair. A token is handed out only after a signed-in browser approves the request and the 6-digit code that browser shows is typed into the app that asked. The routes that show, approve and deny a request (`/api/pairing/approvals/…`) stay behind forward auth like every other route.
+
+For these two the proxy must:
+
+- match the method and the whole path, nothing shorter or longer, and forward the route it matched rather than the path as the client wrote it where the two can differ (nginx matches a decoded, normalised path);
+- leave out forward auth, with its redirect and its cookies;
+- remove the identity header, `X-Pirc-Management` and `Cookie`, add the proxy secret, and pass `Host`, `Origin`, the client address and the scheme as on `/api/`;
+- pass `Authorization` on, so that the Gateway refuses a request that carries a bearer token (`401 bearer_not_allowed`);
+- refuse a body over 4 KiB, the Gateway's own limit;
+- limit the rate per client address.
+
+The limits of the examples below, which the [NixOS module](nixos.md) uses too:
+
+| Route                                   | Rate per client address | At once |
+| --------------------------------------- | ----------------------- | ------- |
+| `POST /api/pairing/requests`            | 1 a minute              | 6       |
+| `POST /api/pairing/requests/<id>/claim` | 10 a second             | 21      |
+
+- An app reads its request every 2 seconds until a browser has approved it, then sends the code; the fifth wrong code ends the request. 10 a second is 20 apps pairing from one address, as many requests as the Gateway keeps open.
+- New requests are rare. A request lives 10 minutes and the Gateway keeps 20 open; with 6 at once and then 1 a minute, one address cannot hold all of them.
+- A limited request is answered `429` by the proxy. An app that is asking then says that too many pairing requests are open and to try again in a few minutes; an app that is waiting for its approval asks again 2 seconds later.
+- The limit counts the address the proxy sees. Behind another proxy (a load balancer, a tunnel, `tailscale serve`) every client has that one address and shares its budget: tell the proxy which header holds the real one (nginx: `set_real_ip_from <that proxy>;` and `real_ip_header X-Forwarded-For;`; Traefik: `sourceCriterion.ipStrategy.depth` on the rate limits).
+- Access logs record the path, which holds the request's id (it claims nothing alone). The verifier, the code and the token travel in bodies, which the examples do not log.
+
+**To keep them closed**, leave the two rules out (NixOS: `services.pirc.nginx.exposePairingRoutes = false;`). The requests then go through forward auth like the rest of `/api/`, an app with no login cannot pair with a browser, and pairing with a link or QR code is unaffected.
+
 ## nginx (Authelia `auth_request`)
 
 The NixOS module generates the equivalent of this; adapt paths and the auth endpoint.
 
 ```nginx
+# In http {}: the rate limits of the two pairing routes, per client address.
+limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
+limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
+
 server {
   listen 443 ssl http2;
   server_name pirc.example.ts.net;
@@ -92,12 +131,52 @@ server {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header x-pirc-user $pirc_user;                  # empty for device tokens
+    include /etc/nginx/pirc-proxy-secret.conf;                # see "Proxy shared secret"
     proxy_set_header Host $http_host;
     proxy_set_header Origin $http_origin;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 1h;
     client_max_body_size 12m;   # uploads: PIRC_UPLOAD_MAX_BYTES is at most 11 MiB
+  }
+
+  # Pairing: an app with no token ("Pairing routes"). nginx matches the decoded,
+  # normalised path, so both locations forward the route they matched and not
+  # the path as written. \z, not $, which also matches before a final newline.
+  # Keep the second above any regex location of yours that matches /api/.
+  location = /api/pairing/requests {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_create burst=5 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    proxy_pass http://127.0.0.1:8787/api/pairing/requests;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location ~ "^/api/pairing/requests/(?<pairing_id>[A-Za-z0-9_-]{32})/claim\z" {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_claim burst=20 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    rewrite ^ /api/pairing/requests/$pairing_id/claim? break;
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   }
 
   # Remote nodes only.
@@ -107,6 +186,7 @@ server {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Proxy-Secret "";
     proxy_read_timeout 1h;
   }
 
@@ -192,26 +272,14 @@ pirc.example.ts.net {
 
 The trusted-proxy check is by peer address only, so on a shared host any local process connecting from `127.0.0.1` looks like the proxy. Set `PIRC_PROXY_SECRET` on the gateway (≥ 32 random characters, e.g. `openssl rand -base64 36`) and have the proxy prove itself with it on every `/api/` request; the gateway then refuses trusted-address requests without the matching `x-pirc-proxy-secret` header. The gateway refuses to start without it (unless `PIRC_PROXY_SECRET_REQUIRED=false`, for development only).
 
-nginx: keep the header in a file readable only by root and the nginx account, outside any world-readable config or the Nix store, and include it in `location /api/`:
+nginx: keep the header in a file readable only by root and the nginx account, outside any world-readable config or the Nix store. The [example](#nginx-authelia-auth_request) includes it in `location /api/` and in the two pairing locations, and sends none to `/node/connect`:
 
 ```nginx
 # /etc/nginx/pirc-proxy-secret.conf (mode 0640, owner root, group nginx)
 proxy_set_header X-Pirc-Proxy-Secret "<secret>";
 ```
 
-```nginx
-  location /api/ {
-    # … as above …
-    include /etc/nginx/pirc-proxy-secret.conf;
-  }
-
-  location = /node/connect {
-    # … as above …
-    proxy_set_header X-Pirc-Proxy-Secret "";
-  }
-```
-
-Traefik: add a `headers` middleware with `customRequestHeaders: { X-Pirc-Proxy-Secret: '<secret>' }` to both `pirc-api` and `pirc-device`, defined in a file-provider file that only Traefik can read (not in container labels or a world-readable file).
+Traefik: the `pirc-proxy-secret` middleware of the [example](#traefik-authelia-forward-auth-middleware) adds it to `pirc-api`, `pirc-device` and the two pairing routers. Define it in a file-provider file that only Traefik can read (not in container labels or a world-readable file).
 
 The [NixOS module](nixos.md) does this for its nginx virtual host: it generates the secret at first start into the gateway's state directory and writes the nginx snippet to `/run/pirc-nginx` (root and the nginx group only); nothing reaches the Nix store.
 
@@ -219,7 +287,7 @@ Even with the secret, a node on the gateway host should run its agents network-s
 
 ## Traefik (Authelia forward-auth middleware)
 
-Three routers on the same host, ordered by priority:
+Routers on the same host, ordered by priority:
 
 ```yaml
 http:
@@ -229,16 +297,26 @@ http:
       priority: 300
       service: pirc-gateway
       middlewares: [pirc-strip-identity]
+    pirc-pair-request: # an app with no token ("Pairing routes"); no auth middleware
+      rule: Host(`pirc.example.ts.net`) && Method(`POST`) && Path(`/api/pairing/requests`)
+      priority: 250
+      service: pirc-gateway
+      middlewares: [pirc-pair-request-limit, pirc-pair-body, pirc-pair-headers, pirc-proxy-secret]
+    pirc-pair-claim:
+      rule: Host(`pirc.example.ts.net`) && Method(`POST`) && PathRegexp(`^/api/pairing/requests/[A-Za-z0-9_-]{32}/claim$`)
+      priority: 250
+      service: pirc-gateway
+      middlewares: [pirc-pair-claim-limit, pirc-pair-body, pirc-pair-headers, pirc-proxy-secret]
     pirc-device: # phones; no auth middleware, identity header removed
       rule: Host(`pirc.example.ts.net`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `(?i)^bearer\s+pirc_dev_`)
       priority: 200
       service: pirc-gateway
-      middlewares: [pirc-strip-identity]
+      middlewares: [pirc-strip-identity, pirc-proxy-secret]
     pirc-api: # browsers
       rule: Host(`pirc.example.ts.net`) && PathPrefix(`/api/`)
       priority: 100
       service: pirc-gateway
-      middlewares: [authelia]
+      middlewares: [authelia, pirc-proxy-secret]
     pirc-web:
       rule: Host(`pirc.example.ts.net`)
       priority: 50
@@ -254,6 +332,23 @@ http:
       headers:
         customRequestHeaders:
           X-Pirc-User: '' # an empty value removes the header
+    pirc-proxy-secret: # in a file only Traefik can read ("Proxy shared secret")
+      headers:
+        customRequestHeaders:
+          X-Pirc-Proxy-Secret: '<secret>'
+    pirc-pair-headers: # nothing of the client's identity or login
+      headers:
+        customRequestHeaders:
+          X-Pirc-User: ''
+          X-Pirc-Management: ''
+          Cookie: ''
+    pirc-pair-body:
+      buffering:
+        maxRequestBodyBytes: 4096
+    pirc-pair-request-limit:
+      rateLimit: { average: 1, period: 1m, burst: 6 }
+    pirc-pair-claim-limit:
+      rateLimit: { average: 10, period: 1s, burst: 21 }
     pirc-security-headers: # static app only
       headers:
         customResponseHeaders:
@@ -272,7 +367,8 @@ http:
 ```
 
 - Authelia's `Remote-User` must be renamed to the gateway's identity header (`X-Pirc-User` by default). With Traefik that is a second `headers` middleware on `pirc-api`, or configure Authelia to emit the header name you set in `PIRC_IDENTITY_HEADER`.
-- On Traefik v2 the matcher is `HeadersRegexp`.
+- On Traefik v2 the matcher is `HeadersRegexp`, and the claim rule's path is ``Path(`/api/pairing/requests/{id:[A-Za-z0-9_-]{32}}/claim`)``.
+- A middleware attached to the entry point applies to the pairing routers too: forward auth must not be one of them. No check of this repository runs Traefik; verify the two rules with the commands below.
 - Serve the web bundle from any static server (nginx, Caddy, a plain file server in a pinch) with a fallback to `index.html` and the headers above; it is plain files.
 
 ## Verifying
@@ -302,7 +398,15 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" $H/ap
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Upgrade: websocket' -H 'Connection: Upgrade' \
   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdA==' $H/node/connect
 
-# 6. The static app carries the security headers and is revalidated (all five lines appear).
+# 6. Pairing: the two routes reach the gateway without a login (JSON with code "invalid_input"), refuse a
+#    bearer token ("bearer_not_allowed") and nothing else is open (a refusal or the login, never JSON data).
+pair() { curl -s -X POST -H 'content-type: application/json' -H 'x-pirc-client: pirc-app/2' "$@"; echo; }
+pair -d '{}' $H/api/pairing/requests
+pair -d '{}' -H 'Authorization: Bearer x' $H/api/pairing/requests
+curl -s -o /dev/null -w '%{http_code}\n' $H/api/pairing/requests
+curl -s -o /dev/null -w '%{http_code}\n' $H/api/pairing/approvals/x
+
+# 7. The static app carries the security headers and is revalidated (all five lines appear).
 curl -sI $H/ | grep -iE '^(content-security-policy|referrer-policy|x-content-type-options|x-frame-options|cache-control):'
 ```
 

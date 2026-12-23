@@ -227,12 +227,12 @@ fn trusted_proxy_and_host(request: &RequestInfo<'_>, config: &BrowserAuth) -> Ap
 /// proxy and `Host` checks, and an `Origin` that is sent must be allowed.
 ///
 /// A request with a bearer `Authorization` header is refused. The proxies
-/// send device-bearer requests past forward auth (the `pirc-device` router),
-/// so a made-up `Bearer pirc_dev_…` would otherwise reach these routes from
-/// anywhere. An app that is pairing has no token: it sends no
-/// `Authorization` header, and its request goes through forward auth like
-/// every other route until M11 opens these two paths on purpose. A
-/// forward-auth identity header, when present, is ignored.
+/// send device-bearer requests past forward auth, so without this a made-up
+/// `Bearer pirc_dev_…` would reach these routes even where the proxy keeps
+/// them behind its login. An app that is pairing has no token and sends no
+/// `Authorization` header: the proxy rules for a `POST` to these two paths let
+/// it through without a login (docs/deploy/reverse-proxy.md, "Pairing
+/// routes"). A forward-auth identity header, when present, is ignored.
 pub fn validate_anonymous(request: &RequestInfo<'_>, config: &BrowserAuth) -> ApiResult<()> {
     trusted_proxy_and_host(request, config)?;
     if request
