@@ -538,6 +538,22 @@ fn truthy_env(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String
 }
 
 /// `loadAgentConfig(workspace, models, env)`.
+/// The node's own `env` entries and `features`, without any project's.
+pub fn load_global(env: &dyn Fn(&str) -> Option<String>) -> Result<NodeSettings, String> {
+    let file = js::path_join(&[&default_config_dir(env), "config.json"]);
+    let global = parse_global(&read_json(&file)?)?;
+    Ok(NodeSettings {
+        env: global.env,
+        features: global.features,
+    })
+}
+
+/// What [`load_global`] reads.
+pub struct NodeSettings {
+    pub env: Vec<(String, String)>,
+    pub features: Map<String, Value>,
+}
+
 pub fn load_agent_config(
     workspace: &str,
     models: Models,

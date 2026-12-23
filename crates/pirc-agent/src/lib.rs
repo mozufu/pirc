@@ -14,6 +14,7 @@ pub mod auto_mode;
 pub mod capabilities;
 pub mod channels;
 pub mod child_signals;
+pub mod claude_code;
 pub mod compaction;
 pub mod config;
 pub mod context;

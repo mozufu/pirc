@@ -174,7 +174,7 @@ pub const STDIN_LINE_MAX_BYTES: usize = 4 * pirc_protocol::NODE_FRAME_MAX_BYTES;
 
 /// Lines of stdin (`stdinLines`), read on their own thread so a blocked read
 /// never holds the runtime up; invalid UTF-8 becomes U+FFFD.
-fn stdin_lines() -> mpsc::UnboundedReceiver<String> {
+pub(crate) fn stdin_lines() -> mpsc::UnboundedReceiver<String> {
     let (sender, receiver) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
         read_lines(std::io::stdin().lock(), STDIN_LINE_MAX_BYTES, |line| {

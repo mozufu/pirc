@@ -49,7 +49,8 @@ use crate::signal::AbortSignal;
 use crate::tools::js::{self, JsRegex};
 use crate::ui::{DialogOptions, NotifyLevel};
 use classifier::{ClassifyResult, ModelChoice, classify_with_model};
-use rules::{Classification, RuleContext, Verdict, classify_shell, compile_deny, deny_match};
+use rules::{Classification, RuleContext, Verdict, classify_shell};
+pub(crate) use rules::{compile_deny, deny_match};
 
 /// How much an agent may do without asking (`features.autoMode.mode`, or
 /// a session's own choice).

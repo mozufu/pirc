@@ -52,6 +52,11 @@ tokio = { version = "1", features = ["full", "test-util"] }
 name = "ptc_runtime"
 harness = false
 
+# The binary is its own adapter, permission server and fake `claude`.
+[[test]]
+name = "claude_code"
+harness = false
+
 # `child_signals` resets the signals of started processes in `pre_exec`,
 # which is `unsafe`. Keep unsafe denied for the rest of this package, but do
 # not inherit the workspace `forbid`, which cannot be overridden by that
