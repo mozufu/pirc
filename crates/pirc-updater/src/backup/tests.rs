@@ -95,6 +95,13 @@ fn a_snapshot_is_taken_checked_and_restored_over_the_update_s_writes() {
         fs::read_to_string(chat.join("sessions/s/session.jsonl")).unwrap(),
         "after\n"
     );
+    // Nor is the Web Push key lost with a new version that left none.
+    fs::remove_file(gateway.join("vapid.json")).unwrap();
+    assert!(snapshots.restore("upd_1", true, false).unwrap());
+    assert_eq!(
+        fs::read_to_string(gateway.join("vapid.json")).unwrap(),
+        "key"
+    );
     // A plan that was not backed up restores nothing; one that was must
     // still have its snapshot.
     assert!(!snapshots.restore("upd_none", false, false).unwrap());
