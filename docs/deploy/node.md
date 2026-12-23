@@ -194,7 +194,7 @@ A role (`roles/<name>.md`) is what subagents, teammates and pot work sessions st
 ```markdown
 ---
 description: Read-only code investigation
-model: [anthropic/claude-haiku-*, '*/gpt-5-mini']
+model: [anthropic/claude-haiku-*, '*/gpt-6-luna']
 thinking: low
 tools: [read, ls, find, grep]
 ---
@@ -216,8 +216,8 @@ Do not edit files. Cite file:line evidence and mark anything unverified.
     "completionWaitMs": 60000
   },
   "features": {
-    "workspaceMemory": { "model": { "provider": "openai", "id": "gpt-5-mini" } },
-    "sessionTitle": { "model": { "provider": "openai", "id": "gpt-5-mini" } },
+    "workspaceMemory": { "model": { "provider": "openai", "id": "gpt-6-luna" } },
+    "sessionTitle": { "model": { "provider": "openai", "id": "gpt-6-luna" } },
     "autoMode": {
       "mode": "auto",
       "useModel": true,

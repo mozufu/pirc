@@ -6,7 +6,8 @@
  * Only providers whose every model uses a wire API the gateway implements are
  * kept (the others could be neither presets nor OAuth catalogs). `cost` (US
  * dollars per million tokens, with its prompt-length `tiers`) is kept for the
- * usage ledger. OpenCode uses a separate pinned
+ * usage ledger. Models the pinned release dropped but that are still served are
+ * merged in from retained.json. OpenCode uses a separate pinned
  * live-catalog snapshot; --refresh-opencode explicitly refreshes it, and
  * --refresh-providers re-fetches the pinned pi-ai data. Base URLs moved since
  * the pinned release are rewritten through BASE_URL_MOVES.
@@ -98,6 +99,73 @@ function price(provider: string, cost: unknown): { cost: Record<string, unknown>
   return { cost: { ...base, ...(tiers.length ? { tiers } : {}) } };
 }
 
+/**
+ * The pinned release sends the `developer` role to OpenAI's own API only, and
+ * its data no longer says so model by model. The Rust transport asks every
+ * other endpoint for that role unless the entry says it does not take it.
+ */
+export function withInstructionRole(model: CatalogModel): CatalogModel {
+  const compat = (model.compat ?? {}) as Record<string, unknown>;
+  if (
+    model.api !== 'openai-completions' ||
+    model.provider === 'openai' ||
+    String(model.baseUrl).includes('api.openai.com') ||
+    compat.supportsDeveloperRole !== undefined
+  )
+    return model;
+  return { ...model, compat: { ...compat, supportsDeveloperRole: false } };
+}
+
+/** A group of models that the pinned release dropped and pirc still offers. */
+export interface RetainedGroup {
+  provider: string;
+  reason: string;
+  evidence: string[];
+  checked: string;
+  source: string;
+  models: CatalogModel[];
+}
+
+/**
+ * `upstream` followed by the retained models of `provider` that it lacks: a
+ * model that comes back upstream replaces its retained entry.
+ */
+export function withRetained(
+  provider: string,
+  upstream: CatalogModel[],
+  groups: readonly RetainedGroup[],
+): CatalogModel[] {
+  const present = new Set(upstream.map((model) => model.id));
+  const kept = groups
+    .filter((group) => group.provider === provider)
+    .flatMap((group) => group.models)
+    .filter((model) => !present.has(model.id));
+  return [...upstream, ...kept];
+}
+
+/** Fails on a retained entry that says too little or could not be served. */
+export function checkRetained(
+  groups: readonly RetainedGroup[],
+  providers: readonly string[],
+): void {
+  const seen = new Set<string>();
+  for (const group of groups) {
+    const at = `retained.json, ${group.provider}`;
+    if (!providers.includes(group.provider)) throw new Error(`${at}: not a pinned provider`);
+    if (!group.reason || !group.evidence?.length || !group.source)
+      throw new Error(`${at}: a reason, evidence and source are required`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(group.checked ?? ''))
+      throw new Error(`${at}: the date it was checked is required`);
+    for (const model of group.models) {
+      const name = `${group.provider}/${String(model.id)}`;
+      if (model.provider !== group.provider || !SUPPORTED_APIS.has(model.api))
+        throw new Error(`${at}: ${name} belongs to another provider or has no transport`);
+      if (seen.has(name)) throw new Error(`${at}: ${name} is listed twice`);
+      seen.add(name);
+    }
+  }
+}
+
 export function snapshot(
   version: string,
   providers: readonly string[],
@@ -148,12 +216,14 @@ if (import.meta.main) {
   const providerPin = readPin(pinPath('providers.json'));
   // OpenCode's models come from opencode.json; this only adds their compatibility data.
   const compatPin = readPin(pinPath('opencode-compat.json'));
+  const retained = readPin(pinPath('retained.json')).groups as RetainedGroup[];
   const version = providerPin.version as string;
-  const text = snapshot(
-    version,
-    Object.keys(providerPin.providers),
-    (provider) => providerPin.providers[provider] ?? compatPin.providers[provider] ?? [],
-  );
+  checkRetained(retained, Object.keys(providerPin.providers));
+  const text = snapshot(version, Object.keys(providerPin.providers), (provider) => {
+    const pinned = providerPin.providers[provider] as CatalogModel[] | undefined;
+    if (!pinned) return compatPin.providers[provider] ?? [];
+    return withRetained(provider, pinned.map(withInstructionRole), retained);
+  });
   if (process.argv.includes('--check')) {
     let current = '';
     try {

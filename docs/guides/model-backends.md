@@ -10,42 +10,50 @@
 
 ## Built-in provider model lists
 
-The model metadata was refreshed on **2026-11-24** from the published,
-integrity-checked `@earendil-works/pi-ai@1.3.0` data files. OpenCode Zen and
+The model metadata was refreshed on **2026-12-23** from the published,
+integrity-checked `@earendil-works/pi-ai@1.11.0` data files. OpenCode Zen and
 Go use their separately pinned official live metadata. All existing provider IDs
 are retained; only chat models using a transport pirc implements are included.
 This metadata refresh does **not** replace the pinned OAuth/login implementation
 or certify account access to every model. Existing configured models and defaults
 are preserved. Choose **Discover** or edit the backend to adopt a new model.
 
+Models that this release dropped but that their providers still serve stay in the
+list; `scripts/catalog/retained.json` records why, model by model group. Models a
+provider has retired are gone: a saved setting that names one is shown as
+unavailable until you choose another, and no other model is used in its place.
+
+The catalog also carries each model's public price, including the higher rates
+some providers charge for long prompts, for the usage page and pot budgets.
+
 | Provider catalog        | Models |
 | ----------------------- | -----: |
-| `anthropic`             |     17 |
-| `cerebras`              |      2 |
-| `cloudflare-ai-gateway` |     57 |
-| `cloudflare-workers-ai` |     18 |
+| `anthropic`             |     18 |
+| `cerebras`              |      3 |
+| `cloudflare-ai-gateway` |     50 |
+| `cloudflare-workers-ai` |     14 |
 | `deepseek`              |      2 |
-| `fireworks`             |     22 |
-| `github-copilot`        |     36 |
+| `fireworks`             |     73 |
+| `github-copilot`        |     30 |
 | `groq`                  |      7 |
-| `huggingface`           |     78 |
-| `kimi-coding`           |      4 |
-| `minimax`               |      3 |
-| `minimax-cn`            |      3 |
-| `moonshotai`            |      4 |
-| `moonshotai-cn`         |      4 |
-| `openai`                |     44 |
-| `openai-codex`          |      9 |
+| `huggingface`           |     97 |
+| `kimi-coding`           |      6 |
+| `minimax`               |      7 |
+| `minimax-cn`            |      7 |
+| `moonshotai`            |      6 |
+| `moonshotai-cn`         |      6 |
+| `openai`                |     39 |
+| `openai-codex`          |     11 |
 | `opencode`              |     72 |
 | `opencode-go`           |     34 |
-| `openrouter`            |    396 |
-| `vercel-ai-gateway`     |    301 |
+| `openrouter`            |    452 |
+| `vercel-ai-gateway`     |    339 |
 | `xai`                   |      4 |
-| `xiaomi`                |      6 |
-| `xiaomi-token-plan-ams` |      4 |
-| `xiaomi-token-plan-cn`  |      4 |
-| `xiaomi-token-plan-sgp` |      4 |
-| `zai`                   |      7 |
+| `xiaomi`                |      4 |
+| `xiaomi-token-plan-ams` |      3 |
+| `xiaomi-token-plan-cn`  |      3 |
+| `xiaomi-token-plan-sgp` |      3 |
+| `zai`                   |      3 |
 
 Ollama and LM Studio expose models installed on the user's server, so their
 presets discover that server rather than shipping a fixed model list. Custom
@@ -66,8 +74,10 @@ The refresh downloads public package data without installing or executing packag
 code; pirc has no dependency on the package. It re-fetches the version pinned in
 `scripts/catalog/providers.json`. To move the pin, run
 `python3 scripts/refresh-provider-catalog.py <version>` and then
-`bun scripts/model-catalog.ts`. Review `scripts/catalog/providers.json`, `scripts/catalog/opencode.json` and
-the generated Rust catalog together; unsupported APIs are recorded in the pins.
+`bun scripts/model-catalog.ts`; `scripts/catalog/README.md` says how to decide
+what stays. Review `scripts/catalog/providers.json`, `scripts/catalog/retained.json`,
+`scripts/catalog/opencode.json` and the generated Rust catalog together;
+unsupported APIs are recorded in the pins.
 
 ## OpenCode Zen and Go
 

@@ -1,14 +1,25 @@
 # Model catalog pins
 
-`scripts/model-catalog.ts` generates `crates/pirc-providers/catalog.json` from the three files here. It needs no package and no network.
+`scripts/model-catalog.ts` generates `crates/pirc-providers/catalog.json` from the four files here. It needs no package and no network.
 
 | File                   | Content                                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `providers.json`       | Model data of the `@earendil-works/pi-ai` version named in the file, with the integrity of its tarball.                                                          |
+| `retained.json`        | Models that a later release dropped and pirc still offers (below).                                                                                               |
 | `opencode.json`        | OpenCode's live model list (below).                                                                                                                              |
 | `opencode-compat.json` | Request compatibility data for OpenCode models, carried over from `@mariozechner/pi-ai` 0.73.1, which the Rust transports port. It does not change on a refresh. |
 
 `python3 scripts/refresh-provider-catalog.py` re-fetches the pinned version of `providers.json`; give a version to move the pin. The package is read as data only.
+
+## Moving the pin
+
+A release can ask more of the transports than the data says: compare the new `api`, `compat` and `thinkingLevelMap` values with what `crates/pirc-llm` handles before committing it. The generator adds `supportsDeveloperRole: false` to Chat Completions entries outside OpenAI's own API, because the release sends that role to OpenAI only without saying so in its data.
+
+The refresh prints every model that the new release dropped and `retained.json` does not keep. Keep a model while its provider still serves it according to the provider's own pages, or while pirc refers to it; drop it when the provider has retired it or nothing shows it is served. When the evidence conflicts, keep it.
+
+## Retained models
+
+Each group in `retained.json` names one provider, the reason its models stay, the pages that show it (`{id}` stands for a model's ID), the date they were read and the release the entries were copied from, unchanged. The generator lists them after the provider's pinned models, and a model that returns upstream replaces its retained entry. Remove an entry when the provider retires the model.
 
 ## OpenCode catalog snapshot
 

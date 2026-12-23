@@ -62,21 +62,26 @@ The gateway runs every model request; nodes never see keys or endpoints. Backend
 {
   "providers": {
     "openai": {
-      "api": "openai-completions",
+      "api": "openai-responses",
       "baseUrl": "https://api.openai.com/v1",
       "apiKeyEnv": "OPENAI_API_KEY",
       "models": [
-        { "id": "gpt-5", "reasoning": true, "contextWindow": 400000, "input": ["text", "image"] }
+        {
+          "id": "gpt-6.1-sol",
+          "reasoning": true,
+          "contextWindow": 272000,
+          "input": ["text", "image"]
+        }
       ]
     },
     "anthropic": {
       "api": "anthropic-messages",
       "baseUrl": "https://api.anthropic.com",
       "apiKeyFile": "/run/secrets/anthropic-key",
-      "models": [{ "id": "claude-sonnet-4-5", "reasoning": true, "contextWindow": 200000 }]
+      "models": [{ "id": "claude-sonnet-5-6", "reasoning": true, "contextWindow": 1000000 }]
     }
   },
-  "defaultModel": { "provider": "openai", "id": "gpt-5", "thinking": "medium" }
+  "defaultModel": { "provider": "openai", "id": "gpt-6.1-sol", "thinking": "medium" }
 }
 ```
 

@@ -38,9 +38,9 @@ A full starting point with nginx is [`nix/example.nix`](../../nix/example.nix). 
         api = "anthropic-messages";
         baseUrl = "https://api.anthropic.com";
         apiKeyFile = config.sops.secrets.anthropic-key.path;
-        models = [ { id = "claude-sonnet-4-5"; reasoning = true; contextWindow = 200000; } ];
+        models = [ { id = "claude-sonnet-5-6"; reasoning = true; contextWindow = 1000000; } ];
       };
-      defaultModel = { provider = "anthropic"; id = "claude-sonnet-4-5"; };
+      defaultModel = { provider = "anthropic"; id = "claude-sonnet-5-6"; };
     };
 
     # Gateway-only secrets: EXA_API_KEY, PIRC_NODE_TOKENS for remote nodes, VAPID keys.

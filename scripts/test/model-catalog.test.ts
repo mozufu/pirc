@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { openCodeCatalog, pinnedOpenCodeCatalog } from '../opencode-catalog.ts';
-import { snapshot } from '../model-catalog.ts';
+import {
+  checkRetained,
+  snapshot,
+  withInstructionRole,
+  withRetained,
+  type RetainedGroup,
+} from '../model-catalog.ts';
 
 type Metadata = Parameters<typeof openCodeCatalog>[0];
 type SourceModel = Metadata[string]['models'][string];
@@ -232,6 +238,78 @@ test('a malformed price tier fails the generation', () => {
   ]) {
     const model = { id: 'm', api: 'openai-completions', cost: { ...rates, tiers } };
     assert.throws(() => snapshot('test', ['openai'], () => [model], {}));
+  }
+});
+
+const group = (models: RetainedGroup['models']): RetainedGroup => ({
+  provider: 'groq',
+  reason: 'still served',
+  evidence: ['https://example.com'],
+  checked: '2026-12-23',
+  source: 'release@1',
+  models,
+});
+const served = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  provider: 'groq',
+  api: 'openai-completions',
+  ...extra,
+});
+
+test('retained models follow the pinned ones, and a returning model wins', () => {
+  const upstream = [served('new'), served('back', { name: 'fresh' })];
+  const retained = [group([served('old'), served('back', { name: 'stale' })])];
+  const merged = withRetained('groq', upstream, retained);
+  assert.deepEqual(
+    merged.map((m) => [m.id, m.name]),
+    [
+      ['new', undefined],
+      ['back', 'fresh'],
+      ['old', undefined],
+    ],
+  );
+  assert.deepEqual(withRetained('openai', upstream, retained), upstream);
+});
+
+test('a retained group without its grounds, or without a transport, fails', () => {
+  const good = group([served('old')]);
+  checkRetained([good], ['groq']);
+  for (const bad of [
+    { ...good, provider: 'nobody', models: [] },
+    { ...good, reason: '' },
+    { ...good, evidence: [] },
+    { ...good, checked: 'recently' },
+    group([served('old', { api: 'mistral-conversations' })]),
+    group([served('old', { provider: 'openai' })]),
+    group([served('old'), served('old')]),
+  ]) {
+    assert.throws(() => checkRetained([bad], ['groq']), JSON.stringify(bad));
+  }
+});
+
+test('only OpenAI is asked for the developer role unless the data says otherwise', () => {
+  const role = (model: Record<string, unknown>) =>
+    (
+      withInstructionRole({ api: 'openai-completions', ...model }).compat as
+        | { supportsDeveloperRole?: boolean }
+        | undefined
+    )?.supportsDeveloperRole;
+  const groq = { provider: 'groq', baseUrl: 'https://api.groq.com/openai/v1' };
+  assert.equal(role(groq), false);
+  assert.equal(role({ ...groq, compat: { supportsDeveloperRole: true } }), true);
+  assert.equal(role({ ...groq, api: 'openai-responses' }), undefined);
+  assert.equal(role({ provider: 'openai', baseUrl: 'https://api.openai.com/v1' }), undefined);
+});
+
+test('the committed catalog holds every retained model', () => {
+  const read = <T>(file: string) =>
+    JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')) as T;
+  const { groups } = read<{ groups: RetainedGroup[] }>('../catalog/retained.json');
+  const catalog = read<{ providers: Record<string, { id: string }[]> }>(
+    '../../crates/pirc-providers/catalog.json',
+  ).providers;
+  for (const { provider, models } of groups) {
+    for (const model of models) entry(catalog[provider], String(model.id));
   }
 });
 

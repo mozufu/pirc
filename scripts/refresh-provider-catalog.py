@@ -21,6 +21,14 @@ def fetch(url):
         raise ValueError("Public catalog exceeded the download limit")
     return data
 
+def dropped(before, after):
+    """IDs that `after` no longer has and retained.json does not keep."""
+    groups = json.loads((ROOT / "scripts/catalog/retained.json").read_text())["groups"]
+    kept = {(group["provider"], model["id"]) for group in groups for model in group["models"]}
+    return [(provider, model["id"]) for provider, models in before.items() for model in models
+            if (provider, model["id"]) not in kept
+            and model["id"] not in {other["id"] for other in after.get(provider, [])}]
+
 def refresh(version=None):
     """Re-fetch the pinned version, or move the pin to `version` (or "latest")."""
     destination = ROOT / "scripts/catalog/providers.json"
@@ -67,6 +75,8 @@ def refresh(version=None):
     # Like the embedded catalog, keep machine data compact, not thousands of diff lines.
     destination.write_text(json.dumps(pin, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"Updated {len(providers)} provider catalogs from {pin['package']} {pin['version']}")
+    for provider, model in dropped(pinned["providers"], providers):
+        print(f"Dropped and not retained: {provider} {model}")
 
 if __name__ == "__main__":
     import sys
