@@ -34,6 +34,7 @@ Where the bundle is:
 
 - **Release archives**: `share/pirc/web` in `pirc-v<version>-darwin-arm64.tar.gz`, `pirc-v<version>-linux-x86_64.tar.gz` and `pirc-v<version>-linux-arm64.tar.gz` (the same files in each), and `web/` in `pirc-web-v<version>.tar.gz`.
 - **Nix**: the gateway package's `share/pirc/web`, which the [NixOS module](nixos.md)'s virtual host serves.
+- **Docker Compose**: in the `pirc-web` image, which the `web` service serves with these headers ([Docker Compose](docker.md#reverse-proxy) has the proxy examples for it).
 - **From source**: `apps/app/tool/build_web.sh` (needs the Flutter SDK the repository pins, and Python 3) writes `apps/app/build/web`. It runs `flutter build web --release --no-web-resources-cdn --pwa-strategy=none` and checks that the fallback fonts are mirrored.
 
 Serve that directory at `/` with a fallback to `index.html` (the app routes in the browser). What the bundle contains and what it loads:

@@ -21,19 +21,14 @@ Examples use `pirc.example.ts.net` for the host name and `alice` for the user. L
 
 Releases of pirc 0.11.0 and later ship a Linux archive for each architecture (`pirc-v<version>-linux-x86_64.tar.gz`, `pirc-v<version>-linux-arm64.tar.gz`) beside the Web bundle (`pirc-web-v<version>.tar.gz`), `pirc-release.json` and `SHA256SUMS`. **The Linux archives are published from the first release after `v0.11.0-dev.1`**; that release has only the macOS archive, the Web bundle, an Android APK and the two files. Until you have a release with a Linux archive, build from source (the fallback in Step 2). On Linux there are two ways to get the servers:
 
-| Install                                     | Pick it when                                                                                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Docker Compose** ([docker.md](docker.md)) | The release's `pirc-release.json` lists Docker images (`images` is not `[]`), the host runs Docker Engine with the Compose plugin, and you want only the Gateway and the chat node on this host. |
-| **Native** (Step 2)                         | The release lists no images, you want coding workspaces on this host, or you want browser recordings (the Compose node image has no ffmpeg). Coding nodes are always native.                     |
+| Install                                     | Pick it when                                                                                                                                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Docker Compose** ([docker.md](docker.md)) | The release's `pirc-release.json` lists Docker images (`images` is not `[]`), the host runs Docker Engine with the Compose plugin, and you want only the Gateway, the chat node and the Web app on this host. |
+| **Native** (Step 2)                         | The release lists no images, you want coding workspaces on this host, or you want browser recordings (the Compose node image has no ffmpeg). Coding nodes are always native.                                  |
 
 A release lists images only when its Release CI run was started by hand with the `images` option; a tag push builds none. Check `pirc-release.json` on the release page. `v0.11.0-dev.1` lists none.
 
-**Compose path.** Do [Requirements](docker.md#requirements), [Host step: AppArmor](docker.md#host-step-apparmor) and [Install](docker.md#install) in docker.md, then come back here at [Step 4](#4-reverse-proxy-and-the-web-app) (the proxy secret is `secrets/proxy_secret`, the allowlists are in `gateway.env` and `chat.env`) and use the Compose commands marked in [Step 5](#5-checks). What Compose does not give you today, from docker.md:
-
-- no Web app and no phone pairing (planned for M11): Compose runs the Gateway and the chat node only;
-- no updater yet (update by hand), and no ffmpeg in the node image.
-
-**How the first pot is reached on Compose today.** In a browser, with the Web bundle from the release served by your own nginx as in [Step 4](#4-reverse-proxy-and-the-web-app). The bundle is an ordinary static site that talks to the Gateway through the proxy, so it works against the Compose Gateway at `127.0.0.1:8787`, but Compose does not ship or serve it and its acceptance does not cover it. The Android app needs phone pairing, which is not part of the Compose install yet. Use the browser.
+**Compose path.** Do [Requirements](docker.md#requirements), [Host step: AppArmor](docker.md#host-step-apparmor) and [Install](docker.md#install) in docker.md, then set up your proxy as in its [Reverse proxy](docker.md#reverse-proxy) section in place of [Step 4](#4-reverse-proxy-and-the-web-app): Compose serves the Web app itself. Then use the Compose commands marked in [Step 5](#5-checks). The node image has no ffmpeg.
 
 ## 2. Native install
 
@@ -318,7 +313,7 @@ Both log JSON lines to the journal ([Signals and lifecycle](gateway.md#signals-a
 
 ### The web bundle
 
-The Gateway does not serve the Web client; nginx does. On the native path with a release archive you already have it: `/opt/pirc/share/pirc/web`. On Compose, or when you built from source, download the bundle of the same release, check it and unpack it:
+The Gateway does not serve the Web client; nginx does. On the native path with a release archive you already have it: `/opt/pirc/share/pirc/web`. (Compose has its own `web` service: [docker.md](docker.md#reverse-proxy).) When you built from source, download the bundle of the same release, check it and unpack it:
 
 ```sh
 TAG=v0.11.0-dev.1        # EDIT: the release tag
@@ -340,8 +335,6 @@ nginx proves itself to the Gateway with the secret in the header `x-pirc-proxy-s
 sudo install -m 0640 -o root -g www-data /dev/null /etc/nginx/pirc-proxy-secret.conf
 printf 'proxy_set_header X-Pirc-Proxy-Secret "%s";\n' "$(sudo cat /etc/pirc/gateway/proxy_secret)" | sudo tee /etc/nginx/pirc-proxy-secret.conf > /dev/null
 ```
-
-On Compose, read the secret from `deploy/docker/secrets/proxy_secret` instead.
 
 ### nginx
 

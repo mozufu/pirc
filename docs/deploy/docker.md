@@ -2,13 +2,13 @@
 
 [Deployment guide](README.md)
 
-pirc's Gateway and chat node on Docker Compose, for an always-on **Linux** host. The files are in [`deploy/docker/`](../../deploy/docker/).
+pirc's Gateway, chat node and Web app on Docker Compose, for an always-on **Linux** host. The files are in [`deploy/docker/`](../../deploy/docker/).
 
 **Linux hosts only.** Docker Desktop on macOS and Windows runs containers in a Linux VM, where the agent sandbox depends on a kernel and settings pirc does not control or test. On a Mac, run pirc from the native archive ([macOS node](macos-node.md)). Coding nodes stay native on every system: they need your workspaces and toolchains.
 
 **Docker is a way to install pirc, not a security layer (P36).** The boundary around agents is the agent sandbox (bubblewrap), the same as on a native install. The container settings below exist so that bubblewrap can run inside the container; without them the chat node keeps running but starts no agent.
 
-Not yet part of this install: the Web app and phone pairing on Compose (M11). The updater answers the Gateway on its [control socket](#the-control-socket): an update you approve in the App drains the Gateway, is backed up and applied ([In the App](#in-the-app)). The [updater](#updating) can also be run by hand.
+Your reverse proxy sends the browser to the Web app and the API to the Gateway ([Reverse proxy](#reverse-proxy)); phones and Macs pair with it as with any install ([Device tokens](reverse-proxy.md#device-tokens)). The updater answers the Gateway on its [control socket](#the-control-socket): an update you approve in the App drains the Gateway, is backed up and applied ([In the App](#in-the-app)). The [updater](#updating) can also be run by hand.
 
 ## What runs
 
@@ -17,11 +17,12 @@ Not yet part of this install: the Web app and phone pairing on Compose (M11). Th
 | `net`     | Debian, pinned                | Holds the network namespace that `gateway` and `chat` share, and publishes the Gateway on `127.0.0.1:8787`. Runs `sleep` as `nobody`; never updated.             |
 | `gateway` | `ghcr.io/mozufu/pirc-gateway` | The Gateway. State in the volume `pirc_gateway`.                                                                                                                 |
 | `chat`    | `ghcr.io/mozufu/pirc-node`    | The chat node (`pirc-node chat`), with bubblewrap, Chromium and fonts. Connects to the Gateway on the shared loopback. State in the volume `pirc_chat`.          |
+| `web`     | `ghcr.io/mozufu/pirc-web`     | The Web app's static files, served by nginx on `127.0.0.1:8788`, on a network of its own. It holds no state and passes no request on.                            |
 | `updater` | `ghcr.io/mozufu/pirc-updater` | Answers the Gateway on its [control socket](#the-control-socket), and is run by hand to update ([Updating](#updating)). The only service with the Docker socket. |
 
 Sharing one network namespace keeps the node link on loopback, where plain `ws://` is allowed, and lets either service be recreated without cutting the link. Agents do not share it: each runs in the sandbox's own network namespace, behind the node's proxy.
 
-The Gateway and Node images run as user 10001 with a read-only root file system, no capabilities and `no-new-privileges`. `HOME` and the state are in the volume (`/var/lib/pirc/gateway`, `/var/lib/pirc/chat`). Images are referenced by digest only, from `pirc-images.env`. The updater runs as root in its container with only the `CHOWN` and `DAC_OVERRIDE` capabilities, to rewrite `pirc-images.env` in your directory and keep its owner.
+The Gateway, Node and Web images run as user 10001 with a read-only root file system, no capabilities and `no-new-privileges`. `HOME` and the state of the Gateway and the node are in their volumes (`/var/lib/pirc/gateway`, `/var/lib/pirc/chat`); the Web service has no volume and writes only to a `tmpfs` at `/tmp`. Images are referenced by digest only, from `pirc-images.env`. The updater runs as root in its container with only the `CHOWN` and `DAC_OVERRIDE` capabilities, to rewrite `pirc-images.env` in your directory and keep its owner.
 
 The chat node also gets (P55, measured in [the Docker spike](../../plans/docker-spike.md)):
 
@@ -58,7 +59,7 @@ cp pirc-images.env.example pirc-images.env
 ./init-secrets.sh
 ```
 
-- In `pirc-images.env`, put the three image digests from the release's `pirc-release.json` (`images`): `ghcr.io/mozufu/pirc-gateway@sha256:…`, `ghcr.io/mozufu/pirc-node@sha256:…` and `ghcr.io/mozufu/pirc-updater@sha256:…`. Never a tag.
+- In `pirc-images.env`, put the four image digests from the release's `pirc-release.json` (`images`): `ghcr.io/mozufu/pirc-gateway@sha256:…`, `ghcr.io/mozufu/pirc-node@sha256:…`, `ghcr.io/mozufu/pirc-web@sha256:…` and `ghcr.io/mozufu/pirc-updater@sha256:…`. Never a tag. A release whose `pirc-release.json` lists no `pirc-web` is older than the Web service: install it with the `compose.yaml` of its own tag.
 - `init-secrets.sh` writes `secrets/node_token`, `secrets/node_tokens.json` (the same token as the Gateway's `PIRC_NODE_TOKENS`) and `secrets/proxy_secret`, once. The directory is `0700`; the files are `0644` so that the containers' user can read them, because Compose mounts them as they are. The Gateway and the node read them through `<NAME>_FILE` ([Secrets in files](secrets.md#secrets-in-files)), and the node closes them to agents.
 - `gateway.env`, `chat.env`, `pirc-images.env` and `secrets/` hold your settings and secrets: keep them out of Git (a checkout ignores them).
 
@@ -78,16 +79,209 @@ docker compose --env-file pirc-images.env logs chat | grep 'agent sandbox'
 
 ## Reverse proxy
 
-Point your proxy at `http://127.0.0.1:8787` and configure it as in [Reverse proxy](reverse-proxy.md), with the shared secret from `secrets/proxy_secret` in `x-pirc-proxy-secret`. A connection from the host to the published port reaches the Gateway from the `pirc` network's gateway address, `10.247.0.1`, which `compose.yaml` sets as `PIRC_TRUSTED_PROXIES`. Every process on the host can connect from that address too, so the proxy secret is required.
+Your proxy does the TLS and the forward authentication and sends each path to one of two services:
 
-Check from the host, acting as the proxy:
+| Path                                           | To                           | Forward auth                                                                |
+| ---------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `/api/…`                                       | `127.0.0.1:8787` (`gateway`) | yes; no for device tokens ([Device tokens](reverse-proxy.md#device-tokens)) |
+| `POST /api/pairing/requests`, `…/<id>/claim`   | `127.0.0.1:8787` (`gateway`) | no ([Pairing routes](reverse-proxy.md#pairing-routes))                      |
+| `/node/connect` (nodes on other machines only) | `127.0.0.1:8787` (`gateway`) | no; the node's token                                                        |
+| `/` and every other path (the Web app)         | `127.0.0.1:8788` (`web`)     | yes                                                                         |
+
+The `web` service passes nothing on to the Gateway. It sends the Web app's [security headers](reverse-proxy.md#security-response-headers), [those of `sandbox.html`](reverse-proxy.md#the-frame-for-agent-html) and `Cache-Control: no-cache` itself, so the proxy adds none and caches nothing. Everything else in [Reverse proxy](reverse-proxy.md) applies: what the proxy must strip and pass on, the shared secret from `secrets/proxy_secret` in `x-pirc-proxy-secret`, and the pairing routes. A connection from the host to the published port reaches the Gateway from the `pirc` network's gateway address, `10.247.0.1`, which `compose.yaml` sets as `PIRC_TRUSTED_PROXIES`. Every process on the host can connect from that address too, so the proxy secret is required.
+
+So that pairing limits and the approval page know a client's address, also name the header your proxy states it in, in `gateway.env`, once the proxy replaces it ([Client address](reverse-proxy.md#client-address)): `PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address` with the nginx example below, `x-real-ip` with Traefik.
+
+### nginx (Authelia `auth_request`)
+
+```nginx
+# In http {}: the rate limits of the two pairing routes, per client address.
+limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
+limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
+
+server {
+  listen 443 ssl http2;
+  server_name pirc.example.ts.net;
+  # ssl_certificate …; ssl_certificate_key …;
+
+  location = /_pirc_auth {
+    internal;
+    # Device tokens: no identity, the gateway checks the token.
+    if ($http_authorization ~* "^bearer\s+pirc_dev_") { return 200; }
+    proxy_pass http://127.0.0.1:9091/api/authz/auth-request;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+    proxy_set_header X-Original-Method $request_method;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
+  location /api/ {
+    auth_request /_pirc_auth;
+    auth_request_set $pirc_user $upstream_http_remote_user;   # Authelia's Remote-User
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header x-pirc-user $pirc_user;                  # empty for device tokens
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 1h;
+    client_max_body_size 12m;
+  }
+
+  # Pairing: an app with no token.
+  location = /api/pairing/requests {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_create burst=5 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    proxy_pass http://127.0.0.1:8787/api/pairing/requests;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location ~ "^/api/pairing/requests/(?<pairing_id>[A-Za-z0-9_-]{32})/claim\z" {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_claim burst=20 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    rewrite ^ /api/pairing/requests/$pairing_id/claim? break;
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  # Nodes on other machines only.
+  location = /node/connect {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Proxy-Secret "";
+    proxy_read_timeout 1h;
+  }
+
+  # The Web app: the web service, which sends the response headers itself.
+  location / {
+    auth_request /_pirc_auth;
+    proxy_pass http://127.0.0.1:8788;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    # It serves files and has no use for your login.
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+  }
+}
+```
+
+### Traefik (Authelia forward-auth middleware)
+
+Routers on the same host, ordered by priority. What the notes under [the Traefik example](reverse-proxy.md#traefik-authelia-forward-auth-middleware) say about the identity header, Traefik v2 and entry-point middlewares holds here too.
+
+```yaml
+http:
+  routers:
+    pirc-node: # nodes on other machines only; no auth middleware, identity header removed
+      rule: Host(`pirc.example.ts.net`) && Path(`/node/connect`)
+      priority: 300
+      service: pirc-gateway
+      middlewares: [pirc-strip-identity]
+    pirc-pair-request: # an app with no token; no auth middleware
+      rule: Host(`pirc.example.ts.net`) && Method(`POST`) && Path(`/api/pairing/requests`)
+      priority: 250
+      service: pirc-gateway
+      middlewares: [pirc-pair-request-limit, pirc-pair-body, pirc-pair-headers, pirc-proxy-secret]
+    pirc-pair-claim:
+      rule: Host(`pirc.example.ts.net`) && Method(`POST`) && PathRegexp(`^/api/pairing/requests/[A-Za-z0-9_-]{32}/claim$`)
+      priority: 250
+      service: pirc-gateway
+      middlewares: [pirc-pair-claim-limit, pirc-pair-body, pirc-pair-headers, pirc-proxy-secret]
+    pirc-device: # phones and Macs; no auth middleware, identity header removed
+      rule: Host(`pirc.example.ts.net`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `(?i)^bearer\s+pirc_dev_`)
+      priority: 200
+      service: pirc-gateway
+      middlewares: [pirc-strip-identity, pirc-proxy-secret]
+    pirc-api: # browsers
+      rule: Host(`pirc.example.ts.net`) && PathPrefix(`/api/`)
+      priority: 100
+      service: pirc-gateway
+      middlewares: [authelia, pirc-proxy-secret]
+    pirc-web: # the Web app, sandbox.html included: the web service sends the headers
+      rule: Host(`pirc.example.ts.net`)
+      priority: 50
+      service: pirc-web
+      middlewares: [authelia]
+  middlewares:
+    authelia:
+      forwardAuth:
+        address: http://127.0.0.1:9091/api/authz/forward-auth
+        trustForwardHeader: true
+        authResponseHeaders: [Remote-User]
+    pirc-strip-identity:
+      headers:
+        customRequestHeaders:
+          X-Pirc-User: '' # an empty value removes the header
+    pirc-proxy-secret: # in a file only Traefik can read
+      headers:
+        customRequestHeaders:
+          X-Pirc-Proxy-Secret: '<secret>'
+    pirc-pair-headers: # nothing of the client's identity or login
+      headers:
+        customRequestHeaders:
+          X-Pirc-User: ''
+          X-Pirc-Management: ''
+          Cookie: ''
+    pirc-pair-body:
+      buffering:
+        maxRequestBodyBytes: 4096
+    pirc-pair-request-limit:
+      rateLimit: { average: 1, period: 1m, burst: 6 }
+    pirc-pair-claim-limit:
+      rateLimit: { average: 10, period: 1s, burst: 21 }
+  services:
+    pirc-gateway:
+      loadBalancer:
+        servers: [{ url: 'http://127.0.0.1:8787' }]
+    pirc-web:
+      loadBalancer:
+        servers: [{ url: 'http://127.0.0.1:8788' }]
+```
+
+### Checking
+
+From the host, acting as the proxy:
 
 ```sh
 curl -H 'Host: <PIRC_ALLOWED_HOSTS>' -H 'x-pirc-user: <a user>' \
   -H "x-pirc-proxy-secret: $(cat secrets/proxy_secret)" http://127.0.0.1:8787/api/health
+curl -sI http://127.0.0.1:8788/
 ```
 
-The answer lists `"nodes":1` once the chat node is linked. Without the secret it is `401`.
+The first answer lists `"nodes":1` once the chat node is linked; without the secret it is `401`. The second is `200` with the security headers. Then run the checks of [Verifying](reverse-proxy.md#verifying) through the proxy.
 
 There is no Compose health check yet: `/api/health` answers only the proxy.
 
@@ -104,11 +298,11 @@ A coding node on another machine connects to the Gateway through your proxy over
 
 ## State and backups
 
-The state is in two named volumes, `pirc_gateway` and `pirc_chat`. The updater backs them up before each update and keeps the last three snapshots in `pirc_updater` ([Updating](#updating)); those are for rolling back an update, not a backup of the host. Back the volumes up as described in [Backup and recovery](backup-and-recovery.md), with the containers stopped or through the SQLite backup API. Keep `secrets/`, `gateway.env` and `chat.env` with them. `docker compose down` keeps the volumes; `down -v` deletes them.
+The state is in two named volumes, `pirc_gateway` and `pirc_chat`; the Web service has none. The updater backs them up before each update and keeps the last three snapshots in `pirc_updater` ([Updating](#updating)); those are for rolling back an update, not a backup of the host. Back the volumes up as described in [Backup and recovery](backup-and-recovery.md), with the containers stopped or through the SQLite backup API. Keep `secrets/`, `gateway.env` and `chat.env` with them. `docker compose down` keeps the volumes; `down -v` deletes them.
 
 ## Updating
 
-An install made before the updater existed has two lines in `pirc-images.env`. Add the third, `PIRC_UPDATER_IMAGE=ghcr.io/mozufu/pirc-updater@sha256:…` with the digest from the release's `pirc-release.json` (as in `pirc-images.env.example`), before using the new `compose.yaml`: without it every `docker compose` command, `up` included, stops with `set in pirc-images.env`.
+An install made before the updater existed has two lines in `pirc-images.env`. Add `PIRC_UPDATER_IMAGE=ghcr.io/mozufu/pirc-updater@sha256:…` with the digest from the release's `pirc-release.json` (as in `pirc-images.env.example`), before using the new `compose.yaml`: without it every `docker compose` command, `up` included, stops with `set in pirc-images.env`. The current `compose.yaml` also has the `web` service, which needs a line of its own ([Adding the Web app](#adding-the-web-app-to-an-install-made-before-it)).
 
 Run the updater from the install directory, as a user who may use Docker:
 
@@ -126,7 +320,7 @@ Before it changes anything, the updater checks the release on GitHub itself and 
 - a pre-release needs `--prereleases` (P52);
 - inside the waiting period (48 hours after publishing, 24 for a security fix) it needs `--now` and says how long ago the release was published (P54).
 
-It then pulls the Gateway and Node images by the digests in that file and checks their version. It backs up the state of `gateway` and `chat` (below), then writes the new images into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back, stops both services, restores their state from the backup, and recreates both again. `compose rollback` returns to the images in `pirc-images.env.previous`; it backs up first too, but it does not restore an older backup, so what was written since the update is kept.
+It then pulls the Gateway, Node and Web images by the digests in that file and checks their version. For an install with the Web service it refuses a release that lists no `pirc-web` image; for one without, it leaves that image alone. It backs up the state of `gateway` and `chat` (below), then writes the new images into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, then `web`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back, stops `gateway` and `chat`, restores their state from the backup, and recreates every service it replaced. `compose rollback` returns to the images in `pirc-images.env.previous`; it backs up first too, but it does not restore an older backup, so what was written since the update is kept.
 
 **The backup.** The updater mounts the volumes `pirc_gateway` and `pirc_chat` at the paths the services use. Before each update or rollback it copies the Gateway's database and state files (`backends/settings.json`, `vapid.json`, `local-node-token`) and the chat node's database and workspace memory, through the SQLite backup API, into a snapshot in the volume `pirc_updater` (`snapshots/<plan ID>/`). The chat node's transcripts and uploads are copied only when the release says its migration rewrites them. It reads the snapshot back and checks every file before it swaps anything; a backup that fails ends the plan with nothing changed. The last three snapshots are kept. A snapshot holds secrets: it stays in that volume, which only the updater mounts. The services must keep their state in their volumes (the default): the updater refuses a `PIRC_DATABASE_PATH` or another state path that is not a name directly in the service's volume, and a link where the state is, since the services own their volumes and the updater runs as root. If a backup cannot be taken, or a rollback cannot restore one, `--no-backup` (for `compose update` and `compose rollback`) skips the backup and, for an unfinished plan the run finds, puts back only the images; a service that migrated its database may then not start on the old images. A run by hand does not drain, so if it rolls back, what the services wrote during the update is lost; an update approved in the App drains first ([In the App](#in-the-app)).
 
@@ -147,7 +341,21 @@ What it does not do yet (step 6):
 
 An update run by hand is your consent to the update. An update you approve through the Gateway is run by the updater's service (below).
 
-The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It writes only `pirc-images.env` (keeping its owner and mode), `pirc-images.env.previous` and its lock file `pirc-updater.lock` in the install directory, writes into the volumes `pirc_gateway` and `pirc_chat` only to restore a backup (what it writes there belongs to the services' user, 10001), and changes only the services `gateway` and `chat` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node`. It never changes its own image line: to update the updater, put the new `pirc-updater` digest from `pirc-release.json` into `pirc-images.env` yourself.
+The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It writes only `pirc-images.env` (keeping its owner and mode), `pirc-images.env.previous` and its lock file `pirc-updater.lock` in the install directory, writes into the volumes `pirc_gateway` and `pirc_chat` only to restore a backup (what it writes there belongs to the services' user, 10001), and changes only the services `gateway`, `chat` and `web` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway`, `ghcr.io/mozufu/pirc-node` and `ghcr.io/mozufu/pirc-web`. A plan never changes the updater's own image line; once a plan is done, the running updater replaces itself ([The updater itself](#the-updater-itself)).
+
+### Adding the Web app to an install made before it
+
+The updater keeps an install without the Web service working: it updates `gateway` and `chat` as before and never adds a service. To add it:
+
+1. Update the install to a release that lists a `pirc-web` image, and check that the updater is that release's too: `PIRC_UPDATER_IMAGE` in `pirc-images.env` is the `pirc-updater` digest of its `pirc-release.json` (an older updater refuses a file with a Web line).
+2. Take that release's `compose.yaml`, and carry over what you changed in yours.
+3. Add `PIRC_WEB_IMAGE=ghcr.io/mozufu/pirc-web@sha256:…` to `pirc-images.env`, with the digest of the release the install runs: the updater refuses to work on a Web app of another version.
+4. `docker compose --env-file pirc-images.env up -d`.
+5. Point your proxy's `/` at `127.0.0.1:8788` ([Reverse proxy](#reverse-proxy)) instead of files you served yourself.
+
+Until the next update, `compose rollback` is refused: `pirc-images.env.previous` names no Web image. Add the line to it with the Web image of the release it holds; if that release has none, take the `web` service and its line out of the install first.
+
+To do without the Web service, delete `web` and its network from `compose.yaml` and have no `PIRC_WEB_IMAGE` line. The two must agree: the updater refuses an install where only one of them names the service.
 
 ### The control socket
 
@@ -186,7 +394,7 @@ On a paired phone or desktop app, **Settings → About and updates → Install a
 
 While the Gateway drains, the Chat and Work tabs show a banner, and a message you send is not sent: it stays in the composer, and you send it again when the update is done. The app never sends it by itself. When a plan expired before it started, About and updates offers **Approve the update to … again**, which renews it (above) without downloading it again.
 
-The Web app cannot approve an update yet: the approval needs a paired app.
+The Web app can prepare an update too. It approves one itself, after asking you to confirm, only while you have no paired device; with one, approve on it (P37).
 
 ### The updater itself
 

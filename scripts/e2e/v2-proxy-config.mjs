@@ -3,7 +3,8 @@
  * Reads nix/module.nix (the nginx virtual host it generates; Nix is NOT
  * evaluated here) and docs/deploy/reverse-proxy.md (nginx and Traefik
  * examples; Caddy appears only as a static-file server), the nginx example
- * of docs/deploy/quickstart-linux.md, and looks for
+ * of docs/deploy/quickstart-linux.md and the Compose examples of
+ * docs/deploy/docker.md, and looks for
  * anything that would drop, overwrite or limit the X-Pirc-Request request
  * header. It also reads the rules for the two pairing routes without identity
  * (docs/deploy/reverse-proxy.md, "Pairing routes") and fails if they would let
@@ -25,6 +26,7 @@ const files = {
   'nix/module.nix': read('nix/module.nix'),
   'docs/deploy/reverse-proxy.md': read('docs/deploy/reverse-proxy.md'),
   'docs/deploy/quickstart-linux.md': read('docs/deploy/quickstart-linux.md'),
+  'docs/deploy/docker.md': read('docs/deploy/docker.md'),
 };
 console.log('V2b coverage: HEAD', coverage().head);
 
@@ -99,6 +101,7 @@ results.check(
 
 reviewPairingRules();
 reviewWebImage();
+reviewComposeExamples();
 
 // Informational findings (never fail the run).
 const mentions = /x-pirc-request/i.test(files['docs/deploy/reverse-proxy.md']);
@@ -371,11 +374,14 @@ function reviewPairingRules() {
   const module = files['nix/module.nix'];
   const doc = files['docs/deploy/reverse-proxy.md'];
   const quickstart = files['docs/deploy/quickstart-linux.md'];
+  const compose = files['docs/deploy/docker.md'];
   const sources = [
     ['nix/module.nix', module, (text) => reviewNginx(text, moduleLocations)],
     ['docs nginx example', doc, (text) => reviewNginx(text, docLocations)],
     ['quickstart nginx example', quickstart, (text) => reviewNginx(text, docLocations)],
     ['docs Traefik example', doc, reviewTraefik],
+    ['Compose nginx example', compose, (text) => reviewNginx(text, docLocations)],
+    ['Compose Traefik example', compose, reviewTraefik],
   ];
   for (const [label, text, review] of sources) {
     const problems = review(text);
@@ -404,8 +410,9 @@ function reviewPairingRules() {
     'the nginx examples let a paired device past forward auth, and name the client address',
     doc.includes(deviceTokens) &&
       quickstart.includes(deviceTokens) &&
+      compose.includes(deviceTokens) &&
       quickstart.includes('`PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address`'),
-    'device token line in both, PIRC_CLIENT_ADDRESS_HEADER in the quickstart',
+    'device token line in all three, PIRC_CLIENT_ADDRESS_HEADER in the quickstart',
   );
 
   const stated = {
@@ -413,6 +420,8 @@ function reviewPairingRules() {
     nginx: nginxLimits(docLocations(doc)),
     quickstart: nginxLimits(docLocations(quickstart)),
     traefik: traefikLimits(doc),
+    composeNginx: nginxLimits(docLocations(compose)),
+    composeTraefik: traefikLimits(compose),
   };
   results.check(
     'all sources state the same rate limits',
@@ -571,5 +580,41 @@ function reviewWebImage() {
     'web image: the review fails on each planted fault',
     missed.length === 0,
     missed.length ? `not caught: ${missed.join(', ')}` : faults.map(([name]) => name).join(', '),
+  );
+}
+
+/** The Compose examples send the API and the node link to the port
+ * compose.yaml publishes for the Gateway, and the rest to that of `web`, which
+ * sends the headers itself. */
+function reviewComposeExamples() {
+  const compose = read('deploy/docker/compose.yaml');
+  const published = (to) =>
+    new RegExp(`- 127\\.0\\.0\\.1:(\\d+):${to}\\b`).exec(compose)?.[1] ?? `no port for ${to}`;
+  const [gateway, web] = [published(8787), published(8080)].map(
+    (port) => `http://127.0.0.1:${port}`,
+  );
+  const doc = files['docs/deploy/docker.md'];
+  const problems = [];
+  for (const { name, body } of docLocations(doc).locations) {
+    if (name === '= /_pirc_auth') continue;
+    const pass = /proxy_pass (http:\/\/[^/;]+)/.exec(body)?.[1];
+    const want = name === '/' ? web : gateway;
+    if (pass !== want) problems.push(`nginx ${name} goes to ${pass}, not ${want}`);
+    if (name === '/' && (!/auth_request \/_pirc_auth;/.test(body) || /add_header/.test(body)))
+      problems.push('nginx / lacks forward auth or adds headers');
+  }
+  const { routers } = traefik(doc);
+  for (const { name, middlewares } of routers.filter((r) => r.name === 'pirc-web'))
+    if (middlewares.join() !== 'authelia') problems.push(`Traefik ${name}: ${middlewares}`);
+  for (const [service, url] of [
+    ['pirc-gateway', gateway],
+    ['pirc-web', web],
+  ])
+    if (!doc.includes(`    ${service}:\n      loadBalancer:\n        servers: [{ url: '${url}' }]`))
+      problems.push(`Traefik ${service} is not ${url}`);
+  results.check(
+    'the Compose examples send each path to the port compose.yaml publishes',
+    problems.length === 0 && routers.some((r) => r.name === 'pirc-web'),
+    problems.join('; ') || `API and nodes to ${gateway}, the rest to ${web}`,
   );
 }
