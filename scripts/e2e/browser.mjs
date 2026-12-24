@@ -9,7 +9,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { sleep } from './lib.mjs';
+import { sleep, until } from './lib.mjs';
 
 const CANDIDATES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -354,6 +354,13 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
   });
   const cdp = new Cdp(socket);
   const { product } = await cdp.send('Browser.getVersion');
+  // The browser can take commands before it has opened its first window. A tab
+  // asked for by then gets a window of its own, the window the browser opens
+  // next takes the later tabs, and none of them ever hides the first.
+  await until(async () => {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    return targetInfos.some((t) => t.type === 'page' && t.url === 'about:blank');
+  }, 'the first window of the browser');
   let watch;
   return {
     executablePath,

@@ -520,6 +520,28 @@ async function inWorker(page, expression) {
   return result.result.value;
 }
 
+/** What the browser says of the app's tab and of `other`: their own visibility,
+ * the windows the worker sees, and which browser window each tab is in. */
+async function tabFacts(page, other) {
+  const tab = async (t) => ({
+    targetId: (await t.send('Target.getTargetInfo')).targetInfo.targetId,
+    visibilityState: await t.evaluate('document.visibilityState'),
+  });
+  const clients = await inWorker(
+    page,
+    `self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) =>
+      all.map((c) => ({ url: c.url, visibilityState: c.visibilityState, focused: c.focused })))`,
+  );
+  const { targetInfos } = await page.cdp.send('Target.getTargets');
+  const targets = [];
+  for (const { targetId, type, url } of targetInfos) {
+    if (type !== 'page') continue;
+    const { windowId, bounds } = await page.cdp.send('Browser.getWindowForTarget', { targetId });
+    targets.push({ targetId, url, windowId, windowState: bounds.windowState });
+  }
+  return JSON.stringify({ app: await tab(page), other: await tab(other), clients, targets });
+}
+
 /** Click the notification tagged `tag`, inside the worker: DevTools cannot
  * click one. A click made this way is not a user's gesture, so the browser
  * refuses to focus or open a window; the address the worker would open is
@@ -625,26 +647,20 @@ async function checkPush(context, sessionId) {
     );
     results.check('the page tells the worker its language', language === 'en', language);
 
-    // Another tab in front, so no window of the app is visible. The worker
-    // shows nothing while it still sees one, and a busy browser now and then
-    // misses the switch, so it is made again.
+    // Another tab in front, so no window of the app is visible.
     const other = await browser.newPage();
-    const hidden = () =>
-      inWorker(
-        page,
-        `self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-          .then((all) => all.every((client) => client.visibilityState !== 'visible'))`,
-      );
-    for (let tries = 5; ; tries--) {
-      await other.send('Page.bringToFront');
-      try {
-        await until(hidden, 'the window of the app to be hidden', 3000);
-        break;
-      } catch (error) {
-        if (tries === 1) throw error;
-        await page.send('Page.bringToFront');
-      }
-    }
+    await other.send('Page.bringToFront');
+    await until(
+      () =>
+        inWorker(
+          page,
+          `self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+            .then((all) => all.every((client) => client.visibilityState !== 'visible'))`,
+        ),
+      'the window of the app to be hidden',
+    ).catch(async (error) => {
+      throw new Error(`${error.message}; ${await tabFacts(page, other)}`);
+    });
     await deliver({ title: '', body: '', tag: 'session:gone', kind: 'interaction_refresh' });
     await displayed('pirc:background', 'the silent notification');
     const quiet = await until(tagged('pirc:background'), 'the silent notification');
