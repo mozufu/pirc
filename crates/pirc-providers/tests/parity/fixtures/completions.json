@@ -4358,7 +4358,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider request failed (HTTP 500)."
       }
     }
   },
@@ -4665,7 +4665,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider request failed (HTTP 429)."
       }
     }
   },
@@ -4972,7 +4972,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model context window exceeded."
       }
     }
   },

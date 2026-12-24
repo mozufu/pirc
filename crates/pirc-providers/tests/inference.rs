@@ -467,6 +467,69 @@ async fn connection_failures_are_classified() {
     );
 }
 
+/// The error text of one request that a loopback provider answers with `status`.
+async fn refused(api: &str, preset: Option<&str>, status: u16, body: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new()
+        .fallback(move |_: Bytes| async move { (StatusCode::from_u16(status).unwrap(), body) });
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let mut configured = models(&url, api);
+    configured.providers.get_mut("fake").unwrap().pi_provider = preset.map(str::to_owned);
+    let mut on_delta = ignore;
+    Inference::with_cache_retention(false)
+        .run(&configured, &request(), "node", &mut on_delta)
+        .await
+        .error_message
+        .unwrap()
+}
+
+#[tokio::test]
+async fn refused_requests_keep_status_and_classification_without_raw_text() {
+    let pi_routes = [
+        ("openai-completions", None),
+        ("openai-responses", None),
+        ("anthropic-messages", Some("anthropic")),
+    ];
+    let native_controls = [("openai-chat", None), ("anthropic-messages", None)];
+    for (api, preset) in pi_routes.into_iter().chain(native_controls) {
+        for status in [408, 409, 500, 503, 529] {
+            let text = refused(api, preset, status, "synthetic-secret Overloaded").await;
+            assert!(
+                text.contains(&format!("HTTP {status}")),
+                "{api} {preset:?} {status}: {text}"
+            );
+            assert!(!text.contains("synthetic-secret"), "{api} {preset:?}");
+        }
+    }
+    for (api, preset) in pi_routes {
+        for (status, body, expected) in [
+            (
+                400,
+                "{\"error\":{\"message\":\"context window synthetic-secret\"}}",
+                "Model context window exceeded.",
+            ),
+            (413, "synthetic-secret", "Model context window exceeded."),
+            (
+                429,
+                "{\"error\":{\"message\":\"rate limit synthetic-secret\"}}",
+                "Model provider rate limit reached.",
+            ),
+            (
+                429,
+                "synthetic-secret",
+                "Model provider request failed (HTTP 429).",
+            ),
+        ] {
+            let text = refused(api, preset, status, body).await;
+            assert_eq!(text, expected, "{api} {preset:?} {status}");
+            assert!(!text.contains("synthetic-secret"), "{api} {preset:?}");
+        }
+    }
+}
+
 /// A resolver that waits (as an account refresh does) until released.
 struct SlowResolver(Arc<Notify>);
 

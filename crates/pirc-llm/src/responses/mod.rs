@@ -266,6 +266,7 @@ impl ResponsesRun {
             Ok(Ok(response)) => response,
         };
         let status = response.status().as_u16();
+        self.shell.saw_status(status);
         if !response.status().is_success() {
             let body = response.bytes().await.unwrap_or_default();
             emit.record_error(LlmError::http(
@@ -277,7 +278,6 @@ impl ResponsesRun {
                 &String::from_utf8_lossy(&body),
             )));
         }
-        self.shell.saw_status(status);
         if emit.cancelled() {
             return Err(Failure::Cancelled);
         }

@@ -8,7 +8,7 @@ use crate::runtime::RunRequest as StreamRequest;
 use pirc_llm_types::{AssistantContent, AssistantDelta, AssistantMessage, StopReason, UserBlock};
 use serde_json::{Map, Value, json};
 
-use crate::errors::pi_failure;
+use crate::errors::{pi_failure, pi_response_failure};
 use crate::http::opencode_headers;
 use crate::js::{self, get, truthy};
 use crate::json_parse::parse_streaming_json;
@@ -968,10 +968,10 @@ impl Shell {
 
     /// The adapter's `fail(false, upstream)` texts, with Codex's wording.
     fn failure(&self, upstream: Option<&str>) -> String {
-        let text = pi_failure(self.status, upstream);
         if !self.codex {
-            return text;
+            return pi_response_failure(self.status, upstream);
         }
+        let text = pi_failure(self.status, upstream);
         if let Some(rest) = text.strip_prefix("Model provider request failed (HTTP ") {
             format!("Model provider request failed (status {rest}")
         } else if text == "Model provider rate limit reached." {

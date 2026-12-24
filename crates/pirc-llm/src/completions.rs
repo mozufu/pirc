@@ -16,7 +16,7 @@ use pirc_llm_types::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::errors::pi_failure;
+use crate::errors::pi_response_failure;
 use crate::http::{Headers, opencode_headers};
 use crate::js::{self, get, non_empty_str, present, truthy};
 use crate::json_parse::parse_streaming_json;
@@ -945,7 +945,7 @@ impl PiRun {
     fn failed(&self, upstream: &str) -> AssistantMessage {
         let mut result = self.out.clone();
         result.stop_reason = StopReason::Error;
-        result.error_message = Some(pi_failure(self.status, Some(upstream)));
+        result.error_message = Some(pi_response_failure(self.status, Some(upstream)));
         result
     }
 
@@ -1034,6 +1034,9 @@ impl PiRun {
             Ok(Ok(response)) => response,
         };
         let status = response.status().as_u16();
+        if (100..=599).contains(&status) {
+            self.status = Some(status);
+        }
         if !response.status().is_success() {
             let body = response.bytes().await.unwrap_or_default();
             emit.record_error(LlmError::http(
@@ -1044,9 +1047,6 @@ impl PiRun {
                 status,
                 &String::from_utf8_lossy(&body),
             )));
-        }
-        if (100..=599).contains(&status) {
-            self.status = Some(status);
         }
         if emit.cancelled() {
             return Err(Failure::Cancelled);

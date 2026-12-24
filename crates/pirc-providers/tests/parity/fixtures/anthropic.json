@@ -10619,7 +10619,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider request failed (HTTP 500)."
       }
     }
   },
@@ -10791,7 +10791,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider request failed (HTTP 529)."
       }
     }
   },
@@ -11137,7 +11137,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider request failed (HTTP 429)."
       }
     }
   },
@@ -11651,7 +11651,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider request failed (HTTP 401)."
       }
     }
   },
@@ -11822,7 +11822,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model context window exceeded."
       }
     }
   },
