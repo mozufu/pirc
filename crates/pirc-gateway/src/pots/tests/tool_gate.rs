@@ -1155,6 +1155,7 @@ mod reader {
             "See https://e.example and https://K.example/b/../c",
             vec![],
             false,
+            "UTC",
         )
         .unwrap();
         make_external(&conn, &w.pot);
@@ -1260,6 +1261,7 @@ mod reader {
             "Read (https://docs.example.com/guide).",
             vec![],
             false,
+            "UTC",
         )
         .unwrap();
         store::remember_urls(

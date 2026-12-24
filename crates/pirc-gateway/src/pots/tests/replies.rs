@@ -239,7 +239,7 @@ fn direct(app: &AppState, pot: &str) -> String {
 
 /// The user writes in `thread`; the pot it wakes has a reply `received`.
 fn say(app: &AppState, thread: &str, text: &str) -> Vec<String> {
-    threads::post_user(&app.db.lock(), "alice", thread, text, vec![], false)
+    threads::post_user(&app.db.lock(), "alice", thread, text, vec![], false, "UTC")
         .unwrap()
         .woken
 }
@@ -645,6 +645,7 @@ async fn a_wake_the_gateway_refuses_to_deliver_is_refused() {
         "Member, please look",
         vec![member.clone()],
         false,
+        "UTC",
     )
     .unwrap()
     .woken;

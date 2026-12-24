@@ -187,7 +187,7 @@ fn an_observed_fact_quotes_the_session_schedule_and_calendar_titles() {
         params![session, HOSTILE],
     )
     .unwrap();
-    observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1").unwrap();
+    observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC").unwrap();
     let text = wake_content(&conn, &watcher, "event");
     assert_quoted_on_one_line(&text, HOSTILE, "an observed session");
 
@@ -215,7 +215,7 @@ fn an_observed_fact_quotes_the_session_schedule_and_calendar_titles() {
     }))
     .unwrap();
     crate::calendar::create(&conn, "alice", "soon", &spec, now).unwrap();
-    observe::poll(&conn, now).unwrap();
+    observe::poll(&conn, now, "UTC").unwrap();
     let texts: Vec<String> = conn
         .prepare("SELECT content FROM pot_wakes WHERE pot_id=?1 AND source='event' ORDER BY rowid")
         .unwrap()

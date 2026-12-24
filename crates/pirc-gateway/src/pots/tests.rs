@@ -523,7 +523,16 @@ mod budget {
         assert_eq!(day.window, Window::Day);
         budget::answer(&mut conn, "alice", &day.id, answer(Decision::Deny, None)).unwrap();
         // The user's new message in the direct thread unlocks it.
-        threads::post_user(&conn, "alice", &thread.id, "Go ahead", Vec::new(), false).unwrap();
+        threads::post_user(
+            &conn,
+            "alice",
+            &thread.id,
+            "Go ahead",
+            Vec::new(),
+            false,
+            "UTC",
+        )
+        .unwrap();
         let again = budget::request(&mut conn, "alice", &pot.id, ask_money(1_000_000)).unwrap();
         // Approve a different amount: the cap rises by exactly that, once.
         let error = budget::answer(
@@ -2346,7 +2355,7 @@ fn the_context_is_the_asking_sessions_pot_only() {
         [&pot.id],
     )
     .unwrap();
-    let context = super::ops::context(&conn, "alice", "session-of-tester").unwrap();
+    let context = super::ops::context(&conn, "alice", "session-of-tester", "UTC").unwrap();
     assert_eq!(context["pot"]["id"], pot.id.as_str());
     assert_eq!(context["pot"]["name"], "Tester");
     assert_eq!(context["pot"]["personality"], "Calm and exact.");
@@ -2357,18 +2366,53 @@ fn the_context_is_the_asking_sessions_pot_only() {
     assert!(summary.contains("node:repo (write)"), "{summary}");
     // Another session, or another owner, is not this pot.
     assert_eq!(
-        super::ops::context(&conn, "alice", "unknown")
+        super::ops::context(&conn, "alice", "unknown", "UTC")
             .unwrap_err()
             .code,
         "not_a_pot"
     );
     assert_eq!(
-        super::ops::context(&conn, "bob", "session-of-tester")
+        super::ops::context(&conn, "bob", "session-of-tester", "UTC")
             .unwrap_err()
             .code,
         "not_a_pot"
     );
     assert_ne!(context["pot"]["id"], other.id.as_str());
+}
+
+#[test]
+fn the_pots_context_budget_uses_the_gateways_windows() {
+    let db = db();
+    let mut conn = db.lock();
+    let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+    conn.execute(
+        "UPDATE pot_runtime SET session_id='pot-session' WHERE pot_id=?1",
+        [&pot.id],
+    )
+    .unwrap();
+    let at = |text: &str| {
+        chrono::DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .timestamp_millis()
+    };
+    // 2026-12-24 10:00 UTC is 18:00 in Taipei; its day began at 16:00 UTC
+    // on the day before, so this usage is today in the Gateway's zone only.
+    let now = at("2026-12-24T10:00:00Z");
+    conn.execute(
+        "INSERT INTO usage_events(at,owner_user,node_id,node_session,actor_kind,actor_id,
+           provider,model,auth_kind,input_tokens,output_tokens,cache_read_tokens,
+           cache_write_tokens,cost_micros,outcome)
+         VALUES(?1,'alice','node','past','pot',?2,'work-anthropic','claude-fable-5','api_key',
+           450000,0,0,0,0,'ok')",
+        rusqlite::params![at("2026-12-23T16:01:00Z"), pot.id],
+    )
+    .unwrap();
+    let context =
+        super::ops::context_at(&conn, "alice", "pot-session", "Asia/Taipei", now).unwrap();
+    assert_eq!(
+        context["budget"],
+        json!([{ "unit": "tokens", "percent": 90, "window": "day" }])
+    );
 }
 
 mod runtime {
@@ -2902,11 +2946,15 @@ mod runtime {
         review_due();
         let swept = || {
             let models = app.models();
-            super::super::autonomy::sweep_served(&app.db.lock(), Some(&models))
-                .unwrap()
-                .into_iter()
-                .filter(|(_, id)| *id == pot)
-                .count()
+            super::super::autonomy::sweep_served(
+                &app.db.lock(),
+                Some(&models),
+                &app.config.timezone,
+            )
+            .unwrap()
+            .into_iter()
+            .filter(|(_, id)| *id == pot)
+            .count()
         };
         assert_eq!(swept(), 0);
 
@@ -3606,7 +3654,7 @@ mod autonomy {
             .code,
             "invalid_input"
         );
-        let view = ops::context(&app.db.lock(), "alice", &session.id).unwrap();
+        let view = ops::context(&app.db.lock(), "alice", &session.id, "UTC").unwrap();
         assert_eq!(view["models"]["main"]["model"], main.model.as_str());
         assert_eq!(view["models"]["activeFallback"], 1);
         assert_eq!(view["models"]["thinking"], "high");
@@ -3720,9 +3768,16 @@ mod threads {
             threads::direct(&conn, "bob", &tester).unwrap_err().status,
             404
         );
-        let posted =
-            threads::post_user(&conn, "alice", &thread.id, "How did it go?", vec![], false)
-                .unwrap();
+        let posted = threads::post_user(
+            &conn,
+            "alice",
+            &thread.id,
+            "How did it go?",
+            vec![],
+            false,
+            "UTC",
+        )
+        .unwrap();
         let message = posted.message;
         assert_eq!((message.seq, message.author_kind.as_str()), (1, "user"));
         assert_eq!(posted.woken, vec![tester.clone()]);
@@ -3731,7 +3786,7 @@ mod threads {
         assert!(wakes[0].1.ends_with("How did it go?"), "{}", wakes[0].1);
         // @all is for groups; mentions must be members.
         assert_eq!(
-            threads::post_user(&conn, "alice", &thread.id, "x", vec![], true)
+            threads::post_user(&conn, "alice", &thread.id, "x", vec![], true, "UTC")
                 .unwrap_err()
                 .status,
             400
@@ -3780,7 +3835,7 @@ mod threads {
         let mut conn = db.lock();
         let tester = pot(&mut conn, "Tester", DmRule::All, DmRule::All);
         let thread = threads::direct(&conn, "alice", &tester).unwrap();
-        threads::post_user(&conn, "alice", &thread.id, "Hello", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &thread.id, "Hello", vec![], false, "UTC").unwrap();
         let wake: String = conn
             .query_row("SELECT id FROM pot_wakes WHERE pot_id=?1", [&tester], |r| {
                 r.get(0)
@@ -3852,9 +3907,10 @@ mod threads {
         .unwrap();
         assert_eq!(group.pots.len(), 3);
         let post = |body: &str, mentions: Vec<String>, all: bool| {
-            let mut woken = threads::post_user(&conn, "alice", &group.id, body, mentions, all)
-                .unwrap()
-                .woken;
+            let mut woken =
+                threads::post_user(&conn, "alice", &group.id, body, mentions, all, "UTC")
+                    .unwrap()
+                    .woken;
             woken.sort();
             woken
         };
@@ -3876,7 +3932,8 @@ mod threads {
                 &group.id,
                 "x",
                 vec![outsider.clone()],
-                false
+                false,
+                "UTC",
             )
             .unwrap_err()
             .status,
@@ -3966,7 +4023,7 @@ mod threads {
             threads::direct(&conn, "alice", &host).unwrap().id
         );
         // Handling a group message: the group.
-        threads::post_user(&conn, "alice", &group.id, "Ship it", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &group.id, "Ship it", vec![], false, "UTC").unwrap();
         conn.execute(
             "UPDATE pot_wakes SET state='delivered' WHERE pot_id=?1",
             [&host],
@@ -4040,7 +4097,7 @@ mod threads {
         assert_eq!(listed[0].unread, 1);
         // The user's own message is read where it is written: the read
         // position moves to it, and what came before is read too.
-        threads::post_user(&conn, "alice", &thread.id, "Hello", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &thread.id, "Hello", vec![], false, "UTC").unwrap();
         let shown = threads::get(&conn, "alice", &thread.id).unwrap();
         assert_eq!(shown.unread, 0);
         assert_eq!(
@@ -4199,9 +4256,17 @@ mod threads {
         let back = send(&open, &talker).unwrap().message;
         assert_eq!(back.thread_id, message.thread_id);
         assert_eq!(
-            threads::post_user(&conn, "alice", &message.thread_id, "x", vec![], false)
-                .unwrap_err()
-                .code,
+            threads::post_user(
+                &conn,
+                "alice",
+                &message.thread_id,
+                "x",
+                vec![],
+                false,
+                "UTC"
+            )
+            .unwrap_err()
+            .code,
             "read_only"
         );
         assert_eq!(send(&talker, &closed).unwrap_err().code, "dm_refused");
@@ -6026,7 +6091,8 @@ mod observe {
         let (db, lead, other, session) = setup();
         let conn = db.lock();
         let woken =
-            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1").unwrap();
+            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC")
+                .unwrap();
         assert_eq!(woken.len(), 2);
         let event = event_of(&conn, &lead);
         assert_eq!(event_of(&conn, &other), event, "one L0 row for both");
@@ -6052,12 +6118,12 @@ mod observe {
         assert_eq!(roots[1].2, lead);
         // The same fact again is already known; another occurrence is new.
         assert!(
-            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1")
+            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC")
                 .unwrap()
                 .is_empty()
         );
         assert_eq!(
-            observe::emit_session(&conn, &session, SessionCondition::WaitingInput, "2")
+            observe::emit_session(&conn, &session, SessionCondition::WaitingInput, "2", "UTC")
                 .unwrap()
                 .len(),
             2
@@ -6136,7 +6202,8 @@ mod observe {
         )
         .unwrap();
         let woken =
-            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1").unwrap();
+            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC")
+                .unwrap();
         assert_eq!(woken, vec![("alice".to_owned(), other.clone())]);
         // A pot's own session reaches nobody.
         conn.execute(
@@ -6145,7 +6212,7 @@ mod observe {
         )
         .unwrap();
         assert!(
-            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "2")
+            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "2", "UTC")
                 .unwrap()
                 .is_empty()
         );
@@ -6160,7 +6227,7 @@ mod observe {
         )
         .unwrap();
         assert!(
-            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "3")
+            observe::emit_session(&conn, &session, SessionCondition::RunFinished, "3", "UTC")
                 .unwrap()
                 .is_empty()
         );
@@ -6171,7 +6238,7 @@ mod observe {
             .unwrap()
             .id;
         assert!(
-            observe::emit_session(&conn, &bobs, SessionCondition::RunFinished, "1")
+            observe::emit_session(&conn, &bobs, SessionCondition::RunFinished, "1", "UTC")
                 .unwrap()
                 .is_empty()
         );
@@ -6223,7 +6290,7 @@ mod observe {
             .unwrap();
             crate::calendar::create(&conn, "alice", key, &spec, now).unwrap();
         }
-        let mut woken = observe::poll(&conn, now).unwrap();
+        let mut woken = observe::poll(&conn, now, "UTC").unwrap();
         woken.sort();
         let mut expected = vec![
             ("alice".to_owned(), watcher.clone()), // run-1
@@ -6241,7 +6308,11 @@ mod observe {
             .unwrap();
         assert_eq!(conditions, ["run_completed", "run_failed", "starting_soon"]);
         // Polling again finds nothing new.
-        assert!(observe::poll(&conn, now + 30_000).unwrap().is_empty());
+        assert!(
+            observe::poll(&conn, now + 30_000, "UTC")
+                .unwrap()
+                .is_empty()
+        );
         let lead: bool = conn
             .query_row(
                 "SELECT t.lead FROM obs_targets t JOIN obs_events e ON e.id=t.event_id WHERE e.source_kind='calendar'",
@@ -6277,7 +6348,7 @@ mod observe {
     fn a_lead_tells_the_user_once_and_other_notes_are_attached() {
         let (db, lead, other, session) = setup();
         let conn = db.lock();
-        observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1").unwrap();
+        observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC").unwrap();
         let event = event_of(&conn, &lead);
         // The non-lead asks to notify: refused in favour of the lead.
         let first = noted(&conn, &other, &event, "Flaky test again", true);
@@ -6349,7 +6420,7 @@ mod observe {
         let conn = db.lock();
         conn.execute("UPDATE pot_observe_scopes SET lead=0", [])
             .unwrap();
-        observe::emit_session(&conn, &session, SessionCondition::WaitingInput, "1").unwrap();
+        observe::emit_session(&conn, &session, SessionCondition::WaitingInput, "1", "UTC").unwrap();
         let event = event_of(&conn, &lead);
         assert!(noted(&conn, &other, &event, "Needs an answer", true).notified);
         let second = noted(&conn, &lead, &event, "Agreed", true);
@@ -6378,7 +6449,8 @@ mod observe {
         )
         .unwrap();
         let woken =
-            observe::emit_session(&conn, &member, SessionCondition::WaitingInput, "1").unwrap();
+            observe::emit_session(&conn, &member, SessionCondition::WaitingInput, "1", "UTC")
+                .unwrap();
         assert_eq!(woken, vec![("alice".to_owned(), watcher)]);
         assert!(!woken.iter().any(|(_, pot)| pot == &lead));
     }
@@ -6386,12 +6458,84 @@ mod observe {
 
 mod roots {
     use super::super::autonomy;
+    use super::super::budget;
     use super::super::roots::{self, Origin, State};
     use super::super::runtime::{self, NewWake, Source};
     use super::*;
     use crate::usage::admission;
     use crate::util::now_ms;
     use pirc_protocol::ThinkingLevel;
+
+    fn at(text: &str) -> i64 {
+        chrono::DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .timestamp_millis()
+    }
+
+    /// A database with a default pot.
+    fn zoned() -> (Db, String) {
+        let db = db();
+        let pot = {
+            let mut conn = db.lock();
+            create(&mut conn, "alice", input("Tester")).unwrap().id
+        };
+        (db, pot)
+    }
+
+    fn root_at(conn: &rusqlite::Connection, pot: &str, zone: &str, now: i64) -> roots::Root {
+        roots::start_at(
+            conn,
+            "alice",
+            pot,
+            Origin::UserMessage,
+            "message",
+            None,
+            zone,
+            now,
+        )
+        .unwrap()
+    }
+
+    /// One usage row of `pot` at `at`, with `tokens` input tokens and `micros`
+    /// of billed cost.
+    fn spend_at(conn: &rusqlite::Connection, pot: &str, at: i64, tokens: i64, micros: i64) {
+        conn.execute(
+            "INSERT INTO usage_events(at,owner_user,node_id,node_session,actor_kind,actor_id,
+               provider,model,auth_kind,input_tokens,output_tokens,cache_read_tokens,
+               cache_write_tokens,cost_micros,outcome)
+             VALUES(?1,'alice','node','past','pot',?2,'work-anthropic','claude-fable-5','api_key',
+               ?3,0,0,0,?4,'ok')",
+            rusqlite::params![at, pot, tokens, micros],
+        )
+        .unwrap();
+    }
+
+    /// One held admission reservation of `pot` in `windows`.
+    fn hold_in(
+        conn: &rusqlite::Connection,
+        pot: &str,
+        windows: budget::Windows,
+        money_micros: i64,
+        tokens: i64,
+    ) {
+        conn.execute(
+            "INSERT INTO budget_reservations(id,owner_user,pot_id,node_id,node_session,
+               month_start,month_end,day_start,day_end,money_micros,tokens,
+               input_price,output_price,cache_read_price,cache_write_price,pricing_revision,
+               state,created_at)
+             VALUES('held','alice',?1,'node','remote',?2,?3,?4,?5,?6,?7,0,0,0,0,'test','held',0)",
+            rusqlite::params![
+                pot,
+                windows.month_start,
+                windows.month_end,
+                windows.day_start,
+                windows.day_end,
+                money_micros,
+                tokens,
+            ],
+        )
+        .unwrap();
+    }
 
     #[test]
     fn a_root_starts_with_its_origins_limits_and_the_remaining_budget() {
@@ -6411,6 +6555,7 @@ mod roots {
             Origin::UserMessage,
             "message-1",
             None,
+            "UTC",
         )
         .unwrap();
         assert_eq!(root.origin_kind, Origin::UserMessage);
@@ -6422,6 +6567,77 @@ mod roots {
         assert_eq!(root.state, State::Active);
         assert_eq!(root.initiator_pot, pot.id);
         assert_eq!(roots::read(&conn, "bob", &root.id).unwrap_err().status, 404);
+    }
+
+    #[test]
+    fn roots_take_their_day_budget_from_the_gateways_day() {
+        // 10:00 UTC: Los Angeles is still on its previous UTC day, while
+        // Taipei entered its day before UTC did.
+        let now = at("2026-12-24T10:00:00Z");
+        for (zone, local_midnight) in [
+            ("America/Los_Angeles", "2026-12-24T08:00:00Z"),
+            ("Asia/Taipei", "2026-12-23T16:00:00Z"),
+        ] {
+            let (db, pot) = zoned();
+            let conn = db.lock();
+            let midnight = at(local_midnight);
+            spend_at(&conn, &pot, midnight, 400_000, 0);
+            assert_eq!(
+                root_at(&conn, &pot, zone, now).budget_tokens,
+                100_000,
+                "{zone}: usage at local midnight counts"
+            );
+            conn.execute("DELETE FROM usage_events", []).unwrap();
+            spend_at(&conn, &pot, midnight - 1, 400_000, 0);
+            assert_eq!(
+                root_at(&conn, &pot, zone, now).budget_tokens,
+                500_000,
+                "{zone}: usage before local midnight is the previous day"
+            );
+        }
+    }
+
+    #[test]
+    fn roots_take_their_month_budget_from_the_gateways_month() {
+        let now = at("2026-12-24T10:00:00Z");
+        for (zone, local_month_start) in [
+            ("America/Los_Angeles", "2026-12-01T08:00:00Z"),
+            ("Asia/Taipei", "2026-11-30T16:00:00Z"),
+        ] {
+            let (db, pot) = zoned();
+            let conn = db.lock();
+            let start = at(local_month_start);
+            spend_at(&conn, &pot, start, 1, 15_000_000);
+            assert_eq!(
+                root_at(&conn, &pot, zone, now).budget_money_micros,
+                5_000_000,
+                "{zone}: usage at local month start counts"
+            );
+            conn.execute("DELETE FROM usage_events", []).unwrap();
+            spend_at(&conn, &pot, start - 1, 1, 15_000_000);
+            assert_eq!(
+                root_at(&conn, &pot, zone, now).budget_money_micros,
+                20_000_000,
+                "{zone}: usage before local month start is the previous month"
+            );
+        }
+    }
+
+    #[test]
+    fn roots_count_admission_reservations_in_the_gateways_windows() {
+        let now = at("2026-12-24T10:00:00Z");
+        let (db, pot) = zoned();
+        let conn = db.lock();
+        hold_in(
+            &conn,
+            &pot,
+            budget::windows("Asia/Taipei", now),
+            15_000_000,
+            400_000,
+        );
+        let root = root_at(&conn, &pot, "Asia/Taipei", now);
+        assert_eq!(root.budget_money_micros, 5_000_000);
+        assert_eq!(root.budget_tokens, 100_000);
     }
 
     #[test]
@@ -6521,6 +6737,7 @@ mod roots {
             Origin::UserMessage,
             "m",
             None,
+            "UTC",
         )
         .unwrap();
         // Both pots are children of the same root, each with its own wake in
@@ -6666,7 +6883,7 @@ mod guard {
     /// A group @all starts one root and wakes every member.
     fn start(conn: &mut rusqlite::Connection, host: &str, others: &[String]) -> String {
         let room = group(conn, host, others);
-        threads::post_user(conn, "alice", &room, "Start", vec![], true).unwrap();
+        threads::post_user(conn, "alice", &room, "Start", vec![], true, "UTC").unwrap();
         assert!(claim(conn, host).is_some());
         for other in others {
             assert!(claim(conn, other).is_some());
@@ -6684,7 +6901,7 @@ mod guard {
         let c = pot(&mut conn, "C");
         let d = pot(&mut conn, "D");
         let direct = threads::direct(&conn, "alice", &a).unwrap();
-        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false, "UTC").unwrap();
         assert!(claim(&conn, &a).is_some());
 
         let ab =
@@ -6734,7 +6951,7 @@ mod guard {
         let c = pot(&mut conn, "C");
         let d = pot(&mut conn, "D");
         let room = group(&conn, &a, &[b.clone(), c.clone(), d.clone()]);
-        threads::post_user(&conn, "alice", &room, "Start", vec![], true).unwrap();
+        threads::post_user(&conn, "alice", &room, "Start", vec![], true, "UTC").unwrap();
         assert!(claim(&conn, &a).is_some());
 
         let posted = threads::post_pot(
@@ -6828,7 +7045,7 @@ mod guard {
             .collect();
         let [a, b, c, d] = [&ids[0], &ids[1], &ids[2], &ids[3]];
         let room = group(&conn, a, &ids[1..]);
-        threads::post_user(&conn, "alice", &room, "Start", vec![], true).unwrap();
+        threads::post_user(&conn, "alice", &room, "Start", vec![], true, "UTC").unwrap();
         assert!(claim(&conn, a).is_some());
         let posted = threads::post_pot(
             &conn,
@@ -6845,7 +7062,7 @@ mod guard {
 
         let direct = threads::direct(&conn, "alice", a).unwrap();
         conn.execute("DELETE FROM pot_wakes", []).unwrap();
-        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false, "UTC").unwrap();
         assert!(claim(&conn, a).is_some());
         threads::post_pot(&conn, "alice", a, Target::Pot(b), "To B", vec![], None).unwrap();
         assert!(claim(&conn, b).is_some());
@@ -6925,7 +7142,7 @@ mod guard {
             .map(|index| pot(&mut conn, &format!("Member {index}")))
             .collect();
         let room = group(&conn, &host, &members);
-        threads::post_user(&conn, "alice", &room, "Everyone", vec![], true).unwrap();
+        threads::post_user(&conn, "alice", &room, "Everyone", vec![], true, "UTC").unwrap();
         let root = last_root(&conn);
         assert_eq!(root.state, roots::State::Suspended);
         assert!(
@@ -6948,7 +7165,7 @@ mod guard {
         let a = pot(&mut conn, "A");
         let b = pot(&mut conn, "B");
         let room = group(&conn, &a, std::slice::from_ref(&b));
-        threads::post_user(&conn, "alice", &room, "Start", vec![], true).unwrap();
+        threads::post_user(&conn, "alice", &room, "Start", vec![], true, "UTC").unwrap();
         let root = last_root(&conn);
         assert_eq!(root.created_at, root.last_progress_at);
         // The root and both of its wakes share the creation millisecond.
@@ -7001,6 +7218,7 @@ mod guard {
             roots::Origin::UserMessage,
             "message-1",
             None,
+            "UTC",
         )
         .unwrap();
         for index in 0..3 {
@@ -7099,6 +7317,7 @@ mod guard {
             roots::Origin::UserMessage,
             "message-1",
             None,
+            "UTC",
         )
         .unwrap();
         for index in 0..4 {
@@ -7221,6 +7440,7 @@ mod guard {
             roots::Origin::UserMessage,
             "message-1",
             None,
+            "UTC",
         )
         .unwrap();
         for index in 0..4 {
@@ -7328,7 +7548,7 @@ mod guard {
         let mut conn = db.lock();
         let a = pot(&mut conn, "A");
         let direct = threads::direct(&conn, "alice", &a).unwrap();
-        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false, "UTC").unwrap();
         let root = last_root(&conn);
         let wake = queued_wake(&conn, &a).unwrap();
         let stopped = roots::stop(&conn, "alice", &root.id).unwrap();
@@ -7353,7 +7573,7 @@ mod guard {
         let mut conn = db.lock();
         let a = create(&mut conn, "alice", input("Tester")).unwrap().id;
         let direct = threads::direct(&conn, "alice", &a).unwrap();
-        threads::post_user(&conn, "alice", &direct.id, "Fix CI", vec![], false).unwrap();
+        threads::post_user(&conn, "alice", &direct.id, "Fix CI", vec![], false, "UTC").unwrap();
         let root = last_root(&conn);
         claim(&conn, &a).unwrap();
         let approval = approvals::request(
@@ -7764,6 +7984,7 @@ mod dispatch {
                 &observed,
                 observe::SessionCondition::RunFinished,
                 "1",
+                "UTC",
             )
             .unwrap();
             conn.query_row("SELECT id FROM obs_events", [], |r| r.get::<_, String>(0))
@@ -8180,7 +8401,16 @@ mod retire {
         let w = super::handover::world();
         let mut conn = w.db.lock();
         let direct = threads::direct(&conn, "alice", &w.a).unwrap();
-        threads::post_user(&conn, "alice", &direct.id, "Still there?", vec![], false).unwrap();
+        threads::post_user(
+            &conn,
+            "alice",
+            &direct.id,
+            "Still there?",
+            vec![],
+            false,
+            "UTC",
+        )
+        .unwrap();
         let revision = read(&conn, "alice", &w.a).unwrap().revision;
         let stale = Retire {
             mode: Mode::Archive,
@@ -8324,7 +8554,7 @@ mod memory {
             [&pot],
         )
         .unwrap();
-        let context = || super::super::ops::context(&conn, "alice", "pot-session").unwrap();
+        let context = || super::super::ops::context(&conn, "alice", "pot-session", "UTC").unwrap();
         let before = context();
         let saved = memory::write(
             &conn,
@@ -8588,7 +8818,7 @@ mod no_limits {
                 })
             );
             let direct = threads::direct(&conn, "alice", &pot.id).unwrap();
-            threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false).unwrap();
+            threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false, "UTC").unwrap();
             assert_eq!(
                 runtime::claim_next(&conn, "alice", &pot.id, "UTC").unwrap(),
                 None
@@ -8609,6 +8839,7 @@ mod no_limits {
                 roots::Origin::UserMessage,
                 origin,
                 None,
+                "UTC",
             )
             .unwrap()
         };

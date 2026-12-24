@@ -114,6 +114,7 @@ fn emit(
     targets: Vec<(String, bool)>,
     text: impl Fn(&str) -> String,
     details: Value,
+    zone: &str,
 ) -> ApiResult<Vec<(String, String)>> {
     if targets.is_empty() {
         return Ok(Vec::new());
@@ -146,6 +147,7 @@ fn emit(
         super::roots::Origin::Event,
         &id,
         None,
+        zone,
     )?
     .id;
     let purpose = super::guard::purpose(
@@ -192,6 +194,7 @@ pub fn emit_session(
     session_id: &str,
     condition: SessionCondition,
     occurrence: &str,
+    zone: &str,
 ) -> ApiResult<Vec<(String, String)>> {
     let session = conn.get_session(session_id)?;
     let Some(owner) = session.owner_user.clone() else {
@@ -217,6 +220,7 @@ pub fn emit_session(
             )
         },
         json!({ "sessionId": session_id }),
+        zone,
     )
 }
 
@@ -244,7 +248,7 @@ fn kind_targets(
 }
 
 /// Schedule runs that ended recently (completed, failed or missed).
-fn poll_schedules(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)>> {
+fn poll_schedules(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(String, String)>> {
     let runs: Vec<(String, String, String, String, String)> = conn
         .prepare(
             "SELECT r.id, r.schedule_id, r.owner_user, r.status, s.title FROM schedule_runs r
@@ -278,13 +282,14 @@ fn poll_schedules(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)
                 )
             },
             json!({ "scheduleId": schedule, "runId": run }),
+            zone,
         )?);
     }
     Ok(woken)
 }
 
 /// Calendar events starting within the next half hour.
-fn poll_calendar(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)>> {
+fn poll_calendar(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(String, String)>> {
     let owners: Vec<String> = conn
         .prepare(
             "SELECT DISTINCT p.owner_user FROM pots p
@@ -321,6 +326,7 @@ fn poll_calendar(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)>
                         )
                     },
                     json!({ "calendarEventId": event.id, "startAt": occurrence.start_at }),
+                    zone,
                 )?);
             }
         }
@@ -329,9 +335,9 @@ fn poll_calendar(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)>
 }
 
 /// Look at the polled sources once; facts already known are skipped.
-pub fn poll(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)>> {
-    let mut woken = poll_schedules(conn, now)?;
-    woken.extend(poll_calendar(conn, now)?);
+pub fn poll(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(String, String)>> {
+    let mut woken = poll_schedules(conn, now, zone)?;
+    woken.extend(poll_calendar(conn, now, zone)?);
     Ok(woken)
 }
 
@@ -355,7 +361,7 @@ pub fn start(app: &crate::app::AppState) {
         let mut interval = tokio::time::interval(POLL);
         loop {
             interval.tick().await;
-            let woken = poll(&app.db.lock(), now_ms());
+            let woken = poll(&app.db.lock(), now_ms(), &app.config.timezone);
             match woken {
                 Ok(woken) => {
                     for (owner, pot) in woken {
@@ -370,7 +376,13 @@ pub fn start(app: &crate::app::AppState) {
 
 /// A session's live activity changed (`node_events.rs`).
 pub fn on_session(app: &App, session_id: &str, condition: SessionCondition, occurrence: &str) {
-    let woken = match emit_session(&app.db.lock(), session_id, condition, occurrence) {
+    let woken = match emit_session(
+        &app.db.lock(),
+        session_id,
+        condition,
+        occurrence,
+        &app.config.timezone,
+    ) {
         Ok(woken) => woken,
         Err(error) => {
             crate::log::warn(&format!("observation of {session_id}: {}", error.message));

@@ -254,6 +254,7 @@ fn world() -> World {
             &observed,
             observe::SessionCondition::RunFinished,
             occurrence,
+            "UTC",
         )
         .unwrap();
     }
@@ -841,6 +842,7 @@ async fn a_pot_removed_from_a_group_gets_none_of_the_users_queued_group_wakes() 
             "Status?",
             vec![w.peer.clone()],
             false,
+            "UTC",
         )
         .unwrap();
         assert_eq!(posted.woken, std::slice::from_ref(&w.peer));

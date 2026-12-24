@@ -106,7 +106,7 @@ fn event(w: &Pots) -> String {
         )
         .unwrap()
         .id;
-    observe::emit_session(&conn, &watched, SessionCondition::RunFinished, "1").unwrap();
+    observe::emit_session(&conn, &watched, SessionCondition::RunFinished, "1", "UTC").unwrap();
     conn.query_row(
         "SELECT event_id FROM obs_targets WHERE pot_id=?1",
         [&w.pot],

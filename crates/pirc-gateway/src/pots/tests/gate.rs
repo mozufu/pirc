@@ -73,6 +73,7 @@ pub(super) fn user_run(conn: &Connection, pot: &str) -> String {
         "Please handle it.",
         vec![],
         false,
+        "UTC",
     )
     .unwrap();
     runtime::claim_next(conn, "alice", pot, "UTC")

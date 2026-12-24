@@ -34,7 +34,7 @@ fn world() -> World {
             )
             .unwrap()
             .id;
-        observe::emit_session(&conn, &watched, SessionCondition::RunFinished, "1").unwrap();
+        observe::emit_session(&conn, &watched, SessionCondition::RunFinished, "1", "UTC").unwrap();
         let event = conn
             .query_row(
                 "SELECT event_id FROM obs_targets WHERE pot_id=?1",

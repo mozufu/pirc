@@ -311,7 +311,18 @@ fn permission_summary(pot: &Pot) -> String {
 /// The pot's identity for its prompt, with the notes the user promoted
 /// (plans/security.md, Step 4). The caller admits the notes' trust into the
 /// pot's context ([`confirmed_trust`]).
-pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Value> {
+pub fn context(conn: &Connection, owner: &str, session_id: &str, zone: &str) -> ApiResult<Value> {
+    context_at(conn, owner, session_id, zone, crate::util::now_ms())
+}
+
+/// [`context`] at `now`, for tests of calendar boundaries.
+pub(super) fn context_at(
+    conn: &Connection,
+    owner: &str,
+    session_id: &str,
+    zone: &str,
+    now: i64,
+) -> ApiResult<Value> {
     let pot = pot_of_session(conn, owner, session_id)?;
     // Only notes the user promoted reach the prompt, oldest first, with their
     // provenance; the pot's other notes stay behind `memory_search`.
@@ -335,6 +346,7 @@ pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Va
         [&pot.id],
         |r| r.get(0),
     )?;
+    let budget_windows = super::budget::windows(zone, now);
     Ok(json!({
         "pot": {
             "id": pot.id,
@@ -354,12 +366,7 @@ pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Va
         },
         "user": { "name": crate::me::display_name(conn, owner)? },
         // Limits already 80 % used, so the pot can economise or ask in time.
-        "budget": super::budget::nearly_exhausted(
-            conn,
-            owner,
-            &pot.id,
-            &super::budget::windows("UTC", crate::util::now_ms()),
-        )?,
+        "budget": super::budget::nearly_exhausted(conn, owner, &pot.id, &budget_windows)?,
         // Where the pot reaches the user when a wake has no reply thread
         // (reviews, reminders, observations).
         "directThreadId": super::threads::direct(conn, owner, &pot.id)?.id,
@@ -577,7 +584,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
     match op {
         Op::Context => {
             let conn = app.db.lock();
-            let answer = self::context(&conn, owner, &context.session.id)?;
+            let answer = self::context(&conn, owner, &context.session.id, &app.config.timezone)?;
             // A promoted note keeps the trust of the runs that wrote it:
             // placing it in the prompt brings that trust into the context.
             let pot_id = answer["pot"]["id"].as_str().unwrap_or_default();

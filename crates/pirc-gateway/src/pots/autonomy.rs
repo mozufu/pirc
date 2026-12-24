@@ -464,19 +464,24 @@ fn review_trust(conn: &Connection, pot_id: &str) -> ApiResult<super::trust::Trus
 pub fn sweep_served(
     conn: &Connection,
     models: Option<&Models>,
+    zone: &str,
 ) -> ApiResult<Vec<(String, String)>> {
-    let mut woken = due_reviews(conn, models)?;
-    woken.extend(due_reminders(conn, models)?);
+    let mut woken = due_reviews(conn, models, zone)?;
+    woken.extend(due_reminders(conn, models, zone)?);
     Ok(woken)
 }
 
 /// [`sweep_served`] for tests that have no model catalog.
 #[cfg(test)]
 pub fn sweep(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
-    sweep_served(conn, None)
+    sweep_served(conn, None, "UTC")
 }
 
-fn due_reminders(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(String, String)>> {
+fn due_reminders(
+    conn: &Connection,
+    models: Option<&Models>,
+    zone: &str,
+) -> ApiResult<Vec<(String, String)>> {
     let now = now_ms();
     let due: Vec<(String, String, String, String, i64, Option<String>)> = conn
         .prepare(
@@ -516,6 +521,7 @@ fn due_reminders(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(S
                 super::roots::Origin::Reminder,
                 &id,
                 None,
+                zone,
             )?
             .id;
             let wake = runtime::enqueue(
@@ -552,7 +558,11 @@ fn due_reminders(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(S
     Ok(woken)
 }
 
-fn due_reviews(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(String, String)>> {
+fn due_reviews(
+    conn: &Connection,
+    models: Option<&Models>,
+    zone: &str,
+) -> ApiResult<Vec<(String, String)>> {
     let now = now_ms();
     let rows: Vec<ReviewRow> = conn
         .prepare(
@@ -612,6 +622,7 @@ fn due_reviews(conn: &Connection, models: Option<&Models>) -> ApiResult<Vec<(Str
             super::roots::Origin::Review,
             &format!("review:{pot_id}:{scheduled}"),
             None,
+            zone,
         )?
         .id;
         runtime::enqueue(

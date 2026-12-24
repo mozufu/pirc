@@ -242,8 +242,8 @@ fn room(
 
 /// Start a root for something `initiator` is about to handle. Its budget is
 /// the initiator's remaining budget for the current windows, capped by the
-/// owner's remaining limits. Root budgets use UTC windows: they are a single
-/// amount for the root's lifetime, not a repeating window.
+/// owner's remaining limits. The windows are the Gateway's calendar day and
+/// month, the same ones budget admission checks.
 #[allow(clippy::too_many_arguments)]
 pub fn start(
     conn: &Connection,
@@ -252,15 +252,39 @@ pub fn start(
     origin: Origin,
     origin_ref: &str,
     thread_id: Option<&str>,
+    zone: &str,
+) -> ApiResult<Root> {
+    start_at(
+        conn,
+        owner,
+        initiator,
+        origin,
+        origin_ref,
+        thread_id,
+        zone,
+        now_ms(),
+    )
+}
+
+/// [`start`] at `now`, for tests of calendar boundaries.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn start_at(
+    conn: &Connection,
+    owner: &str,
+    initiator: &str,
+    origin: Origin,
+    origin_ref: &str,
+    thread_id: Option<&str>,
+    zone: &str,
+    now: i64,
 ) -> ApiResult<Root> {
     store::read(conn, owner, initiator)?;
     let settings = store::settings(conn, owner)?;
-    let windows = budget::windows("UTC", now_ms());
+    let windows = budget::windows(zone, now);
     let caps = budget::caps(conn, owner, initiator, &windows)?;
     let (pot_money, pot_tokens) = room(conn, owner, Some(initiator), &windows, &caps)?;
     let (owner_money, owner_tokens) = room(conn, owner, None, &windows, &caps)?;
     let id = new_id("root");
-    let now = now_ms();
     conn.execute(
         "INSERT INTO causal_roots(id,owner_user,origin_kind,origin_ref,thread_id,initiator_pot,
            depth_limit,fanout_limit,budget_money_micros,budget_tokens,state,last_progress_at,created_at)

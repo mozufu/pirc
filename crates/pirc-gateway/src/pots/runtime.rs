@@ -1005,7 +1005,8 @@ pub fn start(app: &AppState) {
         loop {
             let mut pots = pending(&app.db.lock()).unwrap_or_default();
             let models = app.models();
-            match super::autonomy::sweep_served(&app.db.lock(), Some(&models)) {
+            match super::autonomy::sweep_served(&app.db.lock(), Some(&models), &app.config.timezone)
+            {
                 Ok(woken) => {
                     for (owner, _) in &woken {
                         app.activity_changed(owner);

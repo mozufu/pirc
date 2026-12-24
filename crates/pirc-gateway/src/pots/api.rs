@@ -632,6 +632,7 @@ async fn post_message(
         &input.body,
         input.mentions,
         input.all,
+        &app.config.timezone,
     )?;
     for pot in &posted.woken {
         super::runtime::kick(&app, &identity.user, pot);

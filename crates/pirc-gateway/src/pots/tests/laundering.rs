@@ -523,6 +523,7 @@ async fn an_observed_events_text_starts_an_external_run() {
                 &observed,
                 observe::SessionCondition::RunFinished,
                 "1",
+                "UTC",
             )
             .unwrap();
             assert!(

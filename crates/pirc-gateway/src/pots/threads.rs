@@ -830,6 +830,7 @@ pub fn post_user(
     body: &str,
     mentions: Vec<String>,
     all: bool,
+    zone: &str,
 ) -> ApiResult<Posted> {
     let thread = get(conn, owner, thread_id)?;
     if thread.kind == "pot_dm" {
@@ -873,6 +874,7 @@ pub fn post_user(
                 super::roots::Origin::UserMessage,
                 &message.id,
                 Some(&thread.id),
+                zone,
             )?
             .id,
         ),

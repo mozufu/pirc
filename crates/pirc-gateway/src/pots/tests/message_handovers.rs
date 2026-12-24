@@ -39,6 +39,7 @@ fn world(messages: usize) -> World {
                     &format!("Message {n}"),
                     vec![],
                     false,
+                    "UTC",
                 )
                 .unwrap()
                 .message
@@ -379,10 +380,18 @@ async fn confirming_or_rejecting_a_sourced_handover_hints_the_source_thread() {
         let pot = create(&mut conn, "alice", input("Tester")).unwrap().id;
         let helper = create(&mut conn, "alice", input("Helper")).unwrap().id;
         let thread = threads::direct(&conn, "alice", &pot).unwrap().id;
-        let message = threads::post_user(&conn, "alice", &thread, "Late handover", vec![], false)
-            .unwrap()
-            .message
-            .id;
+        let message = threads::post_user(
+            &conn,
+            "alice",
+            &thread,
+            "Late handover",
+            vec![],
+            false,
+            "UTC",
+        )
+        .unwrap()
+        .message
+        .id;
         for id in ["r1", "r2", "r3"] {
             remind(&conn, &pot, id);
         }
@@ -488,7 +497,7 @@ async fn the_messages_route_carries_a_handovers_list_only_where_there_is_one() {
         let b = create(&mut conn, "alice", input("Helper")).unwrap().id;
         let thread = threads::direct(&conn, "alice", &a).unwrap().id;
         let post = |body: &str| {
-            threads::post_user(&conn, "alice", &thread, body, vec![], false)
+            threads::post_user(&conn, "alice", &thread, body, vec![], false, "UTC")
                 .unwrap()
                 .message
         };
