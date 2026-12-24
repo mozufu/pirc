@@ -278,6 +278,90 @@ async fn saving_from_a_preset_keeps_catalog_metadata_gateway_side() {
     );
 }
 
+/// Apps before this one save a preset's models with their IDs, names and
+/// thinking alone.
+#[tokio::test]
+async fn omitted_limits_and_input_of_a_catalog_model_come_from_the_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let listed = catalog_models("openrouter")
+        .iter()
+        .find(|model| {
+            model.max_tokens <= model.context_window / 2
+                && model.max_tokens != 32_000
+                && model.input == ["text", "image"]
+        })
+        .unwrap();
+    // Its catalog output limit leaves no room for a request.
+    let filled = catalog_models("xai")
+        .iter()
+        .find(|model| model.max_tokens >= model.context_window)
+        .unwrap();
+    let body = |preset: &str, base: &str, models: Value| {
+        json!({ "api": "openai-completions", "baseUrl": base, "apiKey": SECRET,
+            "preset": preset, "models": models })
+    };
+    backends
+        .save_provider(
+            "router",
+            &body(
+                "openrouter",
+                "https://openrouter.ai/api/v1",
+                json!([{ "id": listed.id }, { "id": "vendor/custom" },
+                    { "id": "vendor/small", "contextWindow": 8192 }]),
+            ),
+            true,
+        )
+        .unwrap();
+    let limits = |model: Model| (model.context_window, model.max_tokens, model.input);
+    let text = || vec!["text".to_owned()];
+    assert_eq!(
+        limits(resolve(&backends, "router", &listed.id).await.model),
+        (
+            listed.context_window,
+            listed.max_tokens,
+            listed.input.clone()
+        )
+    );
+    // A model the catalog does not have takes the defaults as before, but
+    // never an output limit that fills its window.
+    assert_eq!(
+        limits(resolve(&backends, "router", "vendor/custom").await.model),
+        (200_000, 32_000, text())
+    );
+    assert_eq!(
+        limits(resolve(&backends, "router", "vendor/small").await.model),
+        (8192, 2048, text())
+    );
+
+    // What the body says is kept.
+    backends
+        .save_provider(
+            "router",
+            &body(
+                "openrouter",
+                "https://openrouter.ai/api/v1",
+                json!([{ "id": listed.id, "contextWindow": 9000, "maxTokens": 9000,
+                    "input": ["text"] }]),
+            ),
+            false,
+        )
+        .unwrap();
+    assert_eq!(
+        limits(resolve(&backends, "router", &listed.id).await.model),
+        (9000, 9000, text())
+    );
+
+    let mut grok = body("xai", &filled.base_url, json!([{ "id": filled.id }]));
+    grok["api"] = json!(filled.api);
+    backends.save_provider("grok", &grok, true).unwrap();
+    let model = resolve(&backends, "grok", &filled.id).await.model;
+    assert_eq!(
+        (model.context_window, model.max_tokens),
+        (filled.context_window, 32_000)
+    );
+}
+
 #[tokio::test]
 async fn discovery_for_a_preset_puts_its_default_model_first() {
     let app = axum::Router::new().fallback(|| async {

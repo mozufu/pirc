@@ -275,6 +275,18 @@ fn own<V>(map: &IndexMap<String, V>, key: &str) -> bool {
     map.contains_key(key)
 }
 
+/// The output limit of a model whose settings give none: `listed` (the
+/// catalog's, else 32,000), unless it takes more than half of `window`. A
+/// session sets the output limit aside from the window, so a model needs room
+/// left for the request.
+fn output_limit(listed: u64, window: u64) -> u64 {
+    if listed > window / 2 {
+        (window / 4).clamp(1, 32_000)
+    } else {
+        listed
+    }
+}
+
 /// Whether two base URLs name the same endpoint: the trailing-slash rule
 /// the probes and requests already apply, then the parsed form, so only
 /// scheme/host case and default ports are ignored. Path, port and scheme
@@ -628,7 +640,8 @@ impl BackendService {
 
     /// `providerConfig`: a web-managed provider. With a catalog preset,
     /// models the catalog knows keep its gateway-only request metadata
-    /// (compat, headers, thinking map) and requests run under the catalog
+    /// (compat, headers, thinking map), take its limits and input types
+    /// where the settings give none, and requests run under the catalog
     /// provider's name.
     fn provider_config(
         &self,
@@ -665,6 +678,12 @@ impl BackendService {
         let models = models
             .iter()
             .map(|input| {
+                let entry = known.iter().find(|entry| entry.id == input.id);
+                let listed = entry.map(discovery::ui_model);
+                let context_window = input
+                    .context_window
+                    .or_else(|| listed.as_ref().and_then(|m| m.context_window))
+                    .unwrap_or(200_000);
                 let mut model = Model {
                     api: None,
                     base_url: None,
@@ -673,17 +692,21 @@ impl BackendService {
                     thinking_level_map: None,
                     id: input.id.clone(),
                     name: input.name.clone(),
-                    context_window: input.context_window.unwrap_or(200_000),
-                    max_tokens: input.max_tokens.unwrap_or(32_000),
+                    context_window,
+                    max_tokens: input.max_tokens.unwrap_or_else(|| {
+                        let listed = listed.as_ref().and_then(|m| m.max_tokens);
+                        output_limit(listed.unwrap_or(32_000), context_window)
+                    }),
                     reasoning: input.reasoning.unwrap_or(false),
                     input: input
                         .input
                         .clone()
+                        .or_else(|| listed.and_then(|m| m.input))
                         .unwrap_or_else(|| vec!["text".to_owned()]),
                     compat: Map::new(),
                     cost: None,
                 };
-                if let Some(entry) = known.iter().find(|entry| entry.id == input.id) {
+                if let Some(entry) = entry {
                     discovery::catalog_metadata(entry, &mut model);
                     if catalog_routes {
                         model.api = Some(entry.api);

@@ -190,7 +190,120 @@ Map<String, Object?> _row(
   'models': models,
 };
 
+/// A preset as `/api/providers/presets` lists it.
+Map<String, Object?> _preset(
+  String id,
+  String name, {
+  required bool catalog,
+  bool keyless = false,
+}) => {
+  'id': id,
+  'name': name,
+  'api': 'openai-completions',
+  'baseUrl': keyless ? 'http://localhost:11434/v1' : 'https://$id.test/v1',
+  if (keyless) 'keyless': true,
+  'catalog': catalog,
+  'models': <Object?>[],
+};
+
+/// Picks [name] in the Add provider dialog, finds its models and saves; the
+/// body that was posted.
+Future<Object?> _addProvider(
+  WidgetTester tester, {
+  required List<Map<String, Object?>> presets,
+  required String name,
+  required List<Map<String, Object?>> found,
+}) async {
+  final g = await _page(tester, (g) {
+    g.json['GET /api/providers'] = (_) => _snapshot(providers: const []);
+    g.json['GET /api/providers/presets'] = (_) => {'presets': presets};
+    g.json['POST /api/providers/discover'] = (_) => {'models': found};
+    g.json['POST /api/providers'] = (_) => _snapshot(providers: const []);
+  });
+  await tester.tap(find.text('Add a provider'));
+  await tester.pumpAndSettle();
+  await _pickPreset(tester, name);
+  await tester.tap(find.text('Find models'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Save'));
+  await tester.pumpAndSettle();
+  return g.sent('POST', '/api/providers').single.json;
+}
+
+Future<void> _pickPreset(WidgetTester tester, String name) async {
+  await tester.tap(find.byKey(const Key('provider-preset')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(PircOptionRow, name));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  group('adding a provider', () {
+    appTest('saves every model field discovery found', (tester) async {
+      final body = await _addProvider(
+        tester,
+        presets: [_preset('openrouter', 'OpenRouter', catalog: true)],
+        name: 'OpenRouter',
+        found: [
+          {
+            'id': 'maker/listed',
+            'name': 'Listed',
+            'contextWindow': 1000000,
+            'maxTokens': 128000,
+            'reasoning': true,
+            'input': ['text', 'image'],
+            'known': true,
+          },
+          {'id': 'maker/unlisted', 'known': false},
+        ],
+      );
+      expect((body! as Map)['models'], [
+        {
+          'id': 'maker/listed',
+          'name': 'Listed',
+          'contextWindow': 1000000,
+          'maxTokens': 128000,
+          'reasoning': true,
+          'input': ['text', 'image'],
+        },
+        {'id': 'maker/unlisted'},
+      ]);
+    });
+
+    // A Work session sets the output limit aside from the context window, so
+    // a model saved with no room left could not answer at all.
+    appTest('saves an output limit that leaves room for the request', (
+      tester,
+    ) async {
+      final body = await _addProvider(
+        tester,
+        presets: [_preset('xai', 'xAI', catalog: true)],
+        name: 'xAI',
+        found: [
+          {'id': 'whole', 'contextWindow': 500000, 'maxTokens': 500000},
+          {'id': 'half', 'contextWindow': 131072, 'maxTokens': 65536},
+          {'id': 'most', 'contextWindow': 131072, 'maxTokens': 128000},
+          // No output limit: the Gateway would give it 32,000 tokens.
+          {'id': 'small', 'contextWindow': 8192},
+          {'id': 'medium', 'contextWindow': 64000},
+          // No context window: the Gateway gives it 200,000 tokens.
+          {'id': 'no-window', 'maxTokens': 200000},
+          // Larger than a saved output limit may be.
+          {'id': 'huge', 'contextWindow': 100000000, 'maxTokens': 20000000},
+        ],
+      );
+      expect((body! as Map)['models'], [
+        {'id': 'whole', 'contextWindow': 500000, 'maxTokens': 32000},
+        {'id': 'half', 'contextWindow': 131072, 'maxTokens': 65536},
+        {'id': 'most', 'contextWindow': 131072, 'maxTokens': 32000},
+        {'id': 'small', 'contextWindow': 8192, 'maxTokens': 2048},
+        {'id': 'medium', 'contextWindow': 64000},
+        {'id': 'no-window', 'maxTokens': 32000},
+        {'id': 'huge', 'contextWindow': 100000000, 'maxTokens': 32000},
+      ]);
+    });
+  });
+
   group('replacing a key', () {
     final cases = {
       'a preset provider': (

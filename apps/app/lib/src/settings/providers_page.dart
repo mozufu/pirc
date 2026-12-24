@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +39,33 @@ const _editableModelFields = [
   'input',
 ];
 
+/// [m], a model as discovery or the providers list gives it, with the fields an
+/// edit accepts.
+Map<String, Object?> _editableModel(Map m) => {
+  for (final field in _editableModelFields) field: ?m[field],
+};
+
+/// What the Gateway gives a model that states no limits.
+const _defaultContextWindow = 200000;
+const _defaultMaxTokens = 32000;
+
+/// The largest output limit a provider accepts.
+const _largestMaxTokens = 10000000;
+
+/// A discovered model as a new provider saves it. A session sets the output
+/// limit aside from the context window, and some models list one as large as
+/// the window, which would leave no room for the request.
+Map<String, Object?> _newModel(Map m) {
+  final model = _editableModel(m);
+  final window =
+      (model['contextWindow'] as num?)?.toInt() ?? _defaultContextWindow;
+  final output = (model['maxTokens'] as num?)?.toInt() ?? _defaultMaxTokens;
+  if (output > window ~/ 2 || output > _largestMaxTokens) {
+    model['maxTokens'] = math.max(1, math.min(_defaultMaxTokens, window ~/ 4));
+  }
+  return model;
+}
+
 /// The edit that replaces the key of [p], a row of the providers list. An
 /// edit states the whole provider, so the rest goes back as listed; the list's
 /// other fields, which the Gateway derives, are refused.
@@ -48,8 +76,7 @@ Map<String, Object?> _replaceKeyEdit(Map p, String key) => {
   // The list says false for a provider saved without it.
   if (p['opencodeGo'] == true) 'opencodeGo': true,
   'models': [
-    for (final m in (p['models'] as List).cast<Map>())
-      {for (final field in _editableModelFields) field: ?m[field]},
+    for (final m in (p['models'] as List).cast<Map>()) _editableModel(m),
   ],
   'apiKey': key,
 };
@@ -681,14 +708,7 @@ class _AddProviderState extends ConsumerState<_AddProvider> {
                 : () => Navigator.pop(context, {
                     ..._form,
                     'id': _id.text.trim(),
-                    'models': [
-                      for (final m in _models!)
-                        {
-                          'id': m['id'],
-                          'name': ?m['name'],
-                          'reasoning': ?m['reasoning'],
-                        },
-                    ],
+                    'models': [for (final m in _models!) _newModel(m)],
                   }),
             child: Text(l10n.save),
           ),
