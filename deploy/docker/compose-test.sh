@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Acceptance test of compose.yaml (plans/updates.md steps 5c and 5d) on a
-# Linux host with Docker and the Compose plugin, with locally built images:
+# Acceptance test of compose.yaml (plans/updates.md steps 5c and 5d,
+# plans/roadmap.md M11 step 10) on a Linux host with Docker, the Compose plugin
+# and Node.js, with locally built images:
 #
 #   deploy/docker/compose-test.sh <gateway image> <node image> <updater image> \
 #     <web image> [<next gateway image> <next node image>]
@@ -16,9 +17,13 @@
 # the reverse proxy through the published port:
 # - the Gateway answers /api/health and the chat node is linked (nodes: 1);
 # - the chat node's agent sandbox is ready;
-# - the web service answers on its published port;
+# - the web service answers on its published port with the headers, caching and
+#   fallback of nix/module.nix (smoke-web.mjs);
 # - GET /api/updates reports the install kind `docker` for both;
 # - a request without the proxy secret is refused;
+# - a phone pairs with v2 through the proxy: it asks without an identity, a
+#   signed-in browser approves, it claims and then uses its device token; the
+#   other routes refuse without an identity;
 # - after recreating the Gateway as the updater does (P46) and after
 #   restarting it, the chat node is linked again without being touched;
 # - after a change to `net` (its published port) and a plain `up -d`, which
@@ -30,7 +35,12 @@
 #   Gateway does not start, a withdrawn 1.0.3): it refuses the withdrawn
 #   release and changes nothing, updates to 1.0.1 with the chat node linked
 #   again, returns to 1.0.1 and its backed-up state by itself when 1.0.2
-#   fails, and rolls back to 1.0.0;
+#   fails, also when only its web service does not start, and rolls back to
+#   1.0.0; each update and rollback recreates web with the release's image,
+#   and it serves the app afterwards, also when the updater is killed while web
+#   settles;
+# - an install without the web service is updated too, and gets neither the
+#   service nor its line in pirc-images.env;
 # - the updater's control socket (step 6a): only the Gateway and the updater
 #   see it, owned by the Gateway's user, and the Gateway prepares 1.0.1
 #   through it and cancels the plan;
@@ -59,6 +69,7 @@ gateway_next=${5:-}
 node_next=${6:-}
 if [ -n "$gateway_next" ]; then : "${node_next:?next node image}"; fi
 here=$(cd "$(dirname "$0")" && pwd)
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$here/../../Cargo.toml" | head -n 1)
 work=$(mktemp -d)
 project=pirc-test-$$
 port=8787
@@ -136,11 +147,13 @@ linked() { # label
 }
 
 linked "fresh install"
-page=$(curl -fs --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/ || true)
-if grep -q flutter_bootstrap.js <<< "$page"; then
-  pass "web: the service answers on 127.0.0.1:8788"
+for _ in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:8788/ && break; sleep 1; done
+# Through the published port, as your proxy reaches it (smoke.sh asks the image
+# alone).
+if node "$here/smoke-web.mjs" http://127.0.0.1:8788 "$version"; then
+  pass "web: the service answers on 127.0.0.1:8788 with its headers"
 else
-  fail "web: no app on 127.0.0.1:8788"
+  fail "web: see the checks above"
   compose logs --tail 20 web
 fi
 # The images are built as the Docker install (PIRC_INSTALL_KIND), which About
@@ -168,6 +181,77 @@ fi
 status=$(status_without_secret)
 [ "$status" = 401 ] && pass "a request without the proxy secret is refused (401)" ||
   fail "a request without the proxy secret got ${status:-no answer}, not 401"
+
+# -- Pairing v2 through the proxy ----------------------------------------------
+# The test is the proxy of reverse-proxy.md ("Pairing routes"): it adds the
+# secret to every request, and an identity only to a signed-in browser's. The
+# app that pairs sends none.
+proxied() { # method path [curl option...]: prints the answer's body and then its status
+  local method=$1 path=$2
+  shift 2
+  curl -sS -X "$method" -H "Host: pirc.test" \
+    -H "x-pirc-proxy-secret: $(cat "$work/secrets/proxy_secret")" \
+    -H "x-pirc-request: 1" -H "content-type: application/json" "$@" \
+    -w '\n%{http_code}' "http://127.0.0.1:$port$path" || true
+}
+app=(-H "x-pirc-client: android/2")
+browser=(-H "x-pirc-client: web/2" -H "x-pirc-user: test-user" -H "Origin: https://pirc.test")
+status_of() { tail -n 1 <<< "$1"; }
+value_of() { # answer, then the keys down to the value: prints it, or nothing
+  sed '$d' <<< "$1" | python3 -I -c '
+import json, sys
+value = json.load(sys.stdin)
+for key in sys.argv[1:]:
+    value = value[key]
+print(value)' "${@:2}" 2> /dev/null || true
+}
+verifier=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))')
+challenge=$(printf %s "$verifier" | sha256sum | cut -d ' ' -f 1)
+asked=$(proxied POST /api/pairing/requests "${app[@]}" \
+  --data "{\"deviceName\":\"compose phone\",\"platform\":\"android\",\"challenge\":\"$challenge\"}")
+request=$(value_of "$asked" id)
+if [ "$(status_of "$asked")" = 201 ] && [ -n "$request" ]; then
+  pass "pairing: the app asks without an identity"
+else
+  fail "pairing: the request was not created"
+  echo "$asked"
+fi
+approval=/api/pairing/approvals/$request
+claim=/api/pairing/requests/$request/claim
+accepted=""
+for route in "GET $approval" "POST $approval/approve" "POST $approval/deny" \
+  "GET /api/sessions" "GET /api/device" "GET /api/devices"; do
+  read -r method path <<< "$route"
+  body=()
+  if [ "$method" = POST ]; then body=(--data '{}'); fi
+  # With an allowed Origin, so that only the missing identity can refuse it.
+  got=$(status_of "$(proxied "$method" "$path" "${app[@]}" -H "Origin: https://pirc.test" "${body[@]}")")
+  [ "$got" = 401 ] || accepted="$accepted $method $path got $got;"
+done
+[ -z "$accepted" ] && pass "pairing: the approval and the other routes refuse without an identity (401)" ||
+  fail "pairing: without an identity,$accepted"
+waiting=$(proxied POST "$claim" "${app[@]}" --data "{\"verifier\":\"$verifier\"}")
+approved=$(proxied POST "$approval/approve" "${browser[@]}" --data '{}')
+code=$(value_of "$approved" code)
+if [ "$(status_of "$waiting")" = 202 ] && [ "$(status_of "$approved")" = 200 ] && [ -n "$code" ]; then
+  pass "pairing: the app's claim waits until the signed-in browser approves"
+else
+  fail "pairing: not approved (claim before it: $(status_of "$waiting"), approval: $(status_of "$approved"))"
+fi
+claimed=$(proxied POST "$claim" "${app[@]}" --data "{\"verifier\":\"$verifier\",\"code\":\"$code\"}")
+token=$(value_of "$claimed" token)
+case $token in
+  pirc_dev_*) pass "pairing: the app claims its device token without an identity" ;;
+  *) fail "pairing: no device token ($(status_of "$claimed"))" ;;
+esac
+device=$(proxied GET /api/device "${app[@]}" -H "Authorization: Bearer $token")
+sessions=$(proxied GET /api/sessions "${app[@]}" -H "Authorization: Bearer $token")
+if [ "$(status_of "$device")" = 200 ] && [ "$(value_of "$device" device name)" = "compose phone" ] &&
+  [ "$(status_of "$sessions")" = 200 ]; then
+  pass "pairing: the device token works with no identity"
+else
+  fail "pairing: the device token is refused (device: $(status_of "$device"), sessions: $(status_of "$sessions"))"
+fi
 
 chat_before=$(compose ps -q chat)
 compose up -d --no-deps --force-recreate gateway 2>&1 | tail -n 1
@@ -246,6 +330,12 @@ running() { # service version
   [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' \
     "$(compose ps -q "$1")")" = "$2" ]
 }
+web_runs() { # version: the web service runs that version's image and serves the app
+  local page
+  running web "$1" &&
+    page=$(curl -fs --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/) &&
+    grep -q flutter_bootstrap.js <<< "$page"
+}
 names() { grep -q "$1" "$work/pirc-images.env"; }
 owner() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_uid, s.st_gid, oct(s.st_mode))' "$1"; }
 
@@ -323,31 +413,36 @@ else
   fail "updater: the withdrawn release was not refused, or the image file changed"
   echo "$refused"
 fi
-# An updater killed while the new Gateway settles: the next run finds its
-# plan in the journal and rolls it back, and does nothing else.
-run_updater update 1.0.1 --settle 300 > "$work/killed.log" 2>&1 &
+# An updater killed while a new service settles: the next run finds its plan in
+# the journal and rolls it back, and does nothing else. It is killed once web,
+# recreated last, runs 1.0.1, so that every service has been replaced.
+run_updater update 1.0.1 --settle 8 > "$work/killed.log" 2>&1 &
 killed_run=$!
-for _ in $(seq 1 120); do running gateway 1.0.1 2> /dev/null && break; sleep 1; done
+for _ in $(seq 1 240); do running web 1.0.1 2> /dev/null && break; sleep 0.5; done
+replaced=no
+if running web 1.0.1; then replaced=yes; fi
 docker kill "$(docker ps -q --filter "label=com.docker.compose.project=$project" \
   --filter label=com.docker.compose.service=updater \
   --filter label=com.docker.compose.oneoff=True)" > /dev/null
 wait "$killed_run" || true
 killed_plan=$(grep -o 'upd_[0-9a-f]*' "$work/killed.log" | head -n 1)
 reconciled=$(run_updater update 1.0.1 --settle 10 2>&1 || true)
-if grep -q "plan $killed_plan was interrupted while restarting; the install runs 1.0.0 again" \
-  <<< "$reconciled" && running gateway 1.0.0 && names "$g100" &&
+if [ "$replaced" = yes ] &&
+  grep -q "plan $killed_plan was interrupted while restarting; the install runs 1.0.0 again" \
+    <<< "$reconciled" && running gateway 1.0.0 && names "$g100" && web_runs 1.0.0 && names "$w100" &&
   [ ! -e "$work/pirc-images.env.previous" ] &&
   logged "last plan: $killed_plan (update 1.0.0 → 1.0.1), rolled_back" run_updater status; then
-  pass "updater: a killed update ($killed_plan) is rolled back by the next run, which does nothing else"
+  pass "updater: a killed update ($killed_plan) is rolled back by the next run, web too, which does nothing else"
 else
-  fail "updater: a killed update was not reconciled"
+  fail "updater: a killed update was not reconciled (web had been replaced: $replaced)"
   cat "$work/killed.log"
   echo "$reconciled"
 fi
 linked "after the killed update was rolled back"
 
 if run_updater update 1.0.1 --settle 10 && running gateway 1.0.1 && running chat 1.0.1 &&
-  names "$g101" && grep -q "$g100" "$work/pirc-images.env.previous"; then
+  names "$g101" && web_runs 1.0.1 && names "$w101" &&
+  grep -q "$g100" "$work/pirc-images.env.previous"; then
   pass "updater: updated to 1.0.1 and kept the 1.0.0 images to return to"
   [ "$(owner "$work/pirc-images.env")" = "$owned" ] &&
     pass "updater: pirc-images.env kept its owner and mode ($owned)" ||
@@ -368,15 +463,37 @@ fi
 linked "after the update to 1.0.1"
 failed=$(run_updater update 1.0.2 --settle 10 2>&1 || true)
 if grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$failed" &&
-  running gateway 1.0.1 && names "$g101" && grep -q "$g100" "$work/pirc-images.env.previous"; then
+  running gateway 1.0.1 && names "$g101" && web_runs 1.0.1 && names "$w101" &&
+  grep -q "$g100" "$work/pirc-images.env.previous"; then
   pass "updater: 1.0.2 did not start and the install runs 1.0.1 again, its state restored"
 else
   fail "updater: a failed update did not return to 1.0.1"
   echo "$failed"
 fi
 linked "after the failed update to 1.0.2"
+
+# The same release with a Gateway and a Node that start and a web service that
+# does not: web is replaced last, so all three have been by then. The releases
+# of the next section put the first 1.0.2 back.
+g102web=$(release_image "$gateway" 1.0.2 gateway "" web)
+w102bad=$(release_image "$web" 1.0.2 web 'ENTRYPOINT ["false"]' bad)
+python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$w101" \
+  "$g102web" "$n102" "$w102bad" "$u101bad"
+web_before=$(compose ps -q web)
+failed=$(run_updater update 1.0.2 --settle 3 2>&1 || true)
+if grep -q "gateway is running $g102web" <<< "$failed" && grep -Eq "web (restarted|stopped) " <<< "$failed" &&
+  grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$failed" &&
+  running gateway 1.0.1 && running chat 1.0.1 && names "$g101" && web_runs 1.0.1 && names "$w101" &&
+  [ "$(compose ps -q web)" != "$web_before" ] && grep -q "$w100" "$work/pirc-images.env.previous"; then
+  pass "updater: 1.0.2's web service did not start; all three services run 1.0.1 again"
+else
+  fail "updater: a failing web service did not return the install to 1.0.1"
+  echo "$failed"
+fi
+linked "after the failed web service of 1.0.2"
+
 if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
-  names "$g100"; then
+  names "$g100" && web_runs 1.0.0 && names "$w100"; then
   pass "updater: rolled back to 1.0.0"
   [ "$(owner "$work/pirc-images.env")" = "$owned" ] &&
     pass "updater: pirc-images.env still has its owner and mode after the rollback" ||
@@ -385,6 +502,50 @@ else
   fail "updater: the rollback to 1.0.0 did not complete"
 fi
 linked "after the rollback to 1.0.0"
+
+# -- An install without the web service ----------------------------------------
+# One made before the service, or one that does without it: no `web` in
+# compose.yaml and no Web line in pirc-images.env.
+cp "$work/compose.yaml" "$work/compose.yaml.web"
+python3 -I - "$work/compose.yaml" << 'PY'
+import re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+# The service, up to the next one, and its network.
+text, service = re.subn(r"\n  web:\n    image:.*?(?=\n  updater:\n)", "", text, flags=re.S)
+text, network = re.subn(r"\n  web:\n(?=\nvolumes:\n)", "", text)
+assert service == 1 and network == 1, (service, network)
+open(path, "w", encoding="utf-8").write(text)
+PY
+sed -i '/^PIRC_WEB_IMAGE=/d' "$work/pirc-images.env"
+web_containers() {
+  docker ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter label=com.docker.compose.service=web
+}
+compose up -d --remove-orphans 2>&1 | tail -n 3
+if [ -z "$(web_containers)" ] && run_updater update 1.0.1 --settle 3 && running gateway 1.0.1 &&
+  running chat 1.0.1 && names "$g101" && ! names PIRC_WEB_IMAGE && [ -z "$(web_containers)" ]; then
+  pass "without the web service: updated to 1.0.1, neither the service nor its image added"
+else
+  fail "without the web service: the update to 1.0.1 did not go through"
+fi
+linked "after the update without the web service"
+if run_updater rollback --settle 3 && running gateway 1.0.0 && running chat 1.0.0 && names "$g100"; then
+  pass "without the web service: rolled back to 1.0.0"
+else
+  fail "without the web service: the rollback to 1.0.0 did not complete"
+fi
+# Back with the service, as docker.md adds it.
+mv "$work/compose.yaml.web" "$work/compose.yaml"
+printf 'PIRC_WEB_IMAGE=%s\n' "$w100" >> "$work/pirc-images.env"
+compose up -d 2>&1 | tail -n 3
+if web_runs 1.0.0; then
+  pass "the web service added again runs 1.0.0"
+else
+  fail "the web service added again does not serve 1.0.0"
+  compose logs --tail 20 web
+fi
+linked "after the web service was added again"
 
 # -- An update approved through the Gateway (step 6a) --------------------------
 # A consent sent as the Gateway sends it once the owner's grant is spent (the
@@ -422,12 +583,14 @@ update_through_gateway() { # version: prints the last answer of GET /api/updates
 # 1.0.1 now lists an updater that works.
 python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$w101" \
   "$g102" "$n102" "$w102" "$u101"
+web_before=$(compose ps -q web)
 seen=$(update_through_gateway 1.0.1)
 fenced=$(cat "$work/fenced")
 granted=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4 || true)
 if grep -q '"state":"consented"' "$work/consented" && [ "$fenced" = yes ] &&
   grep -q '"state":"done"' <<< "$seen" && grep -q '"draining":false' <<< "$seen" &&
-  running gateway 1.0.1 && running chat 1.0.1 && names "$g101"; then
+  running gateway 1.0.1 && running chat 1.0.1 && names "$g101" && web_runs 1.0.1 && names "$w101" &&
+  [ "$(compose ps -q web)" != "$web_before" ]; then
   pass "update through the Gateway: drained behind the fence, backed up, updated to 1.0.1, fence lifted"
 else
   fail "update through the Gateway: not updated to 1.0.1 (fence seen: $fenced)"
@@ -459,6 +622,7 @@ seen=$(update_through_gateway 1.0.2)
 fenced=$(cat "$work/fenced")
 if [ "$fenced" = yes ] && grep -q '"state":"rolled_back"' <<< "$seen" &&
   grep -q '"draining":false' <<< "$seen" && running gateway 1.0.1 && names "$g101" &&
+  web_runs 1.0.1 && names "$w101" &&
   logged "state from before plan upd_[0-9a-f]* is restored" compose logs updater; then
   pass "update through the Gateway: 1.0.2 did not start; 1.0.1 and its state are back, fence lifted"
 else
@@ -486,7 +650,7 @@ if [ -n "$gateway_next" ]; then
     fail "two builds: both are '$first_build'"
   fi
   if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
-    names "$g100"; then
+    names "$g100" && web_runs 1.0.0 && names "$w100"; then
     pass "two builds: back on the first build"
   else
     fail "two builds: the rollback to 1.0.0 did not complete"
@@ -543,6 +707,7 @@ YAML
         PIRC_STACK_KILL="$kill_script" PIRC_STACK_TARGET=1.0.1 \
         PIRC_STACK_VERSIONS="$first_build,$second_build" PIRC_STACK_PROJECT="$project" \
         PIRC_STACK_NODE_IMAGE="$node" PIRC_STACK_HELPERS="${helpers[*]}" \
+        PIRC_STACK_IMAGES_FILE="$work/pirc-images.env" PIRC_STACK_TARGET_IMAGES="$gB $nB $w101" \
         cargo test --locked -p pirc-conformance --test compose_update -- --ignored --exact "$1" --nocapture) \
       > "$work/$1.log" 2>&1
   }
@@ -690,7 +855,7 @@ YAML
     show_log compose_update_with_a_failing_migration
   fi
   stop_gateway_logs
-  if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
+  if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" && web_runs 1.0.0 && names "$w100" &&
     gateway_logs_match 'the schema step from [0-9]+ failed' &&
     logged "state from before plan upd_[0-9a-f]* is restored" compose logs updater; then
     pass "failing migration: the new Gateway stopped on its migration; the updater restored the state from before"
@@ -712,7 +877,7 @@ YAML
       fail "killed host: the scenario failed"
       show_log compose_update_with_the_host_killed_after_the_swap
     fi
-    if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
+    if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" && web_runs 1.0.0 && names "$w100" &&
       logged "plan upd_[0-9a-f]* was interrupted while restarting; the install runs 1.0.0 again" compose logs updater; then
       pass "killed host: the updater found the plan left while restarting and put 1.0.0 back"
     else
@@ -726,6 +891,7 @@ YAML
   # 3. The update goes through: the new Gateway and chat node run, the work is
   # done once, nothing ran before the commit, and a write after the commit
   # survives a kill of the whole host.
+  web_before=$(compose ps -q web)
   start_gateway_logs
   if stack_test compose_update_between_two_builds; then
     pass "update between two builds: the reply, the wake and the schedule each ran once; no work before the commit; a write after the commit survived the killed host"
@@ -735,8 +901,9 @@ YAML
   fi
   stop_gateway_logs
   if ! running gateway 1.0.1; then show_gateway_logs; fi
-  if running gateway 1.0.1 && running chat 1.0.1 && names "$gB"; then
-    pass "update between two builds: the install runs the second build"
+  if running gateway 1.0.1 && running chat 1.0.1 && names "$gB" && web_runs 1.0.1 && names "$w101" &&
+    [ "$(compose ps -q web)" != "$web_before" ]; then
+    pass "update between two builds: the install runs the second build, its web service recreated"
   else
     fail "update between two builds: the install does not run 1.0.1"
   fi

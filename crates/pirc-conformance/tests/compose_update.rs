@@ -12,6 +12,11 @@
 //! needs a paired device and a browser, which the Gateway's tests cover). A
 //! second script kills the host: every container of the stack, then Docker.
 //!
+//! After each update or rollback the four images of `pirc-images.env` are
+//! checked: a plan that commits leaves the release's Gateway, Node and Web
+//! images, one that rolls back the ones from before, and neither changes the
+//! updater's. (That the services run them is the script's check.)
+//!
 //! The tests are ignored without that stack; the script runs them with
 //! `--ignored`, one at a time:
 //!
@@ -53,6 +58,15 @@ const CHANGING: [&str; 5] = [
     "rolling_back",
 ];
 
+/// The image variables of `pirc-images.env`; an update changes all but the
+/// last, the updater's own.
+const IMAGE_VARS: [&str; 4] = [
+    "PIRC_GATEWAY_IMAGE",
+    "PIRC_NODE_IMAGE",
+    "PIRC_WEB_IMAGE",
+    "PIRC_UPDATER_IMAGE",
+];
+
 /// The install under test, as `compose-test.sh` describes it.
 struct Stack {
     api: Api,
@@ -67,6 +81,10 @@ struct Stack {
     target: String,
     /// The Gateway's version before the update, and the new build's.
     versions: (String, String),
+    /// `pirc-images.env`, which the updater rewrites.
+    images_file: PathBuf,
+    /// The Gateway, Node and Web images of the release updated to.
+    target_images: [String; 3],
 }
 
 fn env(name: &str) -> String {
@@ -82,6 +100,10 @@ impl Stack {
             .expect("the fake model's address");
         let versions = env("PIRC_STACK_VERSIONS");
         let (from, to) = versions.split_once(',').expect("PIRC_STACK_VERSIONS");
+        let target_images: Vec<String> = env("PIRC_STACK_TARGET_IMAGES")
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
         Self {
             api: Api::new(env("PIRC_STACK_URL")),
             headers: vec![
@@ -98,7 +120,20 @@ impl Stack {
                 .map(PathBuf::from),
             target: env("PIRC_STACK_TARGET"),
             versions: (from.to_owned(), to.to_owned()),
+            images_file: env("PIRC_STACK_IMAGES_FILE").into(),
+            target_images: target_images.try_into().expect("PIRC_STACK_TARGET_IMAGES"),
         }
+    }
+
+    /// The images `pirc-images.env` names, in the order of [`IMAGE_VARS`].
+    fn images(&self) -> [String; 4] {
+        let text = std::fs::read_to_string(&self.images_file).unwrap();
+        IMAGE_VARS.map(|name| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+                .unwrap_or_else(|| panic!("no {name} in pirc-images.env: {text}"))
+                .to_owned()
+        })
     }
 
     /// A request that may fail while the Gateway is being replaced.
@@ -215,6 +250,20 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
     assert_eq!(
         before.0, stack.versions.0,
         "the install runs the first build"
+    );
+    let images_before = stack.images();
+    let [gateway, node, web] = stack.target_images.clone();
+    let images_after = match outcome {
+        Outcome::Done => [gateway, node, web, images_before[3].clone()],
+        Outcome::RolledBack => images_before.clone(),
+    };
+    assert!(
+        stack
+            .target_images
+            .iter()
+            .zip(&images_before)
+            .all(|(target, now)| target != now),
+        "the release has images of its own for all three: {images_before:?}"
     );
 
     // Before the update: a workspace with a conversation, and a pot with its
@@ -424,6 +473,7 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
         "the plan never reached {:?}: {trail:?}",
         options.kill_at
     );
+    assert_eq!(stack.images(), images_after, "pirc-images.env");
 
     // Each piece of work, once.
     eventually("the wake's model request", 150, async || {
@@ -524,6 +574,7 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
         let again = stack.build().await;
         assert_eq!(again.0, stack.versions.1, "still the new build");
         assert_eq!(again.1, after.1, "the schema was not restored");
+        assert_eq!(stack.images(), images_after, "the images were not put back");
         assert!(
             stack
                 .workspace_names()
