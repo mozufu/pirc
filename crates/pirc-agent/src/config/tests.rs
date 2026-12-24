@@ -889,3 +889,23 @@ fn session_settings_prefer_the_latest_recorded_change() {
         (None, ThinkingLevel::Medium)
     );
 }
+
+/// The configure line's share of the context window, held to the range the
+/// owner can choose.
+#[test]
+fn the_compaction_percent_is_clamped_to_the_offered_range() {
+    let mut config = crate::tools::testing::config("/tmp", json!({}));
+    for (sent, used) in [
+        (None, 80),
+        (Some(0), 50),
+        (Some(49), 50),
+        (Some(50), 50),
+        (Some(70), 70),
+        (Some(95), 95),
+        (Some(96), 95),
+        (Some(u64::MAX), 95),
+    ] {
+        config.models.compaction_percent = sent;
+        assert_eq!(config.compaction_percent(), used, "{sent:?}");
+    }
+}

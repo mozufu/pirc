@@ -10,7 +10,10 @@ use std::path::Path;
 use indexmap::IndexMap;
 use pirc_policy::PathPolicy;
 use pirc_protocol::mode::PromptSection as ModePromptSection;
-use pirc_protocol::{Mode, ModelRef, Models, QuestionLanguage, ThinkingLevel};
+use pirc_protocol::{
+    COMPACTION_PERCENT_DEFAULT, COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN, Mode, ModelRef,
+    Models, QuestionLanguage, ThinkingLevel,
+};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -771,6 +774,16 @@ impl AgentConfig {
     /// started.
     pub fn question_language(&self) -> QuestionLanguage {
         self.models.question_language.unwrap_or_default()
+    }
+
+    /// How full a model's context window gets before the conversation is
+    /// compacted, in percent, as the owner had it when this agent started.
+    /// What the gateway sends is held to the allowed range.
+    pub fn compaction_percent(&self) -> u64 {
+        self.models
+            .compaction_percent
+            .unwrap_or(COMPACTION_PERCENT_DEFAULT)
+            .clamp(COMPACTION_PERCENT_MIN, COMPACTION_PERCENT_MAX)
     }
 
     /// Preserve a mode's default-off switch even when a feature's settings
