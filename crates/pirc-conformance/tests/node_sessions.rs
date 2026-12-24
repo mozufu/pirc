@@ -895,7 +895,7 @@ async fn node_session_failures() {
     t.note("snapshot after the failed run", state(&snapshot.body));
 
     // An unavailable provider and a body that reads as a rate limit are
-    // retried (after the agent's 2 s and 4 s delays), and the run recovers:
+    // retried (after the agent's 2 s and 5 s delays), and the run recovers:
     // it does not stay failed.
     llm.push([
         Step::Status(503, "overloaded".to_owned()),

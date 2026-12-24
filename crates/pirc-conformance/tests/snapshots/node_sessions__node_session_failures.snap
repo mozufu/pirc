@@ -60,7 +60,7 @@ expression: t.into_value()
       {
         "assistant": {
           "content": [],
-          "errorMessage": "Model provider request failed.",
+          "errorMessage": "Model provider request failed (HTTP 401).",
           "stopReason": "error"
         }
       }
@@ -98,7 +98,7 @@ expression: t.into_value()
           "completedAt": "<epoch-ms>",
           "content": [],
           "entryId": "<entry:2>",
-          "errorMessage": "Model provider request failed.",
+          "errorMessage": "Model provider request failed (HTTP 401).",
           "model": "fake-model",
           "provider": "fake",
           "role": "assistant",
@@ -124,7 +124,7 @@ expression: t.into_value()
       "run": {
         "createdAt": "<epoch-ms>",
         "endedAt": "<epoch-ms>",
-        "failureReason": "Model provider request failed.",
+        "failureReason": "Model provider request failed (HTTP 401).",
         "id": "run_<uuid:3>",
         "startedAt": "<epoch-ms>",
         "status": "failed"
@@ -178,6 +178,12 @@ expression: t.into_value()
       "pi_event:auto_retry_end",
       "pi_event:message_start:assistant",
       "pi_event:panel_changed",
+      "pi_event:message_end:assistant",
+      "pi_event:auto_retry_start",
+      "pi_event:panel_changed",
+      "pi_event:auto_retry_end",
+      "pi_event:message_start:assistant",
+      "pi_event:panel_changed",
       "pi_event:message_update:text_start",
       "pi_event:message_update:text_delta",
       "pi_event:message_update:text_delta",
@@ -195,19 +201,38 @@ expression: t.into_value()
       {
         "assistant": {
           "content": [],
-          "errorMessage": "Model provider rate limit reached.",
+          "errorMessage": "Model provider request failed (HTTP 503).",
           "stopReason": "error"
         }
       },
       {
         "attempt": 1,
         "delayMs": 2000,
-        "errorMessage": "Model provider rate limit reached.",
+        "errorMessage": "Model provider request failed (HTTP 503).",
         "maxAttempts": 3,
         "type": "auto_retry_start"
       },
       {
         "attempt": 1,
+        "success": true,
+        "type": "auto_retry_end"
+      },
+      {
+        "assistant": {
+          "content": [],
+          "errorMessage": "Model provider rate limit reached.",
+          "stopReason": "error"
+        }
+      },
+      {
+        "attempt": 2,
+        "delayMs": 5000,
+        "errorMessage": "Model provider rate limit reached.",
+        "maxAttempts": 3,
+        "type": "auto_retry_start"
+      },
+      {
+        "attempt": 2,
         "success": true,
         "type": "auto_retry_end"
       },
@@ -257,7 +282,7 @@ expression: t.into_value()
           "completedAt": "<epoch-ms>",
           "content": [],
           "entryId": "<entry:2>",
-          "errorMessage": "Model provider request failed.",
+          "errorMessage": "Model provider request failed (HTTP 401).",
           "model": "fake-model",
           "provider": "fake",
           "role": "assistant",
@@ -333,7 +358,7 @@ expression: t.into_value()
     "step": "snapshot after the recovered run"
   },
   {
-    "observed": 3,
+    "observed": 4,
     "step": "model requests"
   }
 ]
