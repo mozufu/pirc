@@ -12,7 +12,9 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use pirc_llm::TextVerbosity;
-use pirc_protocol::{AssistantDelta, AssistantMessage, InferenceRequest, Models, StopReason};
+use pirc_protocol::{
+    AssistantDelta, AssistantMessage, InferenceRequest, Models, StopReason, ThinkingLevel,
+};
 use pirc_providers::{Inference, Resolved, catalog_models};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -910,6 +912,52 @@ async fn deepseek_v4_1_flash_is_asked_to_think_as_deepseek_documents() {
                 "{preset} {level}"
             );
         }
+    }
+}
+
+/// Z.ai's Coding Plan runs `medium` at `high`, so its preset offers `medium`
+/// and asks for it exactly as for `high`.
+#[tokio::test]
+async fn zai_coding_plan_models_offer_medium_as_high() {
+    let (base, mut bodies) = server_capture().await;
+    let inference = Inference::with_cache_retention(false);
+    for id in ["glm-5.3", "glm-5.3-flash", "glm-5.4"] {
+        let entry = catalog_models("zai")
+            .iter()
+            .find(|model| model.id == id)
+            .unwrap();
+        let map = entry.thinking_level_map.as_ref().unwrap();
+        assert_eq!(map["medium"].as_deref(), Some("high"), "{id}");
+        let configured: Models = serde_json::from_value(json!({ "providers": { "fake": {
+            "api": entry.api, "piProvider": "zai", "baseUrl": base, "apiKey": "test-key",
+            "models": [{ "id": id, "reasoning": true, "contextWindow": 100000, "maxTokens": 1000,
+                "compat": entry.compat, "thinkingLevelMap": entry.thinking_level_map }] } } }))
+        .unwrap();
+        let provider = configured.providers["fake"].clone();
+        let resolved = Resolved {
+            model: provider.models[0].clone(),
+            api_key: provider.api_key.clone(),
+            provider,
+            text_verbosity: TextVerbosity::default(),
+        };
+        assert!(
+            resolved
+                .model
+                .thinking_levels()
+                .contains(&ThinkingLevel::Medium),
+            "{id}"
+        );
+        let mut sent = Vec::new();
+        for level in [ThinkingLevel::Medium, ThinkingLevel::High] {
+            let mut request = request();
+            request.thinking = level;
+            let mut on_delta = ignore;
+            inference
+                .run(&resolved, &request, "node", &mut on_delta)
+                .await;
+            sent.push(bodies.try_recv().expect("a request"));
+        }
+        assert_eq!(sent[0], sent[1], "{id}");
     }
 }
 

@@ -7,6 +7,36 @@
       "reason": "DeepSeek runs a request for medium at high. The pin hides medium, so pirc sent the next level down, low.",
       "evidence": ["https://api-docs.deepseek.com/guides/thinking_mode"],
       "checked": "2026-12-24"
+    },
+    {
+      "provider": "zai",
+      "id": "glm-5.3",
+      "thinkingLevelMap": { "medium": "high" },
+      "reason": "Z.ai's Coding Plan runs a request for medium at high. The pin hides medium, so it was not offered.",
+      "evidence": ["https://docs.z.ai/guides/capabilities/thinking"],
+      "checked": "2026-12-24"
+    },
+    {
+      "provider": "zai",
+      "id": "glm-5.3-flash",
+      "thinkingLevelMap": { "medium": "high" },
+      "reason": "Z.ai's Coding Plan runs a request for medium at high. The pin hides medium, so it was not offered.",
+      "evidence": [
+        "https://docs.z.ai/guides/capabilities/thinking",
+        "https://docs.z.ai/devpack/latest-model"
+      ],
+      "checked": "2026-12-24"
+    },
+    {
+      "provider": "zai",
+      "id": "glm-5.4",
+      "thinkingLevelMap": { "medium": "high" },
+      "reason": "Z.ai's Coding Plan runs a request for medium at high. The pin hides medium, so it was not offered.",
+      "evidence": [
+        "https://docs.z.ai/guides/capabilities/thinking",
+        "https://docs.z.ai/devpack/latest-model"
+      ],
+      "checked": "2026-12-24"
     }
   ],
   "aliases": [
