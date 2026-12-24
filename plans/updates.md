@@ -1540,10 +1540,11 @@ automatically restore a snapshot once new writes may have occurred.
    anyway; such a Gateway can at most start an update to a release that passes the
    updater's own GitHub checks. Within the waiting period (P28, P54) the sheet
    offers only **Update now**, opened from About and never from a banner or an
-   advisory: it states how many hours ago the release was published and that
-   updates normally wait 48 hours so a mistaken release can be withdrawn, and asks
-   for a second confirmation before the browser approval. **Update when idle**
-   appears once the waiting period has ended.
+   advisory: it states how many hours ago the release was published and the hours
+   this release waits (48, or 24 for a security fix, as the plan carries them), so
+   a mistaken release can be withdrawn, and asks for a second confirmation before
+   the browser approval. **Update when idle** appears once the waiting period has
+   ended.
 3. **When the token is checked (P44).** The token must be valid when draining
    starts: within 15 minutes for **Update now**, or before the chosen deadline for
    **Update when idle**. If the deadline passes before the installation is idle,

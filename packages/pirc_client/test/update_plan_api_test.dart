@@ -66,6 +66,12 @@ void main() {
       expect(view.ended, isFalse);
       expect(view.inWaitingPeriod(DateTime.utc(2026, 12, 13, 9)), isTrue);
       expect(view.inWaitingPeriod(DateTime.utc(2026, 12, 14, 9)), isFalse);
+      // Published 48 hours before the waiting period ends.
+      expect(view.waitHours, 48);
+      expect(
+        UpdatePlanView.fromJson(_view()..remove('waitingUntil')).waitHours,
+        isNull,
+      );
       expect(status.last, isNull);
     });
 

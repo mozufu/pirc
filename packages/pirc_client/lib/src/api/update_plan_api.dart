@@ -280,6 +280,16 @@ class UpdatePlanView {
   /// again without preparing it (P37), within a day.
   bool get renewable => plan.boundGrant && state == 'expired';
 
+  /// The hours the release waits (P28): from its publication to
+  /// [waitingUntil], as the updater counted them; null when the plan lacks
+  /// either time.
+  int? get waitHours {
+    final published = plan.publishedAt;
+    final until = waitingUntil;
+    if (published == null || until == null) return null;
+    return (until.difference(published).inMinutes / 60).round();
+  }
+
   /// Inside the release's waiting period at [now].
   bool inWaitingPeriod(DateTime now) =>
       waitingUntil == null || now.isBefore(waitingUntil!);

@@ -389,7 +389,7 @@ An install made before the control socket existed: the new `compose.yaml` starts
 On a paired phone or desktop app, **Settings → About and updates → Install an update** shows the newest release the Gateway offers and **Prepare the update to …**. The updater prepares the plan (above); then **Review and approve** opens the update sheet:
 
 - **What you approve** is the summary the Gateway wrote from the plan, as plain text, with the first 16 characters of the plan's digest.
-- Inside the release's waiting period the sheet says how many hours ago the release was published, offers only **Update now**, and asks once more before the browser approval.
+- Inside the release's waiting period the sheet says how many hours ago the release was published and how many hours it waits (48, or 24 for a security fix), offers only **Update now**, and asks once more before the browser approval.
 - **Update when idle** gives up after 6 hours, 24 hours (the default), 3 days or 7 days.
 - If runs take longer than 10 minutes to finish: **Cancel the update** (the default), **Wait longer** (15 to 120 more minutes), or **Stop them at the next tool step**.
 - **Approve in a browser** shows an address to open where you are signed in. The browser shows the same summary and digest. Once you approve there, the app claims the grant for that digest and passes your choice on at once; it never uses the grant for anything else. **Not now** cancels the plan.

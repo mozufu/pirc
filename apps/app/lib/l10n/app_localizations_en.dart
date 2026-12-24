@@ -5587,7 +5587,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updateSheetWaitingPeriod(int hours, int wait) {
-    return 'This release was published $hours hours ago. Updates normally wait $wait hours, so that a mistaken release can be withdrawn.';
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours hours',
+      one: '1 hour',
+    );
+    return 'This release was published $_temp0 ago. Its waiting period is $wait hours, so that a mistaken release can be withdrawn.';
   }
 
   @override
@@ -5646,7 +5652,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updateSheetConfirmBody(int hours, int wait) {
-    return 'This release was published $hours hours ago. Updates normally wait $wait hours, so that a mistaken release can be withdrawn. Update now anyway?';
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours hours',
+      one: '1 hour',
+    );
+    return 'This release was published $_temp0 ago. Its waiting period is $wait hours, so that a mistaken release can be withdrawn. Update now anyway?';
   }
 
   @override

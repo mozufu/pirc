@@ -35,7 +35,8 @@ Map<String, Object?> _capabilities() {
 
 Map<String, Object?> _view(
   String state, {
-  String waitingUntil = '2026-12-21T07:40:00Z',
+  String publishedAt = '2026-12-19T07:40:00Z',
+  String? waitingUntil = '2026-12-21T07:40:00Z',
   String consent = 'bound_grant',
   String note = '',
 }) => {
@@ -47,7 +48,7 @@ Map<String, Object?> _view(
     'install': {'kind': 'compose', 'project': 'pirc', 'dir': '/srv/pirc'},
     'fromVersion': '0.11.0',
     'toVersion': '0.12.2',
-    'release': {'tag': 'v0.12.2', 'publishedAt': '2026-12-19T07:40:00Z'},
+    'release': {'tag': 'v0.12.2', 'publishedAt': publishedAt},
     'changes': [
       {'component': 'gateway', 'from': 'sha256:aa', 'to': 'sha256:bb'},
     ],
@@ -564,6 +565,79 @@ void main() {
         findsWidgets,
       );
     });
+
+    // The release's own waiting period: 24 hours when it fixes a security
+    // advisory (P28), as the updater's plan carries it.
+    for (final (language, sheet, confirm) in [
+      (
+        'en',
+        'This release was published 1 hour ago. Its waiting period is 24 '
+            'hours, so that a mistaken release can be withdrawn.',
+        'This release was published 1 hour ago. Its waiting period is 24 '
+            'hours, so that a mistaken release can be withdrawn. Update now '
+            'anyway?',
+      ),
+      (
+        'zh-TW',
+        '這個發行版 1 小時前發布。它的等待期是 24 小時，讓有問題的發行版來得及撤回。',
+        '這個發行版 1 小時前發布。它的等待期是 24 小時，讓有問題的發行版來得及撤回。仍要立即更新嗎？',
+      ),
+    ]) {
+      for (final web in [false, true]) {
+        appTest('the sheet and its confirmation state the hours this release '
+            'waits ($language, ${web ? 'Web' : 'device'})', (tester) async {
+          final plan = _gateway(
+            active: _view(
+              'ready',
+              publishedAt: '2026-12-20T11:00:00Z',
+              waitingUntil: '2026-12-21T11:00:00Z',
+            ),
+          );
+          await pumpApp(
+            tester,
+            gateway: plan.gateway,
+            saved: language == 'en' ? null : _chinese(),
+            location: '/settings/about',
+            overrides: [_clock],
+            web: web,
+          );
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('update-plan-review')),
+          );
+          expect(find.text(sheet), findsOneWidget);
+          await _tapVisible(
+            tester,
+            find.byKey(Key(web ? 'update-approve-here' : 'update-approve')),
+          );
+          expect(find.byKey(const Key('update-confirm')), findsOneWidget);
+          expect(find.text(confirm), findsOneWidget);
+        });
+      }
+    }
+
+    // A plan view without the end of the waiting period: the offer's hours,
+    // and the normal 48 when there is no offer either.
+    for (final (offers, hours) in [(true, 24), (false, 48)]) {
+      appTest('a plan without its waiting period states $hours hours', (
+        tester,
+      ) async {
+        final plan = _gateway(active: _view('ready', waitingUntil: null));
+        plan.gateway.json['GET /api/updates'] = (_) =>
+            updatesJson(installKind: 'docker', offers: offers);
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+        expect(
+          find.textContaining('Its waiting period is $hours hours'),
+          findsOneWidget,
+        );
+      });
+    }
 
     appTest('backing out of the waiting confirmation keeps the update sheet '
         'open and writes nothing', (tester) async {

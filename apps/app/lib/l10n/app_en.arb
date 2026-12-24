@@ -3680,7 +3680,7 @@
       }
     }
   },
-  "updateSheetWaitingPeriod": "This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn.",
+  "updateSheetWaitingPeriod": "This release was published {hours, plural, =1{1 hour} other{{hours} hours}} ago. Its waiting period is {wait} hours, so that a mistaken release can be withdrawn.",
   "@updateSheetWaitingPeriod": {
     "placeholders": {
       "hours": {
@@ -3721,7 +3721,7 @@
   "updateSheetApprove": "Approve in a browser",
   "updateSheetNotNow": "Not now",
   "updateSheetConfirmTitle": "Update during the waiting period?",
-  "updateSheetConfirmBody": "This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn. Update now anyway?",
+  "updateSheetConfirmBody": "This release was published {hours, plural, =1{1 hour} other{{hours} hours}} ago. Its waiting period is {wait} hours, so that a mistaken release can be withdrawn. Update now anyway?",
   "@updateSheetConfirmBody": {
     "placeholders": {
       "hours": {

@@ -835,6 +835,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('app-update-confirm'), findsOneWidget);
       expect(find.textContaining('published 12 hours ago'), findsOneWidget);
+      expect(
+        find.textContaining('Its waiting period is 24 hours'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(download.requests, isEmpty);

@@ -5300,7 +5300,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String updateSheetWaitingPeriod(int hours, int wait) {
-    return '這個發行版 $hours 小時前發布。更新通常會等 $wait 小時，讓有問題的發行版來得及撤回。';
+    return '這個發行版 $hours 小時前發布。它的等待期是 $wait 小時，讓有問題的發行版來得及撤回。';
   }
 
   @override
@@ -5358,7 +5358,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String updateSheetConfirmBody(int hours, int wait) {
-    return '這個發行版 $hours 小時前發布。更新通常會等 $wait 小時，讓有問題的發行版來得及撤回。仍要立即更新嗎？';
+    return '這個發行版 $hours 小時前發布。它的等待期是 $wait 小時，讓有問題的發行版來得及撤回。仍要立即更新嗎？';
   }
 
   @override

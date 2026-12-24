@@ -15,9 +15,6 @@ import '../settings/settings_widgets.dart';
 import 'update_plan.dart';
 import 'updates.dart';
 
-/// How long a release normally waits before it is offered (P28, P54).
-const _waitingHours = 48;
-
 String _time(BuildContext context, WidgetRef ref, DateTime? at) => at == null
     ? '—'
     : clockTime(
@@ -410,6 +407,20 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     return ref.read(clockProvider)().toUtc().difference(published).inHours;
   }
 
+  /// The hours this release waits: the plan's, which the updater holds the
+  /// consent to. A plan without them leaves the Gateway's offer of the
+  /// version (48 from a Gateway that does not say), else the normal wait.
+  int _waitHours(UpdatePlanView view) =>
+      view.waitHours ??
+      ref
+          .read(updatesProvider)
+          .value
+          ?.offers
+          .where((offer) => offer.version.text == view.plan.toVersion)
+          .firstOrNull
+          ?.waitHours ??
+      waitHours;
+
   Future<void> _approve(UpdatePlanView view, bool waiting) async {
     if (!mounted ||
         _busy ||
@@ -428,7 +439,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           context,
           key: const Key('update-confirm'),
           title: l10n.updateSheetConfirmTitle,
-          message: l10n.updateSheetConfirmBody(hours, _waitingHours),
+          message: l10n.updateSheetConfirmBody(hours, _waitHours(view)),
           cancelLabel: l10n.cancel,
           confirmLabel: l10n.updateSheetNow,
           confirmKey: const Key('update-confirm-yes'),
@@ -491,7 +502,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           !await confirm(
             const Key('update-confirm'),
             l10n.updateSheetConfirmTitle,
-            l10n.updateSheetConfirmBody(_hoursSince(view), _waitingHours),
+            l10n.updateSheetConfirmBody(_hoursSince(view), _waitHours(view)),
             l10n.updateSheetNow,
           )) {
         return;
@@ -638,7 +649,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         ..._release(context, view),
         if (waiting)
           Text(
-            l10n.updateSheetWaitingPeriod(_hoursSince(view), _waitingHours),
+            l10n.updateSheetWaitingPeriod(_hoursSince(view), _waitHours(view)),
             key: const Key('update-sheet-waiting'),
             style: text.bodyMedium,
           ),

@@ -9467,7 +9467,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateSheetWaitingPeriod.
   ///
   /// In en, this message translates to:
-  /// **'This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn.'**
+  /// **'This release was published {hours, plural, =1{1 hour} other{{hours} hours}} ago. Its waiting period is {wait} hours, so that a mistaken release can be withdrawn.'**
   String updateSheetWaitingPeriod(int hours, int wait);
 
   /// No description provided for @updateSheetStops.
@@ -9569,7 +9569,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateSheetConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn. Update now anyway?'**
+  /// **'This release was published {hours, plural, =1{1 hour} other{{hours} hours}} ago. Its waiting period is {wait} hours, so that a mistaken release can be withdrawn. Update now anyway?'**
   String updateSheetConfirmBody(int hours, int wait);
 
   /// No description provided for @updateSheetPlanChanged.
