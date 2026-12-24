@@ -275,6 +275,12 @@ impl App {
             // An absent `data` stays absent, as `undefined` did.
             self.events
                 .publish_optional(&session_id, session.runner_epoch, kind, data);
+            // The session may be waiting already, which no activity report
+            // shows as a change: a client that reads the questions of the
+            // waiting sessions reads them again.
+            if matches!(kind, "interaction_created" | "interaction_answered") {
+                self.sessions_changed(session.owner_user.as_deref());
+            }
         }
     }
 
@@ -437,5 +443,74 @@ impl App {
             };
             crate::pots::observe::on_session(self, &session_id, condition, &occurrence);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use pirc_protocol::{SessionActivity, SessionRun};
+    use serde_json::json;
+
+    use crate::db::{ModeId, Store as _};
+    use crate::test_support::app_with_env;
+
+    #[tokio::test]
+    async fn a_question_in_a_session_that_already_waits_is_hinted() {
+        let (app, _dir) = app_with_env(json!({ "providers": {} }), &[]);
+        {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    ModeId::new("assistant").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap();
+        }
+        let count = |user: &str| {
+            let count = Arc::new(AtomicUsize::new(0));
+            let seen = count.clone();
+            let guard = app.hints.sessions.add(
+                user.to_owned(),
+                Arc::new(move || {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }),
+            );
+            (count, guard)
+        };
+        let (hints, _guard) = count("alice");
+        let (others, _other_guard) = count("bob");
+        let waits = || {
+            app.on_node_activity(
+                "node",
+                &[SessionActivity {
+                    id: "r1".into(),
+                    run: Some(SessionRun::WaitingInput),
+                    write_lease: None,
+                }],
+            );
+        };
+        let event = |kind: &str| {
+            let event = json!({ "type": kind, "data": { "id": "q2" } });
+            app.on_node_event("node", "r1", event.as_object().unwrap().clone());
+            hints.swap(0, Ordering::SeqCst)
+        };
+
+        waits();
+        assert_eq!(hints.swap(0, Ordering::SeqCst), 1, "it starts to wait");
+        // The report of its second question says nothing new.
+        waits();
+        assert_eq!(hints.swap(0, Ordering::SeqCst), 0);
+        assert_eq!(event("interaction_created"), 1);
+        assert_eq!(event("interaction_answered"), 1);
+        assert_eq!(event("pi_event"), 0, "not each event of a run");
+        assert_eq!(others.load(Ordering::SeqCst), 0);
     }
 }

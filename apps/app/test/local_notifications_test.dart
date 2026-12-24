@@ -244,6 +244,20 @@ void main() {
     expect(server.notifications.shown.single.id, 'question:s1:q2:1');
   }, variant: _mac);
 
+  appTest('a second question of a waiting session notifies', (tester) async {
+    final server = WaitingGateway();
+    await _open(tester, server);
+    server.ask('s1');
+    await _hint(tester, server, 'sessions_changed');
+    // The list says the same as before: the session still waits.
+    server.ask('s1', question: 'q2');
+    await _hint(tester, server, 'sessions_changed');
+    expect(
+      [for (final shown in server.notifications.shown) shown.id],
+      ['question:s1:q1:1', 'question:s1:q2:1'],
+    );
+  }, variant: _mac);
+
   appTest('a reconnect or a reload does not notify again', (tester) async {
     final server = WaitingGateway();
     final container = await _open(tester, server);

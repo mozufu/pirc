@@ -2117,9 +2117,9 @@ styled components, open menus and sheets in tests, both ARB files.
       also seen in a waiting session is one item.
     - Not covered, because no list read here holds them: a pot blocked by its budget,
       and a missed run that a later run of its schedule followed before the list was
-      read. A second question opened in a session that already waits notifies only
-      once the session list changes for another reason: nothing in the list changes
-      when it opens.
+      read.
+    - A question that opens or closes in a session that already waits changes nothing in
+      the session list, so the Gateway sends `sessions_changed` for it as well.
     - No entitlement was added: `UNUserNotificationCenter` needs none. The CI probe of
       step 11 also asks the packed app for the permission state, with no prompt.
     - A failed read of the device token (a refused keychain prompt) now shows a page
