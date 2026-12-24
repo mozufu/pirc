@@ -4,7 +4,9 @@ import path from 'node:path';
 import { assetPlatform } from '../release-files.js';
 import {
   GLIBC_CEILING,
+  MACOS_APP_PLATFORM,
   TARGETS,
+  macosAppName,
   maxGlibc,
   nativeArchiveName,
   releaseTarget,
@@ -27,6 +29,17 @@ it('names the three native archives and the platform each one has in pirc-releas
   ]);
   expect(assetPlatform('pirc-web-v0.11.0.tar.gz')).toBe('web');
   expect(() => assetPlatform('pirc-v0.11.0-linux-riscv64.tar.gz')).toThrow('no platform');
+});
+
+it('the macOS app has a platform no native archive and no host has', () => {
+  expect(macosAppName('0.11.0-dev.3')).toBe('pirc-app-v0.11.0-dev.3-macos-arm64.zip');
+  expect(assetPlatform(macosAppName('0.11.0-dev.3'))).toBe('macos-app');
+  expect(TARGETS.map((target) => target.platform)).not.toContain(MACOS_APP_PLATFORM);
+  // The updater picks its archive by platform and by this name prefix.
+  expect(macosAppName('0.11.0').startsWith('pirc-v')).toBe(false);
+  // Another zip is not taken for the app.
+  for (const name of ['pirc-v0.11.0-macos-arm64.zip', 'pirc-app-v0.11.0-macos-x86_64.zip'])
+    expect(() => assetPlatform(name)).toThrow('no platform');
 });
 
 it('the Linux platforms are the names the Gateway and node report for themselves', () => {

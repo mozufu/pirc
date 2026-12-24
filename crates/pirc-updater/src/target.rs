@@ -521,4 +521,30 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("no archive for macos-arm64"), "{error}");
     }
+
+    #[test]
+    fn a_native_install_never_takes_the_macos_app() {
+        let (installed, wanted) = (v("0.11.0"), v("0.11.1"));
+        let sha = "3".repeat(64);
+        let app = format!(
+            r#"{{"name":"pirc-app-v0.11.1-macos-arm64.zip","platform":"macos-app","sha256":"{sha}","size":9}}"#
+        );
+        let index = index("0.11.1", "supported");
+        let choose = |assets: &str| {
+            choose_native(
+                &index,
+                facts_with("0.11.1", true, "[]", assets),
+                &ask(&installed, &wanted, at(49)),
+                "macos-arm64",
+            )
+        };
+        let error = choose(&format!("[{app}]")).unwrap_err();
+        assert!(error.contains("no archive for macos-arm64"), "{error}");
+        // Listed first, it is still passed over for the archive.
+        let target = choose(&format!(
+            r#"[{app},{{"name":"pirc-v0.11.1-darwin-arm64.tar.gz","platform":"macos-arm64","sha256":"{sha}","size":42}}]"#
+        ))
+        .unwrap();
+        assert_eq!(target.archive.name, "pirc-v0.11.1-darwin-arm64.tar.gz");
+    }
 }

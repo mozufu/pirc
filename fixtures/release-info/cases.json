@@ -1062,6 +1062,26 @@
       }
     },
     {
+      "name": "a release file that lists the macOS app is accepted",
+      "document": "release",
+      "set": {
+        "assets.1": {
+          "name": "pirc-app-v0.12.2-macos-arm64.zip",
+          "platform": "macos-app",
+          "sha256": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+          "size": 12345678
+        }
+      },
+      "expect": {
+        "ok": true,
+        "version": "0.12.2",
+        "rewrites": [],
+        "chromiumMinimum": "131.0.6778.0",
+        "assets": 2,
+        "images": 2
+      }
+    },
+    {
       "name": "a release file with a duplicate asset name is refused",
       "document": "release",
       "set": {

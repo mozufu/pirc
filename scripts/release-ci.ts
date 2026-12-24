@@ -23,7 +23,7 @@ import {
   writeReleaseFiles,
   type Facts,
 } from './release-files.js';
-import { TARGETS, nativeArchiveName } from './release-target.js';
+import { TARGETS, macosAppName, nativeArchiveName } from './release-target.js';
 import { checkVersions, isPrerelease, parseVersion } from './version.js';
 
 export function releaseNotes(changelog: string, version: string): string {
@@ -62,16 +62,19 @@ export function requireGreenCheck(runs: Run[], commit: string, workflow: string)
     );
 }
 
-/** Main-branch workflows that must be green at the exact release commit. */
-export function requiredWorkflows(android: boolean): string[] {
-  return ['check.yml', ...(android ? ['client.yml'] : [])];
-}
+/**
+ * Main-branch workflows that must be green at the exact release commit. The
+ * client's is one for every release: each ships the macOS app (M11 step 13), and
+ * the Android APK when asked for.
+ */
+export const REQUIRED_WORKFLOWS = ['check.yml', 'client.yml'];
 
 export function assetNames(version: string, android: boolean): string[] {
   parseVersion(version);
   return [
     ...TARGETS.map((target) => nativeArchiveName(version, target)),
     `pirc-web-v${version}.tar.gz`,
+    macosAppName(version),
     ...(android ? [`pirc-${version}-beta.apk`] : []),
   ];
 }
@@ -310,7 +313,7 @@ if (import.meta.main) {
       version,
       readFacts(root).apiVersion,
     );
-    for (const workflow of requiredWorkflows(android)) {
+    for (const workflow of REQUIRED_WORKFLOWS) {
       const result = Bun.spawnSync(
         [
           'gh',
@@ -331,8 +334,15 @@ if (import.meta.main) {
       requireGreenCheck(JSON.parse(result.stdout.toString()).workflow_runs, commit, workflow);
     }
     let notes = releaseNotes(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), version);
-    notes +=
-      '\n## Build assets\n\nmacOS ARM64 binaries are not Developer ID signed or notarized. The Linux archives (x86_64 and arm64) are built on Debian 12 and need glibc 2.36 or newer. Web static files are included separately. `SHA256SUMS` and `pirc-release.json` list every asset with its size and SHA-256.\n';
+    notes += [
+      '',
+      '## Build assets',
+      '',
+      'macOS ARM64 binaries are not Developer ID signed or notarized. The Linux archives (x86_64 and arm64) are built on Debian 12 and need glibc 2.36 or newer. Web static files are included separately. `SHA256SUMS` and `pirc-release.json` list every asset with its size and SHA-256.',
+      '',
+      `macOS app: \`${macosAppName(version)}\` for Apple silicon, ad-hoc signed. Verify the download and see [how to open it](https://github.com/mozufu/pirc/blob/v${version}/docs/deploy/macos-app.md).`,
+      '',
+    ].join('\n');
     notes += android
       ? '\nAndroid APK: standard flavor (`org.mozufu.pirc`), signed with the configured CI identity. This does not certify physical-device or remote-push acceptance.\n'
       : '\nAndroid APK was not requested for this release.\n';

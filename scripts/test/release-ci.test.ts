@@ -14,7 +14,7 @@ import {
   requireGreenCheck,
   requireLightweightTag,
   requireMinorLineApiVersion,
-  requiredWorkflows,
+  REQUIRED_WORKFLOWS,
 } from '../release-ci.js';
 import {
   RELEASE_FILE,
@@ -96,9 +96,8 @@ it('does not accept a green PR, other commit, branch or incomplete main check', 
   ).toThrow();
 });
 
-it('requires the pirc 2 client workflow instead of the old Android workflow', () => {
-  expect(requiredWorkflows(true)).toEqual(['check.yml', 'client.yml']);
-  expect(requiredWorkflows(false)).toEqual(['check.yml']);
+it('requires the client workflow for every release, which ships the macOS app', () => {
+  expect(REQUIRED_WORKFLOWS).toEqual(['check.yml', 'client.yml']);
 });
 
 const version = '0.7.0';
@@ -156,6 +155,28 @@ it('checks the exact asset set, including the optional APK', () => {
   }
 });
 
+it('every release has the macOS app: without it nothing is written or passes the check', () => {
+  const app = `pirc-app-v${version}-macos-arm64.zip`;
+  for (const android of [false, true]) {
+    expect(assetNames(version, android)).toContain(app);
+    const dir = assetsDir(android);
+    rmSync(path.join(dir, app));
+    expect(() => finalizeAssets(dir, { version, android, commit, facts, built: [] })).toThrow(
+      'Unexpected/missing',
+    );
+    // A draft that serves no app, as `verify-draft` looks at it.
+    const served = finalized(android);
+    rmSync(path.join(served, app));
+    expect(() =>
+      verifyDownloadedAssets({
+        downloaded: served,
+        assetNames: assetNames(version, android),
+        built: [],
+      }),
+    ).toThrow(`missing [${app}]`);
+  }
+});
+
 it('writes SHA256SUMS over the assets and the release file, and a release file the Gateway parses', () => {
   for (const android of [false, true]) {
     const dir = finalized(android);
@@ -179,8 +200,8 @@ it('writes SHA256SUMS over the assets and the release file, and a release file t
     });
     expect(file.assets.map((a: any) => a.platform).sort()).toEqual(
       android
-        ? ['android', 'linux-arm64', 'linux-x86_64', 'macos-arm64', 'web']
-        : ['linux-arm64', 'linux-x86_64', 'macos-arm64', 'web'],
+        ? ['android', 'linux-arm64', 'linux-x86_64', 'macos-app', 'macos-arm64', 'web']
+        : ['linux-arm64', 'linux-x86_64', 'macos-app', 'macos-arm64', 'web'],
     );
     for (const asset of file.assets) {
       const bytes = readFileSync(path.join(dir, asset.name));
@@ -450,6 +471,28 @@ it('the release workflows pin actions, install without surprises and never publi
   expect(release).not.toMatch(/--draft=false|release (edit|delete|upload)|--clobber|--latest/);
 });
 
+it('the release and the Client workflow pack the macOS app with one script and toolchain', () => {
+  const read = (name: string) => readFileSync(path.join(repo, '.github/workflows', name), 'utf8');
+  const release = read('release.yml');
+  const client = read('client.yml');
+  for (const text of [release, client]) {
+    expect(text).toMatch(/bun scripts\/package-macos-app\.ts [^\n]*(\n\s+)?--start/);
+    // Nothing else builds or zips the app.
+    expect(text).not.toMatch(/flutter build macos|ditto /);
+    expect(text).toContain('DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer');
+  }
+  const pin = /repository: flutter\/flutter\s+ref: ([0-9a-f]{40})/;
+  expect(pin.exec(release)![1]).toBe(pin.exec(client)![1]);
+  // The app is uploaded with the archives, which the draft job downloads.
+  const upload = release.slice(release.indexOf('name: release-native'));
+  expect(upload.slice(0, upload.indexOf('retention-days'))).toContain('pirc-app-v');
+  // One macOS job makes the archives and the app, and the draft waits for it.
+  expect(release).toContain("needs.native.result == 'success'");
+  expect(release.indexOf('package-macos-app.ts')).toBeLessThan(
+    release.indexOf('name: release-web'),
+  );
+});
+
 it('the Linux archives workflow only builds, and the release waits for both archives', () => {
   const linux = readFileSync(path.join(repo, '.github/workflows/linux-archives.yml'), 'utf8');
   // Run by hand on main it must not make or change a release or write to the repository.
@@ -601,6 +644,7 @@ it('the release file of a staged version validates and carries its version and t
     'pirc-v0.11.0-dev.1-linux-x86_64.tar.gz',
     'pirc-v0.11.0-dev.1-linux-arm64.tar.gz',
     'pirc-web-v0.11.0-dev.1.tar.gz',
+    'pirc-app-v0.11.0-dev.1-macos-arm64.zip',
   ]);
 });
 
@@ -732,6 +776,6 @@ it('api version: the prepare step runs the check before anything is built', () =
   const prepare = source.slice(source.indexOf("if (command === 'prepare')"));
   expect(prepare.indexOf('requireMinorLineApiVersion(')).toBeGreaterThan(0);
   expect(prepare.indexOf('requireMinorLineApiVersion(')).toBeLessThan(
-    prepare.indexOf('requiredWorkflows(android)'),
+    prepare.indexOf('of REQUIRED_WORKFLOWS'),
   );
 });

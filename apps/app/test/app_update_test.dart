@@ -184,6 +184,26 @@ void main() {
       }
     });
 
+    test('never the macOS app, which every release has', () {
+      final app = apkAssetJson(
+        testApk(10),
+        name: 'pirc-app-v0.12.2-macos-arm64.zip',
+        platform: 'macos-app',
+      );
+      expect(
+        appUpdateFor(_report(assets: [app]), installed: _installed),
+        isNull,
+      );
+      // Listed first, it is still passed over for the APK.
+      expect(
+        appUpdateFor(
+          _report(assets: [app, apkAssetJson(_apk)]),
+          installed: _installed,
+        )?.asset.name,
+        'pirc-0.12.2-beta.apk',
+      );
+    });
+
     test('the release file must be the offer\'s own', () {
       for (final change in <String, Object?>{
         'tag': 'v0.12.3',
