@@ -309,7 +309,7 @@ The same job validates the release file with `pirc-release-info`, the Rust code 
 
 - **Docker images** builds the four images on native Linux x86_64 and arm64 runners from the tagged commit, the `web` image from the bundle of the `release-web` artifact, runs `deploy/docker/smoke.sh` on the Gateway, Node and Web images (versions, user 10001, the Gateway's health on a fresh volume with secrets as files, the chat node's sandbox ready under the P55 settings and refused under Docker's defaults, the Web files with the headers and caching of the NixOS module) and checks the updater's version, and pushes `<version>-amd64` and `<version>-arm64`.
 - **Docker image indexes and digests** joins each image's two architectures into `<version>`, checks that the index holds `linux/amd64` and `linux/arm64`, and writes the index digests to `dist/ci/images.json`.
-- **Release files** refuses to start without the three digests, and the draft is not made when an image job failed.
+- **Release files** refuses to start without the four digests, and the draft is not made when an image job failed.
 - Images are pushed when they are built, before the draft is reviewed; they are not published with the release. Compose and the updater use the digests from `pirc-release.json`, never a tag.
 - The first push creates the packages in GHCR as **private**. Making them public and linking them to the repository is the owner's step, once.
 
