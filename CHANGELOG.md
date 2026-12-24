@@ -18,6 +18,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - On the Web, **This is a shared computer, do not keep data on this device** (on the sign-in page and in **Settings → Account**) keeps the saved content in memory for the session only.
 - The Web app opens with no network or a bad one: a small service worker keeps the app's own files (never API answers, sockets or sign-in) per build, and the app then paints from its saved content. A new build takes over when the old one's tabs are closed ([reverse proxy](docs/deploy/reverse-proxy.md#web-bundle)).
 - **Settings → About and updates** shows how long the first chat list, conversation and work list took to appear at the last start, with the source (saved or from the Gateway).
+- The app labels security advisories **Security**: under **Known problems**, on the warning banner and among what an update plan fixes. A release that waits 24 hours because it fixes one reads **Security fix** in **Settings → About and updates**.
 
 ### Changed
 

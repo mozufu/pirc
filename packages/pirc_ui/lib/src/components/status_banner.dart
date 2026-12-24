@@ -23,6 +23,7 @@ class PircStatusBanner extends StatelessWidget {
     this.kind = PircStatusBannerKind.normal,
     this.icon,
     this.title,
+    this.titleTag,
     this.message,
     this.detail,
     this.child,
@@ -53,6 +54,10 @@ class PircStatusBanner extends StatelessWidget {
   /// The bold lead. With [message] it is set inline as one paragraph; alone
   /// it is the main text.
   final String? title;
+
+  /// A small label after the main text saying what kind of notice it is; it
+  /// wraps below a text that fills the line.
+  final Widget? titleTag;
 
   /// The regular main text. With [title] it continues the bold lead inline.
   final String? message;
@@ -133,6 +138,15 @@ class PircStatusBanner extends StatelessWidget {
       mainText = Text(title!, style: strongStyle);
     } else if (message != null) {
       mainText = Text(message!, style: base);
+    }
+
+    if (titleTag != null && mainText != null) {
+      mainText = Wrap(
+        spacing: PircSpacing.stackSm,
+        runSpacing: PircSpacing.stackXs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [mainText, titleTag!],
+      );
     }
 
     final content = <Widget>[

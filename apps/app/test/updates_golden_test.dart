@@ -8,4 +8,5 @@ import 'support/updates_goldens.dart';
 void main() {
   updatesGoldens('en');
   reloadGoldens('en', dark: false);
+  securityGoldens('en');
 }

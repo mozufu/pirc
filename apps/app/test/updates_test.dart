@@ -784,6 +784,115 @@ void main() {
     });
   });
 
+  group('a security advisory', () {
+    Finder tagIn(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.widgetWithText(LogTag, 'Security'),
+    );
+
+    appTest('is labelled in Known problems, whatever its urgency; other kinds '
+        'are not', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpApp(
+        tester,
+        gateway: _gateway(
+          updatesJson(
+            advisories: [
+              advisoryJson('PIRC-1', severity: 'low'),
+              advisoryJson('PIRC-2', severity: 'critical', kind: 'bug'),
+              // A kind a newer index names.
+              advisoryJson('PIRC-3', kind: 'telemetry'),
+            ],
+          ),
+        ),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(tagIn('advisory-PIRC-1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('advisory-PIRC-2')), findsOneWidget);
+      expect(tagIn('advisory-PIRC-2'), findsNothing);
+      expect(find.byKey(const ValueKey('advisory-PIRC-3')), findsOneWidget);
+      expect(tagIn('advisory-PIRC-3'), findsNothing);
+      expect(find.byType(LogTag), findsOneWidget);
+      expect(find.bySemanticsLabel('Security advisory'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    appTest('is labelled in Chinese', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: [advisoryJson('PIRC-1')])),
+        location: '/settings/about',
+        overrides: [_clock],
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.language: 'zh-TW',
+          },
+        ),
+      );
+      expect(find.widgetWithText(LogTag, '安全'), findsOneWidget);
+      expect(find.bySemanticsLabel('安全公告'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    // An index with an advisory of no kind is not read at all (P43, as the
+    // Gateway's parser), so nothing of it is listed.
+    appTest('without a kind, nothing is listed or labelled', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(
+          updatesJson(advisories: [advisoryJson('PIRC-1', kind: null)]),
+        ),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const ValueKey('advisory-PIRC-1')), findsNothing);
+      expect(find.byType(LogTag), findsNothing);
+    });
+
+    appTest('is labelled in the banner, and a bug is not', (tester) async {
+      for (final (kind, labelled) in [('security', true), ('bug', false)]) {
+        await pumpApp(
+          tester,
+          gateway: _gateway(
+            updatesJson(advisories: [advisoryJson('PIRC-1', kind: kind)]),
+          ),
+          overrides: [_clock],
+        );
+        expect(find.byKey(const Key('update-banner')), findsOneWidget);
+        expect(
+          tagIn('update-banner'),
+          labelled ? findsOneWidget : findsNothing,
+          reason: kind,
+        );
+      }
+    });
+
+    appTest('a release offered after 24 hours says it is a security fix', (
+      tester,
+    ) async {
+      // 48 hours, or a Gateway that does not say: no such claim.
+      for (final (hours, said) in [(24, true), (48, false), (null, false)]) {
+        await pumpApp(
+          tester,
+          gateway: _gateway(updatesJson(waitHours: hours)),
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('updates-newest')),
+            matching: find.textContaining('· Security fix'),
+          ),
+          said ? findsOneWidget : findsNothing,
+          reason: '$hours',
+        );
+      }
+    });
+  });
+
   group('the banner', () {
     appTest('shows on Chat and Work for an urgent advisory', (tester) async {
       await pumpApp(

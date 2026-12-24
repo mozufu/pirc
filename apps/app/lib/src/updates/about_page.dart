@@ -15,6 +15,7 @@ import '../format.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
 import 'app_update_tile.dart';
+import 'security_tag.dart';
 import 'update_sheet.dart';
 import 'updates.dart';
 import 'web_reload.dart';
@@ -298,6 +299,8 @@ class _Newest extends ConsumerWidget {
           Text(
             [
               l10n.updatesPublished(time(offer.publishedAt)),
+              // Only a security fix waits less than the usual (P28).
+              if (offer.waitHours == securityWaitHours) l10n.updatesSecurityFix,
               if (!offer.ready) l10n.updatesWaiting(time(offer.readyAt)),
               if (offer.prerelease) l10n.updatesPrerelease,
             ].join(' · '),
@@ -322,6 +325,11 @@ class _Newest extends ConsumerWidget {
     );
   }
 }
+
+/// The height of one line of [style] at the user's text size.
+double _lineHeight(BuildContext context, TextStyle style) =>
+    MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+    (style.height ?? 1.2);
 
 /// One advisory: what it is, what it affects and what to do.
 class _AdvisoryTile extends ConsumerWidget {
@@ -352,17 +360,32 @@ class _AdvisoryTile extends ConsumerWidget {
         spacing: PircSpacing.stackSm,
         children: [
           Row(
+            // The mark stands beside the title's first line, also when the
+            // title or its label wraps.
+            crossAxisAlignment: CrossAxisAlignment.start,
             spacing: PircSpacing.stackSm,
             children: [
-              Icon(
-                LucideIcons.triangleAlert,
-                size: PircSize.iconRow,
-                color: match.urgent
-                    ? colors['status.danger']
-                    : colors['status.warning'],
+              SizedBox(
+                height: _lineHeight(context, text.titleSmall!),
+                child: Icon(
+                  LucideIcons.triangleAlert,
+                  size: PircSize.iconRow,
+                  color: match.urgent
+                      ? colors['status.danger']
+                      : colors['status.warning'],
+                ),
               ),
               Expanded(
-                child: Text(advisory.title[language], style: text.titleSmall),
+                child: Wrap(
+                  spacing: PircSpacing.stackSm,
+                  runSpacing: PircSpacing.stackXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(advisory.title[language], style: text.titleSmall),
+                    if (advisory.kind == AdvisoryKind.security)
+                      const SecurityTag(),
+                  ],
+                ),
               ),
             ],
           ),

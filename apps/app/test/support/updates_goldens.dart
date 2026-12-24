@@ -145,3 +145,131 @@ void reloadGoldens(String language, {required bool dark, String? textFont}) {
     });
   }
 }
+
+/// Security advisories and their label, at phone and desktop width, light and
+/// dark: **Known problems**, where a bug and a long title stand beside them,
+/// and the update sheet's line of what the release fixes.
+void securityGoldens(String language, {String? textFont}) {
+  const id = 'upd_0123456789abcdef0123456789abcdef';
+  final chinese = language == 'zh-TW';
+  final report = updatesJson(
+    gatewayVersion: appVersion,
+    installKind: 'docker',
+    advisories: [
+      advisoryJson('PIRC-1'),
+      advisoryJson('PIRC-2', severity: 'medium', kind: 'bug')
+        ..['title'] = {'en': 'A schedule can run twice', 'zh-TW': '排程可能執行兩次'}
+        ..['summary'] = {
+          'en': 'After a restart, a due schedule can start again.',
+          'zh-TW': '重新啟動後，到期的排程可能再執行一次。',
+        },
+      advisoryJson('PIRC-3', severity: 'low')
+        ..['title'] = {
+          'en': 'A removed device can keep reading conversations for a while',
+          'zh-TW': '已移除的裝置在一段時間內可能仍然讀得到對話內容',
+        }
+        ..['summary'] = {
+          'en': 'Removing a device does not end its open connections at once.',
+          'zh-TW': '移除裝置不會立即結束它已開啟的連線。',
+        },
+    ],
+  );
+  final plan = {
+    'plan': {
+      'format': 1,
+      'id': id,
+      'action': 'update',
+      'consent': 'bound_grant',
+      'install': {'kind': 'compose', 'project': 'pirc', 'dir': '/srv/pirc'},
+      'fromVersion': appVersion,
+      'toVersion': '0.12.2',
+      'release': {'tag': 'v0.12.2', 'publishedAt': '2026-12-20T07:00:00Z'},
+      'changes': <Object?>[],
+      'createdAt': '2026-12-20T11:58:00Z',
+    },
+    'digest': 'ab' * 32,
+    'state': 'ready',
+    'updatedAt': '2026-12-20T11:59:00Z',
+    'note': '',
+    'waitingUntil': '2026-12-21T07:00:00Z',
+    'expiresAt': '2026-12-20T12:19:00Z',
+    'consent': null,
+    'drain': null,
+    'summary': 'Update pirc from $appVersion to 0.12.2.\nPlan $id',
+  };
+  for (final (name, sheet) in [('advisories', false), ('sheet', true)]) {
+    for (final width in [375.0, 1300.0]) {
+      for (final dark in [false, true]) {
+        // The sheet is kept as the reload images are: English light, Chinese
+        // dark.
+        if (sheet && dark != chinese) continue;
+        appTest('security_$name ${width.toInt()} $language'
+            '${dark ? ' dark' : ''}', (tester) async {
+          await tester.runAsync(
+            () => textFont == null
+                ? loadGoldenFonts()
+                : loadGoldenFonts(textFont: textFont),
+          );
+          tester.platformDispatcher.platformBrightnessTestValue = dark
+              ? Brightness.dark
+              : Brightness.light;
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
+          );
+          final capabilities = capabilitiesJson();
+          (capabilities['features']! as Map<String, Object?>)['updatePlan'] = {
+            'supported': true,
+            'enabled': sheet,
+            'version': 1,
+          };
+          final gateway = FakeGateway(capabilities: capabilities);
+          gateway.json['GET /api/updates'] = (_) => report;
+          gateway.json['GET /api/updates/plan'] = (_) => {
+            'available': true,
+            'updaterVersion': '0.11.0',
+            'active': plan,
+            'last': null,
+            'draining': false,
+          };
+          await pumpApp(
+            tester,
+            gateway: gateway,
+            saved: Saved(
+              prefs: {
+                PrefKeys.gatewayUrl: 'https://gateway.test/',
+                PrefKeys.language: language,
+              },
+            ),
+            width: width,
+            height: goldenHeight(width),
+            location: '/settings/about',
+            overrides: [clockProvider.overrideWithValue(() => updatesNow)],
+            reduceMotion: true,
+          );
+          await tester.pumpAndSettle();
+          final target = sheet
+              ? find.byKey(const Key('update-plan-review'))
+              : find.text(chinese ? '已知問題' : 'Known problems');
+          await tester.scrollUntilVisible(
+            target,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await Scrollable.ensureVisible(tester.element(target));
+          if (sheet) {
+            await tester.pumpAndSettle();
+            await tester.tap(target);
+          }
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/updates_security_${name}_${width.toInt()}_$language'
+              '${dark ? '_dark' : ''}.png',
+            ),
+          );
+        });
+      }
+    }
+  }
+}

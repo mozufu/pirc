@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../platform/web_page.dart';
+import 'security_tag.dart';
 import 'updates.dart';
 import 'web_reload.dart';
 
@@ -36,6 +37,9 @@ class UpdateBanner extends ConsumerWidget {
         kind: PircStatusBannerKind.warning,
         icon: const Icon(Icons.warning_amber_rounded),
         title: advisory.title[language],
+        titleTag: advisory.kind == AdvisoryKind.security
+            ? const SecurityTag()
+            : null,
         detail: sentences(l10n, [affects(l10n, match.subjects), action]),
         actions: [
           if (url != null)

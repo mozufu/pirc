@@ -9110,6 +9110,12 @@ abstract class AppLocalizations {
   /// **'Pre-release'**
   String get updatesPrerelease;
 
+  /// No description provided for @updatesSecurityFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Security fix'**
+  String get updatesSecurityFix;
+
   /// No description provided for @updatesNeedsNewApp.
   ///
   /// In en, this message translates to:
@@ -9307,6 +9313,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide'**
   String get advisoryHide;
+
+  /// No description provided for @advisorySecurity.
+  ///
+  /// In en, this message translates to:
+  /// **'Security'**
+  String get advisorySecurity;
+
+  /// No description provided for @advisorySecuritySemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Security advisory'**
+  String get advisorySecuritySemantics;
 
   /// No description provided for @upgradeServerNamed.
   ///

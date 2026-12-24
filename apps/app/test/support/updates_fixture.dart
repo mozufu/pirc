@@ -17,9 +17,10 @@ Map<String, Object?> advisoryJson(
   String action = 'update',
   String? fixedIn = '0.12.2',
   Map<String, String>? range,
+  String? kind = 'security',
 }) => {
   'id': id,
-  'kind': 'security',
+  'kind': ?kind,
   'severity': severity,
   'components': components,
   'affected': [
@@ -46,6 +47,7 @@ Map<String, Object?> updatesJson({
   DateTime? lastGoodAt,
   bool offers = true,
   bool ready = false,
+  int? waitHours = 24,
   String installKind = 'nix',
   bool webService = false,
   String gatewayVersion = appVersion,
@@ -130,7 +132,7 @@ Map<String, Object?> updatesJson({
           'deprecated': false,
           'prerelease': false,
           'publishedAt': '2026-12-19T07:40:00Z',
-          'waitHours': 24,
+          'waitHours': ?waitHours,
           'readyAt': '2026-12-20T07:40:00Z',
           'ready': ready,
         },

@@ -12,6 +12,7 @@ import '../connection/connection.dart';
 import '../format.dart';
 import '../plain_text.dart';
 import '../settings/settings_widgets.dart';
+import 'security_tag.dart';
 import 'update_plan.dart';
 import 'updates.dart';
 
@@ -867,7 +868,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         if (target != null &&
             match.advisory.fixedIn != null &&
             match.advisory.fixedIn!.compareTo(target) <= 0)
-          match.advisory.title[language],
+          match.advisory,
     ];
     final withChat = view.plan.updatesChatNode;
     final others = [
@@ -881,12 +882,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           key: const Key('update-sheet-release'),
           style: text.bodyMedium,
         ),
-      if (fixes.isNotEmpty)
-        Text(
-          l10n.updateSheetFixes(fixes.join(', ')),
-          key: const Key('update-sheet-fixes'),
-          style: text.bodyMedium,
-        ),
+      if (fixes.isNotEmpty) _fixes(l10n, fixes, language, text.bodyMedium),
       Text(
         sentences(l10n, [
           withChat
@@ -899,6 +895,45 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       ),
       Text(l10n.updateSheetDowntime, style: text.bodyMedium),
     ];
+  }
+
+  /// "Fixes: …", with the security ones labelled: one title follows the
+  /// colon, several stand on a line each, so no separator is left behind a
+  /// label.
+  Widget _fixes(
+    AppLocalizations l10n,
+    List<Advisory> fixes,
+    String language,
+    TextStyle? style,
+  ) {
+    // The sentence around the titles, so that a label can follow each one.
+    final around = l10n.updateSheetFixes('\u0000').split('\u0000');
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: fixes.length == 1
+                ? around.first
+                : '${around.first.trimRight()}\n',
+          ),
+          for (final (index, advisory) in fixes.indexed) ...[
+            if (index > 0) const TextSpan(text: '\n'),
+            TextSpan(text: advisory.title[language]),
+            if (advisory.kind == AdvisoryKind.security) ...[
+              const TextSpan(text: ' '),
+              // A span's widget is scaled with the text already.
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: MediaQuery.withNoTextScaling(child: const SecurityTag()),
+              ),
+            ],
+          ],
+          TextSpan(text: around.last),
+        ],
+      ),
+      key: const Key('update-sheet-fixes'),
+      style: style,
+    );
   }
 
   List<Widget> _approvalState(

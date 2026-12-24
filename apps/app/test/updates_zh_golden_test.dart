@@ -10,4 +10,5 @@ import 'support/updates_goldens.dart';
 void main() {
   updatesGoldens('zh-TW', textFont: cjkGoldenFont);
   reloadGoldens('zh-TW', dark: true, textFont: cjkGoldenFont);
+  securityGoldens('zh-TW', textFont: cjkGoldenFont);
 }

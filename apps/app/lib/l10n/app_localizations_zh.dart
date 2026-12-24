@@ -5081,6 +5081,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updatesPrerelease => '預發行版';
 
   @override
+  String get updatesSecurityFix => '安全修正';
+
+  @override
   String get updatesNeedsNewApp => '這次更新後，這個 App 也需要更新。';
 
   @override
@@ -5189,6 +5192,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get advisoryHide => '隱藏';
+
+  @override
+  String get advisorySecurity => '安全';
+
+  @override
+  String get advisorySecuritySemantics => '安全公告';
 
   @override
   String upgradeServerNamed(String version) {

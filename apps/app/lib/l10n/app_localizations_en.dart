@@ -5353,6 +5353,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updatesPrerelease => 'Pre-release';
 
   @override
+  String get updatesSecurityFix => 'Security fix';
+
+  @override
   String get updatesNeedsNewApp =>
       'After this update, this app needs updating too.';
 
@@ -5472,6 +5475,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get advisoryHide => 'Hide';
+
+  @override
+  String get advisorySecurity => 'Security';
+
+  @override
+  String get advisorySecuritySemantics => 'Security advisory';
 
   @override
   String upgradeServerNamed(String version) {

@@ -639,6 +639,39 @@ void main() {
       });
     }
 
+    appTest('the sheet labels the security fixes among what the release fixes', (
+      tester,
+    ) async {
+      final plan = _gateway(active: _view('ready'));
+      plan.gateway.json['GET /api/updates'] = (_) => updatesJson(
+        installKind: 'docker',
+        advisories: [
+          advisoryJson('PIRC-1'),
+          advisoryJson('PIRC-2', kind: 'bug')
+            ..['title'] = {'en': 'A schedule can run twice'},
+        ],
+      );
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      final fixes = find.byKey(const Key('update-sheet-fixes'));
+      expect(
+        find.descendant(
+          of: fixes,
+          matching: find.widgetWithText(LogTag, 'Security'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<Text>(fixes).textSpan!.toPlainText(),
+        'Fixes:\nThe agent sandbox can be left \uFFFC\nA schedule can run twice',
+      );
+    });
+
     appTest('backing out of the waiting confirmation keeps the update sheet '
         'open and writes nothing', (tester) async {
       final plan = _gateway(active: _view('ready'));

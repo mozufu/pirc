@@ -3475,6 +3475,7 @@
     }
   },
   "updatesPrerelease": "Pre-release",
+  "updatesSecurityFix": "Security fix",
   "updatesNeedsNewApp": "After this update, this app needs updating too.",
   "updatesHowTo": "How to update",
   "updatesHowArchive": "Download the archive for {platform} from the release page, stop pirc, replace the files and start it again.",
@@ -3543,6 +3544,8 @@
     }
   },
   "advisoryHide": "Hide",
+  "advisorySecurity": "Security",
+  "advisorySecuritySemantics": "Security advisory",
   "upgradeServerNamed": "Your Gateway runs pirc {version}. Install the app from that release to continue.",
   "@upgradeServerNamed": {
     "placeholders": {
