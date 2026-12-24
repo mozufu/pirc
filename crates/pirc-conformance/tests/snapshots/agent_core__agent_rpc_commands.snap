@@ -294,12 +294,12 @@ expression: r.into_value()
         "type": "turn_start"
       },
       {
-        "error": "Agent loop crashed: The model's context window (2000 tokens) is too small: 500 are reserved for the reply and compaction, which leaves 1500 tokens for the request, and the system prompt, tool definitions and conversation need <tokens>. Use a model with a larger context window, or lower its maxTokens.",
+        "error": "Agent loop crashed: The model's context window (2000 tokens) is too small: 500 are reserved for automatic compaction and output headroom, which leaves 1500 tokens for the request, and the system prompt, tool definitions and conversation need <tokens>. Use a model with a larger context window, or lower the compaction reserveTokens.",
         "type": "agent_error"
       },
       {
         "id": "<uuid:1>",
-        "message": "Agent loop crashed: The model's context window (2000 tokens) is too small: 500 are reserved for the reply and compaction, which leaves 1500 tokens for the request, and the system prompt, tool definitions and conversation need <tokens>. Use a model with a larger context window, or lower its maxTokens.",
+        "message": "Agent loop crashed: The model's context window (2000 tokens) is too small: 500 are reserved for automatic compaction and output headroom, which leaves 1500 tokens for the request, and the system prompt, tool definitions and conversation need <tokens>. Use a model with a larger context window, or lower the compaction reserveTokens.",
         "method": "notify",
         "notifyType": "error",
         "type": "extension_ui_request"
