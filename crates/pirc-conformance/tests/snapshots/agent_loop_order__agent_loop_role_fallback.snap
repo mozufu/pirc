@@ -13,6 +13,24 @@ expression: r.into_value()
       "turn_start",
       "message_start assistant",
       "panel_changed",
+      "message_end assistant error (not persisted)",
+      "auto_retry_start 1/3 2000ms: Model provider request failed (HTTP 429).",
+      "panel_changed",
+      "auto_retry_end 1 true",
+      "message_start assistant",
+      "panel_changed",
+      "message_end assistant error (not persisted)",
+      "auto_retry_start 2/3 5000ms: Model provider request failed (HTTP 429).",
+      "panel_changed",
+      "auto_retry_end 2 true",
+      "message_start assistant",
+      "panel_changed",
+      "message_end assistant error (not persisted)",
+      "auto_retry_start 3/3 15000ms: Model provider request failed (HTTP 429).",
+      "panel_changed",
+      "auto_retry_end 3 true",
+      "message_start assistant",
+      "panel_changed",
       "notify warning: Model fake/fake-model failed (Model provider request failed (HTTP 429).); switching to fake/backup-model",
       "message_end assistant error (not persisted)",
       "message_start assistant",
@@ -32,6 +50,9 @@ expression: r.into_value()
   {
     "observed": [
       "fake-model",
+      "fake-model",
+      "fake-model",
+      "fake-model",
       "backup-model"
     ],
     "step": "requested models"
@@ -40,7 +61,6 @@ expression: r.into_value()
     "observed": [
       "session",
       "message user",
-      "model_change",
       "message assistant stop"
     ],
     "step": "session"
