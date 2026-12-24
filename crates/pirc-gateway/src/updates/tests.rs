@@ -1084,44 +1084,93 @@ fn connect(app: &App, id: &str, role: pirc_protocol::NodeRole) {
     app.nodes.set_test_node(node, |_| Err(ApiError::internal()));
 }
 
-/// `pirc-updater` counts the Gateway and the chat node, whichever nodes are
-/// connected (`updater_components`), so where it carries out the update the
-/// Gateway counts the same: an offer is never ready before the updater's
-/// plan is.
+/// `pirc-updater` counts the Gateway, the chat node and coding nodes, whichever
+/// nodes are connected (`updater_components`), so where it carries out the
+/// update the Gateway counts the same: an offer is never ready before the
+/// updater's plan is. An app's advisory shortens nothing for these two apps.
 #[tokio::test]
 async fn with_an_updater_the_wait_is_the_one_it_holds() {
     use pirc_protocol::NodeRole;
-    for (component, hours) in [("gateway", 24), ("chat", 24), ("node", 48)] {
+    let image = format!("ghcr.io/mozufu/pirc-web@sha256:{}", "5".repeat(64));
+    for (component, hours) in [
+        ("gateway", 24),
+        ("chat", 24),
+        ("node", 24),
+        ("app-android", 48),
+        ("app-macos", 48),
+    ] {
+        for web in [false, true] {
+            let github = Github::start().await;
+            let old = at(36 * HOUR);
+            let mut security = advisory("PIRC-2026-0006");
+            security["kind"] = json!("security");
+            security["components"] = json!([component]);
+            github.index(&index(
+                &at(0),
+                vec![entry("90.0.0", &old, "supported", false)],
+                vec![security],
+            ));
+            github.publish("90.0.0", &old, true, false);
+            let mut env = vec![("PIRC_UPDATER_SOCKET", "/nonexistent/updater.sock")];
+            if web {
+                env.push(("PIRC_WEB_IMAGE", image.as_str()));
+            }
+            let (app, _dir) = app_reading_with(&github, &env).await;
+            check(&app).await.unwrap();
+            let wait = |when: &str| {
+                let document = now_document(&app);
+                let offer = &document["offers"][0];
+                let case = format!("{component}, web {web}, {when}");
+                assert_eq!(offer["waitHours"], hours, "{case}");
+                assert_eq!(offer["ready"], hours == 24, "{case}");
+                // The advisory stays in what the App lists as known problems.
+                assert_eq!(
+                    document["index"]["advisories"][0]["components"],
+                    json!([component])
+                );
+            };
+            wait("no node");
+            connect(&app, "chat", NodeRole::Chat);
+            wait("a chat node");
+            connect(&app, "gpu", NodeRole::Node);
+            wait("a coding node");
+        }
+    }
+}
+
+/// A coding node's advisory shortens the wait only for the release that fixes
+/// it, and only when it is a security one.
+#[tokio::test]
+async fn with_an_updater_an_unfixed_or_other_node_advisory_keeps_48_hours() {
+    for (case, kind, affected_before, fixed_in) in [
+        ("not a security advisory", "bug", "90.0.0", Some("90.0.0")),
+        ("fixed in a later one", "security", "91.0.0", Some("91.0.0")),
+        ("not fixed yet", "security", "91.0.0", None),
+    ] {
         let github = Github::start().await;
         let old = at(36 * HOUR);
-        let mut security = advisory("PIRC-2026-0006");
-        security["kind"] = json!("security");
-        security["components"] = json!([component]);
+        let mut advised = advisory("PIRC-2026-0008");
+        advised["kind"] = json!(kind);
+        advised["components"] = json!(["node"]);
+        advised["affected"] = json!([{ "before": affected_before }]);
+        match fixed_in {
+            Some(version) => advised["fixedIn"] = json!(version),
+            None => {
+                advised.as_object_mut().unwrap().remove("fixedIn");
+            }
+        }
         github.index(&index(
             &at(0),
             vec![entry("90.0.0", &old, "supported", false)],
-            vec![security],
+            vec![advised],
         ));
         github.publish("90.0.0", &old, true, false);
         let env = [("PIRC_UPDATER_SOCKET", "/nonexistent/updater.sock")];
         let (app, _dir) = app_reading_with(&github, &env).await;
         check(&app).await.unwrap();
-        let wait = |when: &str| {
-            let document = now_document(&app);
-            let offer = &document["offers"][0];
-            assert_eq!(offer["waitHours"], hours, "{component}, {when}");
-            assert_eq!(offer["ready"], hours == 24, "{component}, {when}");
-            // The advisory stays in what the App lists as known problems.
-            assert_eq!(
-                document["index"]["advisories"][0]["components"],
-                json!([component])
-            );
-        };
-        wait("no node");
-        connect(&app, "chat", NodeRole::Chat);
-        wait("a chat node");
-        connect(&app, "gpu", NodeRole::Node);
-        wait("a coding node");
+        let document = now_document(&app);
+        assert_eq!(document["offers"][0]["waitHours"], 48, "{case}");
+        assert_eq!(document["offers"][0]["ready"], false, "{case}");
     }
 }
 

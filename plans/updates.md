@@ -50,8 +50,10 @@ Examples of what the user sees (illustrative versions, not releases):
     been public for 48 hours (24 hours when it fixes a `security` advisory),
     counted from the `published_at` that the GitHub Releases API reports, never
     from the index. An advisory shortens the wait when it affects what the updater
-    counts: the Gateway, the chat node and the Web app a Compose install serves. A
-    Gateway whose updates the updater carries out offers the same wait. A release
+    counts: the Gateway, the chat node, coding nodes (connected or not, since the
+    updater updates them too; owner, 2026-12-24) and the Web app a Compose install
+    serves. A Gateway whose updates the updater carries out offers the same wait. A
+    release
     that should not have been published can be withdrawn in that time. Within it, the owner can still choose **Update now** from About
     after a warning (P54, step 6).
 

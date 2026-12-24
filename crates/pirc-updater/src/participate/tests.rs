@@ -1,5 +1,7 @@
 use std::cell::Cell;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -617,6 +619,75 @@ fn a_node_that_was_away_for_more_than_fourteen_days_is_left_alone() {
     });
     assert_eq!(host.last().unwrap().plan.id, next);
     assert_eq!(host.last().unwrap().plan.from_version, "0.11.0");
+}
+
+/// The `pirc-release.json` of 0.11.1, and its SHA-256 as GitHub's API gives it.
+const RELEASE_FILE: &str = r#"{"format":1,"version":"0.11.1","tag":"v0.11.1","commit":"0123456789abcdef0123456789abcdef01234567","url":"https://github.com/mozufu/pirc/releases/tag/v0.11.1","apiVersion":2,"nodeProtocol":17,"schema":{"gateway":{"target":1,"from":[1]},"node":{"target":1,"from":[1]}},"rewrites":[],"chromiumMinimum":"131.0.6778.0","assets":[{"name":"pirc-v0.11.1-linux-x86_64.tar.gz","platform":"linux-x86_64","sha256":"3333333333333333333333333333333333333333333333333333333333333333","size":1}],"images":[]}"#;
+const RELEASE_FILE_DIGEST: &str =
+    "sha256:01110945af483e84a3a39d692a9c0aa9c7494e12afe24629f93840cd2f6dffd5";
+
+/// A stand-in GitHub on a local port whose 0.11.1, published at `published`,
+/// fixes a security advisory for coding nodes alone.
+fn github_with_a_node_fix(published: &str) -> String {
+    let index = json!({ "format": 1, "updatedAt": published,
+        "releases": [{ "version": "0.11.1", "tag": "v0.11.1", "publishedAt": published,
+            "status": "supported", "prerelease": false, "summary": { "en": "x" } }],
+        "advisories": [{ "id": "PIRC-2026-0001", "kind": "security", "severity": "high",
+            "components": ["node"], "affected": [{ "before": "0.11.1" }], "fixedIn": "0.11.1",
+            "publishedAt": published, "title": { "en": "x" }, "summary": { "en": "x" },
+            "action": "update", "state": "active" }] })
+    .to_string();
+    let release = json!({ "tag_name": "v0.11.1", "draft": false, "prerelease": false,
+        "published_at": published, "immutable": true,
+        "assets": [{ "name": "pirc-release.json", "digest": RELEASE_FILE_DIGEST }] })
+    .to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = BufReader::new(stream.try_clone().unwrap()).lines();
+            let first = request.next().unwrap().unwrap();
+            // The headers, up to the empty line.
+            request.find(|line| line.as_ref().unwrap().is_empty());
+            let path = first.split(' ').nth(1).unwrap();
+            let body = if path.ends_with("/release/index.json") {
+                &index
+            } else if path.ends_with("/releases/tags/v0.11.1") {
+                &release
+            } else {
+                assert!(path.ends_with("/pirc-release.json"), "{path}");
+                RELEASE_FILE
+            };
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    base
+}
+
+/// The participant's own check of a release, inside its waiting period: the
+/// coordinator holds that, and the participant counts the same hours.
+#[test]
+fn a_participant_counts_the_waiting_period_as_the_coordinator_does() {
+    let host = host();
+    let published = Timestamp::from_unix(now().unix() - 3600);
+    let mut offered = plan(&id(1), "0.11.0", "0.11.1");
+    offered.release.as_mut().unwrap().published_at = published.to_rfc3339();
+    let source = FromGithub {
+        base: Some(github_with_a_node_fix(&published.to_rfc3339())),
+    };
+    let native = host.participant().open().unwrap();
+    let checked = source.check(&native, &offered, &id(1)).unwrap();
+    assert!(checked.early);
+    assert_eq!(
+        checked.waiting_until,
+        Timestamp::from_unix(published.unix() + 24 * 3600)
+    );
 }
 
 #[test]

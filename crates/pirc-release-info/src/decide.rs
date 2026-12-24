@@ -120,12 +120,19 @@ pub fn matching_advisories<'a>(
 }
 
 /// What `pirc-updater` counts for an install's waiting period: the Gateway, the
-/// chat node and, where a Compose install runs the `web` service, the Web app.
-/// A Gateway whose updates the updater carries out counts the same, so an offer
-/// is never ready before the updater takes it.
+/// chat node, coding nodes and, where a Compose install runs the `web` service,
+/// the Web app. The chat node and coding nodes count whether or not one is
+/// connected: the updater updates both, and its answer does not depend on what
+/// is. A Gateway whose updates the updater carries out counts the same, so the
+/// two agree on when a release is ready.
 pub fn updater_components(web_service: bool) -> &'static [Component] {
-    const ALL: [Component; 3] = [Component::Gateway, Component::Chat, Component::AppWeb];
-    if web_service { &ALL } else { &ALL[..2] }
+    const ALL: [Component; 4] = [
+        Component::Gateway,
+        Component::Chat,
+        Component::Node,
+        Component::AppWeb,
+    ];
+    if web_service { &ALL } else { &ALL[..3] }
 }
 
 /// The installation an offer is computed for, and the moment.

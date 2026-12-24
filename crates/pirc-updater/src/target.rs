@@ -342,8 +342,14 @@ mod tests {
     /// An index of `0.11.1` with one advisory of `kind` for `component`, which
     /// it fixes.
     fn advised(kind: &str, component: &str) -> ReleaseIndex {
+        advised_until(kind, component, "0.11.1", r#""fixedIn":"0.11.1","#)
+    }
+
+    /// As [`advised`], for versions below `before`; `fixed` is the advisory's
+    /// `fixedIn` member, or nothing.
+    fn advised_until(kind: &str, component: &str, before: &str, fixed: &str) -> ReleaseIndex {
         parse_index(&format!(
-            r#"{{"format":1,"updatedAt":"2026-12-01T00:00:00Z","releases":[{{"version":"0.11.1","tag":"v0.11.1","publishedAt":"{PUBLISHED}","status":"supported","prerelease":false,"summary":{{"en":"x"}}}}],"advisories":[{{"id":"PIRC-2026-0001","kind":"{kind}","severity":"high","components":["{component}"],"affected":[{{"before":"0.11.1"}}],"fixedIn":"0.11.1","publishedAt":"{PUBLISHED}","title":{{"en":"x"}},"summary":{{"en":"x"}},"action":"update","state":"active"}}]}}"#
+            r#"{{"format":1,"updatedAt":"2026-12-01T00:00:00Z","releases":[{{"version":"0.11.1","tag":"v0.11.1","publishedAt":"{PUBLISHED}","status":"supported","prerelease":false,"summary":{{"en":"x"}}}}],"advisories":[{{"id":"PIRC-2026-0001","kind":"{kind}","severity":"high","components":["{component}"],"affected":[{{"before":"{before}"}}],{fixed}"publishedAt":"{PUBLISHED}","title":{{"en":"x"}},"summary":{{"en":"x"}},"action":"update","state":"active"}}]}}"#
         ))
         .unwrap()
         .index
@@ -374,8 +380,7 @@ mod tests {
         let android = advised("security", "app-android");
         let error = choose(&android, facts(), &after(25), true).unwrap_err();
         assert!(error.contains("updates wait 48 hours"), "{error}");
-        // The chat node's counts too; a coding node's does not, though this
-        // host's may be updated with the Gateway.
+        // The chat node's counts too.
         let chat = advised("security", "chat");
         assert_eq!(
             choose(&chat, facts(), &after(25), false)
@@ -383,13 +388,53 @@ mod tests {
                 .wait_hours,
             24
         );
-        let error = choose(&advised("security", "node"), facts(), &after(25), true).unwrap_err();
-        assert!(error.contains("updates wait 48 hours"), "{error}");
         // The Gateway's counts with or without the service.
         let gateway = advised("security", "gateway");
         for web in [false, true] {
             let target = choose(&gateway, facts(), &after(25), web).unwrap();
             assert_eq!(target.wait_hours, 24);
+        }
+    }
+
+    /// Whether or not a coding node is connected: the updater cannot know, and
+    /// it updates coding nodes too.
+    #[test]
+    fn a_coding_node_security_fix_waits_24_hours() {
+        let (installed, wanted) = (v("0.11.0"), v("0.11.1"));
+        let listed = format!(
+            r#"[{{"name":"ghcr.io/mozufu/pirc-gateway","digest":"{GATEWAY}"}},{{"name":"ghcr.io/mozufu/pirc-node","digest":"{NODE}"}},{{"name":"ghcr.io/mozufu/pirc-web","digest":"{WEB}"}}]"#
+        );
+        let sha = "3".repeat(64);
+        let assets = format!(
+            r#"[{{"name":"pirc-v0.11.1-linux-x86_64.tar.gz","platform":"linux-x86_64","sha256":"{sha}","size":42}}]"#
+        );
+        let facts = || facts_with("0.11.1", true, &listed, &assets);
+        let after = |hours| ask(&installed, &wanted, at(hours));
+        let node = advised("security", "node");
+        for web in [false, true] {
+            let target = choose(&node, facts(), &after(25), web).unwrap();
+            assert_eq!((target.wait_hours, target.early), (24, false), "web {web}");
+            let error = choose(&node, facts(), &after(23), web).unwrap_err();
+            assert!(error.contains("updates wait 24 hours"), "{error}");
+        }
+        let target = choose_native(&node, facts(), &after(25), "linux-x86_64").unwrap();
+        assert_eq!((target.wait_hours, target.early), (24, false));
+
+        let kept = [
+            advised("bug", "node"),
+            // The release is affected itself: fixed later, or not yet.
+            advised_until("security", "node", "0.11.2", r#""fixedIn":"0.11.2","#),
+            advised_until("security", "node", "0.11.2", ""),
+            advised("security", "app-android"),
+            advised("security", "app-macos"),
+        ];
+        for index in kept {
+            for web in [false, true] {
+                let error = choose(&index, facts(), &after(25), web).unwrap_err();
+                assert!(error.contains("updates wait 48 hours"), "{error}");
+            }
+            let error = choose_native(&index, facts(), &after(25), "linux-x86_64").unwrap_err();
+            assert!(error.contains("updates wait 48 hours"), "{error}");
         }
     }
 

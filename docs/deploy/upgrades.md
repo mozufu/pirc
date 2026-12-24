@@ -28,11 +28,11 @@ Upgrade notes for older releases are in [historical records](../development/hist
 On a native install (a release archive run by systemd or launchd), `pirc-updater`
 updates the Gateway, the chat node and nodes on the same host to a release it checks
 on GitHub itself. An update waits 48 hours after the release was published, or 24
-when it fixes a security advisory for the Gateway or the chat node; a fix for coding
-nodes alone waits 48 hours, also where the node is updated with them. The App lists
-such an advisory all the same, and **Update now** installs it sooner. It ships in every archive as `bin/pirc-updater`. Without it,
-update by hand as in the next section. Nix and NixOS installs are updated by Nix,
-not by the updater.
+when it fixes a security advisory for the Gateway, the chat node or coding nodes,
+whether or not one is connected; a fix for the Android or macOS app alone waits 48
+hours. **Update now** installs a release sooner. The updater ships in every archive
+as `bin/pirc-updater`. Without it, update by hand as in the next section. Nix and
+NixOS installs are updated by Nix, not by the updater.
 
 **Layout.** The updater needs the archive unpacked as `<root>/releases/<version>/`
 with a link `<root>/current` to it, and every unit or LaunchAgent must start its

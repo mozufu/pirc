@@ -125,9 +125,10 @@ fn updated_by_pirc_updater(updater_socket: bool, install_kind: &str) -> bool {
 
 /// The components whose security advisories shorten an offer's waiting period
 /// (P28). Where `pirc-updater` carries out the update, those it counts
-/// (`updater_components`), so its plan agrees with the offer. Elsewhere the
-/// owner updates what runs: the Gateway, the Web app where the Compose `web`
-/// service serves it, and a node or a chat node for each kind connected.
+/// (`updater_components`), connected or not, so its plan agrees with the
+/// offer. Elsewhere the owner updates what runs: the Gateway, the Web app
+/// where the Compose `web` service serves it, and a node or a chat node for
+/// each kind connected.
 /// The advisories that apply to the install are matched by the clients, against
 /// every connected node either way.
 fn components(app: &App) -> Vec<Component> {
