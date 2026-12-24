@@ -358,6 +358,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get questionLanguageUnknown => '不確定變更是否送達 Gateway，已重新讀取目前的設定。';
 
   @override
+  String get compactionGroup => '對話壓縮';
+
+  @override
+  String get compactionPercent => '對話用到多少就自動壓縮';
+
+  @override
+  String compactionPercentValue(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get compactionPercentNote =>
+      '以模型的上下文長度計算。調低比較省錢，但更常壓縮、容易忘記細節；調高記得比較多，但每次請求都比較貴。agent 下次啟動起套用。';
+
+  @override
+  String get compactionPercentLoading => '正在載入設定';
+
+  @override
+  String get compactionPercentSaving => '正在儲存';
+
+  @override
+  String get compactionPercentLoadFailed => '無法讀取這個設定。';
+
+  @override
+  String get compactionPercentOffline => '連線到 Gateway 後才能變更。';
+
+  @override
+  String get compactionPercentSaveFailed => '變更沒有儲存。';
+
+  @override
+  String get compactionPercentUnknown => '不確定變更是否送達 Gateway，已重新讀取目前的設定。';
+
+  @override
   String get appearance => '外觀';
 
   @override

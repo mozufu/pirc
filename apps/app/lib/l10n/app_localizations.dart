@@ -734,6 +734,66 @@ abstract class AppLocalizations {
   /// **'Not sure the change reached the Gateway. The current setting was read again.'**
   String get questionLanguageUnknown;
 
+  /// No description provided for @compactionGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Compaction'**
+  String get compactionGroup;
+
+  /// No description provided for @compactionPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact automatically at'**
+  String get compactionPercent;
+
+  /// No description provided for @compactionPercentValue.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}%'**
+  String compactionPercentValue(int percent);
+
+  /// No description provided for @compactionPercentNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Share of the context window. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.'**
+  String get compactionPercentNote;
+
+  /// No description provided for @compactionPercentLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading the setting'**
+  String get compactionPercentLoading;
+
+  /// No description provided for @compactionPercentSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get compactionPercentSaving;
+
+  /// No description provided for @compactionPercentLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This setting could not be read.'**
+  String get compactionPercentLoadFailed;
+
+  /// No description provided for @compactionPercentOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Can be changed when the Gateway is reachable.'**
+  String get compactionPercentOffline;
+
+  /// No description provided for @compactionPercentSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The change was not saved.'**
+  String get compactionPercentSaveFailed;
+
+  /// No description provided for @compactionPercentUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the change reached the Gateway. The current setting was read again.'**
+  String get compactionPercentUnknown;
+
   /// No description provided for @appearance.
   ///
   /// In en, this message translates to:

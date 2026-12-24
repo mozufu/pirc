@@ -366,6 +366,41 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not sure the change reached the Gateway. The current setting was read again.';
 
   @override
+  String get compactionGroup => 'Compaction';
+
+  @override
+  String get compactionPercent => 'Compact automatically at';
+
+  @override
+  String compactionPercentValue(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get compactionPercentNote =>
+      'Share of the context window. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.';
+
+  @override
+  String get compactionPercentLoading => 'Loading the setting';
+
+  @override
+  String get compactionPercentSaving => 'Saving';
+
+  @override
+  String get compactionPercentLoadFailed => 'This setting could not be read.';
+
+  @override
+  String get compactionPercentOffline =>
+      'Can be changed when the Gateway is reachable.';
+
+  @override
+  String get compactionPercentSaveFailed => 'The change was not saved.';
+
+  @override
+  String get compactionPercentUnknown =>
+      'Not sure the change reached the Gateway. The current setting was read again.';
+
+  @override
   String get appearance => 'Appearance';
 
   @override

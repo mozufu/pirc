@@ -226,6 +226,23 @@
   "questionLanguageOffline": "Can be changed when the Gateway is reachable.",
   "questionLanguageSaveFailed": "The change was not saved.",
   "questionLanguageUnknown": "Not sure the change reached the Gateway. The current setting was read again.",
+  "compactionGroup": "Compaction",
+  "compactionPercent": "Compact automatically at",
+  "compactionPercentValue": "{percent}%",
+  "@compactionPercentValue": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "compactionPercentNote": "Share of the context window. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.",
+  "compactionPercentLoading": "Loading the setting",
+  "compactionPercentSaving": "Saving",
+  "compactionPercentLoadFailed": "This setting could not be read.",
+  "compactionPercentOffline": "Can be changed when the Gateway is reachable.",
+  "compactionPercentSaveFailed": "The change was not saved.",
+  "compactionPercentUnknown": "Not sure the change reached the Gateway. The current setting was read again.",
   "appearance": "Appearance",
   "appearanceSystem": "Follow the system",
   "appearanceLight": "Light",

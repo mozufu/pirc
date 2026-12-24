@@ -45,6 +45,10 @@ Map<String, Object?> capabilitiesJson({
   /// (`features.agentPreferences`, version 1).
   bool agentPreferences = false,
 
+  /// The Gateway also keeps the share of the context window to compact at
+  /// (`features.agentPreferences`, version 2).
+  bool compactionPercent = false,
+
   /// Both of a pot's limits may be turned off (`features.potNoLimits`).
   bool potNoLimits = false,
 
@@ -75,8 +79,12 @@ Map<String, Object?> capabilitiesJson({
       'attachmentRetentionDays': 7,
     },
     'pots': {'supported': true, 'enabled': true, 'version': 1},
-    if (agentPreferences)
-      'agentPreferences': {'supported': true, 'enabled': true, 'version': 1},
+    if (agentPreferences || compactionPercent)
+      'agentPreferences': {
+        'supported': true,
+        'enabled': true,
+        'version': compactionPercent ? 2 : 1,
+      },
     if (claudeCode)
       'claudeCode': {'supported': true, 'enabled': false, 'version': 1},
     if (pendingProposals)

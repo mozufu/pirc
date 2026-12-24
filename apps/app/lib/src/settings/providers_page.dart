@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'add_provider_dialog.dart';
 import 'claude_code_section.dart';
+import 'compaction_percent_group.dart';
 import 'devices_page.dart' show AccessCard;
 import 'edit_models_dialog.dart';
 import 'management_access.dart';
@@ -174,6 +175,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
           title: l10n.capabilityProviders,
           icon: LucideIcons.cpu,
         ),
+        // Kept apart from the providers, so it needs no management access.
+        const CompactionPercentGroup(),
       ],
       AsyncValue(:final value?) => [
         GroupLabel(l10n.providersDefaultModel),
@@ -187,6 +190,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             goneModelNote(l10n, gone.why, gone.provider, [gone.id]),
             error: true,
           ),
+        const CompactionPercentGroup(),
         GroupLabel(l10n.providersList),
         GroupedList(
           children: [
