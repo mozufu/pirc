@@ -30,6 +30,12 @@ class AgentPreferencesApi {
 
   static const _path = '/api/agent-preferences';
 
+  /// The lowest and highest share of a model's context window the owner can
+  /// choose to compact at, in percent, and the step between two choices.
+  static const compactionPercentMin = 50;
+  static const compactionPercentMax = 95;
+  static const compactionPercentStep = 5;
+
   /// The saved language; null when it is one this app does not know.
   Future<QuestionLanguage?> questionLanguage() async =>
       QuestionLanguage.fromWire(
@@ -39,5 +45,16 @@ class AgentPreferencesApi {
   /// Agents that start from now on ask in [language].
   Future<void> setQuestionLanguage(QuestionLanguage language) async {
     await api.put(_path, {'questionLanguage': language.wire});
+  }
+
+  /// The saved share of the context window, in percent, at which conversations
+  /// are compacted; null when the answer holds no number. Only a Gateway with
+  /// `features.agentPreferences` version 2 keeps it.
+  Future<int?> compactionPercent() async =>
+      number(field(await api.get(_path), 'compactionPercent'));
+
+  /// Agents that start from now on compact at [percent] of the context window.
+  Future<void> setCompactionPercent(int percent) async {
+    await api.put(_path, {'compactionPercent': percent});
   }
 }

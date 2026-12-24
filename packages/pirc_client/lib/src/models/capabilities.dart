@@ -202,4 +202,12 @@ class Capabilities {
     final version = agentPreferences.version;
     return agentPreferences.usable && version != null && version >= 1;
   }
+
+  /// Whether the Gateway keeps the share of the context window at which
+  /// conversations are compacted (`features.agentPreferences` version 2 or
+  /// later). A missing, below 2 or malformed version counts as no.
+  bool get supportsCompactionPercent {
+    final version = agentPreferences.version;
+    return agentPreferences.usable && version != null && version >= 2;
+  }
 }
