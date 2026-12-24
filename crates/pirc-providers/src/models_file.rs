@@ -249,6 +249,7 @@ pub fn load_models_file(
         default_model,
         inference: None,
         question_language: None,
+        compaction_percent: None,
     }))
 }
 
@@ -359,6 +360,7 @@ pub fn public_models(models: &Models) -> Models {
         default_model: models.default_model.clone(),
         inference: None,
         question_language: None,
+        compaction_percent: None,
     }
 }
 

@@ -28,6 +28,28 @@ pub struct Models {
         deserialize_with = "known_language"
     )]
     pub question_language: Option<QuestionLanguage>,
+    /// The owner's choice of how full a model's context window gets before a
+    /// conversation is compacted, in percent. Sent like the language: absent
+    /// for [`COMPACTION_PERCENT_DEFAULT`], and from a gateway without the
+    /// setting. A node clamps it to the allowed range.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "whole_number"
+    )]
+    pub compaction_percent: Option<u64>,
+}
+
+/// The lowest and highest share of the context window the owner can choose,
+/// the step between two choices, and the share used without a choice.
+pub const COMPACTION_PERCENT_MIN: u64 = 50;
+pub const COMPACTION_PERCENT_MAX: u64 = 95;
+pub const COMPACTION_PERCENT_STEP: u64 = 5;
+pub const COMPACTION_PERCENT_DEFAULT: u64 = 80;
+
+/// Anything but a whole number reads as absent, not as a broken catalog.
+fn whole_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    Ok(Option::<serde_json::Value>::deserialize(deserializer)?.and_then(|value| value.as_u64()))
 }
 
 /// The language agents ask the owner questions in.
@@ -91,6 +113,23 @@ mod tests {
     use super::*;
     use crate::round_trip;
     use serde_json::json;
+
+    #[test]
+    fn the_compaction_percent_is_optional_and_never_breaks_the_catalog() {
+        let read = |models: serde_json::Value| {
+            serde_json::from_value::<Models>(models)
+                .unwrap()
+                .compaction_percent
+        };
+        assert_eq!(read(json!({})), None);
+        assert_eq!(read(json!({ "compactionPercent": null })), None);
+        for other in [json!("70"), json!(70.5), json!(-1), json!({})] {
+            assert_eq!(read(json!({ "compactionPercent": other })), None);
+        }
+        // Out of range is read as sent, for the node to clamp.
+        assert_eq!(read(json!({ "compactionPercent": 1000 })), Some(1000));
+        round_trip::<Models>(&json!({ "providers": {}, "compactionPercent": 70 })).unwrap();
+    }
 
     #[test]
     fn keeps_provider_order_and_hides_secrets_from_debug() {

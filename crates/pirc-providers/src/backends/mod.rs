@@ -1036,6 +1036,7 @@ fn merge(baseline: &Models, state: &DiskState) -> Models {
         default_model,
         inference: None,
         question_language: None,
+        compaction_percent: None,
     }
 }
 

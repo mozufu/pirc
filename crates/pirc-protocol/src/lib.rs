@@ -40,8 +40,10 @@ pub use link::{
 };
 pub use mode::{Mode, ModeId};
 pub use models::{
-    InferenceConfig, Model, ModelApi, ModelCost, ModelRef, Models, PriceTier, Provider,
-    QuestionLanguage, REMOVED_SIGN_IN_MESSAGE, REMOVED_SIGN_IN_PROVIDER, ThinkingLevel, TokenRates,
+    COMPACTION_PERCENT_DEFAULT, COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN,
+    COMPACTION_PERCENT_STEP, InferenceConfig, Model, ModelApi, ModelCost, ModelRef, Models,
+    PriceTier, Provider, QuestionLanguage, REMOVED_SIGN_IN_MESSAGE, REMOVED_SIGN_IN_PROVIDER,
+    ThinkingLevel, TokenRates,
 };
 pub use reader::{ReaderDigest, ReaderError};
 pub use repo::{REPO_MAX_CHARS, normalize_origin, valid_repo};

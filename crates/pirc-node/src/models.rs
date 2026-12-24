@@ -29,6 +29,7 @@ impl ModelStore {
                 default_model: None,
                 inference: None,
                 question_language: None,
+                compaction_percent: None,
             }),
         }
     }
@@ -89,6 +90,7 @@ mod tests {
                 token: "x".into(),
             }),
             question_language: None,
+            compaction_percent: None,
         };
         gateway.default_model = None;
         store.set(gateway, store.inference());

@@ -154,11 +154,12 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "version": 1,
             },
             // Version 1: the language agents ask questions in
-            // (`GET|PUT /api/agent-preferences`).
+            // (`GET|PUT /api/agent-preferences`). Version 2 adds
+            // `compactionPercent` there, and a `PUT` may hold either field.
             "agentPreferences": {
                 "supported": true,
                 "enabled": true,
-                "version": 1,
+                "version": 2,
             },
             "environmentSwitching": {
                 "supported": true,
