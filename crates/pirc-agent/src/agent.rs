@@ -2442,10 +2442,9 @@ impl Agent {
             .is_none()
             && let Ok(r) = self.resolve_model(None)
         {
-            settings.reserve_tokens = settings
-                .reserve_tokens
-                .min(r.model.context_window / 4)
-                .max(r.model.max_tokens);
+            // The default reserve only sets the auto-compaction threshold; it
+            // never forces the model's output cap into the reserve.
+            settings.reserve_tokens = settings.reserve_tokens.min(r.model.context_window / 4);
         }
         settings
     }
@@ -2488,8 +2487,7 @@ impl Agent {
         let budget = compaction::main_budget(self, &resolved, &settings);
         let basis = compaction::request_identity(&resolved, &budget);
         let used = compaction::input_tokens(self);
-        let threshold = budget.input;
-        if used <= threshold {
+        if used <= budget.input {
             return Ok(());
         }
         let result = self
@@ -2527,11 +2525,19 @@ impl Agent {
             }
             if error == "Nothing to compact" {
                 // There is nothing to summarise, and the request still does
-                // not fit: the window itself is too small for the reserve,
-                // the system prompt and the tool definitions.
+                // not fit: the window itself is too small for the compaction
+                // reserve, safety margin, system prompt and tools.
+                let reserved = budget.window.saturating_sub(budget.input);
+                let advice = if budget.reserve
+                    > compaction::main_safety_margin(budget.window).saturating_add(1)
+                {
+                    ", or lower the compaction reserveTokens"
+                } else {
+                    ""
+                };
                 return Err(format!(
-                    "The model's context window ({} tokens) is too small: {} are reserved for the reply and compaction, which leaves {} tokens for the request, and the system prompt, tool definitions and conversation need {used}. Use a model with a larger context window, or lower its maxTokens.",
-                    budget.window, budget.reserve, budget.input
+                    "The model's context window ({} tokens) is too small: {} are reserved for automatic compaction and output headroom, which leaves {} tokens for the request, and the system prompt, tool definitions and conversation need {used}. Use a model with a larger context window{}.",
+                    budget.window, reserved, budget.input, advice
                 ));
             }
             return Err(format!("Automatic compaction stopped: {error}"));
@@ -2713,6 +2719,34 @@ impl Agent {
             } else {
                 ThinkingLevel::Off
             };
+            let estimate = compaction::request_input(self, &messages);
+            let explicit_max_tokens = options.max_tokens.filter(|n| *n > 0);
+            let max_tokens = if options.refresh_prompt {
+                let settings = self.compaction_settings();
+                let budget = compaction::main_budget(self, &resolved, &settings);
+                let used = estimate.max(compaction::input_tokens(self));
+                if settings.enabled && used > budget.input {
+                    return Err("Main request exceeds the effective context budget".into());
+                }
+                let Some(limit) = compaction::main_output_limit(
+                    budget.window,
+                    budget.output,
+                    explicit_max_tokens,
+                    used,
+                ) else {
+                    return Err("Main request exceeds the effective context budget".into());
+                };
+                // Let providers keep their implicit model cap when the whole
+                // cap fits; send a request cap only when one was explicit or
+                // the room left reduces it.
+                if explicit_max_tokens.is_some() || limit < budget.output {
+                    Some(limit)
+                } else {
+                    None
+                }
+            } else {
+                explicit_max_tokens
+            };
             let request = StreamRequest {
                 purpose: pirc_protocol::RequestPurpose::Turn,
                 provider_name: resolved.provider_name.clone(),
@@ -2724,7 +2758,7 @@ impl Agent {
                 thinking,
                 session_id: self.store.borrow().session_id(),
                 signal: signal.clone(),
-                max_tokens: options.max_tokens.filter(|n| *n > 0),
+                max_tokens,
                 tool_choice: options.tool_choice,
             };
             let progress = options.progress;
@@ -2737,13 +2771,6 @@ impl Agent {
                     self.with_run_loop(|run_loop| run_loop.delta(delta));
                 }
             };
-            let estimate = compaction::request_input(self, &request.messages);
-            if options.refresh_prompt
-                && estimate.max(compaction::input_tokens(self))
-                    > compaction::main_budget(self, &resolved, &self.compaction_settings()).input
-            {
-                return Err("Main request exceeds the effective context budget".into());
-            }
             let mut message = stream_fn.stream(request, &mut on_delta).await;
             if self
                 .last_context

@@ -8,7 +8,7 @@
 //! actual usage; a request whose outcome or charge is unknown keeps its upper
 //! bound counted instead.
 
-use pirc_protocol::{AssistantMessage, InferenceRequest, StopReason, Usage};
+use pirc_protocol::{AssistantMessage, InferenceRequest, ModelApi, StopReason, Usage};
 use pirc_providers::{ModelCost, TokenRates};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
@@ -66,29 +66,46 @@ pub fn input_bound(request: &InferenceRequest) -> i64 {
 
 /// The request's output limit, or the model's largest possible answer.
 fn output_limit(app: &AppState, request: &InferenceRequest) -> i64 {
-    if let Some(limit) = request.max_tokens.filter(|limit| *limit > 0) {
-        return limit as i64;
-    }
     let merged = app.backends.merged();
-    let from_backend = merged
-        .providers
-        .get(&request.provider_name)
-        .and_then(|provider| {
-            provider
-                .models
-                .iter()
-                .find(|model| model.id == request.model_id)
-        })
-        .map(|model| model.max_tokens);
-    let from_catalog = pirc_providers::catalog_providers()
+    if let Some((provider, model)) =
+        merged
+            .providers
+            .get(&request.provider_name)
+            .and_then(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.id == request.model_id)
+                    .map(|model| (provider, model))
+            })
+    {
+        // The Codex wire API never sends an output cap, so its requests stay
+        // bounded by the model's configured limit rather than a smaller
+        // request cap. A model-level API overrides its provider's route.
+        let uncapped_codex = model.api.unwrap_or(provider.api) == ModelApi::OpenaiCodexResponses;
+        if !uncapped_codex && let Some(limit) = request.max_tokens.filter(|limit| *limit > 0) {
+            return limit as i64;
+        }
+        return if model.max_tokens > 0 {
+            model.max_tokens as i64
+        } else {
+            32_000
+        };
+    }
+    // An unknown backend keeps the conservative catalog fallback.
+    let mut from_catalog: Option<u64> = None;
+    let mut catalog_codex = false;
+    for model in pirc_providers::catalog_providers()
         .flat_map(pirc_providers::catalog_models)
         .filter(|model| model.id == request.model_id)
-        .map(|model| model.max_tokens)
-        .max();
-    from_backend
-        .or(from_catalog)
-        .filter(|limit| *limit > 0)
-        .unwrap_or(32_000) as i64
+    {
+        from_catalog = Some(from_catalog.map_or(model.max_tokens, |max| max.max(model.max_tokens)));
+        catalog_codex |= model.api == ModelApi::OpenaiCodexResponses;
+    }
+    if !catalog_codex && let Some(limit) = request.max_tokens.filter(|limit| *limit > 0) {
+        return limit as i64;
+    }
+    from_catalog.filter(|limit| *limit > 0).unwrap_or(32_000) as i64
 }
 
 /// The price money caps use: billed API cost, or the API-equivalent estimate

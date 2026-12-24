@@ -43,6 +43,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- A model whose output limit is about as large as its context window can be used. A reply is limited to the room the conversation leaves, less a small margin, instead of keeping the whole output limit free.
+- Chinese, Japanese and Korean text counts as at least one token per character when pirc estimates whether a conversation still fits the model.
 - A model request that could not reach the node's inference socket, and so was never sent, is tried again instead of ending the run.
 - A model provider's HTTP status is no longer lost when it refuses a request, so a busy or failing provider (408, 409, 429, 5xx) is tried again or its fallback model used.
 - New work of a pot takes its budget from the day and month of the Gateway's time zone, as the budget check does, not from those of UTC.

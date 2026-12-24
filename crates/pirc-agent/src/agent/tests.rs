@@ -1139,26 +1139,344 @@ fn a_trusted_notice_with_an_id_is_applied_once_even_after_a_restart() {
     assert_eq!(count(&restarted), 2);
 }
 
-/// A model whose context window cannot hold the reserve and the first request
-/// ends the run with an error that says so, naming the window, instead of an
-/// automatic compaction that has nothing to compact.
+/// Records a main request's wire output cap without sharing the scripted
+/// fixture.
+#[derive(Default)]
+struct CapStream {
+    agent: RefCell<Weak<Agent>>,
+    max_tokens: RefCell<Vec<Option<u64>>>,
+}
+
+impl crate::stream::StreamFn for CapStream {
+    fn stream<'a>(
+        &'a self,
+        request: StreamRequest,
+        _on_delta: &'a mut dyn FnMut(&pirc_protocol::AssistantDelta),
+    ) -> LocalBoxFuture<'a, AssistantMessage> {
+        Box::pin(async move {
+            let agent = self.agent.borrow().upgrade().unwrap();
+            self.max_tokens.borrow_mut().push(request.max_tokens);
+            let mut reply = agent.empty_assistant();
+            reply.provider = request.provider_name;
+            reply.model = request.model.id;
+            reply.content = vec![reply_text("Done.")];
+            reply.stop_reason = StopReason::Stop;
+            reply
+        })
+    }
+}
+
+fn cap_agent(
+    dir: &std::path::Path,
+    features: Value,
+    window: u64,
+    model_cap: u64,
+    emit: Option<crate::rpc::Write>,
+) -> (Rc<Agent>, Rc<CapStream>) {
+    let stream = Rc::new(CapStream::default());
+    let mut config = crate::tools::testing::config(&dir.display().to_string(), features);
+    let language = config.models.question_language;
+    config.models = serde_json::from_value(json!({
+        "providers": {"fake": {"api": "openai-completions", "baseUrl": "https://example.test",
+            "models": [{"id": "main", "contextWindow": window, "maxTokens": model_cap}]}},
+        "defaultModel": {"provider": "fake", "id": "main"}
+    }))
+    .unwrap();
+    config.models.question_language = language;
+    let workspace = config.workspace.clone();
+    let agent = Agent::new(AgentOptions {
+        store: SessionStore::open(dir.join("session"), &workspace).unwrap(),
+        config,
+        capabilities: Default::default(),
+        role: None,
+        emit: emit.unwrap_or_else(|| Rc::new(|_| {})),
+        ui: Rc::new(crate::tools::testing::TestUi::default()),
+        has_ui: false,
+        tools: Vec::new(),
+        features: Vec::new(),
+        acquire_write: None,
+        allowed_tools: None,
+        stream_override: Some(stream.clone()),
+    });
+    *stream.agent.borrow_mut() = Rc::downgrade(&agent);
+    (agent, stream)
+}
+
+/// The default reserve is the auto-compaction threshold only, and a main
+/// request keeps the output room the window and model cap leave it.
 #[tokio::test]
-async fn a_context_window_too_small_for_the_reserve_is_named() {
+async fn main_requests_keep_long_output_room_across_window_and_model_caps() {
+    for (window, model_cap, reserve, handoff_output) in [
+        (128_000, 128_000, 16_384, 8_192),
+        (8_192, 8_192, 2_048, 2_048),
+        (272_000, 128_000, 16_384, 8_192),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let (agent, stream) = cap_agent(dir.path(), json!({}), window, model_cap, None);
+                let settings = agent.compaction_settings();
+                assert_eq!(settings.reserve_tokens, reserve, "{window}/{model_cap}");
+                let resolved = agent.resolve_model(None).unwrap();
+                let budget = crate::compaction::main_budget(&agent, &resolved, &settings);
+                assert_eq!(budget.reserve, reserve);
+                assert_eq!(budget.input, window - reserve);
+                // Handoff and other purposes keep their budgets.
+                assert_eq!(budget.handoff_output, handoff_output);
+                assert_eq!(budget.handoff_input, window - handoff_output - 512);
+                run_prompt(&agent, "Hello").await;
+                let sent = stream.max_tokens.borrow();
+                assert_eq!(sent.len(), 1);
+                if window == 272_000 {
+                    assert_eq!(sent[0], None, "the implicit model cap fits the room");
+                } else {
+                    let limit = sent[0].expect("the room reduces the model cap");
+                    assert!(
+                        limit > 0 && limit < model_cap && limit <= window,
+                        "{window}/{model_cap}: {limit}"
+                    );
+                    assert!(
+                        limit > reserve,
+                        "{window}/{model_cap}: output is not limited to the compaction reserve"
+                    );
+                }
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn main_request_estimates_cjk_and_reserves_safety_margin() {
+    for (window, model_cap, pattern, repeats, scalars, margin) in [
+        (128_000, 128_000, "你好世界", 10_000, 40_000, 4_096),
+        (8_192, 8_192, "你好こんにちは안녕하세요", 200, 2_400, 512),
+        (1_024, 1_024, "你好世界", 20, 80, 64),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let (agent, stream) = cap_agent(dir.path(), json!({}), window, model_cap, None);
+                let prefix = crate::compaction::request_input(&agent, &[]);
+                let prompt = pattern.repeat(repeats);
+                assert_eq!(prompt.chars().count() as u64, scalars);
+                let effective_input = crate::compaction::request_input(
+                    &agent,
+                    &[Message::User {
+                        content: UserContent::Text(prompt.clone()),
+                        timestamp: 0,
+                    }],
+                );
+                assert!(
+                    effective_input >= prefix + scalars,
+                    "{window} CJK estimate: {effective_input} < {prefix} + {scalars}"
+                );
+                run_prompt(&agent, &prompt).await;
+                let sent = stream.max_tokens.borrow();
+                assert_eq!(sent.len(), 1);
+                let limit = sent[0].expect("the room reduces the model cap");
+                assert!(limit > 0 && limit < model_cap, "{window}: {limit}");
+                assert!(
+                    effective_input + limit <= window - margin,
+                    "{window}: effective input {effective_input} + limit {limit} \
+                     exceeds window - {margin}"
+                );
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn calibrated_input_counts_cjk_appended_after_reported_usage() {
     let dir = tempfile::tempdir().unwrap();
-    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (agent, _stream) = cap_agent(dir.path(), json!({}), 128_000, 128_000, None);
+            let mut response = agent.empty_assistant();
+            response.provider = "fake".into();
+            response.model = "main".into();
+            response.content = vec![reply_text("ok")];
+            response.stop_reason = StopReason::Stop;
+            let mut usage = empty_usage();
+            usage.input = 100_000;
+            usage.output = 10;
+            usage.total_tokens = 100_010;
+            response.usage = usage;
+            agent
+                .append_entry(EntryData::Message(Message::Assistant(response.clone())))
+                .unwrap();
+            let resolved = agent.resolve_model(None).unwrap();
+            *agent.usage_context.borrow_mut() = Some(crate::compaction::UsageContext {
+                message: response,
+                prefix: serde_json::json!([agent.system_prompt(), agent.tool_specs()]).to_string(),
+                identity: crate::compaction::route_identity(&resolved),
+                estimated_input: 1_000,
+            });
+            let appended = "后加的中文".repeat(500);
+            agent
+                .append_entry(EntryData::Message(Message::User {
+                    content: UserContent::Text(appended),
+                    timestamp: 2,
+                }))
+                .unwrap();
+            let tokens = crate::compaction::input_tokens(&agent);
+            assert!(
+                tokens >= 100_010 + 2_500,
+                "calibrated input must count CJK appended after reported usage: {tokens}"
+            );
+        })
+        .await;
+}
+
+struct CjkTool {
+    description: String,
+    parameters: Map<String, Value>,
+}
+
+impl Tool for CjkTool {
+    fn name(&self) -> &str {
+        "read"
+    }
+    fn description(&self) -> &str {
+        &self.description
+    }
+    fn parameters(&self) -> &Map<String, Value> {
+        &self.parameters
+    }
+    fn execute<'a>(
+        &'a self,
+        _args: Map<String, Value>,
+        _ctx: ToolContext,
+    ) -> LocalBoxFuture<'a, Result<ToolResult, String>> {
+        Box::pin(async { Ok(ToolResult::text("ok")) })
+    }
+}
+
+#[tokio::test]
+async fn main_request_estimate_counts_cjk_in_system_prompt_and_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.models = serde_json::from_value(json!({
+        "providers": {"fake": {"api": "openai-completions", "baseUrl": "https://example.test",
+            "models": [{"id": "main", "contextWindow": 128_000, "maxTokens": 128_000}]}},
+        "defaultModel": {"provider": "fake", "id": "main"}
+    }))
+    .unwrap();
+    config.system_prompt = vec![crate::context::PromptSection::new(
+        "base",
+        "Base",
+        "built-in",
+        "系统提示".repeat(100),
+    )];
+    let parameters = json!({
+        "type": "object",
+        "description": "文件路径参数",
+        "properties": {"路径": {"type": "string", "description": "文件"}}
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let workspace = config.workspace.clone();
+    let tool = Rc::new(CjkTool {
+        description: "读取中文文件".repeat(50),
+        parameters,
+    });
+    let agent = Agent::new(AgentOptions {
+        store: SessionStore::open(dir.path().join("session"), &workspace).unwrap(),
+        config,
+        capabilities: Default::default(),
+        role: None,
+        emit: Rc::new(|_| {}),
+        ui: Rc::new(crate::tools::testing::TestUi::default()),
+        has_ui: false,
+        tools: vec![tool],
+        features: Vec::new(),
+        acquire_write: None,
+        allowed_tools: None,
+        stream_override: None,
+    });
+    assert!(agent.tool_specs().iter().any(|tool| tool.name == "read"));
+    let estimate = crate::compaction::request_input(&agent, &[]);
+    // 4 * 100 system prompt scalars + 6 * 50 tool description scalars.
+    assert!(
+        estimate >= 700,
+        "system prompt and tool descriptions must count CJK scalars: {estimate}"
+    );
+}
+
+#[tokio::test]
+async fn a_main_request_keeps_an_explicit_positive_output_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (agent, stream) = cap_agent(dir.path(), json!({}), 272_000, 128_000, None);
+            let reply = agent
+                .stream(
+                    &agent.system_prompt(),
+                    &crate::signal::AbortSignal::never(),
+                    StreamOptions {
+                        refresh_prompt: true,
+                        quiet: true,
+                        max_tokens: Some(4_096),
+                        ..StreamOptions::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(reply.stop_reason, StopReason::Stop);
+            assert_eq!(stream.max_tokens.borrow()[0], Some(4_096));
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_small_explicit_compaction_reserve_is_honored() {
+    let dir = tempfile::tempdir().unwrap();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (agent, stream) = cap_agent(
+                dir.path(),
+                json!({ "compaction": { "reserveTokens": 512 } }),
+                128_000,
+                32_000,
+                None,
+            );
+            let settings = agent.compaction_settings();
+            assert_eq!(settings.reserve_tokens, 512);
+            let resolved = agent.resolve_model(None).unwrap();
+            let budget = crate::compaction::main_budget(&agent, &resolved, &settings);
+            assert_eq!(budget.reserve, 512);
+            assert_eq!(budget.input, 128_000 - 4_096 - 1);
+            assert!(budget.input < 128_000 - 512);
+            run_prompt(&agent, "Hello").await;
+            assert_eq!(
+                stream.max_tokens.borrow()[0],
+                None,
+                "the full model cap stays implicit"
+            );
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_explicit_reserve_below_the_safety_margin_still_compacts_before_the_window_fills() {
+    let dir = tempfile::tempdir().unwrap();
     let events: Rc<RefCell<Vec<Value>>> = Rc::default();
     let seen = events.clone();
-    let mut run = ScriptedRun::new(Vec::new());
-    run.context_window = 520;
-    let local = tokio::task::LocalSet::new();
-    local
+    tokio::task::LocalSet::new()
         .run_until(async {
-            let agent = run.agent_with_emitter(
+            let (agent, stream) = cap_agent(
                 dir.path(),
-                config,
+                json!({ "compaction": { "reserveTokens": 16 } }),
+                8_192,
+                8_192,
                 Some(Rc::new(move |event: Value| seen.borrow_mut().push(event))),
             );
-            run_prompt(&agent, "Hello").await;
+            let prefix = crate::compaction::request_input(&agent, &[]);
+            let target = 8_192 - 512;
+            assert!(prefix < target);
+            let prompt = "x".repeat(((target - prefix) * 4) as usize);
+            run_prompt(&agent, &prompt).await;
+            assert!(stream.max_tokens.borrow().is_empty());
         })
         .await;
     let errors: Vec<String> = events
@@ -1170,11 +1488,146 @@ async fn a_context_window_too_small_for_the_reserve_is_named() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
         errors[0].starts_with(
-            "Agent loop crashed: The model's context window (520 tokens) is too small:"
+            "Agent loop crashed: The model's context window (8192 tokens) is too small:"
         ),
         "{}",
         errors[0]
     );
+    assert!(errors[0].contains("output headroom"), "{}", errors[0]);
+    assert!(
+        !errors[0].contains("reserveTokens"),
+        "lowering the reserve cannot help when the safety margin controls the limit: {}",
+        errors[0]
+    );
+}
+
+#[tokio::test]
+async fn disabled_auto_compaction_admits_a_request_with_positive_output_room() {
+    let dir = tempfile::tempdir().unwrap();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (agent, stream) = cap_agent(
+                dir.path(),
+                json!({ "compaction": { "enabled": false } }),
+                8_192,
+                8_192,
+                None,
+            );
+            let prefix = crate::compaction::request_input(&agent, &[]);
+            let target = 8_192 - 512 - 200;
+            assert!(prefix < target);
+            let prompt = "x".repeat(((target - prefix) * 4) as usize);
+            assert_eq!(
+                crate::compaction::request_input(
+                    &agent,
+                    &[Message::User {
+                        content: UserContent::Text(prompt.clone()),
+                        timestamp: 0,
+                    }]
+                ),
+                target
+            );
+            run_prompt(&agent, &prompt).await;
+            assert_eq!(stream.max_tokens.borrow()[0], Some(200));
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn disabled_auto_compaction_admits_one_token_after_the_safety_margin() {
+    let dir = tempfile::tempdir().unwrap();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (agent, stream) = cap_agent(
+                dir.path(),
+                json!({ "compaction": { "enabled": false } }),
+                8_192,
+                8_192,
+                None,
+            );
+            let prefix = crate::compaction::request_input(&agent, &[]);
+            let target = 8_192 - 512 - 1;
+            assert!(prefix < target);
+            let prompt = "x".repeat(((target - prefix) * 4) as usize);
+            run_prompt(&agent, &prompt).await;
+            assert_eq!(stream.max_tokens.borrow()[0], Some(1));
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn disabled_auto_compaction_refuses_a_request_without_output_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let seen = events.clone();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (agent, stream) = cap_agent(
+                dir.path(),
+                json!({ "compaction": { "enabled": false } }),
+                8_192,
+                8_192,
+                Some(Rc::new(move |event: Value| seen.borrow_mut().push(event))),
+            );
+            let prefix = crate::compaction::request_input(&agent, &[]);
+            let target = 8_192 - 512;
+            assert!(prefix < target);
+            let prompt = "x".repeat(((target - prefix) * 4) as usize);
+            run_prompt(&agent, &prompt).await;
+            assert!(stream.max_tokens.borrow().is_empty());
+        })
+        .await;
+    let errors: Vec<String> = events
+        .borrow()
+        .iter()
+        .filter(|event| event["type"] == "agent_error")
+        .filter_map(|event| event["error"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].contains("effective context budget"),
+        "{}",
+        errors[0]
+    );
+}
+
+/// A model whose context window cannot hold the reserve and the first request
+/// ends the run with an error that says so, naming the window, instead of an
+/// automatic compaction that has nothing to compact.
+#[tokio::test]
+async fn a_context_window_too_small_for_the_reserve_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let seen = events.clone();
+    let mut run = ScriptedRun::new(Vec::new());
+    run.context_window = 20;
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let agent = run.agent_with_emitter(
+                dir.path(),
+                config,
+                Some(Rc::new(move |event: Value| seen.borrow_mut().push(event))),
+            );
+            run_prompt(&agent, &"Hello ".repeat(20)).await;
+        })
+        .await;
+    let errors: Vec<String> = events
+        .borrow()
+        .iter()
+        .filter(|event| event["type"] == "agent_error")
+        .filter_map(|event| event["error"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with(
+            "Agent loop crashed: The model's context window (20 tokens) is too small:"
+        ),
+        "{}",
+        errors[0]
+    );
+    assert!(errors[0].contains("reserveTokens"), "{}", errors[0]);
     assert!(!errors[0].contains("Nothing to compact"), "{}", errors[0]);
 }
 

@@ -32,6 +32,16 @@ fn app() -> (AppState, tempfile::TempDir) {
         "work-anthropic": { "api": "anthropic-messages", "piProvider": "anthropic",
             "baseUrl": "https://api.anthropic.com", "apiKey": "key",
             "models": [{ "id": "claude-fable-5" }, { "id": "claude-haiku-5-5" }] },
+        "codex": { "api": "openai-codex-responses", "piProvider": "openai-codex",
+            "baseUrl": "https://chatgpt.com/backend-api", "apiKey": "key",
+            "models": [
+                { "id": "gpt-codex", "contextWindow": 272000, "maxTokens": 128000 },
+                { "id": "gpt-capped", "api": "openai-completions",
+                  "contextWindow": 128000, "maxTokens": 4000 }] },
+        "codex-override": { "api": "openai-responses", "piProvider": "openai",
+            "baseUrl": "https://responses.example/v1", "apiKey": "key",
+            "models": [{ "id": "gpt-codex-model", "api": "openai-codex-responses",
+                         "contextWindow": 272000, "maxTokens": 64000 }] },
         "local": { "api": "openai-completions", "baseUrl": "http://127.0.0.1:1234/v1",
             "models": [{ "id": "llama" }] },
         "custom": { "api": "openai-completions", "baseUrl": "https://llm.example/v1",
@@ -507,6 +517,49 @@ fn a_pot_request_is_reserved_admitted_and_reconciled_to_actual_usage() {
     assert_eq!(status["money"]["usedMicros"], 15_000);
     assert_eq!(status["money"]["reservedMicros"], 0);
     assert_eq!(status["money"]["remainingMicros"], 985_000);
+}
+
+#[test]
+fn an_uncapped_codex_request_reserves_the_models_output_limit() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    pot_session(&app, "remote-pot", 10_000_000, 100_000_000);
+    // Codex never sends max_output_tokens, so a main request's lower dynamic
+    // cap cannot lower the pot bound below the model's configured output.
+    let codex = inference("codex", "gpt-codex", Some(1_000));
+    let reservation = admission::begin(&app, "node", "remote-pot", &codex)
+        .unwrap()
+        .unwrap();
+    assert_eq!(reservation.tokens, admission::input_bound(&codex) + 128_000);
+    admission::cancel(&app, Some(&reservation));
+
+    // A model-level Codex route overrides its provider's wire API.
+    let overridden = inference("codex-override", "gpt-codex-model", Some(1_000));
+    let reservation = admission::begin(&app, "node", "remote-pot", &overridden)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        reservation.tokens,
+        admission::input_bound(&overridden) + 64_000
+    );
+    admission::cancel(&app, Some(&reservation));
+
+    // A model-level non-Codex override still honors the request cap.
+    let capped_override = inference("codex", "gpt-capped", Some(1_000));
+    let reservation = admission::begin(&app, "node", "remote-pot", &capped_override)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        reservation.tokens,
+        admission::input_bound(&capped_override) + 1_000
+    );
+    admission::cancel(&app, Some(&reservation));
+
+    let capped = inference("custom", "house-model", Some(1_000));
+    let reservation = admission::begin(&app, "node", "remote-pot", &capped)
+        .unwrap()
+        .unwrap();
+    assert_eq!(reservation.tokens, admission::input_bound(&capped) + 1_000);
 }
 
 #[test]

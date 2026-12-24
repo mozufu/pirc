@@ -136,11 +136,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -330,11 +326,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -573,10 +565,6 @@
             ],
             "tool_choice": {
               "type": "none"
-            },
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
             }
           }
         }
@@ -712,11 +700,7 @@
                   }
                 ]
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -2265,11 +2249,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -4559,11 +4539,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -4754,11 +4730,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -5142,11 +5114,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -5711,11 +5679,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -5914,11 +5878,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -6101,11 +6061,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -6289,11 +6245,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -6480,11 +6432,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -6671,11 +6619,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -6860,11 +6804,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -7049,11 +6989,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -7244,11 +7180,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -7475,11 +7407,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -7794,11 +7722,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -8016,11 +7940,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -8198,11 +8118,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -8394,11 +8310,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -8595,11 +8507,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -8794,11 +8702,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9015,11 +8919,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9174,11 +9074,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9333,11 +9229,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9492,11 +9384,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9651,11 +9539,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9810,11 +9694,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -9976,11 +9856,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -10158,11 +10034,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -10316,11 +10188,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -10477,11 +10345,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -10634,11 +10498,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -10792,11 +10652,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -10949,11 +10805,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -11107,11 +10959,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -11264,11 +11112,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -11427,11 +11271,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -11608,11 +11448,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],
@@ -11803,11 +11639,7 @@
                   "type": "ephemeral"
                 }
               }
-            ],
-            "thinking": {
-              "type": "enabled",
-              "budget_tokens": 1024
-            }
+            ]
           }
         }
       ],

@@ -231,9 +231,8 @@ fn anthropic_body(request: &StreamRequest<'_>) -> Map<String, Value> {
                 "output_config".to_owned(),
                 json!({ "effort": effort(request.model, request.options.thinking) }),
             );
-        } else {
-            let budget =
-                budget(request.options.thinking).min((i128::from(max_tokens) - 1).max(1024));
+        } else if max_tokens > 1024 {
+            let budget = budget(request.options.thinking).min(i128::from(max_tokens) - 1);
             body.insert(
                 "thinking".to_owned(),
                 json!({ "type": "enabled", "budget_tokens": budget }),
@@ -876,6 +875,44 @@ mod tests {
             request.options.thinking = ThinkingLevel::Off;
             assert!(!anthropic_body(&request).contains_key("thinking"));
         }
+    }
+
+    #[test]
+    fn non_adaptive_thinking_is_omitted_for_at_most_1024_output_tokens() {
+        let mut fixture = RuntimeFixture::new();
+        fixture.model.reasoning = true;
+        fixture.endpoint.compat.clear();
+        fixture.model.max_tokens = 1025;
+        for (max_tokens, expected) in [(Some(1024), None), (Some(1025), Some(1024))] {
+            let mut request = fixture.request();
+            request.options.thinking = ThinkingLevel::High;
+            request.options.max_tokens = max_tokens;
+            let body = anthropic_body(&request);
+            match expected {
+                Some(budget) => assert_eq!(
+                    body["thinking"],
+                    json!({ "type": "enabled", "budget_tokens": budget })
+                ),
+                None => assert!(!body.contains_key("thinking")),
+            }
+            assert_eq!(request.options.thinking, ThinkingLevel::High);
+        }
+        fixture.model.max_tokens = 1024;
+        {
+            let mut request = fixture.request();
+            request.options.thinking = ThinkingLevel::High;
+            assert!(!anthropic_body(&request).contains_key("thinking"));
+        }
+
+        fixture
+            .endpoint
+            .compat
+            .insert("forceAdaptiveThinking".to_owned(), json!(true));
+        let mut request = fixture.request();
+        request.options.thinking = ThinkingLevel::High;
+        let body = anthropic_body(&request);
+        assert_eq!(body["thinking"], json!({ "type": "adaptive" }));
+        assert_eq!(body["output_config"], json!({ "effort": "high" }));
     }
 
     #[test]

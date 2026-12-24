@@ -292,7 +292,9 @@ pub fn warm_cache(agent: &Rc<Agent>) {
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Budget {
     pub window: u64,
+    /// The model's configured output cap.
     pub output: u64,
+    /// The auto-compaction threshold's reserve; not a cap on a reply.
     pub reserve: u64,
     pub input: u64,
     pub handoff_output: u64,
@@ -306,17 +308,49 @@ pub fn main_budget(
 ) -> Budget {
     let window = resolved.model.context_window;
     let output = resolved.model.max_tokens;
-    let reserve = settings.reserve_tokens.max(output);
+    let reserve = settings.reserve_tokens;
     let handoff_output = 8192.min(output).min(window / 4);
     Budget {
         window,
         output,
         reserve,
-        input: window.saturating_sub(reserve),
+        input: main_input_limit(window, reserve),
         handoff_output,
         handoff_input: window.saturating_sub(handoff_output + 512),
         prefix: request_input(agent, &[]),
     }
+}
+
+/// Output headroom kept below the context window for main replies.
+pub(crate) fn main_safety_margin(window: u64) -> u64 {
+    4096.min(window / 16)
+}
+
+/// The largest input estimate that leaves positive output room after the
+/// compaction reserve and the safety margin.
+fn main_input_limit(window: u64, reserve: u64) -> u64 {
+    let protected = reserve.max(main_safety_margin(window).saturating_add(1));
+    window.saturating_sub(protected)
+}
+
+/// The main turn's output cap: the input-adjusted room left in the context
+/// window after the safety margin, the model's output limit and an explicit
+/// request cap, whichever is smallest. `None` when no positive output room
+/// remains, never zero.
+pub fn main_output_limit(
+    window: u64,
+    model_output: u64,
+    explicit: Option<u64>,
+    input: u64,
+) -> Option<u64> {
+    let cap = explicit
+        .filter(|cap| *cap > 0)
+        .map_or(model_output, |cap| model_output.min(cap));
+    let limit = window
+        .saturating_sub(input)
+        .saturating_sub(main_safety_margin(window))
+        .min(cap);
+    (limit > 0).then_some(limit)
 }
 /// Credentials never enter a persisted attempt identity.
 pub fn route_identity(resolved: &crate::agent::ResolvedModel) -> String {
@@ -357,15 +391,12 @@ pub fn request_identity(resolved: &crate::agent::ResolvedModel, budget: &Budget)
     serde_json::json!([route_identity(resolved), budget]).to_string()
 }
 pub fn request_input(agent: &Agent, messages: &[Message]) -> u64 {
-    let prefix = Message::User {
-        content: pirc_protocol::UserContent::Text(format!(
-            "{}{}",
-            agent.system_prompt(),
-            serde_json::to_string(&agent.tool_specs()).unwrap_or_default()
-        )),
-        timestamp: 0,
-    };
-    estimate_tokens(&prefix)
+    let prefix_units = crate::messages::weighted_text_units(&agent.system_prompt()).saturating_add(
+        crate::messages::weighted_text_units(
+            &serde_json::to_string(&agent.tool_specs()).unwrap_or_default(),
+        ),
+    );
+    crate::messages::units_to_tokens(prefix_units)
         + crate::agent::sanitize_history(messages)
             .iter()
             .map(estimate_tokens)
@@ -429,7 +460,7 @@ pub fn input_tokens(agent: &Agent) -> u64 {
 mod tests {
     use serde_json::json;
 
-    use super::CompactionSettings;
+    use super::{CompactionSettings, main_input_limit, main_output_limit};
 
     #[test]
     fn settings_take_typed_values_and_ignore_the_rest() {
@@ -452,5 +483,60 @@ mod tests {
             CompactionSettings::from_features(none.as_object().unwrap()),
             defaults
         );
+    }
+
+    #[test]
+    fn the_main_output_limit_reserves_a_safety_margin_before_capping() {
+        // 128k keeps min(4096, 128000 / 16) = 4096 tokens of margin.
+        assert_eq!(
+            main_output_limit(128_000, 128_000, None, 1_000),
+            Some(122_904)
+        );
+        // 8k keeps min(4096, 8192 / 16) = 512 tokens of margin.
+        assert_eq!(main_output_limit(8_192, 8_192, None, 1_000), Some(6_680));
+        // 272k/128k keeps the full model cap for a short prompt.
+        assert_eq!(
+            main_output_limit(272_000, 128_000, None, 1_000),
+            Some(128_000)
+        );
+        // The room left can be smaller than the model cap.
+        assert_eq!(
+            main_output_limit(128_000, 128_000, None, 120_000),
+            Some(3_904)
+        );
+        // An explicit request cap can lower it.
+        assert_eq!(
+            main_output_limit(272_000, 128_000, Some(1_024), 1_000),
+            Some(1_024)
+        );
+        assert_eq!(
+            main_output_limit(8_192, 8_192, Some(1_024), 7_000),
+            Some(680)
+        );
+        assert_eq!(
+            main_output_limit(8_192, 8_192, Some(1_024), 6_000),
+            Some(1_024)
+        );
+        // Positive room after the margin is required; zero is never a cap.
+        assert_eq!(main_output_limit(128_000, 128_000, None, 123_903), Some(1));
+        assert_eq!(main_output_limit(128_000, 128_000, None, 123_904), None);
+        assert_eq!(main_output_limit(128_000, 128_000, None, 128_000), None);
+        assert_eq!(main_output_limit(128_000, 128_000, None, 128_001), None);
+        assert_eq!(main_output_limit(8_192, 8_192, None, 7_679), Some(1));
+        assert_eq!(main_output_limit(8_192, 8_192, None, 7_680), None);
+        // A small window scales its margin down to window / 16.
+        assert_eq!(main_output_limit(100, 100, None, 93), Some(1));
+        assert_eq!(main_output_limit(100, 100, None, 94), None);
+        assert_eq!(main_output_limit(16, 16, None, 14), Some(1));
+        assert_eq!(main_output_limit(16, 16, None, 15), None);
+    }
+
+    #[test]
+    fn the_main_input_limit_floors_a_small_explicit_reserve_at_the_safety_margin() {
+        assert_eq!(main_input_limit(128_000, 16_384), 111_616);
+        assert_eq!(main_input_limit(8_192, 2_048), 6_144);
+        assert_eq!(main_input_limit(128_000, 512), 123_903);
+        assert_eq!(main_input_limit(8_192, 512), 7_679);
+        assert_eq!(main_input_limit(8_192, 0), 7_679);
     }
 }
