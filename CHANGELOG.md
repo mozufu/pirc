@@ -43,6 +43,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- A model request that could not reach the node's inference socket, and so was never sent, is tried again instead of ending the run.
+- A model provider's HTTP status is no longer lost when it refuses a request, so a busy or failing provider (408, 409, 429, 5xx) is tried again or its fallback model used.
+- New work of a pot takes its budget from the day and month of the Gateway's time zone, as the budget check does, not from those of UTC.
+- Stopping a conversation while it is being created takes effect at once. It could wait up to five seconds.
 - A node no longer stops answering when a session's memory is written at the same moment a command is sent to its agent: the two could wait for each other for ever.
 - A node keeps at most 8 MiB of recent events per session in memory. Only their number was limited, so large tool results could add up.
 - A message with a Markdown table whose delimiter row has another number of columns than its header shows that table as text. It could not be shown at all.
