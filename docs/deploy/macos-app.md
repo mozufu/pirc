@@ -101,8 +101,9 @@ delete the item `flutter_secure_storage_service` whose account is `deviceToken`,
 ## Notifications
 
 macOS has no push here. pirc notifies you only while it is open and its window is not in
-front: a question, an approval, a budget request, a handover or a missed schedule run. Allow
-it under **Settings → Notifications** in pirc, which also has a switch for each kind.
+front: a question, a confirmation the Gateway asks for in a chat (a schedule, a calendar
+change or a memory), an approval, a budget request, a handover or a missed schedule run.
+Allow it under **Settings → Notifications** in pirc, which also has a switch for each kind.
 Closing the window quits pirc, so nothing arrives after that.
 
 ## Update
