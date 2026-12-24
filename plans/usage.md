@@ -49,6 +49,16 @@ pirc 0.11.0 needs a ledger for pot budgets and for the user and usage pages.
   computed when the model has a public API price and is shown only when the user turns
   on "show API-equivalent price"; the UI always marks it as an estimate. Subscription
   rows never have `cost_micros`.
+- **Open: prices by time of day** (noted 2026-12-24, not built). A price has no
+  hours yet. DeepSeek halves its rates outside peak hours, which are 01:00 to 04:00
+  and 06:00 to 10:00 UTC, Monday to Friday, except on Chinese public holidays
+  ([its price page](https://api-docs.deepseek.com/quick_start/pricing), read
+  2026-12-24). For `deepseek-flash` that is $0.15 and $0.60 instead of $0.30 and
+  $1.20 per million input and output tokens. The catalog holds the peak rates, so
+  estimates and money budgets are up to twice too high off-peak and never too low.
+  To settle before building it: where the hours and the holiday list come from,
+  which moment of a request decides, and that admission keeps reserving at the peak
+  rate. Whether DeepSeek models of other providers follow these hours is not checked.
 
 ## Budget admission
 
