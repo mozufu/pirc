@@ -733,13 +733,16 @@ impl RunnerManager {
                 }
                 for rpc in commands {
                     let answer = {
-                        let db = node.db.lock();
+                        let (mut inner, db) = runner.locks_for_admission(&node);
                         crate::session_creation::admission::require_sendable(
                             &db, session_id, command_id, user,
                         )?;
                         db.validate_lease(session_id, lease.0, lease.1)?;
                         runner
-                            .send_request(rpc.as_object().expect("literal RPC object").clone())
+                            .send_request_locked(
+                                &mut inner,
+                                rpc.as_object().expect("literal RPC object").clone(),
+                            )
                             .map_err(|_| ApiError::runner_unavailable("Initial settings could not be queued"))?
                     };
                     let response = answer
@@ -855,16 +858,16 @@ impl RunnerManager {
                 // miss a not-yet-sent prompt or allow a model change to retarget it.
                 let answer = if initial.is_some() {
                     // Synchronous enqueue shares the Stop fence's SQLite lock.
-                    let db = node.db.lock();
+                    let (mut inner, db) = runner.locks_for_admission(&node);
                     crate::session_creation::admission::require_sendable(
                         &db, session_id, command_id, user,
                     )?;
                     db.validate_lease(session_id, lease.0, lease.1)?;
-                    runner.send_request(rpc)?
+                    runner.send_request_locked(&mut inner, rpc)?
                 } else {
-                    let db = node.db.lock();
+                    let (mut inner, db) = runner.locks_for_admission(&node);
                     crate::execution_fences::require_open(&db, session_id)?;
-                    runner.send_request(rpc)?
+                    runner.send_request_locked(&mut inner, rpc)?
                 };
                 admission_wait = Some(lock.admission());
                 Ok(answer

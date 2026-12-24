@@ -58,6 +58,203 @@ fn answer(runner: &Arc<Runner>, request: &Value, body: Value) {
     runner.handle_value(reply).unwrap();
 }
 
+/// A request to the agent takes the store to check admission, but it must not
+/// wait for the lifecycle lock while holding the store: a memory operation
+/// holds the lifecycle lock and then takes the store. The probe locks the
+/// store while the request is held on the lifecycle lock; the test releases
+/// the lock and finishes the request before asserting.
+#[tokio::test]
+async fn request_does_not_hold_the_store_while_waiting_for_the_lifecycle_lock() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lifecycle = runner.lock();
+    let (started, started_rx) = std::sync::mpsc::channel();
+    let (finished, finished_rx) = std::sync::mpsc::channel();
+    let worker = runner.clone();
+    let thread = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("setup: a runtime");
+        let _ = started.send(());
+        let mut command = Map::new();
+        command.insert("type".into(), json!("set_thinking_level"));
+        command.insert("level".into(), json!("low"));
+        let answer = rt.block_on(worker.request(command));
+        let _ = finished.send(answer.is_ok());
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("setup: the request thread starts");
+    std::thread::sleep(Duration::from_millis(100));
+    let (probe, probe_rx) = std::sync::mpsc::channel();
+    let node = f.node.clone();
+    let probe_thread = std::thread::spawn(move || {
+        let _store = node.db.lock();
+        let _ = probe.send(());
+    });
+    let store_free = probe_rx.recv_timeout(Duration::from_secs(2)).is_ok();
+    drop(lifecycle);
+    let request = next(&mut lines).await;
+    assert_eq!(request["type"], "set_thinking_level");
+    answer(&runner, &request, json!({"success": true}));
+    let request_finished = finished_rx
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap_or(false);
+    thread.join().unwrap();
+    probe_thread.join().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+    assert!(
+        store_free,
+        "a request to the agent waits for the lifecycle lock while holding the store"
+    );
+    assert!(request_finished, "setup: the request did not finish");
+}
+
+/// A request waiting for the store must not hold the lifecycle lock: a
+/// forwarded operation or teardown that only needs the lifecycle lock stays
+/// reachable while the store is busy.
+#[tokio::test]
+async fn request_waiting_for_the_store_does_not_hold_the_lifecycle_lock() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let store = f.node.db.lock();
+    let (started, started_rx) = std::sync::mpsc::channel();
+    let (finished, finished_rx) = std::sync::mpsc::channel();
+    let worker = runner.clone();
+    let thread = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("setup: a runtime");
+        let _ = started.send(());
+        let mut command = Map::new();
+        command.insert("type".into(), json!("set_thinking_level"));
+        command.insert("level".into(), json!("low"));
+        let answer = rt.block_on(worker.request(command));
+        let _ = finished.send(answer.is_ok());
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("setup: the request thread starts");
+    std::thread::sleep(Duration::from_millis(100));
+    let lifecycle_free = match runner.inner.try_lock() {
+        Ok(guard) => {
+            drop(guard);
+            true
+        }
+        Err(std::sync::TryLockError::Poisoned(guard)) => {
+            drop(guard);
+            true
+        }
+        Err(std::sync::TryLockError::WouldBlock) => false,
+    };
+    drop(store);
+    let request = next(&mut lines).await;
+    assert_eq!(request["type"], "set_thinking_level");
+    answer(&runner, &request, json!({"success": true}));
+    let request_finished = finished_rx
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap_or(false);
+    thread.join().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+    assert!(
+        lifecycle_free,
+        "a request waiting for the store holds the runner's lifecycle lock"
+    );
+    assert!(request_finished, "setup: the request did not finish");
+}
+
+/// A command that queues its RPC directly follows the same invariant: it does
+/// not wait for the lifecycle lock while holding the store, and its admission
+/// check and enqueue share the store lock. The test holds the lifecycle lock
+/// after the command's authority check and probes the store; it releases the
+/// lock and finishes the command before asserting.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn command_dispatch_does_not_hold_the_store_while_waiting_for_the_lifecycle_lock() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::Steer {
+        message: "next".into(),
+        upload_ids: None,
+    };
+    receive(&f, "steer", &payload);
+    let binding = json!({"version":1,"execution":{"generation":7}});
+    crate::command_environment::record(&f.node.db.lock(), "steer", Some(&binding), false).unwrap();
+    let mut link = f.node.link.open();
+    f.node.link.set_registered(link.id);
+    f.node.agent_gateway.connect();
+    let dispatch = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "steer",
+                    &payload,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let answer_authority = |request: &Value| {
+        f.node.agent_gateway.receive(
+            request["requestId"].as_str().unwrap(),
+            200,
+            Some(json!({"result":{"commandId":"steer","binding":binding}})),
+        );
+    };
+    let first = tokio::time::timeout(Duration::from_secs(2), link.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    link.written(&first);
+    let first: Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(first["type"], "agent_request");
+    assert_eq!(first["op"], "command.authority");
+    answer_authority(&first);
+    let second = tokio::time::timeout(Duration::from_secs(2), link.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    link.written(&second);
+    let second: Value = serde_json::from_str(&second).unwrap();
+    assert_eq!(second["type"], "agent_request");
+    assert_eq!(second["op"], "command.authority");
+    // The dispatch has passed ensure and is waiting for this answer before it
+    // reaches admission and enqueue.
+    let lifecycle = runner.lock();
+    answer_authority(&second);
+    std::thread::sleep(Duration::from_millis(100));
+    let (probe, probe_rx) = std::sync::mpsc::channel();
+    let node = f.node.clone();
+    let probe_thread = std::thread::spawn(move || {
+        let _store = node.db.lock();
+        let _ = probe.send(());
+    });
+    let store_free = probe_rx.recv_timeout(Duration::from_secs(2)).is_ok();
+    drop(lifecycle);
+    let request = next(&mut lines).await;
+    assert_eq!(request["type"], "steer");
+    answer(&runner, &request, json!({"success": true}));
+    dispatch.await.unwrap().unwrap();
+    probe_thread.join().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+    assert!(
+        store_free,
+        "a command waits for the lifecycle lock while holding the store"
+    );
+}
+
 #[tokio::test]
 async fn stop_overtakes_pending_admission_and_unknown_receipt_stays_deduplicated() {
     let f = Fixture::new().await;

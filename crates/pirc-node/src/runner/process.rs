@@ -383,32 +383,63 @@ impl Runner {
             self.send_request(command)?
         } else {
             let node = self.node().ok_or_else(runner_unavailable)?;
-            let db = node.db.lock();
+            let (mut inner, db) = self.locks_for_admission(&node);
             crate::execution_fences::require_open(&db, &self.session_id)?;
-            self.send_request(command)?
+            self.send_request_locked(&mut inner, command)?
         };
         answer.await.unwrap_or_else(|_| Err(runner_unavailable()))
+    }
+
+    /// The lifecycle and store locks for admission. The fast path waits for the
+    /// store without the lifecycle lock, then only tries the lifecycle lock;
+    /// when it is busy the store is released before waiting for the lifecycle
+    /// lock and taking the store again. The slow path therefore matches the
+    /// memory operations' lifecycle-then-store order, and no caller waits for
+    /// the lifecycle lock while holding the store.
+    pub(super) fn locks_for_admission<'a, 'b>(
+        &'a self,
+        node: &'b Node,
+    ) -> (MutexGuard<'a, Inner>, MutexGuard<'b, rusqlite::Connection>) {
+        let db = node.db.lock();
+        match self.inner.try_lock() {
+            Ok(inner) => (inner, db),
+            Err(std::sync::TryLockError::Poisoned(inner)) => (inner.into_inner(), db),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                drop(db);
+                let inner = self.lock();
+                let db = node.db.lock();
+                (inner, db)
+            }
+        }
     }
 
     /// The first half of [`Runner::request`]: the line is queued now, in
     /// order with every other line (TS wrote synchronously).
     pub(super) fn send_request(
         &self,
+        command: Map<String, Value>,
+    ) -> ApiResult<oneshot::Receiver<ApiResult<Map<String, Value>>>> {
+        let mut inner = self.lock();
+        self.send_request_locked(&mut inner, command)
+    }
+
+    /// [`Runner::send_request`] while the caller holds the lifecycle lock;
+    /// admission callers additionally hold the store lock from
+    /// [`Runner::locks_for_admission`].
+    pub(super) fn send_request_locked(
+        &self,
+        inner: &mut Inner,
         mut command: Map<String, Value>,
     ) -> ApiResult<oneshot::Receiver<ApiResult<Map<String, Value>>>> {
+        if inner.closed || self.stdin.is_closed() {
+            return Err(runner_unavailable());
+        }
         let request_id = prefix_uuid("rpc");
-        let answer = {
-            let mut inner = self.lock();
-            if inner.closed || self.stdin.is_closed() {
-                return Err(runner_unavailable());
-            }
-            let (waiter, answer) = oneshot::channel();
-            inner.pending.insert(request_id.clone(), waiter);
-            answer
-        };
+        let (waiter, answer) = oneshot::channel();
+        inner.pending.insert(request_id.clone(), waiter);
         command.insert("id".to_owned(), Value::String(request_id.clone()));
         if !self.write(&Value::Object(command)) {
-            self.lock().pending.remove(&request_id);
+            inner.pending.remove(&request_id);
             return Err(runner_unavailable());
         }
         Ok(answer)
