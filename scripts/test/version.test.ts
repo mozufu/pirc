@@ -11,6 +11,7 @@ import {
   parseVersion,
 } from '../version.js';
 const dirs: string[] = [];
+const macosSettings = 'apps/app/macos/Runner/Configs/Version.xcconfig';
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -27,6 +28,11 @@ function fixture() {
   writeFileSync(
     path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'),
     "const appVersion = '0.1.0';\n",
+  );
+  mkdirSync(path.join(root, 'apps/app/macos/Runner/Configs'), { recursive: true });
+  writeFileSync(
+    path.join(root, macosSettings),
+    '// Comment.\nPIRC_VERSION = 0.1.0\nPIRC_SHORT_VERSION = 0.1.0\n',
   );
   writeFileSync(
     path.join(root, 'Cargo.toml'),
@@ -229,4 +235,34 @@ it('bumps to a staged version, keeps the build number rising and refuses to go b
     expect(() => bumpVersion(staged, back)).toThrow('increase');
   for (const bad of ['0.2.0-beta', '0.2.0-beta.0', '0.2.0-foo.1', 'v0.2.1', '0.2.1+x'])
     expect(() => bumpVersion(staged, bad)).toThrow();
+});
+
+it('carries the version to the macOS app: in full, and as digits and dots', () => {
+  const root = fixture();
+  const read = () => readFileSync(path.join(root, macosSettings), 'utf8');
+  bumpVersion(root, '0.2.0-dev.3');
+  expect(read()).toBe('// Comment.\nPIRC_VERSION = 0.2.0-dev.3\nPIRC_SHORT_VERSION = 0.2.0\n');
+  syncLocks(root, '0.2.0-dev.3');
+  expect(checkVersions(root)).toBe('0.2.0-dev.3');
+  for (const wrong of [
+    'PIRC_VERSION = 0.2.0\nPIRC_SHORT_VERSION = 0.2.0\n',
+    'PIRC_VERSION = 0.2.0-dev.3\nPIRC_SHORT_VERSION = 0.2.0.3\n',
+  ]) {
+    writeFileSync(path.join(root, macosSettings), wrong);
+    expect(() => checkVersions(root)).toThrow('macOS app version mismatch');
+    expect(() => bumpVersion(root, '0.3.0')).toThrow('macOS app version mismatch');
+  }
+});
+
+it('the macOS Info.plist takes its version from those settings', () => {
+  const read = (file: string) =>
+    readFileSync(path.resolve(import.meta.dir, '../../apps/app/macos/Runner', file), 'utf8');
+  const plist = read('Info.plist');
+  for (const [key, value] of [
+    ['CFBundleShortVersionString', '$(PIRC_SHORT_VERSION)'],
+    ['CFBundleVersion', '$(FLUTTER_BUILD_NUMBER)'],
+    ['PircVersion', '$(PIRC_VERSION)'],
+  ])
+    expect(plist).toContain(`<key>${key}</key>\n\t<string>${value}</string>`);
+  expect(read('Configs/AppInfo.xcconfig')).toContain('#include "Version.xcconfig"\n');
 });

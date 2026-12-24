@@ -1,0 +1,9 @@
+// The release version of the app, for Info.plist. `bun run version:bump` writes
+// both lines and `bun run version:check` compares them with package.json.
+//
+// CFBundleShortVersionString takes digits and dots only, so it holds
+// MAJOR.MINOR.PATCH; CFBundleVersion, the build number of pubspec.yaml, rises
+// with every release and tells the stages apart. PircVersion holds the release
+// version as it is.
+PIRC_VERSION = 0.11.0-dev.2
+PIRC_SHORT_VERSION = 0.11.0

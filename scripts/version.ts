@@ -4,6 +4,8 @@ import path from 'node:path';
 const manifest = 'package.json';
 const mobile = 'apps/app/pubspec.yaml';
 const appVersion = 'apps/app/lib/src/settings/settings_widgets.dart';
+/** The macOS app's version settings, which its Info.plist reads. */
+const macosVersion = 'apps/app/macos/Runner/Configs/Version.xcconfig';
 /**
  * `version: <release version>+<build>` of the Flutter app. Flutter turns it into the Android
  * `versionName` (the part before `+`, a stage included) and `versionCode` (the build number).
@@ -22,6 +24,24 @@ function mobileVersion(text: string): { version: string; code: number } {
 }
 function dartAppVersion(text: string): string {
   return field(text, /(?:^|\n)const appVersion = '([^']+)';/);
+}
+/** The lines of the macOS version settings for `version`. */
+export function macosVersionSettings(version: string): { full: string; short: string } {
+  const { major, minor, patch } = parseVersion(version);
+  return { full: version, short: `${major}.${minor}.${patch}` };
+}
+function macosCurrent(text: string): { full: string; short: string } {
+  return {
+    full: field(text, /(?:^|\n)PIRC_VERSION = ([^\n]*)/),
+    short: field(text, /(?:^|\n)PIRC_SHORT_VERSION = ([^\n]*)/),
+  };
+}
+/** Throws unless the macOS settings are those of `version`. */
+function checkMacos(text: string, version: string): void {
+  const actual = macosCurrent(text);
+  const wanted = macosVersionSettings(version);
+  if (actual.full !== wanted.full || actual.short !== wanted.short)
+    throw new Error('macOS app version mismatch');
 }
 /** The Rust workspace (docs/development/historical-records.md): every member inherits `[workspace.package]`. */
 const cargo = 'Cargo.toml';
@@ -115,6 +135,7 @@ export function checkVersions(root: string): string {
   parseVersion(version);
   if (mobileVersion(read(mobile)).version !== version) throw new Error('Flutter version mismatch');
   if (dartAppVersion(read(appVersion)) !== version) throw new Error('App version mismatch');
+  checkMacos(read(macosVersion), version);
   if (cargoVersion(read(cargo)) !== version) throw new Error(`Version mismatch: ${cargo}`);
   for (const [name, locked] of cargoLockVersions(read(cargoLock)))
     if (locked !== version)
@@ -133,6 +154,8 @@ export function bumpVersion(root: string, next: string): void {
   if (dartAppVersion(appVersionText) !== current) throw new Error('App version mismatch');
   const cargoLines = read(cargo).split('\n');
   const cargoLine = cargoVersionLine(cargoLines);
+  const macosText = read(macosVersion);
+  const macos = macosVersionSettings(next);
   // Validate every input before writing anything. No git/network/release side effects.
   const manifestJson = JSON.parse(read(manifest));
   manifestJson.version = next;
@@ -144,6 +167,12 @@ export function bumpVersion(root: string, next: string): void {
   writeFileSync(
     path.join(root, mobile),
     mobileText.replace(/(^|\n)version:[^\n]+/, `$1version: ${next}+${mobileCurrent.code + 1}`),
+  );
+  writeFileSync(
+    path.join(root, macosVersion),
+    macosText
+      .replace(/(^|\n)PIRC_VERSION = [^\n]*/, `$1PIRC_VERSION = ${macos.full}`)
+      .replace(/(^|\n)PIRC_SHORT_VERSION = [^\n]*/, `$1PIRC_SHORT_VERSION = ${macos.short}`),
   );
   cargoLines[cargoLine.index] = cargoLines[cargoLine.index]!.replace(
     `"${cargoLine.version}"`,
