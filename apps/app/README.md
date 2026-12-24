@@ -18,6 +18,55 @@ configuration is `web/flutter_bootstrap.js`). The engine's fallback fonts are mi
 serve `build/web` with any static server behind the Gateway's `/api/` (see
 [Reverse proxy](../../docs/deploy/reverse-proxy.md#web-bundle)).
 
+## macOS build
+
+For Apple silicon Macs with macOS 12 or later. Building needs Xcode 26 or later (the
+`connectivity_plus` plugin uses a symbol of the macOS 26 SDK) and the pinned Flutter:
+
+```sh
+flutter pub get          # at the repository root
+cd apps/app
+flutter build macos --release   # writes build/macos/Build/Products/Release/pirc.app
+flutter run -d macos            # a debug build from the source
+```
+
+The plugins are Swift packages in the pub cache, so `pubspec.lock` pins them: there is no
+`Podfile` and no `Package.resolved` to commit.
+
+The app is ad-hoc signed, not Developer ID signed and not notarized. It runs in the App
+Sandbox with `macos/Runner/Release.entitlements`: outgoing connections, and reading the
+files the user picks in the open panel. A release build carries no other entitlement.
+
+A CI run of the **Client** workflow uploads the built app as the artifact
+`pirc-macos-app`, which holds `pirc-macos-arm64.zip`:
+
+```sh
+gh run download <run-id> -n pirc-macos-app
+ditto -x -k pirc-macos-arm64.zip .   # keeps the bundle's symlinks and signature
+```
+
+A copy downloaded with a browser carries a quarantine mark, and macOS refuses its first
+start; allow it under System Settings, Privacy & Security, Open Anyway.
+
+### The device token
+
+The token is a generic password in the login keychain (service
+`flutter_secure_storage_service`, account `deviceToken`), in no file of the app. The data
+protection keychain needs an entitlement that only a provisioned signing identity grants.
+
+- macOS lets the build that saved the token read it without asking. Another program has to
+  ask, and macOS shows the user a prompt for the keychain password.
+- An ad-hoc signature identifies one build. After installing another build, macOS asks for
+  the keychain password before the app may read the token; choose Always Allow.
+- If the prompt is denied, the app stays on its loading page. Quit it and open it again,
+  or delete the item in Keychain Access and pair again.
+- The keychain is unlocked while the user is logged in, and is part of backups and
+  Migration Assistant transfers, encrypted with the keychain password.
+
+`tool/macos_keychain_proof.sh` checks this behaviour in CI with a probe entry point
+(`tool/macos_keychain_probe.dart`). It writes to the login keychain, so it runs only on a
+CI runner.
+
 ## Android release APK
 
 A release ships one APK for `arm64-v8a`: 64-bit ARM phones (Android 10 or later). 32-bit ARM
