@@ -43,6 +43,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- A node no longer stops answering when a session's memory is written at the same moment a command is sent to its agent: the two could wait for each other for ever.
+- A node keeps at most 8 MiB of recent events per session in memory. Only their number was limited, so large tool results could add up.
 - A message with a Markdown table whose delimiter row has another number of columns than its header shows that table as text. It could not be shown at all.
 - The folded preview of a long message keeps the space after bold, italic or linked text.
 - A reply a model provider cuts short on the OpenAI Responses API counts its tokens, and is recorded as stopped by the length limit.
