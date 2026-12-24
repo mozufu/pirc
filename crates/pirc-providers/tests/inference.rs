@@ -961,6 +961,89 @@ async fn zai_coding_plan_models_offer_medium_as_high() {
     }
 }
 
+/// The catalog's model `id` of `preset`, on the server at `base`.
+fn catalog_resolved(preset: &str, id: &str, base: &str) -> Resolved {
+    let entry = catalog_models(preset)
+        .iter()
+        .find(|model| model.id == id)
+        .unwrap();
+    let configured: Models = serde_json::from_value(json!({ "providers": { "fake": {
+        "api": entry.api, "piProvider": preset, "baseUrl": base, "apiKey": "test-key",
+        "models": [{ "id": id, "reasoning": true, "contextWindow": 100000, "maxTokens": 1000,
+            "compat": entry.compat.clone().unwrap_or_default(),
+            "thinkingLevelMap": entry.thinking_level_map }] } } }))
+    .unwrap();
+    let provider = configured.providers["fake"].clone();
+    Resolved {
+        model: provider.models[0].clone(),
+        api_key: provider.api_key.clone(),
+        provider,
+        text_verbosity: TextVerbosity::default(),
+    }
+}
+
+/// MiMo V2.6 on OpenCode is asked to think as Xiaomi documents: `thinking`
+/// switches it off, and it has one level, which a saved other level becomes.
+#[tokio::test]
+async fn mimo_on_opencode_is_asked_to_think_as_xiaomi_documents() {
+    let (base, mut bodies) = server_capture().await;
+    let inference = Inference::with_cache_retention(false);
+    for (preset, id) in [
+        ("opencode-go", "mimo-v2.6-pro"),
+        ("opencode-go", "mimo-v2.6-flash"),
+        ("opencode", "mimo-v2.6-flash-free"),
+    ] {
+        let resolved = catalog_resolved(preset, id, &base);
+        assert_eq!(
+            resolved.model.thinking_levels(),
+            [ThinkingLevel::High],
+            "{preset} {id}"
+        );
+        for level in ["off", "minimal", "low", "medium", "high", "xhigh", "max"] {
+            let mut request = request();
+            request.thinking = serde_json::from_value(json!(level)).unwrap();
+            let mut on_delta = ignore;
+            inference
+                .run(&resolved, &request, "node", &mut on_delta)
+                .await;
+            let body = bodies.try_recv().expect("a request");
+            let (thinking, effort) = match level {
+                "off" => ("disabled", None),
+                _ => ("enabled", Some("high")),
+            };
+            assert_eq!(
+                body["thinking"],
+                json!({ "type": thinking }),
+                "{preset} {id} {level}"
+            );
+            assert_eq!(
+                body.get("reasoning_effort").and_then(Value::as_str),
+                effort,
+                "{preset} {id} {level}"
+            );
+        }
+    }
+}
+
+/// Grok does not take its maker's thinking settings on OpenCode: there a
+/// request without `reasoning` thinks at high, so off asks for `none`.
+#[tokio::test]
+async fn grok_on_opencode_is_asked_for_no_reasoning_when_thinking_is_off() {
+    let (base, mut bodies) = server_capture().await;
+    let inference = Inference::with_cache_retention(false);
+    for preset in ["opencode", "opencode-go"] {
+        let resolved = catalog_resolved(preset, "grok-4.7", &base);
+        let mut request = request();
+        request.thinking = ThinkingLevel::Off;
+        let mut on_delta = ignore;
+        inference
+            .run(&resolved, &request, "node", &mut on_delta)
+            .await;
+        let body = bodies.try_recv().expect("a request");
+        assert_eq!(body["reasoning"], json!({ "effort": "none" }), "{preset}");
+    }
+}
+
 /// A server that records each request body and refuses the request, in words
 /// the Codex route does not retry.
 async fn server_capture() -> (String, tokio::sync::mpsc::UnboundedReceiver<Value>) {

@@ -55,6 +55,14 @@
         "https://api-docs.deepseek.com/guides/thinking_mode"
       ],
       "checked": "2026-12-24"
+    },
+    {
+      "maker": "xiaomi",
+      "id": "mimo-v2.6-flash",
+      "models": ["mimo-v2.6-flash-free"],
+      "reason": "OpenCode's free MiMo V2.6 Flash, which its model metadata names as xiaomi/mimo-v2.6-flash.",
+      "evidence": ["https://models.dev/api.json", "https://opencode.ai/v2/docs/console/models/"],
+      "checked": "2026-12-24"
     }
   ]
 }

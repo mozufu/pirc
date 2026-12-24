@@ -376,7 +376,7 @@ const makersEntry = (catalog: Committed['providers'], model: Record<string, unkn
   const alias = aliases.find((a) => a.models.includes(String(model.id)));
   const makers = alias
     ? catalog[alias.maker]
-    : [...catalog.anthropic, ...catalog.openai, ...catalog.deepseek];
+    : [...catalog.anthropic, ...catalog.openai, ...catalog.deepseek, ...catalog.xiaomi];
   return makers.find((m) => m.id === (alias?.id ?? model.id) && m.api === model.api);
 };
 const flag = (model: Record<string, unknown>, key: string) =>

@@ -249,7 +249,7 @@ export function checkThinking(
  * maker's pinned catalog lists under the same ID and API takes the maker's
  * thinking settings, so a new model needs no list here.
  */
-const THINKING_MAKERS = ['anthropic', 'openai', 'deepseek'] as const;
+const THINKING_MAKERS = ['anthropic', 'openai', 'deepseek', 'xiaomi'] as const;
 
 /** The `compat` flags that say how thinking is asked for. */
 const THINKING_FLAGS = ['forceAdaptiveThinking', 'thinkingFormat'] as const;
