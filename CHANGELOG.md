@@ -43,6 +43,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- On the Web, typing in a chat no longer stalls because the message field measured the draft in another text style than the one it draws. The first use of some characters can still make a short pause while their font loads.
 - The app's licence page now has the notices of the KaTeX math fonts and the Lucide icons.
 - Where `pirc-updater` installs updates (Compose and release archives), a release that fixes a security advisory for coding nodes waits 24 hours instead of 48, whether or not one is connected, as one for the Gateway or the chat node does, and the App and the updater count alike. Before, a fix for coding nodes alone was shown as ready after 24 hours while one was connected, and the updater held it for 48. A fix for the chat node now shortens the wait in the App also while the chat node is disconnected, as in the updater. The advisories listed are unchanged.
 - The update sheet and its confirmations state the waiting period of the release offered: 24 hours for one that fixes a security advisory, not "normally wait 48 hours". "1 hour ago" is no longer written "1 hours ago".

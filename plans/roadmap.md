@@ -2218,7 +2218,10 @@ styled components, open menus and sheets in tests, both ARB files.
       Changes: none to the API, node protocol or schema.
       Deletes: nothing.
 
-    **Measured on a Mac (2026-12-24); not accepted. The owner's phone run is open.**
+    **Closed (2026-12-24, the owner), without a measurement on a phone.** The owner uses
+    the Web app on their phone and accepts how it performs. Answer 11 no longer holds
+    0.11.0 back: what the Mac measurements found is in [polish.md](polish.md), Step 4,
+    items 7 to 12, for M13.
     - Built: `scripts/e2e/web-perf.mjs` with a desktop, an emulated and an Android
       target ([scripts/e2e/README.md](../scripts/e2e/README.md), "Web performance",
       has the method and the owner's steps). The Android target has not run on a
@@ -2227,7 +2230,7 @@ styled components, open menus and sheets in tests, both ARB files.
       fallback families, which cost one frame of about 120 ms while typing.
     - Conditions: Mac16,12 (Apple M4, 32 GB), macOS 15.7.7, headless Chrome
       159.0.8154.113 drawing on the GPU at 60 Hz, bundle `0.11.0-dev.2` of commit
-      `424cd5b51`, servers on the same machine, 3 passes per language, 44 messages.
+      `17c57e72d`, servers on the same machine, 3 passes per language, 44 messages.
       "Emulated" is a 384x760 touch viewport with the CPU slowed 4 times and the
       keyboard imitated by a shorter viewport: it is not a phone. Other programs
       used 2.2 to 2.5 cores during the desktop passes (macOS media analysis) and
@@ -2257,7 +2260,7 @@ styled components, open menus and sheets in tests, both ARB files.
       all but typing new characters; emulated passes only Work typing, thread
       scrolling and thread typing. Read as interval, nothing passes on a 60 Hz
       screen: the mean of a perfect run is 16.7 ms. Phone: not measured.
-    - **Open, blocks 0.11.0 (jank while typing).** A browser set to Traditional
+    - **Carried to M13 (jank while typing).** A browser set to Traditional
       Chinese loads only the UI's font slices. The first character from another
       slice makes the engine fetch it, register every font again and lay all text
       out: one frame of 116 to 126 ms on the desktop, up to 535 ms slowed 4 times.
@@ -2272,15 +2275,19 @@ styled components, open menus and sheets in tests, both ARB files.
         `main.dart.wasm` or Skwasm files, and no Web check has run on such a build;
       - fewer font families (needs merged font files) and pruning `canvaskit/` (a
         browser downloads one variant) were not tried.
-    - **Open, the phone decides (keyboard and scrolling).** A frame at a keyboard
+    - **Carried to M13 (keyboard and scrolling).** A frame at a keyboard
       open or close is the rebuild and layout of the visible messages: about 30 ms
       of script in the thread unthrottled, and up to 93 ms (session) and 111 ms
       (thread) slowed 4 times. A CPU profile of the thread shows no single slow
       function of the app's own. The first frames of a scroll reach 89 ms slowed
       4 times.
-    - What is not a blocker is in [polish.md](polish.md), Step 4, items 7 to 10.
 
-15. **Pre-releases `0.11.0-dev.3` and `0.11.0-dev.4` for device tests (owner).**
+15. **Pre-release `0.11.0-alpha.1` for device tests (owner).** The owner decided on
+    2026-12-24: one pre-release, `0.11.0-alpha.1`, instead of dev.3 and dev.4 below, once
+    their open fixes are in and they ask for it. They test the items of step 16 they
+    choose, and step 17 follows. D1, D2, D4 and D5 need a second release: the app
+    updates itself only from `0.11.0-alpha.1` on, so they wait for the pre-release after
+    it and do not hold step 17. The plan before that decision follows.
     Moved here from M10 (2026-12-18). The owner publishes them with
     [releasing.md](../docs/development/releasing.md); an agent prepares the version
     bump and changelog commits when asked and never tags. dev.3 carries steps 1 to 14,

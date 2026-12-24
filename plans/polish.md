@@ -223,9 +223,9 @@ lands with its test.
 Found on 2026-12-24 on an Apple M4 (headless Chrome 159, release bundle
 `0.11.0-dev.2`, `scripts/e2e/web-perf.mjs`). None of these is measured on a phone.
 Traces are not committed; each run keeps one for every window with a task over
-50 ms. The owner decides for each item whether it is accepted or fixed here. Jank
-while typing or with the keyboard is not listed here: it blocks 0.11.0 and is in
-[roadmap.md](roadmap.md), M11 step 14.
+50 ms. The owner accepted the Web app's performance for 0.11.0 on 2026-12-24 from
+using it on their phone, so none of these holds 0.11.0 back; whether each is fixed
+here is still open. The numbers are in [roadmap.md](roadmap.md), M11 step 14.
 
 7. Where the browser's language is not Traditional Chinese and the app's is, every
    font slice loads in the background and each registration lays all text out again.
@@ -241,3 +241,11 @@ while typing or with the keyboard is not listed here: it blocks 0.11.0 and is in
 10. The search field's cancel button is measured with a text style that lacks the
     theme's fallback families (`apps/app/lib/src/search_scaffold.dart`). Read in the
     code, not measured; the same class of defect as the composer's, fixed in step 14.
+11. A browser set to Traditional Chinese loads only the font slices of the interface. The
+    first character from another slice makes the engine fetch it and lay all text out
+    again: one frame of 116 to 126 ms while typing, up to 535 ms with the CPU slowed 4
+    times. A WebAssembly build had no long task there in a spike; the service worker and
+    the Web checks do not cover such a build yet.
+12. Opening or closing the keyboard rebuilds and lays out the visible messages: frames of
+    up to 111 ms with the CPU slowed 4 times and an imitated keyboard. The first frames
+    of a scroll reach 89 ms there.
