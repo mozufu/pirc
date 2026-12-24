@@ -296,6 +296,11 @@ pub struct GatewayConfig {
     /// absolute path; M10 step 6a). Unset, the installation has no updater
     /// the Gateway can reach, and updates are manual.
     pub updater_socket: Option<PathBuf>,
+    /// The install serves the Web app through its Compose `web` service:
+    /// compose.yaml passes `PIRC_WEB_IMAGE` from `pirc-images.env`, set
+    /// exactly where the updater updates that service. A security fix for the
+    /// Web app then shortens the waiting period, as the updater counts it.
+    pub web_service: bool,
 }
 
 impl GatewayConfig {
@@ -398,6 +403,9 @@ impl GatewayConfig {
                 .filter(|secs| *secs > 0),
             updates_github_base,
             updater_socket,
+            web_service: env
+                .get("PIRC_WEB_IMAGE")
+                .is_some_and(|image| !image.trim().is_empty()),
         })
     }
 }

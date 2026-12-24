@@ -192,6 +192,30 @@ void main() {
     expect(report.nodes.last.host.version, isNull);
   });
 
+  test('advisories for the Web app an install serves apply to it', () {
+    final json = _report(
+      advisories: [
+        _advisory('A', components: ['app-web']),
+      ],
+    );
+    List<List<Subject>> matched(ReleaseComponent client) => [
+      for (final match in UpdatesReport.fromJson(
+        json,
+      ).matches(app: client, appVersion: app))
+        match.subjects,
+    ];
+    // Without the Web service only the Web app itself is concerned.
+    expect(matched(ReleaseComponent.appAndroid), isEmpty);
+    (json['gateway']! as Map)['webService'] = true;
+    expect(matched(ReleaseComponent.appAndroid), [
+      [const Subject.webApp()],
+    ]);
+    // Named once when this app is that Web app.
+    expect(matched(ReleaseComponent.appWeb), [
+      [const Subject.app()],
+    ]);
+  });
+
   test('a node\'s host Chromium is read, and a bad report is no report', () {
     final report = UpdatesReport.fromJson(
       _report(

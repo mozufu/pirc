@@ -47,6 +47,7 @@ Map<String, Object?> updatesJson({
   bool offers = true,
   bool ready = false,
   String installKind = 'nix',
+  bool webService = false,
   String gatewayVersion = appVersion,
   bool checkForUpdates = true,
   String latestStatus = 'supported',
@@ -61,6 +62,7 @@ Map<String, Object?> updatesJson({
       'schema': 1135,
       'platform': 'linux-x86_64',
       'installKind': installKind,
+      if (webService) 'webService': true,
     },
     'nodes':
         nodes ??

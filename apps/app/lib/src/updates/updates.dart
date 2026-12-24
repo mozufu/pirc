@@ -200,6 +200,7 @@ String affects(AppLocalizations l10n, List<Subject> subjects) =>
           switch (subject.kind) {
             SubjectKind.app => l10n.advisoryThisApp,
             SubjectKind.gateway => l10n.advisoryGateway,
+            SubjectKind.webApp => l10n.advisoryWebApp,
             SubjectKind.node => l10n.advisoryNode(subject.nodeId!),
           },
       ].join(_chinese(l10n) ? '、' : ', '),

@@ -5,7 +5,7 @@ use axum::response::IntoResponse;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::test_support::{app_with_models, call};
+use crate::test_support::{app_with_env, app_with_models, call};
 
 const INDEX_PATH: &str = "/raw/mozufu/pirc/main/release/index.json";
 const HOUR: i64 = 3600;
@@ -192,7 +192,11 @@ fn index(updated_at: &str, releases: Vec<Value>, advisories: Vec<Value>) -> Valu
 }
 
 async fn app_reading(github: &Github) -> (AppState, tempfile::TempDir) {
-    let (app, dir) = app_with_models(json!({}));
+    app_reading_with(github, &[]).await
+}
+
+async fn app_reading_with(github: &Github, env: &[(&str, &str)]) -> (AppState, tempfile::TempDir) {
+    let (app, dir) = app_with_env(json!({}), env);
     app.slots
         .set(Arc::new(Updater::with_base(github.base.clone())));
     (app, dir)
@@ -1048,4 +1052,37 @@ async fn the_wait_counts_only_components_this_installation_runs() {
     let document = now_document(&app);
     assert_eq!(document["offers"][0]["waitHours"], 24);
     assert_eq!(document["offers"][0]["ready"], true);
+}
+
+#[tokio::test]
+async fn a_web_advisory_counts_where_the_install_serves_the_web_app() {
+    let github = Github::start().await;
+    let old = at(36 * HOUR);
+    let mut security = advisory("PIRC-2026-0005");
+    security["kind"] = json!("security");
+    security["components"] = json!(["app-web"]);
+    github.index(&index(
+        &at(0),
+        vec![entry("90.0.0", &old, "supported", false)],
+        vec![security],
+    ));
+    github.publish("90.0.0", &old, true, false);
+    // Without the Web service, and with its variable empty as compose.yaml
+    // passes it then: the normal 48 hours.
+    for env in [&[][..], &[("PIRC_WEB_IMAGE", "")][..]] {
+        let (app, _dir) = app_reading_with(&github, env).await;
+        check(&app).await.unwrap();
+        let document = now_document(&app);
+        assert_eq!(document["offers"][0]["waitHours"], 48);
+        assert_eq!(document["offers"][0]["ready"], false);
+        assert_eq!(document["gateway"].get("webService"), None);
+    }
+    let image = format!("ghcr.io/mozufu/pirc-web@sha256:{}", "5".repeat(64));
+    let (app, _dir) = app_reading_with(&github, &[("PIRC_WEB_IMAGE", &image)]).await;
+    check(&app).await.unwrap();
+    let document = now_document(&app);
+    assert_eq!(document["offers"][0]["waitHours"], 24);
+    assert_eq!(document["offers"][0]["ready"], true);
+    assert_eq!(document["gateway"]["webService"], true);
+    assert_eq!(document["index"]["advisories"][0]["kind"], "security");
 }

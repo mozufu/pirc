@@ -318,7 +318,7 @@ Before it changes anything, the updater checks the release on GitHub itself and 
 - its `pirc-release.json` matches GitHub's digest and the index entry;
 - it is newer than what runs;
 - a pre-release needs `--prereleases` (P52);
-- inside the waiting period (48 hours after publishing, 24 for a security fix) it needs `--now` and says how long ago the release was published (P54).
+- inside the waiting period (48 hours after publishing, 24 for a security fix) it needs `--now` and says how long ago the release was published (P54). A release is a security fix for this install when it fixes an active `security` advisory for the Gateway or the chat node and, only for an install with the Web service, for the Web app (`app-web`).
 
 It then pulls the Gateway, Node and Web images by the digests in that file and checks their version. For an install with the Web service it refuses a release that lists no `pirc-web` image; for one without, it leaves that image alone. It backs up the state of `gateway` and `chat` (below), then writes the new images into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, then `web`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back, stops `gateway` and `chat`, restores their state from the backup, and recreates every service it replaced. `compose rollback` returns to the images in `pirc-images.env.previous`; it backs up first too, but it does not restore an older backup, so what was written since the update is kept.
 
@@ -348,7 +348,7 @@ The updater holds the Docker socket, which with rootful Docker is root on the ho
 The updater keeps an install without the Web service working: it updates `gateway` and `chat` as before and never adds a service. To add it:
 
 1. Update the install to a release that lists a `pirc-web` image, and check that the updater is that release's too: `PIRC_UPDATER_IMAGE` in `pirc-images.env` is the `pirc-updater` digest of its `pirc-release.json` (an older updater refuses a file with a Web line).
-2. Take that release's `compose.yaml`, and carry over what you changed in yours.
+2. Take that release's `compose.yaml`, and carry over what you changed in yours. Its `gateway` service passes `PIRC_WEB_IMAGE` on, which is how the Gateway knows the install serves the Web app.
 3. Add `PIRC_WEB_IMAGE=ghcr.io/mozufu/pirc-web@sha256:…` to `pirc-images.env`, with the digest of the release the install runs: the updater refuses to work on a Web app of another version.
 4. `docker compose --env-file pirc-images.env up -d`.
 5. Point your proxy's `/` at `127.0.0.1:8788` ([Reverse proxy](#reverse-proxy)) instead of files you served yourself.
@@ -383,6 +383,8 @@ An install made before the backup existed: take the new `compose.yaml`, which mo
 An install made before the control socket existed: the new `compose.yaml` starts the updater with `docker compose --env-file pirc-images.env up -d`. Its `PIRC_UPDATER_IMAGE` must be one with the control socket (the first release that ships images has it); an older updater image exits at once and restarts. Run that from the install directory, as for the updater.
 
 ### In the App
+
+**Settings → About and updates** lists the advisories that apply to this install. With the Web service that includes those for the Web app it serves, also on a phone or a desktop app (**Affects the Web app**), and the Gateway's waiting period counts them as the updater does. The Gateway learns of the service from `PIRC_WEB_IMAGE`, which `compose.yaml` passes to it from `pirc-images.env`: if you keep a `compose.yaml` of your own, keep that line of the `gateway` service with the `web` service. Without the line the App shows 48 hours for a security fix of the Web app alone, while the plan the updater prepares carries 24.
 
 On a paired phone or desktop app, **Settings → About and updates → Install an update** shows the newest release the Gateway offers and **Prepare the update to …**. The updater prepares the plan (above); then **Review and approve** opens the update sheet:
 

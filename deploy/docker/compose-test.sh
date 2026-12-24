@@ -19,7 +19,9 @@
 # - the chat node's agent sandbox is ready;
 # - the web service answers on its published port with the headers, caching and
 #   fallback of nix/module.nix (smoke-web.mjs);
-# - GET /api/updates reports the install kind `docker` for both;
+# - GET /api/updates reports the install kind `docker` for both, and that the
+#   install serves the Web app exactly while it has the web service (the Gateway
+#   then counts a security fix for the Web app as the updater does);
 # - a request without the proxy secret is refused;
 # - a phone pairs with v2 through the proxy: it asks without an identity, a
 #   signed-in browser approves, it claims and then uses its device token; the
@@ -170,6 +172,15 @@ else
   fail "install kind: ${kinds:-no answer}, not docker for both"
   echo "$document"
 fi
+# compose.yaml tells the Gateway that the install runs the web service, so
+# that it counts the waiting period of a Web app fix as the updater does.
+serves_web() { # prints True or False, as GET /api/updates says
+  api GET /api/updates | sed '$d' | python3 -I -c '
+import json, sys
+print(json.load(sys.stdin)["gateway"].get("webService", False))' || true
+}
+[ "$(serves_web)" = True ] && pass "the Gateway knows that the install serves the Web app" ||
+  fail "the Gateway does not know that the install has the web service"
 # The node logs its verdict just after it links, so wait for it.
 for _ in $(seq 1 30); do logged 'agent sandbox ready' compose logs chat && break; sleep 1; done
 if logged 'agent sandbox ready' compose logs chat; then
@@ -530,6 +541,8 @@ else
   fail "without the web service: the update to 1.0.1 did not go through"
 fi
 linked "after the update without the web service"
+[ "$(serves_web)" = False ] && pass "without the web service: the Gateway counts no Web app" ||
+  fail "without the web service: the Gateway still says it serves the Web app"
 if run_updater rollback --settle 3 && running gateway 1.0.0 && running chat 1.0.0 && names "$g100"; then
   pass "without the web service: rolled back to 1.0.0"
 else
@@ -546,6 +559,8 @@ else
   compose logs --tail 20 web
 fi
 linked "after the web service was added again"
+[ "$(serves_web)" = True ] && pass "the Gateway counts the Web app again" ||
+  fail "the Gateway does not know that the web service is back"
 
 # -- An update approved through the Gateway (step 6a) --------------------------
 # A consent sent as the Gateway sends it once the owner's grant is spent (the

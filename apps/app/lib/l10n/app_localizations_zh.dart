@@ -5164,6 +5164,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get advisoryGateway => 'Gateway';
 
   @override
+  String get advisoryWebApp => '網頁版';
+
+  @override
   String advisoryNode(String id) {
     return '節點 $id';
   }

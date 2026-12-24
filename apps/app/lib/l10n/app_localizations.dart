@@ -9266,6 +9266,12 @@ abstract class AppLocalizations {
   /// **'the Gateway'**
   String get advisoryGateway;
 
+  /// No description provided for @advisoryWebApp.
+  ///
+  /// In en, this message translates to:
+  /// **'the Web app'**
+  String get advisoryWebApp;
+
   /// No description provided for @advisoryNode.
   ///
   /// In en, this message translates to:

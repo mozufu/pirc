@@ -11,8 +11,13 @@ use pirc_release_info::{
 
 use crate::images::{ImageRef, gateway_name, node_name, updater_name, web_name};
 
-/// What the Compose install runs (for advisories and the waiting period).
+/// What every install runs (for advisories and the waiting period).
 const COMPONENTS: [Component; 2] = [Component::Gateway, Component::Chat];
+/// What a Compose install with the `web` service runs: it serves the Web app
+/// too, so a release that fixes a security advisory for `app-web` waits 24
+/// hours there. The Gateway counts the same (`PIRC_WEB_IMAGE`, compose.yaml).
+const COMPONENTS_WITH_WEB: [Component; 3] =
+    [Component::Gateway, Component::Chat, Component::AppWeb];
 
 /// The owner's request.
 pub struct Request<'a> {
@@ -66,7 +71,12 @@ pub fn choose(
     request: &Request<'_>,
     web: bool,
 ) -> Result<Target, String> {
-    let (offer, file) = checked(index, facts, request)?;
+    let components: &[Component] = if web {
+        &COMPONENTS_WITH_WEB
+    } else {
+        &COMPONENTS
+    };
+    let (offer, file) = checked(index, facts, request, components)?;
     let wanted = request.wanted;
     let image = |name: String| -> Result<ImageRef, String> {
         let listed = file
@@ -113,7 +123,7 @@ pub fn choose_native(
     request: &Request<'_>,
     platform: &str,
 ) -> Result<NativeTarget, String> {
-    let (offer, file) = checked(index, facts, request)?;
+    let (offer, file) = checked(index, facts, request, &COMPONENTS)?;
     let wanted = request.wanted;
     let prefix = format!("pirc-v{wanted}-");
     let archive = file
@@ -137,11 +147,13 @@ pub fn choose_native(
 }
 
 /// The checks both kinds share: the index entry, the release and the
-/// waiting period. Returns the offer and the release file.
+/// waiting period of an install that runs `components`. Returns the offer and
+/// the release file.
 fn checked(
     index: &ReleaseIndex,
     facts: Option<ReleaseFacts>,
     request: &Request<'_>,
+    components: &[Component],
 ) -> Result<(VersionOffer, ReleaseFile), String> {
     let wanted = request.wanted;
     let entry = index
@@ -176,7 +188,7 @@ fn checked(
         &[facts],
         &OfferContext {
             installed: request.installed,
-            components: &COMPONENTS,
+            components,
             allow_prereleases: request.allow_prereleases,
             now: request.now,
             // The updater has just read everything itself.
@@ -337,6 +349,49 @@ mod tests {
         let mut request = ask(&installed, &wanted, at(5));
         request.inside_waiting_period = true;
         assert!(choose(&index, facts(), &request, false).unwrap().early);
+    }
+
+    /// An index of `0.11.1` with one advisory of `kind` for `component`, which
+    /// it fixes.
+    fn advised(kind: &str, component: &str) -> ReleaseIndex {
+        parse_index(&format!(
+            r#"{{"format":1,"updatedAt":"2026-12-01T00:00:00Z","releases":[{{"version":"0.11.1","tag":"v0.11.1","publishedAt":"{PUBLISHED}","status":"supported","prerelease":false,"summary":{{"en":"x"}}}}],"advisories":[{{"id":"PIRC-2026-0001","kind":"{kind}","severity":"high","components":["{component}"],"affected":[{{"before":"0.11.1"}}],"fixedIn":"0.11.1","publishedAt":"{PUBLISHED}","title":{{"en":"x"}},"summary":{{"en":"x"}},"action":"update","state":"active"}}]}}"#
+        ))
+        .unwrap()
+        .index
+    }
+
+    #[test]
+    fn a_web_security_fix_waits_24_hours_only_with_the_web_service() {
+        let (installed, wanted) = (v("0.11.0"), v("0.11.1"));
+        let listed = format!(
+            r#"[{{"name":"ghcr.io/mozufu/pirc-gateway","digest":"{GATEWAY}"}},{{"name":"ghcr.io/mozufu/pirc-node","digest":"{NODE}"}},{{"name":"ghcr.io/mozufu/pirc-web","digest":"{WEB}"}}]"#
+        );
+        let facts = || facts("0.11.1", true, &listed);
+        let security = advised("security", "app-web");
+        let after = |hours| ask(&installed, &wanted, at(hours));
+
+        let target = choose(&security, facts(), &after(25), true).unwrap();
+        assert_eq!((target.wait_hours, target.early), (24, false));
+        let error = choose(&security, facts(), &after(23), true).unwrap_err();
+        assert!(error.contains("updates wait 24 hours"), "{error}");
+        // Without the service the install does not run the Web app.
+        let error = choose(&security, facts(), &after(25), false).unwrap_err();
+        assert!(error.contains("updates wait 48 hours"), "{error}");
+        // Only a security advisory shortens the wait.
+        let bug = advised("bug", "app-web");
+        let error = choose(&bug, facts(), &after(25), true).unwrap_err();
+        assert!(error.contains("updates wait 48 hours"), "{error}");
+        // Nor does one for an app the install does not serve.
+        let android = advised("security", "app-android");
+        let error = choose(&android, facts(), &after(25), true).unwrap_err();
+        assert!(error.contains("updates wait 48 hours"), "{error}");
+        // The Gateway's counts with or without the service.
+        let gateway = advised("security", "gateway");
+        for web in [false, true] {
+            let target = choose(&gateway, facts(), &after(25), web).unwrap();
+            assert_eq!(target.wait_hours, 24);
+        }
     }
 
     #[test]

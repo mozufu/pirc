@@ -45,11 +45,16 @@ class UpdatesGateway {
     required this.host,
     this.apiVersion,
     this.nodeProtocol,
+    this.webService = false,
   });
 
   final HostVersion host;
   final int? apiVersion;
   final int? nodeProtocol;
+
+  /// The install serves the Web app itself (the Compose `web` service), at the
+  /// Gateway's version.
+  final bool webService;
 }
 
 /// Whether a node's host Chromium meets its release's minimum (P53).
@@ -322,6 +327,7 @@ class UpdatesReport {
         host: HostVersion._fromJson(gateway),
         apiVersion: number(field(gateway, 'apiVersion')),
         nodeProtocol: number(field(gateway, 'nodeProtocol')),
+        webService: field(gateway, 'webService') == true,
       ),
       nodes: [
         for (final node in array(field(json, 'nodes')) ?? const [])
@@ -382,8 +388,8 @@ class UpdatesReport {
   }
 
   /// The active advisories that apply to this app ([app] at [appVersion]),
-  /// the Gateway and each connected node, each with what it applies to. A
-  /// host whose version is unknown matches nothing.
+  /// the Gateway, the Web app the install serves and each connected node, each
+  /// with what it applies to. A host whose version is unknown matches nothing.
   List<AdvisoryMatch> matches({
     required ReleaseComponent app,
     required ReleaseVersion appVersion,
@@ -409,6 +415,14 @@ class UpdatesReport {
       gateway.host.version,
       const Subject.gateway(),
     );
+    // Seen from the Web app itself, that is "this app", matched above.
+    if (gateway.webService && app != ReleaseComponent.appWeb) {
+      add(
+        ReleaseComponent.appWeb,
+        gateway.host.version,
+        const Subject.webApp(),
+      );
+    }
     for (final node in nodes) {
       if (node.component case final component?) {
         add(component, node.host.version, Subject.node(node.id));
@@ -418,11 +432,13 @@ class UpdatesReport {
   }
 }
 
-/// What an advisory applies to: this app, the Gateway or a node.
+/// What an advisory applies to: this app, the Gateway, the Web app the install
+/// serves or a node.
 @immutable
 class Subject {
   const Subject.app() : kind = SubjectKind.app, nodeId = null;
   const Subject.gateway() : kind = SubjectKind.gateway, nodeId = null;
+  const Subject.webApp() : kind = SubjectKind.webApp, nodeId = null;
   const Subject.node(String this.nodeId) : kind = SubjectKind.node;
 
   final SubjectKind kind;
@@ -436,7 +452,7 @@ class Subject {
   int get hashCode => Object.hash(kind, nodeId);
 }
 
-enum SubjectKind { app, gateway, node }
+enum SubjectKind { app, gateway, webApp, node }
 
 /// An advisory and the hosts it applies to.
 class AdvisoryMatch {

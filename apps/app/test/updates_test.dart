@@ -223,6 +223,38 @@ void main() {
       expect(links.opened.single.path, '/mozufu/pirc/releases/tag/v0.12.2');
     });
 
+    appTest('an advisory for the Web app the install serves', (tester) async {
+      final report = [
+        advisoryJson('PIRC-1', components: ['app-web']),
+      ];
+      // Without the Web service it concerns neither this app nor the install.
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: report)),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.text('Known problems'), findsNothing);
+      await disposeApp(tester);
+
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: report, webService: true)),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.text('The agent sandbox can be left'), findsOneWidget);
+      expect(
+        find.textContaining('Affects the Web app. Fixed in 0.12.2.'),
+        findsOneWidget,
+      );
+      // Reload is for this app's own advisory only.
+      expect(
+        find.byKey(const ValueKey('advisory-reload-PIRC-1')),
+        findsNothing,
+      );
+    });
+
     appTest('the Gateway settings and Check now', (tester) async {
       final gateway = _gateway(updatesJson());
       gateway.json['PATCH /api/updates/settings'] = (_) => {

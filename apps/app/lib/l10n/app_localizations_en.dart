@@ -5447,6 +5447,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advisoryGateway => 'the Gateway';
 
   @override
+  String get advisoryWebApp => 'the Web app';
+
+  @override
   String advisoryNode(String id) {
     return 'node $id';
   }

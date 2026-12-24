@@ -116,10 +116,13 @@ fn installed() -> Version {
         .expect("the product version is a release version")
 }
 
-/// What this installation runs: the Gateway, and a node or a chat node for
-/// each kind connected.
+/// What this installation runs: the Gateway, the Web app where its Compose
+/// `web` service serves it, and a node or a chat node for each kind connected.
 fn components(app: &App) -> Vec<Component> {
     let mut components = vec![Component::Gateway];
+    if app.config.web_service {
+        components.push(Component::AppWeb);
+    }
     for node in app.nodes.list() {
         let component = match node.role {
             pirc_protocol::NodeRole::Node => Component::Node,
@@ -335,15 +338,21 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
         None => (Vec::new(), Vec::new()),
     };
     let nodes = nodes_document(app);
+    let mut gateway = json!({
+        "version": pirc_protocol::host::PRODUCT_VERSION,
+        "apiVersion": crate::capabilities::API_VERSION,
+        "nodeProtocol": pirc_protocol::NODE_PROTOCOL_VERSION,
+        "schema": crate::db::SCHEMA_VERSION,
+        "platform": pirc_protocol::host::platform(),
+        "installKind": pirc_protocol::host::install_kind(),
+    });
+    // Present only where it holds: every client then matches `app-web`
+    // advisories against the Web app this install serves.
+    if app.config.web_service {
+        gateway["webService"] = true.into();
+    }
     Ok(json!({
-        "gateway": {
-            "version": pirc_protocol::host::PRODUCT_VERSION,
-            "apiVersion": crate::capabilities::API_VERSION,
-            "nodeProtocol": pirc_protocol::NODE_PROTOCOL_VERSION,
-            "schema": crate::db::SCHEMA_VERSION,
-            "platform": pirc_protocol::host::platform(),
-            "installKind": pirc_protocol::host::install_kind(),
-        },
+        "gateway": gateway,
         "nodes": nodes,
         "settings": settings,
         "check": {

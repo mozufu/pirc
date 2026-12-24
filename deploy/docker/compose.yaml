@@ -67,6 +67,10 @@ services:
       PIRC_TRUSTED_PROXIES: 10.247.0.1
       # The updater's control socket (plans/updates.md step 6a).
       PIRC_UPDATER_SOCKET: /run/pirc-updater/updater.sock
+      # Set where the install runs the web service, as the updater reads it:
+      # the Gateway then shows the same shorter waiting period for a security
+      # fix of the Web app. Keep this line with the web service.
+      PIRC_WEB_IMAGE: ${PIRC_WEB_IMAGE:-}
     secrets: [node_tokens, proxy_secret]
     volumes:
       - gateway:/var/lib/pirc/gateway

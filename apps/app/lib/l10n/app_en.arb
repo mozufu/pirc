@@ -3515,6 +3515,7 @@
   },
   "advisoryThisApp": "this app",
   "advisoryGateway": "the Gateway",
+  "advisoryWebApp": "the Web app",
   "advisoryNode": "node {id}",
   "@advisoryNode": {
     "placeholders": {

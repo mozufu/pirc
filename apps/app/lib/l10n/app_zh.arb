@@ -1551,6 +1551,7 @@
   "advisoryAffects": "影響：{hosts}。",
   "advisoryThisApp": "這個 App",
   "advisoryGateway": "Gateway",
+  "advisoryWebApp": "網頁版",
   "advisoryNode": "節點 {id}",
   "advisoryFixedIn": "已在 {version} 修正。",
   "advisoryUpdateNow": "請盡快更新。",
