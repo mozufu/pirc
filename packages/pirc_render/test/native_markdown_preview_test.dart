@@ -224,6 +224,66 @@ void main() {
     expect(find.textContaining('tail50', findRichText: true), findsNothing);
   });
 
+  testWidgets('a folded paragraph keeps spaces after inline formatting', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    addTearDown(tester.view.reset);
+
+    String shownText() => tester
+        .widgetList<RichText>(
+          find.descendant(
+            of: find.byType(NativeMarkdown),
+            matching: find.byType(RichText),
+          ),
+        )
+        .map((rich) => rich.text.toPlainText())
+        .join();
+
+    Future<String> shown(String source, {double? maxHeight}) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: renderTestTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                child: NativeMarkdown(
+                  source: source,
+                  fontSize: 10,
+                  lineHeight: 1.5,
+                  previewMaxHeight: maxHeight,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return shownText();
+    }
+
+    final words = List.filled(60, 'please read this').join(' ');
+    for (final (source, firstPhrase) in [
+      ('**Note:** $words', 'Note: please read this'),
+      (
+        'See [the guide](https://example.test/a) $words',
+        'See the guide please read this',
+      ),
+      ('This is *very* $words', 'This is very please read this'),
+    ]) {
+      final whole = await shown(source);
+      final folded = await shown(source, maxHeight: 3 * 15);
+      expect(folded.length, lessThan(whole.length), reason: 'it is folded');
+      expect(whole, startsWith(firstPhrase), reason: source);
+      expect(folded, startsWith(firstPhrase), reason: source);
+      expect(whole, startsWith(folded), reason: source);
+    }
+  });
+
   testWidgets('streaming freezes the preview until a resize recomputes it', (
     tester,
   ) async {

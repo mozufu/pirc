@@ -467,47 +467,57 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     'i',
     'u',
   };
+  static const _trimLeadingTextTags = {'ul', 'ol', 'li', 'p', 'br'};
 
-  String _normalizeInlineText(String text) =>
-      text.replaceFirst(RegExp(r'^ *'), '').replaceAll(RegExp(r' ?\n *'), ' ');
+  String _normalizeInlineText(String text, {required bool trimLeading}) {
+    final trimmed = trimLeading ? text.replaceFirst(RegExp(r'^ *'), '') : text;
+    return trimmed.replaceAll(RegExp(r' ?\n *'), ' ');
+  }
 
-  String? _inlinePlainString(md.Node node) {
-    if (node is md.Text) return _normalizeInlineText(node.text);
+  String? _inlinePlainString(md.Node node, {required String? previousTag}) {
+    if (node is md.Text) {
+      return _normalizeInlineText(
+        node.text,
+        trimLeading: _trimLeadingTextTags.contains(previousTag),
+      );
+    }
     if (node is md.Element) {
       if (node.tag == 'br') return '\n';
       if (!_simpleInlineTags.contains(node.tag) || node.children == null) {
         return null;
       }
-      final buffer = StringBuffer();
-      for (final child in node.children!) {
-        final text = _inlinePlainString(child);
-        if (text == null) return null;
-        buffer.write(text);
-      }
-      return buffer.toString();
+      return _inlineChildrenPlain(node);
     }
     return null;
   }
 
-  String? _plainParagraphText(md.Element node) {
-    if (node.tag != 'p') return null;
+  String? _inlineChildrenPlain(md.Element parent) {
     final buffer = StringBuffer();
-    for (final child in node.children ?? const <md.Node>[]) {
-      final text = _inlinePlainString(child);
+    String? previousTag = parent.tag;
+    for (final child in parent.children ?? const <md.Node>[]) {
+      final text = _inlinePlainString(child, previousTag: previousTag);
       if (text == null) return null;
       buffer.write(text);
+      previousTag = child is md.Element ? child.tag : null;
     }
     return buffer.toString();
   }
 
+  String? _plainParagraphText(md.Element node) =>
+      node.tag == 'p' ? _inlineChildrenPlain(node) : null;
+
   TextSpan _inlineMeasureSpan(
     md.Node node,
     TextStyle parentStyle,
-    MarkdownStyleSheet styles,
-  ) {
+    MarkdownStyleSheet styles, {
+    required String? previousTag,
+  }) {
     if (node is md.Text) {
       return TextSpan(
-        text: _normalizeInlineText(node.text),
+        text: _normalizeInlineText(
+          node.text,
+          trimLeading: _trimLeadingTextTags.contains(previousTag),
+        ),
         style: parentStyle,
       );
     }
@@ -517,17 +527,40 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       final next = tagStyle == null ? parentStyle : parentStyle.merge(tagStyle);
       return TextSpan(
         style: next,
-        children: [
-          for (final child in node.children ?? const <md.Node>[])
-            _inlineMeasureSpan(child, next, styles),
-        ],
+        children: _inlineMeasureChildren(node, next, styles),
       );
     }
     return const TextSpan();
   }
 
-  md.Node? _sliceInlineNode(md.Node node, int start, int end) {
-    final plain = _inlinePlainString(node);
+  List<TextSpan> _inlineMeasureChildren(
+    md.Element parent,
+    TextStyle parentStyle,
+    MarkdownStyleSheet styles,
+  ) {
+    final children = <TextSpan>[];
+    String? previousTag = parent.tag;
+    for (final child in parent.children ?? const <md.Node>[]) {
+      children.add(
+        _inlineMeasureSpan(
+          child,
+          parentStyle,
+          styles,
+          previousTag: previousTag,
+        ),
+      );
+      previousTag = child is md.Element ? child.tag : null;
+    }
+    return children;
+  }
+
+  md.Node? _sliceInlineNode(
+    md.Node node,
+    int start,
+    int end, {
+    required String? previousTag,
+  }) {
+    final plain = _inlinePlainString(node, previousTag: previousTag);
     if (plain == null) return node;
     final length = plain.length;
     final a = start.clamp(0, length);
@@ -537,22 +570,8 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     if (node is md.Text) return md.Text(plain.substring(a, b));
     if (node is md.Element) {
       if (node.tag == 'br') return b > a ? md.Element.empty('br') : null;
-      final children = <md.Node>[];
-      var position = 0;
-      for (final child in node.children ?? const <md.Node>[]) {
-        final childPlain = _inlinePlainString(child);
-        if (childPlain == null) continue;
-        final childLength = childPlain.length;
-        final from = (a - position).clamp(0, childLength);
-        final to = (b - position).clamp(0, childLength);
-        if (to > from) {
-          final sliced = _sliceInlineNode(child, from, to);
-          if (sliced != null) children.add(sliced);
-        }
-        position += childLength;
-        if (position >= b) break;
-      }
-      if (children.isEmpty) return null;
+      final children = _sliceInlineChildren(node, a, b);
+      if (children == null || children.isEmpty) return null;
       final copy = md.Element(node.tag, children);
       copy.attributes.addAll(node.attributes);
       copy.generatedId = node.generatedId;
@@ -562,21 +581,31 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     return null;
   }
 
-  md.Element? _slicePlainParagraph(md.Element original, int cut) {
+  List<md.Node>? _sliceInlineChildren(md.Element parent, int start, int end) {
     final children = <md.Node>[];
     var position = 0;
-    for (final child in original.children ?? const <md.Node>[]) {
-      final childPlain = _inlinePlainString(child);
+    String? previousTag = parent.tag;
+    for (final child in parent.children ?? const <md.Node>[]) {
+      final context = previousTag;
+      final childPlain = _inlinePlainString(child, previousTag: context);
+      previousTag = child is md.Element ? child.tag : null;
       if (childPlain == null) return null;
       final childLength = childPlain.length;
-      final take = (cut - position).clamp(0, childLength);
-      if (take > 0) {
-        final sliced = _sliceInlineNode(child, 0, take);
+      final from = (start - position).clamp(0, childLength);
+      final to = (end - position).clamp(0, childLength);
+      if (to > from) {
+        final sliced = _sliceInlineNode(child, from, to, previousTag: context);
         if (sliced != null) children.add(sliced);
       }
       position += childLength;
-      if (position >= cut) break;
+      if (position >= end) break;
     }
+    return children;
+  }
+
+  md.Element? _slicePlainParagraph(md.Element original, int cut) {
+    final children = _sliceInlineChildren(original, 0, cut);
+    if (children == null) return null;
     final node = md.Element('p', children);
     node.attributes.addAll(original.attributes);
     return node;
@@ -610,10 +639,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     final locale = Localizations.maybeLocaleOf(context);
     final span = TextSpan(
       style: effective,
-      children: [
-        for (final child in paragraph.children ?? const <md.Node>[])
-          _inlineMeasureSpan(child, effective, styles),
-      ],
+      children: _inlineMeasureChildren(paragraph, effective, styles),
     );
     final painter = TextPainter(
       text: span,
