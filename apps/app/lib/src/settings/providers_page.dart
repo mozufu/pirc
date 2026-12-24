@@ -28,6 +28,32 @@ final providersProvider = FutureProvider.autoDispose<Map<String, Object?>?>((
   return ProvidersApi(requireApi(ref)).snapshot();
 });
 
+/// The model fields of the providers list that an edit accepts.
+const _editableModelFields = [
+  'id',
+  'name',
+  'contextWindow',
+  'maxTokens',
+  'reasoning',
+  'input',
+];
+
+/// The edit that replaces the key of [p], a row of the providers list. An
+/// edit states the whole provider, so the rest goes back as listed; the list's
+/// other fields, which the Gateway derives, are refused.
+Map<String, Object?> _replaceKeyEdit(Map p, String key) => {
+  'api': p['api'],
+  'baseUrl': p['baseUrl'],
+  'preset': ?p['preset'],
+  // The list says false for a provider saved without it.
+  if (p['opencodeGo'] == true) 'opencodeGo': true,
+  'models': [
+    for (final m in (p['models'] as List).cast<Map>())
+      {for (final field in _editableModelFields) field: ?m[field]},
+  ],
+  'apiKey': key,
+};
+
 /// Model providers and the default model (`/api/providers*`,
 /// `/api/provider-auth/*`). A paired app needs the `providers` grant.
 class ProvidersPage extends ConsumerStatefulWidget {
@@ -294,17 +320,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                 } else {
                   final key = await _askKey(context);
                   if (key != null) {
-                    await run(
-                      (api) => api.edit(id, {
-                        'api': p['api'],
-                        'baseUrl': p['baseUrl'],
-                        'models': [
-                          for (final m in (p['models'] as List).cast<Map>())
-                            {'id': m['id']},
-                        ],
-                        'apiKey': key,
-                      }),
-                    );
+                    await run((api) => api.edit(id, _replaceKeyEdit(p, key)));
                   }
                 }
               },

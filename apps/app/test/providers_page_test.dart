@@ -145,7 +145,128 @@ void _expectDangerStyle(
   expect(foreground, colors['status.danger']);
 }
 
+/// A model as the providers list shows it: the six fields an edit accepts,
+/// and what the Gateway derives, which an edit refuses.
+Map<String, Object?> _listedModel(String id, {String? name, String? api}) => {
+  'api': ?api,
+  'thinkingLevelMap': {'minimal': null, 'max': 'max'},
+  'id': id,
+  'name': ?name,
+  'contextWindow': 1000000,
+  'maxTokens': 384000,
+  'reasoning': true,
+  'input': ['text', 'image'],
+  'compat': {'pircRouteFingerprint': 'f0'},
+};
+
+/// What an edit sends back for [_listedModel].
+Map<String, Object?> _editedModel(String id, {String? name}) => {
+  'id': id,
+  'name': ?name,
+  'contextWindow': 1000000,
+  'maxTokens': 384000,
+  'reasoning': true,
+  'input': ['text', 'image'],
+};
+
+Map<String, Object?> _row(
+  String id, {
+  required String api,
+  required String baseUrl,
+  required List<Map<String, Object?>> models,
+  String? preset,
+  bool opencodeGo = false,
+  bool hasApiKey = true,
+}) => {
+  'id': id,
+  'name': id,
+  'source': 'ui',
+  'readOnly': false,
+  'api': api,
+  'opencodeGo': opencodeGo,
+  'baseUrl': baseUrl,
+  'preset': ?preset,
+  'hasApiKey': hasApiKey,
+  'models': models,
+};
+
 void main() {
+  group('replacing a key', () {
+    final cases = {
+      'a preset provider': (
+        row: _row(
+          'go',
+          api: 'openai-completions',
+          baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+          preset: 'opencode-go',
+          models: [
+            _listedModel('deepseek', name: 'DeepSeek'),
+            _listedModel('claude', api: 'anthropic-messages'),
+          ],
+        ),
+        body: <String, Object?>{
+          'api': 'openai-completions',
+          'baseUrl': 'https://opencode.ai/inference/go/openai/v1',
+          'preset': 'opencode-go',
+          'models': [
+            _editedModel('deepseek', name: 'DeepSeek'),
+            _editedModel('claude'),
+          ],
+          'apiKey': 'new-key',
+        },
+      ),
+      'a custom endpoint': (
+        row: _row(
+          'proxy',
+          api: 'anthropic-messages',
+          baseUrl: 'https://proxy.example/v1',
+          opencodeGo: true,
+          models: [_listedModel('glm', name: 'GLM')],
+        ),
+        body: <String, Object?>{
+          'api': 'anthropic-messages',
+          'baseUrl': 'https://proxy.example/v1',
+          'opencodeGo': true,
+          'models': [_editedModel('glm', name: 'GLM')],
+          'apiKey': 'new-key',
+        },
+      ),
+      'a local server': (
+        row: _row(
+          'lan',
+          api: 'openai-completions',
+          baseUrl: 'http://localhost:11434/v1',
+          hasApiKey: false,
+          models: [_listedModel('llama3:8b')],
+        ),
+        body: <String, Object?>{
+          'api': 'openai-completions',
+          'baseUrl': 'http://localhost:11434/v1',
+          'models': [_editedModel('llama3:8b')],
+          'apiKey': 'new-key',
+        },
+      ),
+    };
+    for (final MapEntry(key: kind, value: (:row, :body)) in cases.entries) {
+      appTest('of $kind sends everything else back as listed', (tester) async {
+        final id = '${row['id']}';
+        final snapshot = _snapshot(providers: [row]);
+        final g = await _page(tester, (g) {
+          g.json['GET /api/providers'] = (_) => snapshot;
+          g.json['PUT /api/providers/$id'] = (_) => snapshot;
+        });
+        await tester.tap(find.byKey(ValueKey('provider-actions-$id')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Replace the API key'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'new-key');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(g.sent('PUT', '/api/providers/$id').single.json, body);
+      });
+    }
+  });
+
   group('providers page shared select and menus', () {
     appTest(
       'default model select opens, cancels without writing and selects once',
@@ -360,8 +481,8 @@ void main() {
           'api': 'openai-chat',
           'baseUrl': 'https://openrouter.ai/api/v1',
           'models': [
-            {'id': 'm1'},
-            {'id': 'm2'},
+            {'id': 'm1', 'name': 'Model one'},
+            {'id': 'm2', 'name': 'Model two'},
           ],
           'apiKey': 'new-key',
         });
