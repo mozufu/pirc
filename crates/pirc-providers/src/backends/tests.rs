@@ -279,6 +279,32 @@ async fn saving_from_a_preset_keeps_catalog_metadata_gateway_side() {
 }
 
 #[tokio::test]
+async fn discovery_for_a_preset_puts_its_default_model_first() {
+    let app = axum::Router::new().fallback(|| async {
+        axum::Json(json!({ "data": [{ "id": "z" }, { "id": "gpt-6.2-sol" }, { "id": "a" }] }))
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    for (preset, listed) in [
+        (Some("openai"), ["gpt-6.2-sol", "a", "z"]),
+        // No preset, and a preset whose default the endpoint does not list.
+        (None, ["a", "gpt-6.2-sol", "z"]),
+        (Some("anthropic"), ["a", "gpt-6.2-sol", "z"]),
+    ] {
+        let mut probe = json!({ "api": "openai-responses", "baseUrl": base });
+        if let Some(preset) = preset {
+            probe["preset"] = json!(preset);
+        }
+        let models = backends.discover(&probe).await.unwrap();
+        let ids: Vec<_> = models.iter().map(|m| m.model.id.as_str()).collect();
+        assert_eq!(ids, listed, "{preset:?}");
+    }
+}
+
+#[tokio::test]
 async fn an_opencode_model_is_saved_with_its_makers_thinking_settings() {
     use pirc_protocol::ThinkingLevel::{High, Low, Max, Medium, Minimal, Xhigh};
 

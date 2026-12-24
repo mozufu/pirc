@@ -124,6 +124,21 @@ mod tests {
     }
 
     #[test]
+    fn each_provider_lists_its_default_model_first() {
+        let defaults: Value =
+            serde_json::from_str(include_str!("../../../scripts/catalog/defaults.json")).unwrap();
+        let defaults = defaults["models"].as_object().unwrap();
+        assert_eq!(catalog_providers().count(), defaults.len());
+        for provider in catalog_providers() {
+            assert_eq!(
+                catalog_models(provider)[0].id.as_str(),
+                defaults[provider],
+                "{provider}"
+            );
+        }
+    }
+
+    #[test]
     fn prices_come_from_the_pinned_catalog() {
         let price = catalog_price("anthropic", "claude-fable-5").unwrap();
         assert_eq!(

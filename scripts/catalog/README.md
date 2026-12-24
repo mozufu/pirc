@@ -17,6 +17,12 @@ A release can ask more of the transports than the data says: compare the new `ap
 
 The refresh prints every model that the new release dropped and `retained.json` does not keep. Keep a model while its provider still serves it according to the provider's own pages, or while pirc refers to it; drop it when the provider has retired it or nothing shows it is served. When the evidence conflicts, keep it.
 
+## Default models
+
+`defaults.json` names one model of every provider, with the date it was chosen; the owner decides it. The generator lists that model first in its provider and leaves the others in their order. A conversation, pot or app form with no chosen model takes the first model of the first provider, so this is the model used when the owner has chosen no default model. Discovery for a preset also puts it first, ahead of the endpoint's own list, which is otherwise in name order. The list a user wrote in `models.json`, or a backend saved earlier, keeps its own order.
+
+The generator fails when a provider has no entry, an entry has no provider, or the model is no longer in the catalog. After moving a pin, look at newer models as well: nothing changes a default by itself.
+
 ## Retained models
 
 Each group in `retained.json` names one provider, the reason its models stay, the pages that show it (`{id}` stands for a model's ID), the date they were read and the release the entries were copied from, unchanged. The generator lists them after the provider's pinned models, and a model that returns upstream replaces its retained entry. Remove an entry when the provider retires the model.

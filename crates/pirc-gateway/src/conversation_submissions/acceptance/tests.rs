@@ -95,6 +95,39 @@ pub(crate) fn prepared(app: &AppState, attachment: bool) -> Input {
     reserve(&mut app.db.lock(), "alice", &input).unwrap();
     input
 }
+#[test]
+fn without_a_chosen_model_a_conversation_takes_the_providers_default() {
+    let (app, _dir) = app();
+    let preset = app
+        .backends
+        .presets()
+        .iter()
+        .find(|preset| preset.id == "opencode-go")
+        .unwrap();
+    let models: Vec<_> = preset.models.iter().map(|model| model.to_json()).collect();
+    let body = json!({ "api": preset.api, "baseUrl": preset.base_url, "apiKey": "key",
+        "preset": "opencode-go", "models": models });
+    app.backends.save_provider("go", &body, true).unwrap();
+    let spec = Spec {
+        workspace_id: "repo".into(),
+        message: "hello".into(),
+        model: None,
+        thinking: None,
+        attachments: vec![],
+    };
+    let chosen = || {
+        let (model, thinking) = choices(&app, &app.db.lock(), &spec).unwrap();
+        (model.provider, model.id, thinking)
+    };
+    let of = |id: &str| ("go".to_owned(), id.to_owned(), ThinkingLevel::Medium);
+    assert_eq!(chosen(), of("deepseek-v4.1-flash"));
+    // The owner's own choice wins.
+    app.backends
+        .set_default(&json!({ "provider": "go", "id": "gpt-6-luna" }))
+        .unwrap();
+    assert_eq!(chosen(), of("gpt-6-luna"));
+}
+
 #[tokio::test]
 async fn accepts_one_durable_public_pending_session_without_commands_or_leases() {
     let (app, _dir) = disk_app();

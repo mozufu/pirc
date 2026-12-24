@@ -5,6 +5,7 @@ import { openCodeCatalog, pinnedOpenCodeCatalog } from '../opencode-catalog.ts';
 import {
   checkRetained,
   snapshot,
+  withDefaultsFirst,
   withInstructionRole,
   withRetained,
   withThinkingOverrides,
@@ -472,6 +473,42 @@ test('every committed OpenCode DeepSeek V4.1 Flash asks for thinking as DeepSeek
       assert.deepEqual(model.thinkingLevelMap, maker.thinkingLevelMap, at);
     }
   }
+});
+
+test('the default model leads its provider and the others keep their order', () => {
+  const listed = (...ids: string[]) => ids.map((id) => ({ id, api: 'openai-completions' }));
+  const models: Record<string, ReturnType<typeof listed>> = {
+    openai: listed('a', 'b', 'c'),
+    zai: listed('d'),
+  };
+  const defaults = { checked: '2026-12-24', models: { openai: 'b', zai: 'd' } };
+  const generate = (data: typeof defaults) =>
+    snapshot('test', ['openai', 'zai'], (provider) => models[provider] ?? [], {}, undefined, data);
+  const result = JSON.parse(generate(defaults)) as { providers: Record<string, { id: string }[]> };
+  assert.deepEqual(
+    result.providers.openai.map((m) => m.id),
+    ['b', 'a', 'c'],
+  );
+  assert.deepEqual(result.providers.zai, listed('d'));
+  for (const [bad, message] of [
+    [{ openai: 'b' }, /zai has no default model/],
+    [{ openai: 'gone', zai: 'd' }, /openai\/gone is not in the catalog/],
+    [{ openai: 'b', zai: 'd', xai: 'e' }, /xai is not in the catalog/],
+  ] as const) {
+    assert.throws(() => generate({ ...defaults, models: bad as typeof defaults.models }), message);
+  }
+  assert.throws(() => withDefaultsFirst({}, { checked: 'today', models: {} }), /date/);
+});
+
+test('every committed provider lists its default model first', () => {
+  const defaults = JSON.parse(
+    readFileSync(new URL('../catalog/defaults.json', import.meta.url), 'utf8'),
+  ) as { models: Record<string, string> };
+  const catalog = committed('../../crates/pirc-providers/catalog.json').providers;
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(catalog).map(([p, models]) => [p, models[0].id])),
+    defaults.models,
+  );
 });
 
 test('the committed OpenCode models keep the carried-over compatibility data', () => {

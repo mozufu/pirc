@@ -722,7 +722,7 @@ impl BackendService {
             .map_or(&[], catalog_models);
         let key = self.probe_key(&probe);
         let _slot = self.start_probe()?;
-        discovery::discover_models(
+        let mut models = discovery::discover_models(
             &self.probe_client,
             &discovery::ProbeTarget {
                 api: probe.connection.api,
@@ -731,7 +731,15 @@ impl BackendService {
             },
             |id| preset.iter().find(|model| model.id == id),
         )
-        .await
+        .await?;
+        // A preset's catalog lists its default model first. The app saves the
+        // models in the order given here, so that one leads this list too.
+        if let Some(default) = preset.first()
+            && let Some(at) = models.iter().position(|found| found.model.id == default.id)
+        {
+            models[..=at].rotate_right(1);
+        }
+        Ok(models)
     }
 
     /// `testProvider`: one tiny request against an unsaved (or edited)

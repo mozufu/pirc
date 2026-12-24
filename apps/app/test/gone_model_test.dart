@@ -146,8 +146,14 @@ void main() {
         final catalog = ModelCatalog.fromJson(_catalog(provider, id));
         expect(const PotDraft().withDefaultModel(catalog).main, isNull);
       }
-      // With no default at all, the first model is still offered.
-      final none = ModelCatalog.fromJson(const {'models': _models});
+      // With no default at all, the first model the Gateway lists is offered:
+      // it puts each provider's default model there.
+      final none = ModelCatalog.fromJson(const {
+        'models': [
+          ..._models,
+          {'provider': 'openai', 'id': 'chat-latest', 'name': 'Chat'},
+        ],
+      });
       expect(
         const PotDraft().withDefaultModel(none).main?.model,
         'gpt-6.1-sol',

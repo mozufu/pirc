@@ -18,6 +18,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Changed
 
+- Without a default model of your own, a new conversation, pot or schedule now starts on a chosen model of the provider instead of whichever stood first in its list: for example DeepSeek V4.1 Flash on DeepSeek and OpenCode, Claude Opus 5.6 on Anthropic and GPT-6.2 Sol on OpenAI, Codex and Copilot. A default model you set still wins, a `models.json` list keeps its own order, and so does a provider you added earlier; remove it and add it again, or set **Default model**.
 - The app pairs through a signed-in browser first (pairing v2): scan the QR code under **Settings → Devices → Pair a phone** or type the Gateway address, approve in the browser, then type the 6-digit code. The one-time pairing link still works as a second way. The macOS app opens the browser itself.
 - The installed Web app follows the device's orientation instead of holding portrait.
 - On Linux, only the node and the agent hold the channel between them: the builtin agent's stdin and stdout are socket pairs, and the sandbox's bridge is the init of the agent's PID namespace and keeps no copy of them; a Claude Code conversation and its status check use the same channel. A custom `PIRC_AGENT_COMMAND` keeps pipes ([sandbox](docs/deploy/sandbox-and-browser.md#private-process-channels-and-state)).

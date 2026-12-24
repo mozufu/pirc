@@ -7,7 +7,8 @@
  * kept (the others could be neither presets nor OAuth catalogs). `cost` (US
  * dollars per million tokens, with its prompt-length `tiers`) is kept for the
  * usage ledger. Models the pinned release dropped but that are still served are
- * merged in from retained.json. OpenCode uses a separate pinned
+ * merged in from retained.json, and each provider's default model
+ * (defaults.json) is listed first. OpenCode uses a separate pinned
  * live-catalog snapshot; --refresh-opencode explicitly refreshes it, and
  * --refresh-providers re-fetches the pinned pi-ai data. Base URLs moved since
  * the pinned release are rewritten through BASE_URL_MOVES.
@@ -279,12 +280,45 @@ function withMakerThinking(
   return result;
 }
 
+/** Each provider's default model (defaults.json). */
+export interface Defaults {
+  checked: string;
+  models: Record<string, string>;
+}
+
+/**
+ * The catalog with every provider's default model first and the others in
+ * their order: whoever has no chosen model takes the first one. It fails when
+ * a provider has no default, a default has no provider, or the model is gone,
+ * so that new pins cannot change a default unnoticed.
+ */
+export function withDefaultsFirst<T extends Record<string, unknown>>(
+  catalog: Record<string, T[]>,
+  defaults: Defaults,
+): Record<string, T[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(defaults.checked ?? ''))
+    throw new Error('defaults.json: the date it was checked is required');
+  for (const provider of Object.keys(defaults.models)) {
+    if (!catalog[provider]) throw new Error(`defaults.json: ${provider} is not in the catalog`);
+  }
+  return Object.fromEntries(
+    Object.entries(catalog).map(([provider, models]) => {
+      const id = defaults.models[provider];
+      if (!id) throw new Error(`defaults.json: ${provider} has no default model`);
+      const found = models.find((model) => model.id === id);
+      if (!found) throw new Error(`defaults.json: ${provider}/${id} is not in the catalog`);
+      return [provider, [found, ...models.filter((model) => model !== found)]];
+    }),
+  );
+}
+
 export function snapshot(
   version: string,
   providers: readonly string[],
   models: (provider: string) => CatalogModel[],
   openCode: Record<string, CatalogModel[]> = readPin(openCodePath).providers,
   thinking: ThinkingData = { overrides: [], aliases: [] },
+  defaults?: Defaults,
 ): string {
   checkThinking(thinking, providers, models);
   const own = (provider: string) =>
@@ -311,7 +345,8 @@ export function snapshot(
       );
     });
   }
-  return `${JSON.stringify({ piAi: version, providers: kept })}\n`;
+  const listed = defaults ? withDefaultsFirst(kept, defaults) : kept;
+  return `${JSON.stringify({ piAi: version, providers: listed })}\n`;
 }
 
 if (import.meta.main) {
@@ -349,6 +384,7 @@ if (import.meta.main) {
     },
     readPin(openCodePath).providers,
     readPin(pinPath('thinking.json')) as ThinkingData,
+    readPin(pinPath('defaults.json')) as Defaults,
   );
   if (process.argv.includes('--check')) {
     let current = '';
