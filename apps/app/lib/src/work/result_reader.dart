@@ -10,6 +10,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../conversation_card_layout.dart';
 import '../message_share.dart';
+import '../scripts_note.dart';
 import 'artifacts.dart';
 import 'session_controller.dart';
 import 'timeline.dart';
@@ -406,9 +407,16 @@ class _Body extends StatelessWidget {
     final colors = PircColorTokens.of(context);
     switch (artifact.kind) {
       case 'markdown':
-        return NativeMarkdown(
-          source: artifact.content,
-          streaming: artifact.status == 'generating',
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (NativeMarkdown.holdsScripts(artifact.content))
+              const ScriptsNote(),
+            NativeMarkdown(
+              source: artifact.content,
+              streaming: artifact.status == 'generating',
+            ),
+          ],
         );
       case 'code':
         return SingleChildScrollView(
@@ -438,6 +446,9 @@ class _Body extends StatelessWidget {
         );
       default:
         // Not supported here: the summary (or the text) as Markdown.
+        final shown = artifact.summary.isNotEmpty
+            ? artifact.summary
+            : artifact.content;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -446,11 +457,11 @@ class _Body extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
-            NativeMarkdown(
-              source: artifact.summary.isNotEmpty
-                  ? artifact.summary
-                  : artifact.content,
-            ),
+            // Also when the summary stands for a document with scripts.
+            if (NativeMarkdown.holdsScripts(artifact.content) ||
+                NativeMarkdown.holdsScripts(artifact.summary))
+              const ScriptsNote(),
+            NativeMarkdown(source: shown),
           ],
         );
     }

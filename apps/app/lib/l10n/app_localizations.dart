@@ -2000,6 +2000,12 @@ abstract class AppLocalizations {
   /// **'This kind of result is shown as its summary.'**
   String get resultUnsupported;
 
+  /// Note above a message or result whose HTML has script elements; it is shown statically.
+  ///
+  /// In en, this message translates to:
+  /// **'This content holds scripts. They do not run.'**
+  String get contentHoldsScripts;
+
   /// No description provided for @accessNeeded.
   ///
   /// In en, this message translates to:

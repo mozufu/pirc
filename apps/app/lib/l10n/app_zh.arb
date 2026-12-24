@@ -340,6 +340,7 @@
   "resultFailedShowingLast": "v{version} 生成失敗，顯示最後可用的版本。",
   "resultNoColumns": "這個表格沒有欄位。",
   "resultUnsupported": "這種成果以摘要顯示。",
+  "contentHoldsScripts": "這段內容含有指令碼，指令碼不會執行。",
   "accessNeeded": "需要核准",
   "accessOpenInBrowser": "在已登入的瀏覽器開啟這個網址並核准：",
   "accessRequestExpires": "請求在 {time} 過期。",

@@ -1,7 +1,8 @@
 import 'html_form_submission.dart';
+import 'html_document_content.dart';
 import 'html_media_box.dart';
 import 'native_html.dart' show NativeHtmlLink, NativeHtmlMediaBuilder;
-import 'dart:convert' show LineSplitter;
+import 'dart:convert' show LineSplitter, utf8;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -69,6 +70,49 @@ class NativeMarkdown extends StatefulWidget {
   /// are only included whole. Reports whether the document exceeds the budget.
   final double? previewMaxHeight;
   final ValueChanged<bool>? onPreviewOverflowChanged;
+
+  /// Whether [source] has a script element in its HTML. Content shows such
+  /// HTML statically and runs none of it (P34), so a host says so beside it.
+  /// Scripts written as code (a fence, an inline span) are not HTML.
+  static bool holdsScripts(String source) =>
+      _scriptTag.hasMatch(source) &&
+      _nodesHoldScripts(
+        md.Document(
+          blockSyntaxes: _NativeMarkdownState._blockSyntaxes,
+          inlineSyntaxes: _NativeMarkdownState._inlineSyntaxes,
+          extensionSet: md.ExtensionSet.gitHubFlavored,
+          encodeHtml: false,
+        ).parseLines(const LineSplitter().convert(source)),
+      );
+
+  static final _scriptTag = RegExp(r'<script[\s/>]', caseSensitive: false);
+
+  static bool _nodesHoldScripts(Iterable<md.Node> nodes) => nodes.any(
+    (node) => switch (node) {
+      NativeHtmlRaw(:final html) => NativeHtmlDocumentContent.fromBytes(
+        utf8.encode(html),
+        mimeType: 'text/html',
+        charset: 'utf-8',
+      ).hasScripts,
+      // A cell keeps its source, which the table parses on its own.
+      NativeTableElement(:final rows, :final references) => rows.any(
+        (row) => row.any(
+          (cell) =>
+              _scriptTag.hasMatch(cell.source) &&
+              _nodesHoldScripts(
+                md.Document(
+                  blockSyntaxes: [NativeInlineBlockSyntax(references)],
+                  inlineSyntaxes: _NativeMarkdownState._inlineSyntaxes,
+                  extensionSet: md.ExtensionSet.gitHubFlavored,
+                  encodeHtml: false,
+                ).parseLines(const LineSplitter().convert(cell.source)),
+              ),
+        ),
+      ),
+      md.Element(:final children) => _nodesHoldScripts(children ?? const []),
+      _ => false,
+    },
+  );
 
   /// The body line height the widget uses for the current context.
   static double lineHeightFor(

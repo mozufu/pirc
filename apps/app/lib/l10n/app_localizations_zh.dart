@@ -1061,6 +1061,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get resultUnsupported => '這種成果以摘要顯示。';
 
   @override
+  String get contentHoldsScripts => '這段內容含有指令碼，指令碼不會執行。';
+
+  @override
   String get accessNeeded => '需要核准';
 
   @override

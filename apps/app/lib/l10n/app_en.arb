@@ -678,6 +678,10 @@
   },
   "resultNoColumns": "This table has no columns.",
   "resultUnsupported": "This kind of result is shown as its summary.",
+  "contentHoldsScripts": "This content holds scripts. They do not run.",
+  "@contentHoldsScripts": {
+    "description": "Note above a message or result whose HTML has script elements; it is shown statically."
+  },
   "accessNeeded": "Approval needed",
   "accessOpenInBrowser": "Open this address in a browser where you are signed in, and approve:",
   "accessRequestExpires": "The request expires at {time}.",

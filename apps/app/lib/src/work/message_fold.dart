@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../message_search.dart';
 import '../message_share.dart';
 import '../reading_account.dart';
+import '../scripts_note.dart';
 
 /// Manual expand / collapse choices by stable message key. Choices survive
 /// row recycling, reloads, rotation and column changes; switching the account
@@ -149,6 +150,17 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   int _fadeRevision = 0;
   bool _selecting = false;
   bool _selectionMade = false;
+
+  /// Kept: rows rebuild often and the answer needs a parse.
+  late bool _holdsScripts = NativeMarkdown.holdsScripts(widget.source);
+
+  @override
+  void didUpdateWidget(FoldableMessageBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _holdsScripts = NativeMarkdown.holdsScripts(widget.source);
+    }
+  }
 
   @override
   void dispose() {
@@ -455,7 +467,12 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
     Widget content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: widget.crossAxisAlignment,
-      children: [selectable, ?footer],
+      children: [
+        // Above the body, so a folded message keeps it in view.
+        if (_holdsScripts) const ScriptsNote(),
+        selectable,
+        ?footer,
+      ],
     );
     if (_overflow && policy.isFull && !_crossScreenFold) {
       content = AnimatedSize(

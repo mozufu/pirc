@@ -1105,6 +1105,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This kind of result is shown as its summary.';
 
   @override
+  String get contentHoldsScripts =>
+      'This content holds scripts. They do not run.';
+
+  @override
   String get accessNeeded => 'Approval needed';
 
   @override
