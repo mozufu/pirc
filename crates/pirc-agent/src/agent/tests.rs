@@ -1,5 +1,7 @@
 use super::*;
 
+mod compaction_percent;
+
 fn mode_agent(
     dir: &std::path::Path,
     mode: pirc_protocol::Mode,

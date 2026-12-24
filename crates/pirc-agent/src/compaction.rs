@@ -294,8 +294,9 @@ pub struct Budget {
     pub window: u64,
     /// The model's configured output cap.
     pub output: u64,
-    /// The auto-compaction threshold's reserve; not a cap on a reply.
+    /// What compaction keeps free below the window; not a cap on a reply.
     pub reserve: u64,
+    /// The largest input estimate a main request may have.
     pub input: u64,
     pub handoff_output: u64,
     pub handoff_input: u64,
@@ -319,6 +320,33 @@ pub fn main_budget(
         handoff_input: window.saturating_sub(handoff_output + 512),
         prefix: request_input(agent, &[]),
     }
+}
+
+/// Where automatic compaction comes: `percent` of the window, or the largest
+/// request that may still be sent when that is smaller. It only decides when
+/// to compact; [`Budget::input`] alone decides what is refused.
+pub fn compaction_point(window: u64, percent: u64, input_limit: u64) -> u64 {
+    // Divided first, so that no window can overflow.
+    let share = window / 100 * percent + window % 100 * percent / 100;
+    share.min(input_limit)
+}
+
+/// Whether the conversation has gained less than a tenth of the window since
+/// its latest compaction. A compaction can end above the percentage (a large
+/// system prompt, a long latest turn, a small window), and the percentage must
+/// not then compact again on every turn.
+pub fn compacted_recently(agent: &Agent, window: u64) -> bool {
+    let branch = agent.branch();
+    let Some(latest) = crate::handoff::valid_snapshots(&branch).last().copied() else {
+        return false;
+    };
+    let added: u64 = branch
+        .iter()
+        .skip_while(|entry| entry.id != latest.id)
+        .filter_map(|entry| entry.message())
+        .map(estimate_tokens)
+        .sum();
+    added < window / 10
 }
 
 /// Output headroom kept below the context window for main replies.

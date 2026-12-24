@@ -2442,8 +2442,9 @@ impl Agent {
             .is_none()
             && let Ok(r) = self.resolve_model(None)
         {
-            // The default reserve only sets the auto-compaction threshold; it
-            // never forces the model's output cap into the reserve.
+            // The default reserve only limits how late compaction comes and
+            // how large a request may be; it never forces the model's output
+            // cap into the reserve.
             settings.reserve_tokens = settings.reserve_tokens.min(r.model.context_window / 4);
         }
         settings
@@ -2475,7 +2476,16 @@ impl Agent {
         Ok(result.to_json())
     }
 
-    /// Compact before a turn when the context is near the window.
+    /// The input estimate above which a turn compacts first.
+    fn compaction_point(&self, budget: &compaction::Budget) -> u64 {
+        compaction::compaction_point(
+            budget.window,
+            self.config.compaction_percent(),
+            budget.input,
+        )
+    }
+
+    /// Compact before a turn when the context has passed the compaction point.
     async fn maybe_compact(self: &Rc<Self>, signal: &AbortSignal) -> Result<(), String> {
         let settings = self.compaction_settings();
         if !settings.enabled {
@@ -2487,7 +2497,13 @@ impl Agent {
         let budget = compaction::main_budget(self, &resolved, &settings);
         let basis = compaction::request_identity(&resolved, &budget);
         let used = compaction::input_tokens(self);
-        if used <= budget.input {
+        // Above the limit the request cannot be sent as it is. Below it,
+        // compaction is wanted past the point but never required.
+        let required = used > budget.input;
+        if !required
+            && (used <= self.compaction_point(&budget)
+                || compaction::compacted_recently(self, budget.window))
+        {
             return Ok(());
         }
         let result = self
@@ -2503,6 +2519,10 @@ impl Agent {
             })
             .await?;
         if !result.ok {
+            // The request still fits: send it, unless the run was stopped.
+            if !required && !signal.aborted() {
+                return Ok(());
+            }
             let error = result.error.unwrap_or_default();
             if error == "handoff_model_changed" {
                 if !self.dirty_prompts.borrow().is_empty() {
@@ -2519,9 +2539,6 @@ impl Agent {
                 } else {
                     return Ok(());
                 }
-            }
-            if error == "Nothing to compact" && used <= budget.input {
-                return Ok(());
             }
             if error == "Nothing to compact" {
                 // There is nothing to summarise, and the request still does
