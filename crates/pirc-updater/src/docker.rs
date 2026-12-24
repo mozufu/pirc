@@ -28,6 +28,10 @@ fn docker(args: &[&str]) -> Command {
 
 /// Runs `docker <args>` and returns its standard output.
 fn output(args: &[&str]) -> Result<String, String> {
+    #[cfg(test)]
+    if let Some(answer) = stand_in::answer(args) {
+        return answer;
+    }
     let result = docker(args)
         .stdin(Stdio::null())
         .output()
@@ -45,6 +49,10 @@ fn output(args: &[&str]) -> Result<String, String> {
 
 /// Runs `docker <args>` with its output shown to the owner.
 fn visible(args: &[&str]) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(answer) = stand_in::answer(args) {
+        return answer.map(drop);
+    }
     let status = docker(args)
         .stdin(Stdio::null())
         .status()
@@ -155,6 +163,10 @@ pub fn pull(reference: &str) -> Result<(), String> {
 /// `docker pull`, stopped when it takes longer than `limit` (a registry that
 /// stops answering must not hold the install lock for ever).
 pub fn pull_within(reference: &str, limit: std::time::Duration) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(answer) = stand_in::answer(&["pull", "--quiet", reference]) {
+        return answer.map(drop);
+    }
     let mut child = docker(&["pull", "--quiet", reference])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -268,4 +280,25 @@ fn label(value: &Value, name: &str) -> Option<String> {
         .and_then(|labels| labels.get(name))
         .and_then(Value::as_str)
         .map(str::to_owned)
+}
+
+/// Unit tests answer the Docker CLI themselves, so that none of them runs
+/// Docker: one stand-in per test thread.
+#[cfg(test)]
+pub mod stand_in {
+    use std::cell::RefCell;
+
+    type Answer = Box<dyn FnMut(&[&str]) -> Result<String, String>>;
+
+    thread_local! {
+        static STAND_IN: RefCell<Option<Answer>> = const { RefCell::new(None) };
+    }
+
+    pub fn set(answer: impl FnMut(&[&str]) -> Result<String, String> + 'static) {
+        STAND_IN.with(|stand_in| *stand_in.borrow_mut() = Some(Box::new(answer)));
+    }
+
+    pub(super) fn answer(args: &[&str]) -> Option<Result<String, String>> {
+        STAND_IN.with(|stand_in| stand_in.borrow_mut().as_mut().map(|answer| answer(args)))
+    }
 }

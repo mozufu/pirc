@@ -9,7 +9,7 @@ use pirc_release_info::{
     Timestamp, Version, VersionOffer, evaluate_offers,
 };
 
-use crate::images::{ImageRef, gateway_name, node_name, updater_name};
+use crate::images::{ImageRef, gateway_name, node_name, updater_name, web_name};
 
 /// What the Compose install runs (for advisories and the waiting period).
 const COMPONENTS: [Component; 2] = [Component::Gateway, Component::Chat];
@@ -32,6 +32,8 @@ pub struct Target {
     pub version: Version,
     pub gateway: ImageRef,
     pub node: ImageRef,
+    /// The release's Web image, for an install that runs the `web` service.
+    pub web: Option<ImageRef>,
     /// The release's updater, which the updater installs after the plan
     /// (never in it); none when the release lists no updater image.
     pub updater: Option<ImageRef>,
@@ -55,10 +57,14 @@ pub fn tag_of<'a>(index: &'a ReleaseIndex, wanted: &Version) -> Result<&'a str, 
         .ok_or_else(|| format!("{wanted} is not in the release index"))
 }
 
+/// The images of `request.wanted` for a Compose install. With `web`, the
+/// install runs the `web` service, and a release that lists no Web image is
+/// refused: a digest is needed for every service the install runs (P47).
 pub fn choose(
     index: &ReleaseIndex,
     facts: Option<ReleaseFacts>,
     request: &Request<'_>,
+    web: bool,
 ) -> Result<Target, String> {
     let (offer, file) = checked(index, facts, request)?;
     let wanted = request.wanted;
@@ -74,6 +80,12 @@ pub fn choose(
         version: wanted.clone(),
         gateway: image(gateway_name(request.registry))?,
         node: image(node_name(request.registry))?,
+        web: web
+            .then(|| {
+                image(web_name(request.registry))
+                    .map_err(|problem| format!("{problem}, which this install's web service needs"))
+            })
+            .transpose()?,
         updater: image(updater_name(request.registry)).ok(),
         published_at: offer.published_at,
         wait_hours: offer.wait_hours,
@@ -208,6 +220,7 @@ mod tests {
 
     const GATEWAY: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
     const NODE: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+    const WEB: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";
     const PUBLISHED: &str = "2026-12-01T00:00:00Z";
 
     fn index(version: &str, status: &str) -> ReleaseIndex {
@@ -278,11 +291,40 @@ mod tests {
             &index("0.11.1", "supported"),
             facts("0.11.1", true, &images("ghcr.io/mozufu")),
             &ask(&installed, &wanted, at(49)),
+            false,
         )
         .unwrap();
         assert_eq!(target.gateway.digest, GATEWAY);
         assert_eq!(target.node.name, "ghcr.io/mozufu/pirc-node");
+        assert_eq!(target.web, None);
         assert!(!target.early);
+    }
+
+    #[test]
+    fn an_install_with_the_web_service_takes_the_web_image_too() {
+        let (installed, wanted) = (v("0.11.0"), v("0.11.1"));
+        let index = index("0.11.1", "supported");
+        let listed = format!(
+            r#"[{{"name":"ghcr.io/mozufu/pirc-gateway","digest":"{GATEWAY}"}},{{"name":"ghcr.io/mozufu/pirc-node","digest":"{NODE}"}},{{"name":"ghcr.io/mozufu/pirc-web","digest":"{WEB}"}}]"#
+        );
+        let request = ask(&installed, &wanted, at(49));
+        let with = || facts("0.11.1", true, &listed);
+        let target = choose(&index, with(), &request, true).unwrap();
+        assert_eq!(
+            target.web.unwrap().to_string(),
+            format!("ghcr.io/mozufu/pirc-web@{WEB}")
+        );
+        // An install without the service leaves the image alone.
+        assert_eq!(choose(&index, with(), &request, false).unwrap().web, None);
+        // A release without one is refused only for the install that runs it.
+        let without = || facts("0.11.1", true, &images("ghcr.io/mozufu"));
+        let error = choose(&index, without(), &request, true).unwrap_err();
+        assert!(
+            error.contains("lists no image ghcr.io/mozufu/pirc-web")
+                && error.contains("web service"),
+            "{error}"
+        );
+        assert!(choose(&index, without(), &request, false).is_ok());
     }
 
     #[test]
@@ -290,11 +332,11 @@ mod tests {
         let (installed, wanted) = (v("0.11.0"), v("0.11.1"));
         let index = index("0.11.1", "supported");
         let facts = || facts("0.11.1", true, &images("ghcr.io/mozufu"));
-        let error = choose(&index, facts(), &ask(&installed, &wanted, at(5))).unwrap_err();
+        let error = choose(&index, facts(), &ask(&installed, &wanted, at(5)), false).unwrap_err();
         assert!(error.contains("published 5 hours ago"), "{error}");
         let mut request = ask(&installed, &wanted, at(5));
         request.inside_waiting_period = true;
-        assert!(choose(&index, facts(), &request).unwrap().early);
+        assert!(choose(&index, facts(), &request, false).unwrap().early);
     }
 
     #[test]
@@ -327,7 +369,7 @@ mod tests {
             ),
         ];
         for (index, facts, expected) in cases {
-            let error = choose(&index, facts, &ask(&installed, &wanted, now)).unwrap_err();
+            let error = choose(&index, facts, &ask(&installed, &wanted, now), false).unwrap_err();
             assert!(error.contains(expected), "{error} (expected {expected})");
         }
         let older = v("0.11.1");
@@ -335,6 +377,7 @@ mod tests {
             &index("0.11.1", "supported"),
             good(),
             &ask(&older, &wanted, now),
+            false,
         )
         .unwrap_err();
         assert!(error.contains("not newer"), "{error}");
@@ -345,11 +388,11 @@ mod tests {
         let (installed, wanted) = (v("0.11.0-dev.1"), v("0.11.0-dev.2"));
         let index = index("0.11.0-dev.2", "supported");
         let facts = || facts("0.11.0-dev.2", true, &images("ghcr.io/mozufu"));
-        let error = choose(&index, facts(), &ask(&installed, &wanted, at(49))).unwrap_err();
+        let error = choose(&index, facts(), &ask(&installed, &wanted, at(49)), false).unwrap_err();
         assert!(error.contains("--prereleases"), "{error}");
         let mut request = ask(&installed, &wanted, at(49));
         request.allow_prereleases = true;
-        assert!(choose(&index, facts(), &request).is_ok());
+        assert!(choose(&index, facts(), &request, false).is_ok());
     }
 
     #[test]

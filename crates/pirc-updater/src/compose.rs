@@ -23,13 +23,15 @@ use pirc_update_plan::{
 use crate::backup::{Hosts, Snapshots};
 use crate::cross::{Alone, Cross};
 use crate::docker;
-use crate::images::{FILE, ImageRef, Images, PREVIOUS};
+use crate::images::{FILE, ImageRef, Images, PREVIOUS, WEB_VAR};
 use crate::journal::{DEFAULT_STATE_DIR, Entry, Journal, new_id, now};
 use crate::target::{self, Request};
 
-/// The services the updater recreates, in order; `net` holds the network
+/// The services every install has. An update recreates them and, where the
+/// install has it, [`WEB`] ([`Images::services`]); `net` holds the network
 /// namespace and is never part of an update.
 const SERVICES: [&str; 2] = ["gateway", "chat"];
+const WEB: &str = "web";
 pub const LOCK: &str = "pirc-updater.lock";
 
 pub struct Options {
@@ -57,6 +59,10 @@ impl Install {
     pub fn open() -> Result<Self, String> {
         let dir =
             std::env::current_dir().map_err(|error| format!("no working directory: {error}"))?;
+        Self::open_in(dir)
+    }
+
+    fn open_in(dir: PathBuf) -> Result<Self, String> {
         if !dir.join(FILE).is_file() {
             return Err(format!(
                 "no {FILE} in {}: run the updater from the install directory",
@@ -99,11 +105,38 @@ impl Install {
                 return Err(format!("compose.yaml has no {service} service"));
             }
         }
-        Ok(Self {
+        let install = Self {
             dir,
             project,
             _lock: lock,
-        })
+        };
+        install.check_web(&services)?;
+        Ok(install)
+    }
+
+    /// The image file and `compose.yaml` must agree on the `web` service: an
+    /// update would otherwise leave the Web client on the old release, or name
+    /// an image nothing runs. A `web` service that does not run a `pirc-web`
+    /// image is the owner's own and is left alone.
+    fn check_web(&self, services: &[String]) -> Result<(), String> {
+        let listed = self.read(FILE)?.web.is_some();
+        let defined = services.iter().any(|service| service == WEB);
+        if listed && !defined {
+            return Err(format!(
+                "{FILE} has {WEB_VAR} but compose.yaml has no {WEB} service; take the release's \
+                 compose.yaml, or remove the line"
+            ));
+        }
+        if !listed && defined {
+            let runs = docker::container(&self.project, WEB)?.map(|web| web.reference);
+            if runs.is_some_and(|reference| is_web_image(&reference)) {
+                return Err(format!(
+                    "the {WEB} service runs a pirc-web image that {FILE} does not name; add \
+                     {WEB_VAR} and use it in compose.yaml"
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn read(&self, name: &str) -> Result<Images, String> {
@@ -112,11 +145,11 @@ impl Install {
         Images::parse(&text).map_err(|error| format!("{name}: {error}"))
     }
 
-    /// The version both services run; they must run the images of the
-    /// image file and agree.
+    /// The version the services run; they must run the images of the image
+    /// file and agree.
     pub fn installed(&self, images: &Images) -> Result<Version, String> {
-        let mut versions = Vec::new();
-        for (service, image) in SERVICES.iter().zip([&images.gateway, &images.node]) {
+        let mut versions: Vec<(&str, Version)> = Vec::new();
+        for (service, image) in images.services() {
             let container = docker::container(&self.project, service)?
                 .ok_or_else(|| format!("{service} has no container; start the install first"))?;
             if container.reference != image.to_string() {
@@ -129,18 +162,17 @@ impl Install {
             let version = container
                 .version
                 .ok_or_else(|| format!("{service}'s image has no version label"))?;
-            versions.push(
-                Version::parse(&version)
-                    .map_err(|_| format!("{service}'s image has the version label `{version}`"))?,
-            );
+            let version = Version::parse(&version)
+                .map_err(|_| format!("{service}'s image has the version label `{version}`"))?;
+            versions.push((service, version));
         }
-        if versions[0] != versions[1] {
+        let (first, version) = versions.swap_remove(0);
+        if let Some((other, different)) = versions.iter().find(|(_, other)| *other != version) {
             return Err(format!(
-                "gateway runs {} and chat runs {}: one version per install",
-                versions[0], versions[1]
+                "{first} runs {version} and {other} runs {different}: one version per install"
             ));
         }
-        Ok(versions.swap_remove(0))
+        Ok(version)
     }
 
     /// Makes `images` current and `previous` the file to return to (none:
@@ -173,7 +205,7 @@ impl Install {
 
     /// Recreates each service and waits until it keeps running the image.
     fn start(&self, images: &Images, settle: Duration) -> Result<(), String> {
-        for (service, image) in SERVICES.iter().zip([&images.gateway, &images.node]) {
+        for (service, image) in images.services() {
             let expected = docker::image(&image.to_string())?.id;
             docker::up(&self.project, service)?;
             self.settle(service, &expected, settle)?;
@@ -335,14 +367,18 @@ pub fn status(options: &Options) -> Result<(), String> {
     );
     println!("gateway image: {}", images.gateway);
     println!("node image: {}", images.node);
+    match &images.web {
+        Some(web) => println!("web image: {web}"),
+        None => println!("web image: none (this install has no web service)"),
+    }
     match install.installed(&images) {
         Ok(version) => println!("version: {version}"),
         Err(problem) => println!("version: unknown ({problem})"),
     }
     match install.read(PREVIOUS) {
         Ok(previous) => println!(
-            "previous images: {}, {} (pirc-updater compose rollback returns to them)",
-            previous.gateway, previous.node
+            "previous images: {} (pirc-updater compose rollback returns to them)",
+            list(&previous)
         ),
         Err(_) => println!("previous images: none"),
     }
@@ -378,9 +414,31 @@ fn action_name(plan: &Plan) -> &'static str {
     }
 }
 
+fn list(images: &Images) -> String {
+    let images: Vec<String> = images
+        .services()
+        .iter()
+        .map(|(_, image)| image.to_string())
+        .collect();
+    images.join(", ")
+}
+
+/// Whether `reference` is a release's Web image, by its name.
+fn is_web_image(reference: &str) -> bool {
+    let name = reference.split('@').next().unwrap_or_default();
+    let name = name.rsplit('/').next().unwrap_or_default();
+    name.split(':').next() == Some("pirc-web")
+}
+
+fn has_web(plan: &Plan) -> bool {
+    plan.changes.iter().any(|change| change.component == WEB)
+}
+
 /// The images a plan changes from (`from`) or to (`to`), with the updater's
-/// own image as the image file names it now.
-fn plan_images(plan: &Plan, to: bool, updater: &ImageRef) -> Result<Images, String> {
+/// own image as the image file names it now. The same holds for the Web image
+/// of a plan that does not change it; an install that has no `web` service
+/// any more gets none.
+fn plan_images(plan: &Plan, to: bool, current: &Images) -> Result<Images, String> {
     let image = |component: &str| -> Result<ImageRef, String> {
         let change = plan
             .changes
@@ -389,10 +447,15 @@ fn plan_images(plan: &Plan, to: bool, updater: &ImageRef) -> Result<Images, Stri
             .ok_or_else(|| format!("plan {} has no {component}", plan.id))?;
         ImageRef::parse(if to { &change.to } else { &change.from })
     };
+    let web = match &current.web {
+        Some(_) if has_web(plan) => Some(image(WEB)?),
+        web => web.clone(),
+    };
     Ok(Images {
         gateway: image("gateway")?,
         node: image("chat")?,
-        updater: updater.clone(),
+        web,
+        updater: current.updater.clone(),
     })
 }
 
@@ -467,7 +530,7 @@ pub fn reconcile(
     if !matches!(state, State::RollingBack | State::RecoveryRequired) {
         entry.record(State::RollingBack, "interrupted while changing the install")?;
     }
-    let from = plan_images(&entry.plan, false, &current.updater)?;
+    let from = plan_images(&entry.plan, false, current)?;
     match put_back(install, &entry, &from, settle, &snapshots, restore) {
         Ok(()) => {
             entry.record(State::RolledBack, "restored after an interruption")?;
@@ -660,12 +723,14 @@ pub fn apply_granted(
 ) -> Result<(), String> {
     let checked = (|| {
         let current = install.read(FILE)?;
-        let from = plan_images(&entry.plan, false, &current.updater)?;
-        if current != from {
+        let from = plan_images(&entry.plan, false, &current)?;
+        // A plan prepared before the `web` service was added or removed
+        // would leave it behind.
+        if current != from || has_web(&entry.plan) != current.web.is_some() {
             return Err("the install's images changed after the plan was prepared".to_owned());
         }
-        let next = plan_images(&entry.plan, true, &current.updater)?;
-        for image in [&next.gateway, &next.node] {
+        let next = plan_images(&entry.plan, true, &current)?;
+        for (_, image) in next.services() {
             let pulled = docker::image(&image.to_string())
                 .map_err(|_| format!("{image} is no longer here"))?;
             if pulled.version.as_deref() != Some(entry.plan.to_version.as_str()) {
@@ -684,19 +749,18 @@ pub fn apply_granted(
     }
 }
 
+/// One change per service both hold, `current` and `next` naming the same ones.
 pub fn changes(current: &Images, next: &Images) -> Vec<Change> {
-    vec![
-        Change {
-            component: "gateway".to_owned(),
-            from: current.gateway.to_string(),
-            to: next.gateway.to_string(),
-        },
-        Change {
-            component: "chat".to_owned(),
-            from: current.node.to_string(),
-            to: next.node.to_string(),
-        },
-    ]
+    current
+        .services()
+        .into_iter()
+        .zip(next.services())
+        .map(|((service, from), (_, to))| Change {
+            component: service.to_owned(),
+            from: from.to_string(),
+            to: to.to_string(),
+        })
+        .collect()
 }
 
 pub fn compose_install(install: &Install) -> InstallKind {
@@ -749,10 +813,12 @@ pub async fn check_update(
             now: now(),
             registry: &options.registry,
         },
+        current.web.is_some(),
     )?;
     let next = Images {
         gateway: target.gateway.clone(),
         node: target.node.clone(),
+        web: target.web.clone(),
         updater: current.updater.clone(),
     };
     let plan = Plan {
@@ -784,7 +850,7 @@ pub async fn check_update(
 /// `version`; each pull is stopped after `limit`, when one is given. Nothing
 /// is started or changed.
 pub fn pull(next: &Images, version: &str, limit: Option<Duration>) -> Result<(), String> {
-    for image in [&next.gateway, &next.node] {
+    for (_, image) in next.services() {
         match limit {
             Some(limit) => docker::pull_within(&image.to_string(), limit)?,
             None => docker::pull(&image.to_string())?,
@@ -862,21 +928,49 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
     Ok(())
 }
 
+/// The images a rollback returns to, from the previous-images file. The
+/// updater never changes its own image. An install that has the `web` service
+/// needs its image there too, or the Web client would stay on the newer
+/// release; one that has none gets none.
+fn rollback_target(current: &Images, mut previous: Images) -> Result<Images, String> {
+    previous.updater = current.updater.clone();
+    match (&current.web, &previous.web) {
+        (Some(_), None) => Err(format!(
+            "{PREVIOUS} has no {WEB_VAR}, so the {WEB} service would stay on the newer release; \
+             add the Web image of the release it names to it (docs/deploy/docker.md). Nothing \
+             was changed"
+        )),
+        (None, _) => {
+            previous.web = None;
+            Ok(previous)
+        }
+        (Some(_), Some(_)) => Ok(previous),
+    }
+}
+
 /// `pirc-updater compose rollback`: back to the images in the previous file.
 pub fn rollback(options: &Options) -> Result<(), String> {
     let install = Install::open()?;
     let current = install.read(FILE)?;
     let journal = open_journal(&install, &current, options)?;
-    let mut previous = install
+    return_to_previous(&install, &current, &journal, options)
+}
+
+fn return_to_previous(
+    install: &Install,
+    current: &Images,
+    journal: &Journal,
+    options: &Options,
+) -> Result<(), String> {
+    let previous = install
         .read(PREVIOUS)
         .map_err(|error| format!("nothing to return to: {error}"))?;
     previous.check_names(&options.registry)?;
-    // The updater never changes its own image.
-    previous.updater = current.updater.clone();
+    let previous = rollback_target(current, previous)?;
     let installed = install
-        .installed(&current)
+        .installed(current)
         .map_or_else(|_| "unknown".to_owned(), |version| version.to_string());
-    for image in [&previous.gateway, &previous.node] {
+    for (_, image) in previous.services() {
         if docker::image(&image.to_string()).is_err() {
             docker::pull(&image.to_string())?;
         }
@@ -889,23 +983,25 @@ pub fn rollback(options: &Options) -> Result<(), String> {
         id: new_id()?,
         action: Action::Rollback,
         consent: Consent::OwnerCli,
-        install: compose_install(&install),
+        install: compose_install(install),
         from_version: installed,
         to_version,
         release: None,
-        changes: changes(&current, &previous),
+        changes: changes(current, &previous),
         created_at: now().to_rfc3339(),
     };
     println!(
-        "plan {}: return {} to {}, {}",
-        plan.id, install.project, previous.gateway, previous.node
+        "plan {}: return {} to {}",
+        plan.id,
+        install.project,
+        list(&previous)
     );
-    let mut entry = journal.begin(plan, kept(&install), None, false)?;
+    let mut entry = journal.begin(plan, kept(install), None, false)?;
     entry.record(State::Ready, "")?;
     apply(
-        &install,
+        install,
         &mut entry,
-        &current,
+        current,
         &previous,
         options.settle,
         options.backup,
@@ -913,3 +1009,6 @@ pub fn rollback(options: &Options) -> Result<(), String> {
     println!("the install runs {}", entry.plan.to_version);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

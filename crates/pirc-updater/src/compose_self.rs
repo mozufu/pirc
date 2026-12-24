@@ -168,6 +168,7 @@ mod tests {
         Images {
             gateway: ImageRef::new("ghcr.io/mozufu/pirc-gateway", D1).unwrap(),
             node: ImageRef::new("ghcr.io/mozufu/pirc-node", D2).unwrap(),
+            web: None,
             updater: image(updater),
         }
     }

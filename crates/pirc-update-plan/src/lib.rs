@@ -99,7 +99,8 @@ pub enum Role {
 }
 
 /// One component the plan replaces, from one artifact to another (for
-/// Compose, images by digest).
+/// Compose, the images of the services `gateway`, `chat` and `web`, by
+/// digest).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     pub component: String,
