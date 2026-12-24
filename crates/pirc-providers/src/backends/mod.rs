@@ -299,21 +299,27 @@ fn same_base_url(saved: &str, probe: &str) -> bool {
     }
 }
 
-/// Whether an edit replaces the key of `saved` and nothing else: it gives a
-/// key for the same endpoint and says nothing different about the rest. Apps
-/// have replaced a key by sending the endpoint, the model IDs and the key
-/// alone, so what such an edit leaves out is not a removal. An app sends back
-/// what it listed, which is `listed` ([`refresh::current`]), or the saved
-/// values when it listed them before an update.
-fn replaces_key_only(saved: &Provider, listed: &Provider, edit: &schema::CustomProvider) -> bool {
-    let connection = &edit.connection;
-    connection.api_key.is_some()
-        && connection.api == saved.api
+/// Whether an edit is of the backend `saved`: it names the same endpoint and
+/// says nothing different about how to use it. `listed` is what the app was
+/// shown ([`refresh::current`]).
+fn same_connection(saved: &Provider, listed: &Provider, connection: &schema::Connection) -> bool {
+    connection.api == saved.api
         && same_base_url(&saved.base_url, &connection.base_url)
         && (connection.preset.is_none() || connection.preset == listed.pi_provider)
         && connection
             .opencode_go
             .is_none_or(|go| go == saved.opencode_go.unwrap_or(false))
+}
+
+/// Whether an edit replaces the key of `saved` and nothing else: it gives a
+/// key for the same endpoint and says nothing different about the rest. Apps
+/// have replaced a key by sending the endpoint, the model IDs and the key
+/// alone, so what such an edit leaves out is not a removal. An app sends back
+/// what it listed, which is `listed`, or the saved values when it listed them
+/// before an update.
+fn replaces_key_only(saved: &Provider, listed: &Provider, edit: &schema::CustomProvider) -> bool {
+    edit.connection.api_key.is_some()
+        && same_connection(saved, listed, &edit.connection)
         && edit.models.len() == saved.models.len()
         && edit
             .models
@@ -606,6 +612,14 @@ impl BackendService {
                     ..saved.clone()
                 }
             }
+            // Leaving out the preset drops it, so only an edit that states
+            // the one it was shown keeps anything.
+            Some((saved, listed))
+                if value.connection.preset == listed.pi_provider
+                    && same_connection(saved, listed, &value.connection) =>
+            {
+                self.edited_config(saved, listed, &value, api_key)?
+            }
             _ => self.provider_config(&value.connection, &value.models, api_key)?,
         };
         let mut next = inner.state.clone();
@@ -714,6 +728,58 @@ impl BackendService {
             models,
             api_key,
         })
+    }
+
+    /// An edit of `saved` at its own endpoint, such as of which models it
+    /// offers. A model the edit leaves as it is keeps its saved settings, so
+    /// that what [`refresh::current`] fills in is not written down and a later
+    /// catalog is still applied.
+    fn edited_config(
+        &self,
+        saved: &Provider,
+        listed: &Provider,
+        edit: &schema::CustomProvider,
+        api_key: Option<String>,
+    ) -> Result<Provider, BackendError> {
+        let mut connection = edit.connection.clone();
+        // A preset the catalog no longer has gives a new model nothing, and
+        // is no reason to refuse the edit.
+        if connection
+            .preset
+            .as_deref()
+            .is_some_and(|preset| refresh::preset(preset, connection.api).is_none())
+        {
+            connection.preset = None;
+        }
+        let known = connection.preset.as_deref().map_or(&[][..], catalog_models);
+        let mut provider = self.provider_config(&connection, &edit.models, api_key)?;
+        provider.pi_provider.clone_from(&edit.connection.preset);
+        for (model, edit) in provider.models.iter_mut().zip(&edit.models) {
+            let Some((saved, _)) =
+                saved
+                    .models
+                    .iter()
+                    .zip(&listed.models)
+                    .find(|(saved, listed)| {
+                        saved.id == edit.id && (edit.leaves(saved) || edit.leaves(listed))
+                    })
+            else {
+                continue;
+            };
+            if known.iter().any(|entry| entry.id == saved.id) {
+                // The catalog's request settings, with the saved ones an app
+                // can edit.
+                model.name.clone_from(&saved.name);
+                model.context_window = saved.context_window;
+                model.max_tokens = saved.max_tokens;
+                model.reasoning = saved.reasoning;
+                model.input.clone_from(&saved.input);
+            } else {
+                // Nothing else knows how this one is used.
+                model.clone_from(saved);
+            }
+        }
+        Ok(provider)
     }
 
     /// The key a probe uses: the typed one, else the saved key of the

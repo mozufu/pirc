@@ -2049,6 +2049,86 @@ fn replacing_a_key_changes_only_the_key() {
     }
 }
 
+#[tokio::test]
+async fn an_edit_of_the_models_keeps_what_is_saved_of_the_ones_that_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let ids = ["deepseek-flash", "deepseek-v4-pro"];
+    let body = preset_body(&backends, "deepseek", &ids);
+    backends.save_provider("ds", &body, true).unwrap();
+    drop(backends);
+    // Limits an app wrote by default, which the catalog fills as it reads them,
+    // and a model the catalog has since dropped.
+    let backends = reopen_as(dir.path(), |providers| {
+        let models = providers["ds"]["models"].as_array_mut().unwrap();
+        app_defaults(&mut models[0]);
+        models[0]["reasoning"] = json!(false);
+        let mut retired = models[1].clone();
+        retired["id"] = json!("retired-model");
+        older_settings(&mut retired);
+        models[1] = retired;
+    });
+    let saved = stored(dir.path())["providers"]["ds"].clone();
+    // What the app sends: the listed values of the two that stay, a new one,
+    // and no key.
+    let mut edit = listed_edit(&backends, "ds", "unused");
+    edit.as_object_mut().unwrap().remove("apiKey");
+    edit["models"]
+        .as_array_mut()
+        .unwrap()
+        .push(body["models"][1].clone());
+    backends.save_provider("ds", &edit, false).unwrap();
+    let after = stored(dir.path())["providers"]["ds"].clone();
+    assert_eq!(after["apiKey"], SECRET);
+    assert_eq!(after["piProvider"], "deepseek");
+    let kept = &after["models"][0];
+    for field in ["contextWindow", "maxTokens", "reasoning", "input"] {
+        assert_eq!(kept[field], saved["models"][0][field], "{field}");
+    }
+    assert_eq!(after["models"][1], saved["models"][1]);
+    assert_eq!(after["models"][2]["id"], "deepseek-v4-pro");
+    // So a later catalog is still applied to them.
+    let entry = catalog_entry("deepseek", "deepseek-flash");
+    let model = resolve(&backends, "ds", "deepseek-flash").await.model;
+    assert_eq!(model.context_window, entry.context_window);
+
+    // The same from values listed before the Gateway was updated.
+    let mut removed = listed_edit(&backends, "ds", "unused");
+    removed.as_object_mut().unwrap().remove("apiKey");
+    removed["models"].as_array_mut().unwrap().pop();
+    app_defaults(&mut removed["models"][0]);
+    removed["models"][0]["reasoning"] = json!(false);
+    backends.save_provider("ds", &removed, false).unwrap();
+    let after = stored(dir.path())["providers"]["ds"].clone();
+    assert_eq!(after["models"].as_array().unwrap().len(), 2);
+    assert_eq!(after["models"][0]["contextWindow"], 200_000);
+    assert_eq!(after["models"][1], saved["models"][1]);
+}
+
+#[test]
+fn an_edit_of_the_models_keeps_a_preset_the_catalog_no_longer_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let body = preset_body(
+        &backends,
+        "deepseek",
+        &["deepseek-flash", "deepseek-v4-pro"],
+    );
+    backends.save_provider("ds", &body, true).unwrap();
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        providers["ds"]["piProvider"] = json!("gone-service");
+    });
+    let saved = stored(dir.path())["providers"]["ds"].clone();
+    let mut edit = listed_edit(&backends, "ds", "unused");
+    edit.as_object_mut().unwrap().remove("apiKey");
+    edit["models"].as_array_mut().unwrap().remove(0);
+    backends.save_provider("ds", &edit, false).unwrap();
+    let after = stored(dir.path())["providers"]["ds"].clone();
+    assert_eq!(after["piProvider"], "gone-service");
+    assert_eq!(after["models"], json!([saved["models"][1]]));
+}
+
 #[test]
 fn an_edit_that_changes_more_than_the_key_is_built_again() {
     let dir = tempfile::tempdir().unwrap();
