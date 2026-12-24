@@ -1627,7 +1627,7 @@ styled components, open menus and sheets in tests, both ARB files.
 | Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10 (2026-12-24)                                                                                                                                                                                                                                                                                  |
 | Bound `updates:apply` approval in a real browser   | built, not accepted   | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                                                                                                                                                              |
 | macOS target                                       | built in CI (step 11) | `apps/app/macos`: bundle ID `org.mozufu.pirc`, arm64, ad-hoc signing, device token in the login keychain, Dock icon and links channels. The `macos` job of `client.yml` tests, builds and uploads it. Notifications channel (step 12); no files, scanner or media channel                                                                                                                                                                                                                |
-| macOS release asset                                | missing               | the `native` job of `release.yml` builds the macOS CLI archive and the Web bundle only; `assetPlatform()` in `scripts/release-files.ts` knows no app asset                                                                                                                                                                                                                                                                                                                               |
+| macOS release asset                                | built, not released   | `scripts/package-macos-app.ts`, run by `release.yml` and `client.yml`; `docs/deploy/macos-app.md` (step 13). A tagged run and check M1 are open                                                                                                                                                                                                                                                                                                                                          |
 | macOS note for script-bearing HTML                 | done (step 11)        | `apps/app/lib/src/scripts_note.dart`, on every platform; `apps/app/test/scripts_note_test.dart`                                                                                                                                                                                                                                                                                                                                                                                          |
 | Notifications while macOS runs                     | done (step 12)        | `apps/app/lib/src/notifications/local_notifications.dart`, `settings/local_notifications_group.dart` and `NotificationsChannel` in `macos/Runner`; tests in `apps/app/test/local_notifications*_test.dart`. The owner's check M3 is open                                                                                                                                                                                                                                                 |
 
@@ -2163,6 +2163,33 @@ styled components, open menus and sheets in tests, both ARB files.
       the shared fixtures in `fixtures/release-info` still pass.
       Deletes: the carried-over item "macOS builds are unsigned and not notarized".
 
+    **Built (2026-12-24); not yet proven by a release.** No tag was made: the owner holds
+    releases. How it was settled:
+    - `scripts/package-macos-app.ts` builds, zips and checks the app, and both the
+      release's native job and the Client workflow's `macos` job run it, with the same
+      Flutter and Xcode. The build is a clean one: an incremental build can leave the
+      app's signature broken. The zip holds no extended attributes
+      (`--norsrc --noextattr`), so no extractor puts `._` files into the signed bundle.
+    - Version: Flutter drops the stage from `--build-name` on macOS, so
+      `macos/Runner/Configs/Version.xcconfig`, written by `version:bump` and checked by
+      `checkVersions`, gives `CFBundleShortVersionString` (`MAJOR.MINOR.PATCH`) and
+      `PircVersion` (the release version in full). `CFBundleVersion` stays the build
+      number of `pubspec.yaml`. The About page shows the full version, as before.
+    - About on macOS names a newer release that has the app for the Gateway's API
+      version and opens its page, also when the Gateway already runs it and so offers
+      itself nothing.
+    - The licence page gained the KaTeX font and Lucide icon notices; the package check
+      requires the notices of the engine and of every macOS plugin.
+    - Every release now needs the Client workflow green on its commit, with or without
+      the APK.
+    - The project declares macOS 12, but the bundled `objective_c.framework` is built
+      for macOS 13 and nobody has run the app on 12. The page asks for macOS 13.
+    - Open: a `v0.11.0-dev.N` tag (the owner's, step 15) with `verify-draft` passing,
+      and M1. The words of `docs/deploy/macos-app.md` about Gatekeeper (the refusal,
+      Open Anyway and its hour, no right-click way on macOS 15) come from Apple's
+      documentation, and those about the keychain prompt's buttons from macOS's usual
+      dialog: M1 and M2 are to confirm both on a Mac.
+
 14. **Web performance acceptance.** A separate pass already works on keyboard and
     Markdown rebuilds and on the 105 Chinese fallback font families on Web
     (`apps/app/lib/src/web_cjk_fonts.dart`). M11 does not repeat that work; it
@@ -2475,9 +2502,6 @@ that commit.
 - **M11** Browser acceptance of the approval-mode picker and warning, and of project
   deletion including recovery after a real Node disconnect; installed-PWA Web Push on
   a real iPhone; iOS Safari keyboard and safe areas. (old README § Manual validation)
-- **M11/M14** macOS builds are unsigned and not notarized (decided in P74; M11
-  step 13 documents it). (old README § Manual
-  validation)
 - **M14** Linux/NixOS: a full agent session with browser on a non-container x86_64
   host at native speed, boot-time tmpfiles, bubblewrap and `/proc` privacy cases (run
   only in Linux CI) and Nix build validation (previously waived). (old README § Manual

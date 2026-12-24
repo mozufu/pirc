@@ -20,7 +20,9 @@ serve `build/web` with any static server behind the Gateway's `/api/` (see
 
 ## macOS build
 
-For Apple silicon Macs with macOS 12 or later. Building needs Xcode 26 or later (the
+For Apple silicon Macs. The project declares macOS 12, but `objective_c.framework`, a
+native asset that Flutter builds for `path_provider`, needs macOS 13. Installing a release
+is in [pirc for macOS](../../docs/deploy/macos-app.md). Building needs Xcode 26 or later (the
 `connectivity_plus` plugin uses a symbol of the macOS 26 SDK) and the pinned Flutter:
 
 ```sh
@@ -60,7 +62,7 @@ ditto -x -k pirc-app-v*-macos-arm64.zip .   # keeps the bundle's symlinks and si
 ```
 
 A copy downloaded with a browser carries a quarantine mark, and macOS refuses its first
-start; allow it under System Settings, Privacy & Security, Open Anyway.
+start: see [First start](../../docs/deploy/macos-app.md#first-start).
 
 ### The device token
 

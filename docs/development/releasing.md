@@ -128,6 +128,33 @@ The native archive includes three executables (`pirc-gateway`, `pirc-node` and `
 
 These local binaries are not Developer ID signed or notarized. This archive is macOS ARM64 only; the Linux archives are [below](#native-linux-archives) and the Android APK is a separate asset. Source archives remain available from GitHub, and Nix packaging remains supported. Read [deployment documentation](../deploy/README.md) and [upgrades](../deploy/upgrades.md) before running them.
 
+## macOS app
+
+`pirc-app-v<version>-macos-arm64.zip` is the client for Apple silicon Macs (P74). It is
+**ad-hoc signed, not Developer ID signed and not notarized**, and no certificate or signing
+secret is set up for it. Its integrity rests on what every asset has (P28): the immutable
+release, its attestation and `SHA256SUMS`. [pirc for macOS](../deploy/macos-app.md) tells a
+user how to verify and open it.
+
+`scripts/package-macos-app.ts` makes it, in the release's native macOS job and in the
+**Client** workflow's `macos` job, both with Xcode 26.0.1 and the pinned Flutter: a clean
+`flutter build macos --release`, `ditto -c -k --keepParent` into the zip (without extended
+attributes), and checks of what unpacks from it: `Info.plist` has the release version and
+build number, `codesign --verify --deep --strict` passes, every program is arm64 and
+ad-hoc signed, the only entitlements are those of `Release.entitlements`, the licences are
+in the bundle, and the app starts and is still running after 20 seconds. So a change that
+would break the release's app fails the **Client** workflow first.
+
+Its platform in `pirc-release.json` is `macos-app`, not `macos-arm64`, so no updater takes
+it. It is part of the exact asset set: without it no draft is made, and `verify-draft`
+downloads and checks it like the rest. If GitHub never assigns the macOS runner, or its job
+fails, the draft job does not run, so there is no release without the app. Rerun the failed
+jobs of the same run (`gh run rerun <run-id> --failed`): that repeats the native job and
+what waits for it. Nothing was attached to a release yet, so there is nothing to clean up.
+
+There is no release-time step for the app. After publishing, open the downloaded zip once
+on a Mac (roadmap M11, check M1).
+
 ## Native Linux archives
 
 `pirc-v<version>-linux-x86_64.tar.gz` and `pirc-v<version>-linux-arm64.tar.gz` (P62) have the macOS archive's layout and rules: `bin/pirc-gateway`, `bin/pirc-node`, `bin/pirc-updater`, `share/pirc/web`, `docs/`, `LICENSE`, `third-party-notices/` (picked by the same rule), `RELEASE.txt` and `BUILD.json`. `scripts/package-release.ts` builds all three with `--locked`, the release profile, the version check of each binary and `PIRC_INSTALL_KIND=archive`. What differs is what a host needs: glibc 2.36 or newer, Linux bubblewrap for the agent sandbox, Chromium/Chrome at the release's minimum (`chromiumMinimum` in `pirc-release.json`; 131.0.6778.0 now) and optional ffmpeg. The installs these archives serve, and the systemd unit, are in `plans/updates.md` (step 6a).
@@ -235,7 +262,8 @@ still use the debug key. Forks must configure their own secrets.
 
 4. The native job packages only committed source via `scripts/package-release.ts`
    (with the pinned Flutter SDK for the Web bundle)
-   and smoke-tests extracted binary versions and the Web bundle's entry files. The
+   and smoke-tests extracted binary versions and the Web bundle's entry files. It then
+   builds, packs and smoke-tests the [macOS app](#macos-app). The
    **Linux archives** job (`linux-archives.yml`, [below](#native-linux-archives)) then
    builds the x86_64 and arm64 archives from the Web bundle the macOS job made. The Android job uses Flutter 3.44.4,
    analysis, macOS font-dependent Flutter tests, JVM tests, builds signed
@@ -254,6 +282,7 @@ still use the debug key. Forks must configure their own secrets.
    - `pirc-v<version>-linux-x86_64.tar.gz`
    - `pirc-v<version>-linux-arm64.tar.gz`
    - `pirc-web-v<version>.tar.gz`
+   - `pirc-app-v<version>-macos-arm64.zip`
    - `pirc-<version>-beta.apk` (when requested)
    - `pirc-release.json` (see below)
    - `SHA256SUMS` (every asset and `pirc-release.json`)

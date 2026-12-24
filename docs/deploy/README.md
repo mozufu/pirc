@@ -15,6 +15,7 @@ These pages describe how to run pirc outside a development checkout. On a Linux 
 | [Secrets](secrets.md)                         | Which secrets exist, where each one lives, how to generate and rotate them                                        |
 | [NixOS](nixos.md)                             | The `services.pirc` module: options, accounts, remote nodes, upgrading                                            |
 | [Docker Compose](docker.md)                   | The Gateway, the chat node and the Web app on Docker Compose, for a Linux host                                    |
+| [macOS app](macos-app.md)                     | The client on a Mac: verify the download, first start, pairing, updates and removal                               |
 | [macOS node](macos-node.md)                   | A launchd node on a Mac, with or without Nix                                                                      |
 | [Upgrades](upgrades.md)                       | The 0.11.0 fresh start, upgrade order and the node protocol, downgrade, the TLS trust update                      |
 | [Backup and recovery](backup-and-recovery.md) | What to back up per process, restore, crash semantics, manual database surgery                                    |
