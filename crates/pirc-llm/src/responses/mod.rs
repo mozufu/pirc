@@ -335,8 +335,10 @@ impl ResponsesRun {
                             );
                             Failure::Upstream(error)
                         })?;
-                if get(Some(&parsed), "type").and_then(Value::as_str) == Some("response.completed")
-                    && self.shell.out.stop_reason == StopReason::Error
+                if matches!(
+                    get(Some(&parsed), "type").and_then(Value::as_str),
+                    Some("response.completed" | "response.incomplete")
+                ) && self.shell.out.stop_reason == StopReason::Error
                 {
                     emit.record_error(LlmError::upstream(parsed.to_string()));
                 }

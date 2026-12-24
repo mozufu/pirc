@@ -744,7 +744,7 @@ impl Processor {
                 }
             }
             "response.output_item.done" => return self.item_done(out, get(event_ref, "item")),
-            "response.completed" => {
+            "response.completed" | "response.incomplete" => {
                 let response = get(event_ref, "response");
                 if let Some(id) = get(response, "id").filter(|id| truthy(Some(id))) {
                     out.response_id = Some(js::to_js_string(id));
@@ -1261,6 +1261,68 @@ mod tests {
         let mut out = assistant("openai-responses", "test", "test", StopReason::Stop);
         processor.event(&mut out, &json!({"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":1e30,"output_tokens":1e30}}})).unwrap();
         assert_eq!(out.usage.total_tokens, u64::MAX);
+    }
+
+    #[test]
+    fn incomplete_response_records_usage_and_stop_reason() {
+        let mut processor = Processor::default();
+        let mut out = assistant("openai-responses", "test", "test", StopReason::Stop);
+        processor
+            .event(
+                &mut out,
+                &json!({
+                    "type": "response.incomplete",
+                    "response": {
+                        "id": "resp_incomplete",
+                        "status": "incomplete",
+                        "incomplete_details": { "reason": "max_output_tokens" },
+                        "usage": {
+                            "input_tokens": 7000,
+                            "input_tokens_details": { "cached_tokens": 5000 },
+                            "output_tokens": 400,
+                            "total_tokens": 7400
+                        }
+                    }
+                }),
+            )
+            .unwrap();
+        assert_eq!(out.response_id.as_deref(), Some("resp_incomplete"));
+        assert_eq!(out.stop_reason, StopReason::Length);
+        assert_eq!(out.usage.input, 2_000);
+        assert_eq!(out.usage.output, 400);
+        assert_eq!(out.usage.cache_read, 5_000);
+        assert_eq!(out.usage.cache_write, 0);
+        assert_eq!(out.usage.total_tokens, 7_400);
+    }
+
+    #[test]
+    fn completed_response_keeps_recorded_usage_and_stop_reason() {
+        let mut processor = Processor::default();
+        let mut out = assistant("openai-responses", "test", "test", StopReason::Stop);
+        processor
+            .event(
+                &mut out,
+                &json!({
+                    "type": "response.completed",
+                    "response": {
+                        "id": "resp_completed",
+                        "status": "completed",
+                        "usage": {
+                            "input_tokens": 7000,
+                            "input_tokens_details": { "cached_tokens": 5000 },
+                            "output_tokens": 400,
+                            "total_tokens": 7400
+                        }
+                    }
+                }),
+            )
+            .unwrap();
+        assert_eq!(out.stop_reason, StopReason::Stop);
+        assert_eq!(out.usage.input, 2_000);
+        assert_eq!(out.usage.output, 400);
+        assert_eq!(out.usage.cache_read, 5_000);
+        assert_eq!(out.usage.cache_write, 0);
+        assert_eq!(out.usage.total_tokens, 7_400);
     }
     #[test]
     fn short_hash_matches_pi() {
