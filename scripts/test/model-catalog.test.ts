@@ -313,45 +313,90 @@ test('the committed catalog holds every retained model', () => {
   }
 });
 
-test("a newer OpenCode model takes its maker's thinking settings", () => {
-  const own = {
-    id: 'claude-opus-5-6',
-    api: 'anthropic-messages',
+test("an OpenCode model takes its maker's thinking settings by ID and API", () => {
+  const settings = {
     thinkingLevelMap: { off: null },
     compat: { forceAdaptiveThinking: true, supportsStrictTools: true },
+    contextWindow: 1,
+    cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
   };
-  const listed = { id: 'claude-opus-5-6', api: 'anthropic-messages' };
-  const older = { id: 'claude-opus-5', api: 'anthropic-messages' };
+  const claude = { id: 'claude-next', api: 'anthropic-messages' };
+  const gpt = { id: 'gpt-next', api: 'openai-responses' };
+  const plain = { id: 'claude-plain', api: 'anthropic-messages' };
+  const moved = { id: 'gpt-moved', api: 'openai-completions' };
+  const other = { id: 'grok-next', api: 'openai-responses' };
+  const unlisted = { id: 'gpt-only-here', api: 'openai-responses' };
+  const carried = { thinkingLevelMap: { xhigh: 'max' } };
+  const makers: Record<string, Record<string, unknown>[]> = {
+    anthropic: [{ ...claude, ...settings }, plain],
+    openai: [
+      { ...gpt, thinkingLevelMap: { off: 'none' } },
+      { ...moved, ...settings, api: 'openai-responses' },
+    ],
+    xai: [{ ...other, ...settings }],
+  };
   const generated = JSON.parse(
     snapshot(
       'test',
-      ['anthropic'],
-      (provider) => (provider === 'anthropic' ? [own, { ...own, id: older.id }] : []),
-      {
-        opencode: [listed, older],
-      },
+      Object.keys(makers),
+      (provider) =>
+        provider === 'opencode'
+          ? [claude, gpt, plain, moved, unlisted].map((m) => ({ ...m, ...carried }))
+          : ((makers[provider] ?? []) as { api: string }[]),
+      { opencode: [claude, gpt, plain, moved, other, unlisted] },
     ),
   ) as { providers: Record<string, unknown[]> };
   assert.deepEqual(generated.providers.opencode, [
-    { ...listed, thinkingLevelMap: { off: null }, compat: { forceAdaptiveThinking: true } },
-    older,
+    { ...claude, thinkingLevelMap: { off: null }, compat: { forceAdaptiveThinking: true } },
+    { ...gpt, thinkingLevelMap: { off: 'none' } },
+    // A maker that needs no settings drops the carried-over ones.
+    plain,
+    // Another API, another maker and no maker's entry leave the model alone.
+    { ...moved, ...carried },
+    other,
+    { ...unlisted, ...carried },
   ]);
 });
 
+type Committed = {
+  providers: Record<string, Record<string, unknown>[]>;
+};
+const committed = (file: string) =>
+  JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')) as Committed;
+/** The entry of a model's maker with the same ID and API, from the catalog. */
+const makersEntry = (catalog: Committed['providers'], model: Record<string, unknown>) =>
+  [...catalog.anthropic, ...catalog.openai].find((m) => m.id === model.id && m.api === model.api);
+const adaptive = (model: Record<string, unknown>) =>
+  (model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking;
+
+test("every committed OpenCode model of a maker has the maker's thinking settings", () => {
+  const catalog = committed('../../crates/pirc-providers/catalog.json').providers;
+  for (const provider of ['opencode', 'opencode-go']) {
+    let listed = 0;
+    for (const model of catalog[provider]) {
+      const own = makersEntry(catalog, model);
+      if (!own) continue;
+      listed += 1;
+      const at = `${provider}/${String(model.id)}`;
+      assert.deepEqual(model.thinkingLevelMap, own.thinkingLevelMap, at);
+      assert.equal(adaptive(model), adaptive(own), at);
+    }
+    assert(listed, `no maker's model in ${provider}`);
+  }
+});
+
 test('the committed OpenCode models keep the carried-over compatibility data', () => {
-  const read = (file: string) =>
-    JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')) as {
-      providers: Record<string, Record<string, unknown>[]>;
-    };
-  const compat = read('../catalog/opencode-compat.json').providers;
-  const catalog = read('../../crates/pirc-providers/catalog.json').providers;
+  const compat = committed('../catalog/opencode-compat.json').providers;
+  const catalog = committed('../../crates/pirc-providers/catalog.json').providers;
   for (const [provider, carried] of Object.entries(compat)) {
     let applied = 0;
     for (const old of carried) {
       const model = catalog[provider].find((m) => m.id === old.id && m.api === old.api);
       if (!model) continue;
       applied += 1;
-      assert.deepEqual(model.thinkingLevelMap, old.thinkingLevelMap, `${provider}/${old.id}`);
+      // The maker's thinking settings replace the carried-over map.
+      if (!makersEntry(catalog, model))
+        assert.deepEqual(model.thinkingLevelMap, old.thinkingLevelMap, `${provider}/${old.id}`);
       for (const [key, value] of Object.entries((old.compat ?? {}) as object)) {
         assert.deepEqual((model.compat as Record<string, unknown>)[key], value);
       }

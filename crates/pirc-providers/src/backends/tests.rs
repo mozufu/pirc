@@ -279,6 +279,37 @@ async fn saving_from_a_preset_keeps_catalog_metadata_gateway_side() {
 }
 
 #[tokio::test]
+async fn an_opencode_model_is_saved_with_its_makers_thinking_settings() {
+    use pirc_protocol::ThinkingLevel::{High, Low, Max, Medium, Minimal, Xhigh};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let preset = backends
+        .presets()
+        .iter()
+        .find(|preset| preset.id == "opencode-go")
+        .unwrap();
+    let body = json!({ "api": preset.api, "baseUrl": preset.base_url, "apiKey": SECRET,
+        "preset": "opencode-go",
+        "models": [{ "id": "claude-haiku-5-5", "reasoning": true },
+            { "id": "gpt-6-luna", "reasoning": true }] });
+    backends.save_provider("go", &body, true).unwrap();
+
+    let claude = resolve(&backends, "go", "claude-haiku-5-5").await.model;
+    assert_eq!(claude.compat["forceAdaptiveThinking"], true);
+    let gpt = resolve(&backends, "go", "gpt-6-luna").await.model;
+    assert_eq!(
+        gpt.thinking_level_map.as_ref().unwrap()["off"].as_deref(),
+        Some("none")
+    );
+    for model in [claude, gpt] {
+        assert_eq!(model.thinking_levels(), [Low, Medium, High, Xhigh, Max]);
+        // A level chosen while the model offered it still has a request.
+        assert_eq!(model.effective_thinking_level(Minimal), Some(Low));
+    }
+}
+
+#[tokio::test]
 async fn file_providers_win_and_baseline_reloads_notify() {
     let dir = tempfile::tempdir().unwrap();
     let (backends, changes) = service(dir.path());

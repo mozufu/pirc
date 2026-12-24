@@ -167,31 +167,32 @@ export function checkRetained(
 }
 
 /**
- * OpenCode models newer than the carried-over compatibility data whose maker no
- * longer accepts the request the transports send without it (a token budget, or
- * reasoning switched off). They take their maker's thinking settings.
+ * The makers whose own API OpenCode speaks. An OpenCode model that a maker's
+ * pinned catalog lists under the same ID and API takes the maker's thinking
+ * settings, so a new model needs no list here.
  */
-const MAKER_THINKING: Readonly<Record<string, readonly string[]>> = {
-  anthropic: ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6'],
-  openai: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'],
-};
+const THINKING_MAKERS = ['anthropic', 'openai'] as const;
 
+/**
+ * `model` with its maker's `thinkingLevelMap` and `forceAdaptiveThinking` in
+ * place of the carried-over ones, a map that the maker lacks included. Nothing
+ * else of the maker's entry is taken.
+ */
 function withMakerThinking(
   model: Record<string, unknown>,
   models: (provider: string) => CatalogModel[],
 ): Record<string, unknown> {
-  const maker = Object.keys(MAKER_THINKING).find((name) =>
-    MAKER_THINKING[name].includes(String(model.id)),
+  const source = THINKING_MAKERS.flatMap((maker) => models(maker)).find(
+    (own) => own.id === model.id && own.api === model.api,
   );
-  const source = maker && models(maker).find((own) => own.id === model.id && own.api === model.api);
   if (!source) return model;
-  const adaptive = (source.compat as { forceAdaptiveThinking?: boolean } | undefined)
-    ?.forceAdaptiveThinking;
-  return {
-    ...model,
-    ...(source.thinkingLevelMap ? { thinkingLevelMap: source.thinkingLevelMap } : {}),
-    ...(adaptive ? { compat: { ...(model.compat as object), forceAdaptiveThinking: true } } : {}),
-  };
+  const result = { ...model };
+  if (source.thinkingLevelMap) result.thinkingLevelMap = source.thinkingLevelMap;
+  else delete result.thinkingLevelMap;
+  const flags = source.compat as { forceAdaptiveThinking?: boolean } | undefined;
+  if (flags?.forceAdaptiveThinking)
+    result.compat = { ...(model.compat as object), forceAdaptiveThinking: true };
+  return result;
 }
 
 export function snapshot(
