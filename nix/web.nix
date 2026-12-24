@@ -29,6 +29,7 @@ let
       ../packages/pirc_render_document/lib
       ../packages/pirc_ui/pubspec.yaml
       ../packages/pirc_ui/lib
+      ../packages/pirc_ui/assets
     ];
   };
 in

@@ -30,3 +30,4 @@ dev_dependencies:
 flutter:
   assets:
     - assets/d3-sankey-license.txt
+    - assets/katex-fonts-license.txt

@@ -40,6 +40,7 @@ export 'src/components/tab_badge.dart';
 export 'src/components/time_picker.dart';
 export 'src/components/work_card.dart';
 export 'src/haptics.dart';
+export 'src/licenses.dart';
 export 'src/motion.dart';
 export 'src/theme.dart';
 export 'src/token_types.dart';

@@ -259,4 +259,5 @@ void installRenderer() {
   RenderL10n.delegate = const AppRenderLocalizations();
   RenderHost.fallback = documentRenderHost();
   registerNativeRendererLicenses();
+  registerIconLicenses();
 }
