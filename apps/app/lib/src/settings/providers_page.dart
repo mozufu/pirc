@@ -15,6 +15,7 @@ import 'add_provider_dialog.dart';
 import 'claude_code_section.dart';
 import 'devices_page.dart' show AccessCard;
 import 'management_access.dart';
+import 'provider_edit.dart';
 import '../work/composer/model_sheet.dart'
     show goneModelLabel, goneModelNote, modelCatalogProvider;
 import 'settings_widgets.dart';
@@ -28,21 +29,6 @@ final providersProvider = FutureProvider.autoDispose<Map<String, Object?>?>((
   }
   return ProvidersApi(requireApi(ref)).snapshot();
 });
-
-/// The edit that replaces the key of [p], a row of the providers list. An
-/// edit states the whole provider, so the rest goes back as listed; the list's
-/// other fields, which the Gateway derives, are refused.
-Map<String, Object?> _replaceKeyEdit(Map p, String key) => {
-  'api': p['api'],
-  'baseUrl': p['baseUrl'],
-  'preset': ?p['preset'],
-  // The list says false for a provider saved without it.
-  if (p['opencodeGo'] == true) 'opencodeGo': true,
-  'models': [
-    for (final m in (p['models'] as List).cast<Map>()) editableModel(m),
-  ],
-  'apiKey': key,
-};
 
 /// Model providers and the default model (`/api/providers*`,
 /// `/api/provider-auth/*`). A paired app needs the `providers` grant.
@@ -97,7 +83,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   }
 
   Future<void> _addProvider(Map<String, Object?> snapshot) async {
-    final outcome = await showDialog<AddProviderOutcome>(
+    final outcome = await showDialog<ProviderDialogOutcome>(
       context: context,
       builder: (_) => AddProviderDialog(
         taken: {
@@ -112,7 +98,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     ref.invalidate(providersProvider);
     ref.invalidate(modelCatalogProvider);
     if (outcome == null) return;
-    final unknown = outcome == AddProviderOutcome.unknown;
+    final unknown = outcome == ProviderDialogOutcome.unknown;
     setState(() {
       _failureUnknown = unknown;
       _failure = unknown
@@ -327,7 +313,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                 } else {
                   final key = await _askKey(context);
                   if (key != null) {
-                    await run((api) => api.edit(id, _replaceKeyEdit(p, key)));
+                    await run(
+                      (api) => api.edit(id, providerEdit(p, apiKey: key)),
+                    );
                   }
                 }
               },

@@ -1,57 +1,13 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
-
-/// The most models the Gateway takes for one provider.
-const maxProviderModels = 200;
-
-/// The height of the desktop dialog while it lists models.
-const _listDialogHeight = 640.0;
-
-/// The model fields of the providers list that an edit accepts.
-const _editableModelFields = [
-  'id',
-  'name',
-  'contextWindow',
-  'maxTokens',
-  'reasoning',
-  'input',
-];
-
-/// [m], a model as discovery or the providers list gives it, with the fields an
-/// edit accepts.
-Map<String, Object?> editableModel(Map m) => {
-  for (final field in _editableModelFields) field: ?m[field],
-};
-
-/// What the Gateway gives a model that states no limits.
-const _defaultContextWindow = 200000;
-const _defaultMaxTokens = 32000;
-
-/// The largest output limit a provider accepts.
-const _largestMaxTokens = 10000000;
-
-/// A discovered model as a new provider saves it. A session sets the output
-/// limit aside from the context window, and some models list one as large as
-/// the window, which would leave no room for the request.
-Map<String, Object?> _newModel(Map m) {
-  final model = editableModel(m);
-  final window =
-      (model['contextWindow'] as num?)?.toInt() ?? _defaultContextWindow;
-  final output = (model['maxTokens'] as num?)?.toInt() ?? _defaultMaxTokens;
-  if (output > window ~/ 2 || output > _largestMaxTokens) {
-    model['maxTokens'] = math.max(1, math.min(_defaultMaxTokens, window ~/ 4));
-  }
-  return model;
-}
+import 'model_choice.dart';
+import 'provider_edit.dart';
 
 /// Whether the Gateway takes [id] as a new provider's name.
 bool _validId(String id) =>
@@ -75,14 +31,6 @@ bool _validBaseUrl(String url) {
       parsed.fragment.isEmpty;
 }
 
-/// How [AddProviderDialog] closed, when it was not simply cancelled.
-enum AddProviderOutcome {
-  saved,
-
-  /// The request was sent and no answer came back.
-  unknown,
-}
-
 /// Adds a provider from a preset in two steps: its address and API key, then
 /// a choice of the models the address lists. It saves the provider itself, so
 /// that a refusal is shown beside the choices.
@@ -102,29 +50,14 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   final _baseUrl = TextEditingController();
   final _key = TextEditingController();
   final _id = TextEditingController();
-  final _search = TextEditingController();
+  final _choice = ModelChoice();
   final _noticeKey = GlobalKey();
-
-  /// Marks the head of the choice of models, which may or may not scroll.
-  final _headerAnchor = GlobalKey();
-
-  /// Marks the list of models, to scroll it.
-  final _listTop = GlobalKey();
 
   /// Whether the choice of models is shown, rather than the connection.
   bool _choosing = false;
 
   /// The models the address lists, in the Gateway's order.
   List<Map<String, Object?>>? _models;
-
-  /// What a search looks through, one for each of [_models].
-  List<String> _searched = const [];
-
-  /// The IDs of the models that match the search, in order.
-  List<String> _shown = const [];
-
-  /// The IDs of the models to save.
-  final _chosen = <String>{};
 
   /// Counts discoveries and changes of preset or address. A reply for an
   /// earlier one is not of this form.
@@ -160,7 +93,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
     _baseUrl.dispose();
     _key.dispose();
     _id.dispose();
-    _search.dispose();
+    _choice.dispose();
     super.dispose();
   }
 
@@ -189,10 +122,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   void _discardModels() {
     _form++;
     _models = null;
-    _searched = const [];
-    _shown = const [];
-    _chosen.clear();
-    _search.clear();
+    _choice.clear();
     _choosing = false;
     _finding = false;
     _error = null;
@@ -264,58 +194,19 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   /// it has no default to go by, so nothing is chosen for the user.
   void _take(List<Map<String, Object?>> models) {
     _models = models;
-    _searched = [
-      for (final m in models) '${m['id']}\n${m['name'] ?? ''}'.toLowerCase(),
-    ];
-    _shown = [for (final m in models) '${m['id']}'];
-    _search.clear();
+    _choice.search.clear();
+    _choice.show(models);
     _choosing = models.isNotEmpty;
-    _chosen.retainAll(_shown);
-    if (_chosen.isNotEmpty) return;
+    if (_choice.chosen.isNotEmpty) return;
     if (models.length <= maxProviderModels) {
-      _chosen.addAll(_shown);
+      _choice.chosen.addAll(_choice.shown);
     } else {
       // A preset's catalog lists its default model first.
       final catalog = _preset!['models'] as List?;
       final preferred = (catalog?.firstOrNull as Map?)?['id'];
-      if (_shown.contains(preferred)) _chosen.add('$preferred');
+      if (_choice.shown.contains(preferred)) _choice.chosen.add('$preferred');
     }
   }
-
-  void _filter(String query) {
-    final wanted = query.trim().toLowerCase();
-    final models = _models!;
-    setState(() {
-      _shown = [
-        for (var i = 0; i < models.length; i++)
-          if (_searched[i].contains(wanted)) '${models[i]['id']}',
-      ];
-    });
-    // The matches start right under a search that stays in view, however far
-    // the list was scrolled. One that scrolls with the list is left alone.
-    final list = _listTop.currentContext;
-    if (list == null) return;
-    final header = _headerAnchor.currentContext;
-    if (header != null && Scrollable.maybeOf(header) == null) {
-      Scrollable.of(list).position.jumpTo(0);
-    }
-  }
-
-  void _toggle(String id) => setState(() {
-    if (!_chosen.remove(id) && _chosen.length < maxProviderModels) {
-      _chosen.add(id);
-    }
-  });
-
-  /// Chooses the shown models in the list's order, as far as the limit.
-  void _chooseShown() => setState(() {
-    for (final id in _shown) {
-      if (_chosen.length >= maxProviderModels) break;
-      _chosen.add(id);
-    }
-  });
-
-  void _clearShown() => setState(() => _chosen.removeAll(_shown));
 
   /// Whether the connection is one the Gateway may take.
   bool get _canFind =>
@@ -326,8 +217,8 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       !_finding;
 
   bool get _canSave =>
-      _chosen.isNotEmpty &&
-      _chosen.length <= maxProviderModels &&
+      _choice.chosen.isNotEmpty &&
+      _choice.chosen.length <= maxProviderModels &&
       !_saving &&
       _unknown == null;
 
@@ -338,7 +229,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       'id': name,
       'models': [
         for (final m in _models!)
-          if (_chosen.contains('${m['id']}')) _newModel(m),
+          if (_choice.chosen.contains('${m['id']}')) newModel(m),
       ],
     };
     setState(() {
@@ -347,7 +238,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
     });
     try {
       await ProvidersApi(ref.read(apiProvider)!).add(body);
-      if (mounted) Navigator.pop(context, AddProviderOutcome.saved);
+      if (mounted) Navigator.pop(context, ProviderDialogOutcome.saved);
     } on TransportException catch (error) {
       if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) {
@@ -379,7 +270,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
         (p) => p is Map && p['id'] == _unknown,
       );
       if (saved) {
-        Navigator.pop(context, AddProviderOutcome.saved);
+        Navigator.pop(context, ProviderDialogOutcome.saved);
         return;
       }
       setState(() {
@@ -399,13 +290,13 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
 
   void _cancel() => Navigator.pop(
     context,
-    _unknown == null ? null : AddProviderOutcome.unknown,
+    _unknown == null ? null : ProviderDialogOutcome.unknown,
   );
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return PopScope<AddProviderOutcome>(
+    return PopScope<ProviderDialogOutcome>(
       // Back leaves the choice of models for the connection first. A save on
       // its way cannot be called back, and one whose answer was lost tells the
       // page so.
@@ -582,9 +473,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   Widget _modelStep(AppLocalizations l10n) {
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final models = _models!;
-    final full = _chosen.length >= maxProviderModels;
-    final byId = {for (final m in models) '${m['id']}': m};
+    void changed() => setState(() {});
     return PircFormDialog.slivers(
       key: const ValueKey('add-provider-models'),
       title: l10n.providersAdd,
@@ -592,11 +481,17 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       saveLabel: l10n.save,
       onCancel: _saving ? null : _cancel,
       onSave: _canSave ? _save : null,
-      dialogHeight: _listDialogHeight,
-      header: _listHeader(l10n, models.length),
+      dialogHeight: modelListDialogHeight,
+      header: ModelChoiceHeader(
+        choice: _choice,
+        busy: _saving,
+        saving: _saving,
+        changed: changed,
+        notice: _notice(l10n),
+      ),
       slivers: [
         SliverToBoxAdapter(
-          key: _listTop,
+          key: _choice.listTop,
           // Where the models were listed from, and the way back to change it.
           child: Row(
             spacing: PircSpacing.stackSm,
@@ -615,156 +510,8 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
             ],
           ),
         ),
-        if (_shown.isEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: PircSpacing.stackLg,
-              ),
-              child: Text(
-                l10n.providersNoModelMatch,
-                textAlign: TextAlign.center,
-                style: text.bodySmall?.copyWith(color: colors['text.muted']),
-              ),
-            ),
-          )
-        else
-          SliverList.builder(
-            itemCount: _shown.length,
-            itemBuilder: (context, index) {
-              final id = _shown[index];
-              final name = '${byId[id]!['name'] ?? id}';
-              final chosen = _chosen.contains(id);
-              return PircOptionRow(
-                key: ValueKey('provider-model-$id'),
-                label: name,
-                subtitle: name == id ? null : id,
-                checked: chosen,
-                enabled: !_saving && (chosen || !full),
-                onTap: () => _toggle(id),
-              );
-            },
-          ),
+        ModelChoiceList(choice: _choice, busy: _saving, changed: changed),
       ],
-    );
-  }
-
-  /// The search, the number chosen, and select all or clear for what the
-  /// search shows.
-  Widget _listHeader(AppLocalizations l10n, int total) {
-    final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
-    final searching = _search.text.trim().isNotEmpty;
-    final full = _chosen.length >= maxProviderModels;
-    final tooMany = total > maxProviderModels;
-    final atLimit = tooMany && full;
-    final note = _chosen.isEmpty
-        ? l10n.providersModelChooseOne
-        : !tooMany
-        ? null
-        : full
-        ? l10n.providersModelsAtLimit(maxProviderModels)
-        : l10n.providersModelsUpTo(maxProviderModels);
-    final shownChosen = _shown.where(_chosen.contains).length;
-    final notice = _notice(l10n);
-    return Padding(
-      key: _headerAnchor,
-      padding: const EdgeInsets.only(bottom: PircSpacing.stackXs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (notice != null)
-            Padding(
-              key: const ValueKey('add-provider-notice'),
-              padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
-              child: notice,
-            ),
-          TextField(
-            key: const Key('provider-model-search'),
-            controller: _search,
-            onChanged: _filter,
-            textInputAction: TextInputAction.search,
-            style: pircSearchTextStyle,
-            decoration:
-                pircCompactSearchDecoration(
-                  context,
-                  hint: l10n.providersModelSearch,
-                ).copyWith(
-                  suffixIcon: _search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          key: const ValueKey('provider-model-search-clear'),
-                          tooltip: l10n.searchClear,
-                          onPressed: () {
-                            _search.clear();
-                            _filter('');
-                          },
-                          icon: Icon(
-                            LucideIcons.x,
-                            size: PircSize.iconRow,
-                            color: colors['text.muted'],
-                          ),
-                        ),
-                ),
-          ),
-          const SizedBox(height: PircSpacing.stackXs),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: PircSpacing.stackSm,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: PircSpacing.stackSm,
-                children: [
-                  Flexible(
-                    child: Text(
-                      l10n.providersModelsChosen(_chosen.length, total),
-                      style: text.bodySmall,
-                    ),
-                  ),
-                  if (_saving) const PircProgress(),
-                ],
-              ),
-              Wrap(
-                children: [
-                  TextButton(
-                    key: const ValueKey('provider-models-select'),
-                    onPressed: _saving || full || shownChosen == _shown.length
-                        ? null
-                        : _chooseShown,
-                    child: Text(
-                      searching
-                          ? l10n.providersSelectShown
-                          : l10n.providersSelectAll,
-                    ),
-                  ),
-                  TextButton(
-                    key: const ValueKey('provider-models-clear'),
-                    onPressed: _saving || shownChosen == 0 ? null : _clearShown,
-                    child: Text(
-                      searching
-                          ? l10n.providersClearShown
-                          : l10n.providersClearAll,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          if (note != null)
-            Semantics(
-              liveRegion: atLimit,
-              child: Text(
-                note,
-                key: const ValueKey('provider-models-note'),
-                style: text.labelSmall?.copyWith(
-                  color: colors[atLimit ? 'text.warning' : 'text.muted'],
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
