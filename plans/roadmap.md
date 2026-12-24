@@ -1624,7 +1624,7 @@ styled components, open menus and sheets in tests, both ARB files.
 | Pairing v2                                         | done (step 8)         | Gateway routes always on (`crates/pirc-gateway/src/management/pairing.rs`); the app shows v2 first (`connection/connection_screens.dart`) and v1 as a second path until step 17; macOS opens the approval page through the `links` channel of `macos/Runner`. Checked by `apps/app/test/pairing_v2_test.dart`                                                                                                                                                                            |
 | Proxy rule for the two routes without identity     | done (step 7)         | `nix/module.nix` (`exposePairingRoutes`) and `docs/deploy/reverse-proxy.md` ("Pairing routes"), reviewed by `scripts/e2e/v2-proxy-config.mjs`                                                                                                                                                                                                                                                                                                                                            |
 | `/api/hints` takes the Web client's `client=`      | done                  | `open_hints` in `crates/pirc-gateway/src/sockets.rs`, test in `crates/pirc-gateway/src/pots/tests.rs`; checked in a browser by `scripts/e2e/web-bundle.mjs`                                                                                                                                                                                                                                                                                                                              |
-| Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10                                                                                                                                                                                                                                                                                               |
+| Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10 (2026-12-24)                                                                                                                                                                                                                                                                                  |
 | Bound `updates:apply` approval in a real browser   | built, not accepted   | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                                                                                                                                                              |
 | macOS target                                       | scaffold only         | `apps/app/macos`: bundle ID `org.mozufu.pirc`, ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), Keychain through `flutter_secure_storage`, Dock icon channel (`559250b0`). CI never builds it; no `Podfile` is committed; a links channel that only opens the browser; no files, scanner, media or notifications channel                                                                                                                                                                     |
 | macOS release asset                                | missing               | the `native` job of `release.yml` builds the macOS CLI archive and the Web bundle only; `assetPlatform()` in `scripts/release-files.ts` knows no app asset                                                                                                                                                                                                                                                                                                                               |
@@ -1996,6 +1996,24 @@ styled components, open menus and sheets in tests, both ARB files.
     ones. The owner's check on a real Linux host is Device acceptance C1 to C3.
     Changes: none to the API, node protocol or schema.
     Deletes: nothing.
+
+    **Done (2026-12-24).** How the step was settled:
+    - `compose-test.sh` asks the running `web` service through `127.0.0.1:8788`
+      (the checks of `smoke-web.mjs`) and runs a v2 pairing as the proxy: create
+      and claim without an identity, approve with the identity header, use the
+      device token, and `401` for the other routes without one. `docker.yml`
+      itself needed no change.
+    - A release whose `web` service does not start, and an updater killed while
+      `web` settles, both put the previous Web image back after the container was
+      replaced. Every update and rollback serves the app again, and
+      `compose_update.rs` checks the four images of `pirc-images.env`. An install
+      without the service is updated end to end, and gets the service again.
+    - The log checks read a command's output whole before matching it: `grep -q`
+      under `pipefail` could fail a check whose line was there.
+    - CI showed it on the branch: `docker.yml` run 51510865029 passed all existing
+      checks and the new ones. Its Compose install step took 12 min 37 s, against
+      11 min 45 s in the last run on `main` before it; the whole run took 29 min
+      34 s, against 30 min 34 s. It runs again on `main` after the merge.
 
 11. **macOS build in CI and runtime fixes.**
     - `client.yml` gets a `macos` job on `macos-15`: the pinned Flutter checkout,
