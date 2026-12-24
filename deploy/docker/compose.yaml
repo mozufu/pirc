@@ -4,6 +4,9 @@
 #
 #   docker compose --env-file pirc-images.env up -d
 #
+# Your reverse proxy sends /api/ and /node/ to 127.0.0.1:8787 (gateway) and
+# everything else to 127.0.0.1:8788 (web).
+#
 # Only the image variables are read from pirc-images.env; your settings are in
 # gateway.env and chat.env, your secrets in secrets/ (./init-secrets.sh).
 # Update with the updater, from this directory:
@@ -17,6 +20,9 @@
 #   nobody and is never part of an update.
 # - gateway: the Gateway, published on the host's loopback only; put your
 #   reverse proxy (TLS, identity provider) in front of 127.0.0.1:8787.
+# - web: the Web app's static files (nginx, web.nginx.conf), published on the
+#   host's loopback only, behind the same proxy. It holds no state, passes no
+#   request on and cannot reach the other services.
 # - chat: the chat node with its agent sandbox (P55: the seccomp profile, an
 #   unmasked /proc and the pirc-bwrap AppArmor profile where the host has
 #   AppArmor). Without them it keeps running but starts no agent.
@@ -25,7 +31,7 @@
 #   you approved there once the Gateway has drained. Run by hand (above), it
 #   checks the release on GitHub itself, pulls the images by digest, backs up
 #   the state of gateway and chat, rewrites pirc-images.env (keeping
-#   pirc-images.env.previous) and recreates gateway and chat.
+#   pirc-images.env.previous) and recreates gateway, chat and web.
 
 name: pirc
 
@@ -99,6 +105,19 @@ services:
     volumes:
       - chat:/var/lib/pirc/chat
 
+  web:
+    image: ${PIRC_WEB_IMAGE:?set in pirc-images.env}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # nginx's process ID and temporary files.
+    tmpfs: ['/tmp:mode=1777']
+    # A network of its own: it has nothing to say to the other services.
+    networks: [web]
+    ports:
+      - 127.0.0.1:8788:8080
+
   updater:
     image: ${PIRC_UPDATER_IMAGE:?set in pirc-images.env}
     # Serves the Gateway's plan requests on a Unix socket (step 6a); it has no
@@ -148,6 +167,7 @@ networks:
         # range is taken on your host.
         - subnet: 10.247.0.0/29
           gateway: 10.247.0.1
+  web:
 
 volumes:
   gateway:

@@ -3,7 +3,7 @@
 # Linux host with Docker and the Compose plugin, with locally built images:
 #
 #   deploy/docker/compose-test.sh <gateway image> <node image> <updater image> \
-#     [<next gateway image> <next node image>]
+#     <web image> [<next gateway image> <next node image>]
 #
 # The checks up to the last section label the first build 1.0.0, 1.0.1 and
 # 1.0.2. With the images of a second build (deploy/docker/next-build.py makes its
@@ -16,6 +16,7 @@
 # the reverse proxy through the published port:
 # - the Gateway answers /api/health and the chat node is linked (nodes: 1);
 # - the chat node's agent sandbox is ready;
+# - the web service answers on its published port;
 # - GET /api/updates reports the install kind `docker` for both;
 # - a request without the proxy secret is refused;
 # - after recreating the Gateway as the updater does (P46) and after
@@ -45,16 +46,17 @@
 #   host): a successful one, one whose migration fails on the second build, and
 #   one whose host dies while the new Gateway settles; and a node of the other
 #   build, which the Gateway refuses.
-# Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
+# Uses the published ports 127.0.0.1:8787, 8788, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
 set -euo pipefail
 gateway=${1:?gateway image}
 node=${2:?node image}
 updater=${3:?updater image}
+web=${4:?web image}
 # A second build, for the update between two builds at the end.
-gateway_next=${4:-}
-node_next=${5:-}
+gateway_next=${5:-}
+node_next=${6:-}
 if [ -n "$gateway_next" ]; then : "${node_next:?next node image}"; fi
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -86,8 +88,8 @@ sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
 sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
   -e 's|^PIRC_BROWSER_BLOCK_HOSTS=.*|PIRC_BROWSER_BLOCK_HOSTS=pirc.test|' \
   "$here/chat.env.example" > "$work/chat.env"
-printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' \
-  "$gateway" "$node" "$updater" > "$work/pirc-images.env"
+printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_WEB_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' \
+  "$gateway" "$node" "$web" "$updater" > "$work/pirc-images.env"
 "$work/init-secrets.sh" > /dev/null
 
 compose up -d --quiet-pull 2>&1 | tail -n 3
@@ -125,6 +127,13 @@ linked() { # label
 }
 
 linked "fresh install"
+page=$(curl -fs --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/ || true)
+if grep -q flutter_bootstrap.js <<< "$page"; then
+  pass "web: the service answers on 127.0.0.1:8788"
+else
+  fail "web: no app on 127.0.0.1:8788"
+  compose logs --tail 20 web
+fi
 # The images are built as the Docker install (PIRC_INSTALL_KIND), which About
 # shows and picks the update steps by: the Gateway's own kind and the chat node's.
 document=$(api GET /api/updates || true)
@@ -187,10 +196,13 @@ release_image() { # base image, version, name[, Dockerfile line[, tag suffix]]: 
 }
 g100=$(release_image "$gateway" 1.0.0 gateway)
 n100=$(release_image "$node" 1.0.0 node)
+w100=$(release_image "$web" 1.0.0 web)
 g101=$(release_image "$gateway" 1.0.1 gateway)
 n101=$(release_image "$node" 1.0.1 node)
+w101=$(release_image "$web" 1.0.1 web)
 g102=$(release_image "$gateway" 1.0.2 gateway 'ENTRYPOINT ["false"]')
 n102=$(release_image "$node" 1.0.2 node)
+w102=$(release_image "$web" 1.0.2 web)
 u=$(release_image "$updater" 1.0.0 updater)
 # The updaters 1.0.1 lists: first one whose `compose serve` never answers on
 # the socket (its other commands, the swap helper among them, work), then one
@@ -198,14 +210,15 @@ u=$(release_image "$updater" 1.0.0 updater)
 u101bad=$(release_image "$updater" 1.0.1 updater \
   'ENTRYPOINT ["sh", "-c", "case $2 in serve) exec sleep infinity ;; esac; exec pirc-updater \"$@\"", "pirc-updater"]' bad)
 u101=$(release_image "$updater" 1.0.1 updater)
-printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' "$g100" "$n100" "$u" \
-  > "$work/pirc-images.env"
+printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_WEB_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' \
+  "$g100" "$n100" "$w100" "$u" > "$work/pirc-images.env"
 compose up -d 2>&1 | tail -n 2
 linked "1.0.0 installed from the local registry"
 
 # GitHub's three places, as files: the index, the Releases API answer and the
 # release file, whose digest the API answer gives. Published three days ago.
-python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102" "$u101bad"
+python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$w101" \
+  "$g102" "$n102" "$w102" "$u101bad"
 docker run -d --restart unless-stopped --name "${helpers[1]}" -v "$work/github:/www:ro" \
   docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
   httpd -f -p 127.0.0.1:8080 -h /www > /dev/null
@@ -398,7 +411,8 @@ update_through_gateway() { # version: prints the last answer of GET /api/updates
   echo "$seen"
 }
 # 1.0.1 now lists an updater that works.
-python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102" "$u101"
+python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$w101" \
+  "$g102" "$n102" "$w102" "$u101"
 seen=$(update_through_gateway 1.0.1)
 fenced=$(cat "$work/fenced")
 granted=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4 || true)
@@ -476,7 +490,9 @@ if [ -n "$gateway_next" ]; then
   # leaves the install, and the update that succeeds comes last.
   gB=$(release_image "$gateway_next" 1.0.1 gateway "" next)
   nB=$(release_image "$node_next" 1.0.1 node "" next)
-  python3 -I "$here/updater-test-github.py" "$work/github" "$gB" "$nB" "$g102" "$n102" "$u101"
+  # The second build has no Web bundle of its own: its web image is the first's.
+  python3 -I "$here/updater-test-github.py" "$work/github" "$gB" "$nB" "$w101" \
+    "$g102" "$n102" "$w102" "$u101"
 
   # The fake model, as the Gateway's models file; the host answers on the
   # network's gateway address.

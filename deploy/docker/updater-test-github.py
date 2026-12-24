@@ -1,7 +1,7 @@
 """GitHub's release information as files, for compose-test.sh's updater checks.
 
-  updater-test-github.py <dir> <gateway 1.0.1> <node 1.0.1> <gateway 1.0.2> <node 1.0.2>
-                         [<updater 1.0.1>]
+  updater-test-github.py <dir> <gateway 1.0.1> <node 1.0.1> <web 1.0.1>
+                         <gateway 1.0.2> <node 1.0.2> <web 1.0.2> [<updater 1.0.1>]
 
 Writes the release index (1.0.0, 1.0.1 and 1.0.2 supported, 1.0.3 withdrawn,
 all published three days ago), and for 1.0.1 and 1.0.2 the Releases API answer
@@ -30,8 +30,8 @@ def stamp(moment):
 
 
 def main():
-    root, g101, n101, g102, n102 = sys.argv[1:6]
-    u101 = sys.argv[6:7]
+    root, g101, n101, w101, g102, n102, w102 = sys.argv[1:8]
+    u101 = sys.argv[8:9]
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     published = stamp(now - datetime.timedelta(days=3))
     entries = [
@@ -52,7 +52,10 @@ def main():
     ]
     index = {"format": 1, "updatedAt": stamp(now), "releases": entries, "advisories": []}
     put(root, "raw/mozufu/pirc/main/release/index.json", json.dumps(index).encode())
-    for version, images in [("1.0.1", (g101, n101, *u101)), ("1.0.2", (g102, n102))]:
+    for version, images in [
+        ("1.0.1", (g101, n101, w101, *u101)),
+        ("1.0.2", (g102, n102, w102)),
+    ]:
         tag = "v" + version
         release = {
             "format": 1,
