@@ -17,6 +17,9 @@ import 'buttons.dart';
 /// window it renders as a centred, width-limited [AlertDialog] with the same
 /// fixed title/actions and a scrollable body.
 ///
+/// [PircFormDialog.slivers] takes the body as slivers, for a long list that
+/// is built as it scrolls, with a header above it that stays in view.
+///
 /// Focused fields are scrolled into view when focus moves or when the
 /// keyboard inset/viewport changes. The caller owns the route, result and
 /// validation; the widget only provides the pirc surface, spacing, keyboard
@@ -25,7 +28,7 @@ class PircFormDialog extends StatefulWidget {
   const PircFormDialog({
     super.key,
     required this.title,
-    required this.child,
+    required Widget this.child,
     required this.cancelLabel,
     required this.saveLabel,
     required this.onCancel,
@@ -34,14 +37,47 @@ class PircFormDialog extends StatefulWidget {
     this.saveKey,
     this.dialogWidth = 420,
     this.contentMaxWidth = 520,
-  });
+  }) : slivers = null,
+       header = null,
+       dialogHeight = null;
+
+  /// A form whose body is [slivers], so that a long list in it is lazy.
+  const PircFormDialog.slivers({
+    super.key,
+    required this.title,
+    required List<Widget> this.slivers,
+    required this.cancelLabel,
+    required this.saveLabel,
+    required this.onCancel,
+    required this.onSave,
+    this.cancelKey,
+    this.saveKey,
+    this.header,
+    this.dialogHeight,
+    this.dialogWidth = 420,
+    this.contentMaxWidth = 520,
+  }) : child = null,
+       assert(header == null || dialogHeight != null);
 
   /// Dialog/header title, also used as the route's accessible heading.
   final String title;
 
   /// Form fields, normally a [Column] with cross-axis stretch and token
   /// spacing between fields.
-  final Widget child;
+  final Widget? child;
+
+  /// The body of [PircFormDialog.slivers].
+  final List<Widget>? slivers;
+
+  /// What a sliver form keeps in view above its list, such as a search field.
+  /// Where the body is too low to spare the room (a landscape phone, a
+  /// keyboard, very large text) it scrolls with the list instead.
+  final Widget? header;
+
+  /// Holds the body of a sliver form in a tablet/desktop dialog at this
+  /// height (less where the window is lower), so that the dialog does not
+  /// change size while its list is filtered. Null fits the content.
+  final double? dialogHeight;
   final String cancelLabel;
   final String saveLabel;
 
@@ -68,7 +104,13 @@ class PircFormDialog extends StatefulWidget {
 }
 
 class _PircFormDialogState extends State<PircFormDialog> {
+  /// The lowest body that keeps [PircFormDialog.header] above the list.
+  static const double _pinnedBodyMinHeight = 320;
+
   final _scroll = ScrollController(debugLabel: 'pirc-form-scroll');
+
+  // Keeps the header, and a focused field in it, where it moves into the list.
+  final _headerKey = GlobalKey();
   FocusNode? _lastFocus;
   double? _lastInset;
   double? _lastBodyHeight;
@@ -193,6 +235,9 @@ class _PircFormDialogState extends State<PircFormDialog> {
           }
           _lastBodyHeight = height;
         }
+        if (widget.slivers case final slivers?) {
+          return _sliverBody(context, slivers, height, fullScreen: fullScreen);
+        }
         return SingleChildScrollView(
           key: const ValueKey<String>('pirc-form-scroll'),
           controller: _scroll,
@@ -220,6 +265,67 @@ class _PircFormDialogState extends State<PircFormDialog> {
               : widget.child,
         );
       },
+    );
+  }
+
+  Widget _sliverBody(
+    BuildContext context,
+    List<Widget> slivers,
+    double height, {
+    required bool fullScreen,
+  }) {
+    final header = widget.header == null
+        ? null
+        : KeyedSubtree(key: _headerKey, child: widget.header!);
+    final pinned =
+        header != null &&
+        height >= _pinnedBodyMinHeight &&
+        MediaQuery.textScalerOf(context).scale(14) < 20;
+    final top = fullScreen ? PircSpacing.stackLg : 0.0;
+    final scroll = CustomScrollView(
+      key: const ValueKey<String>('pirc-form-scroll'),
+      controller: _scroll,
+      // A dialog of no set height fits its content. A viewport with a bounded
+      // height still builds only what it shows.
+      shrinkWrap: !fullScreen && widget.dialogHeight == null,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        if (header != null && !pinned)
+          SliverPadding(
+            padding: EdgeInsets.only(top: top),
+            sliver: SliverToBoxAdapter(child: header),
+          )
+        else if (header == null)
+          SliverToBoxAdapter(child: SizedBox(height: top)),
+        ...slivers,
+        if (fullScreen)
+          const SliverToBoxAdapter(
+            child: SizedBox(height: PircSpacing.stackXl),
+          ),
+      ],
+    );
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (pinned)
+          Padding(
+            padding: EdgeInsets.only(top: top),
+            child: header,
+          ),
+        Flexible(child: scroll),
+      ],
+    );
+    if (!fullScreen) return body;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: PircSpacing.gutterPhone),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: widget.contentMaxWidth),
+          child: body,
+        ),
+      ),
     );
   }
 
@@ -345,6 +451,7 @@ class _PircFormDialogState extends State<PircFormDialog> {
       title: Text(widget.title, key: const ValueKey<String>('pirc-form-title')),
       content: SizedBox(
         width: widget.dialogWidth,
+        height: widget.dialogHeight,
         child: _body(fullScreen: false),
       ),
       actions: [

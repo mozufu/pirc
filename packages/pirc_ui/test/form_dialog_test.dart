@@ -75,6 +75,58 @@ Future<ValueNotifier<String?>> _openForm(
   return result;
 }
 
+/// A sliver form of a header above 500 rows.
+Future<void> _openList(
+  WidgetTester tester, {
+  required double width,
+  required double height,
+  double textScale = 1,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, height);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: PircTheme.of(Brightness.light),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const ValueKey('open-form'),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => PircFormDialog.slivers(
+                title: 'Choose',
+                cancelLabel: 'Cancel',
+                saveLabel: 'Save',
+                onCancel: null,
+                onSave: null,
+                dialogHeight: 600,
+                header: const TextField(key: ValueKey('list-search')),
+                slivers: [
+                  SliverList.builder(
+                    itemCount: 500,
+                    itemBuilder: (_, i) =>
+                        SizedBox(height: 48, child: Text('Row $i')),
+                  ),
+                ],
+              ),
+            ),
+            child: const Text('Open form'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.byKey(const ValueKey('open-form')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('phone form is full-screen, scrolls the focused field above '
       'the keyboard and returns Save once', (tester) async {
@@ -269,6 +321,42 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final (width, height) in const [(375.0, 700.0), (1300.0, 900.0)]) {
+    testWidgets('a sliver form builds only what it shows and keeps its header '
+        'at ${width.toInt()}x${height.toInt()}', (tester) async {
+      await _openList(tester, width: width, height: height);
+      expect(find.text('Row 0'), findsOneWidget);
+      expect(find.text('Row 100'), findsNothing);
+      final before = tester.getRect(find.byKey(const ValueKey('list-search')));
+      await tester.drag(find.text('Row 3'), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(find.text('Row 0'), findsNothing);
+      expect(tester.getRect(find.byKey(const ValueKey('list-search'))), before);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (name, width, height, textScale) in const [
+    ('a low window', 640.0, 300.0, 1.0),
+    ('very large text', 375.0, 700.0, 2.0),
+  ]) {
+    testWidgets('the header of a sliver form scrolls with the list in $name', (
+      tester,
+    ) async {
+      await _openList(
+        tester,
+        width: width,
+        height: height,
+        textScale: textScale,
+      );
+      expect(find.byKey(const ValueKey('list-search')), findsOneWidget);
+      await tester.drag(find.text('Row 0'), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('list-search')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('gallery fixture names the shared component', () {
     expect(PircFormDialog, isNotNull);
