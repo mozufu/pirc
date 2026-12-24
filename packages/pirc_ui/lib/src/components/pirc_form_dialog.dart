@@ -79,7 +79,10 @@ class PircFormDialog extends StatefulWidget {
   /// change size while its list is filtered. Null fits the content.
   final double? dialogHeight;
   final String cancelLabel;
-  final String saveLabel;
+
+  /// The primary action. Null leaves it out, for a form that has reached a
+  /// step with nothing to submit.
+  final String? saveLabel;
 
   /// Called for Cancel. Null disables Cancel while a save is impossible.
   final VoidCallback? onCancel;
@@ -358,17 +361,19 @@ class _PircFormDialogState extends State<PircFormDialog> {
             onPressed: widget.onCancel,
             child: Text(widget.cancelLabel),
           );
-          final save = FilledButton(
-            key: widget.saveKey,
-            style: ButtonStyle(
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: horizontal),
-              ),
-              minimumSize: minimumSize,
-            ),
-            onPressed: widget.onSave,
-            child: Text(widget.saveLabel),
-          );
+          final save = widget.saveLabel == null
+              ? null
+              : FilledButton(
+                  key: widget.saveKey,
+                  style: ButtonStyle(
+                    padding: WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: horizontal),
+                    ),
+                    minimumSize: minimumSize,
+                  ),
+                  onPressed: widget.onSave,
+                  child: Text(widget.saveLabel!),
+                );
           final title = Semantics(
             header: true,
             child: Text(
@@ -397,7 +402,7 @@ class _PircFormDialogState extends State<PircFormDialog> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           spacing: PircSpacing.stackXs,
                           runSpacing: PircSpacing.stackXs,
-                          children: [cancel, save],
+                          children: [cancel, ?save],
                         ),
                         Padding(
                           padding: const EdgeInsets.symmetric(
@@ -407,6 +412,17 @@ class _PircFormDialogState extends State<PircFormDialog> {
                           child: title,
                         ),
                       ],
+                    )
+                  : save == null
+                  // Without a second button to balance it, the title is
+                  // still centred on the page.
+                  ? SizedBox(
+                      height: PircSize.topBar - 2 * PircSpacing.stackXs,
+                      child: NavigationToolbar(
+                        leading: cancel,
+                        middle: title,
+                        middleSpacing: PircSpacing.stackXs,
+                      ),
                     )
                   : Row(
                       spacing: PircSpacing.stackXs,
@@ -460,11 +476,12 @@ class _PircFormDialogState extends State<PircFormDialog> {
           onPressed: widget.onCancel,
           child: Text(widget.cancelLabel),
         ),
-        FilledButton(
-          key: widget.saveKey,
-          onPressed: widget.onSave,
-          child: Text(widget.saveLabel),
-        ),
+        if (widget.saveLabel case final label?)
+          FilledButton(
+            key: widget.saveKey,
+            onPressed: widget.onSave,
+            child: Text(label),
+          ),
       ],
     );
   }

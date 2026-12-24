@@ -416,6 +416,7 @@ void main() {
         await tester.tap(find.text('Replace the API key'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'new-key');
+        await tester.pump();
         await tester.tap(find.text('Save'));
         await tester.pumpAndSettle();
         expect(g.sent('PUT', '/api/providers/$id').single.json, body);
@@ -630,6 +631,7 @@ void main() {
         await tester.tap(find.text('更換 API key'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'new-key');
+        await tester.pump();
         await tester.tap(find.text('儲存'));
         await tester.pumpAndSettle();
         expect(g.sent('PUT', '/api/providers/openrouter'), hasLength(1));
@@ -1250,12 +1252,13 @@ void main() {
         );
         await tester.tap(trigger);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(_menuKey),
-            matching: find.text('Remove'),
-          ),
+        final remove = find.descendant(
+          of: find.byKey(_menuKey),
+          matching: find.text('Remove'),
         );
+        await tester.ensureVisible(remove);
+        await tester.pumpAndSettle();
+        await tester.tap(remove);
         await tester.pumpAndSettle();
         final confirm = find.byKey(const ValueKey('provider-remove-confirm'));
         expect(confirm, findsOneWidget);
@@ -1281,12 +1284,9 @@ void main() {
 
         await tester.tap(trigger);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(_menuKey),
-            matching: find.text('Remove'),
-          ),
-        );
+        await tester.ensureVisible(remove);
+        await tester.pumpAndSettle();
+        await tester.tap(remove);
         await tester.pumpAndSettle();
         await tester.ensureVisible(yes);
         await tester.pumpAndSettle();
@@ -1518,7 +1518,7 @@ void main() {
       await tester.tap(find.text('登入'));
       await tester.pumpAndSettle();
       expect(find.text('登入 ChatGPT'), findsOneWidget);
-      final tile = find.byType(CheckboxListTile);
+      final tile = find.byKey(const ValueKey('sign-in-consent'));
       expect(tile, findsOneWidget);
       expect(find.text('我同意這個供應商透過 pirc 使用的條款。'), findsOneWidget);
       final context = tester.element(tile);
@@ -1538,7 +1538,7 @@ void main() {
       );
       await tester.tap(tile);
       await tester.pumpAndSettle();
-      expect(tester.widget<CheckboxListTile>(tile).value, isTrue);
+      expect(tester.widget<PircOptionRow>(tile).checked, isTrue);
       expect(
         tester
             .widget<FilledButton>(find.widgetWithText(FilledButton, '登入'))

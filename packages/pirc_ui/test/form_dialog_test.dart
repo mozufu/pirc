@@ -358,6 +358,36 @@ void main() {
     });
   }
 
+  for (final width in const [375.0, 1300.0]) {
+    testWidgets('a form without a primary action has only Cancel '
+        'at ${width.toInt()}', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 900);
+      addTearDown(tester.view.reset);
+      var cancelled = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: PircFormDialog(
+            title: 'Waiting',
+            cancelLabel: 'Cancel',
+            saveLabel: null,
+            onCancel: () => cancelled++,
+            onSave: null,
+            child: const Text('Body'),
+          ),
+        ),
+      );
+      expect(find.byType(FilledButton), findsNothing);
+      if (width < 600) {
+        // The title stays in the middle without a button on its right.
+        expect(tester.getCenter(find.text('Waiting')).dx, width / 2);
+      }
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      expect(cancelled, 1);
+    });
+  }
+
   test('gallery fixture names the shared component', () {
     expect(PircFormDialog, isNotNull);
     expect(pircFormDialogGallerySample, isNotNull);

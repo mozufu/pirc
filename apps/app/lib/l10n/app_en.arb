@@ -1120,6 +1120,22 @@
   "providersAddUnknown": "Not sure the Gateway saved this provider.",
   "providersAddNotSaved": "The provider was not saved. You can try again.",
   "providersFindModels": "Find models",
+  "providersGoneElsewhere": "This provider was removed, or can no longer be changed here. Nothing was saved.",
+  "providersKeyUnknown": "Not sure the Gateway saved the key. You can save it again.",
+  "providersSignInNote": "Sign in on the provider's own page. What to open and type is shown here.",
+  "providersCopyAddress": "Copy address",
+  "providersCopyCode": "Copy code",
+  "providersSignInCode": "Code: {code}",
+  "@providersSignInCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "providersSignInWaiting": "Waiting for the sign-in",
+  "providersSignInExpired": "The sign-in expired. Close this and sign in again.",
+  "providersSignInFailed": "The sign-in did not succeed.",
   "providersSignInTo": "Sign in to {name}",
   "@providersSignInTo": {
     "placeholders": {

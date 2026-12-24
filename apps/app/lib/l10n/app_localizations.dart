@@ -3206,6 +3206,60 @@ abstract class AppLocalizations {
   /// **'Find models'**
   String get providersFindModels;
 
+  /// No description provided for @providersGoneElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'This provider was removed, or can no longer be changed here. Nothing was saved.'**
+  String get providersGoneElsewhere;
+
+  /// No description provided for @providersKeyUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the Gateway saved the key. You can save it again.'**
+  String get providersKeyUnknown;
+
+  /// No description provided for @providersSignInNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in on the provider\'s own page. What to open and type is shown here.'**
+  String get providersSignInNote;
+
+  /// No description provided for @providersCopyAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy address'**
+  String get providersCopyAddress;
+
+  /// No description provided for @providersCopyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get providersCopyCode;
+
+  /// No description provided for @providersSignInCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Code: {code}'**
+  String providersSignInCode(String code);
+
+  /// No description provided for @providersSignInWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the sign-in'**
+  String get providersSignInWaiting;
+
+  /// No description provided for @providersSignInExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in expired. Close this and sign in again.'**
+  String get providersSignInExpired;
+
+  /// No description provided for @providersSignInFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in did not succeed.'**
+  String get providersSignInFailed;
+
   /// No description provided for @providersSignInTo.
   ///
   /// In en, this message translates to:

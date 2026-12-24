@@ -1791,6 +1791,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersFindModels => 'Find models';
 
   @override
+  String get providersGoneElsewhere =>
+      'This provider was removed, or can no longer be changed here. Nothing was saved.';
+
+  @override
+  String get providersKeyUnknown =>
+      'Not sure the Gateway saved the key. You can save it again.';
+
+  @override
+  String get providersSignInNote =>
+      'Sign in on the provider\'s own page. What to open and type is shown here.';
+
+  @override
+  String get providersCopyAddress => 'Copy address';
+
+  @override
+  String get providersCopyCode => 'Copy code';
+
+  @override
+  String providersSignInCode(String code) {
+    return 'Code: $code';
+  }
+
+  @override
+  String get providersSignInWaiting => 'Waiting for the sign-in';
+
+  @override
+  String get providersSignInExpired =>
+      'The sign-in expired. Close this and sign in again.';
+
+  @override
+  String get providersSignInFailed => 'The sign-in did not succeed.';
+
+  @override
   String providersSignInTo(String name) {
     return 'Sign in to $name';
   }

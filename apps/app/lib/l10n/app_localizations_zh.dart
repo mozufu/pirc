@@ -1724,6 +1724,35 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersFindModels => '尋找模型';
 
   @override
+  String get providersGoneElsewhere => '這個供應商已被移除，或無法再從這裡變更。沒有儲存任何內容。';
+
+  @override
+  String get providersKeyUnknown => '不確定 Gateway 是否已儲存 API key，可以再儲存一次。';
+
+  @override
+  String get providersSignInNote => '請在供應商自己的頁面登入。要開啟的網址和要輸入的內容會顯示在這裡。';
+
+  @override
+  String get providersCopyAddress => '複製網址';
+
+  @override
+  String get providersCopyCode => '複製驗證碼';
+
+  @override
+  String providersSignInCode(String code) {
+    return '驗證碼：$code';
+  }
+
+  @override
+  String get providersSignInWaiting => '等待登入完成';
+
+  @override
+  String get providersSignInExpired => '登入已逾時。請關閉後重新登入。';
+
+  @override
+  String get providersSignInFailed => '登入沒有成功。';
+
+  @override
   String providersSignInTo(String name) {
     return '登入 $name';
   }
