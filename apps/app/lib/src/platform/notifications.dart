@@ -48,10 +48,29 @@ class OverlaySetting {
   final bool allowed;
 }
 
+/// A notification the app shows itself. [target] is the JSON
+/// `NotificationOpen` reads when it is clicked; a later [show] with the same
+/// [id] replaces it.
+@immutable
+class LocalNotification {
+  const LocalNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.target,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final String target;
+}
+
 /// Notification taps into the app and the permissions of Settings →
 /// Notifications, through the `org.mozufu.pirc/notifications` channel
-/// (plans/roadmap.md M8 step 3). A tap is a JSON target that names IDs and
-/// the tapped choice, never an answer: the app checks the state first.
+/// (plans/roadmap.md M8 step 3; Android and macOS). A tap is a JSON target
+/// that names IDs and the tapped choice, never an answer: the app checks the
+/// state first.
 abstract interface class NotificationsPlatform {
   /// The tap that opened the app, or one that arrived before Dart listened;
   /// given once.
@@ -66,8 +85,8 @@ abstract interface class NotificationsPlatform {
 
   Future<NotificationPermission> permission();
 
-  /// Asks for the permission (Android 13+); only Settings → Notifications
-  /// calls this.
+  /// Asks for the permission (Android 13+, macOS); only Settings →
+  /// Notifications calls this.
   Future<NotificationPermission> requestPermission();
 
   /// Opens the system notification settings of the app.
@@ -78,6 +97,17 @@ abstract interface class NotificationsPlatform {
   /// Stores the switch; turning it on without the permission opens the
   /// system page for "Display over other apps".
   Future<OverlaySetting> setOverlay(bool on);
+}
+
+/// A platform with no push, where the app shows notifications itself while it
+/// runs (macOS, plans/roadmap.md M11 step 12). It has no quick-reply overlay.
+abstract interface class LocalNotifications implements NotificationsPlatform {
+  Future<void> show(LocalNotification notification);
+
+  /// Takes back delivered notifications.
+  Future<void> remove(List<String> ids);
+
+  Future<void> removeAll();
 }
 
 class ChannelNotifications implements NotificationsPlatform {
@@ -131,6 +161,27 @@ class ChannelNotifications implements NotificationsPlatform {
   Future<OverlaySetting> setOverlay(bool on) async => OverlaySetting.fromMap(
     await channel.invokeMethod<Object?>('setOverlay', {'on': on}),
   );
+}
+
+class MacNotifications extends ChannelNotifications
+    implements LocalNotifications {
+  static const _channel = ChannelNotifications.channel;
+
+  @override
+  Future<void> show(LocalNotification notification) =>
+      _channel.invokeMethod<void>('show', {
+        'id': notification.id,
+        'title': notification.title,
+        'body': notification.body,
+        'target': notification.target,
+      });
+
+  @override
+  Future<void> remove(List<String> ids) =>
+      _channel.invokeMethod<void>('remove', {'ids': ids});
+
+  @override
+  Future<void> removeAll() => _channel.invokeMethod<void>('removeAll');
 }
 
 /// For tests: taps pushed with [tap], permissions and the overlay switch in
@@ -204,9 +255,41 @@ class FakeNotifications implements NotificationsPlatform {
   }
 }
 
-/// Notifications of this platform: Android only.
-final notificationsPlatformProvider = Provider<NotificationsPlatform?>(
-  (ref) => !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-      ? ChannelNotifications()
-      : null,
-);
+/// A [FakeNotifications] for macOS: keeps what was shown and taken back.
+class FakeLocalNotifications extends FakeNotifications
+    implements LocalNotifications {
+  FakeLocalNotifications({
+    super.initial,
+    super.granted,
+    super.canAsk,
+    super.grantOnAsk,
+  });
+
+  /// Every notification shown, in order.
+  final shown = <LocalNotification>[];
+
+  /// Every ID taken back.
+  final removed = <String>[];
+  int removedAll = 0;
+
+  @override
+  Future<void> show(LocalNotification notification) async =>
+      shown.add(notification);
+
+  @override
+  Future<void> remove(List<String> ids) async => removed.addAll(ids);
+
+  @override
+  Future<void> removeAll() async => removedAll++;
+}
+
+/// Notifications of this platform: Android and macOS. The Web build has Web
+/// Push instead.
+final notificationsPlatformProvider = Provider<NotificationsPlatform?>((ref) {
+  if (kIsWeb) return null;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => ChannelNotifications(),
+    TargetPlatform.macOS => MacNotifications(),
+    _ => null,
+  };
+});

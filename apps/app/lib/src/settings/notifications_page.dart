@@ -15,6 +15,7 @@ import '../notifications/web_push_controller.dart';
 import '../platform/notifications.dart';
 import '../platform/push.dart';
 import '../platform/web_push.dart';
+import 'local_notifications_group.dart';
 import 'settings_widgets.dart';
 import 'web_push_group.dart';
 
@@ -40,6 +41,8 @@ const _defaultLevels = {
 /// hours, the lock screen), the notification permission and the quick-reply
 /// overlay switch. On the Web this browser's Web Push takes the place of the
 /// UnifiedPush group, with the same preferences but no lock screen setting.
+/// On macOS, which has no push, the notification permission and the app's own
+/// notifications take that place ([LocalNotificationsGroup]).
 /// Every platform lists where notifications go.
 ///
 /// Preferences are saved one change at a time with the target's revision; a
@@ -145,7 +148,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     if (system == null) return;
     try {
       final permission = await system.permission();
-      final overlay = await system.overlay();
+      // macOS has no quick-reply overlay.
+      final overlay = system is LocalNotifications
+          ? null
+          : await system.overlay();
       if (!mounted) return;
       setState(() {
         _permission = permission;
@@ -275,8 +281,14 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   Future<void> _askPermission() async {
     final system = _system;
     if (system == null) return;
-    final answer = await system.requestPermission();
-    if (mounted) setState(() => _permission = answer);
+    try {
+      final answer = await system.requestPermission();
+      if (mounted) setState(() => _permission = answer);
+    } on Exception {
+      // The system could not ask.
+      if (!mounted) return;
+      _fail(AppLocalizations.of(context).pushSettingFailed);
+    }
   }
 
   Future<void> _setOverlay(bool on) async {
@@ -454,6 +466,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final value = ref.watch(pushTargetsProvider);
     final android = ref.watch(pushPlatformProvider) != null;
     final web = ref.watch(webPushPlatformProvider) != null;
+    final local =
+        ref.watch(notificationsPlatformProvider) is LocalNotifications;
     final browser = web ? ref.watch(webPushProvider) : const WebPushState();
     final data = value.value;
     final webStatus = browser.status(
@@ -500,12 +514,20 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       as num?)
                   ?.toInt(),
         ),
+      // Outside the list's states too: it is this device's own.
+      if (local)
+        LocalNotificationsGroup(
+          permission: _permission,
+          onAsk: _askPermission,
+          onOpenSettings: () => _system?.openSettings(),
+        ),
       ...switch (value) {
         AsyncValue(:final value?) => _page(
           context,
           value,
           android: android,
           web: web,
+          local: local,
           browserId: browserId,
           recordId: browser.record?.id,
         ),
@@ -532,6 +554,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     Map<String, Object?> data, {
     required bool android,
     required bool web,
+    required bool local,
     required String? browserId,
     required String? recordId,
   }) {
@@ -602,10 +625,14 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            GroupLabel(l10n.pushTargets),
+            // On macOS, which is none of them, these are other devices.
+            GroupLabel(local ? l10n.pushTargetsElsewhere : l10n.pushTargets),
             GroupedList(
               children: [
-                if (targets.isEmpty) GroupedRow(title: l10n.pushNone),
+                if (targets.isEmpty)
+                  GroupedRow(
+                    title: local ? l10n.pushNoneElsewhere : l10n.pushNone,
+                  ),
                 for (final t in targets)
                   SettingsControlRow(
                     leading: SettingsLeadingIcon(

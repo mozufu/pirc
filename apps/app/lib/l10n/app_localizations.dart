@@ -11545,6 +11545,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Its own estimate of the cost so far: {cost}, not a bill.'**
   String claudeCodeUsageCost(String cost);
+
+  /// No description provided for @localQuestionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is waiting for you'**
+  String localQuestionTitle(String name);
+
+  /// No description provided for @localQuestionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It needs your answer to go on.'**
+  String get localQuestionBody;
+
+  /// No description provided for @localApprovalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot} asks to use a model'**
+  String localApprovalTitle(String pot);
+
+  /// No description provided for @localApprovalBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Open it to review the model and the work it asks for.'**
+  String get localApprovalBody;
+
+  /// No description provided for @localEffectApprovalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot} needs your approval'**
+  String localEffectApprovalTitle(String pot);
+
+  /// No description provided for @localEffectApprovalBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Review the exact action it wants to take.'**
+  String get localEffectApprovalBody;
+
+  /// No description provided for @localBudgetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot} asks for more budget'**
+  String localBudgetTitle(String pot);
+
+  /// No description provided for @localBudgetBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Open it to approve or deny.'**
+  String get localBudgetBody;
+
+  /// No description provided for @localHandoverTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot} proposes a handover'**
+  String localHandoverTitle(String pot);
+
+  /// No description provided for @localHandoverBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the thread to review it.'**
+  String get localHandoverBody;
+
+  /// No description provided for @localMissedRunTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{schedule} was missed'**
+  String localMissedRunTitle(String schedule);
+
+  /// No description provided for @localMissedRunBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow it to run it now, or dismiss it.'**
+  String get localMissedRunBody;
+
+  /// No description provided for @localNotificationsNotAsked.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc may not show notifications yet'**
+  String get localNotificationsNotAsked;
+
+  /// No description provided for @localNotificationsDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'macOS does not allow pirc to show notifications'**
+  String get localNotificationsDenied;
+
+  /// No description provided for @localNotificationsDeniedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'To allow them, open System Settings, choose Notifications, then pirc.'**
+  String get localNotificationsDeniedNote;
+
+  /// No description provided for @localCategoryNeedsYouNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Questions, approvals, budget requests and handovers'**
+  String get localCategoryNeedsYouNote;
+
+  /// No description provided for @localCategoryMissedRuns.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed schedule runs'**
+  String get localCategoryMissedRuns;
+
+  /// No description provided for @localCategoryMissedRunsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'A scheduled run that waits for you to run or dismiss it'**
+  String get localCategoryMissedRunsNote;
+
+  /// No description provided for @localNotificationsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc notifies you here while it is open and its window is not in front. These choices stay on this Mac.'**
+  String get localNotificationsNote;
+
+  /// No description provided for @pushTargetsElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Push to phones and browsers'**
+  String get pushTargetsElsewhere;
+
+  /// No description provided for @pushNoneElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'No phone or browser receives push notifications.'**
+  String get pushNoneElsewhere;
 }
 
 class _AppLocalizationsDelegate

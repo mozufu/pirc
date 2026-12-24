@@ -4362,5 +4362,32 @@
         "type": "String"
       }
     }
-  }
+  },
+  "localQuestionTitle": "{name} is waiting for you",
+  "@localQuestionTitle": {"placeholders": {"name": {"type": "String"}}},
+  "localQuestionBody": "It needs your answer to go on.",
+  "localApprovalTitle": "{pot} asks to use a model",
+  "@localApprovalTitle": {"placeholders": {"pot": {"type": "String"}}},
+  "localApprovalBody": "Open it to review the model and the work it asks for.",
+  "localEffectApprovalTitle": "{pot} needs your approval",
+  "@localEffectApprovalTitle": {"placeholders": {"pot": {"type": "String"}}},
+  "localEffectApprovalBody": "Review the exact action it wants to take.",
+  "localBudgetTitle": "{pot} asks for more budget",
+  "@localBudgetTitle": {"placeholders": {"pot": {"type": "String"}}},
+  "localBudgetBody": "Open it to approve or deny.",
+  "localHandoverTitle": "{pot} proposes a handover",
+  "@localHandoverTitle": {"placeholders": {"pot": {"type": "String"}}},
+  "localHandoverBody": "Open the thread to review it.",
+  "localMissedRunTitle": "{schedule} was missed",
+  "@localMissedRunTitle": {"placeholders": {"schedule": {"type": "String"}}},
+  "localMissedRunBody": "Allow it to run it now, or dismiss it.",
+  "localNotificationsNotAsked": "pirc may not show notifications yet",
+  "localNotificationsDenied": "macOS does not allow pirc to show notifications",
+  "localNotificationsDeniedNote": "To allow them, open System Settings, choose Notifications, then pirc.",
+  "localCategoryNeedsYouNote": "Questions, approvals, budget requests and handovers",
+  "localCategoryMissedRuns": "Missed schedule runs",
+  "localCategoryMissedRunsNote": "A scheduled run that waits for you to run or dismiss it",
+  "localNotificationsNote": "pirc notifies you here while it is open and its window is not in front. These choices stay on this Mac.",
+  "pushTargetsElsewhere": "Push to phones and browsers",
+  "pushNoneElsewhere": "No phone or browser receives push notifications."
 }

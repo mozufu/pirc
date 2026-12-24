@@ -70,6 +70,20 @@ protection keychain needs an entitlement that only a provisioned signing identit
 (`tool/macos_keychain_probe.dart`). It writes to the login keychain, so it runs only on a
 CI runner.
 
+### Notifications
+
+macOS has no push (P34). While the app runs and its window is not in front, the app shows
+a notification for what newly waits for you: a question, a model or effect approval, a
+budget request, a pot's handover, or a missed schedule run (unless the schedule is told not
+to notify). What already waited when the app started does not notify. **Settings →
+Notifications** asks macOS for the permission when you tap **Allow**, and has a switch for
+each of the two categories, kept on this Mac. Closing the window quits the app, so nothing
+arrives after that.
+
+The same proof script asks the packed app's notification channel for its permission state,
+which shows no prompt. Whether macOS shows the notifications of an ad-hoc signed build and
+brings the window forward on a click is checked on a Mac (roadmap M11, check M3).
+
 ## Android release APK
 
 A release ships one APK for `arm64-v8a`: 64-bit ARM phones (Android 10 or later). 32-bit ARM

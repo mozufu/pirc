@@ -6847,4 +6847,88 @@ class AppLocalizationsEn extends AppLocalizations {
   String claudeCodeUsageCost(String cost) {
     return 'Its own estimate of the cost so far: $cost, not a bill.';
   }
+
+  @override
+  String localQuestionTitle(String name) {
+    return '$name is waiting for you';
+  }
+
+  @override
+  String get localQuestionBody => 'It needs your answer to go on.';
+
+  @override
+  String localApprovalTitle(String pot) {
+    return '$pot asks to use a model';
+  }
+
+  @override
+  String get localApprovalBody =>
+      'Open it to review the model and the work it asks for.';
+
+  @override
+  String localEffectApprovalTitle(String pot) {
+    return '$pot needs your approval';
+  }
+
+  @override
+  String get localEffectApprovalBody =>
+      'Review the exact action it wants to take.';
+
+  @override
+  String localBudgetTitle(String pot) {
+    return '$pot asks for more budget';
+  }
+
+  @override
+  String get localBudgetBody => 'Open it to approve or deny.';
+
+  @override
+  String localHandoverTitle(String pot) {
+    return '$pot proposes a handover';
+  }
+
+  @override
+  String get localHandoverBody => 'Open the thread to review it.';
+
+  @override
+  String localMissedRunTitle(String schedule) {
+    return '$schedule was missed';
+  }
+
+  @override
+  String get localMissedRunBody => 'Allow it to run it now, or dismiss it.';
+
+  @override
+  String get localNotificationsNotAsked =>
+      'pirc may not show notifications yet';
+
+  @override
+  String get localNotificationsDenied =>
+      'macOS does not allow pirc to show notifications';
+
+  @override
+  String get localNotificationsDeniedNote =>
+      'To allow them, open System Settings, choose Notifications, then pirc.';
+
+  @override
+  String get localCategoryNeedsYouNote =>
+      'Questions, approvals, budget requests and handovers';
+
+  @override
+  String get localCategoryMissedRuns => 'Missed schedule runs';
+
+  @override
+  String get localCategoryMissedRunsNote =>
+      'A scheduled run that waits for you to run or dismiss it';
+
+  @override
+  String get localNotificationsNote =>
+      'pirc notifies you here while it is open and its window is not in front. These choices stay on this Mac.';
+
+  @override
+  String get pushTargetsElsewhere => 'Push to phones and browsers';
+
+  @override
+  String get pushNoneElsewhere =>
+      'No phone or browser receives push notifications.';
 }

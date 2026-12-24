@@ -6446,4 +6446,80 @@ class AppLocalizationsZh extends AppLocalizations {
   String claudeCodeUsageCost(String cost) {
     return '它自己估算目前的費用是 $cost，這不是帳單。';
   }
+
+  @override
+  String localQuestionTitle(String name) {
+    return '$name 正在等你回覆';
+  }
+
+  @override
+  String get localQuestionBody => '需要你的回答才能繼續。';
+
+  @override
+  String localApprovalTitle(String pot) {
+    return '$pot 想使用模型';
+  }
+
+  @override
+  String get localApprovalBody => '開啟查看它要用的模型和工作。';
+
+  @override
+  String localEffectApprovalTitle(String pot) {
+    return '$pot 需要你核准';
+  }
+
+  @override
+  String get localEffectApprovalBody => '查看它想做的確切動作。';
+
+  @override
+  String localBudgetTitle(String pot) {
+    return '$pot 申請更多預算';
+  }
+
+  @override
+  String get localBudgetBody => '開啟來核准或拒絕。';
+
+  @override
+  String localHandoverTitle(String pot) {
+    return '$pot 提出交接';
+  }
+
+  @override
+  String get localHandoverBody => '開啟對話查看。';
+
+  @override
+  String localMissedRunTitle(String schedule) {
+    return '$schedule 已錯過';
+  }
+
+  @override
+  String get localMissedRunBody => '現在執行，或略過這次。';
+
+  @override
+  String get localNotificationsNotAsked => 'pirc 還沒有獲准顯示通知';
+
+  @override
+  String get localNotificationsDenied => 'macOS 不允許 pirc 顯示通知';
+
+  @override
+  String get localNotificationsDeniedNote => '要允許通知，請開啟「系統設定」，選「通知」，再選 pirc。';
+
+  @override
+  String get localCategoryNeedsYouNote => '問題、核准、預算申請和交接';
+
+  @override
+  String get localCategoryMissedRuns => '錯過的排程';
+
+  @override
+  String get localCategoryMissedRunsNote => '等你決定要現在執行或略過的排程執行';
+
+  @override
+  String get localNotificationsNote =>
+      'pirc 開啟中、視窗不在最前面時，會在這台 Mac 通知你。這些選擇只存在這台 Mac。';
+
+  @override
+  String get pushTargetsElsewhere => '推播到手機和瀏覽器';
+
+  @override
+  String get pushNoneElsewhere => '沒有手機或瀏覽器會收到推播通知。';
 }
