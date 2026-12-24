@@ -3068,11 +3068,107 @@ abstract class AppLocalizations {
   /// **'Name on this Gateway'**
   String get providersId;
 
-  /// No description provided for @providersModelsFound.
+  /// No description provided for @providersChangeConnection.
   ///
   /// In en, this message translates to:
-  /// **'{count} models found'**
-  String providersModelsFound(int count);
+  /// **'Change'**
+  String get providersChangeConnection;
+
+  /// No description provided for @providersIdInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Use up to 80 letters, digits, dots, underscores or hyphens, starting with a letter or digit.'**
+  String get providersIdInvalid;
+
+  /// No description provided for @providersIdTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'Another provider already has this name.'**
+  String get providersIdTaken;
+
+  /// No description provided for @providersModelsChosen.
+  ///
+  /// In en, this message translates to:
+  /// **'{chosen} of {total} models chosen'**
+  String providersModelsChosen(int chosen, int total);
+
+  /// No description provided for @providersModelSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search models'**
+  String get providersModelSearch;
+
+  /// No description provided for @providersSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get providersSelectAll;
+
+  /// No description provided for @providersClearAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all'**
+  String get providersClearAll;
+
+  /// No description provided for @providersSelectShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Select shown'**
+  String get providersSelectShown;
+
+  /// No description provided for @providersClearShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear shown'**
+  String get providersClearShown;
+
+  /// No description provided for @providersModelsUpTo.
+  ///
+  /// In en, this message translates to:
+  /// **'You can add up to {max} models.'**
+  String providersModelsUpTo(int max);
+
+  /// No description provided for @providersModelsAtLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'That is the most you can add: {max} models. Clear one to choose another.'**
+  String providersModelsAtLimit(int max);
+
+  /// No description provided for @providersModelChooseOne.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose at least one model.'**
+  String get providersModelChooseOne;
+
+  /// No description provided for @providersNoModelMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No models match your search.'**
+  String get providersNoModelMatch;
+
+  /// No description provided for @providersNoModels.
+  ///
+  /// In en, this message translates to:
+  /// **'This address listed no models.'**
+  String get providersNoModels;
+
+  /// No description provided for @providersNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved: {reason}'**
+  String providersNotSaved(String reason);
+
+  /// No description provided for @providersAddUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the Gateway saved this provider.'**
+  String get providersAddUnknown;
+
+  /// No description provided for @providersAddNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider was not saved. You can try again.'**
+  String get providersAddNotSaved;
 
   /// No description provided for @providersFindModels.
   ///

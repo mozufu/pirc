@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../chat/pot_form.dart' show providerLabel;
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import 'add_provider_dialog.dart';
 import 'claude_code_section.dart';
 import 'devices_page.dart' show AccessCard;
 import 'management_access.dart';
@@ -29,43 +29,6 @@ final providersProvider = FutureProvider.autoDispose<Map<String, Object?>?>((
   return ProvidersApi(requireApi(ref)).snapshot();
 });
 
-/// The model fields of the providers list that an edit accepts.
-const _editableModelFields = [
-  'id',
-  'name',
-  'contextWindow',
-  'maxTokens',
-  'reasoning',
-  'input',
-];
-
-/// [m], a model as discovery or the providers list gives it, with the fields an
-/// edit accepts.
-Map<String, Object?> _editableModel(Map m) => {
-  for (final field in _editableModelFields) field: ?m[field],
-};
-
-/// What the Gateway gives a model that states no limits.
-const _defaultContextWindow = 200000;
-const _defaultMaxTokens = 32000;
-
-/// The largest output limit a provider accepts.
-const _largestMaxTokens = 10000000;
-
-/// A discovered model as a new provider saves it. A session sets the output
-/// limit aside from the context window, and some models list one as large as
-/// the window, which would leave no room for the request.
-Map<String, Object?> _newModel(Map m) {
-  final model = _editableModel(m);
-  final window =
-      (model['contextWindow'] as num?)?.toInt() ?? _defaultContextWindow;
-  final output = (model['maxTokens'] as num?)?.toInt() ?? _defaultMaxTokens;
-  if (output > window ~/ 2 || output > _largestMaxTokens) {
-    model['maxTokens'] = math.max(1, math.min(_defaultMaxTokens, window ~/ 4));
-  }
-  return model;
-}
-
 /// The edit that replaces the key of [p], a row of the providers list. An
 /// edit states the whole provider, so the rest goes back as listed; the list's
 /// other fields, which the Gateway derives, are refused.
@@ -76,7 +39,7 @@ Map<String, Object?> _replaceKeyEdit(Map p, String key) => {
   // The list says false for a provider saved without it.
   if (p['opencodeGo'] == true) 'opencodeGo': true,
   'models': [
-    for (final m in (p['models'] as List).cast<Map>()) _editableModel(m),
+    for (final m in (p['models'] as List).cast<Map>()) editableModel(m),
   ],
   'apiKey': key,
 };
@@ -131,6 +94,31 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         ref.invalidate(modelCatalogProvider);
       }
     }
+  }
+
+  Future<void> _addProvider(Map<String, Object?> snapshot) async {
+    final outcome = await showDialog<AddProviderOutcome>(
+      context: context,
+      builder: (_) => AddProviderDialog(
+        taken: {
+          for (final p
+              in (snapshot['providers'] as List? ?? const []).cast<Map>())
+            '${p['id']}',
+        },
+      ),
+    );
+    if (!mounted) return;
+    // Read again even after a cancel: a refusal can mean the list is behind.
+    ref.invalidate(providersProvider);
+    ref.invalidate(modelCatalogProvider);
+    if (outcome == null) return;
+    final unknown = outcome == AddProviderOutcome.unknown;
+    setState(() {
+      _failureUnknown = unknown;
+      _failure = unknown
+          ? AppLocalizations.of(context).providersOutcomeUnknown
+          : null;
+    });
   }
 
   /// Only reads the providers again; never repeats the failed change. The
@@ -216,15 +204,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             GroupedRow(
               leading: const SettingsLeadingIcon(LucideIcons.plus),
               title: l10n.providersAdd,
-              onTap: _blocked
-                  ? null
-                  : () async {
-                      final body = await showDialog<Map<String, Object?>>(
-                        context: context,
-                        builder: (_) => const _AddProvider(),
-                      );
-                      if (body != null) await _run((api) => api.add(body));
-                    },
+              onTap: _blocked ? null : () => _addProvider(value),
             ),
           ],
         ),
@@ -579,144 +559,6 @@ class _KeyDialogState extends State<_KeyDialog> {
           onPressed: () => Navigator.pop(context, _key.text),
           child: Text(l10n.save),
         ),
-      ],
-    );
-  }
-}
-
-/// Adds a provider from a preset: its API key, then the models it lists.
-class _AddProvider extends ConsumerStatefulWidget {
-  const _AddProvider();
-
-  @override
-  ConsumerState<_AddProvider> createState() => _AddProviderState();
-}
-
-class _AddProviderState extends ConsumerState<_AddProvider> {
-  List<Map<String, Object?>>? _presets;
-  Map<String, Object?>? _preset;
-  final _key = TextEditingController();
-  final _id = TextEditingController();
-  List<Map<String, Object?>>? _models;
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    ProvidersApi(ref.read(apiProvider)!).presets().then(
-      (presets) => mounted ? setState(() => _presets = presets) : null,
-      onError: (Object e) => mounted ? setState(() => _error = '$e') : null,
-    );
-  }
-
-  @override
-  void dispose() {
-    _key.dispose();
-    _id.dispose();
-    super.dispose();
-  }
-
-  Map<String, Object?> get _form => {
-    'api': _preset!['api'],
-    'baseUrl': _preset!['baseUrl'],
-    // A preset is named for its built-in catalog. The Gateway refuses the name
-    // of one without, which the local servers are.
-    if (_preset!['catalog'] == true) 'preset': _preset!['id'],
-    // A local server has no key field, so a key typed for another provider
-    // does not go to it.
-    if (_preset!['keyless'] != true && _key.text.isNotEmpty)
-      'apiKey': _key.text,
-  };
-
-  Future<void> _discover() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final models = await ProvidersApi(ref.read(apiProvider)!).discover(_form);
-      setState(() => _models = models);
-    } on PircException catch (error) {
-      setState(() => _error = error.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final presets = _presets;
-    return AlertDialog(
-      title: Text(l10n.providersAdd),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (presets == null && _error == null)
-              const Center(child: PircProgress(size: PircProgressSize.block))
-            else if (presets != null)
-              PircSelectField<Map<String, Object?>>(
-                key: const Key('provider-preset'),
-                value: _preset,
-                hint: l10n.providersPreset,
-                semanticLabel: l10n.providersPreset,
-                title: l10n.providersPreset,
-                closeLabel: l10n.close,
-                barrierLabel: l10n.close,
-                options: [
-                  for (final p in presets)
-                    PircSelectOption(value: p, label: '${p['name']}'),
-                ],
-                onChanged: (p) => setState(() {
-                  _preset = p;
-                  _models = null;
-                  _id.text = '${p['id'] ?? ''}';
-                }),
-              ),
-            TextField(
-              controller: _id,
-              decoration: InputDecoration(labelText: l10n.providersId),
-            ),
-            if (_preset?['keyless'] != true)
-              TextField(
-                controller: _key,
-                obscureText: true,
-                decoration: InputDecoration(labelText: l10n.providersApiKey),
-              ),
-            if (_models != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(l10n.providersModelsFound(_models!.length)),
-              ),
-            if (_error != null) Text(_error!),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        if (_models == null)
-          FilledButton(
-            onPressed: _preset == null || _busy ? null : _discover,
-            child: Text(l10n.providersFindModels),
-          )
-        else
-          FilledButton(
-            onPressed: _models!.isEmpty
-                ? null
-                : () => Navigator.pop(context, {
-                    ..._form,
-                    'id': _id.text.trim(),
-                    'models': [for (final m in _models!) _newModel(m)],
-                  }),
-            child: Text(l10n.save),
-          ),
       ],
     );
   }

@@ -1645,9 +1645,63 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersId => '在這個 Gateway 的名稱';
 
   @override
-  String providersModelsFound(int count) {
-    return '找到 $count 個模型';
+  String get providersChangeConnection => '變更';
+
+  @override
+  String get providersIdInvalid => '最多 80 個英文字母、數字、句點、底線或連字號，且要以字母或數字開頭。';
+
+  @override
+  String get providersIdTaken => '已經有其他供應商使用這個名稱。';
+
+  @override
+  String providersModelsChosen(int chosen, int total) {
+    return '已選 $chosen / $total 個模型';
   }
+
+  @override
+  String get providersModelSearch => '搜尋模型';
+
+  @override
+  String get providersSelectAll => '全選';
+
+  @override
+  String get providersClearAll => '全部取消';
+
+  @override
+  String get providersSelectShown => '選取搜尋結果';
+
+  @override
+  String get providersClearShown => '取消搜尋結果';
+
+  @override
+  String providersModelsUpTo(int max) {
+    return '最多可以加入 $max 個模型。';
+  }
+
+  @override
+  String providersModelsAtLimit(int max) {
+    return '已達上限 $max 個模型。要選別的，請先取消一個。';
+  }
+
+  @override
+  String get providersModelChooseOne => '請至少選一個模型。';
+
+  @override
+  String get providersNoModelMatch => '沒有符合搜尋的模型。';
+
+  @override
+  String get providersNoModels => '這個位址沒有列出任何模型。';
+
+  @override
+  String providersNotSaved(String reason) {
+    return '沒有儲存：$reason';
+  }
+
+  @override
+  String get providersAddUnknown => '不確定 Gateway 是否已儲存這個供應商。';
+
+  @override
+  String get providersAddNotSaved => '供應商沒有儲存，可以再試一次。';
 
   @override
   String get providersFindModels => '尋找模型';

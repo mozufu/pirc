@@ -1708,9 +1708,65 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersId => 'Name on this Gateway';
 
   @override
-  String providersModelsFound(int count) {
-    return '$count models found';
+  String get providersChangeConnection => 'Change';
+
+  @override
+  String get providersIdInvalid =>
+      'Use up to 80 letters, digits, dots, underscores or hyphens, starting with a letter or digit.';
+
+  @override
+  String get providersIdTaken => 'Another provider already has this name.';
+
+  @override
+  String providersModelsChosen(int chosen, int total) {
+    return '$chosen of $total models chosen';
   }
+
+  @override
+  String get providersModelSearch => 'Search models';
+
+  @override
+  String get providersSelectAll => 'Select all';
+
+  @override
+  String get providersClearAll => 'Clear all';
+
+  @override
+  String get providersSelectShown => 'Select shown';
+
+  @override
+  String get providersClearShown => 'Clear shown';
+
+  @override
+  String providersModelsUpTo(int max) {
+    return 'You can add up to $max models.';
+  }
+
+  @override
+  String providersModelsAtLimit(int max) {
+    return 'That is the most you can add: $max models. Clear one to choose another.';
+  }
+
+  @override
+  String get providersModelChooseOne => 'Choose at least one model.';
+
+  @override
+  String get providersNoModelMatch => 'No models match your search.';
+
+  @override
+  String get providersNoModels => 'This address listed no models.';
+
+  @override
+  String providersNotSaved(String reason) {
+    return 'Not saved: $reason';
+  }
+
+  @override
+  String get providersAddUnknown => 'Not sure the Gateway saved this provider.';
+
+  @override
+  String get providersAddNotSaved =>
+      'The provider was not saved. You can try again.';
 
   @override
   String get providersFindModels => 'Find models';

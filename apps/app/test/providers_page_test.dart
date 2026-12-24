@@ -1331,7 +1331,7 @@ void main() {
         });
         await tester.tap(find.text('Add a provider'));
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(PircFormDialog), findsOneWidget);
         final preset = find.byKey(const Key('provider-preset'));
         expect(preset, findsOneWidget);
         expect(find.text('Provider'), findsOneWidget);
@@ -1373,13 +1373,14 @@ void main() {
         final fields = tester
             .widgetList<TextField>(
               find.descendant(
-                of: find.byType(AlertDialog),
+                of: find.byType(PircFormDialog),
                 matching: find.byType(TextField),
               ),
             )
             .toList();
         expect(fields, hasLength(2));
-        expect(fields.first.controller!.text, 'openrouter');
+        // The Gateway has an `openrouter` already.
+        expect(fields.first.controller!.text, 'openrouter-2');
         expect(g.sent('POST', '/api/providers/discover'), isEmpty);
         expect(
           tester
@@ -1391,12 +1392,7 @@ void main() {
         );
 
         await tester.enterText(
-          find
-              .descendant(
-                of: find.byType(AlertDialog),
-                matching: find.byType(TextField),
-              )
-              .last,
+          find.byKey(const Key('provider-api-key')),
           'sk-test',
         );
         await tester.tap(find.widgetWithText(FilledButton, 'Find models'));
@@ -1408,7 +1404,7 @@ void main() {
           'preset': 'openrouter',
           'apiKey': 'sk-test',
         });
-        expect(find.text('1 models found'), findsOneWidget);
+        expect(find.text('1 of 1 models chosen'), findsOneWidget);
         await tester.tap(find.widgetWithText(FilledButton, 'Save'));
         await tester.pumpAndSettle();
         expect(g.sent('POST', '/api/providers'), hasLength(1));
@@ -1417,12 +1413,12 @@ void main() {
           'baseUrl': 'https://openrouter.ai/api/v1',
           'preset': 'openrouter',
           'apiKey': 'sk-test',
-          'id': 'openrouter',
+          'id': 'openrouter-2',
           'models': [
             {'id': 'm1', 'name': 'Model one'},
           ],
         });
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(PircFormDialog), findsNothing);
       },
     );
 
@@ -1450,11 +1446,11 @@ void main() {
         );
         await tester.tap(find.text('新增供應商'));
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(PircFormDialog), findsOneWidget);
         expect(find.text('Provider'), findsNothing);
         expect(
           find.descendant(
-            of: find.byType(AlertDialog),
+            of: find.byType(PircFormDialog),
             matching: find.text('供應商'),
           ),
           findsOneWidget,
@@ -1486,7 +1482,7 @@ void main() {
         expect(find.byKey(_sheetKey), findsNothing);
         expect(
           find.descendant(
-            of: find.byType(AlertDialog),
+            of: find.byType(PircFormDialog),
             matching: find.text('供應商'),
           ),
           findsOneWidget,

@@ -1063,14 +1063,54 @@
   "providersApiKey": "API key",
   "providersPreset": "Provider",
   "providersId": "Name on this Gateway",
-  "providersModelsFound": "{count} models found",
-  "@providersModelsFound": {
+  "providersChangeConnection": "Change",
+  "providersIdInvalid": "Use up to 80 letters, digits, dots, underscores or hyphens, starting with a letter or digit.",
+  "providersIdTaken": "Another provider already has this name.",
+  "providersModelsChosen": "{chosen} of {total} models chosen",
+  "@providersModelsChosen": {
     "placeholders": {
-      "count": {
+      "chosen": {
+        "type": "int"
+      },
+      "total": {
         "type": "int"
       }
     }
   },
+  "providersModelSearch": "Search models",
+  "providersSelectAll": "Select all",
+  "providersClearAll": "Clear all",
+  "providersSelectShown": "Select shown",
+  "providersClearShown": "Clear shown",
+  "providersModelsUpTo": "You can add up to {max} models.",
+  "@providersModelsUpTo": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "providersModelsAtLimit": "That is the most you can add: {max} models. Clear one to choose another.",
+  "@providersModelsAtLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "providersModelChooseOne": "Choose at least one model.",
+  "providersNoModelMatch": "No models match your search.",
+  "providersNoModels": "This address listed no models.",
+  "providersNotSaved": "Not saved: {reason}",
+  "@providersNotSaved": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "providersAddUnknown": "Not sure the Gateway saved this provider.",
+  "providersAddNotSaved": "The provider was not saved. You can try again.",
   "providersFindModels": "Find models",
   "providersSignInTo": "Sign in to {name}",
   "@providersSignInTo": {

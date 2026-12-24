@@ -511,7 +511,7 @@ void main() {
         await _scrollTo(tester, add);
         await tester.tap(add);
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+        expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
         expect(find.text(l10n.providersAdd), findsWidgets, reason: label);
 
         final preset = find.byKey(const Key('provider-preset'));
@@ -534,7 +534,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(_menuKey), findsOneWidget, reason: label);
         expect(find.byKey(_sheetKey), findsNothing, reason: label);
-        expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+        expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
 
         final menuRect = tester.getRect(find.byKey(_menuKey));
         _expectWithinScreen(
@@ -580,7 +580,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         await tester.pump();
         expect(find.byKey(_menuKey), findsNothing, reason: label);
-        expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+        expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
         expect(focusNode.hasFocus, isTrue, reason: '$label focus returns');
 
         await tester.tap(preset);
@@ -593,7 +593,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         await tester.pump();
         expect(find.byKey(_menuKey), findsNothing, reason: label);
-        expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+        expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
         expect(
           find.descendant(of: preset, matching: find.text('Local server')),
           findsOneWidget,
@@ -602,7 +602,7 @@ void main() {
         final fields = tester
             .widgetList<TextField>(
               find.descendant(
-                of: find.byType(AlertDialog),
+                of: find.byType(PircFormDialog),
                 matching: find.byType(TextField),
               ),
             )
@@ -614,7 +614,7 @@ void main() {
         await tester.pump();
         await tester.tap(cancel);
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing, reason: label);
+        expect(find.byType(PircFormDialog), findsNothing, reason: label);
         expect(tester.takeException(), isNull, reason: label);
       });
     }
@@ -655,7 +655,7 @@ void main() {
         if (width < 600) {
           expect(find.byKey(_sheetKey), findsOneWidget, reason: label);
           expect(find.byKey(_menuKey), findsNothing, reason: label);
-          expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+          expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
           expect(find.byTooltip(l10n.close), findsOneWidget, reason: label);
           expect(_barrierLabels(tester), contains(l10n.close), reason: label);
           final sheetRect = tester.getRect(find.byKey(_sheetKey));
@@ -671,7 +671,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 200));
           await tester.pump();
           expect(find.byKey(_sheetKey), findsNothing, reason: label);
-          expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+          expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
 
           await tester.tap(preset);
           await tester.pump();
@@ -699,7 +699,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 200));
           await tester.pump();
           expect(find.byKey(_sheetKey), findsNothing, reason: label);
-          expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+          expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
           expect(
             find.descendant(of: preset, matching: find.text(option)),
             findsOneWidget,
@@ -708,7 +708,7 @@ void main() {
         } else {
           expect(find.byKey(_menuKey), findsOneWidget, reason: label);
           expect(find.byKey(_sheetKey), findsNothing, reason: label);
-          expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+          expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
           final menuRect = tester.getRect(find.byKey(_menuKey));
           _expectWithinScreen(
             tester,
@@ -727,7 +727,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 200));
           await tester.pump();
           expect(find.byKey(_menuKey), findsNothing, reason: label);
-          expect(find.byType(AlertDialog), findsOneWidget, reason: label);
+          expect(find.byType(PircFormDialog), findsOneWidget, reason: label);
         }
         expect(tester.takeException(), isNull, reason: label);
       });
@@ -1103,7 +1103,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 90));
       await tester.pump();
       expect(find.byKey(_menuKey), findsNothing);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(PircFormDialog), findsOneWidget);
       await counters.expectRest(tester, reason: 'nested menu closed');
     });
 
@@ -1148,7 +1148,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byKey(_menuKey), findsNothing);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(PircFormDialog), findsOneWidget);
       expect(tester.binding.transientCallbackCount, 0);
       expect(tester.binding.hasScheduledFrame, isFalse);
       await counters.expectRest(tester, reason: 'off nested menu closed');
