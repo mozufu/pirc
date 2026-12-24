@@ -5572,6 +5572,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appUpdateProblemFailed => 'Android 無法安裝這次更新。';
 
   @override
+  String appDownloadTitle(String version) {
+    return '適用於這台 Mac 的 pirc $version';
+  }
+
+  @override
+  String get appDownloadBody => '從發行頁面下載，取代「應用程式」裡的 App。';
+
+  @override
   String get welcomeTitle => '歡迎使用 pirc';
 
   @override

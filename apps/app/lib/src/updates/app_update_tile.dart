@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_client/pirc_client.dart' show releasePageUrl;
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -11,11 +12,13 @@ import '../settings/settings_widgets.dart';
 import 'app_update.dart';
 import 'updates.dart';
 
-/// **Update the app** in Settings → About and updates (P70): Android only,
-/// shown while the Gateway's report offers a release with an APK newer than
-/// this app. It downloads the APK from the GitHub release, checks it against
-/// the release file and hands it to Android's installer. Nothing shows where
-/// the app cannot install itself (Web, macOS, the Tailscale build).
+/// This app's newer release in Settings → About and updates.
+///
+/// On Android it is **Update the app** (P70), shown while the Gateway's report
+/// offers a release with an APK newer than this app: it downloads the APK from
+/// the GitHub release, checks it against the release file and hands it to
+/// Android's installer. On macOS it names the newer version and opens its
+/// release page (P74). Nothing shows on Web or in the Tailscale build.
 class AppUpdateTile extends ConsumerStatefulWidget {
   const AppUpdateTile({super.key});
 
@@ -85,6 +88,8 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final download = ref.watch(macosReleaseProvider);
+    if (download != null) return _MacRelease(release: download);
     final offered = ref.watch(appUpdateProvider);
     // Without an offer there is nothing to show unless a run is going on.
     if (offered == null && !ref.watch(appUpdateControllerProvider.exists)) {
@@ -193,5 +198,49 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
           ),
         );
     }
+  }
+}
+
+/// The macOS app does not install itself: the user downloads the newer release
+/// and replaces the app.
+class _MacRelease extends ConsumerWidget {
+  const _MacRelease({required this.release});
+
+  final AppUpdate release;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final now = ref.watch(clockProvider)();
+    final detail = sentences(l10n, [
+      l10n.appDownloadBody,
+      // As for every release (P54): until when its waiting period lasts.
+      if (!release.ready(now))
+        l10n.updatesWaiting(
+          clockTime(context, release.readyAt.millisecondsSinceEpoch, now: now),
+        ),
+    ]);
+    // The button stands under the text, which a phone-narrow window needs
+    // for itself.
+    return GroupedRow(
+      key: const Key('app-download'),
+      leading: const SettingsLeadingIcon(LucideIcons.download),
+      title: l10n.appDownloadTitle(release.version.text),
+      subtitleWidget: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(detail),
+          OutlinedButton.icon(
+            key: const Key('app-download-release'),
+            onPressed: () =>
+                openRelease(context, ref, releasePageUrl(release.tag)),
+            icon: const Icon(LucideIcons.externalLink),
+            label: Text(l10n.updatesViewRelease),
+          ),
+        ],
+      ),
+    );
   }
 }

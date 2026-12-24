@@ -3862,6 +3862,15 @@
   "appUpdateProblemSignature": "Android refused it: this version is signed with a different key than the installed app. Uninstall pirc, install the new version and pair this phone again.",
   "appUpdateProblemIncompatible": "This phone cannot install this version. It needs a 64-bit ARM phone with Android 10 or later.",
   "appUpdateProblemFailed": "Android could not install the update.",
+  "appDownloadTitle": "pirc {version} for this Mac",
+  "@appDownloadTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "appDownloadBody": "Download it from the release page and replace the app in Applications.",
   "welcomeTitle": "Welcome to pirc",
   "welcomeSubtitle": "Chat with your pots and track their work.",
   "welcomeStart": "Get started",

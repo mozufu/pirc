@@ -1663,6 +1663,8 @@
   "appUpdateProblemSignature": "Android 拒絕了：這個版本的簽署金鑰與已安裝的 App 不同。請解除安裝 pirc、安裝新版本，再重新配對這支手機。",
   "appUpdateProblemIncompatible": "這支手機無法安裝這個版本。它需要 Android 10 以上的 64 位元 ARM 手機。",
   "appUpdateProblemFailed": "Android 無法安裝這次更新。",
+  "appDownloadTitle": "適用於這台 Mac 的 pirc {version}",
+  "appDownloadBody": "從發行頁面下載，取代「應用程式」裡的 App。",
   "welcomeTitle": "歡迎使用 pirc",
   "welcomeSubtitle": "和你的 pots 聊天，查看工作進度。",
   "welcomeStart": "開始使用",

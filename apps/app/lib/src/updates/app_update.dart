@@ -1,6 +1,7 @@
 /// The app updates itself on Android (P70, plans/updates.md "After M10, before
 /// 0.11.0"; P71): which release and asset the Gateway's report offers this app,
-/// and the download and the hand-over to Android's package installer.
+/// and the download and the hand-over to Android's package installer. The macOS
+/// app takes its release by the same rules and only links it (P74).
 library;
 
 import 'dart:async';
@@ -21,8 +22,12 @@ import 'updates.dart';
 /// `arm64-v8a`.
 const androidAssetPlatform = 'android';
 
-/// A release this app can install over itself: the release the Gateway
-/// reported, and the one APK its release file lists.
+/// The platform of the macOS app's zip in a release file.
+const macosAssetPlatform = 'macos-app';
+
+/// A release with a newer build of this app: the release the Gateway reported,
+/// and the one asset for this app its release file lists, the APK or the macOS
+/// zip.
 @immutable
 class AppUpdate {
   const AppUpdate({
@@ -55,7 +60,8 @@ class AppUpdate {
 
 /// The release the app takes (P71): the newest release in the Gateway's
 /// report whose release file has the API version this Gateway serves, that is
-/// newer than [installed], with one APK. It may be newer than the Gateway
+/// newer than [installed], with one asset of [platform] (the APK unless said
+/// otherwise). It may be newer than the Gateway
 /// itself (an app-only patch release), or the Gateway's own version when the
 /// app is older. A release with another API version is never taken: the app
 /// and that release would not work with this Gateway.
@@ -70,6 +76,7 @@ class AppUpdate {
 AppUpdate? appUpdateFor(
   UpdatesReport? report, {
   required ReleaseVersion installed,
+  String platform = androidAssetPlatform,
 }) {
   final index = report?.index?.index;
   final gatewayApi = report?.gateway.apiVersion;
@@ -93,12 +100,16 @@ AppUpdate? appUpdateFor(
     if (file.apiVersion != gatewayApi) continue;
     final assets = [
       for (final asset in file.assets)
-        if (asset.platform == androidAssetPlatform) asset,
+        if (asset.platform == platform) asset,
     ];
-    // Exactly one APK, with a name and size this app accepts.
+    // Exactly one; an APK needs a name and size this app accepts, as it
+    // downloads and installs it itself.
     if (assets.length != 1) continue;
     final asset = assets.single;
-    if (!isApkName(asset.name) || asset.size <= 0 || asset.size > maxApkBytes) {
+    if (platform == androidAssetPlatform &&
+        (!isApkName(asset.name) ||
+            asset.size <= 0 ||
+            asset.size > maxApkBytes)) {
       continue;
     }
     final offer = report.offers.where((offer) => offer.tag == entry.tag);
@@ -132,6 +143,21 @@ final appUpdateProvider = Provider<AppUpdate?>((ref) {
   return appUpdateFor(
     ref.watch(updatesProvider).value,
     installed: appReleaseVersion,
+  );
+});
+
+/// The newer release of the macOS app; null on the other platforms. macOS has
+/// no in-app update (P74): About names the version and links its release, also
+/// once the Gateway has it and offers itself nothing.
+final macosReleaseProvider = Provider<AppUpdate?>((ref) {
+  if (ref.watch(isWebProvider) ||
+      defaultTargetPlatform != TargetPlatform.macOS) {
+    return null;
+  }
+  return appUpdateFor(
+    ref.watch(updatesProvider).value,
+    installed: appReleaseVersion,
+    platform: macosAssetPlatform,
   );
 });
 

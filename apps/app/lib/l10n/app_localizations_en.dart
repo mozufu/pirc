@@ -5891,6 +5891,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appUpdateProblemFailed => 'Android could not install the update.';
 
   @override
+  String appDownloadTitle(String version) {
+    return 'pirc $version for this Mac';
+  }
+
+  @override
+  String get appDownloadBody =>
+      'Download it from the release page and replace the app in Applications.';
+
+  @override
   String get welcomeTitle => 'Welcome to pirc';
 
   @override

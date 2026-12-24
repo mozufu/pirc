@@ -9,4 +9,5 @@ void main() {
   updatesGoldens('en');
   reloadGoldens('en', dark: false);
   securityGoldens('en');
+  macReleaseGoldens('en');
 }

@@ -13,6 +13,8 @@ import 'package:pirc_app/src/build_variant.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/app_installer.dart';
+import 'package:pirc_app/src/platform/links.dart';
+import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 import 'package:pirc_app/src/updates/apk_download.dart';
 import 'package:pirc_app/src/updates/apk_store.dart';
 import 'package:pirc_app/src/updates/app_update.dart';
@@ -911,5 +913,131 @@ void main() {
         expect(key('app-update-installing'), findsOneWidget);
       },
     );
+  });
+
+  group('the macOS app', () {
+    final asset = apkAssetJson(
+      testApk(10),
+      name: 'pirc-app-v0.12.2-macos-arm64.zip',
+      platform: 'macos-app',
+    );
+    final page = Uri.parse(
+      'https://github.com/mozufu/pirc/releases/tag/v0.12.2',
+    );
+    final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+    /// A Gateway that already runs 0.12.2, so it offers itself nothing, or
+    /// one still behind it that offers it.
+    FakeGateway gateway({
+      required bool updated,
+      List<Map<String, Object?>>? assets,
+    }) {
+      final gateway = FakeGateway();
+      gateway.json['GET /api/updates'] = (_) => updatesJson(
+        offers: !updated,
+        gatewayVersion: updated ? '0.12.2' : appVersion,
+        releases: [
+          releaseFileJson(assets: assets ?? [apkAssetJson(_apk), asset]),
+        ],
+      );
+      return gateway;
+    }
+
+    Future<FakeAppLinks> open(
+      WidgetTester tester,
+      FakeGateway gateway, {
+      bool web = false,
+      DateTime? now,
+    }) async {
+      final links = FakeAppLinks();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        web: web,
+        links: links,
+        overrides: [clockProvider.overrideWithValue(() => now ?? updatesNow)],
+      );
+      return links;
+    }
+
+    Future<void> tap(WidgetTester tester, Key key) async {
+      await tester.ensureVisible(find.byKey(key));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(key));
+      await tester.pumpAndSettle();
+    }
+
+    appTest('names the newer release and opens its page once the Gateway has '
+        'it', (tester) async {
+      final links = await open(tester, gateway(updated: true));
+      // The Gateway offers itself nothing, so this is the only way there.
+      expect(find.byKey(const Key('updates-newest')), findsNothing);
+      expect(find.text('pirc 0.12.2 for this Mac'), findsOneWidget);
+      expect(
+        find.textContaining('replace the app in Applications.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('app-update')), findsNothing);
+      await tap(tester, const Key('app-download-release'));
+      expect(links.opened, [page]);
+    }, variant: mac);
+
+    appTest(
+      'shows the new version and its page while the Gateway is behind',
+      (tester) async {
+        // Published on 2026-12-19 at 07:40, so it waits until a day later.
+        final links = await open(
+          tester,
+          gateway(updated: false),
+          now: DateTime.utc(2026, 12, 20, 6),
+        );
+        expect(find.text('pirc 0.12.2 is available'), findsOneWidget);
+        expect(find.text('pirc 0.12.2 for this Mac'), findsOneWidget);
+        // Inside the waiting period, the row says until when.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('app-download')),
+            matching: find.textContaining('Waiting period until'),
+          ),
+          findsOneWidget,
+        );
+        await tap(tester, const Key('updates-view-release'));
+        await tap(tester, const Key('app-download-release'));
+        expect(links.opened, [page, page]);
+      },
+      variant: mac,
+    );
+
+    appTest('says nothing of a waiting period once it is over', (tester) async {
+      // With no offer left to say otherwise, the usual 48 hours.
+      await open(
+        tester,
+        gateway(updated: true),
+        now: updatesNow.add(const Duration(days: 2)),
+      );
+      final row = find.byKey(const Key('app-download'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.textContaining('Waiting period'),
+        ),
+        findsNothing,
+      );
+    }, variant: mac);
+
+    appTest('has no such row for a release without the app', (tester) async {
+      await open(tester, gateway(updated: true, assets: [apkAssetJson(_apk)]));
+      expect(find.byKey(const Key('app-download')), findsNothing);
+    }, variant: mac);
+
+    appTest('has no such row on Android or on Web', (tester) async {
+      await open(tester, gateway(updated: true));
+      expect(find.byKey(const Key('app-download')), findsNothing);
+      await disposeApp(tester);
+      await open(tester, gateway(updated: true), web: true);
+      expect(find.byKey(const Key('app-download')), findsNothing);
+    });
   });
 }

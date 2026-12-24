@@ -71,6 +71,72 @@ void updatesGoldens(String language, {String? textFont}) {
   }
 }
 
+/// The About page of the macOS app once the Gateway runs a release the app
+/// does not have yet: the row that names it and links its page (M11 step 13),
+/// at phone and desktop width, light and dark.
+void macReleaseGoldens(String language, {String? textFont}) {
+  for (final width in [375.0, 1300.0]) {
+    for (final dark in [false, true]) {
+      final name =
+          'updates_about_mac_${width.toInt()}_$language'
+          '${dark ? '_dark' : ''}';
+      appTest(
+        name.replaceAll('_', ' '),
+        (tester) async {
+          await tester.runAsync(
+            () => textFont == null
+                ? loadGoldenFonts()
+                : loadGoldenFonts(textFont: textFont),
+          );
+          tester.platformDispatcher.platformBrightnessTestValue = dark
+              ? Brightness.dark
+              : Brightness.light;
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
+          );
+          final gateway = FakeGateway();
+          gateway.json['GET /api/updates'] = (_) => updatesJson(
+            offers: false,
+            gatewayVersion: '0.12.2',
+            releases: [
+              releaseFileJson(
+                assets: [
+                  apkAssetJson(
+                    const [0],
+                    name: 'pirc-app-v0.12.2-macos-arm64.zip',
+                    platform: 'macos-app',
+                  ),
+                ],
+              ),
+            ],
+          );
+          await pumpApp(
+            tester,
+            gateway: gateway,
+            saved: Saved(
+              prefs: {
+                PrefKeys.gatewayUrl: 'https://gateway.test/',
+                PrefKeys.language: language,
+              },
+            ),
+            width: width,
+            height: goldenHeight(width),
+            location: '/settings/about',
+            overrides: [clockProvider.overrideWithValue(() => updatesNow)],
+            reduceMotion: true,
+          );
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile('goldens/$name.png'),
+          );
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      );
+    }
+  }
+}
+
 /// Reload of the Web build at phone width: the "too old" page while the new
 /// build comes and after it failed, and the banner after it failed.
 void reloadGoldens(String language, {required bool dark, String? textFont}) {

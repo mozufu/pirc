@@ -9938,6 +9938,18 @@ abstract class AppLocalizations {
   /// **'Android could not install the update.'**
   String get appUpdateProblemFailed;
 
+  /// No description provided for @appDownloadTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc {version} for this Mac'**
+  String appDownloadTitle(String version);
+
+  /// No description provided for @appDownloadBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Download it from the release page and replace the app in Applications.'**
+  String get appDownloadBody;
+
   /// No description provided for @welcomeTitle.
   ///
   /// In en, this message translates to:
