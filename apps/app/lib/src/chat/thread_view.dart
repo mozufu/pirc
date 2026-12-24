@@ -1469,11 +1469,16 @@ class _ThreadComposerState extends State<ThreadComposer>
         : showStop
         ? l10n.stopThisReply
         : l10n.send;
-    final fieldStyle = TextStyle(
-      fontSize: PircType.composer.size,
-      height: 24 / PircType.composer.size,
-      color: colors['text.primary'],
-    );
+    // The theme's style first, as the field itself merges it: the draft is also
+    // measured with this one, and on the Web a text laid out without the
+    // theme's fallback families makes the engine fetch fonts and lay the whole
+    // page out again while the user types.
+    final fieldStyle =
+        (Theme.of(context).textTheme.bodyLarge ?? const TextStyle()).copyWith(
+          fontSize: PircType.composer.size,
+          height: 24 / PircType.composer.size,
+          color: colors['text.primary'],
+        );
     final sendButton = Listener(
       onPointerDown: onPressed == null ? null : (_) => _setPressed(true),
       onPointerUp: (_) => _setPressed(false),

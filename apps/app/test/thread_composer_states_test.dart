@@ -15,10 +15,11 @@ Widget _host(
   Widget child, {
   Size size = const Size(375, 812),
   PircMotionPreference motion = PircMotionPreference.off,
+  ThemeData? theme,
 }) => PircMotionScope(
   preference: motion,
   child: MaterialApp(
-    theme: appTheme(Brightness.light),
+    theme: theme ?? appTheme(Brightness.light),
     locale: const Locale('en'),
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -179,6 +180,31 @@ void main() {
       expect(counts['ThreadComposer'] ?? 0, 0);
     },
   );
+
+  testWidgets('the draft is measured in the style the field draws it with', (
+    tester,
+  ) async {
+    await _setView(tester, const Size(375, 812));
+    // A theme whose text is far wider than the composer's own overrides say:
+    // the line count is right only if it starts from the theme too.
+    final base = appTheme(Brightness.light);
+    final wide = base.copyWith(
+      textTheme: base.textTheme.copyWith(
+        bodyLarge: base.textTheme.bodyLarge!.copyWith(letterSpacing: 30),
+      ),
+    );
+    await tester.pumpWidget(
+      _host(
+        ThreadComposer(hint: 'Message', onSend: (_) async => true),
+        theme: wide,
+      ),
+    );
+    await tester.tap(find.byKey(_field));
+    await tester.pump();
+    await tester.enterText(find.byKey(_field), 'a' * 30);
+    await tester.pump();
+    expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+  });
 
   testWidgets(
     'four visual lines offer the larger editor and keep draft, composition, '
