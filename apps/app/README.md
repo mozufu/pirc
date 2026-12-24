@@ -20,9 +20,8 @@ serve `build/web` with any static server behind the Gateway's `/api/` (see
 
 ## macOS build
 
-For Apple silicon Macs. The project declares macOS 12, but `objective_c.framework`, a
-native asset that Flutter builds for `path_provider`, needs macOS 13. Installing a release
-is in [pirc for macOS](../../docs/deploy/macos-app.md). Building needs Xcode 26 or later (the
+For Apple silicon Macs with macOS 13 or later, which `objective_c.framework`, a native
+asset that Flutter builds for `path_provider`, needs. Installing a release is in [pirc for macOS](../../docs/deploy/macos-app.md). Building needs Xcode 26 or later (the
 `connectivity_plus` plugin uses a symbol of the macOS 26 SDK) and the pinned Flutter:
 
 ```sh

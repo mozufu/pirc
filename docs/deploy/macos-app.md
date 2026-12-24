@@ -12,8 +12,7 @@ hand, and answer a keychain prompt after each update. This page explains all thr
 ## Requirements
 
 - A Mac with Apple silicon. There is no Intel build.
-- macOS 13 or later. The app declares macOS 12, but a library it carries is built for
-  macOS 13, and nobody has run it on macOS 12.
+- macOS 13 or later.
 - A Gateway that this Mac reaches on your private network, running a release with the same
   API version as the app.
 

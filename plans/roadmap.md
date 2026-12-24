@@ -2182,8 +2182,9 @@ styled components, open menus and sheets in tests, both ARB files.
       requires the notices of the engine and of every macOS plugin.
     - Every release now needs the Client workflow green on its commit, with or without
       the APK.
-    - The project declares macOS 12, but the bundled `objective_c.framework` is built
-      for macOS 13 and nobody has run the app on 12. The page asks for macOS 13.
+    - The app needs macOS 13 or later (the owner, 2026-12-24), as the bundled
+      `objective_c.framework` does. The package check fails if a program in the app
+      needs a newer macOS than the app declares.
     - Open: a `v0.11.0-dev.N` tag (the owner's, step 15) with `verify-draft` passing,
       and M1. The words of `docs/deploy/macos-app.md` about Gatekeeper (the refusal,
       Open Anyway and its hour, no right-click way on macOS 15) come from Apple's

@@ -140,10 +140,11 @@ user how to verify and open it.
 **Client** workflow's `macos` job, both with Xcode 26.0.1 and the pinned Flutter: a clean
 `flutter build macos --release`, `ditto -c -k --keepParent` into the zip (without extended
 attributes), and checks of what unpacks from it: `Info.plist` has the release version and
-build number, `codesign --verify --deep --strict` passes, every program is arm64 and
-ad-hoc signed, the only entitlements are those of `Release.entitlements`, the licences are
-in the bundle, and the app starts and is still running after 20 seconds. So a change that
-would break the release's app fails the **Client** workflow first.
+build number, `codesign --verify --deep --strict` passes, every program is arm64, ad-hoc
+signed and needs no newer macOS than the app declares, the only entitlements are those of
+`Release.entitlements`, the licences are in the bundle, and the app starts and is still
+running after 20 seconds. So a change that would break the release's app fails the
+**Client** workflow first.
 
 Its platform in `pirc-release.json` is `macos-app`, not `macos-arm64`, so no updater takes
 it. It is part of the exact asset set: without it no draft is made, and `verify-draft`

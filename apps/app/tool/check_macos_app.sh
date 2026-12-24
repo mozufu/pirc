@@ -1,8 +1,8 @@
 #!/bin/bash
 # Checks a built macOS app: its signature is whole, it is ad-hoc signed, every
-# program in it is for Apple silicon only, it carries the entitlements of
-# Release.entitlements and no others, and it is the app, not the keychain probe.
-# It only reads the bundle.
+# program in it is for Apple silicon only and needs no newer macOS than the app
+# declares, it carries the entitlements of Release.entitlements and no others,
+# and it is the app, not the keychain probe. It only reads the bundle.
 #
 #   tool/check_macos_app.sh build/macos/Build/Products/Release/pirc.app
 set -euo pipefail
@@ -28,6 +28,10 @@ signed=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | json -)
 architectures=$(lipo -archs "$app/Contents/MacOS/pirc")
 [ "$architectures" = arm64 ] || fail "architectures: $architectures"
 
+# The oldest macOS the app says it runs on: a program it carries that needs a
+# newer one would fail there only after the installation.
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+
 # The frameworks and any other program the app carries, too.
 while IFS= read -r -d '' file; do
   [[ $(file -b "$file") == *Mach-O* ]] || continue
@@ -35,11 +39,15 @@ while IFS= read -r -d '' file; do
   [ "$other" = arm64 ] || fail "architectures of $file: $other"
   grep -qx 'Signature=adhoc' <<<"$(codesign -dvv "$file" 2>&1)" ||
     fail "not ad-hoc signed: $file"
+  needs=$(vtool -show-build "$file" | awk '$1 == "minos" || $1 == "version" { print $2; exit }')
+  [ -n "$needs" ] || fail "no macOS version in $file"
+  [ "$(printf '%s\n%s\n' "$needs" "$minimum" | sort -V | tail -n 1)" = "$minimum" ] ||
+    fail "$file needs macOS $needs, the app declares $minimum"
 done < <(find "$app" -type f -print0)
 
 if grep -q PIRC_PROBE "$app/Contents/Frameworks/App.framework/App"; then
   fail "this is the keychain probe, not the app"
 fi
 
-echo "ok: ad-hoc signed, $architectures, entitlements:"
+echo "ok: ad-hoc signed, $architectures, macOS $minimum or later, entitlements:"
 echo "$signed"
