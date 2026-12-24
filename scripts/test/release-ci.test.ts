@@ -477,6 +477,31 @@ it('the Linux archives workflow only builds, and the release waits for both arch
   );
 });
 
+it('every image the Containerfile has for a release is built, pushed and listed', () => {
+  const read = (file: string) => readFileSync(path.join(repo, file), 'utf8');
+  // The build stage is not an image of its own.
+  const targets = [...read('deploy/docker/Containerfile').matchAll(/^FROM .+ AS (\w+)$/gm)]
+    .map((match) => match[1]!)
+    .filter((target) => target !== 'build');
+  expect(targets.sort()).toEqual(['gateway', 'node', 'updater', 'web']);
+  const release = read('.github/workflows/release.yml');
+  const loops = (workflow: string) =>
+    [...workflow.matchAll(/for target in ([a-z ]+); do/g)].map((match) =>
+      match[1]!.split(' ').sort(),
+    );
+  // Built, pushed per architecture and joined into an index.
+  expect(loops(release)).toEqual([targets, targets, targets]);
+  expect(release).toContain(`test "$(jq length dist/ci/images.json)" = ${targets.length}`);
+  // The first of docker.yml's loops; the second build needs only what changes.
+  expect(loops(read('.github/workflows/docker.yml'))[0]).toEqual(targets);
+  // The web image holds the bundle the release's archives hold, built by the
+  // Flutter SDK the client's own CI pins.
+  expect(release).toMatch(/needs: \[prepare, native\]/);
+  const pin = /repository: flutter\/flutter\s+ref: ([0-9a-f]{40})/;
+  const sdk = pin.exec(read('.github/workflows/client.yml'))![1];
+  expect(pin.exec(read('.github/workflows/docker.yml'))![1]).toBe(sdk);
+});
+
 /** A fake `gh` that plays the release API: one repository, releases made by `release create`. */
 function fakeGh(options: {
   existing?: { tag_name: string; draft: boolean; assets: [] };

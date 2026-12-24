@@ -231,8 +231,9 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/pirc-release.keystore" "$RUNNER_TEMP/pirc-signing.csr" "$RUNNER_TEMP/pirc-signing.der"
 
+  # The web image holds the bundle the native job built (release-web).
   images:
-    needs: prepare
+    needs: [prepare, native]
     if: needs.prepare.outputs.images == 'true'
     name: Docker images (${{ matrix.arch }})
     strategy:
@@ -264,13 +265,26 @@ jobs:
           set -euo pipefail
           status=$(gh api -i "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" 2> /dev/null | head -n 1 | awk '{print $2}' || true)
           test "$status" = 404 || { echo "$RELEASE_TAG has a release or the check failed (HTTP ${status:-none})"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-web
+          path: dist/ci/web-archive
+      - name: Unpack the Web bundle for the web image
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p apps/app/build
+          tar -xzf "dist/ci/web-archive/pirc-web-v$VERSION.tar.gz" -C "$RUNNER_TEMP" \
+            "pirc-web-v$VERSION/web"
+          mv "$RUNNER_TEMP/pirc-web-v$VERSION/web" apps/app/build/web
       - name: Build the images from the tagged commit
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           REVISION: ${{ needs.prepare.outputs.commit }}
         run: |
           set -euo pipefail
-          for target in gateway node updater; do
+          for target in gateway node updater web; do
             docker build -f deploy/docker/Containerfile --target "$target" \
               --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
               -t "localhost/pirc-$target:release" .
@@ -280,7 +294,8 @@ jobs:
       - name: Smoke-test the images
         run: |
           sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
-          deploy/docker/smoke.sh localhost/pirc-gateway:release localhost/pirc-node:release
+          deploy/docker/smoke.sh localhost/pirc-gateway:release localhost/pirc-node:release \
+            localhost/pirc-web:release
           test "$(docker run --rm localhost/pirc-updater:release --version)" = "$VERSION"
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -294,7 +309,7 @@ jobs:
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           mkdir -p dist/ci/images
-          for target in gateway node updater; do
+          for target in gateway node updater web; do
             ref="$registry/pirc-$target:$VERSION-$ARCH"
             docker tag "localhost/pirc-$target:release" "$ref"
             docker push "$ref"
@@ -337,7 +352,7 @@ jobs:
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           entries=()
-          for target in gateway node updater; do
+          for target in gateway node updater web; do
             name="$registry/pirc-$target"
             docker buildx imagetools create -t "$name:$VERSION" \
               "$name@$(cat "dist/ci/images/pirc-$target-amd64")" \
@@ -421,7 +436,7 @@ jobs:
           set -euo pipefail
           # Requested images must be listed: a missing file would mean images: [].
           if [ "$RELEASE_IMAGES" = true ]; then
-            test "$(jq length dist/ci/images.json)" = 3
+            test "$(jq length dist/ci/images.json)" = 4
           fi
           bun scripts/release-ci.ts manifest
           cd dist/ci/assets
