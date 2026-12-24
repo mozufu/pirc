@@ -878,9 +878,9 @@ async fn node_session_failures() {
     let mut events = s.events().await;
 
     // The gateway reports provider errors generically (upstream bodies may
-    // hold secrets), without the HTTP status: an overloaded 503 is not one
-    // the agent retries, and the run fails with that message.
-    llm.push([Step::Status(503, "overloaded".to_owned())]);
+    // hold secrets), with the HTTP status: a refused key is not one the
+    // agent retries, and the run fails with that message.
+    llm.push([Step::Status(401, "bad key".to_owned())]);
     let sent = s
         .command(json!({ "type": "prompt", "message": "hello" }))
         .await;
@@ -894,9 +894,11 @@ async fn node_session_failures() {
     let snapshot = s.snapshot().await;
     t.note("snapshot after the failed run", state(&snapshot.body));
 
-    // A body that reads as a rate limit is retried (after the agent's first
-    // 2 s delay), and the run recovers: it does not stay failed.
+    // An unavailable provider and a body that reads as a rate limit are
+    // retried (after the agent's 2 s and 4 s delays), and the run recovers:
+    // it does not stay failed.
     llm.push([
+        Step::Status(503, "overloaded".to_owned()),
         Step::Status(400, r#"{"error":{"message":"quota exhausted"}}"#.to_owned()),
         Step::text("Recovered."),
     ]);

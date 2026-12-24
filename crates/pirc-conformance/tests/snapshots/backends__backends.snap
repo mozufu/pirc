@@ -4082,7 +4082,7 @@ expression: t.into_value()
   {
     "body": {
       "latencyMs": "<ms>",
-      "message": "Model provider request failed.",
+      "message": "Model provider request failed (HTTP 500).",
       "ok": false
     },
     "headers": {
@@ -4108,7 +4108,7 @@ expression: t.into_value()
   {
     "body": {
       "latencyMs": "<ms>",
-      "message": "Model provider request failed.",
+      "message": "Model provider request failed (HTTP 401).",
       "ok": false
     },
     "headers": {
