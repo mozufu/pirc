@@ -321,7 +321,8 @@ a non-persistent data store, no script message handlers (no bridge to the app, n
 credentials), an opaque origin (no base URL), every network load blocked by a
 `WKContentRuleList` unless the user activates remote content, navigation and new
 windows refused, and no file access: the desktop counterpart of the Web iframe.
-Desktop has no background push; notifications are shown while the app runs.
+Desktop has no background push; notifications are shown while the app runs
+(macOS: while its window is not in front; roadmap M11 step 12).
 
 ## Embedded Tailscale (M12)
 

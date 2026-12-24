@@ -1626,10 +1626,10 @@ styled components, open menus and sheets in tests, both ARB files.
 | `/api/hints` takes the Web client's `client=`      | done                  | `open_hints` in `crates/pirc-gateway/src/sockets.rs`, test in `crates/pirc-gateway/src/pots/tests.rs`; checked in a browser by `scripts/e2e/web-bundle.mjs`                                                                                                                                                                                                                                                                                                                              |
 | Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10 (2026-12-24)                                                                                                                                                                                                                                                                                  |
 | Bound `updates:apply` approval in a real browser   | built, not accepted   | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                                                                                                                                                              |
-| macOS target                                       | built in CI (step 11) | `apps/app/macos`: bundle ID `org.mozufu.pirc`, arm64, ad-hoc signing, device token in the login keychain, Dock icon and links channels. The `macos` job of `client.yml` tests, builds and uploads it. No notifications channel (step 12); no files, scanner or media channel                                                                                                                                                                                                             |
+| macOS target                                       | built in CI (step 11) | `apps/app/macos`: bundle ID `org.mozufu.pirc`, arm64, ad-hoc signing, device token in the login keychain, Dock icon and links channels. The `macos` job of `client.yml` tests, builds and uploads it. Notifications channel (step 12); no files, scanner or media channel                                                                                                                                                                                                                |
 | macOS release asset                                | missing               | the `native` job of `release.yml` builds the macOS CLI archive and the Web bundle only; `assetPlatform()` in `scripts/release-files.ts` knows no app asset                                                                                                                                                                                                                                                                                                                               |
 | macOS note for script-bearing HTML                 | done (step 11)        | `apps/app/lib/src/scripts_note.dart`, on every platform; `apps/app/test/scripts_note_test.dart`                                                                                                                                                                                                                                                                                                                                                                                          |
-| Notifications while macOS runs                     | missing               | no code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Notifications while macOS runs                     | done (step 12)        | `apps/app/lib/src/notifications/local_notifications.dart`, `settings/local_notifications_group.dart` and `NotificationsChannel` in `macos/Runner`; tests in `apps/app/test/local_notifications*_test.dart`. The owner's check M3 is open                                                                                                                                                                                                                                                 |
 
 ### Steps
 
@@ -2097,6 +2097,25 @@ styled components, open menus and sheets in tests, both ARB files.
       owner's check M3 passes.
       Changes: none to the API, node protocol or schema.
       Deletes: nothing.
+
+    **Done (2026-12-24).** How the step was settled:
+    - The events are the Gateway's "needs you" pushes that have a list to read, and
+      missed schedule runs (owner answer 5): questions of waiting sessions, pending
+      model and effect approvals, pending budget requests, handovers a pot proposed,
+      and a schedule whose last run was missed. The words are those of the push.
+      Each category has a switch stored on the Mac; the Gateway's per-target
+      preferences are not used there, and the page still lists the push targets as
+      other devices.
+    - What the first answer of the Gateway holds does not notify, and an item
+      notifies once, also across a reconnect. A notification is taken back when its
+      item no longer waits. Nothing notifies while the window is in front.
+    - Not covered, because no list read here holds them: a pot blocked by its budget,
+      a proposal the Gateway itself asks about (schedule, calendar, memory), and a
+      missed run that a later run of its schedule followed before the list was read.
+    - No entitlement was added: `UNUserNotificationCenter` needs none. The CI probe of
+      step 11 also asks the packed app for the permission state, with no prompt.
+    - A failed read of the device token (a refused keychain prompt) now shows a page
+      with Try again instead of the loading page, on macOS and Android.
 
 13. **macOS release asset and the unsigned-app instructions.** The 0.11.0 app is
     ad-hoc signed, not Developer ID signed and not notarized (P74).
