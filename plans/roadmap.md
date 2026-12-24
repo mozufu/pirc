@@ -252,8 +252,11 @@ that a session can only act as itself.
    `pots/autonomy.rs` and `features/pot/autonomy.rs`).
    - Models: the pot's primary model and thinking level are applied to its session
      when it is allocated and before each wake if they changed; on a retryable
-     failure before any output the agent moves to the next fallback (as role
-     fallback does) and reports it (`pot.fallback`), logged as `fallback`.
+     failure before any output the agent retries the current model through the
+     normal delays (2 s, 5 s, 15 s) and then moves to the next fallback for that run
+     (as role fallback does) and reports it (`pot.fallback`), logged as `fallback`.
+     The fallback is temporary: the next wake starts on the configured primary again,
+     ignoring stale `active_fallback` reporting.
    - Review timer: with `autonomy_interval_s` set, a pot not engaged since
      `last_engaged_at + interval` gets a `review` wake (`next_review_at` in
      `pot_runtime`, driven by the pots sweep); user messages, assigned work and

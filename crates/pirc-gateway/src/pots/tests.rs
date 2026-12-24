@@ -2874,7 +2874,8 @@ mod runtime {
         assert_eq!(delivered["details"]["wakeId"], third.as_str());
         assert_eq!(delivered["thinking"], "high");
 
-        // A reported fallback applies on the next wake too.
+        // A reported fallback is temporary for that run: the next wake still
+        // uses the configured primary even while active_fallback is stale.
         let main = super::super::store::ModelChoice {
             provider: "oauth:openai-codex".into(),
             model: "claude-fable-5".into(),
@@ -2892,11 +2893,21 @@ mod runtime {
             "rate limited",
         )
         .unwrap();
+        super::super::autonomy::set_thinking(
+            &app.db.lock(),
+            "alice",
+            &pot,
+            "low",
+            "a simpler task",
+        )
+        .unwrap();
         let fourth = wake(&app, &pot, "Fourth");
         runtime::check(&app, "alice", &pot).await.unwrap();
         let delivered = fake.delivered.lock().unwrap().clone().unwrap();
         assert_eq!(delivered["details"]["wakeId"], fourth.as_str());
-        assert_eq!(delivered["model"]["id"], "gpt-5");
+        assert_eq!(delivered["model"]["provider"], "oauth:openai-codex");
+        assert_eq!(delivered["model"]["id"], "claude-fable-5");
+        assert_eq!(delivered["thinking"], "low");
     }
 
     /// A pot still on the removed Claude sign-in: a message is refused with
@@ -2918,6 +2929,17 @@ mod runtime {
         let pot = super::create(&mut app.db.lock(), "alice", input)
             .unwrap()
             .id;
+        // A stale fallback report must not make the removed primary usable
+        // through its fallback.
+        super::super::autonomy::record_fallback(
+            &app.db.lock(),
+            "alice",
+            &pot,
+            &models.main,
+            &models.fallbacks[0],
+            "stale fallback",
+        )
+        .unwrap();
         super::super::autonomy::create_reminder(
             &app.db.lock(),
             "alice",

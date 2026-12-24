@@ -155,12 +155,17 @@ pub fn fallback_args(
     }
 }
 
-/// Keep the chain `pot.context` reported for the agent's fallback.
+/// Keep the chain `pot.context` reported for the agent's fallback, and start
+/// this run on the configured primary. A pot wake never starts on a stale
+/// recorded fallback or `activeFallback` position; the session's selected
+/// model is left as it was.
 pub fn remember_models(agent: &Agent, context: &Value) {
     let models = models_from_context(context);
-    if !models.is_empty() {
-        agent.set_pot_models(models);
-    }
+    let Some((provider, id)) = models.first().cloned() else {
+        return;
+    };
+    agent.set_pot_models(models);
+    agent.pin_run_model(&provider, &id);
 }
 
 /// The levels the main model of a `pot.context` answer offers, or every level
@@ -194,14 +199,15 @@ fn offered_levels(model: Option<&Model>) -> Vec<&'static str> {
 }
 
 /// Narrow `set_thinking` to the pot's main model. Only the first call counts.
-/// The Gateway still takes every level: a later wake may run on a fallback
-/// model, and a request uses the nearest level its model has.
+/// The Gateway still takes every level: a later turn of the same run may run
+/// on a fallback model, and a request uses the nearest level its model has.
 pub fn narrow_thinking(agent: &Agent, context: &Value, choices: &ThinkingChoices) {
     choices.get_or_init(|| thinking_spec(&main_model_levels(agent, context)));
 }
 
-/// Tell the Gateway which fallback is active. Best effort: the model switch
-/// already happened, and the next wake carries the model either way.
+/// Tell the Gateway which fallback this run moved to, for its activity and
+/// history. Best effort: the model switch already applied to this run, and
+/// the next wake starts on the configured primary either way.
 pub fn report_fallback(from: Option<&(String, String)>, to: &(String, String), reason: &str) {
     let (Some(from), Some(gateway)) = (from, process_gateway()) else {
         return;
@@ -462,7 +468,7 @@ mod tests {
                     { "provider": "p", "model": "two" },
                     { "provider": "q", "model": "three" }
                 ],
-                "activeFallback": 0,
+                "activeFallback": 1,
                 "thinking": "medium",
                 "thinkingAuto": true
             }
@@ -471,6 +477,8 @@ mod tests {
 
     #[test]
     fn the_chain_and_fallback_report_follow_the_context() {
+        // Stale activeFallback reporting does not reorder the chain: every run
+        // starts from the configured primary.
         let models = models_from_context(&context());
         let names: Vec<&str> = models.iter().map(|(_, id)| id.as_str()).collect();
         assert_eq!(names, ["one", "two", "three"]);

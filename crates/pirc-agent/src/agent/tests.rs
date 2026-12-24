@@ -494,7 +494,12 @@ async fn the_agent_loop_sees_block_snapshots_and_the_running_calls_waits() {
     );
 }
 
-type Replies = std::collections::VecDeque<(Vec<AssistantContent>, StopReason)>;
+enum ScriptedReply {
+    Reply(Vec<AssistantContent>, StopReason),
+    Failed(String),
+    ErrorWithContent(Vec<AssistantContent>, String),
+}
+
 /// Steps, each with the agent loop's waits at that point.
 type Looked = RefCell<Vec<(String, Vec<(CallKey, WaitReason)>)>>;
 
@@ -503,8 +508,9 @@ type Looked = RefCell<Vec<(String, Vec<(CallKey, WaitReason)>)>>;
 #[derive(Default)]
 struct Scripted {
     agent: RefCell<Weak<Agent>>,
-    replies: RefCell<Replies>,
+    replies: RefCell<std::collections::VecDeque<ScriptedReply>>,
     requests: RefCell<Vec<String>>,
+    model_requests: RefCell<Vec<String>>,
     tool_statuses: RefCell<Vec<Vec<pirc_agent_loop::ToolStatus>>>,
 }
 
@@ -519,6 +525,9 @@ impl crate::stream::StreamFn for Scripted {
             self.requests
                 .borrow_mut()
                 .push(serde_json::to_string(&request.messages).unwrap());
+            self.model_requests
+                .borrow_mut()
+                .push(format!("{}/{}", request.provider_name, request.model.id));
             let statuses = agent
                 .run_loop
                 .borrow()
@@ -526,7 +535,7 @@ impl crate::stream::StreamFn for Scripted {
                 .map(RunLoop::tool_statuses)
                 .unwrap_or_default();
             self.tool_statuses.borrow_mut().push(statuses);
-            let (content, stop) = self
+            let scripted = self
                 .replies
                 .borrow_mut()
                 .pop_front()
@@ -534,8 +543,21 @@ impl crate::stream::StreamFn for Scripted {
             let mut reply = agent.empty_assistant();
             reply.provider = request.provider_name;
             reply.model = request.model.id;
-            reply.content = content;
-            reply.stop_reason = stop;
+            match scripted {
+                ScriptedReply::Reply(content, stop) => {
+                    reply.content = content;
+                    reply.stop_reason = stop;
+                }
+                ScriptedReply::Failed(error) => {
+                    reply.stop_reason = StopReason::Error;
+                    reply.error_message = Some(error);
+                }
+                ScriptedReply::ErrorWithContent(content, error) => {
+                    reply.content = content;
+                    reply.stop_reason = StopReason::Error;
+                    reply.error_message = Some(error);
+                }
+            }
             reply
         })
     }
@@ -617,10 +639,21 @@ struct ScriptedRun {
     ended: Rc<RefCell<Vec<pirc_agent_loop::Status>>>,
     /// The fake model's context window.
     context_window: u64,
+    /// The fake provider's model ids; `main` is the default model.
+    model_ids: Vec<String>,
 }
 
 impl ScriptedRun {
     fn new(replies: Vec<(Vec<AssistantContent>, StopReason)>) -> Self {
+        Self::scripted(
+            replies
+                .into_iter()
+                .map(|(content, stop)| ScriptedReply::Reply(content, stop))
+                .collect(),
+        )
+    }
+
+    fn scripted(replies: Vec<ScriptedReply>) -> Self {
         Self {
             ui: Rc::default(),
             has_ui: false,
@@ -633,7 +666,13 @@ impl ScriptedRun {
             }),
             ended: Rc::default(),
             context_window: 8192,
+            model_ids: vec!["main".to_owned()],
         }
+    }
+
+    fn with_models(mut self, ids: &[&str]) -> Self {
+        self.model_ids = ids.iter().map(|id| (*id).to_owned()).collect();
+        self
     }
 
     fn agent(&self, dir: &std::path::Path, config: AgentConfig) -> Rc<Agent> {
@@ -647,7 +686,18 @@ impl ScriptedRun {
         extra_emit: Option<crate::rpc::Write>,
     ) -> Rc<Agent> {
         let language = config.models.question_language;
-        config.models = serde_json::from_value(json!({"providers":{"fake":{"api":"openai-completions","baseUrl":"https://example.test","models":[{"id":"main","contextWindow":self.context_window,"maxTokens":512}]}},"defaultModel":{"provider":"fake","id":"main"}})).unwrap();
+        let models: Vec<Value> = self
+            .model_ids
+            .iter()
+            .map(|id| json!({"id": id, "contextWindow": self.context_window, "maxTokens": 512}))
+            .collect();
+        let default_model = self.model_ids.first().map(String::as_str).unwrap_or("main");
+        config.models = serde_json::from_value(json!({
+            "providers": {"fake": {"api": "openai-completions",
+                "baseUrl": "https://example.test", "models": models}},
+            "defaultModel": {"provider": "fake", "id": default_model}
+        }))
+        .unwrap();
         config.models.question_language = language;
         let weak: Rc<RefCell<Weak<Agent>>> = Rc::default();
         let ended = self.ended.clone();
@@ -1936,6 +1986,628 @@ async fn a_model_that_is_gone_stays_named_until_another_is_chosen() {
             );
             agent.set_model("fake", "main").unwrap();
             assert_eq!(agent.state()["model"]["id"], "main");
+        })
+        .await;
+}
+
+fn failed_reply() -> ScriptedReply {
+    ScriptedReply::Failed("Model provider request failed (HTTP 503).".to_owned())
+}
+
+fn model_changes(agent: &Agent) -> Vec<String> {
+    agent
+        .branch()
+        .iter()
+        .filter_map(|entry| match &entry.data {
+            EntryData::ModelChange { model_id, .. } => Some(model_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn set_role_models(agent: &Agent, models: &[&str]) {
+    *agent.role.borrow_mut() = Some(AgentRole {
+        name: "worker".to_owned(),
+        instructions: None,
+        models: Some(models.iter().map(|model| (*model).to_owned()).collect()),
+    });
+}
+
+/// A retryable failure on the primary recovers through the normal retry delay;
+/// the fallback model is not used and the selected model stays put.
+#[tokio::test(start_paused = true)]
+async fn a_retryable_failure_recovers_on_the_primary_before_falling_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        ScriptedReply::Reply(vec![reply_text("Recovered.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    let started = tokio::time::Instant::now();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            set_role_models(&agent, &["fake/main", "fake/backup"]);
+            run_prompt(&agent, "Work").await;
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                ["fake/main", "fake/main"]
+            );
+            assert!(model_changes(&agent).is_empty());
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "main".to_owned()))
+            );
+            assert_eq!(agent.state()["model"]["id"], "main");
+        })
+        .await;
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_secs(2) && waited < Duration::from_secs(5),
+        "{waited:?}"
+    );
+}
+
+/// A second fallback candidate gets its own full set of retry delays before
+/// the next fallback is tried.
+#[tokio::test(start_paused = true)]
+async fn every_fallback_candidate_retries_its_delays_before_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        ScriptedReply::Reply(vec![reply_text("From the third.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup", "third"]);
+    let started = tokio::time::Instant::now();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            set_role_models(&agent, &["fake/main", "fake/backup", "fake/third"]);
+            run_prompt(&agent, "Work").await;
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                [
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/backup",
+                    "fake/backup",
+                    "fake/backup",
+                    "fake/backup",
+                    "fake/third",
+                ]
+            );
+            assert!(model_changes(&agent).is_empty());
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "main".to_owned()))
+            );
+        })
+        .await;
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_secs(44) && waited < Duration::from_secs(52),
+        "{waited:?}"
+    );
+}
+
+/// A role fallback waits through all three retry delays, stays on for the
+/// rest of the run across tool turns, and the next run starts on the primary
+/// again. The fallback switch is not persisted as a model change.
+#[tokio::test(start_paused = true)]
+async fn a_role_fallback_after_retries_lasts_for_the_run_and_not_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let mut run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        ScriptedReply::Reply(vec![bash("c1", "echo work")], StopReason::ToolUse),
+        ScriptedReply::Reply(vec![reply_text("From the fallback.")], StopReason::Stop),
+        ScriptedReply::Reply(vec![reply_text("Next run.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    let shell = Rc::new(Shell::default());
+    run.tools = vec![shell.clone()];
+    let started = tokio::time::Instant::now();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            *shell.agent.borrow_mut() = Rc::downgrade(&agent);
+            set_role_models(&agent, &["fake/main", "fake/backup"]);
+            run_prompt(&agent, "Work").await;
+            assert_eq!(shell.ran.borrow().len(), 1);
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                [
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/backup",
+                    "fake/backup",
+                ]
+            );
+            assert!(model_changes(&agent).is_empty());
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "main".to_owned()))
+            );
+            assert_eq!(agent.state()["model"]["id"], "main");
+
+            run_prompt(&agent, "Again").await;
+            assert_eq!(
+                run.stream
+                    .model_requests
+                    .borrow()
+                    .last()
+                    .map(String::as_str),
+                Some("fake/main")
+            );
+            assert_eq!(run.stream.model_requests.borrow().len(), 7);
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_secs(22) && waited < Duration::from_secs(30),
+        "{waited:?}"
+    );
+}
+
+/// A pot's fallback is run-scoped the same way: retries first, then the next
+/// configured model across tool turns, while the next run starts on the
+/// configured primary again.
+#[tokio::test(start_paused = true)]
+async fn a_pot_fallback_after_retries_lasts_for_the_run_and_not_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    let mut run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        ScriptedReply::Reply(vec![bash("c1", "echo work")], StopReason::ToolUse),
+        ScriptedReply::Reply(vec![reply_text("From the fallback.")], StopReason::Stop),
+        ScriptedReply::Reply(vec![reply_text("Next wake.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    let shell = Rc::new(Shell::default());
+    run.tools = vec![shell.clone()];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            *shell.agent.borrow_mut() = Rc::downgrade(&agent);
+            agent
+                .effect_gate()
+                .set_transport(Rc::new(|_request, _signal| {
+                    Box::pin(async { Ok(json!({ "decision": "allowed", "scope": "pot" })) })
+                }));
+            agent.set_pot_models(vec![
+                ("fake".to_owned(), "main".to_owned()),
+                ("fake".to_owned(), "backup".to_owned()),
+            ]);
+            run_prompt(&agent, "Work").await;
+            assert_eq!(shell.ran.borrow().len(), 1);
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                [
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/backup",
+                    "fake/backup",
+                ]
+            );
+            assert!(model_changes(&agent).is_empty());
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "main".to_owned()))
+            );
+            assert_eq!(agent.state()["model"]["id"], "main");
+
+            run_prompt(&agent, "Again").await;
+            assert_eq!(
+                run.stream
+                    .model_requests
+                    .borrow()
+                    .last()
+                    .map(String::as_str),
+                Some("fake/main")
+            );
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+}
+
+struct RememberPotContext(Value);
+
+impl Feature for RememberPotContext {
+    fn name(&self) -> &'static str {
+        "remember-pot-context"
+    }
+    fn before_model_start<'a>(
+        &'a self,
+        agent: &'a Rc<Agent>,
+        _signal: &'a AbortSignal,
+    ) -> LocalBoxFuture<'a, Result<Option<BeforeStart>, String>> {
+        Box::pin(async move {
+            crate::features::pot::autonomy::remember_models(agent, &self.0);
+            Ok(None)
+        })
+    }
+}
+
+struct RefreshPotContext {
+    agent: RefCell<Weak<Agent>>,
+    context: Value,
+}
+
+impl Tool for RefreshPotContext {
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "pot context refresh probe"
+    }
+    fn parameters(&self) -> &Map<String, Value> {
+        shell_parameters()
+    }
+    fn execute<'a>(
+        &'a self,
+        _args: Map<String, Value>,
+        _ctx: ToolContext,
+    ) -> LocalBoxFuture<'a, Result<ToolResult, String>> {
+        Box::pin(async move {
+            let agent = self.agent.borrow().upgrade().expect("agent");
+            crate::features::pot::autonomy::remember_models(&agent, &self.context);
+            Ok(ToolResult::text("refreshed"))
+        })
+    }
+}
+
+/// A pot wake starts on the configured primary from `pot.context`, ignoring
+/// `activeFallback` and a stale selected model recorded in its session.
+#[tokio::test]
+async fn a_pot_context_uses_the_configured_primary_on_every_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    let context = json!({
+        "pot": { "name": "Tester" },
+        "models": {
+            "main": { "provider": "fake", "model": "main" },
+            "fallbacks": [{ "provider": "fake", "model": "backup" }],
+            "activeFallback": 1,
+            "thinking": "medium",
+            "thinkingAuto": true
+        }
+    });
+    let mut run = ScriptedRun::scripted(vec![
+        ScriptedReply::Reply(vec![reply_text("First.")], StopReason::Stop),
+        ScriptedReply::Reply(vec![reply_text("Second.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    run.features = vec![Rc::new(RememberPotContext(context))];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            agent.set_model("fake", "backup").unwrap();
+            run_prompt(&agent, "Wake").await;
+            assert_eq!(*run.stream.model_requests.borrow(), ["fake/main"]);
+            assert_eq!(model_changes(&agent), ["backup"]);
+
+            run_prompt(&agent, "Next wake").await;
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                ["fake/main", "fake/main"]
+            );
+            assert_eq!(model_changes(&agent), ["backup"]);
+        })
+        .await;
+}
+
+/// An unresolvable configured primary never silently falls back to a stale
+/// selected model: the removed sign-in is refused by the existing guard, and a
+/// missing primary follows the existing configured-fallback path.
+#[tokio::test]
+async fn a_pot_context_never_silently_uses_a_stale_selected_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    let context = json!({
+        "pot": { "name": "Tester" },
+        "models": {
+            "main": { "provider": "oauth:anthropic", "model": "claude-opus-5" },
+            "fallbacks": [{ "provider": "fake", "model": "backup" }],
+            "activeFallback": 1,
+            "thinking": "medium",
+            "thinkingAuto": true
+        }
+    });
+    let mut run = ScriptedRun::scripted(Vec::new()).with_models(&["backup"]);
+    run.features = vec![Rc::new(RememberPotContext(context))];
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    let emit: crate::rpc::Write = Rc::new(move |event: Value| recorded.borrow_mut().push(event));
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+            agent.set_model("fake", "backup").unwrap();
+            run_prompt(&agent, "Wake").await;
+            assert!(run.stream.model_requests.borrow().is_empty());
+            assert_eq!(model_changes(&agent), ["backup"]);
+            assert!(
+                events
+                    .borrow()
+                    .iter()
+                    .any(|event| event.to_string().contains(REMOVED_SIGN_IN_MESSAGE))
+            );
+        })
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    let context = json!({
+        "pot": { "name": "Tester" },
+        "models": {
+            "main": { "provider": "fake", "model": "missing" },
+            "fallbacks": [{ "provider": "fake", "model": "backup" }],
+            "activeFallback": 1,
+            "thinking": "medium",
+            "thinkingAuto": true
+        }
+    });
+    let mut run = ScriptedRun::scripted(vec![ScriptedReply::Reply(
+        vec![reply_text("From configured fallback.")],
+        StopReason::Stop,
+    )])
+    .with_models(&["backup", "stale"]);
+    run.features = vec![Rc::new(RememberPotContext(context))];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            agent.set_model("fake", "stale").unwrap();
+            run_prompt(&agent, "Wake").await;
+            assert_eq!(*run.stream.model_requests.borrow(), ["fake/backup"]);
+            assert_eq!(model_changes(&agent), ["stale"]);
+        })
+        .await;
+}
+
+/// A refreshed pot.context within the same run cannot replace a temporary
+/// fallback; the fallback lasts through the next tool turn, and the following
+/// run starts on the configured primary again.
+#[tokio::test(start_paused = true)]
+async fn a_refreshed_pot_context_cannot_replace_a_run_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    let context = json!({
+        "pot": { "name": "Tester" },
+        "models": {
+            "main": { "provider": "fake", "model": "main" },
+            "fallbacks": [{ "provider": "fake", "model": "backup" }],
+            "activeFallback": 1,
+            "thinking": "medium",
+            "thinkingAuto": true
+        }
+    });
+    let mut run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        ScriptedReply::Reply(vec![bash("c1", "echo refresh")], StopReason::ToolUse),
+        ScriptedReply::Reply(vec![reply_text("Still fallback.")], StopReason::Stop),
+        ScriptedReply::Reply(vec![reply_text("Next run.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    let tool = Rc::new(RefreshPotContext {
+        agent: RefCell::default(),
+        context: context.clone(),
+    });
+    run.tools = vec![tool.clone()];
+    run.features = vec![Rc::new(RememberPotContext(context))];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            *tool.agent.borrow_mut() = Rc::downgrade(&agent);
+            agent
+                .effect_gate()
+                .set_transport(Rc::new(|_request, _signal| {
+                    Box::pin(async { Ok(json!({ "decision": "allowed", "scope": "pot" })) })
+                }));
+            run_prompt(&agent, "Work").await;
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                [
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/main",
+                    "fake/backup",
+                    "fake/backup",
+                ]
+            );
+            assert!(model_changes(&agent).is_empty());
+
+            run_prompt(&agent, "Next").await;
+            assert_eq!(
+                run.stream
+                    .model_requests
+                    .borrow()
+                    .last()
+                    .map(String::as_str),
+                Some("fake/main")
+            );
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+}
+
+/// A reply with partial text is not retried or replaced by a fallback, and a
+/// call with retries disabled does neither.
+#[tokio::test]
+async fn partial_output_and_no_retries_never_fall_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted(vec![
+        ScriptedReply::ErrorWithContent(
+            vec![reply_text("Partial")],
+            "Model provider request failed (HTTP 503).".to_owned(),
+        ),
+        ScriptedReply::Reply(vec![reply_text("Unused.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            set_role_models(&agent, &["fake/main", "fake/backup"]);
+            run_prompt(&agent, "Work").await;
+            assert_eq!(*run.stream.model_requests.borrow(), ["fake/main"]);
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted(vec![failed_reply()]).with_models(&["main", "backup"]);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            set_role_models(&agent, &["fake/main", "fake/backup"]);
+            let message = agent
+                .stream(
+                    "prompt",
+                    &AbortSignal::never(),
+                    StreamOptions {
+                        no_retries: true,
+                        quiet: true,
+                        ..StreamOptions::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(message.stop_reason, StopReason::Error);
+            assert_eq!(*run.stream.model_requests.borrow(), ["fake/main"]);
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+}
+
+/// An abort during the retry delay stops before the fallback is tried.
+#[tokio::test(start_paused = true)]
+async fn an_abort_during_a_retry_delay_does_not_fall_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        ScriptedReply::Reply(vec![reply_text("Unused.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup"]);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    let emit: crate::rpc::Write = Rc::new(move |event: Value| recorded.borrow_mut().push(event));
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+            set_role_models(&agent, &["fake/main", "fake/backup"]);
+            agent.prompt("Work".to_owned(), Vec::new()).unwrap();
+            for _ in 0..1_000 {
+                if events
+                    .borrow()
+                    .iter()
+                    .any(|event| event["type"] == "auto_retry_start")
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            assert!(
+                events
+                    .borrow()
+                    .iter()
+                    .any(|event| event["type"] == "auto_retry_start")
+            );
+            agent.abort();
+            agent.idle().await;
+            assert_eq!(*run.stream.model_requests.borrow(), ["fake/main"]);
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+}
+
+/// A fallback never replaces a manual model choice or an earlier session's
+/// recorded model: the fallback applies to that run, and the next run restores
+/// the chosen model with no extra model-change entry.
+#[tokio::test(start_paused = true)]
+async fn a_fallback_keeps_manual_and_recorded_model_choices() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted(vec![
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        failed_reply(),
+        ScriptedReply::Reply(vec![reply_text("From manual.")], StopReason::Stop),
+    ])
+    .with_models(&["main", "backup", "manual"]);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config.clone());
+            set_role_models(&agent, &["fake/main", "fake/backup", "fake/manual"]);
+            agent.set_model("fake", "backup").unwrap();
+            run_prompt(&agent, "Work").await;
+            assert_eq!(
+                *run.stream.model_requests.borrow(),
+                [
+                    "fake/backup",
+                    "fake/backup",
+                    "fake/backup",
+                    "fake/backup",
+                    "fake/manual",
+                ]
+            );
+            assert_eq!(model_changes(&agent), ["backup"]);
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "backup".to_owned()))
+            );
+            assert_eq!(agent.state()["model"]["id"], "backup");
+        })
+        .await;
+
+    let next = ScriptedRun::scripted(vec![ScriptedReply::Reply(
+        vec![reply_text("Next.")],
+        StopReason::Stop,
+    )])
+    .with_models(&["main", "backup", "manual"]);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = next.agent(dir.path(), config);
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "backup".to_owned()))
+            );
+            assert_eq!(agent.state()["model"]["id"], "backup");
+            run_prompt(&agent, "Next").await;
+            assert_eq!(*next.stream.model_requests.borrow(), ["fake/backup"]);
+            assert_eq!(model_changes(&agent), ["backup"]);
         })
         .await;
 }

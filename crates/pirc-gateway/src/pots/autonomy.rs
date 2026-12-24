@@ -94,14 +94,11 @@ fn chain(pot: &Pot) -> Vec<ModelChoice> {
         .collect()
 }
 
-/// The model a wake should use: the primary, or the recorded fallback.
-fn effective_model(conn: &Connection, pot: &Pot) -> ApiResult<ModelChoice> {
-    let (_, _, _, active) = runtime_row(conn, &pot.id)?;
-    let models = chain(pot);
-    Ok(models
-        .get(active.max(0) as usize)
-        .cloned()
-        .unwrap_or_else(|| pot.input.models.main.clone()))
+/// The model a wake should use: always the pot's configured primary. A
+/// fallback only applies to the run that reported it; stale `active_fallback`
+/// reporting does not select the next wake's model.
+fn wake_model(pot: &Pot) -> ModelChoice {
+    pot.input.models.main.clone()
 }
 
 /// Whether the model the pot would run with belongs to the removed Claude
@@ -116,7 +113,7 @@ pub(super) fn model_removed(
         return Ok(false);
     };
     let pot = store::read(conn, owner, pot_id)?;
-    Ok(models.removed_sign_in(&effective_model(conn, &pot)?.provider))
+    Ok(models.removed_sign_in(&wake_model(&pot).provider))
 }
 
 /// Remember what the session runs with when it was last reached: a wake only
@@ -127,7 +124,7 @@ pub fn wake_settings(
     pot_id: &str,
 ) -> ApiResult<Option<(ModelChoice, String)>> {
     let pot = store::read(conn, owner, pot_id)?;
-    let model = effective_model(conn, &pot)?;
+    let model = wake_model(&pot);
     let thinking = pot.input.models.thinking.clone();
     let applied: Option<(String, String, String)> = conn
         .query_row(
@@ -386,7 +383,8 @@ pub fn create_reminder(
 }
 
 /// `pot.fallback`: a retryable model failure before any output made the agent
-/// move to the next fallback; remember which one is now active.
+/// move to the next fallback for that run. Keep the report for the pot's
+/// activity and history; the next wake still uses the configured primary.
 pub fn record_fallback(
     conn: &Connection,
     owner: &str,
@@ -410,29 +408,26 @@ pub fn record_fallback(
     if to_pos <= from_pos {
         return Err(invalid("The fallback must come after the failed model"));
     }
-    let (_, _, _, active) = runtime_row(&tx, pot_id)?;
-    if active != to_pos as i64 {
-        tx.execute(
-            "UPDATE pot_runtime SET active_fallback=?2 WHERE pot_id=?1",
-            params![pot_id, to_pos as i64],
-        )?;
-        super::activity::log(
-            &tx,
-            owner,
-            pot_id,
-            Entry::new(
-                Kind::Fallback,
-                with_reason(
-                    format!(
-                        "{} moved from {}/{} to {}/{}",
-                        pot.input.profile.name, from.provider, from.model, to.provider, to.model
-                    ),
-                    &reason,
+    tx.execute(
+        "UPDATE pot_runtime SET active_fallback=?2 WHERE pot_id=?1",
+        params![pot_id, to_pos as i64],
+    )?;
+    super::activity::log(
+        &tx,
+        owner,
+        pot_id,
+        Entry::new(
+            Kind::Fallback,
+            with_reason(
+                format!(
+                    "{} moved from {}/{} to {}/{}",
+                    pot.input.profile.name, from.provider, from.model, to.provider, to.model
                 ),
-            )
-            .toward(Counterpart::System),
-        )?;
-    }
+                &reason,
+            ),
+        )
+        .toward(Counterpart::System),
+    )?;
     tx.commit()?;
     Ok(json!({ "activeFallback": to_pos }))
 }

@@ -121,7 +121,10 @@ async fn work_a_pot_instructed_is_gated_and_other_sessions_never_ask() {
             run.stream
                 .replies
                 .borrow_mut()
-                .push_back((vec![reply_text("Noted.")], StopReason::Stop));
+                .push_back(ScriptedReply::Reply(
+                    vec![reply_text("Noted.")],
+                    StopReason::Stop,
+                ));
             agent
                 .effect_gate()
                 .set_claim_transport(Rc::new(|_request, _signal| {

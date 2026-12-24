@@ -446,8 +446,9 @@ async fn agent_loop_retry_exhausted() {
     insta::assert_json_snapshot!("agent_loop_retry_exhausted", r.into_value());
 }
 
-/// A retryable failure with a role that lists another model switches to it
-/// at once, without a retry delay; the failed attempt is not persisted.
+/// A retryable failure with a role that lists another model retries the
+/// primary through every delay, then switches to the fallback for that run;
+/// the failed attempts and the fallback switch are not persisted.
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_loop_role_fallback() {
@@ -470,6 +471,9 @@ async fn agent_loop_role_fallback() {
     };
     let mut r = Recorder::new(&agent);
     agent.push([
+        ModelReply::Failed("Model provider request failed (HTTP 429).".to_owned()),
+        ModelReply::Failed("Model provider request failed (HTTP 429).".to_owned()),
+        ModelReply::Failed("Model provider request failed (HTTP 429).".to_owned()),
         ModelReply::Failed("Model provider request failed (HTTP 429).".to_owned()),
         ModelReply::Text("From the fallback.".to_owned()),
     ]);

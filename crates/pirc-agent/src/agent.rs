@@ -215,6 +215,13 @@ pub struct Agent {
     pub(crate) usage_context: RefCell<Option<compaction::UsageContext>>,
     closed: Cell<bool>,
     model_ref: RefCell<Option<(String, String)>>,
+    /// The model a fallback in the current run moved to. It is temporary:
+    /// cleared when the run ends and never written to the session, so the
+    /// selected model (`model_ref`) stays intact.
+    run_model: RefCell<Option<(String, String)>>,
+    /// Whether `run_model` is a fallback switch of this run, as opposed to
+    /// the run's configured starting primary.
+    run_fallback: Cell<bool>,
     /// The model chain a pot's `pot.context` reported, main first.
     pot_models: RefCell<Option<Vec<(String, String)>>>,
     thinking: Cell<ThinkingLevel>,
@@ -770,6 +777,8 @@ impl Agent {
                 usage_context: RefCell::new(None),
                 closed: Cell::new(false),
                 model_ref: RefCell::new(None),
+                run_model: RefCell::new(None),
+                run_fallback: Cell::new(false),
                 pot_models: RefCell::new(None),
                 thinking: Cell::new(ThinkingLevel::Medium),
                 session_name: RefCell::new(None),
@@ -1254,7 +1263,9 @@ impl Agent {
         &self,
         reference: Option<(String, String)>,
     ) -> Result<ResolvedModel, String> {
-        let reference = reference.or_else(|| self.model_ref.borrow().clone());
+        let reference = reference
+            .or_else(|| self.run_model.borrow().clone())
+            .or_else(|| self.model_ref.borrow().clone());
         let Some((provider_name, id)) = reference else {
             return Err("No model configured. Add providers to the gateway models.json".to_owned());
         };
@@ -1329,6 +1340,8 @@ impl Agent {
     pub fn set_model(&self, provider: &str, id: &str) -> Result<(), String> {
         self.resolve_model(Some((provider.to_owned(), id.to_owned())))?;
         *self.model_ref.borrow_mut() = Some((provider.to_owned(), id.to_owned()));
+        *self.run_model.borrow_mut() = None;
+        self.run_fallback.set(false);
         self.append(EntryData::ModelChange {
             provider: provider.to_owned(),
             model_id: id.to_owned(),
@@ -1336,9 +1349,40 @@ impl Agent {
         Ok(())
     }
 
+    /// The model requests use: the current run's fallback, else the session's
+    /// selected model.
+    fn current_model(&self) -> Option<(String, String)> {
+        self.run_model
+            .borrow()
+            .clone()
+            .or_else(|| self.model_ref.borrow().clone())
+    }
+
     /// The pot's models (`pot.context`): the main one, then its fallbacks.
     pub(crate) fn set_pot_models(&self, models: Vec<(String, String)>) {
         *self.pot_models.borrow_mut() = Some(models);
+    }
+
+    /// Switch this run to a fallback model without changing the session's
+    /// selected model or recording a model change.
+    fn use_run_model(&self, provider: &str, id: &str) -> Result<(), String> {
+        self.resolve_model(Some((provider.to_owned(), id.to_owned())))?;
+        *self.run_model.borrow_mut() = Some((provider.to_owned(), id.to_owned()));
+        self.run_fallback.set(true);
+        Ok(())
+    }
+
+    /// Start this run on the configured primary without changing the session's
+    /// selected model or recording a model change. A refreshed context cannot
+    /// replace a temporary fallback already active in this run. Resolution is
+    /// left to `resolve_model` and the existing fallback and removed-sign-in
+    /// guards at request time, so an unusable primary never silently uses a
+    /// stale selected model.
+    pub(crate) fn pin_run_model(&self, provider: &str, id: &str) {
+        if self.run_fallback.get() {
+            return;
+        }
+        *self.run_model.borrow_mut() = Some((provider.to_owned(), id.to_owned()));
     }
 
     /// `restrictTools`: keep only the named capabilities.
@@ -1419,29 +1463,22 @@ impl Agent {
     /// instead.
     fn next_fallback(&self) -> Option<(String, String)> {
         let removed = |provider: &str| self.models.borrow().removed_sign_in(provider);
+        let current = self.current_model();
         // The removed sign-in is not an outage: the user chooses what takes
         // its place, so no other model is spent on quietly.
-        if self
-            .model_ref
-            .borrow()
-            .as_ref()
-            .is_some_and(|(p, _)| removed(p))
-        {
+        if current.as_ref().is_some_and(|(p, _)| removed(p)) {
             return None;
         }
         if self.config.mode().pot {
             let mut models = self.pot_models.borrow().clone()?;
             models.retain(|(provider, _)| !removed(provider));
-            return crate::features::pot::autonomy::next_model(
-                &models,
-                self.model_ref.borrow().as_ref(),
-            );
+            return crate::features::pot::autonomy::next_model(&models, current.as_ref());
         }
         let patterns = self.role.borrow().as_ref()?.models.clone()?;
         if patterns.is_empty() {
             return None;
         }
-        let (provider, id) = self.model_ref.borrow().clone()?;
+        let (provider, id) = current?;
         let candidates = expand_models(&patterns, &self.models.borrow());
         match candidates
             .iter()
@@ -1464,17 +1501,18 @@ impl Agent {
         }
     }
 
-    /// `fallBack`: switch to the next fallback model; false when none. A
-    /// failure to record the switch ends the call (TS: `setModel` throws).
+    /// `fallBack`: switch to the next fallback model for this run only; false
+    /// when none. A failure to resolve the next model ends the call. The
+    /// session's selected model and its model-change history stay untouched.
     fn fall_back(&self, reason: &str) -> Result<bool, String> {
         let Some((provider, id)) = self.next_fallback() else {
             return Ok(false);
         };
-        let previous = self.model_ref.borrow().clone();
+        let previous = self.current_model();
         let from = previous
             .as_ref()
             .map_or_else(|| "none".to_owned(), |(p, m)| format!("{p}/{m}"));
-        self.set_model(&provider, &id)?;
+        self.use_run_model(&provider, &id)?;
         let (reason, _) = slice16(reason, 200);
         if self.config.mode().pot {
             crate::features::pot::autonomy::report_fallback(
@@ -1989,6 +2027,8 @@ impl Agent {
         self.running.set(true);
         self.run_active.set(true);
         self.stop_at_boundary.set(false);
+        *self.run_model.borrow_mut() = None;
+        self.run_fallback.set(false);
         let controller = AbortController::new();
         *self.controller.borrow_mut() = Some(controller.clone());
         self.emit(json!({ "type": "agent_start" }));
@@ -2061,6 +2101,8 @@ impl Agent {
                 agent.emit(json!({ "type": "agent_error", "error": message }));
                 agent.ui.notify(&message, NotifyLevel::Error);
             }
+            *agent.run_model.borrow_mut() = None;
+            agent.run_fallback.set(false);
             agent.running.set(false);
             *agent.controller.borrow_mut() = None;
             agent.stop_at_boundary.set(false);
@@ -2810,6 +2852,27 @@ impl Agent {
                 && !message.content.iter().any(
                     |part| matches!(part, AssistantContent::Text { text, .. } if !text.is_empty()),
                 );
+            if retryable && attempt < RETRY_DELAYS.len() {
+                if emit {
+                    self.emit_end(&message);
+                }
+                let delay = RETRY_DELAYS[attempt];
+                self.emit(json!({ "type": "auto_retry_start", "attempt": attempt + 1,
+                    "maxAttempts": RETRY_DELAYS.len(), "delayMs": delay,
+                    "errorMessage": message.error_message }));
+                self.flush_panel();
+                sleep_or_abort(delay, signal).await;
+                self.emit(
+                    json!({ "type": "auto_retry_end", "success": !signal.aborted(),
+                    "attempt": attempt + 1 }),
+                );
+                if signal.aborted() {
+                    message.stop_reason = StopReason::Aborted;
+                    return Ok(message);
+                }
+                attempt += 1;
+                continue;
+            }
             if retryable && self.fall_back(message.error_message.as_deref().unwrap_or("error"))? {
                 if emit {
                     self.emit_end(&message);
@@ -2819,49 +2882,28 @@ impl Agent {
                 attempt = 0;
                 continue;
             }
-            let retry = retryable && attempt < RETRY_DELAYS.len();
-            if !retry {
-                if options.refresh_prompt
-                    && message.stop_reason != StopReason::Error
-                    && message.usage.total_tokens > 0
-                {
-                    *self.usage_context.borrow_mut() = Some(compaction::UsageContext {
-                        message: message.clone(),
-                        prefix: serde_json::json!([request_prompt, self.tool_specs()]).to_string(),
-                        identity: compaction::route_identity(&resolved),
-                        estimated_input: estimate,
-                    });
-                }
-                if let Some(before_end) = options.before_end.as_mut()
-                    && let Err(error) = before_end(&message)
-                {
-                    self.flush_panel();
-                    return Err(error);
-                }
-                if emit {
-                    self.emit_end(&message);
-                }
+            if options.refresh_prompt
+                && message.stop_reason != StopReason::Error
+                && message.usage.total_tokens > 0
+            {
+                *self.usage_context.borrow_mut() = Some(compaction::UsageContext {
+                    message: message.clone(),
+                    prefix: serde_json::json!([request_prompt, self.tool_specs()]).to_string(),
+                    identity: compaction::route_identity(&resolved),
+                    estimated_input: estimate,
+                });
+            }
+            if let Some(before_end) = options.before_end.as_mut()
+                && let Err(error) = before_end(&message)
+            {
                 self.flush_panel();
-                return Ok(message);
+                return Err(error);
             }
             if emit {
                 self.emit_end(&message);
             }
-            let delay = RETRY_DELAYS[attempt];
-            self.emit(json!({ "type": "auto_retry_start", "attempt": attempt + 1,
-                "maxAttempts": RETRY_DELAYS.len(), "delayMs": delay,
-                "errorMessage": message.error_message }));
             self.flush_panel();
-            sleep_or_abort(delay, signal).await;
-            self.emit(
-                json!({ "type": "auto_retry_end", "success": !signal.aborted(),
-                "attempt": attempt + 1 }),
-            );
-            if signal.aborted() {
-                message.stop_reason = StopReason::Aborted;
-                return Ok(message);
-            }
-            attempt += 1;
+            return Ok(message);
         }
     }
 

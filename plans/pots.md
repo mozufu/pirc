@@ -110,10 +110,13 @@ the target. Both are checked when the request is made and again when the work st
 - **Memory**: isolated per pot (P8). The existing assistant memory store is keyed by
   pot ID; recall never returns another pot's notes.
 - **Models**: primary plus ordered fallbacks; on a retryable failure before any output
-  the pot moves to the next model (as role fallback does today) and logs a `fallback`
-  activity. Thinking level is the configured one; with `thinking_auto` the pot may call
-  `set_thinking(level, reason)`, which applies without asking and logs a
-  `thinking_adjust` activity with the reason.
+  the pot retries the current model through the normal delays (2 s, 5 s, 15 s) and
+  then moves to the next model for the rest of that run (as role fallback does),
+  logging a `fallback` activity. The fallback is temporary for the run: the next wake
+  starts on the configured primary again, and stale `active_fallback` reporting does
+  not select the wake's model. Thinking level is the configured one; with
+  `thinking_auto` the pot may call `set_thinking(level, reason)`, which applies
+  without asking and logs a `thinking_adjust` activity with the reason.
 - **Pause**: no wakes are delivered (they stay queued unless they expire); work the pot
   already started continues under its own controls; the pause sheet lists what stops
   and what continues. Nothing is handed over.

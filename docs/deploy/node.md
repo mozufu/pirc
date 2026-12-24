@@ -205,7 +205,7 @@ tools: [read, ls, find, grep]
 Do not edit files. Cite file:line evidence and mark anything unverified.
 ```
 
-`model` takes one `provider/model-id` or a list of up to 20 patterns, in order of preference; `*` matches within a provider or model id (`*/gpt-5`, `openai/*`). Each pattern expands in gateway catalog order, with duplicates removed. The agent starts on the first match. On a retryable failure before any text is emitted (for example a rate limit, overload, HTTP 408/409/5xx, timeout or dropped connection), it moves immediately to the next match and stays there for the session; the final candidate uses normal in-place retries. If you choose a model outside the role's expanded list, role fallback is disabled. A role with no matching models cannot be started.
+`model` takes one `provider/model-id` or a list of up to 20 patterns, in order of preference; `*` matches within a provider or model id (`*/gpt-5`, `openai/*`). Each pattern expands in gateway catalog order, with duplicates removed. The agent starts on the first match. On a retryable failure before any text is emitted (for example a rate limit, overload, HTTP 408/409/5xx, timeout or dropped connection), it retries the current model through the normal delays (2 s, 5 s, 15 s), then moves to the next match for the rest of that run; each candidate uses the same in-place retries. The fallback is temporary: the next run starts on the session's selected model again, and the switch is not recorded as a model change. If you choose a model outside the role's expanded list, role fallback is disabled. A role with no matching models cannot be started.
 
 `config.json` (every key optional):
 
