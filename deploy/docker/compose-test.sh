@@ -681,9 +681,12 @@ YAML
     show_log compose_update_with_a_failing_migration
   fi
   stop_gateway_logs
+  # The whole log first: under pipefail, grep -q leaving at the first match
+  # can break the pipe of `compose logs` and fail a check that holds.
+  updater_log=$(compose logs updater 2>&1 || true)
   if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
     gateway_logs_match 'the schema step from [0-9]+ failed' &&
-    compose logs updater 2>&1 | grep -q "state from before plan upd_[0-9a-f]* is restored"; then
+    grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$updater_log"; then
     pass "failing migration: the new Gateway stopped on its migration; the updater restored the state from before"
   else
     fail "failing migration: no trace of the failed step in the dead Gateway's log, or the state was not restored"
