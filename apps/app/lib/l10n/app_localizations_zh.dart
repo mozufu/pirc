@@ -1724,7 +1724,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersFindModels => '尋找模型';
 
   @override
+  String get providersEditModels => '編輯模型';
+
+  @override
+  String get providersListingModels => '正在向位址查詢模型…';
+
+  @override
+  String providersListFailed(String reason) {
+    return '無法列出模型。$reason\n仍可移除已儲存的模型。';
+  }
+
+  @override
+  String get providersModelNotListed => '位址目前未列出';
+
+  @override
+  String get providersChangedElsewhere =>
+      '這個供應商已在其他地方變更。已保留你的選擇，套用在目前儲存的內容上。請確認後再儲存一次。';
+
+  @override
   String get providersGoneElsewhere => '這個供應商已被移除，或無法再從這裡變更。沒有儲存任何內容。';
+
+  @override
+  String get providersEditUnknown => '不確定 Gateway 是否已儲存這次變更。';
+
+  @override
+  String get providersEditNotSaved => '變更沒有儲存，可以再試一次。';
+
+  @override
+  String get providersRemoveUsedTitle => '要移除使用中的模型嗎？';
+
+  @override
+  String get providersRemoveUsedAfter => '儲存之後：';
 
   @override
   String get providersKeyUnknown => '不確定 Gateway 是否已儲存 API key，可以再儲存一次。';

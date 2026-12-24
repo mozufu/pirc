@@ -1120,7 +1120,23 @@
   "providersAddUnknown": "Not sure the Gateway saved this provider.",
   "providersAddNotSaved": "The provider was not saved. You can try again.",
   "providersFindModels": "Find models",
+  "providersEditModels": "Edit models",
+  "providersListingModels": "Asking the address for its models…",
+  "providersListFailed": "Could not list the models. {reason}\nYou can still remove saved models.",
+  "@providersListFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "providersModelNotListed": "Not listed by the address now",
+  "providersChangedElsewhere": "This provider was changed somewhere else. Your choices are kept on top of what is saved now. Check them and save again.",
   "providersGoneElsewhere": "This provider was removed, or can no longer be changed here. Nothing was saved.",
+  "providersEditUnknown": "Not sure the Gateway saved the change.",
+  "providersEditNotSaved": "The change was not saved. You can try again.",
+  "providersRemoveUsedTitle": "Remove a model that is in use?",
+  "providersRemoveUsedAfter": "After you save:",
   "providersKeyUnknown": "Not sure the Gateway saved the key. You can save it again.",
   "providersSignInNote": "Sign in on the provider's own page. What to open and type is shown here.",
   "providersCopyAddress": "Copy address",

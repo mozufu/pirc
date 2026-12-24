@@ -77,6 +77,15 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _edit(WidgetTester tester, String language) =>
+    pickProviderAction(tester, _text(language, 'Edit models', '編輯模型'));
+
+/// Taps the row where it is, so that the list stays at its top.
+Future<void> _toggle(WidgetTester tester, String id) async {
+  await tester.tap(find.byKey(ValueKey('provider-model-$id')));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _signIn(WidgetTester tester, String language, String account) =>
     _tap(
       tester,
@@ -95,6 +104,53 @@ typedef _State =
     });
 
 final _states = <String, _State>{
+  'menu': (tester, {required width, required mode, required language}) async {
+    await _open(tester, width, mode, language);
+    await _tap(tester, find.byKey(const ValueKey('provider-actions-router')));
+  },
+  // A saved model the address no longer lists, and one chosen anew.
+  'edit': (tester, {required width, required mode, required language}) async {
+    await _open(tester, width, mode, language);
+    await _edit(tester, language);
+    await _toggle(tester, 'maker/model-1');
+  },
+  'edit_list_error':
+      (tester, {required width, required mode, required language}) async {
+        await _open(
+          tester,
+          width,
+          mode,
+          language,
+          routes: (g) =>
+              g.json['POST /api/providers/discover'] = (_) => apiError(
+                502,
+                'node_error',
+                'The endpoint rejected the API key (HTTP 401). Check the key '
+                    'and try again.',
+              ),
+        );
+        await _edit(tester, language);
+      },
+  'edit_in_use':
+      (tester, {required width, required mode, required language}) async {
+        await _open(
+          tester,
+          width,
+          mode,
+          language,
+          routes: (g) =>
+              g.json['GET /api/pots/settings/reader-model'] = (_) => {
+                'readerModel': {'provider': 'router', 'model': 'maker/retired'},
+                'revision': 1,
+              },
+        );
+        await _edit(tester, language);
+        await _toggle(tester, 'maker/retired');
+        await _tap(
+          tester,
+          find.widgetWithText(FilledButton, _text(language, 'Save', '儲存')),
+        );
+      },
   'key': (tester, {required width, required mode, required language}) async {
     await _open(
       tester,
@@ -152,7 +208,8 @@ final _states = <String, _State>{
       },
 };
 
-/// The dialogs that replace a key and sign an account in. The CJK font covers both languages.
+/// The dialogs that change a provider or sign an account in, and the menu that
+/// opens them. The CJK font covers both languages.
 void main() {
   for (final MapEntry(key: state, value: show) in _states.entries) {
     for (final (language, width, mode) in [
@@ -193,13 +250,19 @@ void main() {
     });
   }
 
-  // The keyboard up on a phone, over a typed key.
-  for (final state in ['key']) {
+  // The keyboard up on a phone, over the search and over a typed key.
+  for (final state in ['edit', 'key']) {
     final name = 'provider_${state}_keyboard_zh_375_dark';
     appTest(name, (tester) async {
       await _open(tester, 375, ThemeMode.dark, 'zh-TW');
-      await pickProviderAction(tester, '更換 API key');
-      final field = find.byKey(const Key('replace-key-field'));
+      if (state == 'edit') {
+        await _edit(tester, 'zh-TW');
+      } else {
+        await pickProviderAction(tester, '更換 API key');
+      }
+      final field = find.byKey(
+        Key(state == 'edit' ? 'provider-model-search' : 'replace-key-field'),
+      );
       await tester.tap(field);
       tester.view.viewInsets = const FakeViewPadding(bottom: 320);
       await tester.enterText(field, 'maker');

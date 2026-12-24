@@ -11,6 +11,7 @@ import '../connection/data.dart';
 import 'add_provider_dialog.dart';
 import 'claude_code_section.dart';
 import 'devices_page.dart' show AccessCard;
+import 'edit_models_dialog.dart';
 import 'management_access.dart';
 import 'provider_edit.dart';
 import 'replace_key_dialog.dart';
@@ -281,7 +282,13 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
               semanticLabel: l10n.moreActions,
               barrierLabel: l10n.close,
               enabled: !_blocked,
+              // Room for the longest label on one line.
+              minMenuWidth: 240,
               items: [
+                PircSelectOption(
+                  value: 'models',
+                  label: l10n.providersEditModels,
+                ),
                 PircSelectOption(value: 'key', label: l10n.providersReplaceKey),
                 PircSelectOption(
                   value: 'remove',
@@ -304,7 +311,11 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                 // The menu may have been open while the list was read again.
                 final latest = _latest(id);
                 if (latest == null) return;
-                await _open((_) => ReplaceKeyDialog(id: id, name: name));
+                await _open(
+                  (_) => action == 'models'
+                      ? EditModelsDialog(id: id, name: name, row: latest)
+                      : ReplaceKeyDialog(id: id, name: name),
+                );
               },
             ),
     );

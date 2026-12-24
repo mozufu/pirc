@@ -1791,8 +1791,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersFindModels => 'Find models';
 
   @override
+  String get providersEditModels => 'Edit models';
+
+  @override
+  String get providersListingModels => 'Asking the address for its models…';
+
+  @override
+  String providersListFailed(String reason) {
+    return 'Could not list the models. $reason\nYou can still remove saved models.';
+  }
+
+  @override
+  String get providersModelNotListed => 'Not listed by the address now';
+
+  @override
+  String get providersChangedElsewhere =>
+      'This provider was changed somewhere else. Your choices are kept on top of what is saved now. Check them and save again.';
+
+  @override
   String get providersGoneElsewhere =>
       'This provider was removed, or can no longer be changed here. Nothing was saved.';
+
+  @override
+  String get providersEditUnknown => 'Not sure the Gateway saved the change.';
+
+  @override
+  String get providersEditNotSaved =>
+      'The change was not saved. You can try again.';
+
+  @override
+  String get providersRemoveUsedTitle => 'Remove a model that is in use?';
+
+  @override
+  String get providersRemoveUsedAfter => 'After you save:';
 
   @override
   String get providersKeyUnknown =>

@@ -10,6 +10,8 @@
 
   To add a provider in the app, choose **Add a provider** and a preset. The **Base URL** starts as the preset's; change it for Ollama or LM Studio on another machine, or for a proxy in front of a service. The address is the one the Gateway connects to, so for a Gateway in Docker `localhost` is the Gateway's own container, not your computer. A proxy keeps the preset's API and must speak it, and the API key is sent to the address shown. **Find models** lists what the address serves. **Save** adds the chosen ones, at most 200 of them from one provider: all are chosen when 200 or fewer were found, only the preset's default model when there were more (none if the address does not list it). An endpoint that needs another API than its preset's, or more than 200 models, goes in `models.json`.
 
+  To change which models a provider offers later, open its menu and choose **Edit models**. It lists what the address serves, using the saved API key, with the saved models chosen and listed first. A saved model the address no longer lists stays chosen, and says so, until you clear it. When the address cannot be listed, you can still remove saved models. Models that stay keep their saved settings and order, new ones follow them, and **Save** changes nothing else about the provider. If you remove the default model or the reader model, the app says so before it saves. To change the key, choose **Replace the API key**; an empty key is not accepted. `models.json` providers and accounts have no such menu.
+
 ## Built-in provider model lists
 
 The model metadata was refreshed on **2026-12-23** from the published,
@@ -18,7 +20,8 @@ Go use their separately pinned official live metadata. All existing provider IDs
 are retained; only chat models using a transport pirc implements are included.
 This metadata refresh does **not** replace the pinned OAuth/login implementation
 or certify account access to every model. Existing configured models and defaults
-are preserved. Choose **Discover** or edit the backend to adopt a new model.
+are preserved. To adopt a new model, open the provider's menu and choose
+**Edit models**.
 
 Models that this release dropped but that their providers still serve stay in the
 list; `scripts/catalog/retained.json` records why, model by model group. A model
@@ -61,6 +64,8 @@ reads the file as before.
   was added.
 - The key, endpoint, API, model selection and order, and names are kept. No model
   is added, and a model the list no longer has keeps its saved settings.
+- **Edit models** keeps what was saved of the models that stay, not the values
+  the list gave them when read, so a later list still applies to them.
 - A thinking level that a model no longer offers is sent as the nearest one it
   has.
 
@@ -124,7 +129,7 @@ unsupported APIs are recorded in the pins.
 
 ## OpenCode Zen and Go
 
-**Settings → AI → Model providers and default model** includes separate **OpenCode Zen** and **OpenCode Go** presets. The gateway ships a dated catalog and lists models from OpenCode's official endpoint when you choose **Discover**. Updating the gateway refreshes the built-in choices for both Web and Android, and the settings of the [saved models](#saved-providers-and-the-built-in-list); existing saved model selections are retained. Edit the backend and select the new models you want to use.
+**Settings → AI → Model providers and default model** includes separate **OpenCode Zen** and **OpenCode Go** presets. The gateway ships a dated catalog and lists models from OpenCode's official endpoint when you choose **Find models** or **Edit models**. Updating the gateway refreshes the built-in choices for both Web and Android, and the settings of the [saved models](#saved-providers-and-the-built-in-list); existing saved model selections are retained. Choose **Edit models** in the provider's menu to add the new models you want to use.
 
 On the preset's official endpoint, known models use their cataloged Chat Completions, Responses or Anthropic Messages API automatically. The legacy official `/zen/v1` and `/zen/go/v1` base URLs use current routes too. A custom proxy base URL keeps the API and endpoint you configured; it must support those selected models itself.
 

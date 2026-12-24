@@ -6,10 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'support/add_provider.dart' show numberedId, numberedModels;
 import 'support/edit_provider.dart';
 import 'support/harness.dart';
 
 const _keyField = Key('replace-key-field');
+const _note = ValueKey('provider-models-note');
+const _readerPath = '/api/pots/settings/reader-model';
 
 ProvidersState _state({
   List<Map<String, Object?>>? models,
@@ -32,6 +35,16 @@ ProvidersState _state({
 FilledButton _button(WidgetTester tester, String label) =>
     tester.widget(find.widgetWithText(FilledButton, label));
 
+PircOptionRow _row(WidgetTester tester, String id) =>
+    tester.widget(find.byKey(ValueKey('provider-model-$id')));
+
+List<String> _shown(WidgetTester tester) => [
+  for (final row in tester.widgetList<PircOptionRow>(
+    find.byType(PircOptionRow),
+  ))
+    (row.key! as ValueKey<String>).value.substring('provider-model-'.length),
+];
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -39,10 +52,17 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _toggle(WidgetTester tester, String id) =>
+    _tap(tester, find.byKey(ValueKey('provider-model-$id')));
+
 Future<void> _save(WidgetTester tester) =>
     _tap(tester, find.widgetWithText(FilledButton, 'Save'));
 
 Map _sent(FakeGateway g) => g.sent('PUT', providerPath).single.json! as Map;
+
+List<String> _sentIds(FakeGateway g) => [
+  for (final m in _sent(g)['models'] as List) '${(m as Map)['id']}',
+];
 
 /// What Copy puts on the clipboard.
 List<String> _clipboard(WidgetTester tester) {
@@ -460,5 +480,454 @@ void main() {
         expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
       });
     }
+  });
+
+  group('editing models', () {
+    Future<FakeGateway> open(
+      WidgetTester tester, {
+      ProvidersState? state,
+      void Function(FakeGateway g)? routes,
+      double width = 1300,
+      double height = 900,
+    }) async {
+      final g = await openProviders(
+        tester,
+        state ?? _state(),
+        routes: routes,
+        width: width,
+        height: height,
+      );
+      await pickProviderAction(tester, 'Edit models');
+      return g;
+    }
+
+    appTest('is offered for a provider the app manages alone', (tester) async {
+      final state = _state();
+      state.row = {...state.row!, 'readOnly': true, 'source': 'file'};
+      await openProviders(tester, state);
+      expect(
+        find.byKey(const ValueKey('provider-actions-router')),
+        findsNothing,
+      );
+    });
+
+    appTest('lists the address with the saved models chosen and first', (
+      tester,
+    ) async {
+      final g = await open(tester);
+      expect(g.sent('POST', '/api/providers/discover').single.json, {
+        'api': 'openai-completions',
+        'baseUrl': 'https://openrouter.test/api/v1',
+        'preset': 'openrouter',
+        'backendId': 'router',
+      });
+      expect(_shown(tester), ['maker/one', 'maker/two', 'maker/new']);
+      // The saved name, not the one the address gives now.
+      expect(_row(tester, 'maker/one').label, 'One');
+      expect(_row(tester, 'maker/one').checked, isTrue);
+      expect(_row(tester, 'maker/two').checked, isTrue);
+      expect(_row(tester, 'maker/new').checked, isFalse);
+      expect(find.text('2 of 3 models chosen'), findsOneWidget);
+      // Saving what is saved would only stop requests in flight.
+      expect(_button(tester, 'Save').onPressed, isNull);
+    });
+
+    appTest('saves the whole provider, keeping saved models as they are', (
+      tester,
+    ) async {
+      final g = await open(tester);
+      await _toggle(tester, 'maker/new');
+      await _save(tester);
+      expect(_sent(g), {
+        'api': 'openai-completions',
+        'baseUrl': 'https://openrouter.test/api/v1',
+        'preset': 'openrouter',
+        'models': [
+          keptModel('maker/one', name: 'One'),
+          keptModel('maker/two'),
+          // A new one is saved as adding saves it.
+          {'id': 'maker/new', 'contextWindow': 8192, 'maxTokens': 2048},
+        ],
+      });
+      expect(find.byType(PircFormDialog), findsNothing);
+      expect(g.sent('GET', _readerPath), isEmpty);
+    });
+
+    appTest('a saved model the address no longer lists stays, and says so', (
+      tester,
+    ) async {
+      final g = await open(
+        tester,
+        state: _state(
+          listed: [
+            {'id': 'maker/two'},
+            {'id': 'maker/new'},
+          ],
+        ),
+      );
+      expect(_shown(tester), ['maker/one', 'maker/two', 'maker/new']);
+      expect(_row(tester, 'maker/one').checked, isTrue);
+      expect(
+        _row(tester, 'maker/one').subtitle,
+        'maker/one · Not listed by the address now',
+      );
+      expect(_row(tester, 'maker/two').subtitle, isNull);
+      await _toggle(tester, 'maker/new');
+      await _save(tester);
+      expect(_sentIds(g), ['maker/one', 'maker/two', 'maker/new']);
+    });
+
+    appTest('removing a model no setting names asks nothing', (tester) async {
+      final g = await open(
+        tester,
+        state: _state(defaultModel: {'provider': 'router', 'id': 'maker/two'}),
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      expect(
+        find.byKey(const ValueKey('provider-models-in-use')),
+        findsNothing,
+      );
+      expect(_sentIds(g), ['maker/two']);
+    });
+
+    appTest('removing the default and the reader model says so first', (
+      tester,
+    ) async {
+      final state = _state(
+        models: [
+          savedModel('maker/one'),
+          savedModel('maker/two'),
+          savedModel('maker/three'),
+        ],
+        defaultModel: {'provider': 'router', 'id': 'maker/one'},
+      );
+      final g = await open(
+        tester,
+        state: state,
+        routes: (g) => g.json['GET $_readerPath'] = (_) => {
+          'readerModel': {'provider': 'router', 'model': 'maker/two'},
+          'revision': 3,
+        },
+      );
+      await _toggle(tester, 'maker/one');
+      await _toggle(tester, 'maker/two');
+      await _save(tester);
+      expect(
+        find.text(
+          'After you save:\n\n'
+          'Default model\n'
+          'The Gateway no longer serves maker/one. Choose another model.\n\n'
+          'Reader model\n'
+          'The Gateway no longer serves maker/two. Choose another model.',
+        ),
+        findsOneWidget,
+      );
+      expect(g.sent('PUT', providerPath), isEmpty);
+      await _tap(tester, find.widgetWithText(FilledButton, 'Cancel').last);
+      expect(g.sent('PUT', providerPath), isEmpty);
+      expect(find.byType(PircFormDialog), findsOneWidget);
+
+      await _save(tester);
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('provider-models-in-use-yes')),
+      );
+      expect(_sentIds(g), ['maker/three']);
+      expect(find.byType(PircFormDialog), findsNothing);
+    });
+
+    appTest('a Gateway without a reader model is no reason to stop', (
+      tester,
+    ) async {
+      final g = await open(
+        tester,
+        routes: (g) => g.json.remove('GET $_readerPath'),
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      expect(_sentIds(g), ['maker/two']);
+    });
+
+    appTest('a reader model that cannot be read is not guessed at', (
+      tester,
+    ) async {
+      final g = await open(
+        tester,
+        routes: (g) =>
+            g.json['GET $_readerPath'] = (_) =>
+                apiError(500, 'internal_error', 'Internal server error'),
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      expect(g.sent('PUT', providerPath), isEmpty);
+      expect(find.text('Not saved: Internal server error'), findsOneWidget);
+    });
+
+    appTest('a failed listing gives the reason and still lets models go', (
+      tester,
+    ) async {
+      var fails = true;
+      final g = await open(
+        tester,
+        routes: (g) => g.json['POST /api/providers/discover'] = (_) => fails
+            ? apiError(502, 'node_error', 'The endpoint rejected the API key.')
+            : {
+                'models': [
+                  {'id': 'maker/new'},
+                ],
+              },
+      );
+      expect(
+        find.text(
+          'Could not list the models. The endpoint rejected the API key.\n'
+          'You can still remove saved models.',
+        ),
+        findsOneWidget,
+      );
+      expect(_shown(tester), ['maker/one', 'maker/two']);
+      // Nothing is known about what the address lists.
+      expect(_row(tester, 'maker/one').subtitle, 'maker/one');
+      await _toggle(tester, 'maker/one');
+      expect(_button(tester, 'Save').onPressed, isNotNull);
+
+      fails = false;
+      await _tap(tester, find.byKey(const ValueKey('edit-models-retry')));
+      expect(_shown(tester), ['maker/one', 'maker/two', 'maker/new']);
+      expect(_row(tester, 'maker/one').checked, isFalse);
+      await _save(tester);
+      expect(_sentIds(g), ['maker/two']);
+    });
+
+    appTest('with the address down, saved models can be removed', (
+      tester,
+    ) async {
+      final g = await open(
+        tester,
+        routes: (g) =>
+            g.json['POST /api/providers/discover'] = (_) =>
+                apiError(502, 'node_error', 'Cannot reach the endpoint.'),
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      expect(_sentIds(g), ['maker/two']);
+    });
+
+    appTest('at least one model stays chosen', (tester) async {
+      await open(tester);
+      await _toggle(tester, 'maker/one');
+      await _toggle(tester, 'maker/two');
+      expect(
+        tester.widget<Text>(find.byKey(_note)).data,
+        'Choose at least one model.',
+      );
+      expect(_button(tester, 'Save').onPressed, isNull);
+    });
+
+    appTest('no more than 200 can be chosen', (tester) async {
+      final g = await open(
+        tester,
+        state: _state(
+          models: [savedModel('maker/one')],
+          listed: numberedModels(250),
+        ),
+      );
+      expect(find.text('1 of 251 models chosen'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('provider-models-select')));
+      expect(find.text('200 of 251 models chosen'), findsOneWidget);
+      await _save(tester);
+      expect(_sentIds(g), [
+        'maker/one',
+        for (var i = 1; i <= 199; i++) numberedId(i),
+      ]);
+    });
+
+    appTest('a lost answer is checked, never sent again', (tester) async {
+      final state = _state();
+      var applies = false;
+      final g = await open(
+        tester,
+        state: state,
+        routes: (g) => g.json['PUT $providerPath'] = (_) {
+          if (applies) state.row = routerRow([savedModel('maker/two')]);
+          throw const TransportException('response lost');
+        },
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      expect(
+        find.text('Not sure the Gateway saved the change.'),
+        findsOneWidget,
+      );
+      expect(_button(tester, 'Save').onPressed, isNull);
+      await _tap(tester, find.byKey(const ValueKey('edit-models-check')));
+      expect(
+        find.text('The change was not saved. You can try again.'),
+        findsOneWidget,
+      );
+      expect(g.sent('PUT', providerPath), hasLength(1));
+
+      applies = true;
+      await _save(tester);
+      await _tap(tester, find.byKey(const ValueKey('edit-models-check')));
+      expect(g.sent('PUT', providerPath), hasLength(2));
+      expect(find.byType(PircFormDialog), findsNothing);
+      expect(
+        find.byKey(const ValueKey('providers-action-error')),
+        findsNothing,
+      );
+    });
+
+    appTest('a check can find a change made elsewhere', (tester) async {
+      final state = _state();
+      await open(
+        tester,
+        state: state,
+        routes: (g) =>
+            g.json['PUT $providerPath'] = (_) =>
+                throw const TransportException('response lost'),
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      state.row = routerRow([
+        savedModel('maker/one', name: 'One'),
+        savedModel('maker/two'),
+        savedModel('maker/other'),
+      ]);
+      await _tap(tester, find.byKey(const ValueKey('edit-models-check')));
+      expect(find.textContaining('changed somewhere else'), findsOneWidget);
+      expect(_row(tester, 'maker/one').checked, isFalse);
+      expect(_row(tester, 'maker/other').checked, isTrue);
+    });
+
+    appTest('leaving a lost answer unchecked is told to the page', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        routes: (g) =>
+            g.json['PUT $providerPath'] = (_) =>
+                throw const TransportException('response lost'),
+      );
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      await _tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(
+        find.byKey(const ValueKey('providers-action-check')),
+        findsOneWidget,
+      );
+    });
+
+    appTest('a change made elsewhere is shown, not overwritten', (
+      tester,
+    ) async {
+      final state = _state();
+      final g = await open(tester, state: state);
+      await _toggle(tester, 'maker/one');
+      await _toggle(tester, 'maker/new');
+      // Another device added a model meanwhile.
+      state.row = routerRow([
+        savedModel('maker/one', name: 'One'),
+        savedModel('maker/two'),
+        savedModel('maker/other'),
+      ]);
+      await _save(tester);
+      expect(g.sent('PUT', providerPath), isEmpty);
+      expect(find.textContaining('changed somewhere else'), findsOneWidget);
+      expect(_shown(tester), [
+        'maker/one',
+        'maker/two',
+        'maker/other',
+        'maker/new',
+      ]);
+      expect(_row(tester, 'maker/one').checked, isFalse);
+      expect(_row(tester, 'maker/other').checked, isTrue);
+      expect(_row(tester, 'maker/new').checked, isTrue);
+      await _save(tester);
+      expect(_sentIds(g), ['maker/two', 'maker/other', 'maker/new']);
+    });
+
+    appTest('a new address is listed again', (tester) async {
+      final state = _state();
+      final g = await open(tester, state: state);
+      state.row = routerRow([
+        savedModel('maker/one'),
+        savedModel('maker/two'),
+      ], baseUrl: 'https://moved.test/v1');
+      state.listed = [
+        {'id': 'maker/elsewhere'},
+      ];
+      await _toggle(tester, 'maker/one');
+      await _save(tester);
+      expect(g.sent('PUT', providerPath), isEmpty);
+      expect(g.sent('POST', '/api/providers/discover'), hasLength(2));
+      expect(_shown(tester), ['maker/one', 'maker/two', 'maker/elsewhere']);
+      expect(_row(tester, 'maker/one').checked, isFalse);
+      await _save(tester);
+      expect(_sent(g)['baseUrl'], 'https://moved.test/v1');
+    });
+
+    appTest('a provider removed meanwhile is not brought back', (tester) async {
+      final state = _state();
+      final g = await open(tester, state: state);
+      await _toggle(tester, 'maker/one');
+      state.row = null;
+      await _save(tester);
+      expect(g.sent('PUT', providerPath), isEmpty);
+      expect(find.textContaining('Nothing was saved.'), findsOneWidget);
+      expect(_button(tester, 'Save').onPressed, isNull);
+      expect(_row(tester, 'maker/two').enabled, isFalse);
+    });
+
+    appTest('models are chosen from the keyboard', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('provider-model-search')));
+      await tester.pump();
+      // Past select all and clear to the first model.
+      for (var i = 0; i < 6; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus?.context;
+        final row = focused?.findAncestorWidgetOfExactType<PircOptionRow>();
+        if (row != null) break;
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(_row(tester, 'maker/one').checked, isFalse);
+    });
+
+    appTest('fits a narrow phone with large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(
+        tester,
+        width: 360,
+        height: 640,
+        state: _state(listed: const []),
+      );
+      expect(tester.takeException(), isNull);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final row = find.byKey(const ValueKey('provider-model-maker/two'));
+      await tester.scrollUntilVisible(
+        row,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('pirc-form-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      // The row is taller than what the keyboard leaves of the list.
+      await Scrollable.ensureVisible(tester.element(row));
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getTopLeft(row) + const Offset(24, 24));
+      await tester.pumpAndSettle();
+      expect(_row(tester, 'maker/two').checked, isFalse);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

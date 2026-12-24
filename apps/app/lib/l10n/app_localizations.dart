@@ -3206,11 +3206,65 @@ abstract class AppLocalizations {
   /// **'Find models'**
   String get providersFindModels;
 
+  /// No description provided for @providersEditModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit models'**
+  String get providersEditModels;
+
+  /// No description provided for @providersListingModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Asking the address for its models…'**
+  String get providersListingModels;
+
+  /// No description provided for @providersListFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not list the models. {reason}\nYou can still remove saved models.'**
+  String providersListFailed(String reason);
+
+  /// No description provided for @providersModelNotListed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not listed by the address now'**
+  String get providersModelNotListed;
+
+  /// No description provided for @providersChangedElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'This provider was changed somewhere else. Your choices are kept on top of what is saved now. Check them and save again.'**
+  String get providersChangedElsewhere;
+
   /// No description provided for @providersGoneElsewhere.
   ///
   /// In en, this message translates to:
   /// **'This provider was removed, or can no longer be changed here. Nothing was saved.'**
   String get providersGoneElsewhere;
+
+  /// No description provided for @providersEditUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the Gateway saved the change.'**
+  String get providersEditUnknown;
+
+  /// No description provided for @providersEditNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The change was not saved. You can try again.'**
+  String get providersEditNotSaved;
+
+  /// No description provided for @providersRemoveUsedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove a model that is in use?'**
+  String get providersRemoveUsedTitle;
+
+  /// No description provided for @providersRemoveUsedAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'After you save:'**
+  String get providersRemoveUsedAfter;
 
   /// No description provided for @providersKeyUnknown.
   ///
