@@ -13,7 +13,7 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use pirc_llm::TextVerbosity;
 use pirc_protocol::{AssistantDelta, AssistantMessage, InferenceRequest, Models, StopReason};
-use pirc_providers::{Inference, Resolved};
+use pirc_providers::{Inference, Resolved, catalog_models};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -858,6 +858,58 @@ async fn the_reply_detail_is_sent_for_turns_and_recaps_and_stays_low_for_fixed_f
             "{purpose:?}"
         );
         assert!(bodies.try_recv().is_err(), "one request");
+    }
+}
+
+/// DeepSeek V4.1 Flash as DeepSeek documents it, on DeepSeek's own API and on
+/// OpenCode: `medium` thinks at `high`, and off switches thinking off.
+#[tokio::test]
+async fn deepseek_v4_1_flash_is_asked_to_think_as_deepseek_documents() {
+    let (base, mut bodies) = server_capture().await;
+    let inference = Inference::with_cache_retention(false);
+    for (preset, id) in [
+        ("deepseek", "deepseek-flash"),
+        ("opencode", "deepseek-v4.1-flash"),
+        ("opencode-go", "deepseek-v4.1-flash"),
+    ] {
+        let entry = catalog_models(preset)
+            .iter()
+            .find(|model| model.id == id)
+            .unwrap();
+        let configured: Models = serde_json::from_value(json!({ "providers": { "fake": {
+            "api": entry.api, "piProvider": preset, "baseUrl": base, "apiKey": "test-key",
+            "models": [{ "id": id, "reasoning": true, "contextWindow": 100000, "maxTokens": 1000,
+                "compat": entry.compat, "thinkingLevelMap": entry.thinking_level_map }] } } }))
+        .unwrap();
+        let provider = configured.providers["fake"].clone();
+        let resolved = Resolved {
+            model: provider.models[0].clone(),
+            api_key: provider.api_key.clone(),
+            provider,
+            text_verbosity: TextVerbosity::default(),
+        };
+        for (level, thinking, effort) in [
+            ("medium", "enabled", Some("high")),
+            ("off", "disabled", None),
+        ] {
+            let mut request = request();
+            request.thinking = serde_json::from_value(json!(level)).unwrap();
+            let mut on_delta = ignore;
+            inference
+                .run(&resolved, &request, "node", &mut on_delta)
+                .await;
+            let body = bodies.try_recv().expect("a request");
+            assert_eq!(
+                body["thinking"],
+                json!({ "type": thinking }),
+                "{preset} {level}"
+            );
+            assert_eq!(
+                body.get("reasoning_effort").and_then(Value::as_str),
+                effort,
+                "{preset} {level}"
+            );
+        }
     }
 }
 

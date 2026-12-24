@@ -1,6 +1,6 @@
 # Model catalog pins
 
-`scripts/model-catalog.ts` generates `crates/pirc-providers/catalog.json` from the four files here. It needs no package and no network.
+`scripts/model-catalog.ts` generates `crates/pirc-providers/catalog.json` from the files here. It needs no package and no network.
 
 | File                   | Content                                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,4 +47,6 @@ Only live IDs with OpenCode metadata enter the catalog. A Go ID missing from its
 
 The gateway normalizes Anthropic base URLs because its adapter appends `/v1/messages`. The request compatibility and thinking maps in `opencode-compat.json` are applied only to same-ID, same-API models. Protocol changes drop old API-specific flags. New `reasoning_content` interleaving metadata is preserved. Real provider authentication, plan availability and paid inference remain manual acceptance checks.
 
-The live list names no thinking settings. OpenCode passes an Anthropic or OpenAI request on in the maker's own API, so a model that the pinned `anthropic` or `openai` catalog lists under the same ID and `api` takes that entry's `thinkingLevelMap` and `forceAdaptiveThinking`, in place of the carried-over map; no other flag, price or limit. Nothing has to be listed for a new model. A model its maker's catalog does not have keeps the carried-over data, and so do other makers' models: their settings are written for the maker's own request format (`thinkingFormat`), which OpenCode's entries do not use. A backend saved from a preset keeps the settings it was saved with; removing it and adding it again gives it the current ones.
+The live list names no thinking settings. OpenCode takes an Anthropic, OpenAI or DeepSeek request in the maker's own format, so a model that the pinned `anthropic`, `openai` or `deepseek` catalog lists under the same ID and `api` takes that entry's `thinkingLevelMap` (in place of the carried-over map) and the `forceAdaptiveThinking` and `thinkingFormat` flags; no other flag, price or limit. Nothing has to be listed for a new model. A model its maker's catalog does not have keeps the carried-over data, and so do other makers' models: whether OpenCode takes their format is not established. A backend saved from a preset keeps the settings it was saved with; removing it and adding it again gives it the current ones.
+
+`thinking.json` holds the two exceptions, each with its reason, pages and the date they were read. An alias names OpenCode models that are a maker's model under another ID. An override adds a level that the pin hides and the maker documents; the pin itself is not edited. The generator fails when the model an entry points at is gone, or when the pin has come to name an overridden level.

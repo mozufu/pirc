@@ -7,7 +7,9 @@ import {
   snapshot,
   withInstructionRole,
   withRetained,
+  withThinkingOverrides,
   type RetainedGroup,
+  type ThinkingData,
 } from '../model-catalog.ts';
 
 type Metadata = Parameters<typeof openCodeCatalog>[0];
@@ -363,11 +365,21 @@ type Committed = {
 };
 const committed = (file: string) =>
   JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')) as Committed;
-/** The entry of a model's maker with the same ID and API, from the catalog. */
-const makersEntry = (catalog: Committed['providers'], model: Record<string, unknown>) =>
-  [...catalog.anthropic, ...catalog.openai].find((m) => m.id === model.id && m.api === model.api);
-const adaptive = (model: Record<string, unknown>) =>
-  (model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking;
+const aliases = (
+  JSON.parse(
+    readFileSync(new URL('../catalog/thinking.json', import.meta.url), 'utf8'),
+  ) as ThinkingData
+).aliases;
+/** The maker's entry a model takes its thinking settings from, from the catalog. */
+const makersEntry = (catalog: Committed['providers'], model: Record<string, unknown>) => {
+  const alias = aliases.find((a) => a.models.includes(String(model.id)));
+  const makers = alias
+    ? catalog[alias.maker]
+    : [...catalog.anthropic, ...catalog.openai, ...catalog.deepseek];
+  return makers.find((m) => m.id === (alias?.id ?? model.id) && m.api === model.api);
+};
+const flag = (model: Record<string, unknown>, key: string) =>
+  (model.compat as Record<string, unknown> | undefined)?.[key];
 
 test("every committed OpenCode model of a maker has the maker's thinking settings", () => {
   const catalog = committed('../../crates/pirc-providers/catalog.json').providers;
@@ -379,9 +391,86 @@ test("every committed OpenCode model of a maker has the maker's thinking setting
       listed += 1;
       const at = `${provider}/${String(model.id)}`;
       assert.deepEqual(model.thinkingLevelMap, own.thinkingLevelMap, at);
-      assert.equal(adaptive(model), adaptive(own), at);
+      assert.equal(flag(model, 'forceAdaptiveThinking'), flag(own, 'forceAdaptiveThinking'), at);
+      assert.equal(flag(model, 'thinkingFormat'), flag(own, 'thinkingFormat'), at);
     }
     assert(listed, `no maker's model in ${provider}`);
+  }
+});
+
+const grounds = { reason: 'why', evidence: ['https://example.com'], checked: '2026-12-24' };
+const override = {
+  ...grounds,
+  provider: 'deepseek',
+  id: 'flash',
+  thinkingLevelMap: { medium: 'high' },
+};
+const flash = (medium: string | null) => ({
+  id: 'flash',
+  api: 'openai-completions',
+  thinkingLevelMap: { low: 'low', medium, high: 'high' },
+});
+
+test('an override fills a level the pin hides, and fails once the pin names it', () => {
+  const [fixed] = withThinkingOverrides('deepseek', [flash(null)], [override]);
+  assert.deepEqual(fixed.thinkingLevelMap, { low: 'low', medium: 'high', high: 'high' });
+  assert.deepEqual(withThinkingOverrides('other', [flash(null)], [override]), [flash(null)]);
+  for (const named of ['high', 'medium']) {
+    assert.throws(
+      () => withThinkingOverrides('deepseek', [flash(named)], [override]),
+      /the pin names medium now/,
+    );
+  }
+  assert.throws(() => withThinkingOverrides('deepseek', [], [override]), /no such model/);
+});
+
+test('an alias gives OpenCode models the overridden settings of another ID', () => {
+  const thinking: ThinkingData = {
+    overrides: [override],
+    aliases: [{ ...grounds, maker: 'deepseek', id: 'flash', models: ['v4.1-flash'] }],
+  };
+  const maker = { ...flash(null), compat: { thinkingFormat: 'deepseek', supportsStore: false } };
+  const listed = { id: 'v4.1-flash', api: 'openai-completions', compat: { keep: true } };
+  const generate = (data: ThinkingData, makers = [maker]) =>
+    snapshot(
+      'test',
+      ['deepseek'],
+      (provider) => (provider === 'deepseek' ? makers : []),
+      { opencode: [listed] },
+      data,
+    );
+  const result = JSON.parse(generate(thinking)) as { providers: Record<string, unknown[]> };
+  const thinkingLevelMap = { low: 'low', medium: 'high', high: 'high' };
+  assert.deepEqual(result.providers.deepseek, [{ ...maker, thinkingLevelMap }]);
+  assert.deepEqual(result.providers.opencode, [
+    { ...listed, compat: { keep: true, thinkingFormat: 'deepseek' }, thinkingLevelMap },
+  ]);
+  const [alias] = thinking.aliases;
+  for (const bad of [
+    { ...thinking, aliases: [{ ...alias, id: 'gone' }] },
+    { ...thinking, aliases: [{ ...alias, reason: '' }] },
+    { ...thinking, overrides: [{ ...override, evidence: [] }] },
+    { ...thinking, overrides: [{ ...override, provider: 'nobody' }] },
+  ]) {
+    assert.throws(() => generate(bad), /thinking\.json/, JSON.stringify(bad));
+  }
+});
+
+test('every committed OpenCode DeepSeek V4.1 Flash asks for thinking as DeepSeek does', () => {
+  const catalog = committed('../../crates/pirc-providers/catalog.json').providers;
+  const maker = entry(catalog.deepseek as { id: string }[], 'deepseek-flash') as Record<
+    string,
+    unknown
+  >;
+  assert.equal((maker.thinkingLevelMap as Record<string, unknown>).medium, 'high');
+  for (const provider of ['opencode', 'opencode-go']) {
+    const models = catalog[provider].filter((m) => String(m.id).startsWith('deepseek-v4.1-flash'));
+    assert(models.length);
+    for (const model of models) {
+      const at = `${provider}/${String(model.id)}`;
+      assert.equal(flag(model, 'thinkingFormat'), 'deepseek', at);
+      assert.deepEqual(model.thinkingLevelMap, maker.thinkingLevelMap, at);
+    }
   }
 });
 

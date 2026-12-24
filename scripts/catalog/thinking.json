@@ -1,0 +1,30 @@
+{
+  "overrides": [
+    {
+      "provider": "deepseek",
+      "id": "deepseek-flash",
+      "thinkingLevelMap": { "medium": "high" },
+      "reason": "DeepSeek runs a request for medium at high. The pin hides medium, so pirc sent the next level down, low.",
+      "evidence": ["https://api-docs.deepseek.com/guides/thinking_mode"],
+      "checked": "2026-12-24"
+    }
+  ],
+  "aliases": [
+    {
+      "maker": "deepseek",
+      "id": "deepseek-flash",
+      "models": [
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-fast",
+        "deepseek-v4.1-flash-free",
+        "deepseek-v4.1-flash-ultra-fast"
+      ],
+      "reason": "OpenCode lists DeepSeek V4.1 Flash under the model's name; DeepSeek's own API serves it as deepseek-flash.",
+      "evidence": [
+        "https://api-docs.deepseek.com/quick_start/pricing",
+        "https://api-docs.deepseek.com/guides/thinking_mode"
+      ],
+      "checked": "2026-12-24"
+    }
+  ]
+}

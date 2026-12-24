@@ -166,32 +166,116 @@ export function checkRetained(
   }
 }
 
-/**
- * The makers whose own API OpenCode speaks. An OpenCode model that a maker's
- * pinned catalog lists under the same ID and API takes the maker's thinking
- * settings, so a new model needs no list here.
- */
-const THINKING_MAKERS = ['anthropic', 'openai'] as const;
+/** Where an entry in thinking.json comes from. */
+interface Grounds {
+  reason: string;
+  evidence: string[];
+  checked: string;
+}
+
+/** Levels that a maker's pinned entry hides and its documentation describes. */
+export interface ThinkingOverride extends Grounds {
+  provider: string;
+  id: string;
+  thinkingLevelMap: Record<string, string>;
+}
+
+/** OpenCode models that are a maker's model `id` under another ID. */
+export interface ThinkingAlias extends Grounds {
+  maker: string;
+  id: string;
+  models: string[];
+}
+
+export interface ThinkingData {
+  overrides: ThinkingOverride[];
+  aliases: ThinkingAlias[];
+}
 
 /**
- * `model` with its maker's `thinkingLevelMap` and `forceAdaptiveThinking` in
- * place of the carried-over ones, a map that the maker lacks included. Nothing
- * else of the maker's entry is taken.
+ * `models` with the overrides of `provider` applied to their thinking maps. It
+ * fails when the entry is gone, or when the pin has come to name a level that
+ * an override also names: the override must then be looked at again.
+ */
+export function withThinkingOverrides(
+  provider: string,
+  models: CatalogModel[],
+  overrides: readonly ThinkingOverride[],
+): CatalogModel[] {
+  let result = models;
+  for (const override of overrides.filter((entry) => entry.provider === provider)) {
+    const at = `thinking.json, ${provider}/${override.id}`;
+    const found = result.find((model) => model.id === override.id);
+    if (!found) throw new Error(`${at}: no such model to override`);
+    const map = (found.thinkingLevelMap ?? {}) as Record<string, string | null>;
+    for (const level of Object.keys(override.thinkingLevelMap)) {
+      if (typeof map[level] === 'string')
+        throw new Error(`${at}: the pin names ${level} now; check the override and drop it`);
+    }
+    const thinkingLevelMap = { ...map, ...override.thinkingLevelMap };
+    result = result.map((model) => (model === found ? { ...found, thinkingLevelMap } : model));
+  }
+  return result;
+}
+
+/** Fails on an entry without its grounds, or one that points at nothing. */
+export function checkThinking(
+  thinking: ThinkingData,
+  providers: readonly string[],
+  models: (provider: string) => CatalogModel[],
+): void {
+  for (const entry of [...thinking.overrides, ...thinking.aliases]) {
+    const at = `thinking.json, ${entry.id}`;
+    if (
+      !entry.reason ||
+      !entry.evidence?.length ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(entry.checked ?? '')
+    )
+      throw new Error(`${at}: a reason, evidence and the date it was checked are required`);
+  }
+  for (const { provider } of thinking.overrides) {
+    if (!providers.includes(provider))
+      throw new Error(`thinking.json: ${provider} is not a pinned provider`);
+  }
+  for (const { maker, id } of thinking.aliases) {
+    if (!models(maker).some((model) => model.id === id))
+      throw new Error(`thinking.json: the alias target ${maker}/${id} is gone`);
+  }
+}
+
+/**
+ * The makers whose own request format OpenCode takes. An OpenCode model that a
+ * maker's pinned catalog lists under the same ID and API takes the maker's
+ * thinking settings, so a new model needs no list here.
+ */
+const THINKING_MAKERS = ['anthropic', 'openai', 'deepseek'] as const;
+
+/** The `compat` flags that say how thinking is asked for. */
+const THINKING_FLAGS = ['forceAdaptiveThinking', 'thinkingFormat'] as const;
+
+/**
+ * `model` with its maker's thinking settings: the `thinkingLevelMap` in place
+ * of the carried-over one, a map that the maker lacks included, and the
+ * thinking flags of `compat`. Nothing else of the maker's entry is taken.
  */
 function withMakerThinking(
   model: Record<string, unknown>,
   models: (provider: string) => CatalogModel[],
+  aliases: readonly ThinkingAlias[],
 ): Record<string, unknown> {
-  const source = THINKING_MAKERS.flatMap((maker) => models(maker)).find(
-    (own) => own.id === model.id && own.api === model.api,
-  );
+  const alias = aliases.find((entry) => entry.models.includes(String(model.id)));
+  const id = alias?.id ?? model.id;
+  const makers = alias ? [alias.maker] : THINKING_MAKERS;
+  const source = makers
+    .flatMap((maker) => models(maker))
+    .find((own) => own.id === id && own.api === model.api);
   if (!source) return model;
   const result = { ...model };
   if (source.thinkingLevelMap) result.thinkingLevelMap = source.thinkingLevelMap;
   else delete result.thinkingLevelMap;
-  const flags = source.compat as { forceAdaptiveThinking?: boolean } | undefined;
-  if (flags?.forceAdaptiveThinking)
-    result.compat = { ...(model.compat as object), forceAdaptiveThinking: true };
+  const compat = (source.compat ?? {}) as Record<string, unknown>;
+  const flags = THINKING_FLAGS.filter((key) => compat[key]).map((key) => [key, compat[key]]);
+  if (flags.length) result.compat = { ...(model.compat as object), ...Object.fromEntries(flags) };
   return result;
 }
 
@@ -200,10 +284,14 @@ export function snapshot(
   providers: readonly string[],
   models: (provider: string) => CatalogModel[],
   openCode: Record<string, CatalogModel[]> = readPin(openCodePath).providers,
+  thinking: ThinkingData = { overrides: [], aliases: [] },
 ): string {
+  checkThinking(thinking, providers, models);
+  const own = (provider: string) =>
+    withThinkingOverrides(provider, models(provider), thinking.overrides);
   const kept: Record<string, Record<string, unknown>[]> = {};
   for (const provider of [...new Set([...providers, ...Object.keys(openCode)])].sort()) {
-    const entries = openCode[provider] ?? models(provider);
+    const entries = openCode[provider] ?? own(provider);
     const legacy = new Map(models(provider).map((model) => [String(model.id), model]));
     if (!entries.length || !entries.every((model) => SUPPORTED_APIS.has(model.api))) continue;
     kept[provider] = entries.map(({ cost, ...rest }) => {
@@ -217,7 +305,10 @@ export function snapshot(
               key === 'compat' ? { ...(old[key] as object), ...(model[key] as object) } : old[key];
         }
       }
-      return moveBaseUrl(provider, openCode[provider] ? withMakerThinking(model, models) : model);
+      return moveBaseUrl(
+        provider,
+        openCode[provider] ? withMakerThinking(model, own, thinking.aliases) : model,
+      );
     });
   }
   return `${JSON.stringify({ piAi: version, providers: kept })}\n`;
@@ -248,11 +339,17 @@ if (import.meta.main) {
   const retained = readPin(pinPath('retained.json')).groups as RetainedGroup[];
   const version = providerPin.version as string;
   checkRetained(retained, Object.keys(providerPin.providers));
-  const text = snapshot(version, Object.keys(providerPin.providers), (provider) => {
-    const pinned = providerPin.providers[provider] as CatalogModel[] | undefined;
-    if (!pinned) return compatPin.providers[provider] ?? [];
-    return withRetained(provider, pinned.map(withInstructionRole), retained);
-  });
+  const text = snapshot(
+    version,
+    Object.keys(providerPin.providers),
+    (provider) => {
+      const pinned = providerPin.providers[provider] as CatalogModel[] | undefined;
+      if (!pinned) return compatPin.providers[provider] ?? [];
+      return withRetained(provider, pinned.map(withInstructionRole), retained);
+    },
+    readPin(openCodePath).providers,
+    readPin(pinPath('thinking.json')) as ThinkingData,
+  );
   if (process.argv.includes('--check')) {
     let current = '';
     try {
