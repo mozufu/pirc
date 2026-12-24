@@ -80,7 +80,7 @@ class NativeMarkdown extends StatefulWidget {
         md.Document(
           blockSyntaxes: _NativeMarkdownState._blockSyntaxes,
           inlineSyntaxes: _NativeMarkdownState._inlineSyntaxes,
-          extensionSet: md.ExtensionSet.gitHubFlavored,
+          extensionSet: nativeGitHubFlavored,
           encodeHtml: false,
         ).parseLines(const LineSplitter().convert(source)),
       );
@@ -103,7 +103,7 @@ class NativeMarkdown extends StatefulWidget {
                 md.Document(
                   blockSyntaxes: [NativeInlineBlockSyntax(references)],
                   inlineSyntaxes: _NativeMarkdownState._inlineSyntaxes,
-                  extensionSet: md.ExtensionSet.gitHubFlavored,
+                  extensionSet: nativeGitHubFlavored,
                   encodeHtml: false,
                 ).parseLines(const LineSplitter().convert(cell.source)),
               ),
@@ -361,7 +361,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           ? [NativeInlineBlockSyntax(linkReferences)]
           : _blockSyntaxes,
       inlineSyntaxes: _inlineSyntaxes,
-      extensionSet: md.ExtensionSet.gitHubFlavored,
+      extensionSet: nativeGitHubFlavored,
       encodeHtml: false,
     );
     final nodes = document.parseLines(const LineSplitter().convert(source));
@@ -986,7 +986,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       return cached;
     }
     final blocks = md.Document(
-      extensionSet: md.ExtensionSet.gitHubFlavored,
+      extensionSet: nativeGitHubFlavored,
       blockSyntaxes: _blockSyntaxes,
       encodeHtml: false,
     ).parseLines(value.split('\n')).whereType<md.Element>().toList();
@@ -1147,7 +1147,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       parsedNodes: parsedNodes,
       parseRevision: parseRevision,
       reportParse: reportParse,
-      extensionSet: md.ExtensionSet.gitHubFlavored,
+      extensionSet: nativeGitHubFlavored,
       blockSyntaxes: inlineOnly
           ? [NativeInlineBlockSyntax(linkReferences)]
           : _blockSyntaxes,

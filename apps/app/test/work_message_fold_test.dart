@@ -91,6 +91,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a malformed Markdown table leaves the message readable', (
+    tester,
+  ) async {
+    await _size(tester);
+    const content =
+        'Before the table.\n\n'
+        '| Name | Qty | Price |\n|---|---|\n| apple | 3 | 1.20 |\n\n'
+        'After the table.';
+    await tester.pumpWidget(
+      _app(
+        WorkTimeline(
+          messages: [_assistant('table', content)],
+          sessionId: 'table',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(find.byType(Table), findsNothing);
+    for (final text in [
+      'Before the table.',
+      '| Name | Qty | Price |',
+      '| apple | 3 | 1.20 |',
+      'After the table.',
+    ]) {
+      expect(
+        find.textContaining(text, findRichText: true),
+        findsOneWidget,
+        reason: 'message is missing "$text"',
+      );
+    }
+  });
+
   testWidgets('a narrow conversation height lowers the line limit', (
     tester,
   ) async {

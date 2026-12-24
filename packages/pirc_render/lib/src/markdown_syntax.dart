@@ -87,6 +87,18 @@ class NativeTableElement extends md.Element {
   final List<List<NativeTableCell>> rows;
 }
 
+/// GFM extensions without the stock table syntax. Parsers register
+/// [NativeTableSyntax] instead; keeping both makes a delimiter row whose cell
+/// count differs from the header alternate between them without advancing,
+/// instead of falling back to a paragraph.
+final nativeGitHubFlavored = md.ExtensionSet(
+  List<md.BlockSyntax>.unmodifiable([
+    for (final syntax in md.ExtensionSet.gitHubFlavored.blockSyntaxes)
+      if (syntax is! md.TableSyntax) syntax,
+  ]),
+  md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+);
+
 class NativeTableSyntax extends md.TableSyntax {
   const NativeTableSyntax();
   @override

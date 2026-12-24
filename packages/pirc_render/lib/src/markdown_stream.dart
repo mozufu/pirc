@@ -45,7 +45,7 @@ int nativeStableBlockEnd(String source, [int from = 0]) {
   }
   final probe = _BoundaryProbe();
   final document = md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
+    extensionSet: nativeGitHubFlavored,
     blockSyntaxes: [
       probe,
       const NativeHeadingSyntax(),
@@ -74,7 +74,7 @@ int nativeStableBlockEnd(String source, [int from = 0]) {
 /// the mutable tail; a fully closed container can be cached normally.
 bool _htmlScopeClosed(String source) {
   final nodes = md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
+    extensionSet: nativeGitHubFlavored,
     blockSyntaxes: const [
       NativeHtmlBlockSyntax(),
       NativeHeadingSyntax(),

@@ -24,7 +24,7 @@ Map<String, MarkdownPaddingBuilder> cursorPlacement(String source) =>
 /// Callers may keep the immutable placement while the tail source is unchanged.
 NativeCursorPlacement? nativeCursorPlacement(String source) {
   final document = md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
+    extensionSet: nativeGitHubFlavored,
     blockSyntaxes: const [
       NativeHeadingSyntax(),
       NativeMathBlockSyntax(),
