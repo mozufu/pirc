@@ -79,17 +79,18 @@ expression: t.into_value()
           "models": {
             "count": 39,
             "first": {
-              "contextWindow": 400000,
-              "id": "chat-latest",
+              "contextWindow": 272000,
+              "id": "gpt-6.2-sol",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 128000,
-              "name": "Chat Latest",
+              "name": "GPT-6.2 Sol",
               "reasoning": true
             },
             "ids": [
+              "gpt-6.2-sol",
               "chat-latest",
               "gpt-4.1",
               "gpt-4.1-mini",
@@ -123,7 +124,6 @@ expression: t.into_value()
               "gpt-6.1-terra-healthcare",
               "gpt-6.2-astra",
               "gpt-6.2-astra-healthcare",
-              "gpt-6.2-sol",
               "gpt-6.2-sol-healthcare",
               "gpt-6.3-astra",
               "gpt-6.3-astra-healthcare",
@@ -142,16 +142,17 @@ expression: t.into_value()
             "count": 18,
             "first": {
               "contextWindow": 1000000,
-              "id": "claude-fable-5",
+              "id": "claude-opus-5-6",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 128000,
-              "name": "Claude Fable 5",
+              "name": "Claude Opus 5.6",
               "reasoning": true
             },
             "ids": [
+              "claude-opus-5-6",
               "claude-fable-5",
               "claude-fable-5-1",
               "claude-fable-5-2",
@@ -165,7 +166,6 @@ expression: t.into_value()
               "claude-opus-4-8",
               "claude-opus-5",
               "claude-opus-5-5",
-              "claude-opus-5-6",
               "claude-sonnet-4-6",
               "claude-sonnet-5",
               "claude-sonnet-5-5",
@@ -183,16 +183,17 @@ expression: t.into_value()
             "count": 452,
             "first": {
               "contextWindow": 1000000,
-              "id": "~anthropic/claude-fable-latest",
+              "id": "anthropic/claude-opus-5.6",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 128000,
-              "name": "Anthropic: Claude Fable Latest",
+              "name": "Anthropic: Claude Opus 5.6",
               "reasoning": true
             },
             "ids": [
+              "anthropic/claude-opus-5.6",
               "~anthropic/claude-fable-latest",
               "~anthropic/claude-haiku-latest",
               "~anthropic/claude-opus-latest",
@@ -212,7 +213,6 @@ expression: t.into_value()
               "anthropic/claude-opus-4.8",
               "anthropic/claude-opus-5",
               "anthropic/claude-opus-5.5",
-              "anthropic/claude-opus-5.6",
               "anthropic/claude-sonnet-4.5",
               "anthropic/claude-sonnet-4.6",
               "anthropic/claude-sonnet-5",
@@ -687,21 +687,21 @@ expression: t.into_value()
           "models": {
             "count": 4,
             "first": {
-              "contextWindow": 1000000,
-              "id": "grok-4.3",
+              "contextWindow": 500000,
+              "id": "grok-4.7",
               "input": [
                 "text",
                 "image"
               ],
-              "maxTokens": 30000,
-              "name": "Grok 4.3",
+              "maxTokens": 500000,
+              "name": "Grok 4.7",
               "reasoning": true
             },
             "ids": [
+              "grok-4.7",
               "grok-4.3",
               "grok-4.5",
-              "grok-4.6",
-              "grok-4.7"
+              "grok-4.6"
             ]
           },
           "name": "xAI"
@@ -768,17 +768,17 @@ expression: t.into_value()
           "models": {
             "count": 73,
             "first": {
-              "contextWindow": 1048576,
-              "id": "accounts/fireworks/models/deepseek-v4p1-flash",
+              "contextWindow": 1048573,
+              "id": "accounts/fireworks/models/glm-5p3",
               "input": [
-                "text",
-                "image"
+                "text"
               ],
-              "maxTokens": 384000,
-              "name": "DeepSeek V4.1 Flash",
+              "maxTokens": 262144,
+              "name": "GLM 5.3",
               "reasoning": true
             },
             "ids": [
+              "accounts/fireworks/models/glm-5p3",
               "accounts/fireworks/models/deepseek-v4p1-flash",
               "accounts/fireworks/models/deepseek-v4p1-flash-1017",
               "accounts/fireworks/models/deepseek-v4p1-flash-1214",
@@ -825,7 +825,6 @@ expression: t.into_value()
               "accounts/fireworks/routers/nemotron-lightning-3p5-30b-a3b-spot",
               "accounts/fireworks/routers/qwen-max-latest",
               "accounts/fireworks/routers/qwen4-max-spot",
-              "accounts/fireworks/models/glm-5p3",
               "accounts/fireworks/models/glm-5p3-flash",
               "accounts/fireworks/models/kimi-k3",
               "accounts/fireworks/models/kimi-k3p1-pro",
@@ -865,15 +864,16 @@ expression: t.into_value()
             "count": 97,
             "first": {
               "contextWindow": 1048576,
-              "id": "Amazon-FMR/Ergo",
+              "id": "zai-org/GLM-5.3",
               "input": [
                 "text"
               ],
               "maxTokens": 131072,
-              "name": "Ergo 1.0",
+              "name": "GLM-5.3",
               "reasoning": true
             },
             "ids": [
+              "zai-org/GLM-5.3",
               "Amazon-FMR/Ergo",
               "CohereLabs/c4ai-command-a-03-2025",
               "CohereLabs/c4ai-command-r-08-2024",
@@ -966,7 +966,6 @@ expression: t.into_value()
               "zai-org/GLM-4.7-Flash",
               "zai-org/GLM-5",
               "zai-org/GLM-5.2",
-              "zai-org/GLM-5.3",
               "zai-org/GLM-5.3-Flash",
               "deepseek-ai/DeepSeek-R1-0528",
               "google/gemma-3-4b-it",
@@ -981,6 +980,17 @@ expression: t.into_value()
           "catalog": true,
           "id": "kimi-coding",
           "models": [
+            {
+              "contextWindow": 1048576,
+              "id": "k3.1-pro",
+              "input": [
+                "text",
+                "image"
+              ],
+              "maxTokens": 1048576,
+              "name": "Kimi K3.1 Pro",
+              "reasoning": true
+            },
             {
               "contextWindow": 1048576,
               "id": "k3",
@@ -1001,17 +1011,6 @@ expression: t.into_value()
               ],
               "maxTokens": 262144,
               "name": "Kimi K3-256K",
-              "reasoning": true
-            },
-            {
-              "contextWindow": 1048576,
-              "id": "k3.1-pro",
-              "input": [
-                "text",
-                "image"
-              ],
-              "maxTokens": 1048576,
-              "name": "Kimi K3.1 Pro",
               "reasoning": true
             },
             {
@@ -1059,22 +1058,21 @@ expression: t.into_value()
             "count": 7,
             "first": {
               "contextWindow": 1000000,
-              "id": "DeepSeek-Flash",
+              "id": "MiniMax-M4",
               "input": [
                 "text",
                 "image"
               ],
-              "maxTokens": 393216,
-              "name": "DeepSeek V4.1 Flash 1214",
+              "maxTokens": 262144,
               "reasoning": true
             },
             "ids": [
+              "MiniMax-M4",
               "DeepSeek-Flash",
               "MiniMax-M2.7",
               "MiniMax-M2.7-highspeed",
               "MiniMax-M3",
               "MiniMax-M3.1-Flash",
-              "MiniMax-M4",
               "MiniMax-M4-Highspeed"
             ]
           },
@@ -1089,22 +1087,21 @@ expression: t.into_value()
             "count": 7,
             "first": {
               "contextWindow": 1000000,
-              "id": "DeepSeek-Flash",
+              "id": "MiniMax-M4",
               "input": [
                 "text",
                 "image"
               ],
-              "maxTokens": 393216,
-              "name": "DeepSeek V4.1 Flash 1214",
+              "maxTokens": 262144,
               "reasoning": true
             },
             "ids": [
+              "MiniMax-M4",
               "DeepSeek-Flash",
               "MiniMax-M2.7",
               "MiniMax-M2.7-highspeed",
               "MiniMax-M3",
               "MiniMax-M3.1-Flash",
-              "MiniMax-M4",
               "MiniMax-M4-Highspeed"
             ]
           },
@@ -1118,22 +1115,22 @@ expression: t.into_value()
           "models": {
             "count": 6,
             "first": {
-              "contextWindow": 262144,
-              "id": "kimi-k2.6",
+              "contextWindow": 1048576,
+              "id": "kimi-k3.1-pro",
               "input": [
                 "text",
                 "image"
               ],
-              "maxTokens": 262144,
-              "name": "Kimi K2.6",
+              "maxTokens": 1048576,
+              "name": "Kimi K3.1 Pro",
               "reasoning": true
             },
             "ids": [
+              "kimi-k3.1-pro",
               "kimi-k2.6",
               "kimi-k2.7-code",
               "kimi-k2.7-code-highspeed",
               "kimi-k3",
-              "kimi-k3.1-pro",
               "kimi-k3.1-pro-highspeed"
             ]
           },
@@ -1147,22 +1144,22 @@ expression: t.into_value()
           "models": {
             "count": 6,
             "first": {
-              "contextWindow": 262144,
-              "id": "kimi-k2.6",
+              "contextWindow": 1048576,
+              "id": "kimi-k3.1-pro",
               "input": [
                 "text",
                 "image"
               ],
-              "maxTokens": 262144,
-              "name": "Kimi K2.6",
+              "maxTokens": 1048576,
+              "name": "Kimi K3.1 Pro",
               "reasoning": true
             },
             "ids": [
+              "kimi-k3.1-pro",
               "kimi-k2.6",
               "kimi-k2.7-code",
               "kimi-k2.7-code-highspeed",
               "kimi-k3",
-              "kimi-k3.1-pro",
               "kimi-k3.1-pro-highspeed"
             ]
           },
@@ -1176,20 +1173,21 @@ expression: t.into_value()
           "models": {
             "count": 32,
             "first": {
-              "contextWindow": 1048576,
-              "id": "beam-contributor",
+              "contextWindow": 1000000,
+              "id": "deepseek-v4.1-flash",
               "input": [
-                "text"
+                "text",
+                "image"
               ],
-              "maxTokens": 131072,
-              "name": "Beam Contributor",
+              "maxTokens": 384000,
+              "name": "DeepSeek V4.1 Flash 1214",
               "reasoning": true
             },
             "ids": [
+              "deepseek-v4.1-flash",
               "beam-contributor",
               "claude-haiku-5-5",
               "deepseek-v4-pro",
-              "deepseek-v4.1-flash",
               "deepseek-v4.1-flash-fast",
               "glm-5.3",
               "glm-5.3-fast",
@@ -1230,16 +1228,18 @@ expression: t.into_value()
           "models": {
             "count": 83,
             "first": {
-              "contextWindow": 1048576,
-              "id": "amazon-ergo-1.0",
+              "contextWindow": 1000000,
+              "id": "deepseek-v4.1-flash",
               "input": [
-                "text"
+                "text",
+                "image"
               ],
-              "maxTokens": 131072,
-              "name": "Amazon Ergo 1.0",
+              "maxTokens": 384000,
+              "name": "DeepSeek V4.1 Flash 1214",
               "reasoning": true
             },
             "ids": [
+              "deepseek-v4.1-flash",
               "amazon-ergo-1.0",
               "big-pickle",
               "claude-fable-5",
@@ -1259,7 +1259,6 @@ expression: t.into_value()
               "claude-sonnet-5-5",
               "claude-sonnet-5-6",
               "deepseek-v4-pro",
-              "deepseek-v4.1-flash",
               "deepseek-v4.1-flash-fast",
               "deepseek-v4.1-flash-free",
               "deepseek-v4.1-flash-ultra-fast",
@@ -1335,16 +1334,18 @@ expression: t.into_value()
           "models": {
             "count": 339,
             "first": {
-              "contextWindow": 40960,
-              "id": "alibaba/qwen-3-14b",
+              "contextWindow": 1000000,
+              "id": "anthropic/claude-opus-5.6",
               "input": [
-                "text"
+                "text",
+                "image"
               ],
-              "maxTokens": 16384,
-              "name": "Qwen3-14B",
+              "maxTokens": 128000,
+              "name": "Claude Opus 5.6",
               "reasoning": true
             },
             "ids": [
+              "anthropic/claude-opus-5.6",
               "alibaba/qwen-3-14b",
               "alibaba/qwen-3-30b",
               "alibaba/qwen-3-32b",
@@ -1400,7 +1401,6 @@ expression: t.into_value()
               "anthropic/claude-opus-5.5",
               "anthropic/claude-opus-5.5-batch",
               "anthropic/claude-opus-5.5-fast",
-              "anthropic/claude-opus-5.6",
               "anthropic/claude-opus-5.6-batch",
               "anthropic/claude-sonnet-4.5",
               "anthropic/claude-sonnet-4.6",
@@ -1697,18 +1697,18 @@ expression: t.into_value()
             "count": 4,
             "first": {
               "contextWindow": 1048576,
-              "id": "mimo-v2.6-flash",
+              "id": "mimo-v2.6-pro",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 131072,
-              "name": "MiMo-V2.6-Flash",
+              "name": "MiMo-V2.6-Pro",
               "reasoning": true
             },
             "ids": [
-              "mimo-v2.6-flash",
               "mimo-v2.6-pro",
+              "mimo-v2.6-flash",
               "mimo-v2.6-pro-ultraspeed",
               "mimo-v2.5-pro-ultraspeed"
             ]
@@ -1724,18 +1724,18 @@ expression: t.into_value()
             "count": 3,
             "first": {
               "contextWindow": 1048576,
-              "id": "mimo-v2.6-flash",
+              "id": "mimo-v2.6-pro",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 131072,
-              "name": "MiMo-V2.6-Flash",
+              "name": "MiMo-V2.6-Pro",
               "reasoning": true
             },
             "ids": [
-              "mimo-v2.6-flash",
               "mimo-v2.6-pro",
+              "mimo-v2.6-flash",
               "mimo-v2.6-pro-ultraspeed"
             ]
           },
@@ -1750,18 +1750,18 @@ expression: t.into_value()
             "count": 3,
             "first": {
               "contextWindow": 1048576,
-              "id": "mimo-v2.6-flash",
+              "id": "mimo-v2.6-pro",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 131072,
-              "name": "MiMo-V2.6-Flash",
+              "name": "MiMo-V2.6-Pro",
               "reasoning": true
             },
             "ids": [
-              "mimo-v2.6-flash",
               "mimo-v2.6-pro",
+              "mimo-v2.6-flash",
               "mimo-v2.6-pro-ultraspeed"
             ]
           },
@@ -1776,18 +1776,18 @@ expression: t.into_value()
             "count": 3,
             "first": {
               "contextWindow": 1048576,
-              "id": "mimo-v2.6-flash",
+              "id": "mimo-v2.6-pro",
               "input": [
                 "text",
                 "image"
               ],
               "maxTokens": 131072,
-              "name": "MiMo-V2.6-Flash",
+              "name": "MiMo-V2.6-Pro",
               "reasoning": true
             },
             "ids": [
-              "mimo-v2.6-flash",
               "mimo-v2.6-pro",
+              "mimo-v2.6-flash",
               "mimo-v2.6-pro-ultraspeed"
             ]
           },
@@ -1802,18 +1802,19 @@ expression: t.into_value()
             "count": 3,
             "first": {
               "contextWindow": 1000000,
-              "id": "glm-5.3",
+              "id": "glm-5.4",
               "input": [
-                "text"
+                "text",
+                "image"
               ],
               "maxTokens": 131072,
-              "name": "GLM-5.3",
+              "name": "GLM-5.4",
               "reasoning": true
             },
             "ids": [
+              "glm-5.4",
               "glm-5.3",
-              "glm-5.3-flash",
-              "glm-5.4"
+              "glm-5.3-flash"
             ]
           },
           "name": "Z.ai Coding Plan"
