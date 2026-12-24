@@ -217,3 +217,27 @@ lands with its test.
    notice fails, the next automatic install is not refused silently.
 
 **Done when:** each item has its test, or the owner accepts it with a reason.
+
+### Web performance, from M11 step 14
+
+Found on 2026-12-24 on an Apple M4 (headless Chrome 159, release bundle
+`0.11.0-dev.2`, `scripts/e2e/web-perf.mjs`). None of these is measured on a phone.
+Traces are not committed; each run keeps one for every window with a task over
+50 ms. The owner decides for each item whether it is accepted or fixed here. Jank
+while typing or with the keyboard is not listed here: it blocks 0.11.0 and is in
+[roadmap.md](roadmap.md), M11 step 14.
+
+7. Where the browser's language is not Traditional Chinese and the app's is, every
+   font slice loads in the background and each registration lays all text out again.
+   Switching an English browser to Chinese: about 95 tasks over 50 ms (the longest
+   84 ms) and about 200 font files. Rerun:
+   `node scripts/e2e/web-perf.mjs --target desktop --locales en`.
+8. In the English interface, Chinese messages make the engine fetch Simplified
+   Chinese, Korean and Japanese fallback slices while the user scrolls and types:
+   frames of 40 to 60 ms, and one of 275 ms in one of three passes (cause not found;
+   the task is all script). Rerun as for item 7.
+9. The service worker copies both CanvasKit builds after the first frame, and a
+   browser uses only one. The copy is 12.8 MB compressed, `main.dart.js` included.
+10. The search field's cancel button is measured with a text style that lacks the
+    theme's fallback families (`apps/app/lib/src/search_scaffold.dart`). Read in the
+    code, not measured; the same class of defect as the composer's, fixed in step 14.

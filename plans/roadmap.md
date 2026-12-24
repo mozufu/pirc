@@ -2218,6 +2218,68 @@ styled components, open menus and sheets in tests, both ARB files.
       Changes: none to the API, node protocol or schema.
       Deletes: nothing.
 
+    **Measured on a Mac (2026-12-24); not accepted. The owner's phone run is open.**
+    - Built: `scripts/e2e/web-perf.mjs` with a desktop, an emulated and an Android
+      target ([scripts/e2e/README.md](../scripts/e2e/README.md), "Web performance",
+      has the method and the owner's steps). The Android target has not run on a
+      phone.
+    - Fixed: the pot and group composer measured the draft without the theme's
+      fallback families, which cost one frame of about 120 ms while typing.
+    - Conditions: Mac16,12 (Apple M4, 32 GB), macOS 15.7.7, headless Chrome
+      159.0.8154.113 drawing on the GPU at 60 Hz, bundle `0.11.0-dev.2` of commit
+      `424cd5b51`, servers on the same machine, 3 passes per language, 44 messages.
+      "Emulated" is a 384x760 touch viewport with the CPU slowed 4 times and the
+      keyboard imitated by a shorter viewport: it is not a phone. Other programs
+      used 2.2 to 2.5 cores during the desktop passes (macOS media analysis) and
+      0.1 to 1 core during the emulated ones. The desktop passes ran before the
+      script's fixes for the phone layout, which do not change what they measure.
+    - Start of the Chinese UI, first frame / first usable: desktop cold 0.74 / 1.49 s,
+      warm 0.19 / 0.79 s; emulated cold 1.83 / 4.86 s, warm 0.52 / 2.96 s. A cold
+      start transfers 22.1 MB, of which 12.8 MB is the service worker's copy made
+      after the first frame; a warm start 1.2 MB.
+    - Frames of the Chinese UI in ms, as mean/max. "Work" is the main thread's time
+      for a frame, "interval" the time between frames. Means are the median pass,
+      maxima the worst of all passes.
+
+      | Scenario              | Desktop work | Desktop interval | Emulated work | Emulated interval |
+      | --------------------- | ------------ | ---------------- | ------------- | ----------------- |
+      | Work scrolling        | 4.6/18       | 16.7/17          | 7.8/89        | 17.6/83           |
+      | Work typing           | 9.6/18       | 16.8/33          | 9.8/25        | 16.7/17           |
+      | Work keyboard         | none         | none             | 10.9/93       | 17.7/83           |
+      | Reply streams         | 4.8/29       | 16.7/33          | 10.4/71       | 17.6/67           |
+      | Typing new characters | 22.4/122     | 20.4/117         | 99.2/500      | 51.9/600          |
+      | Thread scrolling      | 4.4/14       | 16.7/17          | 4.0/26        | 16.7/17           |
+      | Thread typing         | 7.0/17       | 16.7/33          | 7.0/12        | 16.7/17           |
+      | Thread keyboard       | none         | none             | 10.7/111      | 18.0/100          |
+      | Language switch       | 6.0/41       | 16.7/33          | 17.3/120      | 17.9/117          |
+
+    - Pass line read as work (mean at most 16 ms, no task over 50 ms): desktop passes
+      all but typing new characters; emulated passes only Work typing, thread
+      scrolling and thread typing. Read as interval, nothing passes on a 60 Hz
+      screen: the mean of a perfect run is 16.7 ms. Phone: not measured.
+    - **Open, blocks 0.11.0 (jank while typing).** A browser set to Traditional
+      Chinese loads only the UI's font slices. The first character from another
+      slice makes the engine fetch it, register every font again and lay all text
+      out: one frame of 116 to 126 ms on the desktop, up to 535 ms slowed 4 times.
+      Spikes, none committed (desktop, 3 runs each):
+      - loading every slice at start: no slow frame while typing, but 85 to 101 long
+        tasks (about 10 s in total) in the first 21 s, and about 53 s of long tasks
+        in the first minute when slowed 4 times. Not usable;
+      - `flutter build web --wasm`: first frame 0.21 s instead of 0.58 s, no long
+        task while typing, and two of 51 to 56 ms when slowed 4 times, with or
+        without the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`
+        headers. It is not ready to ship as built: the service worker's list has no
+        `main.dart.wasm` or Skwasm files, and no Web check has run on such a build;
+      - fewer font families (needs merged font files) and pruning `canvaskit/` (a
+        browser downloads one variant) were not tried.
+    - **Open, the phone decides (keyboard and scrolling).** A frame at a keyboard
+      open or close is the rebuild and layout of the visible messages: about 30 ms
+      of script in the thread unthrottled, and up to 93 ms (session) and 111 ms
+      (thread) slowed 4 times. A CPU profile of the thread shows no single slow
+      function of the app's own. The first frames of a scroll reach 89 ms slowed
+      4 times.
+    - What is not a blocker is in [polish.md](polish.md), Step 4, items 7 to 10.
+
 15. **Pre-releases `0.11.0-dev.3` and `0.11.0-dev.4` for device tests (owner).**
     Moved here from M10 (2026-12-18). The owner publishes them with
     [releasing.md](../docs/development/releasing.md); an agent prepares the version
