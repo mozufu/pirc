@@ -206,12 +206,11 @@ Map<String, Object?> _preset(
   'models': <Object?>[],
 };
 
-/// Picks [name] in the Add provider dialog, finds its models and saves; the
-/// body that was posted.
-Future<Object?> _addProvider(
+/// Opens the Add provider dialog against a Gateway that lists [presets] and
+/// finds the models [found].
+Future<FakeGateway> _openAddProvider(
   WidgetTester tester, {
   required List<Map<String, Object?>> presets,
-  required String name,
   required List<Map<String, Object?>> found,
 }) async {
   final g = await _page(tester, (g) {
@@ -222,12 +221,14 @@ Future<Object?> _addProvider(
   });
   await tester.tap(find.text('Add a provider'));
   await tester.pumpAndSettle();
-  await _pickPreset(tester, name);
+  return g;
+}
+
+Future<void> _findAndSave(WidgetTester tester) async {
   await tester.tap(find.text('Find models'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Save'));
   await tester.pumpAndSettle();
-  return g.sent('POST', '/api/providers').single.json;
 }
 
 Future<void> _pickPreset(WidgetTester tester, String name) async {
@@ -240,10 +241,9 @@ Future<void> _pickPreset(WidgetTester tester, String name) async {
 void main() {
   group('adding a provider', () {
     appTest('saves every model field discovery found', (tester) async {
-      final body = await _addProvider(
+      final g = await _openAddProvider(
         tester,
         presets: [_preset('openrouter', 'OpenRouter', catalog: true)],
-        name: 'OpenRouter',
         found: [
           {
             'id': 'maker/listed',
@@ -257,7 +257,11 @@ void main() {
           {'id': 'maker/unlisted', 'known': false},
         ],
       );
-      expect((body! as Map)['models'], [
+      await _pickPreset(tester, 'OpenRouter');
+      await _findAndSave(tester);
+      final body = g.sent('POST', '/api/providers').single.json! as Map;
+      expect(body['preset'], 'openrouter');
+      expect(body['models'], [
         {
           'id': 'maker/listed',
           'name': 'Listed',
@@ -275,10 +279,9 @@ void main() {
     appTest('saves an output limit that leaves room for the request', (
       tester,
     ) async {
-      final body = await _addProvider(
+      final g = await _openAddProvider(
         tester,
         presets: [_preset('xai', 'xAI', catalog: true)],
-        name: 'xAI',
         found: [
           {'id': 'whole', 'contextWindow': 500000, 'maxTokens': 500000},
           {'id': 'half', 'contextWindow': 131072, 'maxTokens': 65536},
@@ -292,7 +295,10 @@ void main() {
           {'id': 'huge', 'contextWindow': 100000000, 'maxTokens': 20000000},
         ],
       );
-      expect((body! as Map)['models'], [
+      await _pickPreset(tester, 'xAI');
+      await _findAndSave(tester);
+      final body = g.sent('POST', '/api/providers').single.json! as Map;
+      expect(body['models'], [
         {'id': 'whole', 'contextWindow': 500000, 'maxTokens': 32000},
         {'id': 'half', 'contextWindow': 131072, 'maxTokens': 65536},
         {'id': 'most', 'contextWindow': 131072, 'maxTokens': 32000},
@@ -301,6 +307,43 @@ void main() {
         {'id': 'no-window', 'maxTokens': 32000},
         {'id': 'huge', 'contextWindow': 100000000, 'maxTokens': 32000},
       ]);
+    });
+
+    // The Gateway takes a preset only from its built-in catalog, which local
+    // servers are not in.
+    appTest('adds a local server without its preset or a key', (tester) async {
+      final g = await _openAddProvider(
+        tester,
+        presets: [
+          _preset('openai', 'OpenAI', catalog: true),
+          _preset('ollama', 'Ollama (local)', catalog: false, keyless: true),
+        ],
+        found: [
+          {'id': 'llama3:8b', 'known': false},
+        ],
+      );
+      // A key typed for another provider stays out of the local server's form.
+      await _pickPreset(tester, 'OpenAI');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'API key'),
+        'typed-for-openai',
+      );
+      await _pickPreset(tester, 'Ollama (local)');
+      expect(find.widgetWithText(TextField, 'API key'), findsNothing);
+      await _findAndSave(tester);
+
+      const connection = {
+        'api': 'openai-completions',
+        'baseUrl': 'http://localhost:11434/v1',
+      };
+      expect(g.sent('POST', '/api/providers/discover').single.json, connection);
+      expect(g.sent('POST', '/api/providers').single.json, {
+        ...connection,
+        'id': 'ollama',
+        'models': [
+          {'id': 'llama3:8b'},
+        ],
+      });
     });
   });
 
@@ -1265,6 +1308,7 @@ void main() {
             'api': 'openai-chat',
             'baseUrl': 'https://openrouter.ai/api/v1',
             'keyless': false,
+            'catalog': true,
           },
           {
             'id': 'local',
@@ -1272,6 +1316,7 @@ void main() {
             'api': 'openai-chat',
             'baseUrl': 'http://localhost:8080/v1',
             'keyless': true,
+            'catalog': false,
           },
         ];
         final g = await _page(tester, (g) {

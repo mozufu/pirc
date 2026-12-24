@@ -620,8 +620,13 @@ class _AddProviderState extends ConsumerState<_AddProvider> {
   Map<String, Object?> get _form => {
     'api': _preset!['api'],
     'baseUrl': _preset!['baseUrl'],
-    'preset': _preset!['id'],
-    if (_key.text.isNotEmpty) 'apiKey': _key.text,
+    // A preset is named for its built-in catalog. The Gateway refuses the name
+    // of one without, which the local servers are.
+    if (_preset!['catalog'] == true) 'preset': _preset!['id'],
+    // A local server has no key field, so a key typed for another provider
+    // does not go to it.
+    if (_preset!['keyless'] != true && _key.text.isNotEmpty)
+      'apiKey': _key.text,
   };
 
   Future<void> _discover() async {

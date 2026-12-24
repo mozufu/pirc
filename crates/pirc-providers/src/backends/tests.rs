@@ -362,6 +362,83 @@ async fn omitted_limits_and_input_of_a_catalog_model_come_from_the_catalog() {
     );
 }
 
+/// The app adds a local server with its wire API and base URL alone: the
+/// local presets have no catalog, and the server needs no key.
+#[tokio::test]
+async fn a_local_server_is_added_without_a_preset_or_a_key() {
+    use axum::extract::State;
+    use axum::http::{HeaderMap, Uri, header};
+
+    type Seen = Arc<std::sync::Mutex<Vec<(String, String)>>>;
+    let seen = Seen::default();
+    let app = axum::Router::new()
+        .fallback(
+            |State(seen): State<Seen>, uri: Uri, headers: HeaderMap| async move {
+                let authorization = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                seen.lock()
+                    .unwrap()
+                    .push((uri.path().to_owned(), authorization));
+                if uri.path() == "/v1/models" {
+                    return (
+                        [(header::CONTENT_TYPE, "application/json")],
+                        r#"{"object":"list","data":[{"id":"llama3:8b","object":"model"}]}"#,
+                    );
+                }
+                (
+                    [(header::CONTENT_TYPE, "text/event-stream")],
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\
+                 \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                )
+            },
+        )
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    // The presets' own host name, which a Gateway beside the server reaches.
+    let form = json!({ "api": "openai-completions",
+        "baseUrl": format!("http://localhost:{port}/v1") });
+
+    let found = backends.discover(&form).await.unwrap();
+    assert_eq!(
+        found.iter().map(|m| m.to_json()).collect::<Vec<_>>(),
+        [json!({ "id": "llama3:8b", "known": false })]
+    );
+    let mut probe = form.clone();
+    probe["model"] = json!({ "id": "llama3:8b" });
+    let tested = backends.test_provider(&probe).await.unwrap();
+    assert!(tested.ok, "{}", tested.message);
+    let mut provider = form.clone();
+    provider["models"] = json!([{ "id": "llama3:8b" }]);
+    backends.save_provider("ollama", &provider, true).unwrap();
+
+    let resolved = resolve(&backends, "ollama", "llama3:8b").await;
+    assert_eq!(resolved.api_key, None);
+    assert_eq!(resolved.provider.pi_provider, None);
+    let snapshot = backends.snapshot();
+    let view = &snapshot["providers"][0];
+    // The app names it "Ollama" from the ID, which the Gateway sends as name.
+    assert_eq!(
+        (view["id"].as_str(), view["name"].as_str()),
+        (Some("ollama"), Some("ollama"))
+    );
+    assert_eq!(view["hasApiKey"], false);
+    assert!(view.get("preset").is_none());
+    let seen = seen.lock().unwrap();
+    let paths: Vec<_> = seen.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, ["/v1/models", "/v1/chat/completions"]);
+    // No saved or typed key: discovery sends none, and the request sends the
+    // placeholder a server without keys ignores.
+    assert_eq!(seen[0].1, "");
+    assert!(!seen[1].1.contains(SECRET), "{}", seen[1].1);
+}
+
 #[tokio::test]
 async fn discovery_for_a_preset_puts_its_default_model_first() {
     let app = axum::Router::new().fallback(|| async {
