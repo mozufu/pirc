@@ -6,6 +6,7 @@
 mod auth;
 mod discovery;
 mod oauth;
+mod refresh;
 mod schema;
 
 use std::fs::{self, OpenOptions};
@@ -30,7 +31,7 @@ pub use discovery::{
 pub use oauth::flows::{BoxFuture, Endpoints, LoginHooks, Prompt};
 pub use oauth::{OAUTH_PROVIDERS, OAuthProviderInfo};
 
-use crate::catalog::{CatalogModel, catalog_models, catalog_providers};
+use crate::catalog::{CatalogModel, catalog_models};
 use crate::claude_token::{CLAUDE_TOKEN_REFUSED, is_claude_token};
 use crate::inference::{Inference, Resolve, Resolved};
 use crate::models_file::public_models;
@@ -215,7 +216,6 @@ pub struct BackendService {
     closed: AtomicBool,
     /// Probes reach user-chosen endpoints: redirects are never followed.
     probe_client: reqwest::Client,
-    presets: OnceLock<Vec<BackendPreset>>,
     erased_claude_sign_in: bool,
     /// Connection tests run on their own transports, which configuration
     /// changes (`Inference::cancel_all` of real runs) do not cancel.
@@ -302,13 +302,15 @@ fn same_base_url(saved: &str, probe: &str) -> bool {
 /// Whether an edit replaces the key of `saved` and nothing else: it gives a
 /// key for the same endpoint and says nothing different about the rest. Apps
 /// have replaced a key by sending the endpoint, the model IDs and the key
-/// alone, so what such an edit leaves out is not a removal.
-fn replaces_key_only(saved: &Provider, edit: &schema::CustomProvider) -> bool {
+/// alone, so what such an edit leaves out is not a removal. An app sends back
+/// what it listed, which is `listed` ([`refresh::current`]), or the saved
+/// values when it listed them before an update.
+fn replaces_key_only(saved: &Provider, listed: &Provider, edit: &schema::CustomProvider) -> bool {
     let connection = &edit.connection;
     connection.api_key.is_some()
         && connection.api == saved.api
         && same_base_url(&saved.base_url, &connection.base_url)
-        && (connection.preset.is_none() || connection.preset == saved.pi_provider)
+        && (connection.preset.is_none() || connection.preset == listed.pi_provider)
         && connection
             .opencode_go
             .is_none_or(|go| go == saved.opencode_go.unwrap_or(false))
@@ -316,8 +318,10 @@ fn replaces_key_only(saved: &Provider, edit: &schema::CustomProvider) -> bool {
         && edit
             .models
             .iter()
-            .zip(&saved.models)
-            .all(|(edit, saved)| edit.id == saved.id && edit.leaves(saved))
+            .zip(saved.models.iter().zip(&listed.models))
+            .all(|(edit, (saved, listed))| {
+                edit.id == saved.id && (edit.leaves(saved) || edit.leaves(listed))
+            })
 }
 
 fn has_model(providers: &IndexMap<String, Provider>, reference: &ModelRef) -> bool {
@@ -397,7 +401,6 @@ impl BackendService {
             probes: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
             probe_client,
-            presets: OnceLock::new(),
             erased_claude_sign_in,
             test_inference: Inference::new(),
             weak: weak.clone(),
@@ -562,8 +565,7 @@ impl BackendService {
 
     /// `presets()`: API-key presets from the catalog plus common local servers.
     pub fn presets(&self) -> &[BackendPreset] {
-        self.presets
-            .get_or_init(|| catalog_presets(catalog_providers()))
+        &refresh::PRESETS
     }
 
     /// `saveProvider`: create (`create`) or replace a web-managed backend.
@@ -593,8 +595,9 @@ impl BackendService {
                 .and_then(|p| p.api_key.clone()),
             Some(key) => Some(key.clone()).filter(|key| !key.is_empty()),
         };
-        let provider = match inner.state.providers.get(id) {
-            Some(saved) if replaces_key_only(saved, &value) => {
+        let listed = inner.merged.providers.get(id);
+        let provider = match inner.state.providers.get(id).zip(listed) {
+            Some((saved, listed)) if replaces_key_only(saved, listed, &value) => {
                 if api_key.as_deref().is_some_and(is_claude_token) {
                     return Err(invalid(CLAUDE_TOKEN_REFUSED));
                 }
@@ -655,25 +658,11 @@ impl BackendService {
         let mut known: &[CatalogModel] = &[];
         let mut catalog_routes = false;
         if let Some(preset) = &connection.preset {
-            let entry = self
-                .presets()
-                .iter()
-                .find(|item| &item.id == preset && item.catalog);
-            if entry.is_none_or(|entry| entry.api != connection.api) {
+            if refresh::preset(preset, connection.api).is_none() {
                 return Err(invalid("Unknown backend preset"));
             }
             known = catalog_models(preset);
-            if let Some(base) = discovery::catalog_base_url(preset, connection.api) {
-                let configured = connection.base_url.trim_end_matches('/');
-                // A custom proxy keeps the user's endpoint and wire API. Never
-                // send its credentials to an implicit catalog destination.
-                let legacy = match preset.as_str() {
-                    "opencode" => Some("https://opencode.ai/zen/v1"),
-                    "opencode-go" => Some("https://opencode.ai/zen/go/v1"),
-                    _ => None,
-                };
-                catalog_routes = configured == base || Some(configured) == legacy;
-            }
+            catalog_routes = refresh::catalog_routes(preset, connection.api, &connection.base_url);
         }
         let models = models
             .iter()
@@ -683,7 +672,7 @@ impl BackendService {
                 let context_window = input
                     .context_window
                     .or_else(|| listed.as_ref().and_then(|m| m.context_window))
-                    .unwrap_or(200_000);
+                    .unwrap_or(refresh::DEFAULT_CONTEXT_WINDOW);
                 let mut model = Model {
                     api: None,
                     base_url: None,
@@ -695,23 +684,22 @@ impl BackendService {
                     context_window,
                     max_tokens: input.max_tokens.unwrap_or_else(|| {
                         let listed = listed.as_ref().and_then(|m| m.max_tokens);
-                        output_limit(listed.unwrap_or(32_000), context_window)
+                        output_limit(
+                            listed.unwrap_or(refresh::DEFAULT_MAX_TOKENS),
+                            context_window,
+                        )
                     }),
                     reasoning: input.reasoning.unwrap_or(false),
                     input: input
                         .input
                         .clone()
                         .or_else(|| listed.and_then(|m| m.input))
-                        .unwrap_or_else(|| vec!["text".to_owned()]),
+                        .unwrap_or_else(refresh::default_input),
                     compat: Map::new(),
                     cost: None,
                 };
                 if let Some(entry) = entry {
-                    discovery::catalog_metadata(entry, &mut model);
-                    if catalog_routes {
-                        model.api = Some(entry.api);
-                        model.base_url = Some(entry.base_url.clone());
-                    }
+                    refresh::apply_entry(entry, catalog_routes, &mut model);
                 }
                 model
             })
@@ -928,16 +916,12 @@ impl Resolve for BackendService {
                 .map(str::to_owned);
             (provider, key)
         } else {
-            let inner = self.lock();
-            let provider = inner
-                .baseline
+            // The merged view: a file-managed provider, else the saved one
+            // as the current catalog describes it.
+            let provider = self
+                .merged()
                 .providers
                 .get(provider_name)
-                .or_else(|| {
-                    (!provider_name.starts_with("oauth:"))
-                        .then(|| inner.state.providers.get(provider_name))
-                        .flatten()
-                })
                 .cloned()
                 .ok_or_else(missing)?;
             let key = provider.api_key.clone();
@@ -958,9 +942,14 @@ impl Resolve for BackendService {
     }
 }
 
-/// `merged()` of a baseline and a saved state.
+/// `merged()` of a baseline and a saved state. Web-managed backends take the
+/// current catalog's settings here; the saved state is not changed.
 fn merge(baseline: &Models, state: &DiskState) -> Models {
-    let mut providers = state.providers.clone();
+    let mut providers: IndexMap<String, Provider> = state
+        .providers
+        .iter()
+        .map(|(id, saved)| (id.clone(), refresh::current(id, saved)))
+        .collect();
     for (id, credentials) in &state.oauth {
         if let Some(provider) = oauth::provider_config(id, credentials) {
             providers.insert(format!("oauth:{id}"), provider);

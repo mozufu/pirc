@@ -2123,3 +2123,437 @@ fn replacing_a_key_works_for_a_preset_the_catalog_no_longer_has() {
         invalid(CLAUDE_TOKEN_REFUSED)
     );
 }
+
+/// The bytes of the store, which a refresh leaves as they are.
+fn store_bytes(dir: &Path) -> Vec<u8> {
+    fs::read(dir.join("backends/settings.json")).unwrap()
+}
+
+fn catalog_entry(preset: &str, id: &str) -> CatalogModel {
+    catalog_models(preset)
+        .iter()
+        .find(|model| model.id == id)
+        .unwrap()
+        .clone()
+}
+
+/// The settings of a model as an app wrote them without catalog data.
+fn app_defaults(model: &mut Value) {
+    model["contextWindow"] = json!(200_000);
+    model["maxTokens"] = json!(32_000);
+    model["input"] = json!(["text"]);
+}
+
+/// The request settings an older catalog could have given a model.
+fn older_settings(model: &mut Value) {
+    model["thinkingLevelMap"] = json!({ "low": "older" });
+    model["compat"] = json!({ "older": true });
+    model["headers"] = json!({ "x-older": "1" });
+}
+
+fn assert_current_settings(model: &Model, entry: &CatalogModel) {
+    let id = &model.id;
+    assert_eq!(
+        model.compat,
+        entry.compat.clone().unwrap_or_default(),
+        "{id}"
+    );
+    assert_eq!(model.headers, entry.headers, "{id}");
+    assert_eq!(model.thinking_level_map, entry.thinking_level_map, "{id}");
+}
+
+#[tokio::test]
+async fn a_saved_preset_provider_takes_the_current_catalogs_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let ids = ["claude-haiku-5-5", "gpt-6-luna", "deepseek-v4.1-flash"];
+    let body = preset_body(&backends, "opencode-go", &ids);
+    backends.save_provider("go", &body, true).unwrap();
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        let models = providers["go"]["models"].as_array_mut().unwrap();
+        for model in models.iter_mut() {
+            older_settings(model);
+            model["api"] = json!("openai-completions");
+            model["baseUrl"] = json!("https://opencode.ai/inference/go/older");
+        }
+        models[0]["name"] = json!("Mine");
+        let mut retired = models[1].clone();
+        retired["id"] = json!("retired-model");
+        models.insert(1, retired);
+    });
+    let before = store_bytes(dir.path());
+    for id in ids {
+        let entry = catalog_entry("opencode-go", id);
+        let resolved = resolve(&backends, "go", id).await;
+        assert_current_settings(&resolved.model, &entry);
+        assert_eq!(resolved.model.api, Some(entry.api), "{id}");
+        assert_eq!(resolved.model.base_url, Some(entry.base_url), "{id}");
+        assert_eq!(resolved.api_key.as_deref(), Some(SECRET));
+    }
+    let merged = backends.merged();
+    let models = &merged.providers["go"].models;
+    assert_eq!(
+        models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        [ids[0], "retired-model", ids[1], ids[2]]
+    );
+    assert_eq!(models[0].name.as_deref(), Some("Mine"));
+    // A model the catalog no longer has keeps what was saved.
+    assert_eq!(
+        serde_json::to_value(&models[1]).unwrap(),
+        stored(dir.path())["providers"]["go"]["models"][1]
+    );
+    // What the app lists is what requests use.
+    let view = &backends.snapshot()["providers"][0]["models"][0];
+    assert_eq!(
+        view["thinkingLevelMap"],
+        json!(catalog_entry("opencode-go", ids[0]).thinking_level_map)
+    );
+    assert_eq!(store_bytes(dir.path()), before);
+}
+
+#[tokio::test]
+async fn refreshed_routes_follow_the_endpoint_the_owner_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let id = "claude-haiku-5-5";
+    let body = preset_body(&backends, "opencode-go", &[id]);
+    for name in ["proxy", "legacy", "unknown", "moved-api"] {
+        backends.save_provider(name, &body, true).unwrap();
+    }
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        for name in ["proxy", "legacy", "unknown", "moved-api"] {
+            let model = &mut providers[name]["models"][0];
+            older_settings(model);
+            model.as_object_mut().unwrap().remove("api");
+            model.as_object_mut().unwrap().remove("baseUrl");
+        }
+        providers["proxy"]["baseUrl"] = json!("https://proxy.example/v1");
+        providers["legacy"]["baseUrl"] = json!("https://opencode.ai/zen/go/v1");
+        providers["unknown"]["piProvider"] = json!("gone-service");
+        providers["moved-api"]["api"] = json!("anthropic-messages");
+    });
+    let entry = catalog_entry("opencode-go", id);
+    // A custom proxy keeps its endpoint and wire API: no route leads away.
+    let proxy = resolve(&backends, "proxy", id).await;
+    assert_current_settings(&proxy.model, &entry);
+    assert_eq!(proxy.provider.base_url, "https://proxy.example/v1");
+    assert_eq!((proxy.model.api, proxy.model.base_url), (None, None));
+    let legacy = resolve(&backends, "legacy", id).await;
+    assert_eq!(legacy.model.api, Some(entry.api));
+    assert_eq!(legacy.model.base_url, Some(entry.base_url));
+    // Without a preset of that name and API the saved settings stand.
+    for name in ["unknown", "moved-api"] {
+        let saved = resolve(&backends, name, id).await.model;
+        assert_eq!(saved.compat["older"], true, "{name}");
+        assert_eq!((saved.api, saved.base_url), (None, None), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn limits_an_app_wrote_by_default_come_from_the_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let listed: Vec<&CatalogModel> = catalog_models("openrouter")
+        .iter()
+        .filter(|model| {
+            model.reasoning
+                && model.input == ["text", "image"]
+                && model.context_window != 200_000
+                && model.context_window >= 100_000
+                && model.max_tokens <= model.context_window / 2
+                && model.max_tokens != 32_000
+        })
+        .take(5)
+        .collect();
+    let ids: Vec<&str> = listed.iter().map(|model| model.id.as_str()).collect();
+    let body = preset_body(&backends, "openrouter", &ids);
+    backends.save_provider("router", &body, true).unwrap();
+    // Its catalog output limit leaves no room for a request.
+    let filled = catalog_models("xai")
+        .iter()
+        .find(|model| model.max_tokens >= model.context_window)
+        .unwrap();
+    let grok = preset_body(&backends, "xai", &[&filled.id]);
+    backends.save_provider("grok", &grok, true).unwrap();
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        let models = providers["router"]["models"].as_array_mut().unwrap();
+        for model in models.iter_mut() {
+            app_defaults(model);
+        }
+        models[0]["reasoning"] = json!(false);
+        // One value an app did not write by default keeps all of them.
+        models[2]["contextWindow"] = json!(100_000);
+        models[3]["maxTokens"] = json!(8_000);
+        models[4]["input"] = json!(["text", "image"]);
+        for index in [2, 3, 4] {
+            models[index]["reasoning"] = json!(false);
+        }
+        app_defaults(&mut providers["grok"]["models"][0]);
+    });
+    let settings = |model: Model| {
+        (
+            model.context_window,
+            model.max_tokens,
+            model.input,
+            model.reasoning,
+        )
+    };
+    for entry in &listed[..2] {
+        assert_eq!(
+            settings(resolve(&backends, "router", &entry.id).await.model),
+            (
+                entry.context_window,
+                entry.max_tokens,
+                entry.input.clone(),
+                true
+            ),
+            "{}",
+            entry.id
+        );
+    }
+    let text = || vec!["text".to_owned()];
+    let both = || vec!["text".to_owned(), "image".to_owned()];
+    for (index, kept) in [
+        (2, (100_000, 32_000, text(), false)),
+        (3, (200_000, 8_000, text(), false)),
+        (4, (200_000, 32_000, both(), false)),
+    ] {
+        assert_eq!(
+            settings(resolve(&backends, "router", ids[index]).await.model),
+            kept,
+            "{}",
+            ids[index]
+        );
+    }
+    let model = resolve(&backends, "grok", &filled.id).await.model;
+    assert_eq!(
+        (model.context_window, model.max_tokens),
+        (filled.context_window, 32_000)
+    );
+}
+
+#[tokio::test]
+async fn replacing_the_key_of_a_refreshed_provider_writes_the_key_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let body = preset_body(
+        &backends,
+        "deepseek",
+        &["deepseek-flash", "deepseek-v4-pro"],
+    );
+    backends.save_provider("ds", &body, true).unwrap();
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        for model in providers["ds"]["models"].as_array_mut().unwrap() {
+            older_settings(model);
+            app_defaults(model);
+            model["reasoning"] = json!(false);
+        }
+    });
+    // What an app listed before the Gateway was updated still holds the saved
+    // values.
+    let mut listed_before = listed_edit(&backends, "ds", "replaced-before");
+    for model in listed_before["models"].as_array_mut().unwrap() {
+        app_defaults(model);
+        model["reasoning"] = json!(false);
+    }
+    for edit in [
+        listed_edit(&backends, "ds", "replaced-after"),
+        listed_before,
+    ] {
+        let mut expected = stored(dir.path());
+        expected["providers"]["ds"]["apiKey"] = edit["apiKey"].clone();
+        backends.save_provider("ds", &edit, false).unwrap();
+        assert_eq!(stored(dir.path()), expected, "{edit}");
+        assert!(
+            resolve(&backends, "ds", "deepseek-flash")
+                .await
+                .model
+                .reasoning
+        );
+    }
+}
+
+/// What a Gateway from before the key-only edit left behind: the endpoint,
+/// the model IDs and the key.
+fn replaced_by_an_older_app(provider: &mut Value) {
+    let ids: Vec<Value> = provider["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| model["id"].clone())
+        .collect();
+    let models: Vec<Value> = ids
+        .into_iter()
+        .map(|id| {
+            json!({ "id": id, "contextWindow": 200_000, "maxTokens": 32_000,
+                "reasoning": false, "input": ["text"], "compat": {} })
+        })
+        .collect();
+    provider.as_object_mut().unwrap().remove("piProvider");
+    provider["models"] = json!(models);
+}
+
+#[tokio::test]
+async fn a_preset_dropped_by_an_older_key_replacement_is_recovered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let id = "claude-haiku-5-5";
+    for (name, preset, model) in [
+        ("deepseek", "deepseek", "deepseek-flash"),
+        ("anthropic", "anthropic", id),
+        ("opencode-go", "opencode-go", id),
+    ] {
+        let body = preset_body(&backends, preset, &[model]);
+        backends.save_provider(name, &body, true).unwrap();
+    }
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        for name in ["deepseek", "anthropic", "opencode-go"] {
+            replaced_by_an_older_app(&mut providers[name]);
+        }
+    });
+    let before = store_bytes(dir.path());
+    for (name, model) in [
+        ("deepseek", "deepseek-flash"),
+        ("anthropic", id),
+        ("opencode-go", id),
+    ] {
+        let entry = catalog_entry(name, model);
+        let resolved = resolve(&backends, name, model).await;
+        assert_eq!(resolved.provider.pi_provider.as_deref(), Some(name));
+        assert_current_settings(&resolved.model, &entry);
+        assert_eq!(resolved.model.context_window, entry.context_window);
+        assert!(resolved.model.reasoning);
+        assert_eq!(resolved.model.api.is_some(), name == "opencode-go");
+    }
+    assert_eq!(store_bytes(dir.path()), before);
+    // The list names the preset, and a key replaced from it changes the key.
+    let edit = listed_edit(&backends, "deepseek", "replaced");
+    assert_eq!(edit["preset"], "deepseek");
+    let mut expected = stored(dir.path());
+    expected["providers"]["deepseek"]["apiKey"] = json!("replaced");
+    backends.save_provider("deepseek", &edit, false).unwrap();
+    assert_eq!(stored(dir.path()), expected);
+}
+
+#[tokio::test]
+async fn a_preset_is_recovered_only_for_its_own_name_endpoint_and_bare_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let body = preset_body(&backends, "deepseek", &["deepseek-flash"]);
+    backends.save_provider("deepseek", &body, true).unwrap();
+    backends.save_provider("work", &body, true).unwrap();
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        replaced_by_an_older_app(&mut providers["work"]);
+    });
+    assert_eq!(
+        resolve(&backends, "work", "deepseek-flash")
+            .await
+            .provider
+            .pi_provider,
+        None
+    );
+    drop(backends);
+    let original = stored(dir.path())["providers"]["deepseek"].clone();
+    type Change = fn(&mut Value);
+    let changes: [(&str, Change); 6] = [
+        ("another endpoint", |p| {
+            p["baseUrl"] = json!("https://api.deepseek.com/v1");
+        }),
+        ("another API", |p| p["api"] = json!("openai-responses")),
+        ("a setting of the form", |p| p["opencodeGo"] = json!(false)),
+        ("a name", |p| p["models"][0]["name"] = json!("Mine")),
+        ("a limit", |p| p["models"][0]["maxTokens"] = json!(8_000)),
+        ("thinking", |p| p["models"][0]["reasoning"] = json!(true)),
+    ];
+    for (label, change) in changes {
+        let backends = reopen_as(dir.path(), |providers| {
+            providers["deepseek"] = original.clone();
+            replaced_by_an_older_app(&mut providers["deepseek"]);
+            change(&mut providers["deepseek"]);
+        });
+        let resolved = resolve(&backends, "deepseek", "deepseek-flash").await;
+        assert_eq!(resolved.provider.pi_provider, None, "{label}");
+        assert!(resolved.model.compat.is_empty(), "{label}");
+    }
+}
+
+#[tokio::test]
+async fn a_models_file_provider_is_used_exactly_as_written() {
+    let written = json!({ "providers": { "deepseek": {
+        "api": "openai-completions", "piProvider": "deepseek",
+        "baseUrl": "https://api.deepseek.com", "apiKey": "file-secret",
+        "models": [{ "id": "deepseek-flash" }] } } });
+    let file: Models = serde_json::from_value(written).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let backends = BackendService::open(dir.path(), file.clone()).unwrap();
+    assert_eq!(backends.merged().providers, file.providers);
+    backends.set_baseline(file.clone());
+    let resolved = resolve(&backends, "deepseek", "deepseek-flash").await;
+    assert!(resolved.provider == file.providers["deepseek"]);
+}
+
+/// A thinking level chosen before an update may be one the model no longer
+/// offers.
+#[tokio::test]
+async fn a_thinking_level_the_refreshed_model_lacks_is_sent_as_the_nearest() {
+    use pirc_protocol::{InferenceRequest, StopReason, ThinkingLevel};
+
+    type Seen = Arc<std::sync::Mutex<Vec<Value>>>;
+    let seen = Seen::default();
+    let capture = seen.clone();
+    let app = axum::Router::new().fallback(move |body: axum::Json<Value>| {
+        capture.lock().unwrap().push(body.0);
+        async {
+            (
+                [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\
+                 \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+            )
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let mut body = preset_body(&backends, "deepseek", &["deepseek-v4-pro"]);
+    body["baseUrl"] = json!(base);
+    backends.save_provider("ds", &body, true).unwrap();
+    drop(backends);
+    // The level was offered when the provider was added.
+    let backends = reopen_as(dir.path(), |providers| {
+        providers["ds"]["models"][0]["thinkingLevelMap"] = json!({ "low": "low" });
+    });
+    let request = InferenceRequest {
+        purpose: Default::default(),
+        provider_name: "ds".to_owned(),
+        model_id: "deepseek-v4-pro".to_owned(),
+        system_prompt: String::new(),
+        messages: vec![
+            serde_json::from_value(json!({ "role": "user", "content": "ping", "timestamp": 1 }))
+                .unwrap(),
+        ],
+        tools: Vec::new(),
+        thinking: ThinkingLevel::Low,
+        session_id: "session".to_owned(),
+        max_tokens: None,
+        tool_choice: None,
+    };
+    let reply = Inference::new()
+        .run(&*backends, &request, "node", &mut |_, _| {})
+        .await;
+    assert_eq!(
+        reply.stop_reason,
+        StopReason::Stop,
+        "{:?}",
+        reply.error_message
+    );
+    // DeepSeek V4 Pro offers high and max alone.
+    assert_eq!(seen.lock().unwrap()[0]["reasoning_effort"], "high");
+}

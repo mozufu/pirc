@@ -42,6 +42,33 @@ A `cost` on a model in `models.json` is used in place of the catalog's and is
 checked. An invalid one stops the Gateway at startup, and a reload keeps the
 previous providers ([model prices](../deploy/gateway.md#model-backends)).
 
+### Saved providers and the built-in list
+
+A provider added from a preset follows the built-in list of the Gateway that
+runs it. The Gateway applies the list each time it reads the saved settings and
+leaves `settings.json` as it is, so an update needs no action and a rollback
+reads the file as before.
+
+- A model the list knows takes its current thinking levels, request
+  compatibility and headers, and, on the preset's official endpoint, its API and
+  base URL.
+- Its context window, output limit and input types come from the list only where
+  all three saved values are the ones an app wrote when it had none: 200,000,
+  32,000 and text. Reasoning is then turned on if the list says the model
+  reasons. An output limit of more than half the context window becomes 32,000
+  or a quarter of the window, whichever is less. If any of the three differs,
+  all of them are kept, including values the list itself gave when the provider
+  was added.
+- The key, endpoint, API, model selection and order, and names are kept. No model
+  is added, and a model the list no longer has keeps its saved settings.
+- A thinking level that a model no longer offers is sent as the nearest one it
+  has.
+
+A provider whose preset an older app dropped when it replaced the key is taken
+for that preset again when its ID is the preset's, its API and base URL are
+exactly the preset's and its models hold nothing but their IDs and those
+defaults. `models.json` providers are used exactly as written.
+
 | Provider catalog        | Models |
 | ----------------------- | -----: |
 | `anthropic`             |     18 |
@@ -97,9 +124,9 @@ unsupported APIs are recorded in the pins.
 
 ## OpenCode Zen and Go
 
-**Settings → AI → Model providers and default model** includes separate **OpenCode Zen** and **OpenCode Go** presets. The gateway ships a dated catalog and lists models from OpenCode's official endpoint when you choose **Discover**. Updating the gateway refreshes the built-in choices for both Web and Android; existing saved model selections are retained. Edit the backend and select the new models you want to use.
+**Settings → AI → Model providers and default model** includes separate **OpenCode Zen** and **OpenCode Go** presets. The gateway ships a dated catalog and lists models from OpenCode's official endpoint when you choose **Discover**. Updating the gateway refreshes the built-in choices for both Web and Android, and the settings of the [saved models](#saved-providers-and-the-built-in-list); existing saved model selections are retained. Edit the backend and select the new models you want to use.
 
-On the preset's official endpoint, known models use their cataloged Chat Completions, Responses or Anthropic Messages API automatically. The legacy official `/zen/v1` and `/zen/go/v1` base URLs also use current routes when saved again; replacing only the API key keeps the backend, its models and their routes as they are. A custom proxy base URL keeps the API and endpoint you configured; it must support those selected models itself.
+On the preset's official endpoint, known models use their cataloged Chat Completions, Responses or Anthropic Messages API automatically. The legacy official `/zen/v1` and `/zen/go/v1` base URLs use current routes too. A custom proxy base URL keeps the API and endpoint you configured; it must support those selected models itself.
 
 The built-in list includes live model IDs with verified OpenCode metadata and a supported wire API. Models needing Google's or Mistral's native API, and IDs lacking OpenCode metadata, are omitted. Input capabilities are limited to the text and image formats pirc supports. Catalog presence does not establish account access; real model calls are not exercised by automated tests.
 

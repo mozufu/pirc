@@ -242,12 +242,8 @@ pub fn catalog_presets<'a>(providers: impl Iterator<Item = &'a str>) -> Vec<Back
 /// `catalogMetadata`: gateway-only request metadata a catalog model needs.
 pub fn catalog_metadata(model: &CatalogModel, into: &mut pirc_protocol::Model) {
     into.compat = model.compat.clone().unwrap_or_default();
-    if let Some(headers) = &model.headers {
-        into.headers = Some(headers.clone());
-    }
-    if let Some(map) = &model.thinking_level_map {
-        into.thinking_level_map = Some(map.clone());
-    }
+    into.headers = model.headers.clone();
+    into.thinking_level_map = model.thinking_level_map.clone();
 }
 
 /// A discovered model (`DiscoveredModel`).
