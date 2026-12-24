@@ -131,6 +131,19 @@ class Capabilities {
     return offlineNodes.usable && version != null && version >= 1;
   }
 
+  /// `GET /api/pending-proposals`, the Gateway's own waiting confirmations,
+  /// and the `proposals_changed` hint.
+  Feature get pendingProposals =>
+      features['pendingProposals'] ?? const Feature();
+
+  /// Whether the Gateway lists its waiting confirmations
+  /// (`features.pendingProposals` version 1 or later). A missing, below 1 or
+  /// malformed version counts as no.
+  bool get listsPendingProposals {
+    final version = pendingProposals.version;
+    return pendingProposals.usable && version != null && version >= 1;
+  }
+
   /// Work conversations that run the user's own, installed Claude Code: the
   /// switch (`/api/claude-code`, which `enabled` reports) and each node's
   /// state. Without it, the app shows nothing of it.

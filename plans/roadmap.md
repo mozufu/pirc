@@ -2109,9 +2109,17 @@ styled components, open menus and sheets in tests, both ARB files.
     - What the first answer of the Gateway holds does not notify, and an item
       notifies once, also across a reconnect. A notification is taken back when its
       item no longer waits. Nothing notifies while the window is in front.
+    - The Gateway's own confirmations (schedule, calendar and memory proposals) were
+      left out at first, because no list held them across sessions. The owner
+      approved an additive one (2026-12-24): `GET /api/pending-proposals`,
+      `features.pendingProposals` and the `proposals` hint kind, with `API_VERSION`,
+      the node protocol and the schema unchanged. They notify as questions, and one
+      also seen in a waiting session is one item.
     - Not covered, because no list read here holds them: a pot blocked by its budget,
-      a proposal the Gateway itself asks about (schedule, calendar, memory), and a
-      missed run that a later run of its schedule followed before the list was read.
+      and a missed run that a later run of its schedule followed before the list was
+      read. A second question opened in a session that already waits notifies only
+      once the session list changes for another reason: nothing in the list changes
+      when it opens.
     - No entitlement was added: `UNUserNotificationCenter` needs none. The CI probe of
       step 11 also asks the packed app for the permission state, with no prompt.
     - A failed read of the device token (a refused keychain prompt) now shows a page

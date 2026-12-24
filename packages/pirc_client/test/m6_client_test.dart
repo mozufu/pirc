@@ -95,6 +95,7 @@ void main() {
       'activity_changed',
       'budget_requests_changed',
       'notifications_changed',
+      'proposals_changed',
     ]) {
       expect(
         EventMessage.fromJson({'type': type}),

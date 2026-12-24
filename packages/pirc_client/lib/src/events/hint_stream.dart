@@ -41,9 +41,10 @@ class HintsStopped extends HintSignal {
 }
 
 /// The hint kinds every Gateway since 0.11 takes: all but the ones added
-/// later (`updates`, `devices`, `threadReplies`, `runChecks`). A Gateway that does not list its kinds in
-/// `GET /api/capabilities` (`hintKinds`) is asked for these only, because an
-/// older Gateway closes the socket (4400) on a kind it does not know.
+/// later (`updates`, `devices`, `threadReplies`, `runChecks`, `proposals`). A
+/// Gateway that does not list its kinds in `GET /api/capabilities`
+/// (`hintKinds`) is asked for these only, because an older Gateway closes the
+/// socket (4400) on a kind it does not know.
 const baseHintKinds = {
   'directory',
   'memory',
@@ -75,6 +76,7 @@ const hintKinds = {
   'devices',
   'threadReplies',
   'runChecks',
+  'proposals',
 };
 
 /// The `/api/hints` socket: change hints without a session. It reconnects

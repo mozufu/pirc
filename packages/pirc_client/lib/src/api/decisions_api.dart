@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import '../models/capabilities.dart';
 import 'pots_api.dart';
 
 /// A pot's request for more budget (`/api/budget-requests`).
@@ -456,13 +457,67 @@ class ResumedRoot {
   final List<String> kicked;
 }
 
+/// A confirmation the Gateway itself asks for in a chat (a schedule, a
+/// calendar change, a memory) that waits for the user
+/// (`/api/pending-proposals`). The card is in the chat's snapshot; [title] is
+/// its question.
+@immutable
+class PendingProposal {
+  const PendingProposal({
+    required this.sessionId,
+    required this.interactionId,
+    required this.epoch,
+    this.sessionName = '',
+    this.kind = '',
+    this.title = '',
+    this.createdAt = 0,
+    this.expiresAt,
+  });
+
+  factory PendingProposal.fromJson(Object? json) => PendingProposal(
+    sessionId: text(field(json, 'sessionId')) ?? '',
+    interactionId: text(field(json, 'interactionId')) ?? '',
+    epoch: text(field(json, 'epoch')) ?? '0',
+    sessionName: str(field(json, 'sessionName')) ?? '',
+    kind: str(field(json, 'kind')) ?? '',
+    title: str(field(json, 'title')) ?? '',
+    createdAt: number(field(json, 'createdAt')) ?? 0,
+    expiresAt: number(field(json, 'expiresAt')),
+  );
+
+  final String sessionId;
+  final String interactionId;
+
+  /// The runner epoch an answer and a notification's click name.
+  final String epoch;
+  final String sessionName;
+
+  /// `schedule`, `calendar` or `memory`.
+  final String kind;
+  final String title;
+  final int createdAt;
+
+  /// Null for one that does not expire.
+  final int? expiresAt;
+}
+
 /// What waits on the user: model approvals, effect approvals, budget
-/// requests, handovers and suspended causal roots.
+/// requests, handovers, suspended causal roots and the Gateway's own
+/// confirmations.
 class DecisionsApi {
   const DecisionsApi(this.api);
   final ApiClient api;
 
   static String _id(String id) => Uri.encodeComponent(id);
+
+  /// The waiting confirmations of every chat, newest first. Only a Gateway
+  /// with [Capabilities.listsPendingProposals] has the route.
+  Future<List<PendingProposal>> pendingProposals() async => [
+    for (final proposal
+        in array(field(await api.get('/api/pending-proposals'), 'proposals')) ??
+            const [])
+      PendingProposal.fromJson(proposal),
+  ];
 
   /// Newest first; [state] is `pending`, `allowed_once`, `denied`, `used` or
   /// `expired`.

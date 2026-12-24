@@ -96,6 +96,7 @@ class HintMessage extends EventMessage {
     'devices_changed',
     'thread_replies_changed',
     'run_checks_changed',
+    'proposals_changed',
   };
 
   final String type;

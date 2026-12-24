@@ -355,6 +355,173 @@ void main() {
     expect(server.notifications.removedAll, 1);
   }, variant: _mac);
 
+  appTest('a confirmation the Gateway asks for notifies once', (tester) async {
+    final server = WaitingGateway();
+    await _open(tester, server);
+    expect(server.notifications.shown, isEmpty);
+
+    // It puts no session into waiting for input: only the list holds it.
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    await _hint(tester, server, 'proposals_changed');
+
+    final shown = server.notifications.shown.single;
+    expect(shown.title, 'Plan the week is waiting for you');
+    expect(shown.body, 'Create this event?');
+    expect(shown.id, _proposalId);
+    expect(_target(shown), {
+      'type': 'question',
+      'sessionId': 's2',
+      'interactionId': 'calendar:cp1:1',
+      'epoch': '0',
+    });
+
+    await _hint(tester, server, 'proposals_changed');
+    server.gateway.socket('/api/hints')!.serverClose(1006);
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pumpAndSettle();
+    expect(server.notifications.shown, hasLength(1));
+    expect(server.notifications.removed, isEmpty);
+
+    // Answered, withdrawn or expired: taken back.
+    server.proposals.clear();
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.removed, [_proposalId]);
+  }, variant: _mac);
+
+  appTest('the confirmations of a deleted chat are taken back', (tester) async {
+    final server = WaitingGateway();
+    await _open(tester, server);
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    await _hint(tester, server, 'proposals_changed');
+
+    // A deletion is announced as a change of the sessions.
+    server.proposals.clear();
+    await _hint(tester, server, 'sessions_changed');
+    expect(server.notifications.removed, [_proposalId]);
+  }, variant: _mac);
+
+  appTest('confirmations that waited at the start stay quiet', (tester) async {
+    final server = WaitingGateway();
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    final list = server.gateway.json['GET /api/pending-proposals']!;
+    server.gateway.json['GET /api/pending-proposals'] = (_) =>
+        apiError(503, 'unavailable');
+    await _open(tester, server);
+
+    // The first answer it does give is what was already there.
+    server.gateway.json['GET /api/pending-proposals'] = list;
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.shown, isEmpty);
+
+    // Also where a session that starts waiting shows the same one.
+    server.ask(
+      's2',
+      question: 'calendar:cp1:1',
+      title: 'Create this event?',
+      epoch: 0,
+    );
+    await _hint(tester, server, 'sessions_changed');
+    expect(server.notifications.shown, isEmpty);
+
+    server.proposals.add(
+      WaitingGateway.proposal(
+        's3',
+        id: 'p9',
+        expiresAt: DateTime.utc(2000).millisecondsSinceEpoch,
+      ),
+    );
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.shown, isEmpty);
+  }, variant: _mac);
+
+  appTest('one also read from a waiting session is one item', (tester) async {
+    final server = WaitingGateway();
+    await _open(tester, server);
+
+    server.ask(
+      's2',
+      name: 'Plan the week',
+      question: 'calendar:cp1:1',
+      title: 'Create this event?',
+      epoch: 0,
+    );
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    await _hint(tester, server, 'sessions_changed');
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.shown.single.id, _proposalId);
+
+    // Answered: the list says so before the session is read again, and what
+    // was read of the session earlier does not bring it back.
+    server.proposals.clear();
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.removed, [_proposalId]);
+    await _hint(tester, server, 'sessions_changed');
+    expect(server.notifications.shown, hasLength(1));
+    expect(server.notifications.removed, [_proposalId]);
+  }, variant: _mac);
+
+  appTest('confirmations follow the Needs you switch', (tester) async {
+    final server = WaitingGateway();
+    await _open(tester, server, prefs: {PrefKeys.notifyNeedsYou: false});
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.shown, isEmpty);
+  }, variant: _mac);
+
+  appTest('a confirmation is quiet while the window is in front', (
+    tester,
+  ) async {
+    final server = WaitingGateway();
+    await _open(tester, server, focused: true);
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    await _hint(tester, server, 'proposals_changed');
+    _window(tester, focused: false);
+    await _hint(tester, server, 'proposals_changed');
+    expect(server.notifications.shown, isEmpty);
+  }, variant: _mac);
+
+  appTest('an older Gateway is not asked for confirmations', (tester) async {
+    final server = WaitingGateway(listsProposals: false);
+    await _open(tester, server);
+    await _hint(tester, server, 'sessions_changed');
+    expect(_proposalReads(server), 0);
+    expect(
+      server.gateway.socket('/api/hints')!.target.queryParameters,
+      isNot(contains('proposals')),
+    );
+
+    // The rest notifies as before.
+    server.approvals.add(WaitingGateway.approval('a1'));
+    await _hint(tester, server, 'approvals_changed');
+    expect(server.notifications.shown.single.id, 'approval:a1');
+  }, variant: _mac);
+
+  appTest('a click on a confirmation opens its question', (tester) async {
+    final server = WaitingGateway();
+    const path = 'GET /api/sessions/s2/interactions/calendar%3Acp1%3A1';
+    server.gateway.json[path] = (_) => {
+      'state': 'pending',
+      'epoch': '0',
+      'question': {'kind': 'confirm', 'title': 'Create this event?'},
+      'choices': <Object?>[],
+    };
+    final container = await _open(tester, server, location: '/calendar');
+    server.proposals.add(WaitingGateway.proposal('s2'));
+    await _hint(tester, server, 'proposals_changed');
+
+    _window(tester, focused: true);
+    server.notifications.tap(server.notifications.shown.single.target);
+    await tester.pumpAndSettle();
+    expect(
+      server.gateway.sent(
+        'GET',
+        '/api/sessions/s2/interactions/calendar%3Acp1%3A1',
+      ),
+      hasLength(1),
+    );
+    expect(_location(container), '/work?open=s2');
+  }, variant: _mac);
+
   appTest('a click opens the item, also from another tab', (tester) async {
     final server = WaitingGateway();
     final container = await _open(tester, server, location: '/calendar');
@@ -387,6 +554,11 @@ void main() {
     );
   }, variant: _mac);
 }
+
+const _proposalId = 'question:s2:calendar:cp1:1:0';
+
+int _proposalReads(WaitingGateway server) =>
+    server.gateway.sent('GET', '/api/pending-proposals').length;
 
 /// Answers about the permission when [held] completes.
 class _SlowPermission extends FakeLocalNotifications {

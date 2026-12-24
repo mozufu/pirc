@@ -56,6 +56,10 @@ Map<String, Object?> capabilitiesJson({
   /// version 1); the switch itself is `GET /api/claude-code`.
   bool claudeCode = false,
 
+  /// The Gateway lists its waiting confirmations
+  /// (`features.pendingProposals`, version 1).
+  bool pendingProposals = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -75,6 +79,8 @@ Map<String, Object?> capabilitiesJson({
       'agentPreferences': {'supported': true, 'enabled': true, 'version': 1},
     if (claudeCode)
       'claudeCode': {'supported': true, 'enabled': false, 'version': 1},
+    if (pendingProposals)
+      'pendingProposals': {'supported': true, 'enabled': true, 'version': 1},
     'environmentSwitching': {
       'supported': true,
       'enabled': environmentSwitching,

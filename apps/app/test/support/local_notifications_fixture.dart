@@ -1,3 +1,4 @@
+import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 
 import 'harness.dart';
@@ -6,7 +7,17 @@ import 'work_fixtures.dart';
 /// A Gateway whose waiting items the tests change, for the notifications the
 /// macOS app shows itself.
 class WaitingGateway {
-  WaitingGateway() {
+  /// [listsProposals]: whether it announces `features.pendingProposals`; an
+  /// older Gateway does not, and lists no `proposals` hint kind.
+  WaitingGateway({bool listsProposals = true})
+    : gateway = FakeGateway(
+        capabilities: capabilitiesJson(
+          pendingProposals: listsProposals,
+          hintKinds: listsProposals
+              ? appHintKinds
+              : appHintKinds.difference({'proposals'}),
+        ),
+      ) {
     gateway.json['GET /api/sessions'] = (_) => {'sessions': sessions};
     gateway.json['GET /api/pots'] = (_) => {'pots': pots};
     gateway.json['GET /api/model-approvals'] = (_) => {'approvals': approvals};
@@ -17,6 +28,9 @@ class WaitingGateway {
       'budgetRequests': budgets,
     };
     gateway.json['GET /api/handovers'] = (_) => {'handovers': handovers};
+    gateway.json['GET /api/pending-proposals'] = (_) => {
+      'proposals': proposals,
+    };
     gateway.json['GET /api/schedules'] = (_) => {'schedules': schedules};
     gateway.json['GET /api/push'] = (_) => {
       'publicKey': 'key',
@@ -24,7 +38,7 @@ class WaitingGateway {
     };
   }
 
-  final gateway = FakeGateway();
+  final FakeGateway gateway;
   FakeLocalNotifications notifications = FakeLocalNotifications(granted: true);
 
   final sessions = <Map<String, Object?>>[];
@@ -32,6 +46,7 @@ class WaitingGateway {
   final effects = <Map<String, Object?>>[];
   final budgets = <Map<String, Object?>>[];
   final handovers = <Map<String, Object?>>[];
+  final proposals = <Map<String, Object?>>[];
   final schedules = <Map<String, Object?>>[];
   final targets = <Map<String, Object?>>[];
   final pots = <Map<String, Object?>>[
@@ -49,6 +64,7 @@ class WaitingGateway {
     String name = 'Check the nightly test',
     String question = 'q1',
     String title = 'Run only the failed cases?',
+    Object epoch = 1,
   }) {
     final session = sessionJson(id, name, runStatus: 'waiting_input');
     sessions
@@ -60,13 +76,30 @@ class WaitingGateway {
         {
           'id': question,
           'kind': 'input',
-          'runnerEpoch': 1,
+          'runnerEpoch': epoch,
           'status': 'pending',
           'request': {'title': title},
         },
       ],
     };
   }
+
+  /// A confirmation the Gateway asks for in chat [session].
+  static Map<String, Object?> proposal(
+    String session, {
+    String id = 'calendar:cp1:1',
+    String title = 'Create this event?',
+    int? expiresAt,
+  }) => {
+    'sessionId': session,
+    'sessionName': 'Plan the week',
+    'interactionId': id,
+    'epoch': '0',
+    'kind': 'calendar',
+    'title': title,
+    'createdAt': at(10),
+    'expiresAt': expiresAt,
+  };
 
   /// The question of session [id] was answered.
   void answer(String id) {

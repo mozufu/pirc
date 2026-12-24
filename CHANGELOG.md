@@ -20,7 +20,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - The Web app opens with no network or a bad one: a small service worker keeps the app's own files (never API answers, sockets or sign-in) per build, and the app then paints from its saved content. A new build takes over when the old one's tabs are closed ([reverse proxy](docs/deploy/reverse-proxy.md#web-bundle)).
 - **Settings → About and updates** shows how long the first chat list, conversation and work list took to appear at the last start, with the source (saved or from the Gateway).
 - The app labels security advisories **Security**: under **Known problems**, on the warning banner and among what an update plan fixes. A release that waits 24 hours because it fixes one reads **Security fix** in **Settings → About and updates**.
-- The macOS app notifies you while it is open and its window is not in front: a question, an approval, a budget request, a handover or a missed schedule run. A click opens it. **Settings → Notifications** asks macOS for the permission and has a switch for each of the two categories.
+- The macOS app notifies you while it is open and its window is not in front: a question, an approval, a budget request, a handover or a missed schedule run. A question includes the confirmations the Gateway itself asks for (a schedule, a calendar change or a memory) when the Gateway is new enough to list them. A click opens it. **Settings → Notifications** asks macOS for the permission and has a switch for each of the two categories.
 - A message or result whose HTML holds scripts says so above it: "This content holds scripts. They do not run." The app shows such HTML without running it, as before.
 
 ### Changed

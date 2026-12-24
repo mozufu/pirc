@@ -70,6 +70,23 @@ final _proposedHandoversProvider = FutureProvider<List<Handover>>((ref) {
   return DecisionsApi(requireApi(ref)).handovers(state: 'proposed');
 });
 
+/// The confirmations the Gateway itself asks for (a schedule, a calendar
+/// change, a memory), of every chat: they put no session in `waiting_input`.
+/// Null while the Gateway does not list them. Read again on
+/// `proposals_changed`, and on `sessions_changed` because a deleted chat takes
+/// its own with it.
+final _pendingProposalsProvider = FutureProvider<List<PendingProposal>?>((ref) {
+  final listed = ref.watch(
+    knownCapabilitiesProvider.select(
+      (capabilities) => capabilities?.listsPendingProposals ?? false,
+    ),
+  );
+  if (!listed) return null;
+  watchHint(ref, 'proposals_changed');
+  watchHint(ref, 'sessions_changed');
+  return DecisionsApi(requireApi(ref)).pendingProposals();
+});
+
 /// While the app runs and its window is not in front, notifies what newly
 /// waits for the user (macOS, which has no push). The items are those Android
 /// and the Web are pushed as "needs you" and missed schedule runs, in the same
@@ -121,7 +138,10 @@ class _Monitor {
   final Ref ref;
   final LocalNotifications platform;
 
-  var _questions = _Source(LocalCategory.needsYou);
+  /// What waits for an answer in a chat: the questions of the waiting
+  /// sessions and the Gateway's own confirmations. One known both ways is one
+  /// item. Each of the two is silent about its own first answer.
+  var _questions = _Source(LocalCategory.needsYou)..baselined = true;
   var _approvals = _Source(LocalCategory.needsYou);
   var _effects = _Source(LocalCategory.needsYou);
   var _budgets = _Source(LocalCategory.needsYou);
@@ -134,6 +154,14 @@ class _Monitor {
   /// The sessions that already waited in the first answer, until their
   /// questions are read once: those questions do not notify.
   Set<String>? _waitingAtStart;
+
+  /// The Gateway's confirmations last listed; null before the first answer,
+  /// whose confirmations do not notify.
+  List<_Waiting>? _proposed;
+
+  /// The confirmations the list held and holds no more: closed, even where a
+  /// session read earlier still shows one.
+  final _closed = <String>{};
 
   /// The Gateway and account the sources belong to.
   (Uri, String?)? _account;
@@ -160,6 +188,11 @@ class _Monitor {
     // Names for the words; read with the rest so they are there in time.
     ref.listen(potsProvider, (_, _) {});
     ref.listen(sessionsProvider, (_, _) => unawaited(_readQuestions()));
+    ref.listen(
+      _pendingProposalsProvider,
+      (_, value) => _onProposals(value),
+      fireImmediately: true,
+    );
     ref.listen(
       pendingApprovalsProvider,
       (_, value) => _onApprovals(value),
@@ -202,7 +235,7 @@ class _Monitor {
 
   void _reset() {
     _generation++;
-    _questions = _Source(LocalCategory.needsYou);
+    _questions = _Source(LocalCategory.needsYou)..baselined = true;
     _approvals = _Source(LocalCategory.needsYou);
     _effects = _Source(LocalCategory.needsYou);
     _budgets = _Source(LocalCategory.needsYou);
@@ -210,6 +243,8 @@ class _Monitor {
     _runs = _Source(LocalCategory.missedRuns);
     _asked.clear();
     _waitingAtStart = null;
+    _proposed = null;
+    _closed.clear();
     unawaited(platform.removeAll().catchError((Object _) {}));
   }
 
@@ -359,7 +394,13 @@ class _Monitor {
         for (final interaction in interactions)
           if (interaction.status == 'pending' &&
               (interaction.expiresAt == null || interaction.expiresAt! > now))
-            _question(session, interaction),
+            _question(
+              sessionId: session.id,
+              sessionName: session.name,
+              interactionId: interaction.id,
+              epoch: interaction.runnerEpoch,
+              title: interaction.title,
+            ),
       ];
       _asked[session.id] = questions;
       if (atStart.remove(session.id)) {
@@ -373,22 +414,66 @@ class _Monitor {
     atStart.removeWhere((session) => !still.contains(session));
     // The first answer is silent through [_waitingAtStart], session by
     // session, so that a failed read does not make an old question new.
-    _questions.baselined = true;
-    _update(_questions, [for (final list in _asked.values) ...list]);
+    _updateQuestions();
   }
 
-  _Waiting _question(Session session, Interaction interaction) => _Waiting(
-    'question:${session.id}:${interaction.id}:${interaction.runnerEpoch}',
+  void _onProposals(AsyncValue<List<PendingProposal>?> value) {
+    final proposals = _live(value);
+    if (proposals == null) return;
+    final now = ref.read(clockProvider)().millisecondsSinceEpoch;
+    final items = [
+      for (final proposal in proposals)
+        if (proposal.expiresAt == null || proposal.expiresAt! > now)
+          _question(
+            sessionId: proposal.sessionId,
+            sessionName: proposal.sessionName,
+            interactionId: proposal.interactionId,
+            epoch: proposal.epoch,
+            title: proposal.title,
+          ),
+    ];
+    final ids = {for (final item in items) item.id};
+    final before = _proposed;
+    if (before == null) {
+      _questions.seen.addAll(ids);
+    } else {
+      _closed.addAll([
+        for (final item in before)
+          if (!ids.contains(item.id)) item.id,
+      ]);
+    }
+    _proposed = items;
+    _updateQuestions();
+  }
+
+  void _updateQuestions() {
+    final items = <String, _Waiting>{
+      for (final list in _asked.values)
+        for (final item in list)
+          if (!_closed.contains(item.id)) item.id: item,
+      for (final item in _proposed ?? const <_Waiting>[]) item.id: item,
+    };
+    _update(_questions, [...items.values]);
+  }
+
+  _Waiting _question({
+    required String sessionId,
+    required String sessionName,
+    required String interactionId,
+    required String epoch,
+    required String title,
+  }) => _Waiting(
+    'question:$sessionId:$interactionId:$epoch',
     (l10n) => (
-      title: l10n.localQuestionTitle(sessionTitle(l10n, session.name)),
-      body: interaction.title.trim().isEmpty
+      title: l10n.localQuestionTitle(sessionTitle(l10n, sessionName)),
+      body: title.trim().isEmpty
           ? l10n.localQuestionBody
-          : questionTitle(l10n, interaction.title),
+          : questionTitle(l10n, title),
       target: {
         'type': 'question',
-        'sessionId': session.id,
-        'interactionId': interaction.id,
-        'epoch': interaction.runnerEpoch,
+        'sessionId': sessionId,
+        'interactionId': interactionId,
+        'epoch': epoch,
       },
     ),
   );

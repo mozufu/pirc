@@ -22,6 +22,7 @@ const appHintKinds = {
   'devices',
   'threadReplies',
   'runChecks',
+  'proposals',
 };
 
 /// A counter per hint type (`sessions_changed`, …). A list provider watches
