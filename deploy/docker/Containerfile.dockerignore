@@ -1,5 +1,6 @@
-# The build context of deploy/docker/Containerfile: the Rust workspace and the
-# license, nothing else (no target/, node_modules or app builds).
+# The build context of deploy/docker/Containerfile: the Rust workspace, the
+# license and, for the `web` target, its nginx configuration and the built Web
+# bundle; nothing else (no target/, node_modules or other app builds).
 *
 !Cargo.toml
 !Cargo.lock
@@ -7,3 +8,5 @@
 !LICENSE
 !crates/
 crates/*/target/
+!deploy/docker/web.nginx.conf
+!apps/app/build/web

@@ -8,8 +8,12 @@
  * header. It also reads the rules for the two pairing routes without identity
  * (docs/deploy/reverse-proxy.md, "Pairing routes") and fails if they would let
  * more through, and it checks that this very review catches such a change.
+ * It also compares the nginx of the Compose install's `web` image
+ * (deploy/docker/web.nginx.conf) with the static locations of the module: the
+ * same files, headers and caching, and nothing passed on to the Gateway.
  * A pass here is a reading of text, not a run of a proxy: the module's nginx
- * runs for real in nix/pairing-proxy-test.nix (CI), and no Traefik runs.
+ * runs for real in nix/pairing-proxy-test.nix (CI), the image's in
+ * deploy/docker/smoke.sh (CI), and no Traefik runs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -94,6 +98,7 @@ results.check(
 );
 
 reviewPairingRules();
+reviewWebImage();
 
 // Informational findings (never fail the run).
 const mentions = /x-pirc-request/i.test(files['docs/deploy/reverse-proxy.md']);
@@ -462,4 +467,109 @@ function reviewPairingRules() {
       missed.length ? `not caught: ${missed.join(', ')}` : faults.map(([name]) => name).join(', '),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// The Compose install's Web image
+
+/** The directives of a block of nginx configuration, comments left out. */
+function directives(block) {
+  return block
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+}
+
+/** The module's locations that serve the static app, with the shared header
+ * blocks written out. Forward auth is left out: your proxy does it. */
+function moduleStatic(text) {
+  const shared = (name) =>
+    new RegExp(`\\n {2}${name} = ''\\n([\\s\\S]*?)\\n {2}'';`).exec(text)?.[1] ?? `missing ${name}`;
+  const unescape = (name) => name.replace(/\\(["\\])/g, '$1');
+  return text
+    .split(/^ {8}(?=locations\.)/m)
+    .slice(1)
+    .map((part) => {
+      const name = unescape(/^locations\."((?:\\.|[^"\\])*)"/.exec(part)?.[1] ?? '');
+      const config = /extraConfig = ''\n([\s\S]*?)'';/.exec(part)?.[1] ?? '';
+      const tryFiles = /tryFiles = "([^"]*)";/.exec(part)?.[1];
+      const body = directives(config)
+        .flatMap((line) => {
+          const block = /^\$\{(staticHeaders|sandboxHeaders|staticCaching)\}$/.exec(line)?.[1];
+          return block ? directives(shared(block)) : [line];
+        })
+        .filter((line) => !line.startsWith('auth_request'));
+      if (tryFiles) body.push(`try_files ${tryFiles};`);
+      return { name, body };
+    })
+    .filter(({ body }) => body.some((line) => /^(add_header|etag|if_modified_since)\b/.test(line)));
+}
+
+/** What differs between the image's nginx and the module's static locations. */
+function reviewImageNginx(config) {
+  const problems = [];
+  const expected = moduleStatic(files['nix/module.nix']);
+  if (expected.length !== 3) return [`${expected.length} static locations in nix/module.nix`];
+  const found = [...config.matchAll(/^ {4}location (.+) \{\n([\s\S]*?)^ {4}\}$/gm)].map((m) => ({
+    name: m[1],
+    body: directives(m[2]),
+  }));
+  const names = (locations) => locations.map((location) => location.name).sort();
+  if (JSON.stringify(names(found)) !== JSON.stringify(names(expected)))
+    return [`locations ${JSON.stringify(names(found))}, not ${JSON.stringify(names(expected))}`];
+  for (const { name, body } of expected) {
+    const own = found.find((location) => location.name === name).body;
+    const missing = body.filter((line) => !own.includes(line));
+    const extra = own.filter((line) => !body.includes(line));
+    if (missing.length || extra.length || own.length !== body.length)
+      problems.push(`${name}: missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)}`);
+  }
+  // Outside the locations: nothing that changes a response's headers or
+  // passes a request on.
+  const all = directives(config);
+  const headers = (lines) =>
+    lines.filter((line) => /^(add_header|etag|if_modified_since|expires)\b/.test(line)).length;
+  if (headers(all) !== found.reduce((count, location) => count + headers(location.body), 0))
+    problems.push('headers or caching are set outside the locations');
+  if (all.filter((line) => /^location\b/.test(line)).length !== found.length)
+    problems.push('a location this review does not read');
+  const passes = all.filter((line) => /^([a-z_]*_pass|rewrite|return|if|upstream)\b/.test(line));
+  if (passes.length) problems.push(`passes requests on: ${passes.join(' ')}`);
+  return problems;
+}
+
+function reviewWebImage() {
+  const config = read('deploy/docker/web.nginx.conf');
+  const problems = reviewImageNginx(config);
+  results.check(
+    'the web image answers as the static locations of nix/module.nix do',
+    problems.length === 0,
+    problems.join('; ') || 'same locations, headers, caching and fallback; nothing passed on',
+  );
+  const faults = [
+    ['a header dropped', /^ +add_header X-Frame-Options "DENY" always;\n/m, ''],
+    ['a weaker header', /frame-ancestors 'none'/, "frame-ancestors 'self'"],
+    ['the frame page connects', /^ +add_header Connection-Allowlist [^\n]*\n/m, ''],
+    ['validators', /^ +etag off;\n/m, ''],
+    ['files cached', /"no-cache"/, '"max-age=60"'],
+    ['no fallback', /^ +try_files [^\n]*\n/m, ''],
+    ['a file left out', /\|sw\\\.js/, ''],
+    ['a header for every location', /^( +listen 8080;\n)/m, '$1    add_header X-Test "1";\n'],
+    [
+      'the API passed on',
+      /^( +location \/ \{)/m,
+      '    location /api/ {\n      proxy_pass http://gateway:8787;\n    }\n$1',
+    ],
+  ];
+  const missed = faults
+    .filter(([, find, replacement]) => {
+      const faulty = config.replace(find, replacement);
+      return faulty === config || reviewImageNginx(faulty).length === 0;
+    })
+    .map(([name]) => name);
+  results.check(
+    'web image: the review fails on each planted fault',
+    missed.length === 0,
+    missed.length ? `not caught: ${missed.join(', ')}` : faults.map(([name]) => name).join(', '),
+  );
 }

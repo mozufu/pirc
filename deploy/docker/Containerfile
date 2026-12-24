@@ -1,17 +1,20 @@
-# The release images of the Gateway and the Node (plans/updates.md, step 5b)
-# and the updater (step 5d), built from the repository root:
+# The release images of the Gateway and the Node (plans/updates.md, step 5b),
+# the updater (step 5d) and the Web app (plans/roadmap.md, M11 step 9), built
+# from the repository root:
 #
 #   docker build -f deploy/docker/Containerfile --target gateway -t pirc-gateway .
 #   docker build -f deploy/docker/Containerfile --target node -t pirc-node .
 #   docker build -f deploy/docker/Containerfile --target updater -t pirc-updater .
+#   apps/app/tool/build_web.sh   # the Web bundle, with the pinned Flutter SDK
+#   docker build -f deploy/docker/Containerfile --target web -t pirc-web .
 #
-# The build context is limited to the Rust workspace and the license by
-# Containerfile.dockerignore. Both images run as the fixed user 10001, keep
-# their state only under /var/lib/pirc/<service> (HOME is there too, so the
-# root file system can be read-only) and take secrets as files
-# (`<NAME>_FILE`, docs/deploy/secrets.md). The settings the node's agent
-# sandbox needs from the container engine (P55) belong to the Compose file,
-# not to the image.
+# The build context is limited to the Rust workspace, the Web bundle and the
+# license by Containerfile.dockerignore. The Gateway and Node images run as the
+# fixed user 10001, keep their state only under /var/lib/pirc/<service> (HOME is
+# there too, so the root file system can be read-only) and take secrets as files
+# (`<NAME>_FILE`, docs/deploy/secrets.md). The settings the node's agent sandbox
+# needs from the container engine (P55) belong to the Compose file, not to the
+# image.
 
 # -- build ---------------------------------------------------------------------
 # The same Debian release as the runtime images, so the binaries' glibc matches.
@@ -157,3 +160,35 @@ RUN set -eu; \
 COPY --from=build /out/bin/pirc-updater /usr/local/bin/pirc-updater
 COPY --from=build /out/notices /usr/share/doc/pirc
 ENTRYPOINT ["pirc-updater"]
+
+# -- web -----------------------------------------------------------------------
+# The app's Web bundle, served by nginx (web.nginx.conf). Built by
+# apps/app/tool/build_web.sh before the image: CI builds it once and every
+# archive and image carry the same bytes. It holds no state and no secret; it
+# runs as 10001 with a read-only root file system, writing only to /tmp.
+# nginx 1.30.9 (stable), tag 1.30.9-alpine-slim.
+FROM docker.io/library/nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682 AS web
+ARG VERSION=unknown
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="pirc-web" \
+      org.opencontainers.image.source="https://github.com/mozufu/pirc" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$REVISION"
+COPY deploy/docker/web.nginx.conf /etc/nginx/nginx.conf
+COPY LICENSE /usr/share/doc/pirc/LICENSE
+# Readable by the user below whatever the modes were in the checkout.
+COPY --chmod=0755 apps/app/build/web /usr/share/pirc/web
+# Refuse an incomplete bundle, or a configuration nginx does not take.
+RUN set -eu; \
+    for file in index.html flutter_bootstrap.js main.dart.js sw.js sandbox.html \
+      canvaskit/canvaskit.wasm; do \
+      test -s "/usr/share/pirc/web/$file"; \
+    done; \
+    nginx -t; \
+    rm -rf /tmp/*
+USER 10001:10001
+EXPOSE 8080
+# Not the base image's entry script, which rewrites its own configuration.
+ENTRYPOINT ["nginx"]
+CMD ["-g", "daemon off;"]
