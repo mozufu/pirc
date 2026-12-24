@@ -65,6 +65,11 @@ pub fn pending_interactions(app: &App, session_id: &str, user: &str) -> Vec<Valu
     interactions::pending(&store(app, &conn), session_id, user).unwrap_or_default()
 }
 
+/// Pending USER-memory proposals of every session, as interactions.
+pub fn pending_interactions_of(app: &App, conn: &Connection, user: &str) -> ApiResult<Vec<Value>> {
+    interactions::pending_of(&store(app, conn), user)
+}
+
 /// Answer a memory proposal's interaction; `None` when it is not one.
 pub fn answer(
     app: &App,

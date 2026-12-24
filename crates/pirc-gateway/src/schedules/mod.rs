@@ -511,6 +511,8 @@ enum Effect {
     Hint(String),
     /// Re-arm the timer.
     Arm,
+    /// The user's waiting confirmations changed (`proposals=1`).
+    Proposals(String),
     Event {
         session_id: String,
         epoch: i64,
@@ -541,6 +543,7 @@ fn apply_effects(app: &AppState, fx: Fx) {
         match effect {
             Effect::Hint(user) => app.schedules_changed(&user),
             Effect::Arm => timer::arm(app),
+            Effect::Proposals(user) => app.proposals_changed(&user),
             Effect::Event {
                 session_id,
                 epoch,
@@ -1336,6 +1339,7 @@ impl Ctx<'_> {
             kind: "interaction_created",
             data,
         });
+        self.fx.0.push(Effect::Proposals(user.to_owned()));
         Ok(id)
     }
 
@@ -1489,6 +1493,9 @@ impl Ctx<'_> {
                 data: json!({ "interactionId": proposal.id, "interactionEpoch": 0 }),
             });
         }
+        self.fx
+            .0
+            .push(Effect::Proposals(proposal.owner_user.clone()));
         Ok(())
     }
 
@@ -2139,6 +2146,20 @@ fn parse_at(at: &str, zone: Zone) -> ApiResult<i64> {
 /// Schedule proposals of this session waiting for the user, as interactions.
 pub fn pending_interactions(app: &App, session_id: &str) -> Vec<Value> {
     read(app, |ctx| ctx.pending_interactions(session_id)).unwrap_or_default()
+}
+
+/// The user's schedule proposals waiting in any chat, as interactions.
+pub fn pending_interactions_of(app: &App, user: &str) -> ApiResult<Vec<Value>> {
+    read(app, |ctx| {
+        Ok(ctx
+            .proposal_rows(
+                "owner_user=? AND status='pending' AND expires_at>?",
+                &[&user, &now_ms()],
+            )?
+            .iter()
+            .filter_map(|proposal| ctx.interaction_of(proposal).ok())
+            .collect())
+    })
 }
 
 /// What a run of the user's schedule `id` records of who proposed it

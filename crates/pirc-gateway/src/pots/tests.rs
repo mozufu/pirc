@@ -7609,6 +7609,24 @@ mod hints {
     }
 
     #[tokio::test]
+    async fn the_proposals_hint_reaches_only_its_owner() {
+        let (app, _dir) = app_with_models(json!({}));
+        let address = serve(app.clone()).await;
+        let mut alice = connect(address, "proposals=1", "alice").await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        app.proposals_changed("bob");
+        app.pots_changed("alice");
+        app.proposals_changed("alice");
+        let Message::Text(text) = next(&mut alice).await else {
+            panic!("a text frame")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({ "type": "proposals_changed" })
+        );
+    }
+
+    #[tokio::test]
     async fn the_capabilities_list_the_hint_kinds_the_socket_takes() {
         let (app, _dir) = app_with_models(json!({}));
         let (status, capabilities) =

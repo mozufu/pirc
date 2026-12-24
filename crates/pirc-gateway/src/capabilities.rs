@@ -145,6 +145,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `GET /api/pending-proposals`, the confirmations the
+            // Gateway itself asks for that wait in any of the user's chats,
+            // and the `proposals_changed` hint (proposals.rs).
+            "pendingProposals": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: the language agents ask questions in
             // (`GET|PUT /api/agent-preferences`).
             "agentPreferences": {

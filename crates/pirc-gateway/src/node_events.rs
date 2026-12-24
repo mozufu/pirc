@@ -90,6 +90,12 @@ impl App {
         self.hints.budget_requests.notify(&user.to_owned());
     }
 
+    /// A confirmation the Gateway asks for was opened or closed
+    /// (`proposals=1`).
+    pub fn proposals_changed(&self, user: &str) {
+        self.hints.proposals.notify(&user.to_owned());
+    }
+
     pub fn causal_roots_changed(&self, user: &str) {
         self.hints.causal_roots.notify(&user.to_owned());
     }

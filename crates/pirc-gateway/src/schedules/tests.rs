@@ -826,7 +826,21 @@ async fn proposals_lapse() {
         rusqlite::params![now_ms() - 1, id],
     );
     assert!(super::pending_interactions(&f.app, &chat.session.id).is_empty());
+    assert!(
+        super::pending_interactions_of(&f.app, USER)
+            .unwrap()
+            .is_empty()
+    );
+    let hinted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = hinted.clone();
+    let _guard = f.app.hints.proposals.add(
+        USER.to_owned(),
+        Arc::new(move || {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }),
+    );
     with(&f.app, |ctx| ctx.sweep()).unwrap();
+    assert_eq!(hinted.load(std::sync::atomic::Ordering::SeqCst), 1);
     let status: String = f
         .app
         .db

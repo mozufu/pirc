@@ -34,6 +34,7 @@ mod memory_records;
 mod node_events;
 mod nodes;
 mod pots;
+mod proposals;
 mod push;
 mod reader;
 mod request_shape;

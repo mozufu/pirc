@@ -2,7 +2,7 @@
 //! `memory=1`, `schedules=1`, `sessions=1`, `pots=1`, `threads=1`,
 //! `approvals=1`, `activity=1`, `budgetRequests=1`, `notifications=1`,
 //! `causalRoots=1`, `updates=1`, `devices=1`, `threadReplies=1`,
-//! `runChecks=1`): sent outside the session's sequence and never replayed, so
+//! `runChecks=1`, `proposals=1`): sent outside the session's sequence and never replayed, so
 //! clients that treat an unknown event as a reset are unaffected
 //! (`daemon/app.ts`).
 
@@ -146,6 +146,9 @@ pub struct Hints {
     pub activity: Arc<Listeners<String>>,
     /// The owner's pot budget requests changed (`budgetRequests=1`).
     pub budget_requests: Arc<Listeners<String>>,
+    /// The Gateway's own confirmations that wait for the owner changed
+    /// (`proposals=1`).
+    pub proposals: Arc<Listeners<String>>,
     /// The owner's observation notifications changed (`notifications=1`).
     pub notifications: Arc<Listeners<String>>,
     /// One of the owner's causal roots changed (`causalRoots=1`).
@@ -177,6 +180,7 @@ impl Hints {
             approvals: Listeners::new(),
             activity: Listeners::new(),
             budget_requests: Listeners::new(),
+            proposals: Listeners::new(),
             notifications: Listeners::new(),
             causal_roots: Listeners::new(),
             updates: Listeners::new(),

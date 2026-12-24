@@ -124,10 +124,17 @@ fn cards(store: &Store<'_>, user: &str) -> ApiResult<Cards> {
         .collect()
 }
 
-pub fn pending(store: &Store<'_>, session_id: &str, user: &str) -> ApiResult<Vec<Value>> {
+/// The user's pending cards of every session.
+pub fn pending_of(store: &Store<'_>, user: &str) -> ApiResult<Vec<Value>> {
     Ok(cards(store, user)?
         .into_iter()
         .map(|(_, card)| card)
+        .collect())
+}
+
+pub fn pending(store: &Store<'_>, session_id: &str, user: &str) -> ApiResult<Vec<Value>> {
+    Ok(pending_of(store, user)?
+        .into_iter()
         .filter(|card| card["sessionId"] == session_id)
         .collect())
 }
@@ -135,7 +142,7 @@ pub fn pending(store: &Store<'_>, session_id: &str, user: &str) -> ApiResult<Vec
 /// Publish what changed in the user's pending cards since last time.
 pub fn changed(app: &App, user: &str) {
     let mut events = Vec::new();
-    {
+    let listed_changed = {
         let conn = app.db.lock();
         ensure_known(app, &conn);
         let Ok(after) = cards(&super::store(app, &conn), user) else {
@@ -177,6 +184,11 @@ pub fn changed(app: &App, user: &str) {
         for (session_id, epoch, kind, data) in events.drain(..) {
             app.events.publish(&session_id, epoch, kind, data);
         }
+        // Also when a card's chat is gone, so nothing was published.
+        before.len() != after.len() || before.iter().any(|(id, _)| !has(&after, id))
+    };
+    if listed_changed {
+        app.proposals_changed(user);
     }
 }
 

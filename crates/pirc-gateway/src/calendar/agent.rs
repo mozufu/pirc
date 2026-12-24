@@ -496,6 +496,7 @@ fn propose(
     };
     if !proposal.1 {
         publish_created(app, &context.session.id, &proposal.0)?;
+        app.proposals_changed(&context.user);
     }
     Ok(json!({
         "proposalId": proposal.0,
@@ -605,6 +606,21 @@ pub fn pending_interactions(app: &App, session_id: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The user's proposals waiting in any chat at `at`, as interactions.
+pub fn pending_interactions_of(conn: &Connection, user: &str, at: i64) -> ApiResult<Vec<Value>> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM calendar_proposals WHERE owner_user=? AND status='pending' AND expires_at>? ORDER BY created_at,id",
+    )?;
+    let ids = statement
+        .query_map(params![user, at], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids
+        .iter()
+        .filter_map(|id| proposal_by_id(conn, id).ok().flatten())
+        .filter_map(|proposal| interaction_of(conn, &proposal).ok())
+        .collect())
+}
+
 /// Expire old confirmation cards and publish the same close signal used for
 /// an answered proposal. The reminder timer calls this alongside its scan.
 pub fn sweep_expired(app: &App, at: i64) -> ApiResult<()> {
@@ -612,7 +628,7 @@ pub fn sweep_expired(app: &App, at: i64) -> ApiResult<()> {
         let conn = app.db.lock();
         atomic(&conn, |conn| {
             let mut statement = conn.prepare(
-                "SELECT id,session_id,event_id FROM calendar_proposals
+                "SELECT id,session_id,event_id,owner_user FROM calendar_proposals
                  WHERE status='pending' AND expires_at<=? ORDER BY expires_at,id",
             )?;
             let rows = statement
@@ -621,12 +637,13 @@ pub fn sweep_expired(app: &App, at: i64) -> ApiResult<()> {
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
                     ))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             drop(statement);
             let mut expired = Vec::new();
-            for (id, session_id, event_id) in rows {
+            for (id, session_id, event_id, owner) in rows {
                 let result = json!({ "status": "expired", "eventId": event_id });
                 let changed = conn.execute(
                     "UPDATE calendar_proposals SET status='expired',decision='expired',result_json=?
@@ -634,13 +651,14 @@ pub fn sweep_expired(app: &App, at: i64) -> ApiResult<()> {
                     params![result.to_string(), id, at],
                 )?;
                 if changed > 0 {
-                    expired.push((id, session_id));
+                    expired.push((id, session_id, owner));
                 }
             }
             Ok(expired)
         })?
     };
-    for (id, session_id) in expired {
+    for (id, session_id, owner) in expired {
+        app.proposals_changed(&owner);
         let Ok(session) = app.db.lock().get_session(&session_id) else {
             continue;
         };
@@ -911,6 +929,7 @@ pub fn answer(
         })?
     };
     publish_answered(app, session_id, id)?;
+    app.proposals_changed(user);
     if changed {
         app.schedules_changed(user);
     }

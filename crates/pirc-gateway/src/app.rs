@@ -525,6 +525,7 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::backends::routes())
         .merge(crate::claude_code::routes())
         .merge(crate::agent_preferences::routes())
+        .merge(crate::proposals::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn_with_state(app.clone(), authenticate))
