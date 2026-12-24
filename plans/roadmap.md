@@ -1624,7 +1624,7 @@ styled components, open menus and sheets in tests, both ARB files.
 | Pairing v2                                         | done (step 8)         | Gateway routes always on (`crates/pirc-gateway/src/management/pairing.rs`); the app shows v2 first (`connection/connection_screens.dart`) and v1 as a second path until step 17; macOS opens the approval page through the `links` channel of `macos/Runner`. Checked by `apps/app/test/pairing_v2_test.dart`                                                                                                                                                                            |
 | Proxy rule for the two routes without identity     | done (step 7)         | `nix/module.nix` (`exposePairingRoutes`) and `docs/deploy/reverse-proxy.md` ("Pairing routes"), reviewed by `scripts/e2e/v2-proxy-config.mjs`                                                                                                                                                                                                                                                                                                                                            |
 | `/api/hints` takes the Web client's `client=`      | done                  | `open_hints` in `crates/pirc-gateway/src/sockets.rs`, test in `crates/pirc-gateway/src/pots/tests.rs`; checked in a browser by `scripts/e2e/web-bundle.mjs`                                                                                                                                                                                                                                                                                                                              |
-| Compose with a Web service                         | missing               | `deploy/docker/compose.yaml` has `net`, `gateway`, `chat`, `updater`; `pirc-images.env` and `crates/pirc-updater/src/images.rs` know three images; `docs/deploy/docker.md` says the Web app is not part of the install                                                                                                                                                                                                                                                                   |
+| Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10                                                                                                                                                                                                                                                                                               |
 | Bound `updates:apply` approval in a real browser   | built, not accepted   | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                                                                                                                                                              |
 | macOS target                                       | scaffold only         | `apps/app/macos`: bundle ID `org.mozufu.pirc`, ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), Keychain through `flutter_secure_storage`, Dock icon channel (`559250b0`). CI never builds it; no `Podfile` is committed; a links channel that only opens the browser; no files, scanner, media or notifications channel                                                                                                                                                                     |
 | macOS release asset                                | missing               | the `native` job of `release.yml` builds the macOS CLI archive and the Web bundle only; `assetPlatform()` in `scripts/release-files.ts` knows no app asset                                                                                                                                                                                                                                                                                                                               |
@@ -1961,6 +1961,28 @@ styled components, open menus and sheets in tests, both ARB files.
      cannot update an install that has the service; that touches only development
      installs (P24 starts at 0.11.0).
      Deletes: nothing.
+
+   **Done (2026-12-24).** How the step was settled:
+   - The image holds nginx (`nginx:1.30.9-alpine-slim`, by digest), the bundle and
+     `web.nginx.conf`. It runs as user 10001 with a read-only root, no
+     capabilities and only `/tmp` writable, on a network of its own, and passes no
+     request on. `v2-proxy-config.mjs` compares its locations, headers and caching
+     with `nix/module.nix`, and `smoke.sh` asks the running container for them.
+   - An install without the service (no `PIRC_WEB_IMAGE`) is updated as before:
+     the updater never adds a service, and leaves a `web` service of the owner's own
+     alone. Its updater can so move to a release with the image first; the owner
+     then adds the service by hand (docker.md).
+   - An install with the service is refused a release that lists no `pirc-web`,
+     and `web` runs the same version as `gateway` and `chat`. The updater also
+     refuses, changing nothing: an image file and a `compose.yaml` that disagree on
+     the service; a plan prepared before the service was added or removed; and a
+     rollback to a `pirc-images.env.previous` with no Web image.
+   - `web` is recreated last. A service that does not stay up, or an interrupted
+     run, returns every image; only `gateway` and `chat` have state to restore.
+   - `docker.yml` builds the bundle in a job of its own; in `release.yml` the images
+     job takes the bundle the `native` job built. The first push of `pirc-web`
+     creates a private package, which the owner makes public
+     (`docs/development/releasing.md`).
 
 10. **Compose acceptance in CI.** Extend `deploy/docker/compose-test.sh` and
     `docker.yml`: the `web` service answers through its published port with the
