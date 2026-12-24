@@ -109,7 +109,8 @@ class PircMenuDivider extends StatelessWidget {
 /// - a 48-high minimum touch target with wrapping label and subtitle;
 /// - an inset, rounded hover/press fill (never a full-width Material ripple);
 /// - a 1.5 px inner accent focus ring for keyboard focus;
-/// - a Lucide check on the right when [selected];
+/// - a Lucide check on the right when [selected], or, with [checked] set, a
+///   checkbox on the left that reads as checked or not;
 /// - [danger] text in `status.danger` and the shared disabled opacity;
 /// - button/selected/enabled/group semantics.
 ///
@@ -131,6 +132,7 @@ class PircOptionRow extends StatefulWidget {
     this.showCheck = true,
     this.semanticLabel,
     this.selectionGroup = false,
+    this.checked,
     this.onFocusChange,
   });
 
@@ -149,6 +151,11 @@ class PircOptionRow extends StatefulWidget {
 
   /// Marks the row as part of a mutually exclusive single-select group.
   final bool selectionGroup;
+
+  /// Makes the row one choice of many: the row draws the themed checkbox,
+  /// replacing [leading], [icon] and the check mark, and is announced as a
+  /// checkbox in this state. [onTap] toggles it.
+  final bool? checked;
   final ValueChanged<bool>? onFocusChange;
 
   @override
@@ -222,7 +229,22 @@ class _PircOptionRowState extends State<PircOptionRow> {
           crossAxisAlignment: CrossAxisAlignment.center,
           spacing: PircSpacing.stackMd,
           children: [
-            if (widget.leading != null)
+            if (widget.checked != null)
+              // The row is the control: the box only shows the state.
+              SizedBox.square(
+                dimension: PircSize.iconRow,
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: Checkbox(
+                      value: widget.checked,
+                      onChanged: enabled ? (_) {} : null,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              )
+            else if (widget.leading != null)
               widget.leading!
             else if (widget.icon != null)
               Icon(
@@ -252,7 +274,7 @@ class _PircOptionRowState extends State<PircOptionRow> {
                 ],
               ),
             ),
-            if (widget.showCheck)
+            if (widget.showCheck && widget.checked == null)
               SizedBox(
                 width: PircSize.iconRow,
                 height: PircSize.iconRow,
@@ -337,7 +359,8 @@ class _PircOptionRowState extends State<PircOptionRow> {
 
     return Semantics(
       container: true,
-      button: true,
+      button: widget.checked == null,
+      checked: widget.checked,
       enabled: enabled,
       selected: widget.selected || widget.selectionGroup
           ? widget.selected

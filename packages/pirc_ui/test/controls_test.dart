@@ -470,4 +470,41 @@ void main() {
       });
     }
   });
+
+  testWidgets('an option row with a checked state reads as a checkbox', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var taps = 0;
+    for (final checked in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: PircOptionRow(
+              label: 'Model',
+              checked: checked,
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      );
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, checked);
+      expect(
+        tester.getSemantics(find.byType(PircOptionRow)),
+        isSemantics(
+          label: 'Model',
+          hasCheckedState: true,
+          isChecked: checked,
+          isButton: false,
+          hasTapAction: true,
+        ),
+      );
+      // The box is not a control of its own: a tap on it is the row's.
+      await tester.tapAt(tester.getCenter(find.byType(Checkbox)));
+      await tester.pump();
+    }
+    expect(taps, 2);
+    handle.dispose();
+  });
 }
