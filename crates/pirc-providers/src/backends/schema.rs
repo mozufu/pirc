@@ -3,7 +3,7 @@
 //! that are JavaScript integers, defaults for missing keys only.
 
 use pirc_llm::TextVerbosity;
-use pirc_protocol::{ModelApi, ModelRef, ThinkingLevel};
+use pirc_protocol::{Model, ModelApi, ModelRef, ThinkingLevel};
 use serde_json::{Map, Value};
 
 pub use pirc_config::text::utf16_len as len16;
@@ -92,18 +92,37 @@ pub fn ui_api(value: &Value) -> Option<ModelApi> {
     }
 }
 
-/// `uiModel` once parsed: the settings form's editable model fields.
+/// `uiModel` once parsed: the settings form's editable model fields, `None`
+/// where the body has none (a new model then takes the default).
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiModelInput {
     pub id: String,
     pub name: Option<String>,
-    pub context_window: u64,
-    pub max_tokens: u64,
-    pub reasoning: bool,
-    pub input: Vec<String>,
+    pub context_window: Option<u64>,
+    pub max_tokens: Option<u64>,
+    pub reasoning: Option<bool>,
+    pub input: Option<Vec<String>>,
 }
 
-/// The `uiModel` schema (strict, with its defaults).
+impl UiModelInput {
+    /// Whether an edit leaves the saved model as it is: it names it by ID
+    /// alone, or gives exactly the saved values.
+    pub fn leaves(&self, saved: &Model) -> bool {
+        let id_alone = self.name.is_none()
+            && self.context_window.is_none()
+            && self.max_tokens.is_none()
+            && self.reasoning.is_none()
+            && self.input.is_none();
+        id_alone
+            || (self.name == saved.name
+                && self.context_window == Some(saved.context_window)
+                && self.max_tokens == Some(saved.max_tokens)
+                && self.reasoning == Some(saved.reasoning)
+                && self.input.as_ref() == Some(&saved.input))
+    }
+}
+
+/// The `uiModel` schema (strict).
 pub fn ui_model(value: &Value) -> Option<UiModelInput> {
     let object = strict(
         value,
@@ -118,15 +137,10 @@ pub fn ui_model(value: &Value) -> Option<UiModelInput> {
     )?;
     let id = string(object.get("id")?, 1, 200)?;
     let name = optional(object, "name", |v| string(v, 1, 200)).ok()?;
-    let context_window = optional(object, "contextWindow", |v| positive_int(v, 100_000_000))
-        .ok()?
-        .unwrap_or(200_000);
-    let max_tokens = optional(object, "maxTokens", |v| positive_int(v, 10_000_000))
-        .ok()?
-        .unwrap_or(32_000);
-    let reasoning = optional(object, "reasoning", Value::as_bool)
-        .ok()?
-        .unwrap_or(false);
+    let context_window =
+        optional(object, "contextWindow", |v| positive_int(v, 100_000_000)).ok()?;
+    let max_tokens = optional(object, "maxTokens", |v| positive_int(v, 10_000_000)).ok()?;
+    let reasoning = optional(object, "reasoning", Value::as_bool).ok()?;
     let input = optional(object, "input", |value| {
         let items = value.as_array()?;
         if !(1..=2).contains(&items.len()) {
@@ -140,8 +154,7 @@ pub fn ui_model(value: &Value) -> Option<UiModelInput> {
             })
             .collect::<Option<Vec<_>>>()
     })
-    .ok()?
-    .unwrap_or_else(|| vec!["text".to_owned()]);
+    .ok()?;
     Some(UiModelInput {
         id,
         name,
@@ -312,22 +325,25 @@ mod tests {
     }
 
     #[test]
-    fn ui_models_apply_defaults_and_limits() {
+    fn ui_models_keep_what_is_given_and_apply_limits() {
         assert_eq!(
             ui_model(&json!({ "id": "m" })),
             Some(UiModelInput {
                 id: "m".to_owned(),
                 name: None,
-                context_window: 200_000,
-                max_tokens: 32_000,
-                reasoning: false,
-                input: vec!["text".to_owned()],
+                context_window: None,
+                max_tokens: None,
+                reasoning: None,
+                input: None,
             })
         );
         let full = ui_model(&json!({ "id": "m", "name": "M", "contextWindow": 5.0,
             "maxTokens": 10_000_000, "reasoning": true, "input": ["image", "text"] }))
         .unwrap();
-        assert_eq!((full.context_window, full.max_tokens), (5, 10_000_000));
+        assert_eq!(
+            (full.context_window, full.max_tokens),
+            (Some(5), Some(10_000_000))
+        );
         for bad in [
             json!({ "id": "" }),
             json!({ "id": "m", "extra": 1 }),

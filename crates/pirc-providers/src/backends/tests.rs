@@ -1718,3 +1718,247 @@ fn a_default_whose_model_is_gone_is_kept_and_not_replaced() {
         .unwrap();
     assert_eq!(backends.models().default_model.clone().unwrap().id, "new");
 }
+
+/// The edit the app sends to replace a key: of a listed provider, every field
+/// an edit accepts. A field new to the list fails here until it is either sent
+/// back or named as derived.
+fn listed_edit(backends: &BackendService, id: &str, key: &str) -> Value {
+    const MODEL: [&str; 6] = [
+        "id",
+        "name",
+        "contextWindow",
+        "maxTokens",
+        "reasoning",
+        "input",
+    ];
+    let snapshot = backends.snapshot();
+    let view = snapshot["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap()
+        .as_object()
+        .unwrap();
+    for field in view.keys() {
+        assert!(
+            [
+                "id",
+                "name",
+                "source",
+                "readOnly",
+                "api",
+                "opencodeGo",
+                "baseUrl",
+                "preset",
+                "hasApiKey",
+                "models"
+            ]
+            .contains(&field.as_str()),
+            "{field}"
+        );
+    }
+    let models: Vec<Value> = view["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| {
+            let model = model.as_object().unwrap();
+            for field in model.keys() {
+                assert!(
+                    MODEL.contains(&field.as_str())
+                        || ["api", "thinkingLevelMap", "compat"].contains(&field.as_str()),
+                    "{field}"
+                );
+            }
+            model
+                .iter()
+                .filter(|(field, _)| MODEL.contains(&field.as_str()))
+                .map(|(field, value)| (field.clone(), value.clone()))
+                .collect::<Map<_, _>>()
+                .into()
+        })
+        .collect();
+    let mut body = json!({ "api": view["api"], "baseUrl": view["baseUrl"],
+        "models": models, "apiKey": key });
+    if let Some(preset) = view.get("preset") {
+        body["preset"] = preset.clone();
+    }
+    if view["opencodeGo"] == json!(true) {
+        body["opencodeGo"] = json!(true);
+    }
+    body
+}
+
+/// What apps sent to replace a key before they sent the other fields back.
+fn bare_edit(backends: &BackendService, id: &str, key: &str) -> Value {
+    let listed = listed_edit(backends, id, key);
+    let models: Vec<Value> = listed["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| json!({ "id": model["id"] }))
+        .collect();
+    json!({ "api": listed["api"], "baseUrl": listed["baseUrl"], "models": models,
+        "apiKey": key })
+}
+
+fn stored(dir: &Path) -> Value {
+    serde_json::from_slice(&fs::read(dir.join("backends/settings.json")).unwrap()).unwrap()
+}
+
+/// Change the store as an older Gateway would have left it, and open it.
+fn reopen_as(dir: &Path, change: impl FnOnce(&mut Value)) -> Arc<BackendService> {
+    let mut state = stored(dir);
+    change(&mut state["providers"]);
+    fs::write(
+        dir.join("backends/settings.json"),
+        serde_json::to_vec(&state).unwrap(),
+    )
+    .unwrap();
+    service(dir).0
+}
+
+/// A save of a preset's models as its catalog lists them.
+fn preset_body(backends: &BackendService, preset: &str, models: &[&str]) -> Value {
+    let preset = backends.presets().iter().find(|p| p.id == preset).unwrap();
+    let models: Vec<Value> = models
+        .iter()
+        .map(|id| {
+            preset
+                .models
+                .iter()
+                .find(|m| m.id == *id)
+                .unwrap()
+                .to_json()
+        })
+        .collect();
+    json!({ "api": preset.api, "baseUrl": preset.base_url, "preset": preset.id,
+        "apiKey": SECRET, "models": models })
+}
+
+#[test]
+fn replacing_a_key_changes_only_the_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let opencode = preset_body(
+        &backends,
+        "opencode-go",
+        &["deepseek-v4.1-flash", "gpt-6-luna", "claude-haiku-5-5"],
+    );
+    backends.save_provider("go", &opencode, true).unwrap();
+    let deepseek = preset_body(&backends, "deepseek", &["deepseek-flash"]);
+    backends.save_provider("ds", &deepseek, true).unwrap();
+    let custom = json!({ "api": "anthropic-messages", "baseUrl": "https://proxy.example/v1",
+        "apiKey": SECRET, "opencodeGo": false, "models": [{ "id": "glm", "name": "GLM",
+            "contextWindow": 1000, "maxTokens": 100, "reasoning": true,
+            "input": ["text", "image"] }] });
+    backends.save_provider("proxy", &custom, true).unwrap();
+    let local = json!({ "api": "openai-chat", "baseUrl": "http://localhost:11434/v1/",
+        "models": [{ "id": "llama3:8b" }] });
+    backends.save_provider("lan", &local, true).unwrap();
+    drop(backends);
+    // Settings an older catalog gave, and a model it has since dropped.
+    let backends = reopen_as(dir.path(), |providers| {
+        let models = providers["go"]["models"].as_array_mut().unwrap();
+        models[0]["thinkingLevelMap"] = json!({ "low": "older" });
+        let mut retired = models[2].clone();
+        retired["id"] = json!("retired-model");
+        retired["compat"] = json!({ "older": true });
+        models.push(retired);
+    });
+    let mut key = 0;
+    for id in ["go", "ds", "proxy", "lan"] {
+        for edit in [listed_edit, bare_edit] {
+            key += 1;
+            let new_key = format!("replaced-{key}");
+            let mut expected = stored(dir.path());
+            expected["providers"][id]["apiKey"] = json!(new_key);
+            let mut view = backends.snapshot();
+            for provider in view["providers"].as_array_mut().unwrap() {
+                if provider["id"] == id {
+                    provider["hasApiKey"] = json!(true);
+                }
+            }
+            let body = edit(&backends, id, &new_key);
+            backends.save_provider(id, &body, false).unwrap();
+            assert_eq!(stored(dir.path()), expected, "{id}: {body}");
+            assert_eq!(backends.snapshot(), view, "{id}: {body}");
+        }
+    }
+}
+
+#[test]
+fn an_edit_that_changes_more_than_the_key_is_built_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let ids = ["deepseek-flash", "deepseek-v4-pro"];
+    let body = preset_body(&backends, "deepseek", &ids);
+    backends.save_provider("ds", &body, true).unwrap();
+    let current = stored(dir.path())["providers"]["ds"].clone();
+    drop(backends);
+    let older = |providers: &mut Value| {
+        for model in providers["ds"]["models"].as_array_mut().unwrap() {
+            model["thinkingLevelMap"] = json!({ "low": "older" });
+        }
+    };
+    let backends = reopen_as(dir.path(), older);
+    // One changed value: the whole backend takes the catalog's settings.
+    let mut renamed = listed_edit(&backends, "ds", "replaced");
+    renamed["models"][0]["name"] = json!("Renamed");
+    backends.save_provider("ds", &renamed, false).unwrap();
+    let saved = stored(dir.path())["providers"]["ds"].clone();
+    assert_eq!(saved["models"][0]["name"], "Renamed");
+    assert_eq!(saved["models"][1], current["models"][1]);
+    drop(backends);
+    // Without a key it is a save of the settings, not a new key.
+    let backends = reopen_as(dir.path(), older);
+    let mut saved_again = listed_edit(&backends, "ds", "unused");
+    saved_again.as_object_mut().unwrap().remove("apiKey");
+    backends.save_provider("ds", &saved_again, false).unwrap();
+    let saved = stored(dir.path())["providers"]["ds"].clone();
+    assert_eq!(
+        saved["models"][1]["thinkingLevelMap"],
+        current["models"][1]["thinkingLevelMap"]
+    );
+    // Another endpoint is another backend: nothing is carried over to it.
+    let mut moved = bare_edit(&backends, "ds", "replaced");
+    moved["baseUrl"] = json!("https://proxy.example/v1");
+    backends.save_provider("ds", &moved, false).unwrap();
+    let saved = stored(dir.path())["providers"]["ds"].clone();
+    assert!(saved.get("piProvider").is_none());
+    assert!(saved["models"][0].get("thinkingLevelMap").is_none());
+    assert_eq!(saved["models"][1]["contextWindow"], 200_000);
+}
+
+#[test]
+fn replacing_a_key_works_for_a_preset_the_catalog_no_longer_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let body = preset_body(&backends, "deepseek", &["deepseek-flash"]);
+    backends.save_provider("ds", &body, true).unwrap();
+    drop(backends);
+    let backends = reopen_as(dir.path(), |providers| {
+        providers["ds"]["piProvider"] = json!("gone-service");
+    });
+    for edit in [listed_edit, bare_edit] {
+        let mut expected = stored(dir.path());
+        expected["providers"]["ds"]["apiKey"] = json!("replaced");
+        let body = edit(&backends, "ds", "replaced");
+        backends.save_provider("ds", &body, false).unwrap();
+        assert_eq!(stored(dir.path()), expected);
+    }
+    // It cannot be newly chosen.
+    let create = listed_edit(&backends, "ds", SECRET);
+    assert_eq!(
+        backends.save_provider("new", &create, true).unwrap_err(),
+        invalid("Unknown backend preset")
+    );
+    let subscription = listed_edit(&backends, "ds", "sk-ant-oat01-fake");
+    assert_eq!(
+        backends
+            .save_provider("ds", &subscription, false)
+            .unwrap_err(),
+        invalid(CLAUDE_TOKEN_REFUSED)
+    );
+}

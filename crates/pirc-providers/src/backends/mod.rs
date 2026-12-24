@@ -287,6 +287,27 @@ fn same_base_url(saved: &str, probe: &str) -> bool {
     }
 }
 
+/// Whether an edit replaces the key of `saved` and nothing else: it gives a
+/// key for the same endpoint and says nothing different about the rest. Apps
+/// have replaced a key by sending the endpoint, the model IDs and the key
+/// alone, so what such an edit leaves out is not a removal.
+fn replaces_key_only(saved: &Provider, edit: &schema::CustomProvider) -> bool {
+    let connection = &edit.connection;
+    connection.api_key.is_some()
+        && connection.api == saved.api
+        && same_base_url(&saved.base_url, &connection.base_url)
+        && (connection.preset.is_none() || connection.preset == saved.pi_provider)
+        && connection
+            .opencode_go
+            .is_none_or(|go| go == saved.opencode_go.unwrap_or(false))
+        && edit.models.len() == saved.models.len()
+        && edit
+            .models
+            .iter()
+            .zip(&saved.models)
+            .all(|(edit, saved)| edit.id == saved.id && edit.leaves(saved))
+}
+
 fn has_model(providers: &IndexMap<String, Provider>, reference: &ModelRef) -> bool {
     providers
         .get(&reference.provider)
@@ -534,7 +555,8 @@ impl BackendService {
     }
 
     /// `saveProvider`: create (`create`) or replace a web-managed backend.
-    /// An omitted `apiKey` keeps the saved key; an empty one clears it.
+    /// An omitted `apiKey` keeps the saved key; an empty one clears it. An
+    /// edit that only replaces the key keeps everything else as saved.
     pub fn save_provider(&self, id: &str, input: &Value, create: bool) -> Result<(), BackendError> {
         self.check_open()?;
         if !schema::custom_id(id) {
@@ -559,7 +581,18 @@ impl BackendService {
                 .and_then(|p| p.api_key.clone()),
             Some(key) => Some(key.clone()).filter(|key| !key.is_empty()),
         };
-        let provider = self.provider_config(&value.connection, &value.models, api_key)?;
+        let provider = match inner.state.providers.get(id) {
+            Some(saved) if replaces_key_only(saved, &value) => {
+                if api_key.as_deref().is_some_and(is_claude_token) {
+                    return Err(invalid(CLAUDE_TOKEN_REFUSED));
+                }
+                Provider {
+                    api_key,
+                    ..saved.clone()
+                }
+            }
+            _ => self.provider_config(&value.connection, &value.models, api_key)?,
+        };
         let mut next = inner.state.clone();
         next.providers.insert(id.to_owned(), provider);
         self.commit_and_notify(inner, next)
@@ -640,10 +673,13 @@ impl BackendService {
                     thinking_level_map: None,
                     id: input.id.clone(),
                     name: input.name.clone(),
-                    context_window: input.context_window,
-                    max_tokens: input.max_tokens,
-                    reasoning: input.reasoning,
-                    input: input.input.clone(),
+                    context_window: input.context_window.unwrap_or(200_000),
+                    max_tokens: input.max_tokens.unwrap_or(32_000),
+                    reasoning: input.reasoning.unwrap_or(false),
+                    input: input
+                        .input
+                        .clone()
+                        .unwrap_or_else(|| vec!["text".to_owned()]),
                     compat: Map::new(),
                     cost: None,
                 };
