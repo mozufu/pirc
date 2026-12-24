@@ -542,8 +542,10 @@ async fn a_transient_connect_failure_before_write_is_retryable() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing.sock");
     let refused = dir.path().join("refused.sock");
-    let listener = UnixListener::bind(&refused).unwrap();
-    drop(listener);
+    // Bound but never listening: a listener closed here could still accept
+    // for a moment, through a child another test is spawning.
+    let bound = tokio::net::UnixSocket::new_stream().unwrap();
+    bound.bind(&refused).unwrap();
     for socket in [missing, refused] {
         let remote = RemoteStream {
             config: InferenceConfig {
