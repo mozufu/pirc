@@ -8,6 +8,8 @@
 
   Endpoints must be reachable from the gateway (a model server that only listens on a node's `localhost` is not). Nodes have no provider settings of their own; `providers` and `defaultModel` in a node's `config.json` are ignored with a warning.
 
+  To add a provider in the app, choose **Add a provider** and a preset. The **Base URL** starts as the preset's; change it for Ollama or LM Studio on another machine, or for a proxy in front of a service. The address is the one the Gateway connects to, so for a Gateway in Docker `localhost` is the Gateway's own container, not your computer. A proxy keeps the preset's API and must speak it, and the API key is sent to the address shown. **Find models** lists what the address serves. **Save** adds the chosen ones, at most 200 of them from one provider: all are chosen when 200 or fewer were found, only the preset's default model when there were more (none if the address does not list it). An endpoint that needs another API than its preset's, or more than 200 models, goes in `models.json`.
+
 ## Built-in provider model lists
 
 The model metadata was refreshed on **2026-12-23** from the published,

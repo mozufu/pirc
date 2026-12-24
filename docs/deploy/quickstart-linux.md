@@ -529,7 +529,7 @@ These are the environment checks, in the order you can run them. They cover item
 ## 6. Your first pot
 
 1. Open `https://pirc.example.ts.net/` and sign in. The Web app uses the address of its own page as the Gateway, so there is nothing to pair or type.
-2. **Add a model backend.** Open **Settings** in the app's side menu, then **AI → Model providers and default model**. Under **Accounts**, **Sign in** with a subscription, or choose **Add a provider**: pick the **Provider**, give it a **Name on this Gateway**, enter the **API key** and use **Find models**. Check that a **Default model** is set. Details and the supported backends: [Model backends](../guides/model-backends.md). Without one, the new-pot form says "The Gateway serves no models yet."
+2. **Add a model backend.** Open **Settings** in the app's side menu, then **AI → Model providers and default model**. Under **Accounts**, **Sign in** with a subscription, or choose **Add a provider**: pick the **Provider**, give it a **Name on this Gateway**, enter the **API key**, use **Find models**, choose the models and **Save**. Check that a **Default model** is set. Details and the supported backends: [Model backends](../guides/model-backends.md). Without one, the new-pot form says "The Gateway serves no models yet."
 3. **Create the pot.** On the **Chat** tab, a real empty account shows **Your first pot** and **Create first pot**; choose it (otherwise use **New pot or group** at the top bar). The form has four steps:
    1. **Look and personality**: give it a **Name**. The rest can stay.
    2. **Work**: leave as is.
