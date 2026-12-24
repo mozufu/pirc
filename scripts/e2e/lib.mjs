@@ -231,6 +231,8 @@ export function gatewayClient(base, extra = {}) {
 // ---------------------------------------------------------------------------
 // A scripted OpenAI-compatible model server (the only provider the Gateway knows)
 
+/** A queued reply is `{ text }`, `{ tool: { id, name, args } }`, or
+ * `{ chunks, everyMs }`, whose chunks are streamed one by one, `everyMs` apart. */
 export class FakeLlm {
   constructor() {
     this.queue = [];
@@ -269,13 +271,20 @@ export class FakeLlm {
           });
           body += event({ tool_calls: [{ index: 0, function: { arguments: args } }] });
           body += event({}, 'tool_calls');
+        } else if (reply.chunks) {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          for (const chunk of reply.chunks) {
+            res.write(event({ content: chunk }));
+            await sleep(reply.everyMs ?? 50);
+          }
+          body += event({}, 'stop');
         } else {
           body += event({ content: reply.text });
           body += event({}, 'stop');
         }
         body += `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } })}\n\n`;
         body += 'data: [DONE]\n\n';
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (!res.headersSent) res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.end(body);
         return;
       }
@@ -486,7 +495,8 @@ export function isAnonymousPairingRoute(method, url) {
  * WebSocket upgrades included. Requests outside `/api/` and `/node/` go to
  * `fallback` when given. Options:
  *  - `dropHeaders`: extra request headers to drop (to model a hostile hop);
- *  - `log`: array receiving { method, path, status, shape };
+ *  - `log`: array receiving { method, path, status, shape, bytes } (`bytes` of
+ *    the response body, counted as it passes);
  *  - `originOf`: 'any' (default) sets the Origin of every request that has one
  *    to the fixture origin; 'own' does so only for requests whose Origin is
  *    this adapter's own address (a page it served) and passes any other
@@ -550,13 +560,16 @@ export async function startAdapter({
     const outgoing = httpRequest(
       { hostname: target.hostname, port: target.port, method: req.method, path, headers },
       (incoming) => {
-        log.push({
+        const entry = {
           method: req.method,
           path: req.url,
           status: incoming.statusCode,
           marker: req.headers['x-pirc-request'],
           contentType: req.headers['content-type'],
-        });
+          bytes: 0,
+        };
+        log.push(entry);
+        incoming.on('data', (chunk) => (entry.bytes += chunk.length));
         res.writeHead(incoming.statusCode, incoming.headers);
         incoming.pipe(res);
       },

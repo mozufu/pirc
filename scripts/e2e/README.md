@@ -210,6 +210,65 @@ its own), no validators, and `index.html` for a path that names no file. `static
 A missing bundle is a failure. A missing browser is a skip unless `PIRC_E2E_REQUIRE_BROWSER=1`, which CI sets (the
 release job of `.github/workflows/check.yml`).
 
+## Web performance `web-perf.mjs`: frames, start time and bytes
+
+Not a pass or fail check, and not part of `run-all.mjs`: it measures the release bundle for the Web performance line
+of M11 step 14 (`plans/roadmap.md`) and exits non-zero only when a step could not be carried out.
+
+```sh
+apps/app/tool/build_web.sh                             # the bundle it measures (built by the script only if missing)
+node scripts/e2e/web-perf.mjs --target desktop         # this machine's Chrome, 1280x800
+node scripts/e2e/web-perf.mjs --target emulated        # phone viewport and touch, 4x slower CPU: not a phone
+node scripts/e2e/web-perf.mjs --target android         # Chrome on an Android phone over adb
+```
+
+`--runs 3` and `--locales zh-TW,en` are the defaults; `--bundle <dir>` measures another built bundle for a
+comparison. It writes `summary.md`, `results.json` and a trace of every window with a task over 50 ms to `--out`
+(printed at the end). A pass during which other programs used more than one core is thrown away and repeated up to
+twice (`--busy`), and is marked if it was still busy.
+
+It serves the bundle behind the proxy adapter, compressed as the Docker Web image does, in front of a real Gateway
+and nodes with a fake model, and seeds a Work session and a pot thread of 44 messages each (Chinese, English, code
+blocks and tables). Each pass is a fresh profile (desktop) or a new tab with cleared site data (phone): cold start,
+warm start, then scrolling, typing a draft, opening and closing the keyboard, a streaming reply, typing characters
+the page has not shown before, the same in the pot thread, and a language switch.
+
+A frame is reported in two ways, and they answer different questions:
+
+- **work**: the time of the main-thread task that runs the app's animation-frame callback (from a DevTools trace).
+  It shows what the app costs per frame. It does not include the GPU process (reported apart) or the compositor.
+- **interval**: the time between two `requestAnimationFrame` callbacks. It shows frames that came late, but never
+  falls below the screen's refresh period: 16.7 ms on a 60 Hz screen when nothing is wrong.
+
+The pass line ("at most 16 ms per frame on average, no frame over 50 ms") is printed under both readings: mean work
+with no main-thread task over 50 ms, and mean interval with no interval over 50 ms. On a 60 Hz screen the second
+cannot pass as written. Neither measures the delay from a touch to the screen.
+
+"First usable" is when the last seeded message and the message box are in the semantics tree. On a phone and on the
+emulated target it includes the 300 ms the engine waits before it turns that tree on. Frames are measured with the
+tree off.
+
+Without a phone the keyboard is imitated by making the viewport shorter, so the desktop and emulated numbers say
+nothing about a real keyboard's animation.
+
+### On the phone
+
+1. On the Mac, at the commit to measure, run `apps/app/tool/build_web.sh`. The run also needs `cargo` for the
+   Gateway and nodes, `adb` (Android platform-tools) and Node 22 or later.
+2. On the phone, turn on Developer options and then **USB debugging**. In the same screen turn on **Stay awake**.
+   Open Chrome once so that its first-run screens are gone.
+3. Connect the phone with a USB cable, unlock it and accept **Allow USB debugging**. `adb devices` must list it as
+   `device`.
+4. Run `node scripts/e2e/web-perf.mjs --target android --out ~/pirc-web-perf`.
+5. Leave the phone alone until the run ends (10 to 20 minutes, an estimate; the emulated target takes 9 on an M4
+   Mac): the script taps, swipes and presses Back itself, and stops if Chrome is no longer in front. The phone target
+   has not run on a phone yet: if a step fails, keep the message it prints.
+6. Keep `summary.md` and `results.json` from the output directory.
+
+The phone reaches the servers on the Mac through `adb reverse`, at `http://127.0.0.1:<port>` on both sides, so no
+network is needed, the page is a secure context, and its Origin is the one the proxy adapter expects (`localhost`
+would not be). The script opens a tab of its own, clears only that origin's data, and removes its port forwards.
+
 ## Retired checks
 
 The old V1 (hostile forms in the Svelte Web client's Markdown preview; today's V1 keeps its same-origin raw-form

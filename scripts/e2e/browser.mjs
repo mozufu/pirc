@@ -275,6 +275,48 @@ class Watch {
   }
 }
 
+/** Open the browser's DevTools socket. */
+async function openSocket(url) {
+  const socket = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', () => reject(new Error('the debugging socket failed')), {
+      once: true,
+    });
+  });
+  return { cdp: new Cdp(socket), socket };
+}
+
+/** A new tab of the browser behind `cdp`, with the network log on. */
+async function openPage(cdp) {
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const page = new Page(cdp, sessionId);
+  page.targetId = targetId;
+  await page.send('Page.enable');
+  await page.send('Network.enable');
+  await page.send('Runtime.enable');
+  return page;
+}
+
+/** A browser that is already running (a phone's, behind `adb forward`), by the
+ * address of its DevTools socket. It is not ours: `close` only disconnects, and
+ * `closePage` closes a tab this connection opened. */
+export async function connectChrome(url) {
+  const { cdp, socket } = await openSocket(url);
+  const { product, userAgent } = await cdp.send('Browser.getVersion');
+  return {
+    cdp,
+    version: product,
+    userAgent,
+    newPage: () => openPage(cdp),
+    closePage: (page) => cdp.send('Target.closeTarget', { targetId: page.targetId }),
+    async close() {
+      socket.close();
+    },
+  };
+}
+
 /** A headless browser process with a fresh profile under `profileDir`. */
 function spawnChrome(executablePath, profileDir, rest) {
   mkdirSync(profileDir, { recursive: true });
@@ -345,14 +387,7 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
     written = lines();
   }
   const [port, socketPath] = written;
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${socketPath}`);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener('open', resolve, { once: true });
-    socket.addEventListener('error', () => reject(new Error('the debugging socket failed')), {
-      once: true,
-    });
-  });
-  const cdp = new Cdp(socket);
+  const { cdp, socket } = await openSocket(`ws://127.0.0.1:${port}${socketPath}`);
   const { product } = await cdp.send('Browser.getVersion');
   // The browser can take commands before it has opened its first window. A tab
   // asked for by then gets a window of its own, the window the browser opens
@@ -365,6 +400,7 @@ export async function launchChrome(executablePath, profileDir, { args: extra = [
   return {
     executablePath,
     version: product,
+    cdp,
     /** Watch every target from now on; call it before the first `newPage`. */
     async watch() {
       watch = new Watch(cdp);
