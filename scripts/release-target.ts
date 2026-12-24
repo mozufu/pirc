@@ -61,6 +61,18 @@ export function nativeArchiveName(version: string, target: Target): string {
 }
 
 /**
+ * The platform of the macOS app in `pirc-release.json` (M11 step 13). Not
+ * `macos-arm64`, which is the CLI archive's: the native updater takes the asset
+ * of its platform, and the app is not something it can install.
+ */
+export const MACOS_APP_PLATFORM = 'macos-app';
+
+/** The macOS app's release asset. Apple silicon only, like the app. */
+export function macosAppName(version: string): string {
+  return `pirc-app-v${version}-macos-arm64.zip`;
+}
+
+/**
  * The highest glibc the Linux archives may need: Debian 12 (bookworm) ships 2.36,
  * and the archives are built there, so they run on Debian 12 and newer and on
  * Ubuntu 24.04 and newer (Ubuntu 22.04 has glibc 2.35, which is too old).

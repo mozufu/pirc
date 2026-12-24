@@ -1,7 +1,8 @@
 #!/bin/bash
-# Checks a built macOS app: its signature is whole, it is ad-hoc signed for
-# Apple silicon, it carries the entitlements of Release.entitlements and no
-# others, and it is the app, not the keychain probe. It only reads the bundle.
+# Checks a built macOS app: its signature is whole, it is ad-hoc signed, every
+# program in it is for Apple silicon only, it carries the entitlements of
+# Release.entitlements and no others, and it is the app, not the keychain probe.
+# It only reads the bundle.
 #
 #   tool/check_macos_app.sh build/macos/Build/Products/Release/pirc.app
 set -euo pipefail
@@ -26,6 +27,15 @@ signed=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | json -)
 
 architectures=$(lipo -archs "$app/Contents/MacOS/pirc")
 [ "$architectures" = arm64 ] || fail "architectures: $architectures"
+
+# The frameworks and any other program the app carries, too.
+while IFS= read -r -d '' file; do
+  [[ $(file -b "$file") == *Mach-O* ]] || continue
+  other=$(lipo -archs "$file")
+  [ "$other" = arm64 ] || fail "architectures of $file: $other"
+  grep -qx 'Signature=adhoc' <<<"$(codesign -dvv "$file" 2>&1)" ||
+    fail "not ad-hoc signed: $file"
+done < <(find "$app" -type f -print0)
 
 if grep -q PIRC_PROBE "$app/Contents/Frameworks/App.framework/App"; then
   fail "this is the keychain probe, not the app"

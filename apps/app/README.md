@@ -37,12 +37,26 @@ The app is ad-hoc signed, not Developer ID signed and not notarized. It runs in 
 Sandbox with `macos/Runner/Release.entitlements`: outgoing connections, and reading the
 files the user picks in the open panel. A release build carries no other entitlement.
 
-A CI run of the **Client** workflow uploads the built app as the artifact
-`pirc-macos-app`, which holds `pirc-macos-arm64.zip`:
+`scripts/package-macos-app.ts` makes the release asset
+`pirc-app-v<version>-macos-arm64.zip`: a clean release build, the zip, and checks of what
+unpacks from it (the version in `Info.plist`, the signature, the entitlements, arm64 only,
+the licences). The **Client** workflow and the release run it with `--start`, which also
+opens the unpacked app and so is allowed on a CI runner only:
+
+```sh
+bun scripts/package-macos-app.ts <out dir>
+```
+
+The version reaches `Info.plist` through `macos/Runner/Configs/Version.xcconfig`, which
+`bun run version:bump` writes: `CFBundleShortVersionString` is `MAJOR.MINOR.PATCH`,
+`CFBundleVersion` the build number of `pubspec.yaml`, and `PircVersion` the release version
+in full. Flutter's `--build-name` has no effect on macOS.
+
+A CI run of the **Client** workflow uploads the zip in the artifact `pirc-macos-app`:
 
 ```sh
 gh run download <run-id> -n pirc-macos-app
-ditto -x -k pirc-macos-arm64.zip .   # keeps the bundle's symlinks and signature
+ditto -x -k pirc-app-v*-macos-arm64.zip .   # keeps the bundle's symlinks and signature
 ```
 
 A copy downloaded with a browser carries a quarantine mark, and macOS refuses its first

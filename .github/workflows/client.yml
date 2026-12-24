@@ -14,6 +14,9 @@ on:
       - docs/design/tokens.json
       - fixtures/timeline/**
       - fixtures/push-targets/**
+      - scripts/package-macos-app.ts
+      - scripts/release-target.ts
+      - scripts/version.ts
       - .github/workflows/client.yml
   pull_request:
     paths:
@@ -24,6 +27,9 @@ on:
       - docs/design/tokens.json
       - fixtures/timeline/**
       - fixtures/push-targets/**
+      - scripts/package-macos-app.ts
+      - scripts/release-target.ts
+      - scripts/version.ts
       - .github/workflows/client.yml
   workflow_dispatch:
 
@@ -157,8 +163,9 @@ jobs:
           path: apps/app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
-  # The macOS app (plans/roadmap.md M11 step 11). macOS runners are scarce, so no
-  # other job depends on this one; "gh run rerun <id> --failed" repeats it.
+  # The macOS app (plans/roadmap.md M11 steps 11 and 13). macOS runners are
+  # scarce, so no other job depends on this one; "gh run rerun <id> --failed"
+  # repeats it.
   macos:
     name: macOS app
     runs-on: macos-15
@@ -179,6 +186,10 @@ jobs:
 
       - name: Add pinned Flutter SDK to PATH
         run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
 
       # The plugins are Swift packages in the pub cache; the lock file pins them.
       - name: Resolve the workspace
@@ -203,36 +214,18 @@ jobs:
         timeout-minutes: 15
         run: tool/macos_keychain_proof.sh
 
-      - name: Build the release app
-        working-directory: apps/app
-        run: flutter build macos --release --no-pub
-
-      - name: Check the signature and entitlements
-        working-directory: apps/app
-        run: tool/check_macos_app.sh build/macos/Build/Products/Release/pirc.app
-
-      # ditto keeps the bundle's symlinks and signature; the unpacked copy is
-      # checked, and it has to start.
-      - name: Pack the app
-        working-directory: apps/app
-        run: |
-          ditto -c -k --sequesterRsrc --keepParent \
-            build/macos/Build/Products/Release/pirc.app "$RUNNER_TEMP/pirc-macos-arm64.zip"
-          ditto -x -k "$RUNNER_TEMP/pirc-macos-arm64.zip" "$RUNNER_TEMP/unpacked"
-          tool/check_macos_app.sh "$RUNNER_TEMP/unpacked/pirc.app"
-
-      - name: Start the packed app
-        run: |
-          open -n "$RUNNER_TEMP/unpacked/pirc.app"
-          sleep 20
-          screencapture -x "$RUNNER_TEMP/first-start.png"
-          pgrep -x pirc
-          pkill -x pirc
+      # The script the release's native job runs on the tagged commit: a clean
+      # release build, the zip that becomes the release asset, and checks of what
+      # unpacks from it (version, signature, entitlements, licences, a start).
+      - name: Build, pack and smoke-test the release app
+        run: >-
+          bun scripts/package-macos-app.ts "$RUNNER_TEMP/macos-app"
+          --start --screenshot "$RUNNER_TEMP/first-start.png"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pirc-macos-app
-          path: ${{ runner.temp }}/pirc-macos-arm64.zip
+          path: ${{ runner.temp }}/macos-app/*.zip
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

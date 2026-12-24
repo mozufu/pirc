@@ -25,6 +25,10 @@ function mobileVersion(text: string): { version: string; code: number } {
 function dartAppVersion(text: string): string {
   return field(text, /(?:^|\n)const appVersion = '([^']+)';/);
 }
+/** The `+<build>` of the Flutter app: Android's `versionCode`, macOS's `CFBundleVersion`. */
+export function appBuildNumber(root: string): number {
+  return mobileVersion(readFileSync(path.join(root, mobile), 'utf8')).code;
+}
 /** The lines of the macOS version settings for `version`. */
 export function macosVersionSettings(version: string): { full: string; short: string } {
   const { major, minor, patch } = parseVersion(version);
