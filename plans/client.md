@@ -45,8 +45,8 @@ Reasons:
   OkHttp- or Cronet-backed `Client` (`ok_http`, `cronet_http`) without touching callers.
 
 `pirc_client` defines a `Transport` with two adapters. The macOS desktop build uses
-the Android (`dart:io`) adapter with a device token kept in the macOS Keychain; it
-pairs like a phone.
+the Android (`dart:io`) adapter with a device token kept in the macOS login
+keychain; it pairs like a phone.
 
 | Concern                 | Android adapter                                                                                       | Web adapter                                                                      |
 | ----------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -229,8 +229,7 @@ proxy was unavailable.
 
 Without added latency the Gateway sometimes beat the disk read. Offline
 launches showed saved content only. The macOS fixture used an isolated login
-keychain entry because no development signing identity was available; these
-timings do not measure the production data-protection keychain. Raw results
+keychain entry, the kind of keychain the macOS app uses (M11 step 11). Raw results
 are outside Git in `startup/evidence/macos-996afbde/` and
 `startup/evidence/android-996afbde-d/measurement/`. The Xiaomi 24122RKC7G
 used an isolated profile APK and a loopback proxy via USB. With no added

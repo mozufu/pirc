@@ -439,7 +439,7 @@ the backend milestones. Flutter comes from the Nix shell (`nix develop`, Flutter
      `dart:io` transport adapter. The Nix Flutter needs `macos` in the flake, and
      `flutter build macos` there needs a writable copy of the engine artifacts
      (`lipo` rewrites the framework, store files are read-only) and the shell's
-     `DEVELOPER_DIR`/`SDKROOT` unset. CI does not build macOS.
+     `DEVELOPER_DIR`/`SDKROOT` unset.
 2. **Rendering package** (inventory and order in
    [client.md](client.md#rendering)). Every sub-step keeps `apps/android` analyzing:
    1. _Break the cycle inside `apps/android`._ `rendering/` imports six `live/` files
@@ -1626,9 +1626,9 @@ styled components, open menus and sheets in tests, both ARB files.
 | `/api/hints` takes the Web client's `client=`      | done                  | `open_hints` in `crates/pirc-gateway/src/sockets.rs`, test in `crates/pirc-gateway/src/pots/tests.rs`; checked in a browser by `scripts/e2e/web-bundle.mjs`                                                                                                                                                                                                                                                                                                                              |
 | Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10 (2026-12-24)                                                                                                                                                                                                                                                                                  |
 | Bound `updates:apply` approval in a real browser   | built, not accepted   | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                                                                                                                                                              |
-| macOS target                                       | scaffold only         | `apps/app/macos`: bundle ID `org.mozufu.pirc`, ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), Keychain through `flutter_secure_storage`, Dock icon channel (`559250b0`). CI never builds it; no `Podfile` is committed; a links channel that only opens the browser; no files, scanner, media or notifications channel                                                                                                                                                                     |
+| macOS target                                       | built in CI (step 11) | `apps/app/macos`: bundle ID `org.mozufu.pirc`, arm64, ad-hoc signing, device token in the login keychain, Dock icon and links channels. The `macos` job of `client.yml` tests, builds and uploads it. No notifications channel (step 12); no files, scanner or media channel                                                                                                                                                                                                             |
 | macOS release asset                                | missing               | the `native` job of `release.yml` builds the macOS CLI archive and the Web bundle only; `assetPlatform()` in `scripts/release-files.ts` knows no app asset                                                                                                                                                                                                                                                                                                                               |
-| macOS note for script-bearing HTML                 | missing               | no string or code shows it; `HtmlDocumentContent.hasScripts` (`packages/pirc_render/lib/src/html_document_content.dart`) exists                                                                                                                                                                                                                                                                                                                                                          |
+| macOS note for script-bearing HTML                 | done (step 11)        | `apps/app/lib/src/scripts_note.dart`, on every platform; `apps/app/test/scripts_note_test.dart`                                                                                                                                                                                                                                                                                                                                                                                          |
 | Notifications while macOS runs                     | missing               | no code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Steps
@@ -2048,6 +2048,36 @@ styled components, open menus and sheets in tests, both ARB files.
       Changes: none to the API, node protocol or schema.
       Deletes: "CI does not build macOS" (M5 step 1); the comments "macOS and Web keep
       the plain host until M11" in `apps/app/lib/src/document_host*.dart`.
+
+    **Done (2026-12-24).** How the step was settled:
+    - Already there: tiers 1 and 2 ran on macOS through `pirc_render` and its
+      `dart:io` image provider, and the old "plain host until M11" comments had gone
+      with earlier steps. The note about scripts existed on no platform.
+    - The note stands above a finished message and above a text result whose HTML
+      holds a script element (`NativeMarkdown.holdsScripts`, which uses
+      `HtmlDocumentContent.hasScripts`). Code blocks are not HTML. Event handler
+      attributes without a script element get no note.
+    - No `Podfile` and no `Package.resolved` exists to commit: the macOS plugins are
+      Swift packages inside their pub packages and have no remote dependency, so
+      `pubspec.lock` with `flutter pub get --enforce-lockfile` pins them.
+    - Keychain, measured on a `macos-15` runner (macOS 15.8, Xcode 26.0.1) with an
+      ad-hoc signed Release build. The data-protection keychain reads nothing and
+      refuses to write or delete (`-34018`, missing entitlement), and with the empty
+      `keychain-access-groups` the app is killed at launch. So the token is in the
+      login keychain, and the entitlement is gone. A quarantined and approved build
+      saves it, reads it after a restart, replaces and removes it;
+      `tool/macos_keychain_proof.sh` checks this on every run. Another build, which
+      is what an update is, gets the keychain password prompt when it reads the
+      item (`apps/app/README.md`).
+    - No `user-selected.read-write`: nothing opens a save panel on macOS yet. The
+      export item in polish.md adds it with its panel.
+    - The release carries only the entitlements of `Release.entitlements`, checked
+      by `tool/check_macos_app.sh`, and is arm64 only.
+    - The build needs Xcode 26 (`connectivity_plus` uses a macOS 26 SDK symbol), so
+      the job selects it; step 13's release build needs the same.
+    - The job took 25 to 31 minutes, 16 to 21 of them the app's tests.
+    - CI cannot show Gatekeeper's first-open refusal or answer a keychain prompt:
+      both stay with M1 and M2.
 
 12. **Notifications while the macOS app runs.** There is no push on macOS (P34).
     - A `notifications` channel in `apps/app/macos/Runner` over
