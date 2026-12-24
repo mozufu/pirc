@@ -156,3 +156,87 @@ jobs:
           name: pirc-app-debug
           path: apps/app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
+
+  # The macOS app (plans/roadmap.md M11 step 11). macOS runners are scarce, so no
+  # other job depends on this one; "gh run rerun <id> --failed" repeats it.
+  macos:
+    name: macOS app
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # The image's default is Xcode 16; connectivity_plus needs the macOS 26 SDK.
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: flutter/flutter
+          ref: ad70ec4617166f1c38e5d2bfd388af71fda14f06
+          path: .flutter-sdk
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Add pinned Flutter SDK to PATH
+        run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+
+      # The plugins are Swift packages in the pub cache; the lock file pins them.
+      - name: Resolve the workspace
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      # What the macOS app is built from: the app and the renderer it uses.
+      - name: App tests
+        working-directory: apps/app
+        run: flutter test --no-pub
+
+      - name: Renderer tests
+        working-directory: packages/pirc_render
+        run: flutter test --no-pub
+
+      # Before the app's own build, which replaces the probe in build/macos.
+      - name: Keep a secret in the login keychain across starts
+        working-directory: apps/app
+        timeout-minutes: 15
+        run: tool/macos_keychain_proof.sh
+
+      - name: Build the release app
+        working-directory: apps/app
+        run: flutter build macos --release --no-pub
+
+      - name: Check the signature and entitlements
+        working-directory: apps/app
+        run: tool/check_macos_app.sh build/macos/Build/Products/Release/pirc.app
+
+      # ditto keeps the bundle's symlinks and signature; the unpacked copy is
+      # checked, and it has to start.
+      - name: Pack the app
+        working-directory: apps/app
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/macos/Build/Products/Release/pirc.app "$RUNNER_TEMP/pirc-macos-arm64.zip"
+          ditto -x -k "$RUNNER_TEMP/pirc-macos-arm64.zip" "$RUNNER_TEMP/unpacked"
+          tool/check_macos_app.sh "$RUNNER_TEMP/unpacked/pirc.app"
+
+      - name: Start the packed app
+        run: |
+          open -n "$RUNNER_TEMP/unpacked/pirc.app"
+          sleep 20
+          screencapture -x "$RUNNER_TEMP/first-start.png"
+          pgrep -x pirc
+          pkill -x pirc
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pirc-macos-app
+          path: ${{ runner.temp }}/pirc-macos-arm64.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: pirc-macos-screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: ignore
