@@ -26,7 +26,8 @@ class LogTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     return Container(
-      height: 20,
+      // Grows with large text rather than cutting it.
+      constraints: const BoxConstraints(minHeight: 20),
       padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: switch (tone) {
@@ -38,6 +39,7 @@ class LogTag extends StatelessWidget {
       ),
       child: Center(
         widthFactor: 1,
+        heightFactor: 1,
         child: Text(
           label,
           maxLines: 1,

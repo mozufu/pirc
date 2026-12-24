@@ -736,6 +736,24 @@ void main() {
     expect(find.text('→ Tester'), findsOneWidget);
   });
 
+  testWidgets('LogTag grows with large text instead of cutting it', (
+    tester,
+  ) async {
+    Future<double> heightAt(double scale) async {
+      await _pump(
+        tester,
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: const Align(child: LogTag('Security')),
+        ),
+      );
+      return tester.getSize(find.byType(LogTag)).height;
+    }
+
+    expect(await heightAt(1), 20);
+    expect(await heightAt(2), PircType.labelTag.size * 2);
+  });
+
   testWidgets('PovBar and the read-only bar act', (tester) async {
     var pov = 0;
     var open = 0;
