@@ -5,6 +5,7 @@ use crate::{app::App, db::Db};
 use pirc_protocol::NodeHttpResponse;
 use std::sync::Mutex;
 const OP: &str = "draft-1";
+const PROBE: &str = "draft-0";
 async fn accepted(disk: bool) -> (AppState, tempfile::TempDir, String) {
     let (app, dir) = if disk { disk_app() } else { app() };
     model(&app);
@@ -15,25 +16,80 @@ async fn accepted(disk: bool) -> (AppState, tempfile::TempDir, String) {
         .unwrap();
     (app, dir, row.session_id)
 }
+async fn accepted_op(app: &AppState, op: &str) {
+    let mut other = super::super::tests::input();
+    other.operation_id = op.into();
+    other.submission.attachments.clear();
+    reserve(&mut app.db.lock(), "alice", &other).unwrap();
+    super::super::acceptance::accept_intent(app, &alice(), op)
+        .await
+        .unwrap();
+}
 fn held(client: &str, generation: i64) -> control::Held {
     serde_json::from_value(json!({"clientId":client,"generation":generation})).unwrap()
 }
-async fn take(app: &AppState, client: &str, force: bool) -> (u16, Value) {
+async fn take_for(app: &AppState, op: &str, client: &str, force: bool) -> (u16, Value) {
     call(
         app,
         "POST",
-        "/api/conversation-submissions/draft-1/stop-control/acquire",
+        &format!("/api/conversation-submissions/{op}/stop-control/acquire"),
         Some("alice"),
         None,
         Some(json!({"clientId":client,"force":force})),
     )
     .await
 }
-async fn lease(app: &AppState) -> i64 {
-    let (code, body) = take(app, "phone", false).await;
+async fn take(app: &AppState, client: &str, force: bool) -> (u16, Value) {
+    take_for(app, OP, client, force).await
+}
+async fn lease_for(app: &AppState, op: &str, client: &str) -> i64 {
+    let (code, body) = take_for(app, op, client, false).await;
     assert_eq!(code, 200, "{body}");
     assert_eq!(body["scope"], "pending_first_send_stop");
     body["lease"]["generation"].as_i64().unwrap()
+}
+async fn lease(app: &AppState) -> i64 {
+    lease_for(app, OP, "phone").await
+}
+async fn stop_for(app: &AppState, op: &str, client: &str, generation: i64) -> (u16, Value) {
+    call(
+        app,
+        "POST",
+        &format!("/api/conversation-submissions/{op}/stop"),
+        Some("alice"),
+        None,
+        Some(json!({"clientId":client,"generation":generation})),
+    )
+    .await
+}
+fn creation(app: &AppState, op: &str) -> String {
+    app.db
+        .lock()
+        .query_row(
+            "SELECT node_operation_id FROM conversation_submissions WHERE owner_user=?1 AND operation_id=?2",
+            rusqlite::params!["alice", op],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+fn stop_creation(url: &str) -> &str {
+    url.strip_suffix("/stop")
+        .and_then(|path| path.rsplit('/').next())
+        .unwrap()
+}
+fn proof_for_stop(app: &AppState, url: &str) -> Value {
+    let db = app.db.lock();
+    let j: Job = db
+        .query_row(
+            &format!(
+                "SELECT {COLUMNS} FROM conversation_submission_pending_stops WHERE node_operation_id=?1"
+            ),
+            [stop_creation(url)],
+            job,
+        )
+        .unwrap();
+    drop(db);
+    proof(&j, None)
 }
 fn proof(j: &Job, session: Option<&str>) -> Value {
     json!({"operationId":j.target.creation,"workspaceId":j.target.workspace,"submissionHash":j.target.hash,"sessionId":session,"confirmed":true})
@@ -615,6 +671,157 @@ async fn concurrent_connections_queue_exactly_one_stop_identity() {
         1
     );
     assert_eq!(count(&app.db.lock(), "commands"), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_stop_wakes_the_sweeper_without_waiting_for_the_timer() {
+    let (app, _dir, _) = accepted(false).await;
+    accepted_op(&app, PROBE).await;
+    let probe_generation = lease_for(&app, PROBE, "phone").await;
+    let generation = lease_for(&app, OP, "phone").await;
+    let probe_creation = creation(&app, PROBE);
+    let target_creation = creation(&app, OP);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let weak = Arc::downgrade(&app);
+    let (sender, mut handled) = tokio::sync::mpsc::unbounded_channel::<String>();
+    app.nodes.set_test_node(connected(), move |r| {
+        recorded.lock().unwrap().push(r.clone());
+        if r.url.ends_with("/capabilities") {
+            return Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(json!({"version":1,"canStopBeforeAllocation":true})),
+            });
+        }
+        assert!(r.url.ends_with("/stop"), "unexpected operation: {}", r.url);
+        assert_eq!(r.method, HttpMethod::Post);
+        let app = weak.upgrade().expect("app alive");
+        let creation = stop_creation(&r.url).to_owned();
+        let value = proof_for_stop(&app, &r.url);
+        let _ = sender.send(creation);
+        Ok(NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"stop":value})),
+        })
+    });
+    start(&app);
+    let (code, body) = stop_for(&app, PROBE, "phone", probe_generation).await;
+    assert_eq!(code, 202, "{body}");
+    let probe_handled = tokio::time::timeout(Duration::from_secs(1), handled.recv())
+        .await
+        .expect("the probe Stop should be swept");
+    assert_eq!(probe_handled.as_deref(), Some(probe_creation.as_str()));
+    // The probe receipt confirms the worker finished a sweep and is waiting;
+    // the next timer tick is 5 s away.
+    let queued = tokio::time::Instant::now();
+    let (code, body) = stop_for(&app, OP, "phone", generation).await;
+    assert_eq!(code, 202, "{body}");
+    assert_eq!(body["preparation"]["state"], "stopping");
+    assert_eq!(
+        body["preparation"]["messageAdmission"]["stopConfirmed"],
+        false
+    );
+    let target_handled = tokio::time::timeout(Duration::from_secs(1), handled.recv())
+        .await
+        .expect("a new Stop must wake the sweeper within seconds, not the 5 s timer");
+    assert_eq!(target_handled.as_deref(), Some(target_creation.as_str()));
+    assert!(queued.elapsed() < Duration::from_secs(1));
+    assert_eq!(
+        lookup(&app.db.lock(), "alice", OP).unwrap().state,
+        Phase::Stopped
+    );
+    assert_eq!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == HttpMethod::Post && stop_creation(&r.url) == target_creation)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duplicate_stop_does_not_wake_the_sweeper_again() {
+    let (app, _dir, _) = accepted(false).await;
+    accepted_op(&app, PROBE).await;
+    let probe_generation = lease_for(&app, PROBE, "phone").await;
+    let generation = lease_for(&app, OP, "phone").await;
+    let probe_creation = creation(&app, PROBE);
+    let target_creation = creation(&app, OP);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let weak = Arc::downgrade(&app);
+    let (sender, mut handled) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let probe_for_responder = probe_creation.clone();
+    let target_for_responder = target_creation.clone();
+    app.nodes.set_test_node(connected(), move |r| {
+        recorded.lock().unwrap().push(r.clone());
+        if r.url.ends_with("/capabilities") {
+            return Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(json!({"version":1,"canStopBeforeAllocation":true})),
+            });
+        }
+        assert!(r.url.ends_with("/stop"));
+        let creation = stop_creation(&r.url).to_owned();
+        if creation == probe_for_responder {
+            let app = weak.upgrade().expect("app alive");
+            let value = proof_for_stop(&app, &r.url);
+            let _ = sender.send(creation);
+            Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(json!({"stop":value})),
+            })
+        } else {
+            assert_eq!(creation, target_for_responder);
+            let _ = sender.send(creation);
+            Ok(NodeHttpResponse {
+                status: 503,
+                body: None,
+            })
+        }
+    });
+    start(&app);
+    let (code, body) = stop_for(&app, PROBE, "phone", probe_generation).await;
+    assert_eq!(code, 202, "{body}");
+    let probe_handled = tokio::time::timeout(Duration::from_secs(1), handled.recv())
+        .await
+        .expect("the probe Stop should be swept");
+    assert_eq!(probe_handled.as_deref(), Some(probe_creation.as_str()));
+    let queued = tokio::time::Instant::now();
+    let (code, body) = stop_for(&app, OP, "phone", generation).await;
+    assert_eq!(code, 202, "{body}");
+    let target_handled = tokio::time::timeout(Duration::from_secs(1), handled.recv())
+        .await
+        .expect("the new Stop must be swept promptly");
+    assert_eq!(target_handled.as_deref(), Some(target_creation.as_str()));
+    assert!(queued.elapsed() < Duration::from_secs(1));
+    assert!(pending(&app.db.lock(), "alice", OP).unwrap());
+    for _ in 0..20 {
+        let (code, body) = stop_for(&app, OP, "unrelated", 999).await;
+        assert_eq!(code, 202, "{body}");
+        assert_eq!(body["preparation"]["state"], "stopping");
+        assert_eq!(
+            body["preparation"]["messageAdmission"]["stopConfirmed"],
+            false
+        );
+    }
+    for _ in 0..3 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == HttpMethod::Post && stop_creation(&r.url) == target_creation)
+            .count(),
+        1,
+        "duplicate Stops must not wake additional sweeps"
+    );
+    assert!(queued.elapsed() < Duration::from_secs(1));
+    assert!(pending(&app.db.lock(), "alice", OP).unwrap());
 }
 
 #[tokio::test]

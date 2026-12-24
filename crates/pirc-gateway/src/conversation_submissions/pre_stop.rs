@@ -14,6 +14,12 @@ struct Job {
 }
 const COLUMNS: &str =
     "owner_user,operation_id,node_id,local_workspace_id,node_operation_id,submission_hash";
+/// Wakes the sweeper at once after a new pending Stop commits.
+#[derive(Default)]
+struct Wake(tokio::sync::Notify);
+fn wake(app: &AppState) {
+    app.slots.get_or_init(Wake::default).0.notify_one();
+}
 fn job(r: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
     Ok(Job {
         owner: r.get(0)?,
@@ -88,6 +94,7 @@ fn queue(
     control::expire(&tx, &identity.user, op)?;
     let result = lookup(&tx, &identity.user, op)?;
     tx.commit()?;
+    wake(app);
     Ok(result)
 }
 fn invalid_receipt() -> ApiError {
@@ -274,6 +281,7 @@ async fn sweep(app: &AppState) -> ApiResult<()> {
 }
 pub(super) fn start(app: &AppState) {
     let weak = Arc::downgrade(app);
+    let wake = app.slots.get_or_init(Wake::default);
     tokio::spawn(async move {
         loop {
             let Some(app) = weak.upgrade() else {
@@ -283,7 +291,10 @@ pub(super) fn start(app: &AppState) {
                 crate::log::warn("First-send Stop remains pending; it will retry");
             }
             drop(app);
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = wake.0.notified() => {}
+            }
         }
     });
 }

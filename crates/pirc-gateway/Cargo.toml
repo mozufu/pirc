@@ -58,6 +58,7 @@ pirc-migrations = { path = "../pirc-migrations", features = ["fixtures"] }
 # The project-file test lets the Node's own code do the write.
 pirc-node = { path = "../pirc-node" }
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 tower = { version = "0.5", features = ["util"] }
 
