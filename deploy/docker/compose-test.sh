@@ -79,6 +79,15 @@ fail() {
   echo "FAIL $1"
   failures=$((failures + 1))
 }
+# Whether what a command prints has a line matching. It is read whole first:
+# under pipefail, `grep -q` leaving at the first match can break the pipe of
+# the command that writes and fail a check that holds.
+logged() { # pattern command...
+  local pattern=$1 log
+  shift
+  log=$("$@" 2>&1 || true)
+  grep -q "$pattern" <<< "$log"
+}
 
 cp "$here/compose.yaml" "$here/seccomp-chat.json" "$here/init-secrets.sh" "$work/"
 sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
@@ -149,8 +158,8 @@ else
   echo "$document"
 fi
 # The node logs its verdict just after it links, so wait for it.
-for _ in $(seq 1 30); do compose logs chat 2>&1 | grep -q 'agent sandbox ready' && break; sleep 1; done
-if compose logs chat 2>&1 | grep -q 'agent sandbox ready'; then
+for _ in $(seq 1 30); do logged 'agent sandbox ready' compose logs chat && break; sleep 1; done
+if logged 'agent sandbox ready' compose logs chat; then
   pass "chat node: agent sandbox ready"
 else
   fail "chat node: no ready verdict"
@@ -328,7 +337,7 @@ reconciled=$(run_updater update 1.0.1 --settle 10 2>&1 || true)
 if grep -q "plan $killed_plan was interrupted while restarting; the install runs 1.0.0 again" \
   <<< "$reconciled" && running gateway 1.0.0 && names "$g100" &&
   [ ! -e "$work/pirc-images.env.previous" ] &&
-  run_updater status 2>&1 | grep -q "last plan: $killed_plan (update 1.0.0 → 1.0.1), rolled_back"; then
+  logged "last plan: $killed_plan (update 1.0.0 → 1.0.1), rolled_back" run_updater status; then
   pass "updater: a killed update ($killed_plan) is rolled back by the next run, which does nothing else"
 else
   fail "updater: a killed update was not reconciled"
@@ -450,7 +459,7 @@ seen=$(update_through_gateway 1.0.2)
 fenced=$(cat "$work/fenced")
 if [ "$fenced" = yes ] && grep -q '"state":"rolled_back"' <<< "$seen" &&
   grep -q '"draining":false' <<< "$seen" && running gateway 1.0.1 && names "$g101" &&
-  compose logs updater 2>&1 | grep "state from before plan upd_[0-9a-f]* is restored" > /dev/null; then
+  logged "state from before plan upd_[0-9a-f]* is restored" compose logs updater; then
   pass "update through the Gateway: 1.0.2 did not start; 1.0.1 and its state are back, fence lifted"
 else
   fail "update through the Gateway: the failed 1.0.2 was not rolled back (fence seen: $fenced)"
@@ -553,7 +562,7 @@ YAML
       -e PIRC_DAEMON_URL=ws://127.0.0.1:8787 -e PIRC_ALLOWED_USERS=test-user \
       -e PIRC_BROWSER=false "$1" chat > /dev/null
     for _ in $(seq 1 40); do
-      if docker logs "$name" 2>&1 | grep -q 'the link is update-only'; then
+      if logged 'the link is update-only' docker logs "$name"; then
         rejected=yes
         break
       fi
@@ -681,12 +690,9 @@ YAML
     show_log compose_update_with_a_failing_migration
   fi
   stop_gateway_logs
-  # The whole log first: under pipefail, grep -q leaving at the first match
-  # can break the pipe of `compose logs` and fail a check that holds.
-  updater_log=$(compose logs updater 2>&1 || true)
   if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
     gateway_logs_match 'the schema step from [0-9]+ failed' &&
-    grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$updater_log"; then
+    logged "state from before plan upd_[0-9a-f]* is restored" compose logs updater; then
     pass "failing migration: the new Gateway stopped on its migration; the updater restored the state from before"
   else
     fail "failing migration: no trace of the failed step in the dead Gateway's log, or the state was not restored"
@@ -707,7 +713,7 @@ YAML
       show_log compose_update_with_the_host_killed_after_the_swap
     fi
     if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
-      compose logs updater 2>&1 | grep -Eq "plan upd_[0-9a-f]* was interrupted while restarting; the install runs 1.0.0 again"; then
+      logged "plan upd_[0-9a-f]* was interrupted while restarting; the install runs 1.0.0 again" compose logs updater; then
       pass "killed host: the updater found the plan left while restarting and put 1.0.0 back"
     else
       fail "killed host: the updater did not report the plan it rolled back"

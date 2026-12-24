@@ -91,20 +91,22 @@ fi
 curl -fsSL "$profile_url" -o "$work/default.json"
 python3 -I "$here/seccomp.py" "$work/default.json" "$work/narrow.json" "${narrow[@]}"
 apparmor=()
-if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
-  apparmor=(--security-opt "apparmor=${PIRC_SMOKE_APPARMOR:-pirc-bwrap}")
-fi
+case $(docker info --format '{{.SecurityOptions}}') in
+  *apparmor*) apparmor=(--security-opt "apparmor=${PIRC_SMOKE_APPARMOR:-pirc-bwrap}") ;;
+esac
 # Against no Gateway (port 9 on its own loopback), as the spike's probe: the
 # sandbox verdict comes before the link.
 chat() { # name, then engine settings
-  local name=$1
+  local name=$1 log
   shift
   docker run -d --name "$run_id-$name" "${hygiene[@]}" "$@" \
     -v "$run_id-$name:/var/lib/pirc/chat" \
     -e PIRC_NODE_ID=chat -e PIRC_NODE_TOKEN=smoke-token-that-is-long-enough-0123456789 \
     -e PIRC_DAEMON_URL=ws://127.0.0.1:9 -e PIRC_ALLOWED_USERS=smoke "$node" > /dev/null
+  # The log is read whole: `grep -q` on a pipe can fail a match under pipefail.
   for _ in $(seq 1 45); do
-    docker logs "$run_id-$name" 2>&1 | grep -q 'agent sandbox' && break
+    log=$(docker logs "$run_id-$name" 2>&1 || true)
+    case $log in *'agent sandbox'*) break ;; esac
     sleep 1
   done
   sleep 2
