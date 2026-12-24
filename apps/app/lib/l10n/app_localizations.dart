@@ -968,6 +968,30 @@ abstract class AppLocalizations {
   /// **'Your sign-in has ended. Reload the page to sign in again.'**
   String get signedOutBody;
 
+  /// No description provided for @tokenUnreadableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc could not read its sign-in'**
+  String get tokenUnreadableTitle;
+
+  /// No description provided for @tokenUnreadableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in is kept in this device\'s secure storage, which did not give it back. Try again. If it keeps failing, restart the device. Your pairing is kept.'**
+  String get tokenUnreadableBody;
+
+  /// No description provided for @tokenUnreadableBodyMac.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in is kept in your Mac\'s login keychain, and pirc was not allowed to read it or could not. Try again. If macOS asks for your password, enter it and choose Always Allow. Your pairing is kept.'**
+  String get tokenUnreadableBodyMac;
+
+  /// No description provided for @tokenUnreadableAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'It still could not be read.'**
+  String get tokenUnreadableAgain;
+
   /// No description provided for @openDrawer.
   ///
   /// In en, this message translates to:

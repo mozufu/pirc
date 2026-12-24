@@ -134,6 +134,7 @@ final appConnectionStateProvider = Provider<AppConnectionState>((ref) {
     ConnectionPhase.unpaired => AppConnectionState.unpaired,
     ConnectionPhase.offline => AppConnectionState.offline,
     ConnectionPhase.upgradeRequired => AppConnectionState.upgradeRequired,
+    ConnectionPhase.tokenUnreadable => AppConnectionState.tokenUnreadable,
     ConnectionPhase.signedOut => AppConnectionState.signedOut,
     // Connected only while the hint socket is open: connecting, waiting for
     // the next try, or stopped all mean the Gateway is not being heard.

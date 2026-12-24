@@ -70,7 +70,10 @@ String? approvalLocation(Uri address) {
 }
 
 /// Pages shown instead of the app while the connection needs something.
-const _gatePaths = {'/pair', '/upgrade', '/signed-out'};
+const _gatePaths = {'/pair', '/upgrade', '/signed-out', tokenUnreadablePath};
+
+/// Shown while the saved sign-in cannot be read.
+const tokenUnreadablePath = '/sign-in-unreadable';
 
 /// The page the connection [phase] requires, or null when the app may show
 /// any page.
@@ -78,6 +81,7 @@ String? gateFor(ConnectionPhase phase) => switch (phase) {
   ConnectionPhase.unpaired => '/pair',
   ConnectionPhase.upgradeRequired => '/upgrade',
   ConnectionPhase.signedOut => '/signed-out',
+  ConnectionPhase.tokenUnreadable => tokenUnreadablePath,
   _ => null,
 };
 
@@ -316,6 +320,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/signed-out',
         builder: (context, state) => const SignedOutScreen(),
+      ),
+      GoRoute(
+        path: tokenUnreadablePath,
+        builder: (context, state) => const TokenUnreadableScreen(),
       ),
     ],
   );

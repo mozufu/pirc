@@ -191,7 +191,8 @@ class PairingController extends Notifier<PairingState> {
       if (state.phase != PairingPhase.paired) return;
       if (phase == ConnectionPhase.unpaired ||
           phase == ConnectionPhase.upgradeRequired ||
-          phase == ConnectionPhase.signedOut) {
+          phase == ConnectionPhase.signedOut ||
+          phase == ConnectionPhase.tokenUnreadable) {
         state = const PairingState(PairingPhase.idle);
       }
     });
@@ -265,7 +266,11 @@ class PairingController extends Notifier<PairingState> {
         ConnectionPhase.online ||
         ConnectionPhase.connecting ||
         ConnectionPhase.offline ||
-        ConnectionPhase.starting => const PairingState(PairingPhase.paired),
+        ConnectionPhase.starting ||
+        // Saved; the app's own page asks to read it again.
+        ConnectionPhase.tokenUnreadable => const PairingState(
+          PairingPhase.paired,
+        ),
         ConnectionPhase.upgradeRequired => const PairingState(
           PairingPhase.invalid,
           problem: PairingProblem.appTooOld,

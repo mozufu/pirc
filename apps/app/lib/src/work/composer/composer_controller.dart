@@ -197,7 +197,8 @@ class ComposerController extends Notifier<ComposerState> {
     final fatal = switch (status.phase) {
       ConnectionPhase.unpaired ||
       ConnectionPhase.upgradeRequired ||
-      ConnectionPhase.signedOut => true,
+      ConnectionPhase.signedOut ||
+      ConnectionPhase.tokenUnreadable => true,
       _ => false,
     };
     if (fatal) {

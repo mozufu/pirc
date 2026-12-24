@@ -185,7 +185,13 @@ class TokenRotation extends Notifier<DeviceLifetime> {
       }
       // Not saved. Only a pairing that really changed (the user unpaired
       // or paired again) makes the old token's question moot.
-      final stored = await ref.read(secretStoreProvider).read(deviceTokenKey);
+      String? stored;
+      try {
+        stored = await ref.read(secretStoreProvider).read(deviceTokenKey);
+      } on Exception {
+        // Unreadable: the outcome stays unknown, so it is asked again.
+        return;
+      }
       if (stored != previous) await _setUnknownSince(null);
     } on PircException catch (error) {
       if (!ref.mounted) return;

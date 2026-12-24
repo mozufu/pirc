@@ -142,7 +142,8 @@ class SessionController extends Notifier<SessionView> {
   static bool _fatalPhase(ConnectionPhase phase) => switch (phase) {
     ConnectionPhase.unpaired ||
     ConnectionPhase.upgradeRequired ||
-    ConnectionPhase.signedOut => true,
+    ConnectionPhase.signedOut ||
+    ConnectionPhase.tokenUnreadable => true,
     _ => false,
   };
 

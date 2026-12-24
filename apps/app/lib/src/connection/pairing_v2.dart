@@ -162,7 +162,8 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     ref.onDispose(_close);
     ref.listen(connectionProvider.select((status) => status.phase), (_, phase) {
       if (state.phase != PairingV2Phase.paired) return;
-      if (phase == ConnectionPhase.online) {
+      if (phase == ConnectionPhase.online ||
+          phase == ConnectionPhase.tokenUnreadable) {
         _close();
         state = const PairingV2State(PairingV2Phase.address);
       } else if (phase == ConnectionPhase.unpaired ||
@@ -416,7 +417,10 @@ class PairingV2Controller extends Notifier<PairingV2State> {
       // retries, instead of offering a second request.
       ConnectionPhase.connecting ||
       ConnectionPhase.offline ||
-      ConnectionPhase.starting => before.copyWith(phase: PairingV2Phase.paired),
+      ConnectionPhase.starting ||
+      ConnectionPhase.tokenUnreadable => before.copyWith(
+        phase: PairingV2Phase.paired,
+      ),
       ConnectionPhase.upgradeRequired => before.copyWith(
         phase: PairingV2Phase.failed,
         problem: PairingV2Problem.appTooOld,

@@ -481,6 +481,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get signedOutBody => '登入已經結束，重新載入頁面再登入一次。';
 
   @override
+  String get tokenUnreadableTitle => 'pirc 讀不到登入資料';
+
+  @override
+  String get tokenUnreadableBody =>
+      '登入資料存放在這台裝置的安全儲存區，但讀取不到。請再試一次；若一直失敗，請重新啟動裝置。配對仍然保留。';
+
+  @override
+  String get tokenUnreadableBodyMac =>
+      '登入資料存放在這台 Mac 的登入鑰匙圈，pirc 沒有獲准讀取或讀取失敗。請再試一次；macOS 若詢問密碼，輸入後選「永遠允許」。配對仍然保留。';
+
+  @override
+  String get tokenUnreadableAgain => '仍然讀取不到。';
+
+  @override
   String get openDrawer => '開啟選單';
 
   @override

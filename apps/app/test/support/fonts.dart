@@ -42,7 +42,13 @@ Future<void> loadGoldenFonts({
   await (FontLoader(
     'monospace',
   )..addFont(system('/System/Library/Fonts/SFNSMono.ttf'))).load();
-  for (final family in ['Roboto', '.SF UI Text', '.SF UI Display']) {
+  // The last one is what a macOS golden (`TargetPlatform.macOS`) asks for.
+  for (final family in [
+    'Roboto',
+    '.SF UI Text',
+    '.SF UI Display',
+    '.AppleSystemUIFont',
+  ]) {
     await (FontLoader(family)..addFont(system(textFont))).load();
   }
 }

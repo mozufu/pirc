@@ -497,6 +497,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your sign-in has ended. Reload the page to sign in again.';
 
   @override
+  String get tokenUnreadableTitle => 'pirc could not read its sign-in';
+
+  @override
+  String get tokenUnreadableBody =>
+      'The sign-in is kept in this device\'s secure storage, which did not give it back. Try again. If it keeps failing, restart the device. Your pairing is kept.';
+
+  @override
+  String get tokenUnreadableBodyMac =>
+      'The sign-in is kept in your Mac\'s login keychain, and pirc was not allowed to read it or could not. Try again. If macOS asks for your password, enter it and choose Always Allow. Your pairing is kept.';
+
+  @override
+  String get tokenUnreadableAgain => 'It still could not be read.';
+
+  @override
   String get openDrawer => 'Open the menu';
 
   @override

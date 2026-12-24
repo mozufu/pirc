@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1197,6 +1198,68 @@ class SignedOutScreen extends StatelessWidget {
   }
 }
 
+/// The saved sign-in could not be read: a macOS keychain prompt was refused,
+/// or the credential store failed. Nothing is deleted or paired again by
+/// itself; only the button reads again.
+class TokenUnreadableScreen extends ConsumerStatefulWidget {
+  const TokenUnreadableScreen({super.key});
+
+  @override
+  ConsumerState<TokenUnreadableScreen> createState() =>
+      _TokenUnreadableScreenState();
+}
+
+class _TokenUnreadableScreenState extends ConsumerState<TokenUnreadableScreen> {
+  bool _reading = false;
+
+  /// A read asked for here failed too: the page says so, as it looks the
+  /// same as before otherwise.
+  bool _failedAgain = false;
+
+  Future<void> _tryAgain() async {
+    if (_reading) return;
+    setState(() {
+      _reading = true;
+      _failedAgain = false;
+    });
+    await ref.read(connectionProvider.notifier).start();
+    // A read that works leaves this page.
+    if (!mounted) return;
+    setState(() {
+      _reading = false;
+      _failedAgain =
+          ref.read(connectionProvider).phase == ConnectionPhase.tokenUnreadable;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
+    return BlockingPage(
+      icon: LucideIcons.keyRound,
+      title: l10n.tokenUnreadableTitle,
+      body: mac ? l10n.tokenUnreadableBodyMac : l10n.tokenUnreadableBody,
+      action: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: PircSpacing.stackMd,
+        children: [
+          FilledButton(
+            key: const Key('token-unreadable-retry'),
+            onPressed: _reading ? null : _tryAgain,
+            child: Text(l10n.retry),
+          ),
+          if (_failedAgain)
+            PircInlineNotice(
+              text: l10n.tokenUnreadableAgain,
+              tone: PircInlineNoticeTone.warning,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// One hint shown in the frame's always-present slot.
 @immutable
 class _HintText {
@@ -1306,7 +1369,8 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
     final previous = _lastState;
     if (state == AppConnectionState.unpaired ||
         state == AppConnectionState.upgradeRequired ||
-        state == AppConnectionState.signedOut) {
+        state == AppConnectionState.signedOut ||
+        state == AppConnectionState.tokenUnreadable) {
       _focusBeforeOutage = null;
     } else if (state == AppConnectionState.online &&
         previous != AppConnectionState.online) {
@@ -1363,7 +1427,8 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
     final fatal = switch (state) {
       AppConnectionState.unpaired ||
       AppConnectionState.upgradeRequired ||
-      AppConnectionState.signedOut => true,
+      AppConnectionState.signedOut ||
+      AppConnectionState.tokenUnreadable => true,
       _ => false,
     };
     final active = connection.connection;

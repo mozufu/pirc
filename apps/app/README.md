@@ -58,8 +58,11 @@ protection keychain needs an entitlement that only a provisioned signing identit
   ask, and macOS shows the user a prompt for the keychain password.
 - An ad-hoc signature identifies one build. After installing another build, macOS asks for
   the keychain password before the app may read the token; choose Always Allow.
-- If the prompt is denied, the app stays on its loading page. Quit it and open it again,
-  or delete the item in Keychain Access and pair again.
+- If the prompt is denied, or the read fails otherwise, the app says it could not read its
+  sign-in and offers Try again, which reads it again. The item is not deleted or replaced,
+  and the app does not go back to pairing by itself. To pair again instead, delete the
+  item in Keychain Access and choose Try again. Android shows the same page when its
+  credential store fails.
 - The keychain is unlocked while the user is logged in, and is part of backups and
   Migration Assistant transfers, encrypted with the keychain password.
 

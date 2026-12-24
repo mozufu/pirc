@@ -64,6 +64,11 @@ enum ConnectionPhase {
   /// Reading the saved Gateway and token.
   starting,
 
+  /// The saved device token could not be read (a keychain prompt was
+  /// refused, or the credential store failed). It is kept; only the user
+  /// asks for another read.
+  tokenUnreadable,
+
   /// No device token (native builds): the pairing page opens.
   unpaired,
 
@@ -176,9 +181,11 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     final url = ref
         .read(sharedPreferencesProvider)
         .getString(PrefKeys.gatewayUrl);
+    // Never paired (or unpaired): the secret store is not asked.
+    if (url == null) return null;
     final secrets = ref.read(secretStoreProvider);
     final token = await secrets.read(deviceTokenKey);
-    if (url == null || token == null || token.isEmpty) return null;
+    if (token == null || token.isEmpty) return null;
     return (Uri.parse(url), SecretTokenStore(secrets)..replace(token), token);
   }
 
@@ -202,14 +209,22 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     }
   }
 
-  /// Reads the saved Gateway and token, then connects.
+  /// Reads the saved Gateway and token, then connects. A token that cannot
+  /// be read ends in [ConnectionPhase.tokenUnreadable].
   Future<void> start() => _start(pairing: false);
 
   Future<void> _start({required bool pairing}) async {
     _pairing = pairing;
     final generation = ++_generation;
     _retry?.cancel();
-    final saved = await _saved();
+    final (Uri, SecretTokenStore?, String?)? saved;
+    try {
+      saved = await _saved();
+    } on Exception catch (error) {
+      if (generation != _generation) return;
+      _set(ConnectionPhase.tokenUnreadable, error);
+      return;
+    }
     if (generation != _generation) return;
     if (saved == null) {
       _pairing = false;
@@ -372,7 +387,16 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     String? startedWith,
     PircException error,
   ) async {
-    final saved = await ref.read(secretStoreProvider).read(deviceTokenKey);
+    final String? saved;
+    try {
+      saved = await ref.read(secretStoreProvider).read(deviceTokenKey);
+    } on Exception catch (failure) {
+      // Whether the refused token is still the saved one is unknown: keep
+      // it, and compare again once it can be read.
+      if (generation != _generation) return;
+      _set(ConnectionPhase.tokenUnreadable, failure);
+      return;
+    }
     if (generation != _generation) return;
     if (saved != null && saved.isNotEmpty && saved != startedWith) {
       await start();
@@ -420,10 +444,13 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     final tokens = _tokens;
     if (tokens == null) return false;
     final secrets = ref.read(secretStoreProvider);
-    if (await secrets.read(deviceTokenKey) != previous ||
-        generation != _generation) {
+    final String? saved;
+    try {
+      saved = await secrets.read(deviceTokenKey);
+    } on Exception {
       return false;
     }
+    if (saved != previous || generation != _generation) return false;
     await secrets.write(deviceTokenKey, token);
     if (generation != _generation) {
       // Unpaired while the write ran: do not bring the pairing back.
@@ -519,4 +546,5 @@ enum AppConnectionState {
   unpaired,
   upgradeRequired,
   signedOut,
+  tokenUnreadable,
 }
