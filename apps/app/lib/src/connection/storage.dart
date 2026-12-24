@@ -71,8 +71,9 @@ abstract final class PrefKeys {
 }
 
 /// Secrets: the device token. Android keeps it in the Keystore through the
-/// credentials channel, macOS in the Keychain through
-/// `flutter_secure_storage` (default A); the Web build has no token.
+/// credentials channel, macOS in the login keychain through
+/// `flutter_secure_storage` (default A); the Web build has no token. A store
+/// that fails throws: the token is never kept anywhere else.
 abstract interface class SecretStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
@@ -80,7 +81,14 @@ abstract interface class SecretStore {
 }
 
 class SecureSecretStore implements SecretStore {
-  const SecureSecretStore([this._storage = const FlutterSecureStorage()]);
+  const SecureSecretStore([
+    this._storage = const FlutterSecureStorage(
+      // The login keychain. The data protection keychain needs an entitlement
+      // that only a provisioned signing identity grants, and the macOS build
+      // is ad-hoc signed (apps/app/README.md, "The device token").
+      mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+    ),
+  ]);
 
   final FlutterSecureStorage _storage;
 

@@ -104,11 +104,38 @@ void main() {
   });
 
   testWidgets(
-    'macOS keeps flutter_secure_storage',
+    'macOS keeps the token in the login keychain',
     (tester) async {
+      const channel = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      expect(container.read(secretStoreProvider), isA<SecureSecretStore>());
+      final store = container.read(secretStoreProvider);
+
+      await store.write(deviceTokenKey, 'device-token');
+      await store.read(deviceTokenKey);
+      await store.delete(deviceTokenKey);
+
+      expect(calls.map((call) => call.method), ['write', 'read', 'delete']);
+      for (final call in calls) {
+        // The data protection keychain refuses an ad-hoc signed app.
+        final options = (call.arguments as Map)['options'] as Map;
+        expect(options['usesDataProtectionKeychain'], 'false');
+      }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
