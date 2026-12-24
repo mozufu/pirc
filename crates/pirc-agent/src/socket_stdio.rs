@@ -90,13 +90,22 @@ mod tests {
         assert!(child.wait().await.unwrap().success());
     }
 
+    /// Another test that starts a process holds a copy of every descriptor
+    /// from its fork to its exec, so for that moment the child's end can
+    /// outlive the child and a write still finds a reader.
     #[tokio::test]
     async fn a_write_fails_once_the_reader_is_gone() {
         let (mut child, command) = cat();
         drop(command);
         let mut stdin = child.stdin.take().unwrap();
         child.kill().await.unwrap();
-        assert!(stdin.write_all(b"late\n").await.is_err());
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while stdin.write_all(b"late\n").await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("writes still succeed with the reader gone");
     }
 
     /// Neither end of either channel can be opened by its name in `/proc`,
