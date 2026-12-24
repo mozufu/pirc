@@ -63,6 +63,18 @@ bool _validId(String id) =>
       'default-model',
     }.contains(id);
 
+/// Whether the Gateway takes [url] as a base URL.
+bool _validBaseUrl(String url) {
+  if (url.length > 4096 || url.contains(RegExp(r'\s'))) return false;
+  final parsed = Uri.tryParse(url);
+  return parsed != null &&
+      (parsed.scheme == 'http' || parsed.scheme == 'https') &&
+      parsed.host.isNotEmpty &&
+      parsed.userInfo.isEmpty &&
+      parsed.query.isEmpty &&
+      parsed.fragment.isEmpty;
+}
+
 /// How [AddProviderDialog] closed, when it was not simply cancelled.
 enum AddProviderOutcome {
   saved,
@@ -71,8 +83,8 @@ enum AddProviderOutcome {
   unknown,
 }
 
-/// Adds a provider from a preset in two steps: its name and API key, then
-/// a choice of the models it lists. It saves the provider itself, so
+/// Adds a provider from a preset in two steps: its address and API key, then
+/// a choice of the models the address lists. It saves the provider itself, so
 /// that a refusal is shown beside the choices.
 class AddProviderDialog extends ConsumerStatefulWidget {
   const AddProviderDialog({super.key, required this.taken});
@@ -87,6 +99,7 @@ class AddProviderDialog extends ConsumerStatefulWidget {
 class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   List<Map<String, Object?>>? _presets;
   Map<String, Object?>? _preset;
+  final _baseUrl = TextEditingController();
   final _key = TextEditingController();
   final _id = TextEditingController();
   final _search = TextEditingController();
@@ -124,7 +137,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   bool _checking = false;
   String? _error;
 
-  String get _address => '${_preset!['baseUrl']}';
+  String get _address => _baseUrl.text.trim();
   String get _name => _id.text.trim();
 
   @override
@@ -144,6 +157,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
 
   @override
   void dispose() {
+    _baseUrl.dispose();
     _key.dispose();
     _id.dispose();
     _search.dispose();
@@ -197,6 +211,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       // A key belongs to the provider it was typed for.
       if (previous != null) _key.clear();
       _preset = preset;
+      _baseUrl.text = '${preset['baseUrl'] ?? ''}';
       _discardModels();
     });
   }
@@ -307,6 +322,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       _preset != null &&
       _validId(_name) &&
       !widget.taken.contains(_name) &&
+      _validBaseUrl(_address) &&
       !_finding;
 
   bool get _canSave =>
@@ -441,6 +457,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
     final colors = PircColorTokens.of(context);
     final presets = _presets;
     final preset = _preset;
+    final url = _address;
     final name = _name;
     final notice = _notice(l10n);
     // Keyed so that a notice or a field that comes or goes leaves the others,
@@ -500,6 +517,31 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
             ),
           ),
         ),
+        // Always in view: the key goes to this address, and a local server is
+        // often not at the preset's.
+        if (preset != null)
+          field(
+            'url',
+            TextField(
+              key: const Key('provider-base-url'),
+              controller: _baseUrl,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => setState(_discardModels),
+              decoration: InputDecoration(
+                labelText: l10n.providersBaseUrl,
+                helperText: preset['keyless'] == true
+                    ? l10n.providersBaseUrlLocalHint
+                    : l10n.providersBaseUrlHint,
+                helperMaxLines: 6,
+                errorMaxLines: 6,
+                errorText: _validBaseUrl(url)
+                    ? null
+                    : l10n.providersBaseUrlInvalid,
+              ),
+            ),
+          ),
         if (preset?['keyless'] != true)
           field(
             'key',

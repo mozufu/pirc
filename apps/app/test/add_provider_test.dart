@@ -10,6 +10,7 @@ import 'support/add_provider.dart';
 import 'support/harness.dart';
 
 const _search = Key('provider-model-search');
+const _url = Key('provider-base-url');
 const _apiKey = Key('provider-api-key');
 const _idField = Key('provider-id');
 const _note = ValueKey('provider-models-note');
@@ -377,7 +378,52 @@ void main() {
     });
   });
 
-  group('looking up models', () {
+  group('the base URL', () {
+    appTest(
+      'is the preset’s until edited, and editing it discards the models',
+      (tester) async {
+        final g = await openAddProvider(tester, found: numberedModels(2));
+        expect(find.byKey(_url), findsNothing);
+        await pickPreset(tester, 'OpenRouter');
+        expect(_text(tester, _url), 'https://openrouter.test/api/v1');
+        await tester.enterText(find.byKey(_apiKey), 'made-up-key');
+        await _tap(tester, find.widgetWithText(FilledButton, 'Find models'));
+        expect(find.byType(PircOptionRow), findsNWidgets(2));
+        expect(
+          find.text('OpenRouter · https://openrouter.test/api/v1'),
+          findsOneWidget,
+        );
+        await _tap(
+          tester,
+          find.byKey(const ValueKey('provider-model-maker/model-0001')),
+        );
+
+        // Looking at the connection changes nothing, and the choices stay.
+        await _change(tester);
+        expect(_text(tester, _apiKey), 'made-up-key');
+        await _tap(tester, find.widgetWithText(FilledButton, 'Find models'));
+        expect(find.text('1 of 2 models chosen'), findsOneWidget);
+
+        await _change(tester);
+        await tester.ensureVisible(find.byKey(_url));
+        await tester.enterText(find.byKey(_url), ' https://proxy.test/v1 ');
+        await tester.pumpAndSettle();
+        await _tap(tester, find.widgetWithText(FilledButton, 'Find models'));
+        expect(g.sent('POST', '/api/providers/discover').last.json, {
+          'api': 'openai-completions',
+          'baseUrl': 'https://proxy.test/v1',
+          'preset': 'openrouter',
+          'apiKey': 'made-up-key',
+        });
+        // Another address, other models: the earlier choices are gone.
+        expect(find.text('2 of 2 models chosen'), findsOneWidget);
+        await _save(tester);
+        final body = g.sent('POST', '/api/providers').single.json! as Map;
+        expect(body['baseUrl'], 'https://proxy.test/v1');
+        expect(body['preset'], 'openrouter');
+      },
+    );
+
     appTest('follows a new preset, which takes neither key nor models', (
       tester,
     ) async {
@@ -387,6 +433,7 @@ void main() {
       await _tap(tester, find.widgetWithText(FilledButton, 'Find models'));
       await _change(tester);
       await pickPreset(tester, 'xAI');
+      expect(_text(tester, _url), 'https://xai.test/v1');
       expect(_text(tester, _idField), 'xai');
       expect(_text(tester, _apiKey), isEmpty);
       expect(find.byType(PircOptionRow), findsNothing);
@@ -396,6 +443,88 @@ void main() {
         'baseUrl': 'https://xai.test/v1',
         'preset': 'xai',
       });
+    });
+
+    appTest('takes a local server on another host, under the typed name', (
+      tester,
+    ) async {
+      final g = await openAddProvider(
+        tester,
+        found: [
+          {'id': 'llama3:8b'},
+        ],
+      );
+      await pickPreset(tester, 'Ollama (local)');
+      expect(find.byKey(_apiKey), findsNothing);
+      expect(
+        find.text(
+          "As seen from the Gateway: localhost is the Gateway's own computer "
+          'or container.',
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(_idField), 'lan-ollama');
+      await tester.enterText(find.byKey(_url), 'http://192.0.2.7:11434/v1');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Find models'));
+      await _save(tester);
+      expect(g.sent('POST', '/api/providers').single.json, {
+        'api': 'openai-completions',
+        'baseUrl': 'http://192.0.2.7:11434/v1',
+        'id': 'lan-ollama',
+        'models': [
+          {'id': 'llama3:8b'},
+        ],
+      });
+    });
+
+    appTest('one the Gateway would refuse cannot be looked up', (tester) async {
+      final g = await openAddProvider(tester, found: numberedModels(1));
+      await pickPreset(tester, 'Ollama (local)');
+      for (final url in [
+        '',
+        '192.0.2.7:11434/v1',
+        'localhost:11434/v1',
+        'ftp://host/v1',
+        'http://user:pass@host/v1',
+        'http://host/v1?key=1',
+        'http://host/v1#a',
+        'http://ho st/v1',
+      ]) {
+        await tester.enterText(find.byKey(_url), url);
+        await tester.pumpAndSettle();
+        expect(_primary(tester, 'Find models').onPressed, isNull, reason: url);
+        expect(
+          find.textContaining('Enter an address that starts with'),
+          findsOneWidget,
+          reason: url,
+        );
+      }
+      expect(g.sent('POST', '/api/providers/discover'), isEmpty);
+    });
+
+    appTest('a reply for an address since changed is dropped', (tester) async {
+      final replies = <Completer<ApiResponse>>[];
+      final g = await openAddProvider(
+        tester,
+        found: const [],
+        discover: () {
+          replies.add(Completer<ApiResponse>());
+          return replies.last.future;
+        },
+      );
+      await pickPreset(tester, 'Ollama (local)');
+      await tester.tap(find.widgetWithText(FilledButton, 'Find models'));
+      await tester.pump();
+      expect(find.byType(PircProgress), findsOneWidget);
+      await tester.enterText(find.byKey(_url), 'http://192.0.2.7:11434/v1');
+      await tester.pump();
+      expect(find.byType(PircProgress), findsNothing);
+      replies.single.complete(reply(200, {'models': numberedModels(3)}));
+      await tester.pumpAndSettle();
+      expect(find.byType(PircOptionRow), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
+      expect(g.sent('POST', '/api/providers/discover'), hasLength(1));
     });
 
     appTest('the Gateway’s reason for refusing a list is shown', (
@@ -428,10 +557,10 @@ void main() {
     ) async {
       final g = await openAddProvider(tester, found: numberedModels(2));
       await _find(tester);
-      expect(find.byKey(_apiKey), findsNothing);
+      expect(find.byKey(_url), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byKey(_apiKey), findsOneWidget);
+      expect(find.byKey(_url), findsOneWidget);
       expect(find.byType(PircOptionRow), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

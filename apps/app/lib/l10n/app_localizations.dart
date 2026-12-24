@@ -3068,6 +3068,30 @@ abstract class AppLocalizations {
   /// **'Name on this Gateway'**
   String get providersId;
 
+  /// No description provided for @providersBaseUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Base URL'**
+  String get providersBaseUrl;
+
+  /// No description provided for @providersBaseUrlHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Change it only to go through a proxy. The API key is sent to this address.'**
+  String get providersBaseUrlHint;
+
+  /// No description provided for @providersBaseUrlLocalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'As seen from the Gateway: localhost is the Gateway\'s own computer or container.'**
+  String get providersBaseUrlLocalHint;
+
+  /// No description provided for @providersBaseUrlInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an address that starts with http:// or https://, without a user name, password, ? or #.'**
+  String get providersBaseUrlInvalid;
+
   /// No description provided for @providersChangeConnection.
   ///
   /// In en, this message translates to:

@@ -1378,7 +1378,7 @@ void main() {
               ),
             )
             .toList();
-        expect(fields, hasLength(2));
+        expect(fields, hasLength(3));
         // The Gateway has an `openrouter` already.
         expect(fields.first.controller!.text, 'openrouter-2');
         expect(g.sent('POST', '/api/providers/discover'), isEmpty);

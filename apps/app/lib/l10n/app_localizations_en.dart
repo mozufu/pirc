@@ -1708,6 +1708,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersId => 'Name on this Gateway';
 
   @override
+  String get providersBaseUrl => 'Base URL';
+
+  @override
+  String get providersBaseUrlHint =>
+      'Change it only to go through a proxy. The API key is sent to this address.';
+
+  @override
+  String get providersBaseUrlLocalHint =>
+      'As seen from the Gateway: localhost is the Gateway\'s own computer or container.';
+
+  @override
+  String get providersBaseUrlInvalid =>
+      'Enter an address that starts with http:// or https://, without a user name, password, ? or #.';
+
+  @override
   String get providersChangeConnection => 'Change';
 
   @override

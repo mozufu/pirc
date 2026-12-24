@@ -1645,6 +1645,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersId => '在這個 Gateway 的名稱';
 
   @override
+  String get providersBaseUrl => 'API 位址';
+
+  @override
+  String get providersBaseUrlHint => '只有要經由代理伺服器時才需要修改。API key 會送到這個位址。';
+
+  @override
+  String get providersBaseUrlLocalHint =>
+      '這是從 Gateway 連過去的位址：localhost 指的是 Gateway 所在的電腦或容器。';
+
+  @override
+  String get providersBaseUrlInvalid =>
+      '請輸入以 http:// 或 https:// 開頭的位址，不可包含帳號、密碼、? 或 #。';
+
+  @override
   String get providersChangeConnection => '變更';
 
   @override
