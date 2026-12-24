@@ -1,7 +1,8 @@
 #!/bin/bash
 # Shows that the Release build, ad-hoc signed and quarantined as the owner runs
-# it, keeps a secret in the login keychain and reads it after a restart. It
-# builds the app with macos_keychain_probe.dart as its entry point.
+# it, keeps a secret in the login keychain and reads it after a restart, and
+# that its notification channel answers. It builds the app with
+# macos_keychain_probe.dart as its entry point.
 #
 # It writes to the login keychain and leaves the probe build in build/macos, so
 # it runs on a CI runner only.
@@ -59,6 +60,10 @@ codesign -d --entitlements - "$app" 2>/dev/null
 xattr -r -w com.apple.quarantine \
   "01c1;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
 xattr -p com.apple.quarantine "$app"
+
+# The notification channel is in the packed app and says, with no prompt, that
+# nothing was asked yet on a fresh runner.
+start notifications "" "probe notifications: not asked"
 
 first=$(uuidgen)
 second=$(uuidgen)

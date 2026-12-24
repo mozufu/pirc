@@ -196,7 +196,8 @@ jobs:
         working-directory: packages/pirc_render
         run: flutter test --no-pub
 
-      # Before the app's own build, which replaces the probe in build/macos.
+      # Before the app's own build, which replaces the probe in build/macos. It
+      # also asks the notification channel for its permission state.
       - name: Keep a secret in the login keychain across starts
         working-directory: apps/app
         timeout-minutes: 15
