@@ -961,6 +961,142 @@ async fn zai_coding_plan_models_offer_medium_as_high() {
     }
 }
 
+/// The thinking fields of the request for `resolved` at `level`: `thinking`,
+/// `reasoning_effort` and `enable_thinking`, `null` where the body has none.
+async fn zai_thinking_fields(
+    inference: &Inference,
+    resolved: &Resolved,
+    level: &str,
+    bodies: &mut tokio::sync::mpsc::UnboundedReceiver<Value>,
+) -> [Value; 3] {
+    let mut request = request();
+    request.thinking = serde_json::from_value(json!(level)).unwrap();
+    let mut on_delta = ignore;
+    inference
+        .run(resolved, &request, "node", &mut on_delta)
+        .await;
+    let body = bodies.try_recv().expect("a request");
+    ["thinking", "reasoning_effort", "enable_thinking"].map(|key| body[key].clone())
+}
+
+/// The Coding Plan models cannot stop thinking: off asks for their lowest
+/// effort, and a saved level they do not offer goes as the nearest they do.
+#[tokio::test]
+async fn zai_coding_plan_models_are_asked_to_think_as_zai_documents() {
+    let (base, mut bodies) = server_capture().await;
+    let inference = Inference::with_cache_retention(false);
+    for id in ["glm-5.3", "glm-5.3-flash", "glm-5.4"] {
+        let resolved = catalog_resolved("zai", id, &base);
+        for (level, effort) in [
+            ("off", "low"),
+            ("minimal", "low"),
+            ("low", "low"),
+            ("medium", "high"),
+            ("high", "high"),
+            ("xhigh", "max"),
+            ("max", "max"),
+        ] {
+            assert_eq!(
+                zai_thinking_fields(&inference, &resolved, level, &mut bodies).await,
+                [json!({ "type": "enabled" }), json!(effort), Value::Null],
+                "{id} {level}"
+            );
+        }
+    }
+}
+
+/// Models saved from an older catalog, entries written by hand and other
+/// servers that take the `zai` format.
+#[tokio::test]
+async fn other_zai_format_models_get_the_fields_their_server_takes() {
+    let (base, mut bodies) = server_capture().await;
+    let inference = Inference::with_cache_retention(false);
+    let enabled = || json!({ "type": "enabled" });
+    let disabled = || json!({ "type": "disabled" });
+    let none = Value::Null;
+    let efforts = json!({ "supportsReasoningEffort": true });
+    let glm_5_2 = json!({ "off": "none", "minimal": null, "low": null, "medium": null,
+        "high": "high", "xhigh": null, "max": "max" });
+    for (pi_provider, id, compat, map, cases) in [
+        // GLM-5.2 can stop thinking and takes an effort.
+        (
+            Some("zai"),
+            "glm-5.2",
+            efforts.clone(),
+            glm_5_2,
+            vec![
+                ("off", [disabled(), none.clone(), none.clone()]),
+                ("low", [enabled(), json!("high"), none.clone()]),
+                ("max", [enabled(), json!("max"), none.clone()]),
+            ],
+        ),
+        // GLM-4.7 takes no effort, which is also the default for Z.ai.
+        (
+            Some("zai"),
+            "glm-4.7",
+            json!({}),
+            Value::Null,
+            vec![
+                ("off", [disabled(), none.clone(), none.clone()]),
+                ("high", [enabled(), none.clone(), none.clone()]),
+            ],
+        ),
+        // Entries that do not say GLM-5.4 cannot stop thinking.
+        (
+            Some("zai"),
+            "glm-5.4",
+            json!({}),
+            Value::Null,
+            vec![
+                ("off", [enabled(), none.clone(), none.clone()]),
+                ("high", [enabled(), none.clone(), none.clone()]),
+            ],
+        ),
+        (
+            Some("zai"),
+            "glm-5.4",
+            efforts.clone(),
+            Value::Null,
+            vec![
+                ("off", [enabled(), json!("low"), none.clone()]),
+                ("high", [enabled(), json!("high"), none.clone()]),
+            ],
+        ),
+        // Another server keeps its own switch, and no effort.
+        (
+            None,
+            "glm-5.4",
+            json!({ "thinkingFormat": "zai", "supportsReasoningEffort": true }),
+            Value::Null,
+            vec![
+                ("off", [none.clone(), none.clone(), json!(false)]),
+                ("high", [none.clone(), none.clone(), json!(true)]),
+            ],
+        ),
+    ] {
+        let configured: Models = serde_json::from_value(json!({ "providers": { "fake": {
+            "api": "openai-completions", "piProvider": pi_provider, "baseUrl": base,
+            "apiKey": "test-key", "models": [{ "id": id, "reasoning": true,
+                "contextWindow": 100000, "maxTokens": 1000, "compat": compat,
+                "thinkingLevelMap": map }] } } }))
+        .unwrap();
+        let provider = configured.providers["fake"].clone();
+        let resolved = Resolved {
+            model: provider.models[0].clone(),
+            api_key: provider.api_key.clone(),
+            provider,
+            text_verbosity: TextVerbosity::default(),
+        };
+        for (level, fields) in cases {
+            assert_eq!(
+                zai_thinking_fields(&inference, &resolved, level, &mut bodies).await,
+                fields,
+                "{pi_provider:?} {id} {compat} {level}"
+            );
+        }
+    }
+}
+
 /// The catalog's model `id` of `preset`, on the server at `base`.
 fn catalog_resolved(preset: &str, id: &str, base: &str) -> Resolved {
     let entry = catalog_models(preset)

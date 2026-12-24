@@ -109,11 +109,54 @@ impl ThinkingFormat {
     }
 }
 
+/// Z.ai's own endpoint, or a backend that says it is Z.ai's.
+fn is_zai(model: &PiModel) -> bool {
+    model.provider == "zai" || model.base_url.contains("api.z.ai")
+}
+
+/// Z.ai's documented request fields: `thinking.type` switches thinking and
+/// `reasoning_effort` sets its depth. GLM-5.3 and GLM-5.4 cannot turn thinking
+/// off and refuse `disabled`, so off asks them for their lowest effort. A
+/// model says so with `off: null`; an entry that says nothing about off goes by
+/// its ID. `clear_thinking` is left to the endpoint's default.
+fn insert_zai_thinking(
+    params: &mut Map<String, Value>,
+    model: &PiModel,
+    effort: Option<&str>,
+    supports_effort: bool,
+) {
+    let always_thinks = match model.level_map("off") {
+        Some(off) => off.is_none(),
+        None => ["glm-5.3", "glm-5.4"]
+            .iter()
+            .any(|family| model.id.starts_with(family)),
+    };
+    let effort = match effort {
+        Some(level) => Some(model.mapped_effort(level)),
+        None => always_thinks.then(|| {
+            let lowest = model.level_map("minimal").flatten();
+            lowest
+                .or_else(|| model.level_map("low").flatten())
+                .unwrap_or("low")
+                .to_owned()
+        }),
+    };
+    let kind = if effort.is_some() {
+        "enabled"
+    } else {
+        "disabled"
+    };
+    params.insert("thinking".to_owned(), json!({ "type": kind }));
+    if supports_effort && let Some(effort) = effort {
+        params.insert("reasoning_effort".to_owned(), json!(effort));
+    }
+}
+
 impl Compat {
     pub fn new(model: &PiModel) -> Self {
         let provider = model.provider.as_str();
         let url = model.base_url.as_str();
-        let is_zai = provider == "zai" || url.contains("api.z.ai");
+        let is_zai = is_zai(model);
         let is_moonshot = provider == "moonshotai"
             || provider == "moonshotai-cn"
             || url.contains("api.moonshot.");
@@ -627,7 +670,10 @@ fn build_params(
     }
     let effort = options.reasoning_effort.as_deref();
     let format = |format: ThinkingFormat| compat.thinking_format == format && model.reasoning;
-    if format(ThinkingFormat::Zai) || format(ThinkingFormat::Qwen) {
+    if format(ThinkingFormat::Zai) && is_zai(model) {
+        insert_zai_thinking(&mut params, model, effort, compat.supports_reasoning_effort);
+    } else if format(ThinkingFormat::Zai) || format(ThinkingFormat::Qwen) {
+        // Other servers that take the `zai` format know this switch.
         params.insert("enable_thinking".to_owned(), json!(effort.is_some()));
     } else if format(ThinkingFormat::QwenChatTemplate) {
         params.insert(
@@ -1474,6 +1520,31 @@ mod tests {
             .insert("thinkingFormat".to_owned(), json!("future-format"));
         let pi = PiModel::new(&StreamRequest::new("test", &endpoint, &model));
         assert!(Compat::new(&pi).thinking_format == ThinkingFormat::Unknown);
+    }
+
+    #[test]
+    fn a_custom_provider_on_zais_host_gets_its_documented_thinking_fields() {
+        let endpoint = crate::runtime::ResolvedEndpoint::new(
+            pirc_llm_types::ModelApi::OpenaiCompletions,
+            "my-zai",
+            "https://api.z.ai/api/paas/v4",
+        );
+        let mut model = crate::runtime::ResolvedModel::new("glm-4.7", 1024);
+        model.reasoning = true;
+        let pi = PiModel::new(&StreamRequest::new("test", &endpoint, &model));
+        let options = Options {
+            api_key: String::new(),
+            session_id: String::new(),
+            max_tokens: 0,
+            reasoning_effort: Some("high".to_owned()),
+            tool_choice: None,
+            headers: Vec::new(),
+            long_cache_retention: false,
+        };
+        let params = build_params(&pi, "", &[], &[], &options, &Compat::new(&pi));
+        assert_eq!(params["thinking"], json!({ "type": "enabled" }));
+        assert!(!params.contains_key("enable_thinking"));
+        assert!(!params.contains_key("reasoning_effort"));
     }
 
     #[test]
