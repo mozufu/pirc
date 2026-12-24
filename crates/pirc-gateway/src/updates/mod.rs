@@ -22,7 +22,7 @@ use axum::extract::{Extension, State};
 use axum::routing::{get, patch, post};
 use pirc_release_info::{
     Component, GithubRelease, IndexAcceptance, ReleaseFacts, Timestamp, Version, accept_index,
-    evaluate_offers, parse_index, parse_release_file, staleness,
+    evaluate_offers, parse_index, parse_release_file, staleness, updater_components,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -116,9 +116,27 @@ fn installed() -> Version {
         .expect("the product version is a release version")
 }
 
-/// What this installation runs: the Gateway, the Web app where its Compose
-/// `web` service serves it, and a node or a chat node for each kind connected.
+/// Whether `pirc-updater` carries out this installation's updates: the Gateway
+/// has one to ask (`updater_socket`), or the install is of a kind that one run
+/// by hand updates (release archives and images; Nix updates its own).
+fn updated_by_pirc_updater(updater_socket: bool, install_kind: &str) -> bool {
+    updater_socket || matches!(install_kind, "archive" | "docker")
+}
+
+/// The components whose security advisories shorten an offer's waiting period
+/// (P28). Where `pirc-updater` carries out the update, those it counts
+/// (`updater_components`), so its plan agrees with the offer. Elsewhere the
+/// owner updates what runs: the Gateway, the Web app where the Compose `web`
+/// service serves it, and a node or a chat node for each kind connected.
+/// The advisories that apply to the install are matched by the clients, against
+/// every connected node either way.
 fn components(app: &App) -> Vec<Component> {
+    if updated_by_pirc_updater(
+        plan::socket_path(app).is_some(),
+        pirc_protocol::host::install_kind(),
+    ) {
+        return updater_components(app.config.web_service).to_vec();
+    }
     let mut components = vec![Component::Gateway];
     if app.config.web_service {
         components.push(Component::AppWeb);

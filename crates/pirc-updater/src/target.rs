@@ -6,18 +6,10 @@
 
 use pirc_release_info::{
     Asset, Component, OfferContext, ReleaseFacts, ReleaseFile, ReleaseIndex, ReleaseStatus,
-    Timestamp, Version, VersionOffer, evaluate_offers,
+    Timestamp, Version, VersionOffer, evaluate_offers, updater_components,
 };
 
 use crate::images::{ImageRef, gateway_name, node_name, updater_name, web_name};
-
-/// What every install runs (for advisories and the waiting period).
-const COMPONENTS: [Component; 2] = [Component::Gateway, Component::Chat];
-/// What a Compose install with the `web` service runs: it serves the Web app
-/// too, so a release that fixes a security advisory for `app-web` waits 24
-/// hours there. The Gateway counts the same (`PIRC_WEB_IMAGE`, compose.yaml).
-const COMPONENTS_WITH_WEB: [Component; 3] =
-    [Component::Gateway, Component::Chat, Component::AppWeb];
 
 /// The owner's request.
 pub struct Request<'a> {
@@ -71,12 +63,7 @@ pub fn choose(
     request: &Request<'_>,
     web: bool,
 ) -> Result<Target, String> {
-    let components: &[Component] = if web {
-        &COMPONENTS_WITH_WEB
-    } else {
-        &COMPONENTS
-    };
-    let (offer, file) = checked(index, facts, request, components)?;
+    let (offer, file) = checked(index, facts, request, updater_components(web))?;
     let wanted = request.wanted;
     let image = |name: String| -> Result<ImageRef, String> {
         let listed = file
@@ -123,7 +110,8 @@ pub fn choose_native(
     request: &Request<'_>,
     platform: &str,
 ) -> Result<NativeTarget, String> {
-    let (offer, file) = checked(index, facts, request, &COMPONENTS)?;
+    // A native install serves no Web app (`PIRC_WEB_IMAGE` is Compose's).
+    let (offer, file) = checked(index, facts, request, updater_components(false))?;
     let wanted = request.wanted;
     let prefix = format!("pirc-v{wanted}-");
     let archive = file
@@ -385,6 +373,17 @@ mod tests {
         // Nor does one for an app the install does not serve.
         let android = advised("security", "app-android");
         let error = choose(&android, facts(), &after(25), true).unwrap_err();
+        assert!(error.contains("updates wait 48 hours"), "{error}");
+        // The chat node's counts too; a coding node's does not, though this
+        // host's may be updated with the Gateway.
+        let chat = advised("security", "chat");
+        assert_eq!(
+            choose(&chat, facts(), &after(25), false)
+                .unwrap()
+                .wait_hours,
+            24
+        );
+        let error = choose(&advised("security", "node"), facts(), &after(25), true).unwrap_err();
         assert!(error.contains("updates wait 48 hours"), "{error}");
         // The Gateway's counts with or without the service.
         let gateway = advised("security", "gateway");

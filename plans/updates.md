@@ -49,8 +49,10 @@ Examples of what the user sees (illustrative versions, not releases):
   - **A waiting period.** An update runs unattended only after the release has
     been public for 48 hours (24 hours when it fixes a `security` advisory),
     counted from the `published_at` that the GitHub Releases API reports, never
-    from the index. A release that should not have been published can be withdrawn
-    in that time. Within it, the owner can still choose **Update now** from About
+    from the index. An advisory shortens the wait when it affects what the updater
+    counts: the Gateway, the chat node and the Web app a Compose install serves. A
+    Gateway whose updates the updater carries out offers the same wait. A release
+    that should not have been published can be withdrawn in that time. Within it, the owner can still choose **Update now** from About
     after a warning (P54, step 6).
 
   What this does not cover: someone who controls the owner's GitHub account can

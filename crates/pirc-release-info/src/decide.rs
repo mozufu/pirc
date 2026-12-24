@@ -119,6 +119,15 @@ pub fn matching_advisories<'a>(
         .collect()
 }
 
+/// What `pirc-updater` counts for an install's waiting period: the Gateway, the
+/// chat node and, where a Compose install runs the `web` service, the Web app.
+/// A Gateway whose updates the updater carries out counts the same, so an offer
+/// is never ready before the updater takes it.
+pub fn updater_components(web_service: bool) -> &'static [Component] {
+    const ALL: [Component; 3] = [Component::Gateway, Component::Chat, Component::AppWeb];
+    if web_service { &ALL } else { &ALL[..2] }
+}
+
 /// The installation an offer is computed for, and the moment.
 pub struct OfferContext<'a> {
     pub installed: &'a Version,

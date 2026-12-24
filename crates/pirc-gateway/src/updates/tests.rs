@@ -1020,6 +1020,7 @@ fn a_failed_check_is_tried_again_sooner_and_a_future_one_is_due() {
     assert_eq!(next_check(&checked(Some(now + 60_000), "ok"), now), now);
 }
 
+/// Without an updater; with one see `with_an_updater_the_wait_is_the_one_it_holds`.
 #[tokio::test]
 async fn the_wait_counts_only_components_this_installation_runs() {
     let github = Github::start().await;
@@ -1052,6 +1053,98 @@ async fn the_wait_counts_only_components_this_installation_runs() {
     let document = now_document(&app);
     assert_eq!(document["offers"][0]["waitHours"], 24);
     assert_eq!(document["offers"][0]["ready"], true);
+}
+
+#[test]
+fn pirc_updater_updates_archives_images_and_whatever_has_its_socket() {
+    for (kind, by_hand) in [
+        ("archive", true),
+        ("docker", true),
+        ("nix", false),
+        ("source", false),
+    ] {
+        assert_eq!(updated_by_pirc_updater(false, kind), by_hand, "{kind}");
+        assert!(updated_by_pirc_updater(true, kind), "{kind}");
+    }
+}
+
+/// A connected node of `role`.
+fn connect(app: &App, id: &str, role: pirc_protocol::NodeRole) {
+    let node = crate::nodes::ConnectedNode {
+        updater: None,
+        id: id.into(),
+        role,
+        modes: Vec::new(),
+        workspaces: Vec::new(),
+        connected_at: 0,
+        last_seen_at: 0,
+        host: None,
+        added: Default::default(),
+    };
+    app.nodes.set_test_node(node, |_| Err(ApiError::internal()));
+}
+
+/// `pirc-updater` counts the Gateway and the chat node, whichever nodes are
+/// connected (`updater_components`), so where it carries out the update the
+/// Gateway counts the same: an offer is never ready before the updater's
+/// plan is.
+#[tokio::test]
+async fn with_an_updater_the_wait_is_the_one_it_holds() {
+    use pirc_protocol::NodeRole;
+    for (component, hours) in [("gateway", 24), ("chat", 24), ("node", 48)] {
+        let github = Github::start().await;
+        let old = at(36 * HOUR);
+        let mut security = advisory("PIRC-2026-0006");
+        security["kind"] = json!("security");
+        security["components"] = json!([component]);
+        github.index(&index(
+            &at(0),
+            vec![entry("90.0.0", &old, "supported", false)],
+            vec![security],
+        ));
+        github.publish("90.0.0", &old, true, false);
+        let env = [("PIRC_UPDATER_SOCKET", "/nonexistent/updater.sock")];
+        let (app, _dir) = app_reading_with(&github, &env).await;
+        check(&app).await.unwrap();
+        let wait = |when: &str| {
+            let document = now_document(&app);
+            let offer = &document["offers"][0];
+            assert_eq!(offer["waitHours"], hours, "{component}, {when}");
+            assert_eq!(offer["ready"], hours == 24, "{component}, {when}");
+            // The advisory stays in what the App lists as known problems.
+            assert_eq!(
+                document["index"]["advisories"][0]["components"],
+                json!([component])
+            );
+        };
+        wait("no node");
+        connect(&app, "chat", NodeRole::Chat);
+        wait("a chat node");
+        connect(&app, "gpu", NodeRole::Node);
+        wait("a coding node");
+    }
+}
+
+/// Without an updater (Nix, a source build) the owner updates what runs,
+/// so a connected node's security fix shortens the wait.
+#[tokio::test]
+async fn without_an_updater_a_connected_node_counts() {
+    let github = Github::start().await;
+    let old = at(36 * HOUR);
+    let mut security = advisory("PIRC-2026-0007");
+    security["kind"] = json!("security");
+    security["components"] = json!(["node"]);
+    github.index(&index(
+        &at(0),
+        vec![entry("90.0.0", &old, "supported", false)],
+        vec![security],
+    ));
+    github.publish("90.0.0", &old, true, false);
+    let (app, _dir) = app_reading(&github).await;
+    check(&app).await.unwrap();
+    assert_eq!(now_document(&app)["offers"][0]["waitHours"], 48);
+    connect(&app, "gpu", pirc_protocol::NodeRole::Node);
+    assert_eq!(now_document(&app)["offers"][0]["waitHours"], 24);
 }
 
 #[tokio::test]

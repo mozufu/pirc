@@ -15,7 +15,7 @@ pub mod version;
 pub use decide::{
     Freshness, GithubRelease, IndexAcceptance, OfferContext, Offers, Refusal, Refused,
     ReleaseFacts, Staleness, VersionOffer, accept_index, check_consistency,
-    check_file_matches_entry, evaluate_offers, matching_advisories, staleness,
+    check_file_matches_entry, evaluate_offers, matching_advisories, staleness, updater_components,
 };
 pub use error::{ErrorCode, ParseError};
 pub use index::{
