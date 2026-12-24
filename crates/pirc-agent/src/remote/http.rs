@@ -35,6 +35,41 @@ pub struct Response {
     framing: Framing,
 }
 
+/// Why a request did not get a response.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RequestError {
+    /// A transient `UnixStream::connect` failure before any request byte was
+    /// written, so the request is provably unsent and worth retrying.
+    Connect,
+    /// Any other failure: a nontransient connect error, a local refusal
+    /// before connecting (an invalid header or socket path), or a write or
+    /// read error after connecting.
+    Other,
+}
+
+impl RequestError {
+    /// Only a connect failure the peer may recover from is retryable; a
+    /// permission, path or configuration error is not.
+    pub(super) fn from_connect(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::NotFound
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::Interrupted
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::WouldBlock => Self::Connect,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl From<io::Error> for RequestError {
+    fn from(_: io::Error) -> Self {
+        Self::Other
+    }
+}
+
 /// Send one request; the response once its head arrived.
 pub async fn request(
     socket_path: &str,
@@ -42,12 +77,12 @@ pub async fn request(
     path: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-) -> io::Result<Response> {
+) -> Result<Response, RequestError> {
     let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nAccept: */*\r\n");
     for (name, value) in headers {
         // As fetch refuses them: a header value cannot end a line.
         if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
-            return Err(invalid("invalid header value"));
+            return Err(invalid("invalid header value").into());
         }
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -57,7 +92,9 @@ pub async fn request(
     head.push_str("Connection: close\r\n\r\n");
     // Deep state directories give socket paths longer than `sockaddr_un`.
     let address = pirc_protocol::SocketPath::new(std::path::Path::new(socket_path))?;
-    let mut stream = UnixStream::connect(&address.path).await?;
+    let mut stream = UnixStream::connect(&address.path)
+        .await
+        .map_err(RequestError::from_connect)?;
     drop(address);
     let mut bytes = head.into_bytes();
     if let Some(body) = body {

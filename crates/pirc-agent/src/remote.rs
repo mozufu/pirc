@@ -29,6 +29,10 @@ pub use pirc_protocol::{
 };
 /// `fetchRemoteModels`' `AbortSignal.timeout`.
 const MODELS_TIMEOUT_MS: u64 = 10_000;
+/// A connection failure happened before the request was written. The wording
+/// matches the existing retryable connection classification; other inference
+/// failures keep "Gateway inference is unavailable".
+const INFERENCE_NOT_SENT_MESSAGE: &str = "Gateway inference is unavailable: unable to connect";
 
 /// `inferenceErrorMessage(code)`.
 pub fn inference_error_message(code: InferenceErrorCode) -> &'static str {
@@ -211,6 +215,9 @@ pub fn parse_event(line: &str) -> Option<InferenceEvent> {
 /// Why a stream ended without a final message.
 enum Failure {
     Code(InferenceErrorCode),
+    /// The socket could not be connected, before any request byte was
+    /// written: the request is provably unsent.
+    NotSent,
     /// A transport or protocol problem (`unavailable`).
     Broken,
 }
@@ -314,7 +321,10 @@ async fn run(
         Some(&body),
     )
     .await
-    .map_err(|_| Failure::Broken)?;
+    .map_err(|error| match error {
+        http::RequestError::Connect => Failure::NotSent,
+        http::RequestError::Other => Failure::Broken,
+    })?;
     if redirect(response.status) {
         return Err(Failure::Broken);
     }
@@ -383,7 +393,7 @@ impl StreamFn for RemoteStream {
                 response_model: None,
             };
             let signal = request.signal.clone();
-            let failure = |code: InferenceErrorCode, content: Vec<AssistantContent>| {
+            let failure = |message: &str, content: Vec<AssistantContent>| {
                 let aborted = signal.aborted();
                 AssistantMessage {
                     content: if aborted { content } else { Vec::new() },
@@ -396,7 +406,7 @@ impl StreamFn for RemoteStream {
                         if aborted {
                             inference_error_message(InferenceErrorCode::Cancelled)
                         } else {
-                            inference_error_message(code)
+                            message
                         }
                         .to_owned(),
                     ),
@@ -406,10 +416,16 @@ impl StreamFn for RemoteStream {
             };
             let deadline = tokio::time::sleep(Duration::from_millis(INFERENCE_TIMEOUT_MS));
             let Ok(body) = serde_json::to_vec(&inference_request(&request)) else {
-                return failure(InferenceErrorCode::Unavailable, Vec::new());
+                return failure(
+                    inference_error_message(InferenceErrorCode::Unavailable),
+                    Vec::new(),
+                );
             };
             if body.len() > INFERENCE_REQUEST_MAX_BYTES {
-                return failure(InferenceErrorCode::LimitExceeded, Vec::new());
+                return failure(
+                    inference_error_message(InferenceErrorCode::LimitExceeded),
+                    Vec::new(),
+                );
             }
             let mut streamed = StreamedContent::default();
             let mut forward = |delta: &AssistantDelta| {
@@ -436,8 +452,12 @@ impl StreamFn for RemoteStream {
                         Vec::new()
                     };
                     match failed {
-                        Failure::Code(code) => failure(code, content),
-                        Failure::Broken => failure(InferenceErrorCode::Unavailable, content),
+                        Failure::Code(code) => failure(inference_error_message(code), content),
+                        Failure::NotSent => failure(INFERENCE_NOT_SENT_MESSAGE, content),
+                        Failure::Broken => failure(
+                            inference_error_message(InferenceErrorCode::Unavailable),
+                            content,
+                        ),
                     }
                 }
             }

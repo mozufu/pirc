@@ -439,6 +439,10 @@ async fn failures_become_error_messages() {
             ndjson(&[json!({ "type": "model_error", "code": "inference_failed" })]),
             "Model inference failed",
         ),
+        (
+            ndjson(&[json!({ "type": "model_error", "code": "unavailable" })]),
+            "Gateway inference is unavailable",
+        ),
         // Ends without model_end.
         (
             ndjson(&[json!({ "type": "model_delta",
@@ -503,8 +507,14 @@ async fn failures_become_error_messages() {
         let (message, _) = stream(&server, AbortSignal::never()).await;
         assert_eq!(message.stop_reason, StopReason::Error, "{expected}");
         assert_eq!(message.error_message.as_deref(), Some(expected));
+        if expected == "Gateway inference is unavailable" {
+            assert!(
+                !pirc_agent_loop::is_retryable(message.error_message.as_deref().unwrap()),
+                "a broken or unknown-delivery failure must stay nonretryable"
+            );
+        }
     }
-    // Nobody listening.
+    // Nobody listening: connecting failed before any request byte was sent.
     let server = serve(|_| ndjson(&[])).await;
     let gone = RemoteStream {
         config: InferenceConfig {
@@ -515,10 +525,122 @@ async fn failures_become_error_messages() {
     let message = gone
         .stream(request(AbortSignal::never()), &mut |_| {})
         .await;
+    assert_eq!(message.stop_reason, StopReason::Error);
     assert_eq!(
         message.error_message.as_deref(),
-        Some("Gateway inference is unavailable")
+        Some(INFERENCE_NOT_SENT_MESSAGE)
     );
+    assert!(pirc_agent_loop::is_retryable(
+        message.error_message.as_deref().unwrap()
+    ));
+}
+
+/// A transient connection failure happens before any request byte is
+/// written, so the existing retry classification treats it as retryable.
+#[tokio::test]
+async fn a_transient_connect_failure_before_write_is_retryable() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.sock");
+    let refused = dir.path().join("refused.sock");
+    let listener = UnixListener::bind(&refused).unwrap();
+    drop(listener);
+    for socket in [missing, refused] {
+        let remote = RemoteStream {
+            config: InferenceConfig {
+                socket_path: socket.display().to_string(),
+                token: TOKEN.to_owned(),
+            },
+        };
+        let message = remote
+            .stream(request(AbortSignal::never()), &mut |_| {})
+            .await;
+        assert_eq!(message.stop_reason, StopReason::Error);
+        let error = message.error_message.as_deref().unwrap();
+        assert_eq!(error, INFERENCE_NOT_SENT_MESSAGE);
+        assert!(pirc_agent_loop::is_retryable(error), "{error}");
+    }
+}
+
+#[test]
+fn only_transient_connect_errors_are_not_sent() {
+    use std::io::{Error, ErrorKind};
+    for kind in [
+        ErrorKind::NotFound,
+        ErrorKind::ConnectionRefused,
+        ErrorKind::ConnectionReset,
+        ErrorKind::ConnectionAborted,
+        ErrorKind::Interrupted,
+        ErrorKind::TimedOut,
+        ErrorKind::WouldBlock,
+    ] {
+        assert_eq!(
+            http::RequestError::from_connect(Error::from(kind)),
+            http::RequestError::Connect,
+            "{kind:?}"
+        );
+    }
+    for kind in [
+        ErrorKind::PermissionDenied,
+        ErrorKind::InvalidInput,
+        ErrorKind::AddrNotAvailable,
+        ErrorKind::Other,
+    ] {
+        assert_eq!(
+            http::RequestError::from_connect(Error::from(kind)),
+            http::RequestError::Other,
+            "{kind:?}"
+        );
+    }
+}
+
+/// A path refusal is configuration, not a transient connection failure.
+#[tokio::test]
+async fn an_invalid_socket_path_is_not_retryable() {
+    let remote = RemoteStream {
+        config: InferenceConfig {
+            socket_path: "bad\0path".to_owned(),
+            token: TOKEN.to_owned(),
+        },
+    };
+    let message = remote
+        .stream(request(AbortSignal::never()), &mut |_| {})
+        .await;
+    assert_eq!(message.stop_reason, StopReason::Error);
+    let error = message.error_message.as_deref().unwrap();
+    assert_eq!(error, "Gateway inference is unavailable");
+    assert!(!pirc_agent_loop::is_retryable(error));
+}
+
+/// Once the request may have reached the node, failures are not retryable;
+/// neither are local refusals such as an invalid header.
+#[tokio::test]
+async fn a_failure_after_the_request_may_have_been_sent_is_not_retryable() {
+    let server = serve(|_| Reply {
+        pieces: Vec::new(),
+        hang: false,
+    })
+    .await;
+    let (message, _) = stream(&server, AbortSignal::never()).await;
+    assert_eq!(server.seen.lock().unwrap().len(), 1);
+    assert_eq!(message.stop_reason, StopReason::Error);
+    let error = message.error_message.as_deref().unwrap();
+    assert_eq!(error, "Gateway inference is unavailable");
+    assert!(!pirc_agent_loop::is_retryable(error));
+
+    let server = serve(|_| ndjson(&[])).await;
+    let remote = RemoteStream {
+        config: InferenceConfig {
+            socket_path: server.config.socket_path.clone(),
+            token: "bad\r\nX-Injected: yes".to_owned(),
+        },
+    };
+    let message = remote
+        .stream(request(AbortSignal::never()), &mut |_| {})
+        .await;
+    assert!(server.seen.lock().unwrap().is_empty());
+    let error = message.error_message.as_deref().unwrap();
+    assert_eq!(error, "Gateway inference is unavailable");
+    assert!(!pirc_agent_loop::is_retryable(error));
 }
 
 fn final_line() -> String {
