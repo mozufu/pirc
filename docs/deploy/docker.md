@@ -298,7 +298,108 @@ A coding node on another machine connects to the Gateway through your proxy over
 
 ## State and backups
 
-The state is in two named volumes, `pirc_gateway` and `pirc_chat`; the Web service has none. The updater backs them up before each update and keeps the last three snapshots in `pirc_updater` ([Updating](#updating)); those are for rolling back an update, not a backup of the host. Back the volumes up as described in [Backup and recovery](backup-and-recovery.md), with the containers stopped or through the SQLite backup API. Keep `secrets/`, `gateway.env` and `chat.env` with them. `docker compose down` keeps the volumes; `down -v` deletes them.
+The state is in two named volumes, `pirc_gateway` and `pirc_chat`; the Web service has none. The updater backs them up before each update and keeps the last three snapshots in `pirc_updater` ([Updating](#updating)); those are for rolling back an update, not a backup of the host. Back the volumes up as described in [Backup and recovery](backup-and-recovery.md), with the containers stopped or through the SQLite backup API. Keep `secrets/`, `gateway.env` and `chat.env` with them. `docker compose down` keeps the volumes; `down -v` deletes them. The volumes of the Gateway and the chat node also hold their [log files](#logs).
+
+## Logs
+
+pirc's lines are in two places:
+
+| Log                                       | Holds                                              | Size at most                           | Stays when the container is recreated |
+| ----------------------------------------- | -------------------------------------------------- | -------------------------------------- | ------------------------------------- |
+| Container log (`docker compose logs`)     | what a service writes to its output, every service | five files of 10 MB for each container | no                                    |
+| Log files (`gateway.jsonl`, `node.jsonl`) | the Gateway's and the chat node's lines, as JSON   | five files of 10 MiB for each of them  | yes                                   |
+
+A container log goes with its container, and an update, a rollback, an `up` after a changed setting and `docker compose down` all recreate or remove containers. To follow a problem across an update, read the log files. If a service stops as soon as it starts, read its container log too.
+
+The log files are in `logs/` in the service's state volume, which `compose.yaml` names in `PIRC_LOG_DIR`: `/var/lib/pirc/gateway/logs/` in `gateway` and `/var/lib/pirc/chat/logs/` in `chat`. The directory is `0700` and the files are `0600`, owned by the services' user. Each service sees only its own, and the chat node's are inside its state directory, which is closed to agents. The updater's backup does not include them, so a rollback leaves them as they are. `docker compose down -v` deletes them with the state, and a backup or restore of a whole volume ([Backup and recovery](backup-and-recovery.md)) includes them.
+
+### Reading and copying them
+
+From the install directory:
+
+```sh
+docker compose --env-file pirc-images.env logs --timestamps gateway chat
+docker compose --env-file pirc-images.env exec gateway tail -n 200 /var/lib/pirc/gateway/logs/gateway.jsonl
+docker compose --env-file pirc-images.env exec chat tail -n 200 /var/lib/pirc/chat/logs/node.jsonl
+```
+
+Older lines are in the other files of the same directory. To copy everything out:
+
+```sh
+out="$HOME/pirc-logs-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 0700 "$out"
+docker compose --env-file pirc-images.env cp gateway:/var/lib/pirc/gateway/logs "$out/gateway"
+docker compose --env-file pirc-images.env cp chat:/var/lib/pirc/chat/logs "$out/chat"
+docker compose --env-file pirc-images.env cp updater:/var/lib/pirc/updater/journal "$out/updater-journal"
+docker compose --env-file pirc-images.env logs --no-color --timestamps > "$out/containers.log"
+```
+
+`cp` also works on a stopped container, where `exec` does not. Read what you copied before you share it.
+
+### Deleting them
+
+Do this when pirc is idle, since replies in progress end:
+
+```sh
+docker compose --env-file pirc-images.env exec gateway rm -rf /var/lib/pirc/gateway/logs
+docker compose --env-file pirc-images.env exec chat rm -rf /var/lib/pirc/chat/logs
+docker compose --env-file pirc-images.env up -d --force-recreate gateway chat web updater
+```
+
+The first two commands delete the log files. The last one empties the container logs, and the Gateway and the node make their log directories again as they start. Leave out `web` if the install has no Web service.
+
+### The updater and the Web app
+
+Neither writes log files; their lines are in their container logs only.
+
+- **`updater`:** its container log goes when the updater is recreated, which includes [its own update](#the-updater-itself) after a plan; the container that does that update is removed with its log. What stays is its journal in the volume `pirc_updater` (copied out above): for each plan, every state with its time and, for a failure, the reason. A run by hand prints to your terminal.
+- **`web`:** nginx keeps no access log (your proxy logs the requests) and writes warnings and errors to its output. An error line about a request names the address it came from and the request line.
+
+To keep these lines too, on a host with systemd's journal, give the service this in place of `logging: *logging`:
+
+```yaml
+logging:
+  driver: journald
+```
+
+Docker then writes that service's lines to the host's journal, which keeps them after the container is gone, within the journal's own limits. For the updater, including its own update: `journalctl CONTAINER_NAME=pirc-updater-1 CONTAINER_NAME=pirc-updater-swap`.
+
+### An install made before these settings
+
+The updater never changes `compose.yaml`: an install keeps working and updating without these settings, with container logs that grow without a limit and no log files. To add them, take the release's `compose.yaml` and carry over what you changed in yours, or add these lines to yours and keep everything else:
+
+```yaml
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+services:
+  net:
+    logging: *logging
+  gateway:
+    logging: *logging
+    environment:
+      PIRC_LOG_DIR: /var/lib/pirc/gateway/logs
+  chat:
+    logging: *logging
+    environment:
+      PIRC_LOG_DIR: /var/lib/pirc/chat/logs
+  web: # only if the install has the Web service
+    logging: *logging
+  updater:
+    logging: *logging
+```
+
+Applying them recreates the containers, so save the current logs first:
+
+```sh
+docker compose --env-file pirc-images.env logs --no-color --timestamps > "$HOME/pirc-before.log"
+docker compose --env-file pirc-images.env up -d
+```
+
+A version of pirc from before the log files ignores `PIRC_LOG_DIR`; the files appear once the install runs a version that writes them.
 
 ## Updating
 
