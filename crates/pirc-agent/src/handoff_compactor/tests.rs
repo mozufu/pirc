@@ -429,6 +429,79 @@ async fn crash_with_open_tool_call_can_compact_after_restart_without_inventing_s
 }
 
 #[tokio::test]
+async fn compacting_after_a_restart_preserves_the_crashed_call_of_pot_work() {
+    for kind in ["pot-wake", "pot-instruction"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (agent, _) = make(dir.path(), Action::Valid, json!({}));
+        let message = |text: String, timestamp: u64| {
+            EntryData::Message(Message::Custom {
+                custom_type: kind.into(),
+                content: text,
+                display: true,
+                details: None,
+                timestamp,
+            })
+        };
+        agent
+            .append_entry(message("Original task evidence ".repeat(1000), 1))
+            .unwrap();
+        let mut call = agent.empty_assistant();
+        call.stop_reason = StopReason::ToolUse;
+        call.content = vec![AssistantContent::ToolCall {
+            id: "interrupted".into(),
+            name: "bash".into(),
+            arguments: json!({"command":"inspect"}).as_object().unwrap().clone(),
+            thought_signature: None,
+        }];
+        agent
+            .append_entry(EntryData::Message(Message::Assistant(call)))
+            .unwrap();
+        drop(agent);
+        // A new process opens the same session and receives its next task.
+        let (agent, _) = make(dir.path(), Action::Valid, json!({}));
+        let kept = agent
+            .append_entry(message("Resume after the restart".into(), 2))
+            .unwrap();
+        let branch = agent.branch();
+        let cut = branch.iter().position(|e| e.id == kept.id).unwrap();
+        let sources = handoff::sources_before(&branch[..cut], &branch[cut..]);
+        assert!(
+            sources
+                .iter()
+                .any(|s| s.text.contains("Tool call interrupted was interrupted")
+                    && s.text.contains("outcome unknown")),
+            "{kind}: {sources:?}"
+        );
+        let result = run(
+            &agent,
+            CompactionReason::Manual,
+            &AbortSignal::never(),
+            None,
+            &settings(&agent),
+        )
+        .await
+        .unwrap();
+        assert!(result.ok, "{kind}: {:?}", result.error);
+        agent.reopen_session().unwrap();
+        assert_eq!(handoff::valid_snapshots(&agent.branch()).len(), 1);
+        let stored = agent.branch();
+        assert!(!stored.iter().any(|e| matches!(
+            e.message(),
+            Some(Message::ToolResult { tool_call_id, .. }) if tool_call_id == "interrupted"
+        )));
+        assert!(stored.iter().any(|e| matches!(
+            e.message(),
+            Some(Message::Assistant(a))
+                if a.stop_reason == StopReason::ToolUse
+                    && a.content.iter().any(|part| matches!(
+                        part,
+                        AssistantContent::ToolCall { id, .. } if id == "interrupted"
+                    ))
+        )));
+    }
+}
+
+#[tokio::test]
 async fn ptc_interleaving_uses_raw_operation_boundaries_when_recent_budget_prefers_an_unsafe_cut() {
     let dir = tempfile::tempdir().unwrap();
     let (agent, _) = make(dir.path(), Action::Valid, json!({}));

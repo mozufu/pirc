@@ -6,12 +6,18 @@ use pirc_protocol::Message;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
+/// Messages that begin an admitted task turn: a user prompt, a scheduled run,
+/// or a pot's wake or instruction. A later task closes an unfinished tool
+/// group left by an interrupted run when history is classified.
 pub fn task_start(message: &Message) -> bool {
-    matches!(message, Message::User { .. })
-        || matches!(
-            message,
-            Message::Custom { custom_type, .. } if custom_type == "scheduled-run"
-        )
+    match message {
+        Message::User { .. } => true,
+        Message::Custom { custom_type, .. } => {
+            matches!(custom_type.as_str(), "scheduled-run" | "pot-wake")
+                || custom_type == crate::effect_gate::POT_INSTRUCTION
+        }
+        _ => false,
+    }
 }
 /// Calls are identified by their occurrence, because providers may reuse IDs
 /// after a completed group. An unfinished/unknown occurrence keeps its ID reserved.
@@ -477,6 +483,20 @@ mod interleaving_tests {
             },
             Message::Custom {
                 custom_type: "scheduled-run".into(),
+                content: "next task".into(),
+                display: true,
+                details: None,
+                timestamp: 2,
+            },
+            Message::Custom {
+                custom_type: "pot-wake".into(),
+                content: "next task".into(),
+                display: true,
+                details: None,
+                timestamp: 2,
+            },
+            Message::Custom {
+                custom_type: "pot-instruction".into(),
                 content: "next task".into(),
                 display: true,
                 details: None,
@@ -1012,5 +1032,92 @@ mod recovery_tests {
             EntryData::Message(execution_result("same", "actual")),
         ]);
         assert!(crate::handoff::source_history(&foreign).is_err());
+    }
+    #[test]
+    fn only_pot_task_messages_close_crashed_calls_while_other_notices_do_not() {
+        let task = |kind: &str| Message::Custom {
+            custom_type: kind.into(),
+            content: "next task".into(),
+            display: true,
+            details: None,
+            timestamp: 2,
+        };
+        for kind in ["pot-wake", "pot-instruction"] {
+            let messages = [user(), call("lost"), task(kind)];
+            let listed: Vec<_> = messages
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, message)| (format!("e{i}"), message))
+                .collect();
+            let safe = message_boundaries(&listed).unwrap();
+            assert!(safe.contains(&2), "{kind}: the next task is a boundary");
+            let branch = entries(messages.iter().cloned().map(EntryData::Message).collect());
+            assert!(crate::handoff::boundaries(&branch).is_ok(), "{kind}");
+            assert!(crate::handoff::boundaries_before(&branch[..2], &branch[2..]).is_ok());
+            let sources = crate::handoff::sources_before(&branch[..2], &branch[2..]);
+            assert!(
+                sources.iter().any(|s| s.entry_id == "e1"
+                    && s.text.contains("Tool call lost was interrupted")
+                    && s.text.contains("outcome unknown")),
+                "{kind}: {sources:?}"
+            );
+            let projected = project(&messages);
+            assert_eq!(
+                projected
+                    .iter()
+                    .filter(|m| matches!(
+                        m,
+                        Message::ToolResult {
+                            tool_call_id,
+                            is_error: true,
+                            ..
+                        } if tool_call_id == "lost"
+                    ))
+                    .count(),
+                1,
+                "{kind}: an error marks the unknown call"
+            );
+            assert!(
+                !projected.iter().any(|m| matches!(
+                    m,
+                    Message::ToolResult {
+                        tool_call_id,
+                        is_error: false,
+                        ..
+                    } if tool_call_id == "lost"
+                )),
+                "{kind}: no success is invented"
+            );
+            assert_eq!(branch.len(), 3, "{kind}: stored history is unchanged");
+            assert!(
+                !branch.iter().any(|entry| matches!(
+                    entry.message(),
+                    Some(Message::ToolResult { tool_call_id, .. }) if tool_call_id == "lost"
+                )),
+                "{kind}: no result is appended"
+            );
+        }
+        for kind in ["pot-approval", "custom-report", "hook-context"] {
+            let messages = [user(), call("lost"), task(kind)];
+            let listed: Vec<_> = messages
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, message)| (format!("e{i}"), message))
+                .collect();
+            assert!(
+                !message_boundaries(&listed).unwrap().contains(&2),
+                "{kind} is not a task start"
+            );
+            assert!(crate::compaction::find_cut_point(&listed, 0).is_none());
+            let branch = entries(messages.iter().cloned().map(EntryData::Message).collect());
+            assert_eq!(
+                crate::handoff::boundaries(&branch),
+                Err("handoff_incomplete_tool_group".into()),
+                "{kind}"
+            );
+            assert!(crate::handoff::boundaries_before(&branch[..2], &branch[2..]).is_err());
+        }
     }
 }
