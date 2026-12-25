@@ -1491,6 +1491,9 @@ fn sanitized_host(mut host: pirc_protocol::HostReport) -> Option<pirc_protocol::
     Some(host)
 }
 
+const MAX_WORKSPACES: usize = 100;
+const MAX_ROLES: usize = 50;
+
 fn valid_registration(registration: &Registration) -> bool {
     let chars = |text: &str| text.chars().count();
     let role_name = |name: &str| {
@@ -1500,31 +1503,59 @@ fn valid_registration(registration: &Registration) -> bool {
             && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
     };
     let mut ids = std::collections::HashSet::new();
-    registration.workspaces.len() <= 100
-        && registration.workspaces.iter().all(|workspace| {
-            ids.insert(workspace.id.as_str())
-                && pirc_config::valid_node_id(&workspace.id)
-                && (1..=200).contains(&chars(&workspace.display_name))
-                && workspace.roles.as_ref().is_none_or(|roles| {
-                    roles.len() <= 50
-                        && roles.iter().all(|role| {
-                            role_name(&role.name)
-                                && role.description.as_ref().is_none_or(|d| chars(d) <= 500)
-                                && role.models.as_ref().is_none_or(|models| {
-                                    models.len() <= 20 && models.iter().all(|m| chars(m) <= 200)
-                                })
-                                && role.thinking.as_ref().is_none_or(|t| chars(t) <= 20)
-                                && role.tools.as_ref().is_none_or(|tools| {
-                                    tools.len() <= 64 && tools.iter().all(|t| chars(t) <= 64)
-                                })
-                                && role.source.as_ref().is_none_or(|s| s == "workspace")
-                                && role
-                                    .overrides
-                                    .as_ref()
-                                    .is_none_or(|o| o == "node" || o == "builtin")
+    registration.workspaces.iter().all(|workspace| {
+        ids.insert(workspace.id.as_str())
+            && pirc_config::valid_node_id(&workspace.id)
+            && (1..=200).contains(&chars(&workspace.display_name))
+            && workspace.roles.as_ref().is_none_or(|roles| {
+                roles.iter().all(|role| {
+                    role_name(&role.name)
+                        && role.description.as_ref().is_none_or(|d| chars(d) <= 500)
+                        && role.models.as_ref().is_none_or(|models| {
+                            models.len() <= 20 && models.iter().all(|m| chars(m) <= 200)
                         })
+                        && role.thinking.as_ref().is_none_or(|t| chars(t) <= 20)
+                        && role.tools.as_ref().is_none_or(|tools| {
+                            tools.len() <= 64 && tools.iter().all(|t| chars(t) <= 64)
+                        })
+                        && role.source.as_ref().is_none_or(|s| s == "workspace")
+                        && role
+                            .overrides
+                            .as_ref()
+                            .is_none_or(|o| o == "node" || o == "builtin")
                 })
-        })
+            })
+    })
+}
+
+enum RegistrationLimit {
+    Workspaces {
+        count: usize,
+    },
+    Roles {
+        id: String,
+        display_name: String,
+        count: usize,
+    },
+}
+
+fn registration_limit(registration: &Registration) -> Option<RegistrationLimit> {
+    if registration.workspaces.len() > MAX_WORKSPACES {
+        return Some(RegistrationLimit::Workspaces {
+            count: registration.workspaces.len(),
+        });
+    }
+    registration.workspaces.iter().find_map(|workspace| {
+        workspace
+            .roles
+            .as_ref()
+            .filter(|roles| roles.len() > MAX_ROLES)
+            .map(|roles| RegistrationLimit::Roles {
+                id: workspace.id.clone(),
+                display_name: workspace.display_name.clone(),
+                count: roles.len(),
+            })
+    })
 }
 
 impl LinkSession {
@@ -1608,6 +1639,54 @@ impl LinkSession {
             crate::sockets::REFUSED_NODE_LOG_INTERVAL,
         );
         self.close(PROTOCOL_MISMATCH_CLOSE, mismatch);
+    }
+
+    /// Refuse a registration that exceeds the workspace or role limits: the
+    /// node gets the actionable reason before the close and the refusal is
+    /// logged once per node, like a protocol refusal.
+    fn refuse_registration_limit(&self, limit: RegistrationLimit) {
+        let (code, message, close_reason) = match limit {
+            RegistrationLimit::Workspaces { count } => (
+                "workspace_limit",
+                format!(
+                    "Node has {count} workspaces; the limit is {MAX_WORKSPACES} workspaces per node; \
+                     stop the node and archive {} workspace(s) with `pirc-node archive --archive \
+                     <workspace-id> --apply` before reconnecting.",
+                    count.saturating_sub(MAX_WORKSPACES)
+                ),
+                format!(
+                    "workspace limit exceeded: {count} > {MAX_WORKSPACES}; archive extra workspaces with `pirc-node archive`"
+                ),
+            ),
+            RegistrationLimit::Roles {
+                id,
+                display_name,
+                count,
+            } => (
+                "role_limit",
+                format!(
+                    "Workspace {display_name:?} ({id}) has {count} roles; the limit is {MAX_ROLES} \
+                     roles per workspace; remove role files from its .pirc/roles directory or \
+                     the node's roles directory so at most {MAX_ROLES} remain."
+                ),
+                format!(
+                    "role limit exceeded: {count} > {MAX_ROLES}; remove role files before reconnecting"
+                ),
+            ),
+        };
+        crate::log::warn_limited(
+            "node registration limit",
+            &self.node_id,
+            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
+            &format!("refused node {:?}: {message}", self.node_id),
+        );
+        self.send(json!({
+            "type": "registration_error",
+            "status": 409,
+            "code": code,
+            "message": message,
+        }));
+        self.close(1008, &close_reason);
     }
 
     /// The node protocols differ and the node speaks an envelope version the
@@ -1903,11 +1982,15 @@ impl LinkSession {
             }
         }
         let mut parsed = match serde_json::from_value::<NodeMessage>(message) {
-            Ok(NodeMessage::Register(registration)) if valid_registration(&registration) => {
-                registration
-            }
+            Ok(NodeMessage::Register(registration)) => registration,
             _ => return self.close(1008, "invalid registration"),
         };
+        if let Some(limit) = registration_limit(&parsed) {
+            return self.refuse_registration_limit(limit);
+        }
+        if !valid_registration(&parsed) {
+            return self.close(1008, "invalid registration");
+        }
         if parsed.protocol != Some(i64::from(NODE_PROTOCOL_VERSION)) {
             return self.refuse_protocol(&mismatch(parsed.protocol), parsed.updater.as_ref());
         }
@@ -4672,5 +4755,143 @@ mod tests {
         assert_eq!((error.status, error.code), (502, "node_error"));
         assert_eq!(rx.try_recv().unwrap().index, 0);
         assert!(registry.lock().requests.is_empty());
+    }
+
+    fn detached_link_session(
+        app: &AppState,
+        node_id: &str,
+    ) -> (
+        LinkSession,
+        tokio::sync::mpsc::UnboundedReceiver<crate::ws::Outgoing>,
+    ) {
+        let (outbox, receiver) = Outbox::detached();
+        let session = LinkSession {
+            app: app.clone(),
+            node_id: node_id.to_owned(),
+            link: Arc::new(Link { id: 1, outbox }),
+            registered: false,
+            update_only: None,
+            ignored: false,
+            seen: Arc::new(Mutex::new((Instant::now(), false))),
+        };
+        (session, receiver)
+    }
+
+    fn registration_frame(workspaces: Vec<Value>) -> Value {
+        json!({
+            "type": "register",
+            "role": "node",
+            "protocol": NODE_PROTOCOL_VERSION,
+            "modes": ["directory"],
+            "workspaces": workspaces,
+        })
+    }
+
+    fn workspace_frame(index: usize, roles: Option<Vec<Value>>) -> Value {
+        let mut workspace = json!({
+            "id": format!("ws-{index:03}"),
+            "displayName": format!("Workspace {index}"),
+            "mode": "directory",
+        });
+        if let Some(roles) = roles {
+            workspace["roles"] = Value::Array(roles);
+        }
+        workspace
+    }
+
+    fn roles_frames(count: usize) -> Vec<Value> {
+        (0..count)
+            .map(|index| {
+                json!({
+                    "name": format!("role-{index:03}"),
+                    "description": format!("Role {index}"),
+                    "source": "workspace",
+                })
+            })
+            .collect()
+    }
+
+    fn drain_registration(
+        receiver: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ws::Outgoing>,
+    ) -> (Vec<Value>, Option<(u16, String)>) {
+        let (mut frames, mut closed) = (Vec::new(), None);
+        while let Ok(outgoing) = receiver.try_recv() {
+            match outgoing {
+                crate::ws::Outgoing::Text(text) => {
+                    frames.push(serde_json::from_str(&text).unwrap())
+                }
+                crate::ws::Outgoing::Close(code, reason) => closed = Some((code, reason)),
+            }
+        }
+        (frames, closed)
+    }
+
+    #[tokio::test]
+    async fn registration_limits_accept_exact_bounds_and_explain_excess() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let exact = registration_frame(
+            (0..100)
+                .map(|index| workspace_frame(index, (index == 0).then(|| roles_frames(50))))
+                .collect(),
+        );
+        let (mut session, mut receiver) = detached_link_session(&app, "node-exact");
+        session.register(exact);
+        assert!(session.registered);
+        assert!(drain_registration(&mut receiver).1.is_none());
+
+        let over_workspaces =
+            registration_frame((0..101).map(|index| workspace_frame(index, None)).collect());
+        let (mut session, mut receiver) = detached_link_session(&app, "node-over-workspaces");
+        session.register(over_workspaces);
+        assert!(!session.registered);
+        let (frames, closed) = drain_registration(&mut receiver);
+        let error = frames
+            .iter()
+            .find(|frame| frame["type"] == "registration_error")
+            .unwrap_or_else(|| panic!("no registration_error frame: {frames:?}"));
+        assert_eq!(error["status"], 409);
+        assert_eq!(error["code"], "workspace_limit");
+        let message = error["message"].as_str().unwrap();
+        for needle in ["101", "100", "workspace", "archive"] {
+            assert!(
+                message.contains(needle),
+                "{needle:?} missing from {message:?}"
+            );
+        }
+        let (code, reason) = closed.expect("a close frame");
+        assert_eq!(code, 1008);
+        for needle in ["100", "archive", "workspace"] {
+            assert!(
+                reason.contains(needle),
+                "{needle:?} missing from {reason:?}"
+            );
+        }
+
+        let over_roles = registration_frame(vec![workspace_frame(0, Some(roles_frames(51)))]);
+        let (mut session, mut receiver) = detached_link_session(&app, "node-over-roles");
+        session.register(over_roles);
+        assert!(!session.registered);
+        let (frames, closed) = drain_registration(&mut receiver);
+        let error = frames
+            .iter()
+            .find(|frame| frame["type"] == "registration_error")
+            .unwrap_or_else(|| panic!("no registration_error frame: {frames:?}"));
+        assert_eq!(error["status"], 409);
+        assert_eq!(error["code"], "role_limit");
+        let message = error["message"].as_str().unwrap();
+        for needle in ["51", "50", "role", "remove", "ws-000"] {
+            assert!(
+                message.contains(needle),
+                "{needle:?} missing from {message:?}"
+            );
+        }
+        let (code, reason) = closed.expect("a close frame");
+        assert_eq!(code, 1008);
+        for needle in ["50", "remove", "role"] {
+            assert!(
+                reason.contains(needle),
+                "{needle:?} missing from {reason:?}"
+            );
+        }
     }
 }

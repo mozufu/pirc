@@ -169,7 +169,13 @@ fn source_available(db: &impl Store, row: &SessionRow, owner: &str) -> ApiResult
     Ok(row.owner_user.as_deref() == Some(owner) && db.session_deletion(&row.id)?.is_none())
 }
 fn rows(node: &Node, s: &Scope) -> ApiResult<Vec<SessionRow>> {
-    let workspaces = node.db.lock().list_workspaces()?;
+    let workspaces: Vec<_> = node
+        .db
+        .lock()
+        .list_workspaces()?
+        .into_iter()
+        .filter(|workspace| !node.archive.contains_id(&workspace.id))
+        .collect();
     let mut result = Vec::new();
     for w in workspaces {
         let mode = match node.workspace_mode(&w) {
@@ -703,7 +709,11 @@ fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
 fn cold_writers_stopped(node: &Node, db: &rusqlite::Connection, s: &Scope) -> ApiResult<()> {
     crate::host_commands::resources::require_available(db, Path::new(&s.root), None)?;
     crate::host_commands::resources::require_available(db, &ledger(node, s), None)?;
-    for workspace in db.list_workspaces()? {
+    for workspace in db
+        .list_workspaces()?
+        .into_iter()
+        .filter(|workspace| !node.archive.contains_id(&workspace.id))
+    {
         let (key, root) = pirc_agent::features::memory::workspace::resolve_workspace_from_files(
             &workspace.canonical_path,
         );

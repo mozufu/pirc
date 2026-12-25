@@ -18,6 +18,7 @@ fn main() -> ExitCode {
             print!("{}", cli::USAGE);
             ExitCode::SUCCESS
         }
+        Command::Archive(args) => pirc_node::archive::run_cli(args),
         Command::Agent(args) => pirc_agent::run_agent(args),
         Command::Claude(args) => pirc_agent::claude_code::run(args),
         Command::ClaudePermission(args) => pirc_agent::claude_code::permission::run(args),

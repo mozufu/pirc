@@ -50,6 +50,17 @@ pub fn chat_workspace_dir(config: &NodeConfig, workspace_id: &str) -> ApiResult<
 /// The workspace holding each pot's own session, on a chat node that has the
 /// `pot` mode. Each session gets its private directory under it.
 pub fn ensure_pots(config: &NodeConfig, db: &Connection) -> ApiResult<Workspace> {
+    ensure_pots_with_archive(config, db, &crate::archive::ArchiveList::default())
+}
+
+pub fn ensure_pots_with_archive(
+    config: &NodeConfig,
+    db: &Connection,
+    archive: &crate::archive::ArchiveList,
+) -> ApiResult<Workspace> {
+    if db.find_workspace(POTS_WORKSPACE_ID)?.is_none() {
+        crate::app::ensure_workspace_capacity(db, &config.node_id, archive)?;
+    }
     let dir = chat_workspace_dir(config, POTS_WORKSPACE_ID)?;
     db.ensure_chat_workspace(
         POTS_WORKSPACE_ID,

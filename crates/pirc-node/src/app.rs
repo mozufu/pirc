@@ -418,6 +418,28 @@ fn workspace_id() -> String {
     prefix_uuid("workspace").replace('-', "_")
 }
 
+/// Refuse a new workspace at the per-node limit. Called with the store lock
+/// held so concurrent creations cannot both pass and overflow the limit.
+pub(crate) fn ensure_workspace_capacity(
+    store: &impl Store,
+    host_id: &str,
+    archive: &crate::archive::ArchiveList,
+) -> ApiResult<()> {
+    let count = store
+        .list_workspaces()?
+        .into_iter()
+        .filter(|workspace| workspace.host_id == host_id && !archive.contains_id(&workspace.id))
+        .count();
+    if count >= crate::link::MAX_WORKSPACES {
+        return Err(ApiError::new(
+            409,
+            "limit_reached",
+            crate::link::workspace_limit_message(count),
+        ));
+    }
+    Ok(())
+}
+
 async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     let config = &node.config;
     let NewWorkspace {
@@ -429,14 +451,27 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     let mode = node.mode(&mode_id)?;
     if mode.workdir == Workdir::PerSession {
         let id = workspace_id();
-        let dir = chat::chat_workspace_dir(config, &id)?;
-        let workspace = node.db.lock().add_workspace(
-            &id,
-            &config.node_id,
-            &display_name,
-            &dir.to_string_lossy(),
-            mode_id,
-        )?;
+        if let Some(entry) = node.archive.get_by_id(&id) {
+            return Err(crate::archive::archived_error(entry));
+        }
+        let pending_dir = config.state_dir.join("chat").join(&id);
+        if let Some(message) =
+            crate::link::workspace_role_limit_error(config, &pending_dir.to_string_lossy())
+        {
+            return Err(ApiError::new(409, "limit_reached", message));
+        }
+        let workspace = {
+            let db = node.db.lock();
+            ensure_workspace_capacity(&*db, &config.node_id, &node.archive)?;
+            let dir = chat::chat_workspace_dir(config, &id)?;
+            db.add_workspace(
+                &id,
+                &config.node_id,
+                &display_name,
+                &dir.to_string_lossy(),
+                mode_id,
+            )?
+        };
         return created(json!({ "workspace": workspace }));
     }
     let path = path.ok_or_else(ApiError::invalid_input)?;
@@ -515,6 +550,12 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
             "Workspace must not contain or sit inside {clash} (pirc's state or a credential store)"
         )));
     }
+    if let Some(entry) = node.archive.get_by_path(&canonical) {
+        return Err(crate::archive::archived_error(entry));
+    }
+    if let Some(message) = crate::link::workspace_role_limit_error(config, &canonical) {
+        return Err(ApiError::new(409, "limit_reached", message));
+    }
     let workspace = {
         let db = node.db.lock();
         // The gateway may restore a removed directory registration, but only
@@ -533,6 +574,7 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
             }
             workspace
         } else {
+            ensure_workspace_capacity(&*db, &config.node_id, &node.archive)?;
             db.add_workspace(
                 &workspace_id(),
                 &config.node_id,

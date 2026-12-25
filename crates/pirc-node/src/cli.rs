@@ -8,11 +8,15 @@ use crate::sandbox::BRIDGE_SUBCOMMAND;
 
 /// The help text; internal subcommands are not listed.
 pub const USAGE: &str = "Usage: pirc-node [chat] [--help | --version]
+       pirc-node archive [list | --archive <id>... | --restore <id>...] [--apply]
 
 Starts the coding node with no arguments, or the chat node with `chat`.
 
 `pirc-node antigravity login|logout|status` manages the sign-in of Antigravity
 conversations, in a terminal of the node's account.
+
+`pirc-node archive` lists or changes the offline workspace archive list while
+the node is stopped; see docs/deploy/node.md.
 ";
 
 /// What the arguments ask for.
@@ -22,6 +26,8 @@ pub enum Command {
     Run(NodeRole),
     Version,
     Help,
+    /// Offline workspace archive list/preview/apply.
+    Archive(Vec<String>),
     /// Internal: a session agent, with its arguments.
     Agent(Vec<String>),
     /// Internal: the adapter of a Claude Code conversation, or with
@@ -55,6 +61,7 @@ pub fn parse(args: Vec<String>) -> Command {
                 || arg == "claude"
                 || arg == "claude-permission"
                 || arg == "antigravity"
+                || arg == "archive"
                 || arg == BRIDGE_SUBCOMMAND
         })
     {
@@ -74,6 +81,7 @@ pub fn parse(args: Vec<String>) -> Command {
         },
         "version" | "--version" => Command::Version,
         "help" | "--help" | "-h" => Command::Help,
+        "archive" => Command::Archive(args.collect()),
         "agent" => Command::Agent(args.collect()),
         "claude" => Command::Claude(args.collect()),
         "claude-permission" => Command::ClaudePermission(args.collect()),
@@ -129,6 +137,11 @@ mod tests {
         assert_eq!(
             parse_str(&["sandbox-bridge", "a"]),
             Command::SandboxBridge(vec!["a".into()])
+        );
+        assert_eq!(parse_str(&["archive"]), Command::Archive(Vec::new()));
+        assert_eq!(
+            parse_str(&["archive", "--archive", "repo", "--apply"]),
+            Command::Archive(vec!["--archive".into(), "repo".into(), "--apply".into()])
         );
         for unknown in [
             "node",

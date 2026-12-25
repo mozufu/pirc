@@ -148,6 +148,94 @@ An entry without `id` is matched to its workspace by canonical path, so reorderi
 
 Workspaces are an execution allowlist: sessions only ever run in a listed directory. Several sessions may share a workspace; concurrent writes are serialized by the node's write broker (a second session gets `workspace_busy` until the first run ends).
 
+A node accepts at most 100 workspaces and a workspace at most 50 roles. To free a
+workspace slot without losing anything, use the offline, reversible archive tool
+below instead of deleting rows or files from the node state.
+
+### Archiving a workspace
+
+Stop the node before running `pirc-node archive`. Use the same environment as the
+node (in particular `PIRC_STATE_DIR`, `PIRC_DATABASE_PATH`, `PIRC_CONFIG_DIR`,
+`PIRC_SESSIONS_DIR`, `PIRC_UPLOADS_DIR`, `PIRC_WORKSPACE_MEMORY_DIR` and
+`PIRC_BROWSER_PROFILES_DIR`), for example by loading its environment file in the
+service account's shell. The tool holds an exclusive lock in
+`$PIRC_STATE_DIR/node.lock` that a running node also holds, so it refuses to run
+while the node is up.
+
+Back up the node's full state first while it is stopped: the database
+(`PIRC_DATABASE_PATH`), the state directory (including sessions, uploads,
+workspace memory, browser profiles and the archive list) and the agent config
+directory. Keep the backup private; it contains session history and credentials.
+
+List archived and active workspaces, with each active one's mode and whether it
+can be archived and why not:
+
+```sh
+pirc-node archive
+pirc-node archive list
+```
+
+Preview and then apply archiving by workspace ID (repeat `--archive`, or put
+several IDs after one `--archive`; the `nodeId:workspaceId` form shown in the app
+is accepted too). Without `--apply` the command only validates and previews; it
+changes nothing:
+
+```sh
+pirc-node archive --archive workspace_abc --archive workspace_def
+pirc-node archive --archive workspace_abc workspace_def --apply
+```
+
+`--apply` writes `$PIRC_STATE_DIR/archived-workspaces.json` atomically as a
+private file (mode `0600`) and first saves the previous version at
+`$PIRC_STATE_DIR/archived-workspaces.previous.json`. No database row, session
+transcript, upload or workspace file is deleted, and the database schema does
+not change.
+
+Only normal `directory` workspaces can be archived. The tool refuses workspaces
+that use another mode (such as `pot`), the node's own or managed paths, checkpoint
+recovery workspaces, and workspaces with work in progress (open runs; a runner
+still starting; commands received or dispatched; pending interactions; reserved
+session creations or incomplete cancellations; pending environment transitions;
+approved host commands, side-panel terminals or sandboxed processes still
+launching or running; sessions being deleted; or a workspace deletion fence).
+
+After an archive, start the node again. Archived workspaces are not registered
+with the gateway, do not count toward the 100-workspace limit, and direct node
+requests naming their workspace or session IDs are refused with
+`409 workspace_archived`. Existing sessions and history stay in place. If
+`PIRC_WORKSPACES` still lists an archived workspace's canonical path or its
+explicit `id`, the node fails startup and names the conflict; restore the
+workspace or remove that entry from `PIRC_WORKSPACES`.
+
+Restore archived workspaces by ID, preview first:
+
+```sh
+pirc-node archive --restore workspace_abc
+pirc-node archive --restore workspace_abc --apply
+```
+
+Restoring is all-or-nothing across the workspaces named in one command. It is
+refused if the node would exceed 100 active workspaces or if any restored
+workspace has more than 50 roles (node-wide and workspace roles together,
+including the built-in `general` role); the error says how many workspaces must
+be archived first or which role files to remove. Restored workspaces keep their
+exact workspace IDs, sessions, files and history.
+
+To roll back an archive change, stop the node, then either restore the archived
+workspaces with `--restore ... --apply` or copy the saved previous list over the
+current one while keeping it private (`cp` then `chmod 600`, or run the restore
+command). To roll back everything, restore the full state backup into an empty
+state location with the node stopped. Never edit the database directly.
+
+The archive list has no protocol or schema change and stays under the state
+directory, so upgrades keep it; include `archived-workspaces.json` and
+`archived-workspaces.previous.json` in state backups. A `pirc-node` version that
+predates the archive tool does not read the list and re-registers archived
+workspaces, so restore them (or upgrade again) before running an older binary
+against this state. Malformed, unsupported-version or database-mismatched
+archive lists fail startup closed; repair the file or restore the saved previous
+list while the node is stopped.
+
 ## The chat node
 
 Run `pirc-node chat` to host pots, or `pirc-node` for coding workspaces. Both use the same executable; the explicit `chat` subcommand selects the role, not an environment switch. `pirc-node chat` requires an empty `PIRC_WORKSPACES`. By default it accepts only the `pot` mode; coding nodes accept only `directory`. Set comma-separated `PIRC_MODES` to accept additional gateway-defined ids, for example `directory,review` or `pot,research`. Workspace creation follows the mode's workdir capability, not the node role. An explicitly empty list accepts no modes. Run at most one chat node, on an always-on host. On NixOS, `services.pirc.chat = true` selects `pirc-node chat` for the local runner.

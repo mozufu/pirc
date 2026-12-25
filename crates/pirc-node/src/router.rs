@@ -472,6 +472,9 @@ impl Router {
             user: request.user,
             body,
         };
+        if let Err(error) = crate::archive::guard_request(node, route.pattern, &routed) {
+            return error_reply(&error);
+        }
         if route.pattern.starts_with("/api/workspaces/:id")
             && let Err(error) = crate::checkpoints::continuation::require_workspace_owner(
                 &node.db.lock(),

@@ -14,7 +14,7 @@
 use pirc_protocol::{Mode, ModeId};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use pirc_config::{Env, NodeConfig};
 use tokio::sync::{Notify, watch};
@@ -49,6 +49,11 @@ pub struct Services {
     pub env: Env,
     /// The node's SQLite store (core).
     pub db: Db,
+    /// Offline archived workspaces loaded at startup (never mutated while
+    /// running; the archive tool needs the lifetime state lock).
+    pub archive: crate::archive::ArchiveList,
+    /// Exclusive node-lifetime state lock, released by `close`.
+    state_lock: Mutex<Option<crate::archive::StateLock>>,
     pub events: Arc<EventHub>,
     /// The gateway's catalog with the node's inference socket.
     pub models: ModelStore,
@@ -122,6 +127,9 @@ impl Services {
         &self,
         workspace: &crate::store::Workspace,
     ) -> crate::error::ApiResult<Mode> {
+        if let Some(error) = crate::archive::archived_id_error(&self.archive, &workspace.id) {
+            return Err(error);
+        }
         let mut mode = self.mode(&workspace.mode)?;
         if self
             .recovery_roots
@@ -215,6 +223,7 @@ impl Services {
             db.list_workspaces()
                 .unwrap_or_default()
                 .into_iter()
+                .filter(|workspace| !self.archive.contains_id(&workspace.id))
                 .filter(|workspace| old.get(&workspace.mode) != next.get(&workspace.mode))
                 .flat_map(|workspace| db.workspace_sessions(&workspace.id).unwrap_or_default())
                 .map(|session| session.id)
@@ -258,6 +267,9 @@ impl Services {
         sandbox: Option<Arc<dyn Sandbox>>,
     ) -> Result<Node, String> {
         crate::link::endpoint(&config.daemon_url)?;
+        let archive_paths = crate::archive::ArchivePaths::from_config(&config);
+        let state_lock = crate::archive::StateLock::acquire(&archive_paths)?;
+        let archive_file = crate::archive::load_archive(&archive_paths)?;
         pirc_config::registry::register_node(&config, &env, None)
             .map_err(|error| format!("cannot register node private directories: {error}"))?;
         let legacy = config.state_dir.join("gateway.sqlite");
@@ -265,22 +277,50 @@ impl Services {
             crate::store::refuse_earlier_database(&legacy)?;
         }
         let db = Db::open(&config.database_path)?;
+        let archive = {
+            let connection = db.lock();
+            crate::archive::validate_archive(&archive_paths, &connection, archive_file)?
+        };
         {
             let connection = db.lock();
             // A store failure exits with its SQLite text, as TS did.
             let failed = |error: crate::error::ApiError| error.startup_text();
             // The role is fixed across restarts: never expose the other
             // role's persisted workspaces.
-            crate::store::check_role(
-                &connection.list_workspaces().map_err(failed)?,
-                &config.modes,
-            )?;
+            let existing = connection.list_workspaces().map_err(failed)?;
+            crate::store::check_role(&existing, &config.modes)?;
+            crate::archive::check_config_conflicts(&archive, &config.workspaces)?;
+            let active_existing: Vec<_> = existing
+                .iter()
+                .filter(|workspace| !archive.contains_id(&workspace.id))
+                .cloned()
+                .collect();
+            let new_configured =
+                crate::link::new_configured_paths(&active_existing, &config.workspaces);
+            let total = active_existing.len() + new_configured.len();
+            if !new_configured.is_empty() && total > crate::link::MAX_WORKSPACES {
+                let message = crate::link::workspace_config_limit_message(
+                    total,
+                    active_existing.len(),
+                    new_configured.len(),
+                );
+                crate::log::error(&message);
+                return Err(message);
+            }
+            // The archive pre-check above rejects configured archived canonical
+            // paths and explicit archived IDs. F-032's sync_workspaces resolves
+            // implicit entries by path and reserves every stored workspace ID,
+            // including archived rows, before generating a new ID; it also only
+            // updates an existing row when its ID and canonical path both match.
+            // Passing the configured entries directly therefore cannot reuse or
+            // rewrite an archived row, and no placeholder rewriting is needed.
             let resolved = connection
                 .sync_workspaces(&config.node_id, &config.workspaces)
                 .map_err(failed)?;
             config.workspaces = resolved;
             if config.chat() && config.modes.iter().any(|mode| mode.as_str() == "pot") {
-                crate::chat::ensure_pots(&config, &connection).map_err(failed)?;
+                crate::chat::ensure_pots_with_archive(&config, &connection, &archive)
+                    .map_err(failed)?;
             }
             let recovery = connection.recover_startup().map_err(failed)?;
             crate::log::info(&format!(
@@ -341,6 +381,8 @@ impl Services {
                 config,
                 env,
                 db,
+                archive,
+                state_lock: Mutex::new(Some(state_lock)),
                 events,
                 models: ModelStore::new(),
                 modes: RwLock::new(BTreeMap::new()),
@@ -441,6 +483,11 @@ impl Services {
                 error.code
             ));
         }
+        let _ = self
+            .state_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
     }
 }
 

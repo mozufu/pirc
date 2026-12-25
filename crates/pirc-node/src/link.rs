@@ -102,6 +102,73 @@ const SNAPSHOT_PRESSURE_MESSAGE: &str = "Too many snapshot transfers in progress
 /// Opted-in snapshot requests handled concurrently by this node.
 const SNAPSHOT_CHUNK_MAX_ACTIVE: usize = 2;
 
+/// A node registers at most this many workspaces (the gateway refuses more).
+pub const MAX_WORKSPACES: usize = 100;
+/// A workspace registers at most this many roles, including the built-in
+/// `general` role (the gateway refuses more). Enforced by the Node for
+/// workspaces it creates and registers, not by standalone agent role loading.
+pub const MAX_ROLES: usize = 50;
+
+/// The actionable error when a workspace defines more than [`MAX_ROLES`]
+/// roles. The built-in `general` role and node plus workspace roles count.
+pub fn role_limit_error(dirs: &[pirc_agent::roles::RoleDir], count: usize) -> String {
+    let places: Vec<&str> = dirs.iter().map(|dir| dir.dir.as_str()).collect();
+    let places = if places.is_empty() {
+        "the role directories".to_owned()
+    } else {
+        places.join(" or ")
+    };
+    format!(
+        "Role limit exceeded: {count} roles are defined, but at most {MAX_ROLES} roles are \
+         allowed per workspace (the built-in general role counts); remove role files from \
+         {places} so at most {MAX_ROLES} remain"
+    )
+}
+
+/// Why a workspace cannot be added at the node limit, and how to fix it.
+pub fn workspace_limit_message(count: usize) -> String {
+    format!(
+        "Workspace limit reached: this node accepts at most {MAX_WORKSPACES} workspaces (it has \
+         {count}). Stop the node and archive an existing workspace with `pirc-node archive \
+         --archive <workspace-id> --apply` using the node's environment before adding another; \
+         the archive tool preserves workspace IDs, sessions and files."
+    )
+}
+
+/// Why an existing node state exceeds the workspace limit, and how to fix it.
+pub fn workspace_state_limit_message(count: usize) -> String {
+    format!(
+        "Workspace limit exceeded: the node has {count} active workspaces, above the limit of \
+         {MAX_WORKSPACES} workspaces per node. Stop the node and archive {} workspace(s) with \
+         `pirc-node archive --archive <workspace-id> --apply` using the node's environment \
+         before reconnecting; the archive tool preserves workspace IDs, sessions and files.",
+        count.saturating_sub(MAX_WORKSPACES)
+    )
+}
+
+/// Why PIRC_WORKSPACES cannot be persisted, and how to fix it.
+pub fn workspace_config_limit_message(total: usize, saved: usize, configured_new: usize) -> String {
+    let remediation = if saved > MAX_WORKSPACES {
+        format!(
+            "archive saved workspaces with `pirc-node archive --archive <workspace-id> --apply` \
+             until at most {MAX_WORKSPACES} remain, and remove the {configured_new} new \
+             PIRC_WORKSPACES entr{}",
+            if configured_new == 1 { "y" } else { "ies" }
+        )
+    } else {
+        format!(
+            "remove at least {} new workspaces from PIRC_WORKSPACES or archive existing \
+             workspaces with `pirc-node archive --archive <workspace-id> --apply`",
+            total.saturating_sub(MAX_WORKSPACES)
+        )
+    };
+    format!(
+        "Workspace limit exceeded: the node state has {saved} active workspaces and \
+         PIRC_WORKSPACES adds {configured_new} new path(s), giving {total}, above the limit of \
+         {MAX_WORKSPACES} workspaces per node; stop the node and {remediation} before starting."
+    )
+}
+
 /// Bytes the link may have queued before an update participant's message is
 /// refused as `busy`: a few envelopes, never a backlog behind the node's
 /// other traffic.
@@ -760,7 +827,7 @@ fn atomic_sub_saturating(counter: &AtomicUsize, sub: usize) {
 ///   [`RECONNECT_MS`] unless the node is closing. A 4426 close (protocol
 ///   mismatch) is logged as an error the first time and as a warning after
 ///   that, and its retries back off ([`reconnect_delay`]) until the node
-///   registers again.
+///   registers again. A 1008 close before registration logs its reason.
 pub async fn run(node: Node) {
     let endpoint = match endpoint(&node.config.daemon_url) {
         Ok(endpoint) => endpoint,
@@ -813,6 +880,17 @@ pub async fn run(node: Node) {
                 .emit();
         } else {
             mismatches = 0;
+        }
+        if !ended.registered && ended.close_code == Some(1008) {
+            let reason = if ended.close_reason.is_empty() {
+                "no close reason"
+            } else {
+                ended.close_reason.as_str()
+            };
+            crate::log::warn(&format!(
+                "daemon rejected this node's registration (close 1008): {reason}; fix the node's \
+                 workspaces or role files, then retry"
+            ));
         }
         // The gateway answers the handshake 401; an older one closes the
         // link with 4401 instead.
@@ -1063,15 +1141,29 @@ async fn connect(
         registration = registration(node) => registration,
         () = stopped(terminated) => return Ended::default(),
     };
+    let register = NodeMessage::Register(registration);
+    let encoded_len = frame(&register).len();
+    if encoded_len > NODE_FRAME_MAX_BYTES {
+        crate::log::error(&format!(
+            "registration frame is {encoded_len} bytes, exceeding the {NODE_FRAME_MAX_BYTES} \
+             byte node frame limit; stop the node and archive workspaces with `pirc-node \
+             archive --archive <workspace-id> --apply`, or remove role files from its \
+             workspaces, before reconnecting"
+        ));
+        return Ended::default();
+    }
     // What the Gateway was last told about Chromium: this registration's.
-    let mut told = registration
-        .host
-        .as_ref()
-        .and_then(|host| host.chromium.clone());
+    let mut told = match &register {
+        NodeMessage::Register(registration) => registration
+            .host
+            .as_ref()
+            .and_then(|host| host.chromium.clone()),
+        _ => None,
+    };
     let (mut sink, mut stream) = socket.split();
     let mut queue = node.link.open();
     let id = queue.id;
-    node.link.send(&NodeMessage::Register(registration));
+    node.link.send(&register);
     let start = tokio::time::Instant::now() + timing.heartbeat;
     let mut heartbeat = tokio::time::interval_at(start, timing.heartbeat);
     // A look at the host Chromium on a slow timer, and whenever its version
@@ -1600,15 +1692,20 @@ async fn tell_chromium_change(node: &Node, told: &mut Option<pirc_protocol::Chro
 
 /// The `register` frame: protocol, role and this node's workspaces, each
 /// directory workspace with the roles its agents can start in.
-async fn registration(node: &Node) -> Registration {
+pub(crate) async fn registration(node: &Node) -> Registration {
     let workspaces: Vec<_> = node
         .db
         .lock()
         .list_workspaces()
         .unwrap_or_default()
         .into_iter()
-        .filter(|workspace| workspace.host_id == node.config.node_id)
+        .filter(|workspace| {
+            workspace.host_id == node.config.node_id && !node.archive.contains_id(&workspace.id)
+        })
         .collect();
+    if workspaces.len() > MAX_WORKSPACES {
+        crate::log::error(&workspace_state_limit_message(workspaces.len()));
+    }
     let roots = workspaces
         .iter()
         .map(|workspace| Some(workspace.canonical_path.clone()))
@@ -1685,25 +1782,62 @@ pub fn ledger_key(root: &str) -> String {
     pirc_agent::features::memory::workspace::resolve_workspace_from_files(root).0
 }
 
+/// The newly configured workspace paths that are not already present in the
+/// store, counted by canonical path (never by generated id): a configured
+/// path already saved under another id is not new, while two distinct paths
+/// with the same generated id are two new workspaces.
+pub fn new_configured_paths<'a>(
+    existing: &[crate::store::Workspace],
+    configured: &'a [pirc_config::ConfigWorkspace],
+) -> std::collections::HashSet<&'a std::path::Path> {
+    let existing_paths: std::collections::HashSet<&str> = existing
+        .iter()
+        .map(|workspace| workspace.canonical_path.as_str())
+        .collect();
+    configured
+        .iter()
+        .filter(|workspace| !existing_paths.contains(workspace.path.to_string_lossy().as_ref()))
+        .map(|workspace| workspace.path.as_path())
+        .collect()
+}
+
+/// The actionable error when `root`'s roles exceed the per-workspace limit,
+/// checked before creating a workspace. Malformed role files are not an error
+/// here (they are logged and left out of registration as before).
+pub fn workspace_role_limit_error(config: &pirc_config::NodeConfig, root: &str) -> Option<String> {
+    let dirs = pirc_agent::roles::role_dirs(&config.config_dir.to_string_lossy(), root);
+    match pirc_agent::roles::read_roles(&dirs) {
+        Ok(roles) if roles.len() > MAX_ROLES => Some(role_limit_error(&dirs, roles.len())),
+        _ => None,
+    }
+}
+
 /// `roleBriefs(loadRoles(root))`, or `None` (logged) when they do not load:
-/// a scheduled run then cannot pick a role there.
+/// a scheduled run then cannot pick a role there. Over-limit roles are all
+/// reported (with the actionable error logged) so the gateway can refuse the
+/// registration instead of silently dropping roles.
 pub fn workspace_roles(config: &pirc_config::NodeConfig, root: &str) -> Option<Vec<WorkspaceRole>> {
     let dirs = pirc_agent::roles::role_dirs(&config.config_dir.to_string_lossy(), root);
     match pirc_agent::roles::read_roles(&dirs) {
-        Ok(roles) => Some(
-            pirc_agent::roles::role_briefs(&roles)
-                .into_iter()
-                .map(|brief| WorkspaceRole {
-                    name: brief.name,
-                    description: brief.description,
-                    models: brief.models,
-                    thinking: brief.thinking,
-                    tools: brief.tools,
-                    source: brief.source,
-                    overrides: brief.overrides,
-                })
-                .collect(),
-        ),
+        Ok(roles) => {
+            if roles.len() > MAX_ROLES {
+                crate::log::error(&role_limit_error(&dirs, roles.len()));
+            }
+            Some(
+                pirc_agent::roles::role_briefs(&roles)
+                    .into_iter()
+                    .map(|brief| WorkspaceRole {
+                        name: brief.name,
+                        description: brief.description,
+                        models: brief.models,
+                        thinking: brief.thinking,
+                        tools: brief.tools,
+                        source: brief.source,
+                        overrides: brief.overrides,
+                    })
+                    .collect(),
+            )
+        }
         Err(_) => {
             // The path and the error name the workspace's files.
             crate::log::warn_event("workspace_read_failed", "a workspace's roles do not load")
@@ -1798,6 +1932,64 @@ mod tests {
         let delays: Vec<u64> = (1..=8).map(secs).collect();
         assert_eq!(delays, [6, 12, 24, 48, 96, 192, 300, 300]);
         assert_eq!(secs(u32::MAX), 300);
+    }
+
+    #[test]
+    fn new_configured_paths_counts_distinct_paths_and_not_ids() {
+        use serde_json::Map;
+        let workspace = |id: &str, path: &str| crate::store::Workspace {
+            id: id.to_owned(),
+            host_id: "node".into(),
+            display_name: path.into(),
+            canonical_path: path.into(),
+            defaults: Map::new(),
+            mode: pirc_protocol::ModeId::new("directory").unwrap(),
+        };
+        let configured = |id: &str, path: &str| pirc_config::ConfigWorkspace {
+            id: id.to_owned(),
+            id_explicit: false,
+            mode: pirc_protocol::ModeId::new("directory").unwrap(),
+            path: path.into(),
+            display_name: path.into(),
+            defaults: Map::new(),
+        };
+        let existing = vec![workspace("workspace-1", "/saved/path")];
+        let configured = [
+            configured("workspace-2", "/saved/path"),
+            configured("workspace-1", "/new/a"),
+            configured("workspace-1", "/new/b"),
+            configured("workspace-3", "/new/a"),
+        ];
+        let new_paths = new_configured_paths(&existing, &configured);
+        let mut paths: Vec<&str> = new_paths
+            .iter()
+            .map(|path| path.to_str().unwrap())
+            .collect();
+        paths.sort_unstable();
+        assert_eq!(paths, ["/new/a", "/new/b"]);
+    }
+
+    #[tokio::test]
+    async fn over_limit_roles_are_reported_in_full_for_the_gateway_to_refuse() {
+        let f = crate::workspace_memory::tests::Fixture::new().await;
+        let root = f.node.config.workspaces[0].path.clone();
+        let roles = root.join(".pirc/roles");
+        std::fs::create_dir_all(&roles).unwrap();
+        for index in 1..=50 {
+            std::fs::write(
+                roles.join(format!("role-{index:02}.md")),
+                format!("---\ndescription: Role {index}\n---\n"),
+            )
+            .unwrap();
+        }
+        let reported = workspace_roles(&f.node.config, root.to_str().unwrap()).unwrap_or_default();
+        assert_eq!(reported.len(), 51);
+        let error = workspace_role_limit_error(&f.node.config, root.to_str().unwrap())
+            .expect("over-limit roles");
+        for needle in ["51", "50", "remove", ".pirc/roles"] {
+            assert!(error.contains(needle), "{needle:?} missing from {error:?}");
+        }
+        f.node.close().await;
     }
 
     #[tokio::test]

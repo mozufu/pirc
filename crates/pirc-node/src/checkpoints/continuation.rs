@@ -112,6 +112,10 @@ pub fn adopt(
         return Ok(existing);
     }
     let original = tx.get_workspace(&source.workspace_id)?;
+    if let Some(entry) = node.archive.get_by_id(&source.workspace_id) {
+        return Err(crate::archive::archived_error(entry));
+    }
+    crate::app::ensure_workspace_capacity(&*tx, &node.config.node_id, &node.archive)?;
     let id = format!("recovery_{job}");
     let workspace = tx.add_workspace(
         &id,

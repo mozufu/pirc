@@ -48,6 +48,7 @@
 pub mod agent_gateway;
 pub mod antigravity;
 pub mod app;
+pub mod archive;
 pub mod branch_cache;
 pub mod browser;
 pub mod chat;

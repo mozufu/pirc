@@ -1128,6 +1128,292 @@ async fn one_interaction_reads_without_a_snapshot_and_only_in_its_session() {
     );
 }
 
+fn seed_workspace_rows(node: &Node, count: usize) {
+    let home = Path::new(node.env.get("HOME").unwrap());
+    let db = node.db.lock();
+    for index in 0..count {
+        db.add_workspace(
+            &format!("seed_{index}"),
+            "test-node",
+            &format!("Seed {index}"),
+            &home.join(format!("seed-{index}")).to_string_lossy(),
+            ModeId::new("directory").unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn workspace_limit_rejects_the_101st_workspace_without_persisting() {
+    let (_dir, node) = workspace_test_node().await;
+    let root = Path::new(node.env.get("HOME").unwrap());
+    seed_workspace_rows(&node, 99);
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let created = create_workspace(
+        node.clone(),
+        request(None, json!({ "path": first, "displayName": "First" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.status, 201);
+    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 100);
+    let error = create_workspace(
+        node.clone(),
+        request(None, json!({ "path": second, "displayName": "Second" })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.status, 409);
+    assert_eq!(error.code, "limit_reached");
+    for needle in ["100", "workspace", "archive"] {
+        assert!(
+            error.message.contains(needle),
+            "{needle:?} missing from {:?}",
+            error.message
+        );
+    }
+    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 100);
+    let second = second.canonicalize().unwrap();
+    assert!(
+        node.db
+            .lock()
+            .find_workspace_by_path(&second.to_string_lossy())
+            .unwrap()
+            .is_none()
+    );
+    node.close().await;
+}
+
+#[tokio::test]
+async fn concurrent_workspace_creation_cannot_exceed_the_limit() {
+    let (_dir, node) = workspace_test_node().await;
+    let root = Path::new(node.env.get("HOME").unwrap());
+    seed_workspace_rows(&node, 99);
+    let one = root.join("one");
+    let two = root.join("two");
+    std::fs::create_dir(&one).unwrap();
+    std::fs::create_dir(&two).unwrap();
+    let (first, second) = tokio::join!(
+        create_workspace(
+            node.clone(),
+            request(None, json!({ "path": one, "displayName": "One" })),
+        ),
+        create_workspace(
+            node.clone(),
+            request(None, json!({ "path": two, "displayName": "Two" })),
+        )
+    );
+    let outcomes = [first, second];
+    let created = outcomes
+        .iter()
+        .filter(|result| result.as_ref().is_ok_and(|response| response.status == 201))
+        .count();
+    let refused = outcomes
+        .iter()
+        .filter(|result| {
+            result
+                .as_ref()
+                .is_err_and(|error| error.status == 409 && error.code == "limit_reached")
+        })
+        .count();
+    assert_eq!(created, 1, "{outcomes:?}");
+    assert_eq!(refused, 1, "{outcomes:?}");
+    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), 100);
+    node.close().await;
+}
+
+#[tokio::test]
+async fn workspace_creation_rejects_more_than_50_roles_before_persisting() {
+    let (_dir, node) = workspace_test_node().await;
+    let root = Path::new(node.env.get("HOME").unwrap());
+    let write_roles = |dir: &Path, count: usize| {
+        let dir = dir.join(".pirc/roles");
+        std::fs::create_dir_all(&dir).unwrap();
+        for index in 1..=count {
+            std::fs::write(
+                dir.join(format!("role-{index:02}.md")),
+                format!("---\ndescription: Role {index}\n---\n"),
+            )
+            .unwrap();
+        }
+    };
+    let over = root.join("over");
+    write_roles(&over, 50);
+    let before = node.db.lock().list_workspaces().unwrap().len();
+    let error = create_workspace(
+        node.clone(),
+        request(None, json!({ "path": over, "displayName": "Over" })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.status, 409);
+    assert_eq!(error.code, "limit_reached");
+    for needle in ["51", "50", "remove", ".pirc/roles"] {
+        assert!(
+            error.message.contains(needle),
+            "{needle:?} missing from {:?}",
+            error.message
+        );
+    }
+    assert_eq!(node.db.lock().list_workspaces().unwrap().len(), before);
+    let over = over.canonicalize().unwrap();
+    assert!(
+        node.db
+            .lock()
+            .find_workspace_by_path(&over.to_string_lossy())
+            .unwrap()
+            .is_none()
+    );
+    let okay = root.join("okay");
+    write_roles(&okay, 49);
+    let response = create_workspace(
+        node.clone(),
+        request(None, json!({ "path": okay, "displayName": "Okay" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(response.status, 201);
+    let workspace = response.body.unwrap()["workspace"].clone();
+    assert_eq!(workspace["roles"].as_array().unwrap().len(), 50);
+    node.close().await;
+}
+
+#[tokio::test]
+async fn startup_rejects_over_limit_pirc_workspaces_before_persisting() {
+    use pirc_config::Env;
+    use pirc_protocol::NodeRole;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut list = Vec::new();
+    for index in 0..101 {
+        let path = root.join(format!("workspace-{index}"));
+        std::fs::create_dir(&path).unwrap();
+        list.push(json!({ "id": format!("w{index}"), "path": path }));
+    }
+    let state = root.join("state");
+    let config_dir = root.join("config");
+    let home = root.join("home");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::create_dir(&config_dir).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    let state = state.display().to_string();
+    let config_dir = config_dir.display().to_string();
+    let home = home.display().to_string();
+    let workspaces = Value::Array(list).to_string();
+    let env = Env::new(
+        [
+            ("PIRC_NODE_ID", "test-node"),
+            ("PIRC_NODE_TOKEN", "0123456789abcdef0123456789abcdef"),
+            ("PIRC_DAEMON_URL", "ws://127.0.0.1:8787"),
+            ("PIRC_ALLOWED_USERS", "test-user"),
+            ("PIRC_STATE_DIR", state.as_str()),
+            ("PIRC_CONFIG_DIR", config_dir.as_str()),
+            ("PIRC_MODES", "directory"),
+            ("PIRC_WORKSPACES", workspaces.as_str()),
+            ("PIRC_BROWSER", "false"),
+            ("HOME", home.as_str()),
+        ],
+        &root,
+    );
+    let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
+    let error = match crate::services::Services::start(config, env).await {
+        Ok(node) => {
+            node.close().await;
+            panic!("startup accepted 101 configured workspaces");
+        }
+        Err(error) => error,
+    };
+    for needle in ["101", "100", "remove", "PIRC_WORKSPACES"] {
+        assert!(error.contains(needle), "{needle:?} missing from {error:?}");
+    }
+    let db = crate::store::Db::open(&root.join("state/gateway.sqlite")).unwrap();
+    assert!(db.lock().list_workspaces().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn startup_preflight_counts_new_workspaces_by_path_not_generated_id() {
+    use crate::store::Store;
+    use pirc_config::Env;
+    use pirc_protocol::NodeRole;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let state = root.join("state");
+    let config_dir = root.join("config");
+    let home = root.join("home");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::create_dir(&config_dir).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    let new_path = root.join("new-project");
+    std::fs::create_dir(&new_path).unwrap();
+
+    let base_env = |workspaces: &str| {
+        Env::new(
+            [
+                ("PIRC_NODE_ID", "test-node"),
+                ("PIRC_NODE_TOKEN", "0123456789abcdef0123456789abcdef"),
+                ("PIRC_DAEMON_URL", "ws://127.0.0.1:8787"),
+                ("PIRC_ALLOWED_USERS", "test-user"),
+                ("PIRC_STATE_DIR", state.to_str().unwrap()),
+                ("PIRC_CONFIG_DIR", config_dir.to_str().unwrap()),
+                ("PIRC_MODES", "directory"),
+                ("PIRC_WORKSPACES", workspaces),
+                ("PIRC_BROWSER", "false"),
+                ("HOME", home.to_str().unwrap()),
+            ],
+            &root,
+        )
+    };
+    let env = base_env("[]");
+    let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
+    let node = crate::services::Services::start(config, env).await.unwrap();
+    {
+        let db = node.db.lock();
+        for index in 0..99 {
+            db.add_workspace(
+                &format!("saved-{index}"),
+                "test-node",
+                &format!("Saved {index}"),
+                &root.join(format!("saved-{index}")).to_string_lossy(),
+                ModeId::new("directory").unwrap(),
+            )
+            .unwrap();
+        }
+        db.add_workspace(
+            "workspace-1",
+            "test-node",
+            "Saved project",
+            &root.join("saved-project").to_string_lossy(),
+            ModeId::new("directory").unwrap(),
+        )
+        .unwrap();
+    }
+    node.close().await;
+
+    // Distinct path with the generated id workspace-1: the store has 100
+    // workspaces already, so a new configured path must be rejected before
+    // sync regardless of the generated id colliding with workspace-1.
+    let workspaces = json!([{ "path": new_path }]).to_string();
+    let env = base_env(&workspaces);
+    let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
+    let error = match crate::services::Services::start(config, env).await {
+        Ok(node) => {
+            node.close().await;
+            panic!("startup accepted a new path whose generated id collides");
+        }
+        Err(error) => error,
+    };
+    for needle in ["101", "100", "remove", "PIRC_WORKSPACES"] {
+        assert!(error.contains(needle), "{needle:?} missing from {error:?}");
+    }
+    let db = crate::store::Db::open(&state.join("gateway.sqlite")).unwrap();
+    assert_eq!(db.lock().list_workspaces().unwrap().len(), 100);
+}
+
 /// Deleting a pot's session leaves every browser profile on disk that is
 /// not its own running browser's: a pot's temporary profile goes with its
 /// browser (the manager's tests), never with a delete of the session, and
