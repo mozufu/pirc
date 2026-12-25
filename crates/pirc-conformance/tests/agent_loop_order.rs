@@ -384,7 +384,7 @@ async fn agent_loop_retry_order() {
         .await;
     let order = labels_until_settled(&mut agent).await;
     r.note(
-        "a transport timeout after streamed text (the reply keeps no text, so it is retried)",
+        "a transport timeout after streamed text keeps its text and is not retried",
         json!(order),
     );
     r.note("model requests", json!(agent.take_requests().len()));

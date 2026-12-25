@@ -32,6 +32,7 @@ pub use inference::{
     INFERENCE_MAX_REQUESTS, INFERENCE_REQUEST_MAX_BYTES, INFERENCE_STREAM_MAX_BYTES,
     INFERENCE_TIMEOUT_MS, InferenceErrorCode, InferenceRequest, InputOrigin, Message,
     RequestPurpose, StopReason, ToolChoice, ToolSpec, Usage, UserBlock, UserContent,
+    is_inference_progress,
 };
 pub use link::{
     GatewayMessage, HostReport, HttpMethod, NodeHttpRequest, NodeHttpResponse, NodeMessage,

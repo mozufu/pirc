@@ -142,6 +142,16 @@ async fn until(check: impl Fn() -> bool) {
     assert!(check());
 }
 
+async fn yield_until(check: impl Fn() -> bool) {
+    for _ in 0..10_000 {
+        if check() {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(check());
+}
+
 #[tokio::test]
 async fn authenticates_projects_requests_preserves_replay_metadata_and_cleans_the_socket() {
     let (relay, sent, _dir) = relay(Duration::from_secs(600), |relay, message| {
@@ -283,6 +293,143 @@ async fn disconnect_ends_streams_without_retry_and_timeouts_cancel() {
 
 async fn relay_with_timeout() -> (TestRelay, Sent, tempfile::TempDir) {
     relay(Duration::from_millis(20), |_, _| {}).await
+}
+
+/// An active stream longer than its ten-second window completes when it keeps
+/// making progress.
+#[tokio::test(start_paused = true)]
+async fn active_stream_longer_than_the_idle_window_completes() {
+    let (relay, sent, _dir) = relay(Duration::from_secs(10), |_, _| {}).await;
+    let body = serde_json::to_value(project(&request(AbortController::new().signal())))
+        .unwrap()
+        .to_string();
+    let mut stream = UnixStream::connect(&relay.config.socket_path)
+        .await
+        .unwrap();
+    stream
+        .write_all(&post(&relay.config, "/inference", &body))
+        .await
+        .unwrap();
+    yield_until(|| !sent.lock().unwrap().is_empty()).await;
+    let id = request_id(&sent.lock().unwrap()[0]);
+    let started = Instant::now();
+    let sender = relay.relay.clone();
+    let driver = tokio::spawn(async move {
+        for delta in ["a", "b"] {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            sender.receive(GatewayMessage::ModelDelta {
+                request_id: id.clone(),
+                delta: AssistantDelta::TextDelta {
+                    content_index: 0,
+                    delta: delta.to_owned(),
+                },
+            });
+        }
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        sender.receive(GatewayMessage::ModelEnd {
+            request_id: id,
+            message: Message::Assistant(final_message()),
+        });
+    });
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    driver.await.unwrap();
+    let text = String::from_utf8(response).unwrap();
+    assert!(text.contains("\"type\":\"model_end\""), "{text}");
+    assert!(!text.contains("model_error"), "{text}");
+    assert_eq!(started.elapsed(), Duration::from_secs(18));
+    let kinds: Vec<_> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|message| serde_json::to_value(message).unwrap()["type"].clone())
+        .collect();
+    assert_eq!(kinds, [json!("model_start")]);
+    relay.close().await;
+}
+
+/// Genuine progress resets the idle window; empty content events and block
+/// starts do not, so the request is cancelled ten seconds after the last
+/// real progress and never at the original deadline.
+#[tokio::test(start_paused = true)]
+async fn empty_events_do_not_keep_a_stalled_stream_alive() {
+    let (relay, sent, _dir) = relay(Duration::from_secs(10), |_, _| {}).await;
+    let body = serde_json::to_value(project(&request(AbortController::new().signal())))
+        .unwrap()
+        .to_string();
+    let mut stream = UnixStream::connect(&relay.config.socket_path)
+        .await
+        .unwrap();
+    stream
+        .write_all(&post(&relay.config, "/inference", &body))
+        .await
+        .unwrap();
+    yield_until(|| !sent.lock().unwrap().is_empty()).await;
+    let id = request_id(&sent.lock().unwrap()[0]);
+    let started = Instant::now();
+    let sender = relay.relay.clone();
+    let driver = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        sender.receive(GatewayMessage::ModelDelta {
+            request_id: id.clone(),
+            delta: AssistantDelta::TextDelta {
+                content_index: 0,
+                delta: "progress".to_owned(),
+            },
+        });
+        // At t=11, past the original deadline, but within the reset window.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        for delta in [
+            AssistantDelta::TextStart { content_index: 0 },
+            AssistantDelta::TextDelta {
+                content_index: 0,
+                delta: String::new(),
+            },
+            AssistantDelta::ThinkingStart { content_index: 1 },
+            AssistantDelta::ThinkingDelta {
+                content_index: 1,
+                delta: String::new(),
+            },
+            AssistantDelta::ToolcallStart {
+                content_index: 2,
+                id: "call-1".to_owned(),
+                tool_name: "bash".to_owned(),
+            },
+            AssistantDelta::ToolcallDelta {
+                content_index: 2,
+                delta: String::new(),
+            },
+            AssistantDelta::TextEnd {
+                content_index: 0,
+                content: String::new(),
+            },
+        ] {
+            sender.receive(GatewayMessage::ModelDelta {
+                request_id: id.clone(),
+                delta,
+            });
+        }
+        // Give the idle timer a chance to observe that none of those reset it.
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    });
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    driver.await.unwrap();
+    let text = String::from_utf8(response).unwrap();
+    assert!(
+        text.contains("{\"type\":\"model_error\",\"code\":\"timeout\"}"),
+        "{text}"
+    );
+    assert_eq!(started.elapsed(), Duration::from_secs(16));
+    let kinds: Vec<_> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|message| serde_json::to_value(message).unwrap()["type"].clone())
+        .collect();
+    assert_eq!(kinds, [json!("model_start"), json!("model_cancel")]);
+    relay.close().await;
 }
 
 /// One raw request; the status and body.

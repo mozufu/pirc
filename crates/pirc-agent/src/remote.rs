@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use pirc_protocol::{
     AssistantContent, AssistantDelta, AssistantMessage, InferenceConfig, InferenceErrorCode,
-    InferenceRequest, Message, Models, StopReason,
+    InferenceRequest, Message, Models, StopReason, is_inference_progress,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -396,7 +396,9 @@ impl StreamFn for RemoteStream {
             let failure = |message: &str, content: Vec<AssistantContent>| {
                 let aborted = signal.aborted();
                 AssistantMessage {
-                    content: if aborted { content } else { Vec::new() },
+                    // Whatever was already shown stays with the user: a
+                    // failure or idle timeout must not discard streamed text.
+                    content,
                     stop_reason: if aborted {
                         StopReason::Aborted
                     } else {
@@ -414,7 +416,6 @@ impl StreamFn for RemoteStream {
                     ..partial.clone()
                 }
             };
-            let deadline = tokio::time::sleep(Duration::from_millis(INFERENCE_TIMEOUT_MS));
             let Ok(body) = serde_json::to_vec(&inference_request(&request)) else {
                 return failure(
                     inference_error_message(InferenceErrorCode::Unavailable),
@@ -428,29 +429,51 @@ impl StreamFn for RemoteStream {
                 );
             }
             let mut streamed = StreamedContent::default();
-            let mut forward = |delta: &AssistantDelta| {
-                if signal.aborted() {
-                    return;
+            let outcome = {
+                let (progress, mut progress_rx) = tokio::sync::watch::channel(0_u64);
+                let mut progress_open = true;
+                let mut forward = |delta: &AssistantDelta| {
+                    if signal.aborted() {
+                        return;
+                    }
+                    streamed.apply(delta);
+                    if is_inference_progress(delta) {
+                        progress.send_modify(|version| *version = version.wrapping_add(1));
+                    }
+                    on_delta(delta);
+                };
+                let window = Duration::from_millis(INFERENCE_TIMEOUT_MS);
+                let run = run(&self.config, body, &mut forward);
+                tokio::pin!(run);
+                let deadline = tokio::time::sleep(window);
+                tokio::pin!(deadline);
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = signal.cancelled() => {
+                            break Err(Failure::Code(InferenceErrorCode::Cancelled));
+                        }
+                        () = &mut deadline => {
+                            break Err(Failure::Code(InferenceErrorCode::Timeout));
+                        }
+                        changed = progress_rx.changed(), if progress_open => {
+                            if changed.is_err() {
+                                progress_open = false;
+                            } else {
+                                progress_rx.borrow_and_update();
+                                deadline
+                                    .as_mut()
+                                    .reset(tokio::time::Instant::now() + window);
+                            }
+                        }
+                        outcome = &mut run => break outcome,
+                    }
                 }
-                streamed.apply(delta);
-                on_delta(delta);
-            };
-            let outcome = tokio::select! {
-                biased;
-                () = signal.cancelled() => Err(Failure::Code(InferenceErrorCode::Cancelled)),
-                () = deadline => Err(Failure::Code(InferenceErrorCode::Timeout)),
-                outcome = run(&self.config, body, &mut forward) => outcome,
             };
             match outcome {
                 Ok(message) => message,
                 Err(failed) => {
-                    // Only a stop keeps what was delivered; provider errors
-                    // stay content-free and retry as before.
-                    let content = if signal.aborted() {
-                        streamed.into_content()
-                    } else {
-                        Vec::new()
-                    };
+                    let content = streamed.into_content();
                     match failed {
                         Failure::Code(code) => failure(inference_error_message(code), content),
                         Failure::NotSent => failure(INFERENCE_NOT_SENT_MESSAGE, content),

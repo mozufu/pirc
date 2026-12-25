@@ -2872,6 +2872,11 @@ impl Agent {
             }
             message.timestamp = timestamp;
             message.completed_at = Some(now_ms());
+            let has_output = message.content.iter().any(|part| match part {
+                AssistantContent::Text { text, .. } => !text.is_empty(),
+                AssistantContent::Thinking { thinking, .. } => !thinking.is_empty(),
+                AssistantContent::ToolCall { .. } => true,
+            });
             let retryable = message.stop_reason == StopReason::Error
                 && !options.no_retries
                 && !signal.aborted()
@@ -2879,9 +2884,7 @@ impl Agent {
                     .error_message
                     .as_deref()
                     .is_some_and(pirc_agent_loop::is_retryable)
-                && !message.content.iter().any(
-                    |part| matches!(part, AssistantContent::Text { text, .. } if !text.is_empty()),
-                );
+                && !has_output;
             if retryable && attempt < RETRY_DELAYS.len() {
                 if emit {
                     self.emit_end(&message);

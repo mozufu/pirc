@@ -16,7 +16,7 @@ use axum::extract::ws::WebSocket;
 use pirc_protocol::{
     AssistantDelta, InferenceRequest, Message, NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION,
     NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole, PROTOCOL_MISMATCH_CLOSE,
-    RegisteredWorkspace, Registration, UpdaterEnvelope, UpdaterSupport,
+    RegisteredWorkspace, Registration, UpdaterEnvelope, UpdaterSupport, is_inference_progress,
     updater::ACCEPTED_ENVELOPE_VERSIONS,
 };
 use serde::Serialize;
@@ -78,6 +78,7 @@ pub const INFERENCE_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;
 pub const INFERENCE_STREAM_MAX_BYTES: usize = 256 * 1024 * 1024;
 pub const INFERENCE_MAX_REQUESTS: usize = 32;
 const INFERENCE_MAX_TOTAL: usize = 128;
+/// How long an agent's model request may go without genuine stream progress.
 pub const INFERENCE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// `area.action` operations agents may ask the gateway for.
@@ -2309,6 +2310,7 @@ fn start_inference(
                     let _ = stopped.await;
                 },
                 INFERENCE_TIMEOUT,
+                true,
             )
             .await;
             finish(match ran {
@@ -2373,10 +2375,11 @@ fn model_request_line(
 
 /// Run `request`, already admitted with `reservation`
 /// ([`crate::usage::admission::begin`]), for Node session `node_session`,
-/// within `timeout` ([`INFERENCE_TIMEOUT`] for an agent's request), and
-/// charge it: an answer is recorded in the usage ledger and replaces the
-/// reservation; a stopped or timed-out request keeps its upper bound as an
-/// unknown charge. Shared by an agent's model request and the reader
+/// within `timeout` and charge it: an answer is recorded in the usage ledger
+/// and replaces the reservation; a stopped or timed-out request keeps its
+/// upper bound as an unknown charge. With `reset_on_progress`, genuine stream
+/// progress restarts the timeout; otherwise it is a total deadline. Shared by
+/// an agent's model request ([`INFERENCE_TIMEOUT`]) and the reader
 /// ([`crate::reader`]), so both are charged the same way.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_charged(
@@ -2388,46 +2391,75 @@ pub(crate) async fn run_charged(
     on_delta: &mut (dyn FnMut(&AssistantDelta, &pirc_protocol::AssistantMessage) + Send),
     stopped: impl std::future::Future<Output = ()>,
     timeout: Duration,
+    reset_on_progress: bool,
 ) -> Charged {
     let started = Instant::now();
+    let (progress, mut progress_rx) = tokio::sync::watch::channel(0_u64);
+    let mut progress_open = true;
+    let mut on_progress = |delta: &AssistantDelta, message: &pirc_protocol::AssistantMessage| {
+        on_delta(delta, message);
+        if reset_on_progress && is_inference_progress(delta) {
+            progress.send_modify(|version| *version = version.wrapping_add(1));
+        }
+    };
     let run = app
         .inference
-        .run(app.backends.as_ref(), request, node_id, on_delta);
-    tokio::select! {
-        biased;
-        () = stopped => {
-            crate::usage::admission::keep_unknown(app, reservation);
-            Charged::Stopped
-        }
-        message = run => {
-            crate::usage::record(app, node_id, node_session, request, &message);
-            if let Some(reservation) = reservation {
-                crate::usage::admission::finish(app, reservation, &message);
+        .run(app.backends.as_ref(), request, node_id, &mut on_progress);
+    tokio::pin!(run);
+    let stopped = stopped;
+    tokio::pin!(stopped);
+    let deadline = tokio::time::sleep(timeout);
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut stopped => {
+                crate::usage::admission::keep_unknown(app, reservation);
+                break Charged::Stopped;
             }
-            if message.stop_reason == pirc_protocol::StopReason::Error {
-                // The class of the error, never its text.
-                let (code, status) = crate::log::model_error_class(
-                    message.error_message.as_deref().unwrap_or_default(),
-                );
-                let line = model_request_line(app, node_id, node_session, request, started, false)
-                    .code(code);
-                match status {
-                    Some(status) => line.field("status", status).emit(),
-                    None => line.emit(),
+            message = &mut run => {
+                crate::usage::record(app, node_id, node_session, request, &message);
+                if let Some(reservation) = reservation {
+                    crate::usage::admission::finish(app, reservation, &message);
+                }
+                if message.stop_reason == pirc_protocol::StopReason::Error {
+                    // The class of the error, never its text.
+                    let (code, status) = crate::log::model_error_class(
+                        message.error_message.as_deref().unwrap_or_default(),
+                    );
+                    let line =
+                        model_request_line(app, node_id, node_session, request, started, false)
+                            .code(code);
+                    match status {
+                        Some(status) => line.field("status", status).emit(),
+                        None => line.emit(),
+                    }
+                }
+                break Charged::Answered(Box::new(message));
+            }
+            () = &mut deadline => {
+                model_request_line(app, node_id, node_session, request, started, true)
+                    .code("timeout")
+                    .emit();
+                crate::usage::admission::keep_unknown(app, reservation);
+                break Charged::TimedOut;
+            }
+            changed = progress_rx.changed(), if progress_open => {
+                if changed.is_err() {
+                    progress_open = false;
+                } else {
+                    progress_rx.borrow_and_update();
+                    deadline
+                        .as_mut()
+                        .reset(tokio::time::Instant::now() + timeout);
                 }
             }
-            Charged::Answered(Box::new(message))
-        }
-        () = tokio::time::sleep(timeout) => {
-            model_request_line(app, node_id, node_session, request, started, true)
-                .code("timeout")
-                .emit();
-            crate::usage::admission::keep_unknown(app, reservation);
-            Charged::TimedOut
         }
     }
 }
 
+#[cfg(test)]
+mod inference_tests;
 #[cfg(test)]
 mod offline_tests;
 #[cfg(test)]

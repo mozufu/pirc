@@ -2511,6 +2511,46 @@ async fn partial_output_and_no_retries_never_fall_back() {
         .await;
 }
 
+/// Thinking or a tool call in an error reply is visible output: it is not
+/// retried or replaced by a fallback, and no tool call is executed.
+#[tokio::test]
+async fn error_with_visible_output_is_not_retried_or_replaced() {
+    for content in [
+        vec![AssistantContent::Thinking {
+            thinking: "partial".to_owned(),
+            signature: None,
+            redacted: None,
+        }],
+        vec![call("c")],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+        let run = ScriptedRun::scripted(vec![
+            ScriptedReply::ErrorWithContent(
+                content,
+                "Model provider request failed (HTTP 503).".to_owned(),
+            ),
+            ScriptedReply::Reply(vec![reply_text("Unused.")], StopReason::Stop),
+        ])
+        .with_models(&["main", "backup"]);
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let agent = run.agent(dir.path(), config);
+                set_role_models(&agent, &["fake/main", "fake/backup"]);
+                run_prompt(&agent, "Work").await;
+                assert_eq!(*run.stream.model_requests.borrow(), ["fake/main"]);
+                assert!(model_changes(&agent).is_empty());
+                assert!(
+                    !agent
+                        .all_messages()
+                        .iter()
+                        .any(|message| matches!(message, Message::ToolResult { .. }))
+                );
+            })
+            .await;
+    }
+}
+
 /// An abort during the retry delay stops before the fallback is tried.
 #[tokio::test(start_paused = true)]
 async fn an_abort_during_a_retry_delay_does_not_fall_back() {

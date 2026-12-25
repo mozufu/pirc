@@ -17,11 +17,11 @@
 //! an [`InferenceRequest`] or 400 `invalid_request`); errors as NDJSON
 //! `{"type":"model_error","code":...}`; an accepted request streams NDJSON
 //! with a node-generated request id, `model_start` through
-//! [`crate::link::LinkSender::send_inference`], a 10-minute deadline, and
-//! `model_cancel` exactly once when the agent goes away, the deadline
-//! passes or a limit is hit (never after [`InferenceServer::disconnect`] or
-//! a refused start). Golden cases: the node half of
-//! `inference-transport.test.ts` (`tests` below).
+//! [`crate::link::LinkSender::send_inference`], a 10-minute idle deadline
+//! reset by genuine stream progress, and `model_cancel` exactly once when
+//! the agent goes away, the deadline passes or a limit is hit (never after
+//! [`InferenceServer::disconnect`] or a refused start). Golden cases: the
+//! node half of `inference-transport.test.ts` (`tests` below).
 //!
 //! Node's own HTTP behavior is reproduced only where a client sees it:
 //! a head over 16 KiB is answered 431, an unparsable request 400, and a
@@ -37,13 +37,13 @@ use pirc_agent::messages::js::utf16_len;
 use pirc_protocol::{
     GatewayMessage, INFERENCE_BUFFER_MAX_BYTES, INFERENCE_MAX_REQUESTS,
     INFERENCE_REQUEST_MAX_BYTES, INFERENCE_STREAM_MAX_BYTES, INFERENCE_TIMEOUT_MS, InferenceConfig,
-    InferenceErrorCode, InferenceRequest, Models, NodeMessage,
+    InferenceErrorCode, InferenceRequest, Models, NodeMessage, is_inference_progress,
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
@@ -193,6 +193,8 @@ struct Pending {
     /// Everything this stream carried so far.
     bytes: usize,
     timer: Option<AbortHandle>,
+    /// Genuine stream progress wakes the idle timer to restart its window.
+    progress: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -350,12 +352,16 @@ impl Relay {
     }
 
     pub(crate) fn receive(&self, frame: GatewayMessage) {
-        let (request_id, event, end) = match frame {
-            GatewayMessage::ModelDelta { request_id, delta } => (
-                request_id,
-                json!({ "type": "model_delta", "delta": delta }),
-                false,
-            ),
+        let (request_id, event, end, progress) = match frame {
+            GatewayMessage::ModelDelta { request_id, delta } => {
+                let progress = is_inference_progress(&delta);
+                (
+                    request_id,
+                    json!({ "type": "model_delta", "delta": delta }),
+                    false,
+                    progress,
+                )
+            }
             GatewayMessage::ModelEnd {
                 request_id,
                 message,
@@ -363,11 +369,13 @@ impl Relay {
                 request_id,
                 json!({ "type": "model_end", "message": message }),
                 true,
+                false,
             ),
             GatewayMessage::ModelError { request_id, code } => (
                 request_id,
                 json!({ "type": "model_error", "code": code }),
                 true,
+                false,
             ),
             _ => return,
         };
@@ -392,9 +400,19 @@ impl Relay {
             if let Some(pending) = self.remove(&request_id) {
                 let _ = pending.out.send(Out::End(line));
             }
-        } else if let Some(pending) = self.lock().pending.get(&request_id) {
-            pending.queued.fetch_add(size, Ordering::AcqRel);
-            let _ = pending.out.send(Out::Line(line));
+        } else {
+            let idle = {
+                let state = self.lock();
+                let Some(pending) = state.pending.get(&request_id) else {
+                    return;
+                };
+                pending.queued.fetch_add(size, Ordering::AcqRel);
+                let _ = pending.out.send(Out::Line(line));
+                progress.then(|| pending.progress.clone())
+            };
+            if let Some(idle) = idle {
+                idle.notify_one();
+            }
         }
     }
 
@@ -832,6 +850,7 @@ async fn stream_response(
         request,
         session: scope.identity.session.clone(),
     };
+    let progress = Arc::new(Notify::new());
     let admitted = relay.authorized(&scope, &mut || {
         relay.lock().pending.insert(
             request_id.clone(),
@@ -841,6 +860,7 @@ async fn stream_response(
                 queued: queued.clone(),
                 bytes: 0,
                 timer: None,
+                progress: progress.clone(),
             },
         );
         // The scope and database fence span enqueue: revoke cannot cancel a
@@ -853,10 +873,25 @@ async fn stream_response(
             let timeout = relay.timeout;
             let weak = Arc::downgrade(relay);
             let id = request_id.clone();
+            let progress = progress.clone();
             tokio::spawn(async move {
-                tokio::time::sleep(timeout).await;
-                if let Some(relay) = weak.upgrade() {
-                    relay.fail(&id, InferenceErrorCode::Timeout, true);
+                let sleep = tokio::time::sleep(timeout);
+                tokio::pin!(sleep);
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = &mut sleep => {
+                            if let Some(relay) = weak.upgrade() {
+                                relay.fail(&id, InferenceErrorCode::Timeout, true);
+                            }
+                            return;
+                        }
+                        _ = progress.notified() => {
+                            sleep
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + timeout);
+                        }
+                    }
                 }
             })
             .abort_handle()

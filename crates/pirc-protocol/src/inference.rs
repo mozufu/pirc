@@ -21,8 +21,34 @@ pub const INFERENCE_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;
 pub const INFERENCE_STREAM_MAX_BYTES: usize = 256 * 1024 * 1024;
 /// Streams in flight per node (the node's socket answers 429 beyond).
 pub const INFERENCE_MAX_REQUESTS: usize = 32;
-/// How long one request may run.
+/// How long one request may go without genuine progress.
 pub const INFERENCE_TIMEOUT_MS: u64 = 10 * 60_000;
+
+/// Whether a streamed delta is genuine progress for an idle model request:
+/// new text, thinking or tool arguments, or a finished non-empty block. Block
+/// starts and empty deltas, such as provider heartbeats, are not progress.
+pub fn is_inference_progress(delta: &AssistantDelta) -> bool {
+    match delta {
+        AssistantDelta::TextDelta { delta, .. }
+        | AssistantDelta::ThinkingDelta { delta, .. }
+        | AssistantDelta::ToolcallDelta { delta, .. } => !delta.is_empty(),
+        AssistantDelta::TextEnd { content, .. } | AssistantDelta::ThinkingEnd { content, .. } => {
+            !content.is_empty()
+        }
+        AssistantDelta::ToolcallEnd { tool_call, .. } => match tool_call {
+            AssistantContent::ToolCall {
+                id,
+                name,
+                arguments,
+                ..
+            } => !id.is_empty() || !name.is_empty() || !arguments.is_empty(),
+            _ => false,
+        },
+        AssistantDelta::TextStart { .. }
+        | AssistantDelta::ThinkingStart { .. }
+        | AssistantDelta::ToolcallStart { .. } => false,
+    }
+}
 
 /// The Gateway's description of who or what originated a Pot wake or work
 /// instruction. Sent in custom message details, not inferred from its text.
@@ -99,7 +125,7 @@ pub struct InferenceRequest {
 mod tests {
     use super::*;
     use crate::round_trip;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn round_trips_every_message_role() {
@@ -160,5 +186,91 @@ mod tests {
         let request = json!({ "providerName": "p", "modelId": "m", "systemPrompt": "",
             "messages": [], "tools": [], "thinking": "low", "sessionId": "s", "extra": 1 });
         assert!(round_trip::<InferenceRequest>(&request).is_err());
+    }
+
+    #[test]
+    fn only_content_counts_as_inference_progress() {
+        let text = |text: &str| AssistantContent::Text {
+            text: text.to_owned(),
+            text_signature: None,
+        };
+        let call = |arguments: Value| AssistantContent::ToolCall {
+            id: "call".to_owned(),
+            name: "bash".to_owned(),
+            arguments: arguments.as_object().cloned().unwrap_or_default(),
+            thought_signature: None,
+        };
+        for progress in [
+            AssistantDelta::TextDelta {
+                content_index: 0,
+                delta: "a".into(),
+            },
+            AssistantDelta::ThinkingDelta {
+                content_index: 0,
+                delta: "a".into(),
+            },
+            AssistantDelta::ToolcallDelta {
+                content_index: 0,
+                delta: "a".into(),
+            },
+            AssistantDelta::TextEnd {
+                content_index: 0,
+                content: "a".into(),
+            },
+            AssistantDelta::ThinkingEnd {
+                content_index: 0,
+                content: "a".into(),
+            },
+            AssistantDelta::ToolcallEnd {
+                content_index: 0,
+                tool_call: call(json!({ "command": "true" })),
+            },
+        ] {
+            assert!(is_inference_progress(&progress), "{progress:?}");
+        }
+        for idle in [
+            AssistantDelta::TextStart { content_index: 0 },
+            AssistantDelta::ThinkingStart { content_index: 0 },
+            AssistantDelta::ToolcallStart {
+                content_index: 0,
+                id: "call".into(),
+                tool_name: "bash".into(),
+            },
+            AssistantDelta::TextDelta {
+                content_index: 0,
+                delta: String::new(),
+            },
+            AssistantDelta::ThinkingDelta {
+                content_index: 0,
+                delta: String::new(),
+            },
+            AssistantDelta::ToolcallDelta {
+                content_index: 0,
+                delta: String::new(),
+            },
+            AssistantDelta::TextEnd {
+                content_index: 0,
+                content: String::new(),
+            },
+            AssistantDelta::ThinkingEnd {
+                content_index: 0,
+                content: String::new(),
+            },
+            AssistantDelta::ToolcallEnd {
+                content_index: 0,
+                tool_call: AssistantContent::ToolCall {
+                    id: String::new(),
+                    name: String::new(),
+                    arguments: serde_json::Map::new(),
+                    thought_signature: None,
+                },
+            },
+        ] {
+            assert!(!is_inference_progress(&idle), "{idle:?}");
+        }
+        assert!(!is_inference_progress(&AssistantDelta::ToolcallEnd {
+            content_index: 0,
+            tool_call: text("not a call"),
+        }));
     }
 }

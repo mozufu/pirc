@@ -70,6 +70,13 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 async fn serve(reply: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Server {
+    serve_with_gap(reply, std::time::Duration::from_millis(1)).await
+}
+
+async fn serve_with_gap(
+    reply: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
+    gap: std::time::Duration,
+) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("inference.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -114,7 +121,7 @@ async fn serve(reply: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Server
                             break;
                         }
                         stream.flush().await.unwrap();
-                        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                        tokio::time::sleep(gap).await;
                     }
                     if answer.hang {
                         // Until the agent gives the request up.
@@ -704,6 +711,166 @@ async fn a_request_past_the_deadline_times_out() {
         message.error_message.as_deref(),
         Some("Inference request timed out")
     );
+}
+
+fn framed(piece: &[u8]) -> Vec<u8> {
+    let mut out = format!("{:x}\r\n", piece.len()).into_bytes();
+    out.extend_from_slice(piece);
+    out.extend_from_slice(b"\r\n");
+    out
+}
+
+/// A chunked response whose pieces are sent `gap` apart, with a hanging
+/// response end when `hang`.
+fn paced(pieces: &[Vec<u8>], hang: bool) -> Reply {
+    let mut out = vec![
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n\
+          Transfer-Encoding: chunked\r\n\r\n"
+            .to_vec(),
+    ];
+    out.extend(pieces.iter().map(|piece| framed(piece)));
+    if !hang {
+        out.push(b"0\r\n\r\n".to_vec());
+    }
+    Reply { pieces: out, hang }
+}
+
+/// An active reply can run longer than the ten-minute window as long as it
+/// keeps making progress.
+#[tokio::test(start_paused = true)]
+async fn an_active_reply_longer_than_the_window_completes() {
+    let lines = |lines: &[Value]| {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+            .into_bytes()
+    };
+    let pieces = vec![
+        lines(&[
+            json!({ "type": "model_delta", "delta": { "type": "text_start",
+                "contentIndex": 0 } }),
+            json!({ "type": "model_delta", "delta": { "type": "text_delta",
+                "contentIndex": 0, "delta": "a" } }),
+        ]),
+        lines(&[
+            json!({ "type": "model_delta", "delta": { "type": "text_delta",
+            "contentIndex": 0, "delta": "b" } }),
+        ]),
+        lines(&[json!({ "type": "model_end", "message": final_message() })]),
+    ];
+    let server = serve_with_gap(
+        move |_| paced(&pieces, true),
+        std::time::Duration::from_secs(250),
+    )
+    .await;
+    let started = tokio::time::Instant::now();
+    let (message, _) = stream(&server, AbortSignal::never()).await;
+    assert_eq!(message, assistant(&final_message()));
+    assert_eq!(started.elapsed(), std::time::Duration::from_secs(750));
+}
+
+/// A stalled reply times out ten minutes after its last progress and keeps
+/// the text already shown.
+#[tokio::test(start_paused = true)]
+async fn a_stalled_reply_times_out_with_the_text_already_shown() {
+    let lines = [
+        json!({ "type": "model_delta", "delta": { "type": "text_start",
+            "contentIndex": 0 } }),
+        json!({ "type": "model_delta", "delta": { "type": "text_delta",
+            "contentIndex": 0, "delta": "kept" } }),
+    ]
+    .iter()
+    .map(|line| format!("{line}\n"))
+    .collect::<String>()
+    .into_bytes();
+    let server = serve_with_gap(
+        move |_| paced(std::slice::from_ref(&lines), true),
+        std::time::Duration::from_secs(250),
+    )
+    .await;
+    let started = tokio::time::Instant::now();
+    let (message, _) = stream(&server, AbortSignal::never()).await;
+    assert_eq!(message.stop_reason, StopReason::Error);
+    assert_eq!(
+        message.error_message.as_deref(),
+        Some("Inference request timed out")
+    );
+    assert_eq!(
+        message.content,
+        [AssistantContent::Text {
+            text: "kept".to_owned(),
+            text_signature: None,
+        }]
+    );
+    assert_eq!(started.elapsed(), std::time::Duration::from_secs(850));
+}
+
+/// Empty blocks and deltas do not reset the idle timeout.
+#[tokio::test(start_paused = true)]
+async fn empty_events_do_not_reset_the_idle_timeout() {
+    let pieces = vec![
+        format!(
+            "{}\n",
+            json!({ "type": "model_delta", "delta": { "type": "text_start",
+                "contentIndex": 0 } })
+        )
+        .into_bytes(),
+        format!(
+            "{}\n",
+            json!({ "type": "model_delta", "delta": { "type": "text_delta",
+                "contentIndex": 0, "delta": "" } })
+        )
+        .into_bytes(),
+    ];
+    let server = serve_with_gap(
+        move |_| paced(&pieces, true),
+        std::time::Duration::from_secs(250),
+    )
+    .await;
+    let started = tokio::time::Instant::now();
+    let (message, _) = stream(&server, AbortSignal::never()).await;
+    assert_eq!(message.stop_reason, StopReason::Error);
+    assert_eq!(
+        message.error_message.as_deref(),
+        Some("Inference request timed out")
+    );
+    assert!(message.content.is_empty());
+    assert_eq!(started.elapsed(), std::time::Duration::from_secs(600));
+}
+
+/// A failure after text and a tool call keeps only the visible text; an
+/// unfinished tool call is never part of the error reply.
+#[tokio::test]
+async fn a_failure_after_output_keeps_only_the_visible_text() {
+    let server = serve(|_| {
+        ndjson(&[
+            json!({ "type": "model_delta", "delta": { "type": "text_start",
+                "contentIndex": 0 } }),
+            json!({ "type": "model_delta", "delta": { "type": "text_delta",
+                "contentIndex": 0, "delta": "kept " } }),
+            json!({ "type": "model_delta", "delta": { "type": "toolcall_start",
+                "contentIndex": 1, "id": "call-1", "toolName": "bash" } }),
+            json!({ "type": "model_delta", "delta": { "type": "toolcall_delta",
+                "contentIndex": 1, "delta": "{\"command\":\"true\"}" } }),
+            json!({ "type": "model_error", "code": "unavailable" }),
+        ])
+    })
+    .await;
+    let (message, deltas) = stream(&server, AbortSignal::never()).await;
+    assert_eq!(message.stop_reason, StopReason::Error);
+    assert_eq!(
+        message.error_message.as_deref(),
+        Some("Gateway inference is unavailable")
+    );
+    assert_eq!(
+        message.content,
+        [AssistantContent::Text {
+            text: "kept ".to_owned(),
+            text_signature: None,
+        }]
+    );
+    assert!(deltas.iter().any(|delta| delta == "toolcall_delta"));
 }
 
 #[tokio::test]
