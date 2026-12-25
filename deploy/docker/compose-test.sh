@@ -17,7 +17,11 @@
 # the reverse proxy through the published port:
 # - the Gateway answers /api/health and the chat node is linked (nodes: 1);
 # - the chat node's agent sandbox is ready;
-# - every service's container log has its size limit;
+# - every service's container log has its size limit; the Gateway and the chat
+#   node each write JSON lines to a log file of their own, mode 0600 in a 0700
+#   directory, which can be copied out also from a stopped container; lines
+#   written before an update or a rollback are still there after it, also those
+#   of an update that was interrupted and put back;
 # - the web service answers on its published port with the headers, caching and
 #   fallback of nix/module.nix (smoke-web.mjs);
 # - GET /api/updates reports the install kind `docker` for both, and that the
@@ -203,6 +207,61 @@ assert not unlimited, unlimited' <<< "$resolved"; then
 else
   fail "logs: a service's container log has no limit"
 fi
+gateway_log=/var/lib/pirc/gateway/logs/gateway.jsonl
+chat_log=/var/lib/pirc/chat/logs/node.jsonl
+# Copies both log files as they are now to $work/<label>.gateway.jsonl and
+# $work/<label>.chat.jsonl.
+keep_logs() { # label
+  local ok=0
+  compose exec -T gateway cat "$gateway_log" > "$work/$1.gateway.jsonl" || ok=1
+  compose exec -T chat cat "$chat_log" > "$work/$1.chat.jsonl" || ok=1
+  return "$ok"
+}
+extends() { # newer older: whether newer begins with all of older and goes on
+  local size
+  size=$(wc -c < "$2") || return 1
+  [ "$size" -gt 0 ] && [ "$(wc -c < "$1")" -gt "$size" ] && cmp -s <(head -c "$size" "$1") "$2"
+}
+# Whether both logs still begin with what they held at the older label and have
+# more lines at the newer one.
+logs_extend() { # older label, newer label
+  extends "$work/$2.gateway.jsonl" "$work/$1.gateway.jsonl" &&
+    extends "$work/$2.chat.jsonl" "$work/$1.chat.jsonl"
+}
+# A line still being written has no newline yet and is left out.
+json_lines() { # file: it has a line, and every line is a JSON object
+  python3 -I -c '
+import json, sys
+lines = open(sys.argv[1], "rb").read().split(b"\n")[:-1]
+assert lines and all(isinstance(json.loads(line), dict) for line in lines)' "$1"
+}
+keep_logs fresh || true
+for service in gateway chat; do
+  file=$gateway_log
+  if [ "$service" = chat ]; then file=$chat_log; fi
+  modes=$(compose exec -T "$service" stat -c %a "${file%/*}" "$file" || true)
+  if [ "$modes" = $'700\n600' ] && json_lines "$work/fresh.$service.jsonl"; then
+    pass "logs: $service writes JSON lines to $file (0600, directory 0700)"
+  else
+    fail "logs: $service has no log of JSON lines at $file with modes 700 and 600 (${modes:-none})"
+    compose logs --tail 20 "$service"
+  fi
+done
+if compose exec -T gateway test ! -e "$chat_log" && compose exec -T chat test ! -e "$gateway_log"; then
+  pass "logs: neither service sees the other's log"
+else
+  fail "logs: a service sees the other's log"
+fi
+# The documented copy, from a stopped container too.
+compose stop chat 2>&1 | tail -n 1
+if compose cp "chat:${chat_log%/*}" "$work/copied-logs" && [ -s "$work/copied-logs/node.jsonl" ]; then
+  pass "logs: copied out of a stopped container"
+else
+  fail "logs: not copied out of a stopped container"
+fi
+compose start chat 2>&1 | tail -n 1
+linked "after the chat node was stopped and started"
+
 status=$(status_without_secret)
 [ "$status" = 401 ] && pass "a request without the proxy secret is refused (401)" ||
   fail "a request without the proxy secret got ${status:-no answer}, not 401"
@@ -441,6 +500,7 @@ fi
 # An updater killed while a new service settles: the next run finds its plan in
 # the journal and rolls it back, and does nothing else. It is killed once web,
 # recreated last, runs 1.0.1, so that every service has been replaced.
+keep_logs before-killed || true
 run_updater update 1.0.1 --settle 8 > "$work/killed.log" 2>&1 &
 killed_run=$!
 for _ in $(seq 1 240); do running web 1.0.1 2> /dev/null && break; sleep 0.5; done
@@ -451,6 +511,8 @@ docker kill "$(docker ps -q --filter "label=com.docker.compose.project=$project"
   --filter label=com.docker.compose.oneoff=True)" > /dev/null
 wait "$killed_run" || true
 killed_plan=$(grep -o 'upd_[0-9a-f]*' "$work/killed.log" | head -n 1)
+# What the logs hold while the new containers run, before the rollback.
+keep_logs during-killed || true
 reconciled=$(run_updater update 1.0.1 --settle 10 2>&1 || true)
 if [ "$replaced" = yes ] &&
   grep -q "plan $killed_plan was interrupted while restarting; the install runs 1.0.0 again" \
@@ -464,7 +526,14 @@ else
   echo "$reconciled"
 fi
 linked "after the killed update was rolled back"
+keep_logs after-killed || true
+if logs_extend before-killed during-killed && logs_extend during-killed after-killed; then
+  pass "logs: the lines of an update that was put back, and those before it, are still there"
+else
+  fail "logs: lines were lost when the interrupted update was put back"
+fi
 
+keep_logs before-update || true
 if run_updater update 1.0.1 --settle 10 && running gateway 1.0.1 && running chat 1.0.1 &&
   names "$g101" && web_runs 1.0.1 && names "$w101" &&
   grep -q "$g100" "$work/pirc-images.env.previous"; then
@@ -486,6 +555,12 @@ else
   compose logs --tail 30 updater
 fi
 linked "after the update to 1.0.1"
+keep_logs after-update || true
+if logs_extend before-update after-update; then
+  pass "logs: the lines from before the update are still there"
+else
+  fail "logs: lines were lost in the update to 1.0.1"
+fi
 failed=$(run_updater update 1.0.2 --settle 10 2>&1 || true)
 if grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$failed" &&
   running gateway 1.0.1 && names "$g101" && web_runs 1.0.1 && names "$w101" &&
@@ -517,6 +592,7 @@ else
 fi
 linked "after the failed web service of 1.0.2"
 
+keep_logs before-rollback || true
 if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
   names "$g100" && web_runs 1.0.0 && names "$w100"; then
   pass "updater: rolled back to 1.0.0"
@@ -527,6 +603,12 @@ else
   fail "updater: the rollback to 1.0.0 did not complete"
 fi
 linked "after the rollback to 1.0.0"
+keep_logs after-rollback || true
+if logs_extend before-rollback after-rollback; then
+  pass "logs: the lines from before the rollback are still there"
+else
+  fail "logs: lines were lost in the rollback to 1.0.0"
+fi
 
 # -- An install without the web service ----------------------------------------
 # One made before the service, or one that does without it: no `web` in

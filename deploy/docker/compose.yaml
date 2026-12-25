@@ -82,6 +82,11 @@ services:
       # the Gateway then shows the same shorter waiting period for a security
       # fix of the Web app. Keep this line with the web service.
       PIRC_WEB_IMAGE: ${PIRC_WEB_IMAGE:-}
+      # The Gateway also writes its log lines here (five files of 10 MiB at
+      # most), in its own volume, so that they stay when the container is
+      # recreated. The updater's backup does not include this directory, so a
+      # rollback leaves it as it is.
+      PIRC_LOG_DIR: /var/lib/pirc/gateway/logs
     secrets: [node_tokens, proxy_secret]
     volumes:
       - gateway:/var/lib/pirc/gateway
@@ -117,6 +122,9 @@ services:
       PIRC_NODE_ID: chat
       PIRC_NODE_TOKEN_FILE: /run/secrets/node_token
       PIRC_DAEMON_URL: ws://127.0.0.1:8787
+      # The node's log files, as the Gateway's above. Inside the state
+      # directory, which the node keeps closed to agents.
+      PIRC_LOG_DIR: /var/lib/pirc/chat/logs
     secrets: [node_token]
     volumes:
       - chat:/var/lib/pirc/chat
