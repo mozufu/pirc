@@ -1,6 +1,6 @@
 # Antigravity in Work
 
-Status: proposed on 2026-12-25. Nothing is built. Work conversations can be run by the
+Status: approved on 2026-12-25, in progress. Work conversations can be run by the
 user's own Antigravity CLI (`agy`), as [Claude Code](claude-code.md) is. This page
 says only what differs.
 
@@ -11,12 +11,9 @@ The owner decided on 2026-12-25:
 - pirc starts the unmodified `agy` through `agy acp`, its Agent Client Protocol
   server, not through `agy -p`;
 - it is off until the user turns it on, after accepting a notice that Google may
-  suspend their Antigravity access.
-
-Proposed, and open until the owner decides:
-
+  suspend their Antigravity access;
 - the sign-in is kept in a home folder of its own on the node (see
-  [Sign-in](#sign-in));
+  [Sign-in](#sign-in)), and the system keyring stays closed to these conversations;
 - Work only: not for pots, schedules or delegated work, as for Claude Code.
 
 ## Terms
@@ -101,7 +98,7 @@ from the protocol, so there is no permission server and no socket.
 ### Sign-in
 
 `agy` prefers the system keyring. Opening it to the sandbox would let the tools reach
-other passwords. Proposed instead:
+other passwords. Instead:
 
 - a home folder for `agy` in the node's state directory, mode 0700, which only
   Antigravity conversations can reach;
