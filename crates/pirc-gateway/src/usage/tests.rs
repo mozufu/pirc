@@ -1081,3 +1081,375 @@ fn a_price_from_models_json_replaces_the_catalog_and_has_its_own_revision() {
         own.revision
     );
 }
+
+/// One scripted provider response: `chunks` are sent as raw SSE, then the
+/// stream ends or stays open forever.
+struct ScriptedModel {
+    chunks: Vec<String>,
+    hang: bool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+async fn scripted_model(chunks: Vec<String>, hang: bool) -> (String, Arc<ScriptedModel>) {
+    use axum::extract::State;
+    use axum::response::IntoResponse;
+    async fn handle(State(model): State<Arc<ScriptedModel>>) -> axum::response::Response {
+        model
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let chunks = model.chunks.clone();
+        let hang = model.hang;
+        let stream =
+            futures_util::stream::unfold((chunks, 0usize), move |(chunks, index)| async move {
+                if let Some(chunk) = chunks.get(index).cloned() {
+                    Some((
+                        Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(chunk)),
+                        (chunks, index + 1),
+                    ))
+                } else if hang {
+                    std::future::pending::<()>().await;
+                    unreachable!()
+                } else {
+                    None
+                }
+            });
+        (
+            [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+            axum::body::Body::from_stream(stream),
+        )
+            .into_response()
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let model = Arc::new(ScriptedModel {
+        chunks,
+        hang,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let router = axum::Router::new()
+        .fallback(handle)
+        .with_state(model.clone());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    (base, model)
+}
+
+async fn charging_app(base: &str) -> (AppState, tempfile::TempDir, String) {
+    let (app, dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    let pot = pot_session(&app, "remote-pot", 10_000_000, 100_000_000);
+    let mut models = (*app.backends.merged()).clone();
+    models.providers.get_mut("work-anthropic").unwrap().base_url = base.to_owned();
+    app.backends.set_baseline(models);
+    (app, dir, pot)
+}
+
+fn sse(event: &str, data: serde_json::Value) -> String {
+    format!("event: {event}\ndata: {data}\n\n")
+}
+
+fn usage_start() -> String {
+    sse(
+        "message_start",
+        json!({
+            "type": "message_start",
+            "message": {
+                "id": "msg_1", "type": "message", "role": "assistant",
+                "content": [], "stop_reason": null,
+                "usage": {
+                    "input_tokens": 1000, "cache_read_input_tokens": 4000,
+                    "cache_creation_input_tokens": 200, "output_tokens": 1
+                }
+            }
+        }),
+    )
+}
+
+fn content_start() -> String {
+    sse(
+        "content_block_start",
+        json!({
+            "type": "content_block_start", "index": 0,
+            "content_block": { "type": "text", "text": "" }
+        }),
+    )
+}
+
+/// The ledger has one aborted row with the reported part, and the
+/// reservation settled at its price.
+fn partial_aborted(app: &AppState) {
+    let db = app.db.lock();
+    let rows: Vec<(i64, i64, i64, i64, i64, String)> = db
+        .prepare(
+            "SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
+                    cost_micros,outcome FROM usage_events ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows, vec![(1000, 1, 4000, 200, 16_550, "aborted".into())]);
+    let (state, money, tokens): (String, i64, i64) = db
+        .query_row(
+            "SELECT state,actual_money_micros,actual_tokens FROM budget_reservations",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!((state.as_str(), money, tokens), ("settled", 16_550, 5201));
+}
+
+#[tokio::test]
+async fn a_stopped_request_records_usage_reported_before_text_once_and_settles() {
+    let (base, model) = scripted_model(vec![usage_start(), content_start()], true).await;
+    let (app, _dir, _pot) = charging_app(&base).await;
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let (stop, mut stopped) = tokio::sync::watch::channel(false);
+    let stop_on_delta = stop.clone();
+    let mut on_delta = |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {
+        stop_on_delta.send_replace(true);
+    };
+    let ran = crate::nodes::run_charged(
+        &app,
+        "node",
+        "remote-pot",
+        &request,
+        Some(&reservation),
+        &mut on_delta,
+        async move {
+            let _ = stopped.wait_for(|stop| *stop).await;
+        },
+        std::time::Duration::from_secs(5),
+        true,
+    )
+    .await;
+    assert!(matches!(ran, crate::nodes::Charged::Stopped));
+    assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    partial_aborted(&app);
+}
+
+#[tokio::test]
+async fn a_timed_out_request_records_usage_reported_before_text_once_and_settles() {
+    // A provider that reports its usage in `message_start` and then hangs,
+    // before any text delta exists.
+    let (base, model) = scripted_model(vec![usage_start()], true).await;
+    let (app, _dir, _pot) = charging_app(&base).await;
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let mut on_delta = |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {};
+    let ran = crate::nodes::run_charged(
+        &app,
+        "node",
+        "remote-pot",
+        &request,
+        Some(&reservation),
+        &mut on_delta,
+        std::future::pending::<()>(),
+        std::time::Duration::from_secs(1),
+        true,
+    )
+    .await;
+    assert!(matches!(ran, crate::nodes::Charged::TimedOut));
+    assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    partial_aborted(&app);
+}
+
+#[tokio::test]
+async fn an_aborted_charged_run_settles_reported_usage_once_on_drop() {
+    let (base, model) = scripted_model(vec![usage_start(), content_start()], true).await;
+    let (app, _dir, _pot) = charging_app(&base).await;
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let (seen_tx, seen_rx) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn({
+        let app = app.clone();
+        let request = request.clone();
+        let reservation = reservation.clone();
+        async move {
+            let mut seen_tx = Some(seen_tx);
+            let mut on_delta =
+                |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {
+                    if let Some(tx) = seen_tx.take() {
+                        let _ = tx.send(());
+                    }
+                };
+            let _ = crate::nodes::run_charged(
+                &app,
+                "node",
+                "remote-pot",
+                &request,
+                Some(&reservation),
+                &mut on_delta,
+                std::future::pending::<()>(),
+                std::time::Duration::from_secs(30),
+                true,
+            )
+            .await;
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), seen_rx)
+        .await
+        .expect("the stream emitted a delta")
+        .unwrap();
+    task.abort();
+    let _ = task.await;
+    assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    partial_aborted(&app);
+}
+
+#[tokio::test]
+async fn a_stopped_request_without_reported_usage_keeps_its_upper_bound() {
+    let (base, model) = scripted_model(Vec::new(), true).await;
+    let (app, _dir, _pot) = charging_app(&base).await;
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let (upper_money, upper_tokens) = (reservation.money_micros, reservation.tokens);
+    let (stop, mut stopped) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn({
+        let app = app.clone();
+        let request = request.clone();
+        let reservation = reservation.clone();
+        async move {
+            let mut on_delta =
+                |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {};
+            crate::nodes::run_charged(
+                &app,
+                "node",
+                "remote-pot",
+                &request,
+                Some(&reservation),
+                &mut on_delta,
+                async move {
+                    let _ = stopped.wait_for(|stop| *stop).await;
+                },
+                std::time::Duration::from_secs(30),
+                true,
+            )
+            .await
+        }
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while model.calls.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < until,
+            "the provider was not called"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    stop.send_replace(true);
+    let ran = task.await.unwrap();
+    assert!(matches!(ran, crate::nodes::Charged::Stopped));
+    let db = app.db.lock();
+    let rows: i64 = db
+        .query_row("SELECT count(*) FROM usage_events", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0, "no fee is guessed without reported usage");
+    let (state, money, tokens): (String, i64, i64) = db
+        .query_row(
+            "SELECT state,actual_money_micros,actual_tokens FROM budget_reservations",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (state.as_str(), money, tokens),
+        ("charged", upper_money, upper_tokens)
+    );
+}
+
+#[tokio::test]
+async fn a_normal_answer_still_records_its_usage_once_and_settles() {
+    let chunks = vec![
+        usage_start(),
+        sse(
+            "content_block_delta",
+            json!({
+                "type": "content_block_delta", "index": 0,
+                "delta": { "type": "text_delta", "text": "Hello" }
+            }),
+        ),
+        sse(
+            "content_block_stop",
+            json!({ "type": "content_block_stop", "index": 0 }),
+        ),
+        sse(
+            "message_delta",
+            json!({
+                "type": "message_delta",
+                "delta": { "stop_reason": "end_turn", "stop_sequence": null },
+                "usage": { "output_tokens": 300 }
+            }),
+        ),
+        sse("message_stop", json!({ "type": "message_stop" })),
+    ];
+    let (base, model) = scripted_model(chunks, false).await;
+    let (app, _dir, _pot) = charging_app(&base).await;
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let mut on_delta = |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {};
+    let ran = crate::nodes::run_charged(
+        &app,
+        "node",
+        "remote-pot",
+        &request,
+        Some(&reservation),
+        &mut on_delta,
+        std::future::pending::<()>(),
+        std::time::Duration::from_secs(5),
+        true,
+    )
+    .await;
+    assert!(matches!(ran, crate::nodes::Charged::Answered(_)));
+    assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let db = app.db.lock();
+    let rows: Vec<(i64, i64, i64, i64, i64, String)> = db
+        .prepare(
+            "SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
+                    cost_micros,outcome FROM usage_events ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows, vec![(1000, 300, 4000, 200, 31_500, "ok".into())]);
+    let (state, money, tokens): (String, i64, i64) = db
+        .query_row(
+            "SELECT state,actual_money_micros,actual_tokens FROM budget_reservations",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!((state.as_str(), money, tokens), ("settled", 31_500, 5500));
+}

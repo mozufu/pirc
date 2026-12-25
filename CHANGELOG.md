@@ -53,6 +53,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - A message whose attachments are too large to save in the conversation is refused with the reason, and the next message can be sent. The conversation took no more messages after it.
 - On the Web, **This is a shared computer** also keeps message drafts and an unsent first message in memory only, and deletes what the browser had saved of them. Signing out, a sign-in that expires and a change of account delete them on every computer.
 - A model may answer for longer than ten minutes: a request now ends when nothing new has come for ten minutes. When a reply breaks off after its text began, the text stays and the request is not sent again; one that broke off while thinking is retried as before.
+- When a model request is stopped, times out or loses its node, the usage the provider had already reported is recorded once. Only a request without any report still counts with its upper bound.
 - Reordering, adding or removing entries of `PIRC_WORKSPACES` keeps each workspace's ID, so its conversations stay with their folder. An `id` that is already registered for another folder, or a folder listed twice, now stops the node from starting, with a message that names the entry ([Node](docs/deploy/node.md)).
 - Work that is running goes on when the node loses its connection to the Gateway for a moment. A mode that was changed or removed meanwhile still stops its work once the node is back.
 - A conversation can be written to again after a tool result with a number such as `5.0`.

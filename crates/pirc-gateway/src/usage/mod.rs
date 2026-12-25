@@ -184,6 +184,17 @@ pub fn attribute(
     })
 }
 
+/// Whether the provider reported nonzero usage for a request. An all-zero
+/// report is still an unknown charge for an interrupted request.
+pub fn reported(usage: &Usage) -> bool {
+    usage
+        .input
+        .saturating_add(usage.output)
+        .saturating_add(usage.cache_read)
+        .saturating_add(usage.cache_write)
+        > 0
+}
+
 /// Record the finished request `message` ran for Node session `node_session`.
 pub fn record(
     app: &AppState,
@@ -192,10 +203,46 @@ pub fn record(
     request: &pirc_protocol::InferenceRequest,
     message: &AssistantMessage,
 ) {
+    record_usage(
+        app,
+        node_id,
+        node_session,
+        request,
+        &message.usage,
+        message.stop_reason,
+    );
+}
+
+/// Record the usage a stopped, disconnected or timed-out request had already
+/// reported. Its outcome is `aborted`.
+pub fn record_aborted(
+    app: &AppState,
+    node_id: &str,
+    node_session: &str,
+    request: &pirc_protocol::InferenceRequest,
+    usage: &Usage,
+) {
+    record_usage(
+        app,
+        node_id,
+        node_session,
+        request,
+        usage,
+        StopReason::Aborted,
+    );
+}
+
+pub(crate) fn record_usage(
+    app: &AppState,
+    node_id: &str,
+    node_session: &str,
+    request: &pirc_protocol::InferenceRequest,
+    usage: &Usage,
+    stop_reason: StopReason,
+) {
     let (provider, model) = (request.provider_name.as_str(), request.model_id.as_str());
     let pricing = pricing(app, provider, model);
-    let usage = &message.usage;
-    let outcome = match message.stop_reason {
+    let outcome = match stop_reason {
         StopReason::Error => "error",
         StopReason::Aborted => "aborted",
         _ => "ok",

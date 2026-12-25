@@ -565,6 +565,7 @@ impl NativeAnthropicRun {
                 usage_out.cache_read = number("cache_read_input_tokens");
                 usage_out.cache_write = number("cache_creation_input_tokens");
                 usage_out.output = number("output_tokens");
+                emit.usage(&self.message.usage);
             }
             Some("content_block_start") => self.block_start(event, emit)?,
             Some("content_block_delta") => self.block_delta(event, emit)?,
@@ -580,6 +581,7 @@ impl NativeAnthropicRun {
                     && let Some(output) = output.and_then(Value::as_f64)
                 {
                     self.message.usage.output = js::to_u64(output);
+                    emit.usage(&self.message.usage);
                 }
             }
             Some("error") => {
@@ -823,16 +825,61 @@ mod tests {
         let mut deltas = Vec::new();
         let mut callback =
             |delta: &AssistantDelta, _: &AssistantMessage| deltas.push(delta.clone());
+        let mut on_usage = |_: &pirc_llm_types::Usage| {};
         let mut emit = Emitter {
             cancel,
             error: None,
             on_delta: &mut callback,
+            on_usage: &mut on_usage,
         };
         let mut stop = None;
         for event in events {
             assert!(run.event(&event.to_string(), &mut stop, &mut emit).is_ok());
         }
         deltas
+    }
+
+    #[test]
+    fn message_start_reports_usage_before_any_delta() {
+        let fixture = RuntimeFixture::new();
+        let request = fixture.request();
+        let mut run = NativeAnthropicRun::new(&request);
+        let (_tx, cancel) = watch::channel(0);
+        let (mut deltas, mut usages) = (0, Vec::new());
+        let mut callback = |_: &AssistantDelta, _: &AssistantMessage| deltas += 1;
+        let mut on_usage = |usage: &pirc_llm_types::Usage| usages.push(usage.clone());
+        let mut emit = Emitter {
+            cancel,
+            error: None,
+            on_delta: &mut callback,
+            on_usage: &mut on_usage,
+        };
+        assert!(
+            run.event(
+                &json!({
+                    "type": "message_start",
+                    "message": { "usage": {
+                        "input_tokens": 1000, "cache_read_input_tokens": 4000,
+                        "cache_creation_input_tokens": 200, "output_tokens": 1
+                    } }
+                })
+                .to_string(),
+                &mut None,
+                &mut emit,
+            )
+            .is_ok()
+        );
+        assert_eq!(deltas, 0, "no content delta was emitted");
+        assert_eq!(usages.len(), 1);
+        assert_eq!(
+            (
+                usages[0].input,
+                usages[0].output,
+                usages[0].cache_read,
+                usages[0].cache_write
+            ),
+            (1000, 1, 4000, 200)
+        );
     }
 
     #[test]
@@ -1085,10 +1132,12 @@ mod tests {
             assert!(matches!(delta, AssistantDelta::ToolcallEnd { .. }));
             tx.send(1).unwrap();
         };
+        let mut on_usage = |_: &pirc_llm_types::Usage| {};
         let mut emit = Emitter {
             cancel,
             error: None,
             on_delta: &mut callback,
+            on_usage: &mut on_usage,
         };
         let result = run.event(
             r#"{"type":"content_block_stop","index":0}"#,

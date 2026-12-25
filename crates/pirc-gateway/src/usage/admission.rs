@@ -414,15 +414,28 @@ fn actual(usage: &Usage, price: &ModelCost) -> (i64, i64) {
 /// Finish a reservation: the actual usage replaces it, or an unknown charge
 /// keeps its upper bound. Also records a cap that this request exhausted.
 pub fn finish(app: &AppState, reservation: &Reservation, message: &AssistantMessage) {
-    let total = message.usage.input
-        + message.usage.output
-        + message.usage.cache_read
-        + message.usage.cache_write;
-    let known =
-        total > 0 || !matches!(message.stop_reason, StopReason::Error | StopReason::Aborted);
+    let known = crate::usage::reported(&message.usage)
+        || !matches!(message.stop_reason, StopReason::Error | StopReason::Aborted);
     // A settled reservation is replaced by the usage row, so its own actual
     // figures are only an audit trail; a charged one keeps counting.
     settle(app, reservation, known.then_some(&message.usage));
+}
+
+/// Finish a reservation for a stopped, disconnected or timed-out request: if
+/// it had a reported usage charge, replace the bound with that usage; else
+/// keep the upper bound as an unknown charge. No fee is guessed.
+pub fn finish_interrupted(
+    app: &AppState,
+    reservation: Option<&Reservation>,
+    usage: Option<&Usage>,
+) {
+    let Some(reservation) = reservation else {
+        return;
+    };
+    match usage.filter(|usage| crate::usage::reported(usage)) {
+        Some(usage) => settle(app, reservation, Some(usage)),
+        None => keep_unknown(app, Some(reservation)),
+    }
 }
 
 /// Keep a reservation whose request was stopped or timed out as an unknown

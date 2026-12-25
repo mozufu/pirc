@@ -81,11 +81,12 @@ impl StreamRequest<'_> {
 #[derive(Debug)]
 pub struct Cancelled;
 
-/// Forwards deltas until the run is cancelled.
+/// Forwards deltas and usage reports until the run is cancelled.
 pub struct Emitter<'a> {
     pub cancel: watch::Receiver<u64>,
     pub(crate) error: Option<crate::outcome::LlmError>,
     pub on_delta: &'a mut (dyn FnMut(&AssistantDelta, &AssistantMessage) + Send),
+    pub on_usage: &'a mut (dyn FnMut(&Usage) + Send),
 }
 
 impl Emitter<'_> {
@@ -98,6 +99,12 @@ impl Emitter<'_> {
 
     pub fn cancelled(&self) -> bool {
         self.cancel.has_changed().unwrap_or(true)
+    }
+
+    /// Report usage as soon as the provider gives it, even before any content
+    /// delta (for example Anthropic's `message_start`).
+    pub fn usage(&mut self, usage: &Usage) {
+        (self.on_usage)(usage);
     }
 
     /// Deliver a delta unless cancelled; `Err` once the run is cancelled,
@@ -203,10 +210,12 @@ mod tests {
         use crate::outcome::{ErrorKind, LlmError};
         let (_tx, rx) = watch::channel(0);
         let mut callback = |_: &AssistantDelta, _: &AssistantMessage| {};
+        let mut on_usage = |_: &Usage| {};
         let mut emitter = Emitter {
             cancel: rx,
             error: None,
             on_delta: &mut callback,
+            on_usage: &mut on_usage,
         };
         emitter.record_error(LlmError::http(401, "first"));
         emitter.record_error(LlmError::new(ErrorKind::Protocol));

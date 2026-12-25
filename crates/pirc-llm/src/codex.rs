@@ -605,6 +605,9 @@ impl CodexRun {
         if last && self.shell.out.stop_reason == StopReason::Error {
             emit.record_error(LlmError::upstream(event.to_string()));
         }
+        if last {
+            emit.usage(&self.shell.out.usage);
+        }
         if let Some(delta) = delta {
             emit.emit(delta, &self.shell.out)
                 .map_err(|Cancelled| Failure::Cancelled)?;
@@ -637,10 +640,12 @@ mod tests {
         let mut run = CodexRun::new(&request);
         let (_cancel, cancel) = tokio::sync::watch::channel(0);
         let mut on_delta = |_: &_, _: &_| panic!("null event must not emit");
+        let mut on_usage = |_: &pirc_llm_types::Usage| {};
         let mut emit = Emitter {
             cancel,
             error: None,
             on_delta: &mut on_delta,
+            on_usage: &mut on_usage,
         };
         assert!(
             matches!(run.event(Value::Null, &mut emit), Err(Failure::Upstream(error)) if error == TYPE_ERROR)
@@ -659,10 +664,12 @@ mod tests {
             let mut run = CodexRun::new(&request);
             let (_cancel, cancel) = tokio::sync::watch::channel(0);
             let mut on_delta = |_: &_, _: &_| panic!("terminal event must not emit");
+            let mut on_usage = |_: &pirc_llm_types::Usage| {};
             let mut emit = Emitter {
                 cancel,
                 error: None,
                 on_delta: &mut on_delta,
+                on_usage: &mut on_usage,
             };
             let event = json!({"type":"response.completed", "response":{
                 "status":status, "error":{"code":"context_length_exceeded", "message":"private-diagnostic"}
@@ -741,10 +748,12 @@ mod tests {
             let (_cancel, receiver) = tokio::sync::watch::channel(0);
             let mut run = CodexRun::new(&request);
             let mut on_delta = |_: &_, _: &_| {};
+            let mut on_usage = |_: &pirc_llm_types::Usage| {};
             let mut emit = Emitter {
                 cancel: receiver,
                 error: None,
                 on_delta: &mut on_delta,
+                on_usage: &mut on_usage,
             };
             let result = tokio::time::timeout(
                 Duration::from_secs(5),

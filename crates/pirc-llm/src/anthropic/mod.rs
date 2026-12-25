@@ -481,6 +481,7 @@ impl AnthropicRun {
                 out.cache_read = field("cache_read_input_tokens");
                 out.cache_write = field("cache_creation_input_tokens");
                 out.total_tokens = crate::stream::usage_total(out, true);
+                emit.usage(&self.out.usage);
             }
             Some("content_block_start") => {
                 let block = Some(object_of(get(event, "content_block"))?);
@@ -657,6 +658,7 @@ impl AnthropicRun {
                     }
                 }
                 out.total_tokens = crate::stream::usage_total(out, true);
+                emit.usage(&self.out.usage);
             }
             _ => {}
         }

@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use pirc_protocol::{
     AssistantDelta, AssistantMessage, InferenceRequest, Model, ModelApi, Models, Provider,
-    RequestPurpose, StopReason, ThinkingLevel,
+    RequestPurpose, StopReason, ThinkingLevel, Usage,
 };
 use tokio::sync::watch;
 
@@ -177,6 +177,21 @@ impl Inference {
         node_id: &str,
         on_delta: &mut (dyn FnMut(&AssistantDelta, &AssistantMessage) + Send),
     ) -> AssistantMessage {
+        let mut ignore_usage = |_: &Usage| {};
+        self.run_with_usage(resolver, request, node_id, on_delta, &mut ignore_usage)
+            .await
+    }
+
+    /// As [`Inference::run`], also observing every usage report the provider
+    /// makes, including one that arrives before any content delta.
+    pub async fn run_with_usage<R: Resolve>(
+        &self,
+        resolver: &R,
+        request: &InferenceRequest,
+        node_id: &str,
+        on_delta: &mut (dyn FnMut(&AssistantDelta, &AssistantMessage) + Send),
+        on_usage: &mut (dyn FnMut(&Usage) + Send),
+    ) -> AssistantMessage {
         let mut cancel = self.generation.subscribe();
         let mut message = assistant(
             "",
@@ -299,7 +314,7 @@ impl Inference {
         let native = matches!(route, Route::Chat | Route::NativeAnthropic);
         let mut message = self
             .transport
-            .run_request(route, &stream_request, cancel, on_delta)
+            .run_request_with_usage(route, &stream_request, cancel, on_delta, on_usage)
             .await
             .into_legacy_message();
         // Native errors may contain upstream bodies; only fixed classifications

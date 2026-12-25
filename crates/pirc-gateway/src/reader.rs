@@ -26,9 +26,10 @@
 //!   literal address or a local name and the Node found it in the page.
 //! - **The run** ends after [`READER_RUN_TIMEOUT`], before the Node stops
 //!   waiting, or when the Node cancels the read
-//!   ([`pirc_protocol::NodeMessage::ReaderCancel`]). Either way its charge
-//!   is unknown and kept, as for an agent's model request that stopped, and
-//!   nothing from it is kept.
+//!   ([`pirc_protocol::NodeMessage::ReaderCancel`]). Either way usage it
+//!   already reported is recorded, an unknown charge keeps its upper bound
+//!   as for an agent's model request that stopped, and nothing from it is
+//!   kept.
 //! - **Afterwards** the digest's links are addresses the pot was given
 //!   (P41), and the pot's context is external: a digest of a hostile page
 //!   can carry the page's request.
@@ -382,7 +383,8 @@ fn cancelled() -> ReaderError {
 /// session must be a pot's current session on that node. `stop` becoming
 /// true (or its sender going away) cancels the run: nothing from it is
 /// kept; a reservation not yet used is released, and a running model
-/// request keeps its upper bound as an unknown charge.
+/// request records any usage it already reported, or keeps its upper bound
+/// as an unknown charge when none was reported.
 ///
 /// Once the model answered, `claim` is called once, before anything is
 /// recorded: it takes the read for this run (in the Gateway, its entry

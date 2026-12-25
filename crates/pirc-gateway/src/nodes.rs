@@ -14,16 +14,15 @@ use std::time::{Duration, Instant};
 
 use axum::extract::ws::WebSocket;
 use pirc_protocol::{
-    AssistantDelta, InferenceRequest, Message, NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION,
-    NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole, PROTOCOL_MISMATCH_CLOSE,
-    RegisteredWorkspace, Registration, UpdaterEnvelope, UpdaterSupport, is_inference_progress,
-    updater::ACCEPTED_ENVELOPE_VERSIONS,
+    AssistantDelta, AssistantMessage, InferenceRequest, Message, NODE_FRAME_MAX_BYTES,
+    NODE_PROTOCOL_VERSION, NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole,
+    PROTOCOL_MISMATCH_CLOSE, RegisteredWorkspace, Registration, UpdaterEnvelope, UpdaterSupport,
+    Usage, is_inference_progress, updater::ACCEPTED_ENVELOPE_VERSIONS,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 use tokio::sync::oneshot;
-use tokio::task::AbortHandle;
 
 use crate::app::{App, AppState};
 use crate::error::{ApiError, ApiResult};
@@ -309,18 +308,22 @@ struct Stream {
     handlers: Arc<dyn StreamHandlers>,
 }
 
+/// A running inference request. A stop or link loss asks it to stop through
+/// `stop`, so that [`run_charged`] settles its charge; the task is not
+/// aborted, so it always gets to record usage it already reported.
 struct Running {
     node_id: String,
-    task: AbortHandle,
+    stop: tokio::sync::watch::Sender<bool>,
 }
 
 /// A reader run ([`start_reader`]). The node's
-/// [`NodeMessage::ReaderCancel`] stops it through `stop`, so that its
-/// charge is settled ([`run_charged`]) and nothing from it is kept.
+/// [`NodeMessage::ReaderCancel`] and link loss stop an unclaimed run through
+/// `stop`, so that its charge is settled ([`run_charged`]) and nothing from
+/// it is kept. Once claimed, the entry stays until its answer is queued.
 struct RunningRead {
     node_id: String,
-    task: AbortHandle,
     stop: tokio::sync::watch::Sender<bool>,
+    claimed: bool,
 }
 
 #[derive(Default)]
@@ -897,21 +900,26 @@ impl NodeRegistry {
         }
     }
 
-    /// The node is gone: its requests, streams and inferences fail.
+    /// The node is gone: its requests, streams and inferences fail. Running
+    /// inference and reader tasks are stopped, not aborted, so their charges
+    /// settle and reported usage is recorded.
     fn fail_node(&self, node_id: &str) {
-        let (streams, inferences) = {
+        let streams = {
             let mut state = self.lock();
-            let mut inferences: Vec<_> = state
+            let mut stops: Vec<_> = state
                 .inferences
                 .extract_if(|_, running| running.node_id == node_id)
-                .map(|(_, running)| running.task)
+                .map(|(_, running)| running.stop)
                 .collect();
-            inferences.extend(
+            stops.extend(
                 state
                     .readers
                     .extract_if(|_, running| running.node_id == node_id)
-                    .map(|(_, running)| running.task),
+                    .map(|(_, running)| running.stop),
             );
+            for stop in stops {
+                stop.send_replace(true);
+            }
             let requests: Vec<_> = state
                 .requests
                 .extract_if(|_, pending| pending.node_id == node_id)
@@ -924,17 +932,13 @@ impl NodeRegistry {
                     "Node disconnected; outcome may be unknown",
                 )));
             }
-            let streams: Vec<String> = state
+            state
                 .streams
                 .iter()
                 .filter(|(_, stream)| stream.node_id == node_id)
                 .map(|(id, _)| id.clone())
-                .collect();
-            (streams, inferences)
+                .collect::<Vec<String>>()
         };
-        for task in inferences {
-            task.abort();
-        }
         for stream_id in streams {
             self.end_stream(&stream_id, false, Some((1012, "node disconnected")));
         }
@@ -972,25 +976,138 @@ impl NodeRegistry {
     }
 
     fn cancel_inference(&self, node_id: &str, request_id: &str) {
-        let running = self
-            .lock()
+        let mut state = self.lock();
+        let running = state
             .inferences
             .remove(&(node_id.to_owned(), request_id.to_owned()));
-        if let Some(running) = running {
-            running.task.abort();
+        if let Some(running) = &running {
+            running.stop.send_replace(true);
         }
     }
 
-    /// The node's [`NodeMessage::ReaderCancel`]: the read stops and sends
-    /// no answer. Its task is not aborted, so that it settles its charge.
-    /// An unknown read is ignored.
+    /// Queue a serialized delta only while `stop`'s run is still current and
+    /// uncancelled. Returns `None` for a stale run, `Some(sent)` otherwise.
+    fn send_inference_delta(
+        &self,
+        key: &(String, String),
+        stop: &tokio::sync::watch::Sender<bool>,
+        link: &Link,
+        text: String,
+    ) -> Option<bool> {
+        let state = self.lock();
+        let current = state
+            .inferences
+            .get(key)
+            .is_some_and(|running| running.stop.same_channel(stop) && !*stop.borrow());
+        if !current {
+            return None;
+        }
+        let sent = enqueue_inference(link, text);
+        drop(state);
+        Some(sent)
+    }
+
+    /// Remove the inference `key` only when it is still `stop`'s run, and
+    /// queue its end event before releasing the registry lock. An old task
+    /// can therefore never remove or answer a same-key replacement.
+    fn finish_inference(
+        &self,
+        key: &(String, String),
+        stop: &tokio::sync::watch::Sender<bool>,
+        link: &Link,
+        event: Value,
+    ) {
+        let primary = inference_text(&key.1, event);
+        let fallback = inference_text(&key.1, model_error("limit_exceeded"));
+        let sent = {
+            let mut state = self.lock();
+            if !state
+                .inferences
+                .get(key)
+                .is_some_and(|running| running.stop.same_channel(stop))
+            {
+                return;
+            }
+            let sent = enqueue_inference(link, primary) || enqueue_inference(link, fallback);
+            state.inferences.remove(key);
+            sent
+        };
+        if !sent {
+            link.close(1013, "inference buffer limit");
+        }
+    }
+
+    /// The node's [`NodeMessage::ReaderCancel`]: an unclaimed read stops and
+    /// sends no answer; a claimed read comes too late to cancel. Its task is
+    /// not aborted, so that it settles its charge. An unknown read is ignored.
     fn cancel_reader(&self, node_id: &str, request_id: &str) {
-        let running = self
-            .lock()
-            .readers
-            .remove(&(node_id.to_owned(), request_id.to_owned()));
-        if let Some(running) = running {
-            running.stop.send_replace(true);
+        let mut state = self.lock();
+        let key = (node_id.to_owned(), request_id.to_owned());
+        let stop = match state.readers.get(&key) {
+            Some(running) if !running.claimed => Some(running.stop.clone()),
+            _ => None,
+        };
+        if let Some(stop) = stop {
+            stop.send_replace(true);
+            state.readers.remove(&key);
+        }
+    }
+
+    /// Claim the reader `key` for `stop`'s run. The entry stays marked until
+    /// its answer is queued, so a same-key replacement cannot start while
+    /// the digest is being recorded.
+    fn claim_reader(
+        &self,
+        key: &(String, String),
+        stop: &tokio::sync::watch::Sender<bool>,
+    ) -> bool {
+        let mut state = self.lock();
+        let Some(running) = state.readers.get_mut(key) else {
+            return false;
+        };
+        if running.claimed || !running.stop.same_channel(stop) {
+            return false;
+        }
+        running.claimed = true;
+        true
+    }
+
+    /// Remove the reader `key` only when it is still `stop`'s run with the
+    /// expected claim state, and queue its answer before releasing the
+    /// registry lock. An old task can never remove or answer a replacement.
+    fn finish_reader(
+        &self,
+        key: &(String, String),
+        stop: &tokio::sync::watch::Sender<bool>,
+        claimed: bool,
+        link: &Link,
+        result: Result<pirc_protocol::ReaderDigest, pirc_protocol::ReaderError>,
+    ) {
+        let primary = reader_end_text(&key.1, result);
+        let fallback = reader_end_text(&key.1, Err(reader_too_large()));
+        let close = {
+            let mut state = self.lock();
+            let ours = state.readers.get(key).is_some_and(|running| {
+                running.stop.same_channel(stop) && running.claimed == claimed
+            });
+            if !ours {
+                return;
+            }
+            let mut sent = match primary {
+                Some(text) => enqueue_reader_end(link, text),
+                None => Err(SendFailure::Failed),
+            };
+            if sent == Err(SendFailure::TooLarge) {
+                sent = match fallback {
+                    Some(text) => enqueue_reader_end(link, text),
+                    None => Err(SendFailure::Failed),
+                };
+            }
+            state.readers.remove(key);
+            sent.is_err()
+        };
+        if close {
+            link.close(1013, "inference buffer limit");
         }
     }
 
@@ -2097,6 +2214,41 @@ fn answer_agent(
     });
 }
 
+fn reader_too_large() -> pirc_protocol::ReaderError {
+    pirc_protocol::ReaderError {
+        code: "reader_failed".to_owned(),
+        message: "The digest is too large to send".to_owned(),
+    }
+}
+
+/// Serialize a reader end frame before taking the registry lock.
+fn reader_end_text(
+    request_id: &str,
+    result: Result<pirc_protocol::ReaderDigest, pirc_protocol::ReaderError>,
+) -> Option<String> {
+    serde_json::to_value(pirc_protocol::GatewayMessage::ReaderEnd {
+        request_id: request_id.to_owned(),
+        result,
+    })
+    .ok()
+    .map(|frame| frame.to_string())
+}
+
+/// Queue a pre-serialized reader end frame.
+fn enqueue_reader_end(link: &Link, text: String) -> Result<(), SendFailure> {
+    if text.len() > NODE_FRAME_MAX_BYTES {
+        return Err(SendFailure::TooLarge);
+    }
+    if link.outbox.buffered() + text.len() > NODE_SEND_BUFFER_MAX_BYTES {
+        return Err(SendFailure::Backpressure);
+    }
+    if link.outbox.send(text) {
+        Ok(())
+    } else {
+        Err(SendFailure::Failed)
+    }
+}
+
 /// Answer a node's [`NodeMessage::ReaderStart`]. An answer that cannot be
 /// queued closes the link, as for inference, so the node's read fails at
 /// once instead of waiting for an answer that never comes.
@@ -2108,21 +2260,15 @@ fn send_reader_end(
     if !link.outbox.is_open() {
         return;
     }
-    let end = |result| pirc_protocol::GatewayMessage::ReaderEnd {
-        request_id: request_id.to_owned(),
-        result,
+    let mut sent = match reader_end_text(request_id, result) {
+        Some(text) => enqueue_reader_end(link, text),
+        None => Err(SendFailure::Failed),
     };
-    let frame = |result| serde_json::to_value(end(result)).ok();
-    let mut sent = frame(result)
-        .ok_or(SendFailure::Failed)
-        .and_then(|frame| link.send(&frame, 0));
     if sent == Err(SendFailure::TooLarge) {
-        sent = frame(Err(pirc_protocol::ReaderError {
-            code: "reader_failed".to_owned(),
-            message: "The digest is too large to send".to_owned(),
-        }))
-        .ok_or(SendFailure::Failed)
-        .and_then(|frame| link.send(&frame, 0));
+        sent = match reader_end_text(request_id, Err(reader_too_large())) {
+            Some(text) => enqueue_reader_end(link, text),
+            None => Err(SendFailure::Failed),
+        };
     }
     if sent.is_err() {
         link.close(1013, "inference buffer limit");
@@ -2164,27 +2310,29 @@ fn start_reader(
     }
     // Registered before the task can finish, under the same lock.
     let (stop, stopped) = tokio::sync::watch::channel(false);
-    let task = tokio::spawn({
+    tokio::spawn({
         let app = app.clone();
         let link = link.clone();
         let key = key.clone();
+        let identity = stop.clone();
         async move {
             // Whether this run took its own entry before recording the
             // digest; `None` when it ended before that.
             let claimed = std::sync::OnceLock::new();
             let claim = || {
-                let ours = app.nodes.lock().readers.remove(&key).is_some();
+                let ours = app.nodes.claim_reader(&key, &identity);
                 let _ = claimed.set(ours);
                 ours
             };
             let result = crate::reader::run(&app, &key.0, &session, read, stopped, claim).await;
-            let ours = match claimed.get() {
-                Some(ours) => *ours,
-                None => app.nodes.lock().readers.remove(&key).is_some(),
-            };
-            // Cancelled (or the node is gone): no answer.
-            if ours {
-                send_reader_end(&link, &key.1, result);
+            match claimed.get().copied() {
+                Some(false) => {}
+                Some(true) => app
+                    .nodes
+                    .finish_reader(&key, &identity, true, &link, result),
+                None => app
+                    .nodes
+                    .finish_reader(&key, &identity, false, &link, result),
             }
         }
     });
@@ -2192,26 +2340,34 @@ fn start_reader(
         key,
         RunningRead {
             node_id: node_id.to_owned(),
-            task: task.abort_handle(),
             stop,
+            claimed: false,
         },
     );
 }
 
-/// Send an inference event to the node, tagged with its request id;
-/// `false` when the link is gone or the frame would not fit.
-fn send_inference(link: &Link, request_id: &str, mut event: Value) -> bool {
-    if !link.outbox.is_open() {
-        return false;
-    }
+/// Serialize an inference event with its request id before taking the
+/// registry lock.
+fn inference_text(request_id: &str, mut event: Value) -> String {
     event["requestId"] = json!(request_id);
-    let text = event.to_string();
-    if text.len() > NODE_FRAME_MAX_BYTES
+    event.to_string()
+}
+
+/// Queue a pre-serialized inference frame.
+fn enqueue_inference(link: &Link, text: String) -> bool {
+    if !link.outbox.is_open()
+        || text.len() > NODE_FRAME_MAX_BYTES
         || link.outbox.buffered() + text.len() > INFERENCE_BUFFER_MAX_BYTES
     {
         return false;
     }
     link.outbox.send(text)
+}
+
+/// Send an inference event to the node, tagged with its request id;
+/// `false` when the link is gone or the frame would not fit.
+fn send_inference(link: &Link, request_id: &str, event: Value) -> bool {
+    enqueue_inference(link, inference_text(request_id, event))
 }
 
 fn model_error(code: &str) -> Value {
@@ -2269,34 +2425,33 @@ fn start_inference(
         return;
     }
     // Registered before the task can finish, under the same lock.
-    let (stop, stopped) = oneshot::channel::<()>();
-    let task = tokio::spawn({
+    let (stop, mut stopped) = tokio::sync::watch::channel(false);
+    tokio::spawn({
         let app = app.clone();
         let link = link.clone();
         let key = key.clone();
+        let stop = stop.clone();
         async move {
-            let finish = |event: Value| {
-                if app.nodes.lock().inferences.remove(&key).is_none() {
-                    return;
-                }
-                if !send_inference(&link, &key.1, event)
-                    && !send_inference(&link, &key.1, model_error("limit_exceeded"))
-                {
-                    link.close(1013, "inference buffer limit");
-                }
-            };
+            let identity = stop.clone();
             let mut stop = Some(stop);
             let mut bytes = 0usize;
-            let mut on_delta = |delta: &AssistantDelta, _: &pirc_protocol::AssistantMessage| {
-                if stop.is_none() {
+            let mut on_delta = |delta: &AssistantDelta, _: &AssistantMessage| {
+                if stop.as_ref().is_none_or(|sender| *sender.borrow()) {
                     return;
                 }
-                let event = json!({ "type": "model_delta", "delta": delta });
-                bytes += event.to_string().len();
-                if (bytes > INFERENCE_STREAM_MAX_BYTES || !send_inference(&link, &key.1, event))
+                let text = inference_text(&key.1, json!({ "type": "model_delta", "delta": delta }));
+                bytes = bytes.saturating_add(text.len());
+                if bytes > INFERENCE_STREAM_MAX_BYTES {
+                    if let Some(stop) = stop.take() {
+                        stop.send_replace(true);
+                    }
+                    return;
+                }
+                let sent = app.nodes.send_inference_delta(&key, &identity, &link, text);
+                if sent == Some(false)
                     && let Some(stop) = stop.take()
                 {
-                    let _ = stop.send(());
+                    stop.send_replace(true);
                 }
             };
             let ran = run_charged(
@@ -2306,27 +2461,28 @@ fn start_inference(
                 &request,
                 reservation.as_ref(),
                 &mut on_delta,
-                async {
-                    let _ = stopped.await;
+                async move {
+                    let _ = stopped.wait_for(|stop| *stop).await;
                 },
                 INFERENCE_TIMEOUT,
                 true,
             )
             .await;
-            finish(match ran {
+            let event = match ran {
                 Charged::Answered(message) => {
                     json!({ "type": "model_end", "message": Message::Assistant(*message) })
                 }
                 Charged::Stopped => model_error("limit_exceeded"),
                 Charged::TimedOut => model_error("timeout"),
-            });
+            };
+            app.nodes.finish_inference(&key, &identity, &link, event);
         }
     });
     state.inferences.insert(
         key,
         Running {
             node_id: node_id.to_owned(),
-            task: task.abort_handle(),
+            stop,
         },
     );
 }
@@ -2334,10 +2490,12 @@ fn start_inference(
 /// How a charged model request ended ([`run_charged`]).
 pub(crate) enum Charged {
     /// The provider answered (an error answer included).
-    Answered(Box<pirc_protocol::AssistantMessage>),
-    /// `stopped` fired first: the request's charge is unknown.
+    Answered(Box<AssistantMessage>),
+    /// `stopped` fired first: reported usage is recorded, or its upper bound
+    /// stays an unknown charge when nothing was reported.
     Stopped,
-    /// It ran past its timeout: its charge is unknown.
+    /// It ran past its timeout: reported usage is recorded, or its upper bound
+    /// stays an unknown charge when nothing was reported.
     TimedOut,
 }
 
@@ -2373,13 +2531,131 @@ fn model_request_line(
         .duration(started.elapsed())
 }
 
+/// The latest usage the provider reported, before any content delta or at one.
+struct ObservedUsage(Mutex<Option<Usage>>);
+
+impl ObservedUsage {
+    /// Keep the latest nonzero report. Empty partial snapshots after a real
+    /// report never reset it; an identical report copies nothing.
+    fn set(&self, usage: &Usage) {
+        if !crate::usage::reported(usage) {
+            return;
+        }
+        let mut current = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if current.as_ref() != Some(usage) {
+            *current = Some(usage.clone());
+        }
+    }
+
+    fn take(&self) -> Option<Usage> {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+    }
+}
+
+/// Use the latest nonzero report once when an aborted or failed final message
+/// unexpectedly carries no usage. A valid final usage or another stop reason
+/// keeps the existing behavior.
+fn carried_usage(message: &AssistantMessage, observed: &ObservedUsage) -> Option<Usage> {
+    if crate::usage::reported(&message.usage)
+        || !matches!(
+            message.stop_reason,
+            pirc_protocol::StopReason::Error | pirc_protocol::StopReason::Aborted
+        )
+    {
+        return None;
+    }
+    observed.take().filter(crate::usage::reported)
+}
+
+/// Records and settles one inference request exactly once. If its future is
+/// dropped before an outcome branch runs (an abort), `Drop` still settles it
+/// as interrupted.
+struct Settlement<'a> {
+    app: &'a AppState,
+    node_id: &'a str,
+    node_session: &'a str,
+    request: &'a InferenceRequest,
+    reservation: Option<&'a crate::usage::admission::Reservation>,
+    observed: Arc<ObservedUsage>,
+    settled: bool,
+}
+
+impl Settlement<'_> {
+    fn answered(&mut self, message: &AssistantMessage) {
+        if self.settled {
+            return;
+        }
+        self.settled = true;
+        // A failed or aborted final message can arrive without usage even
+        // though a previous report exists. Use that report once, keeping the
+        // final outcome; a message with valid final usage is unchanged.
+        let carried = carried_usage(message, &self.observed);
+        if let Some(usage) = carried {
+            crate::usage::record_usage(
+                self.app,
+                self.node_id,
+                self.node_session,
+                self.request,
+                &usage,
+                message.stop_reason,
+            );
+            if let Some(reservation) = self.reservation {
+                crate::usage::admission::finish_interrupted(
+                    self.app,
+                    Some(reservation),
+                    Some(&usage),
+                );
+            }
+        } else {
+            crate::usage::record(
+                self.app,
+                self.node_id,
+                self.node_session,
+                self.request,
+                message,
+            );
+            if let Some(reservation) = self.reservation {
+                crate::usage::admission::finish(self.app, reservation, message);
+            }
+        }
+    }
+
+    fn interrupted(&mut self) {
+        if self.settled {
+            return;
+        }
+        self.settled = true;
+        let usage = self.observed.take();
+        if let Some(usage) = usage.as_ref().filter(|usage| crate::usage::reported(usage)) {
+            crate::usage::record_aborted(
+                self.app,
+                self.node_id,
+                self.node_session,
+                self.request,
+                usage,
+            );
+        }
+        crate::usage::admission::finish_interrupted(self.app, self.reservation, usage.as_ref());
+    }
+}
+
+impl Drop for Settlement<'_> {
+    fn drop(&mut self) {
+        self.interrupted();
+    }
+}
+
 /// Run `request`, already admitted with `reservation`
 /// ([`crate::usage::admission::begin`]), for Node session `node_session`,
 /// within `timeout` and charge it: an answer is recorded in the usage ledger
-/// and replaces the reservation; a stopped or timed-out request keeps its
-/// upper bound as an unknown charge. With `reset_on_progress`, genuine stream
-/// progress restarts the timeout; otherwise it is a total deadline. Shared by
-/// an agent's model request ([`INFERENCE_TIMEOUT`]) and the reader
+/// and replaces the reservation; a stopped or timed-out request records the
+/// usage it already reported, or keeps its upper bound as an unknown charge
+/// when none was reported. With `reset_on_progress`, genuine stream progress
+/// restarts the timeout; otherwise it is a total deadline. Shared by an
+/// agent's model request ([`INFERENCE_TIMEOUT`]) and the reader
 /// ([`crate::reader`]), so both are charged the same way.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_charged(
@@ -2388,7 +2664,7 @@ pub(crate) async fn run_charged(
     node_session: &str,
     request: &InferenceRequest,
     reservation: Option<&crate::usage::admission::Reservation>,
-    on_delta: &mut (dyn FnMut(&AssistantDelta, &pirc_protocol::AssistantMessage) + Send),
+    on_delta: &mut (dyn FnMut(&AssistantDelta, &AssistantMessage) + Send),
     stopped: impl std::future::Future<Output = ()>,
     timeout: Duration,
     reset_on_progress: bool,
@@ -2396,15 +2672,43 @@ pub(crate) async fn run_charged(
     let started = Instant::now();
     let (progress, mut progress_rx) = tokio::sync::watch::channel(0_u64);
     let mut progress_open = true;
-    let mut on_progress = |delta: &AssistantDelta, message: &pirc_protocol::AssistantMessage| {
-        on_delta(delta, message);
-        if reset_on_progress && is_inference_progress(delta) {
-            progress.send_modify(|version| *version = version.wrapping_add(1));
+    let observed = Arc::new(ObservedUsage(Mutex::new(None)));
+    let mut on_delta = {
+        let observed = observed.clone();
+        let mut last_delta_usage: Option<Usage> = None;
+        move |delta: &AssistantDelta, partial: &AssistantMessage| {
+            if crate::usage::reported(&partial.usage)
+                && last_delta_usage.as_ref() != Some(&partial.usage)
+            {
+                last_delta_usage = Some(partial.usage.clone());
+                observed.set(&partial.usage);
+            }
+            on_delta(delta, partial);
+            if reset_on_progress && is_inference_progress(delta) {
+                progress.send_modify(|version| *version = version.wrapping_add(1));
+            }
         }
     };
-    let run = app
-        .inference
-        .run(app.backends.as_ref(), request, node_id, &mut on_progress);
+    let mut on_usage = {
+        let observed = observed.clone();
+        move |usage: &Usage| observed.set(usage)
+    };
+    let run = app.inference.run_with_usage(
+        app.backends.as_ref(),
+        request,
+        node_id,
+        &mut on_delta,
+        &mut on_usage,
+    );
+    let mut settlement = Settlement {
+        app,
+        node_id,
+        node_session,
+        request,
+        reservation,
+        observed,
+        settled: false,
+    };
     tokio::pin!(run);
     let stopped = stopped;
     tokio::pin!(stopped);
@@ -2414,14 +2718,11 @@ pub(crate) async fn run_charged(
         tokio::select! {
             biased;
             () = &mut stopped => {
-                crate::usage::admission::keep_unknown(app, reservation);
+                settlement.interrupted();
                 break Charged::Stopped;
             }
             message = &mut run => {
-                crate::usage::record(app, node_id, node_session, request, &message);
-                if let Some(reservation) = reservation {
-                    crate::usage::admission::finish(app, reservation, &message);
-                }
+                settlement.answered(&message);
                 if message.stop_reason == pirc_protocol::StopReason::Error {
                     // The class of the error, never its text.
                     let (code, status) = crate::log::model_error_class(
@@ -2441,7 +2742,7 @@ pub(crate) async fn run_charged(
                 model_request_line(app, node_id, node_session, request, started, true)
                     .code("timeout")
                     .emit();
-                crate::usage::admission::keep_unknown(app, reservation);
+                settlement.interrupted();
                 break Charged::TimedOut;
             }
             changed = progress_rx.changed(), if progress_open => {
@@ -3073,6 +3374,269 @@ mod tests {
         ));
     }
 
+    /// Inference cancel and link loss stop their tasks through the stop
+    /// signal instead of aborting them, so charges settle; other nodes stay
+    /// untouched.
+    #[tokio::test]
+    async fn cancel_and_link_loss_stop_only_that_nodes_running_work() {
+        let registry = NodeRegistry::default();
+        let mut stops = Vec::new();
+        for (node, id) in [("a", "i1"), ("a", "i2"), ("b", "i1")] {
+            let (stop, stopped) = tokio::sync::watch::channel(false);
+            registry.lock().inferences.insert(
+                (node.to_owned(), id.to_owned()),
+                Running {
+                    node_id: node.to_owned(),
+                    stop,
+                },
+            );
+            stops.push((format!("i:{node}:{id}"), stopped));
+        }
+        for (node, id) in [("a", "r1"), ("b", "r1")] {
+            let (stop, stopped) = tokio::sync::watch::channel(false);
+            registry.lock().readers.insert(
+                (node.to_owned(), id.to_owned()),
+                RunningRead {
+                    node_id: node.to_owned(),
+                    stop,
+                    claimed: false,
+                },
+            );
+            stops.push((format!("r:{node}:{id}"), stopped));
+        }
+        registry.cancel_inference("a", "i1");
+        registry.fail_node("a");
+        let state = registry.lock();
+        let mut left: Vec<_> = state
+            .inferences
+            .keys()
+            .map(|(node, id)| format!("i:{node}:{id}"))
+            .chain(
+                state
+                    .readers
+                    .keys()
+                    .map(|(node, id)| format!("r:{node}:{id}")),
+            )
+            .collect();
+        left.sort();
+        assert_eq!(left, ["i:b:i1", "r:b:r1"]);
+        drop(state);
+        let stopped: Vec<bool> = stops.iter().map(|(_, stop)| *stop.borrow()).collect();
+        assert_eq!(stopped, [true, true, false, true, false]);
+    }
+
+    /// Deltas from a cancelled or replaced run are dropped, including after
+    /// the same key has been reused by a new request.
+    #[test]
+    fn deltas_from_a_stale_or_cancelled_run_are_not_queued() {
+        let registry = NodeRegistry::default();
+        let key = ("node".to_owned(), "same".to_owned());
+        let (old_stop, _old_rx) = tokio::sync::watch::channel(false);
+        let (new_stop, new_rx) = tokio::sync::watch::channel(false);
+        let (outbox, mut receiver) = Outbox::detached();
+        let link = Link { id: 1, outbox };
+        registry.lock().inferences.insert(
+            key.clone(),
+            Running {
+                node_id: "node".to_owned(),
+                stop: new_stop.clone(),
+            },
+        );
+        assert_eq!(
+            registry.send_inference_delta(&key, &old_stop, &link, "stale".to_owned()),
+            None
+        );
+        assert!(receiver.try_recv().is_err());
+        assert_eq!(
+            registry.send_inference_delta(&key, &new_stop, &link, "live".to_owned()),
+            Some(true)
+        );
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(crate::ws::Outgoing::Text(text)) if text == "live"
+        ));
+        registry.cancel_inference("node", "same");
+        assert!(registry.lock().inferences.is_empty());
+        assert!(*new_rx.borrow(), "cancellation sets the run's watch flag");
+        assert_eq!(
+            registry.send_inference_delta(&key, &new_stop, &link, "cancelled".to_owned()),
+            None
+        );
+        assert!(receiver.try_recv().is_err());
+    }
+
+    /// An old inference task that was cancelled or lost its link must not
+    /// remove or answer a new request with the same key.
+    #[test]
+    fn a_stale_inference_finish_never_removes_or_answers_a_same_key_replacement() {
+        let registry = NodeRegistry::default();
+        let key = ("node".to_owned(), "same".to_owned());
+        let (old_stop, _old_rx) = tokio::sync::watch::channel(false);
+        let (new_stop, _new_rx) = tokio::sync::watch::channel(false);
+        registry.lock().inferences.insert(
+            key.clone(),
+            Running {
+                node_id: "node".to_owned(),
+                stop: new_stop.clone(),
+            },
+        );
+        let (outbox, mut receiver) = Outbox::detached();
+        let link = Link { id: 1, outbox };
+        registry.finish_inference(&key, &old_stop, &link, model_error("timeout"));
+        assert!(registry.lock().inferences.contains_key(&key));
+        assert!(
+            receiver.try_recv().is_err(),
+            "the stale task queued an event for the replacement"
+        );
+        old_stop.send_replace(true);
+        assert!(*old_stop.borrow(), "the old run is marked cancelled");
+
+        registry.finish_inference(&key, &new_stop, &link, model_error("limit_exceeded"));
+        assert!(!registry.lock().inferences.contains_key(&key));
+        let frame = match receiver.try_recv() {
+            Ok(crate::ws::Outgoing::Text(text)) => text,
+            _ => panic!("the current run did not answer"),
+        };
+        assert!(frame.contains("\"code\":\"limit_exceeded\""), "{frame}");
+        registry.finish_inference(&key, &new_stop, &link, model_error("timeout"));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    /// An old reader task must not claim, remove or answer a same-key
+    /// replacement, and a claimed read ignores a later cancel.
+    #[test]
+    fn a_stale_reader_finish_never_removes_or_answers_a_same_key_replacement() {
+        let registry = NodeRegistry::default();
+        let key = ("node".to_owned(), "same".to_owned());
+        let (old_stop, _old_rx) = tokio::sync::watch::channel(false);
+        let (new_stop, _new_rx) = tokio::sync::watch::channel(false);
+        registry.lock().readers.insert(
+            key.clone(),
+            RunningRead {
+                node_id: "node".to_owned(),
+                stop: new_stop.clone(),
+                claimed: false,
+            },
+        );
+        let (outbox, mut receiver) = Outbox::detached();
+        let link = Link { id: 1, outbox };
+        assert!(!registry.claim_reader(&key, &old_stop));
+        registry.finish_reader(
+            &key,
+            &old_stop,
+            false,
+            &link,
+            Ok(pirc_protocol::ReaderDigest::default()),
+        );
+        assert!(registry.lock().readers.contains_key(&key));
+        assert!(
+            receiver.try_recv().is_err(),
+            "the stale task queued an answer for the replacement"
+        );
+
+        assert!(registry.claim_reader(&key, &new_stop));
+        registry.cancel_reader("node", "same");
+        assert!(!*new_stop.borrow(), "a claimed read is not cancelled");
+        registry.finish_reader(
+            &key,
+            &new_stop,
+            true,
+            &link,
+            Ok(pirc_protocol::ReaderDigest::default()),
+        );
+        assert!(!registry.lock().readers.contains_key(&key));
+        let frame = match receiver.try_recv() {
+            Ok(crate::ws::Outgoing::Text(text)) => text,
+            _ => panic!("the current read did not answer"),
+        };
+        let frame: Value = serde_json::from_str(&frame).unwrap();
+        assert_eq!(frame["type"], "reader_end");
+        assert_eq!(frame["requestId"], "same");
+        assert!(frame["result"].get("ok").is_some(), "{frame}");
+        registry.finish_reader(
+            &key,
+            &new_stop,
+            true,
+            &link,
+            Ok(pirc_protocol::ReaderDigest::default()),
+        );
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_empty_failed_or_aborted_final_uses_the_previous_report_once() {
+        let observed = ObservedUsage(Mutex::new(None));
+        let previous = Usage {
+            input: 1000,
+            output: 1,
+            cache_read: 4000,
+            cache_write: 200,
+            total_tokens: 5201,
+        };
+        let message = |stop: pirc_protocol::StopReason, usage: Usage| AssistantMessage {
+            content: Vec::new(),
+            api: "anthropic-messages".to_owned(),
+            provider: "p".to_owned(),
+            model: "m".to_owned(),
+            usage,
+            stop_reason: stop,
+            error_message: None,
+            timestamp: 1,
+            completed_at: None,
+            canonical_provider: None,
+            response_id: None,
+            response_model: None,
+        };
+        let empty = Usage {
+            input: 0,
+            output: 0,
+            cache_read: 0,
+            cache_write: 0,
+            total_tokens: 0,
+        };
+        for stop in [
+            pirc_protocol::StopReason::Error,
+            pirc_protocol::StopReason::Aborted,
+        ] {
+            observed.set(&previous);
+            let message = message(stop, empty.clone());
+            assert_eq!(carried_usage(&message, &observed), Some(previous.clone()));
+            assert_eq!(carried_usage(&message, &observed), None, "used only once");
+        }
+        // A valid final usage is kept as is and leaves the earlier report.
+        observed.set(&previous);
+        let valid = message(pirc_protocol::StopReason::Aborted, previous.clone());
+        assert_eq!(carried_usage(&valid, &observed), None);
+        assert_eq!(observed.take(), Some(previous.clone()));
+        // A normal stop with no usage is not an aborted/error final.
+        observed.set(&previous);
+        let normal = message(pirc_protocol::StopReason::Stop, empty);
+        assert_eq!(carried_usage(&normal, &observed), None);
+        assert_eq!(observed.take(), Some(previous));
+    }
+
+    #[test]
+    fn observed_usage_keeps_a_report_against_an_empty_partial() {
+        let observed = ObservedUsage(Mutex::new(None));
+        let reported = Usage {
+            input: 1000,
+            output: 1,
+            cache_read: 4000,
+            cache_write: 200,
+            total_tokens: 5201,
+        };
+        observed.set(&reported);
+        observed.set(&Usage {
+            input: 0,
+            output: 0,
+            cache_read: 0,
+            cache_write: 0,
+            total_tokens: 0,
+        });
+        assert_eq!(observed.take(), Some(reported));
+        assert_eq!(observed.take(), None);
+    }
+
     /// A node's `reader_cancel` stops its own read through the read's stop
     /// signal, without aborting it (so that it settles its charge); a read
     /// it does not know of, or another node's, is left alone.
@@ -3087,8 +3651,8 @@ mod tests {
                 (node.to_owned(), id.to_owned()),
                 RunningRead {
                     node_id: node.to_owned(),
-                    task: task.abort_handle(),
                     stop,
+                    claimed: false,
                 },
             );
             stops.push((stopped, task));

@@ -1,7 +1,7 @@
 use crate::outcome::{ErrorKind, LlmError, RunOutcome};
 use crate::runtime::RunRequest;
 use crate::stream::{Emitter, StreamRequest, assistant};
-use pirc_llm_types::{AssistantDelta, AssistantMessage, StopReason};
+use pirc_llm_types::{AssistantDelta, AssistantMessage, StopReason, Usage};
 use tokio::sync::watch;
 
 /// Explicit transport selection. No backend policy or fallback is applied.
@@ -77,8 +77,23 @@ impl Transport {
         &self,
         route: Route,
         request: &RunRequest<'_>,
+        cancel: watch::Receiver<u64>,
+        on_delta: &mut (dyn FnMut(&AssistantDelta, &AssistantMessage) + Send),
+    ) -> RunOutcome {
+        let mut ignore_usage = |_: &Usage| {};
+        self.run_request_with_usage(route, request, cancel, on_delta, &mut ignore_usage)
+            .await
+    }
+
+    /// As [`Transport::run_request`], also reporting every provider usage
+    /// update as soon as it arrives, before any content delta it precedes.
+    pub async fn run_request_with_usage(
+        &self,
+        route: Route,
+        request: &RunRequest<'_>,
         mut cancel: watch::Receiver<u64>,
         on_delta: &mut (dyn FnMut(&AssistantDelta, &AssistantMessage) + Send),
+        on_usage: &mut (dyn FnMut(&Usage) + Send),
     ) -> RunOutcome {
         // A stale generation must not begin an HTTP request, even when the
         // response could complete immediately in the biased select below.
@@ -95,6 +110,7 @@ impl Transport {
         let mut emitter = Emitter {
             cancel: cancel.clone(),
             on_delta,
+            on_usage,
             error: None,
         };
         macro_rules! run {

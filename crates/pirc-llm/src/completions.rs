@@ -1099,7 +1099,12 @@ impl PiRun {
             .is_some_and(|name| name.starts_with("thread."));
         if thread {
             let chunk = json!({ "event": event.event, "data": parsed });
-            return self.chunk(&chunk, pending);
+            let before = self.out.usage.clone();
+            self.chunk(&chunk, pending)?;
+            if self.out.usage != before {
+                emit.usage(&self.out.usage);
+            }
+            return Ok(());
         }
         let error = get(Some(&parsed), "error");
         if truthy(error) {
@@ -1107,12 +1112,17 @@ impl PiRun {
             let message = api_error_message(None, error, None);
             return Err(Failure::Upstream(with_raw_metadata(message, error)));
         }
+        let before = self.out.usage.clone();
         self.chunk(&parsed, pending).inspect_err(|_| {
             emit.record_error(LlmError::diagnostic(
                 ErrorKind::Protocol,
                 parsed.to_string(),
             ))
-        })
+        })?;
+        if self.out.usage != before {
+            emit.usage(&self.out.usage);
+        }
+        Ok(())
     }
 
     fn ensure_text(&mut self, pending: &mut Vec<Pending>) -> usize {

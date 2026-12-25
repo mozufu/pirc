@@ -515,6 +515,7 @@ impl ChatRun {
             usage_out.cache_read = js::to_u64(cached);
             usage_out.cache_write = 0;
             usage_out.total_tokens = js::to_u64(number(get(usage, "total_tokens")));
+            emit.usage(&self.message.usage);
         }
         let choice = get(chunk, "choices")
             .and_then(Value::as_array)
