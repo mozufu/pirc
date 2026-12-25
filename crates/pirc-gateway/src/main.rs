@@ -100,6 +100,7 @@ fn main() -> ExitCode {
         }
     };
     log::init_file(config.log_dir.as_deref(), log::FILE);
+    log::log_panics();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

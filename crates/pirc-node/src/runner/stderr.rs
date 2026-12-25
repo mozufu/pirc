@@ -9,6 +9,7 @@
 use std::sync::LazyLock;
 
 use pirc_agent::redact::redact_secrets;
+use pirc_log::source_path;
 use regex_lite::Regex;
 
 /// The raw bytes kept.
@@ -58,31 +59,6 @@ static DROPPED_INPUT: LazyLock<Regex> =
 static ALLOCATION: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^memory allocation of [0-9]+ bytes failed$"));
 
-/// The path without what names the machine it was built on (a user's home,
-/// a registry checkout).
-fn short_path(path: &str) -> String {
-    if let Some((_, rest)) = path.split_once("/registry/src/") {
-        return rest
-            .split_once('/')
-            .map_or(rest, |(_, file)| file)
-            .to_owned();
-    }
-    if let Some(rest) = path.strip_prefix("/rustc/") {
-        return rest
-            .split_once('/')
-            .map_or(rest, |(_, file)| file)
-            .to_owned();
-    }
-    if !path.starts_with('/') {
-        return path.to_owned();
-    }
-    if let Some(at) = path.rfind("/crates/") {
-        return path[at + 1..].to_owned();
-    }
-    let parts: Vec<&str> = path.split('/').collect();
-    parts[parts.len().saturating_sub(3)..].join("/")
-}
-
 /// A Rust path: `a::b::{{closure}}`, `<T as a::B>::c`. Spaces only between
 /// angle brackets.
 fn symbol(text: &str) -> bool {
@@ -103,7 +79,7 @@ fn panic_location(line: &str) -> Option<String> {
     let found = PANIC.captures(line)?;
     Some(format!(
         "{}:{}:{}",
-        short_path(&found[1]),
+        source_path(&found[1]),
         &found[2],
         &found[3]
     ))
@@ -128,7 +104,7 @@ fn allowed(line: &str, backtrace: &mut bool) -> Option<String> {
             let column = found.get(3).map_or("", |column| column.as_str());
             return Some(format!(
                 "  at {}:{}{column}",
-                short_path(&found[1]),
+                source_path(&found[1]),
                 &found[2]
             ));
         }

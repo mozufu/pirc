@@ -318,6 +318,58 @@ pub fn init_file(dir: Option<&Path>, name: &str) {
     }
 }
 
+/// From now on, a panic of this program is also a line: where it happened,
+/// never its message, which can quote what the program was working on. Rust's
+/// own report still goes to stderr alone.
+pub fn log_panics() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        panic_line(panic.location()).emit();
+    }));
+}
+
+fn panic_line(place: Option<&std::panic::Location<'_>>) -> Line {
+    let line = error_event("panic", "the program panicked");
+    match place {
+        Some(place) => line.field(
+            "at",
+            format!(
+                "{}:{}:{}",
+                source_path(place.file()),
+                place.line(),
+                place.column()
+            ),
+        ),
+        None => line,
+    }
+}
+
+/// A source file's path without what names the machine it was built on (a
+/// user's home, a registry checkout).
+pub fn source_path(path: &str) -> String {
+    if let Some((_, rest)) = path.split_once("/registry/src/") {
+        return rest
+            .split_once('/')
+            .map_or(rest, |(_, file)| file)
+            .to_owned();
+    }
+    if let Some(rest) = path.strip_prefix("/rustc/") {
+        return rest
+            .split_once('/')
+            .map_or(rest, |(_, file)| file)
+            .to_owned();
+    }
+    if !path.starts_with('/') {
+        return path.to_owned();
+    }
+    if let Some(at) = path.rfind("/crates/") {
+        return path[at + 1..].to_owned();
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    parts[parts.len().saturating_sub(3)..].join("/")
+}
+
 /// Wait (briefly) until the lines so far are in the file: before the program
 /// ends.
 pub fn flush() {
@@ -558,5 +610,23 @@ mod tests {
         assert!(limiter.last.len() <= LIMITED_KEYS_MAX + 1);
         assert!(limiter.allow("protocol", "real", minute, start));
         assert!(!limiter.allow("protocol", "real", minute, start));
+    }
+
+    #[test]
+    fn a_panic_is_a_line_with_its_place_and_not_its_message() {
+        log_panics();
+        let captured = capture();
+        let thread = std::thread::spawn(|| panic!("private words of a message"));
+        let line = line!() - 1;
+        assert!(thread.join().is_err());
+        let _ = std::panic::take_hook();
+        let lines = captured.lines();
+        let found = lines
+            .iter()
+            .find(|line| line.contains(r#""event":"panic""#))
+            .expect("a line for the panic");
+        assert!(found.contains(&format!("src/lib.rs:{line}:")), "{found}");
+        assert!(found.contains(r#""level":50"#), "{found}");
+        assert!(!lines.join("\n").contains("private words"));
     }
 }
