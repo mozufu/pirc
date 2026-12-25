@@ -43,8 +43,8 @@ Done. The repository root is the active tree on `main`, tracking `origin/main`. 
 old `.worktrees/flutter-web-parity` checkout was removed after its caches (`target/`,
 `node_modules/`, Flutter/Gradle state, `.pirc/` test tools, `DEPLOY.md`, pending
 snapshots) were moved into the root. The Flutter 0.5 prototype and the design-C
-handoff are archived on branch `archive/flutter-mobile-0.5`; their working copies and
-the October local test environments are outside the repository in `../pirc-legacy/`.
+handoff are no longer kept in the repository; their working copies and the October
+local test environments are outside it in `../pirc-legacy/`.
 The direction-E handoff is in [`docs/design/`](../docs/design/README.md). Branches
 whose commits were all in `main` were deleted.
 

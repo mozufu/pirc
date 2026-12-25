@@ -464,7 +464,8 @@ Marked **done** below; the rest stays for M11.
 
 ## Inherited from the Flutter 0.5 prototype
 
-Branch `archive/flutter-mobile-0.5`, `apps/mobile` and `pirc-mobile-handoff`:
+The prototype (`apps/mobile`) and its handoff (`pirc-mobile-handoff`) are no longer kept in
+the repository. What the client takes over from them:
 
 - Quick-reply overlay above other apps; buttons disabled until state is confirmed;
   answered elsewhere, expired, offline, no-control and unknown-outcome states.
