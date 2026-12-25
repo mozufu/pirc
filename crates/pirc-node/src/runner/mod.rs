@@ -101,6 +101,12 @@ use crate::store::{CommandStatus, RunStatus, RunnerState, Store, UploadKind};
 pub use process::Runner;
 pub use reducer::ReducedState;
 
+/// How long a Stop waits for the agent to clear its queue and abort before
+/// the runner is killed.
+const STOP_UNRESPONSIVE: Duration = Duration::from_secs(10);
+/// How long a Stop waits for the killed runner's exit and bookkeeping.
+const STOP_EXIT_GRACE: Duration = Duration::from_secs(5);
+
 /// Frozen settings for the single first-message command; callers cannot retarget
 /// an existing admission identity by changing its current control lease.
 #[derive(Clone, Debug)]
@@ -835,25 +841,61 @@ impl RunnerManager {
         }
         let outcome: Result<Map<String, Value>, Failure> = async {
             if matches!(payload, CommandPayload::Stop) {
-                node.runners
-                    .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Stopped)
-                    .await;
+                let deadline = tokio::time::Instant::now() + STOP_UNRESPONSIVE;
+                let _ = tokio::time::timeout_at(
+                    deadline,
+                    node.runners
+                        .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Stopped),
+                )
+                .await;
                 let _host_stop = node.host_commands.stop(session_id);
                 runner.cancel_sandbox_requests();
-                let mut clear = Map::new();
-                clear.insert("type".into(), json!("clear_queue"));
-                let cleared = runner.request(clear).await?;
-                if !truthy(cleared.get("success")) {
-                    return Err(Failure::Other(error_text(&cleared, "clear_queue rejected")));
-                }
-                runner.mark_run_stopped();
-                let mut abort = Map::new();
-                abort.insert("type".into(), json!("abort"));
-                let mut response = runner.request(abort).await?;
+                let mut cleared = None;
+                let attempted = tokio::time::timeout_at(deadline, async {
+                    let mut clear = Map::new();
+                    clear.insert("type".into(), json!("clear_queue"));
+                    let answered = runner.request(clear).await?;
+                    if !truthy(answered.get("success")) {
+                        return Err(Failure::Other(error_text(
+                            &answered,
+                            "clear_queue rejected",
+                        )));
+                    }
+                    cleared = answered.get("data").cloned();
+                    runner.mark_run_stopped();
+                    let mut abort = Map::new();
+                    abort.insert("type".into(), json!("abort"));
+                    Ok(runner.request(abort).await?)
+                })
+                .await;
+                let mut response = match attempted {
+                    Ok(result) => result?,
+                    Err(_) => {
+                        // An unresponsive agent must not hold the command lock
+                        // (and with it later sends and deletion). End this
+                        // runner instance only; never look up a newer one.
+                        if runner.alive() {
+                            runner.kill(nix::sys::signal::Signal::SIGKILL);
+                        }
+                        if tokio::time::timeout(STOP_EXIT_GRACE, runner.wait_exited())
+                            .await
+                            .is_err()
+                        {
+                            return Err(Failure::Api(ApiError::runner_unavailable(
+                                "The agent did not stop in time",
+                            )));
+                        }
+                        let mut response = Map::new();
+                        response.insert("type".into(), json!("response"));
+                        response.insert("command".into(), json!("abort"));
+                        response.insert("success".into(), json!(true));
+                        response
+                    }
+                };
                 node.host_commands.wait_session(&node, session_id).await?;
                 let mut data = Map::new();
-                if let Some(cleared) = cleared.get("data") {
-                    data.insert("cleared".into(), cleared.clone());
+                if let Some(cleared) = cleared {
+                    data.insert("cleared".into(), cleared);
                 }
                 response.insert("data".into(), Value::Object(data));
                 Ok(response)

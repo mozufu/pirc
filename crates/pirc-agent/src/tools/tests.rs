@@ -621,6 +621,195 @@ async fn aborts_shell_commands_and_caps_output() {
     assert_eq!(env.exit_code, Some(0));
 }
 
+/// A shell command whose output is also held open by a helper in a session
+/// of its own, blocked on a FIFO. The shell itself exits after the helper
+/// has entered its session and written its pid.
+fn detached_holder_command() -> &'static str {
+    "echo before\n\
+     python3 -c 'import os; os.setsid(); f=open(\"child.pid\", \"w\"); \
+f.write(str(os.getpid())); f.close(); open(\"gate\", \"rb\").read(1)' &\n\
+     while [ ! -s child.pid ]; do sleep 0.01; done\n"
+}
+
+/// Owns the detached helper of one test and always ends it.
+struct DetachedHolder {
+    gate: std::path::PathBuf,
+    pid_file: std::path::PathBuf,
+}
+
+fn process_alive(pid: i32) -> bool {
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None) != Err(nix::errno::Errno::ESRCH)
+}
+
+fn wait_gone(pid: i32, timeout: std::time::Duration) -> bool {
+    let started = std::time::Instant::now();
+    while process_alive(pid) && started.elapsed() < timeout {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    !process_alive(pid)
+}
+
+impl DetachedHolder {
+    fn new(dir: &str) -> Self {
+        let gate = std::path::Path::new(dir).join("gate");
+        let pid_file = std::path::Path::new(dir).join("child.pid");
+        nix::unistd::mkfifo(&gate, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+        Self { gate, pid_file }
+    }
+    fn pid(&self) -> Option<i32> {
+        std::fs::read_to_string(&self.pid_file)
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+    fn release_gate(&self, timeout: std::time::Duration) {
+        let started = std::time::Instant::now();
+        while started.elapsed() < timeout {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut options = std::fs::OpenOptions::new();
+            let options = options.write(true).custom_flags(nix::libc::O_NONBLOCK);
+            if let Ok(mut gate) = options.open(&self.gate)
+                && std::io::Write::write_all(&mut gate, b"go\n").is_ok()
+            {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    /// Lets the blocked reader finish and checks that it is gone.
+    fn finish(&self) {
+        let pid = self.pid().expect("the detached helper wrote its pid");
+        assert!(process_alive(pid), "the detached helper exited early");
+        self.release_gate(std::time::Duration::from_secs(5));
+        assert!(
+            wait_gone(pid, std::time::Duration::from_secs(5)),
+            "the detached helper was not cleaned up"
+        );
+    }
+}
+
+impl Drop for DetachedHolder {
+    fn drop(&mut self) {
+        let Some(pid) = self.pid() else {
+            return;
+        };
+        if !process_alive(pid) {
+            return;
+        }
+        self.release_gate(std::time::Duration::from_millis(200));
+        if !wait_gone(pid, std::time::Duration::from_millis(200)) {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+            let _ = wait_gone(pid, std::time::Duration::from_secs(5));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_timed_out_shell_run_is_bounded_when_a_detached_reader_holds_its_output() {
+    let f = Fixture::new();
+    let ws = f.ws();
+    let holder = DetachedHolder::new(&ws);
+    let shell = bash();
+    let never = AbortSignal::never();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(9), async {
+        let run = run_shell(
+            &shell,
+            detached_holder_command(),
+            ShellOptions {
+                cwd: &ws,
+                env: &[],
+                timeout_ms: 2_000,
+                max_bytes: 1000,
+                signal: &never,
+                on_output: None,
+            },
+        );
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                result = &mut run => {
+                    panic!("the shell run ended before its helper started: {result:?}");
+                }
+                () = tokio::time::sleep(std::time::Duration::from_millis(10)) => {
+                    if holder.pid().is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        run.await
+    })
+    .await
+    .expect("the time limit ends the run although a detached reader holds the output")
+    .unwrap();
+    assert!(
+        process_alive(holder.pid().unwrap()),
+        "the detached reader must survive the command's process group"
+    );
+    holder.finish();
+    assert!(result.timed_out);
+    assert_eq!(result.exit_code, None);
+    assert!(result.output.contains("before"), "{}", result.output);
+}
+
+#[tokio::test]
+async fn an_aborted_shell_run_is_bounded_when_a_detached_reader_holds_its_output() {
+    let f = Fixture::new();
+    let ws = f.ws();
+    let holder = DetachedHolder::new(&ws);
+    let shell = bash();
+    let controller = AbortController::new();
+    let signal = controller.signal();
+    let local = tokio::task::LocalSet::new();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(9),
+        local.run_until(async {
+            let run = run_shell(
+                &shell,
+                detached_holder_command(),
+                ShellOptions {
+                    cwd: &ws,
+                    env: &[],
+                    timeout_ms: 60_000,
+                    max_bytes: 1000,
+                    signal: &signal,
+                    on_output: None,
+                },
+            );
+            tokio::pin!(run);
+            loop {
+                tokio::select! {
+                    result = &mut run => {
+                        panic!("the shell run ended before its Stop: {result:?}");
+                    }
+                    () = tokio::time::sleep(std::time::Duration::from_millis(10)) => {
+                        if holder.pid().is_some() {
+                            break;
+                        }
+                    }
+                }
+            }
+            controller.abort();
+            run.await
+        }),
+    )
+    .await
+    .expect("Stop ends the run although a detached reader holds the output")
+    .unwrap();
+    assert!(
+        process_alive(holder.pid().unwrap()),
+        "the detached reader must survive the command's process group"
+    );
+    holder.finish();
+    assert!(result.aborted);
+    assert_eq!(result.exit_code, None);
+    assert!(result.output.contains("before"), "{}", result.output);
+}
+
 #[tokio::test]
 async fn dropping_a_shell_run_kills_its_process_group() {
     let f = Fixture::new();

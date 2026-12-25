@@ -16,6 +16,10 @@ use super::result_schema::{bool_, fields, int, nullable, str_};
 use super::{ToolContext, ToolResult, ToolSpec, optional_number, require_string, spec_tool, typed};
 use crate::signal::AbortSignal;
 
+/// How long output is still read after the shell's process group was killed:
+/// a process that left the group may hold the pipes open forever.
+const KILL_DRAIN: Duration = Duration::from_secs(2);
+
 /// Typed result of a shell command (`SHELL_RESULT`; `bash`, `unsandboxed_bash`).
 pub fn shell_result_schema() -> Value {
     fields(
@@ -203,6 +207,7 @@ pub async fn run_shell(
     let mut timed_out = false;
     let mut aborted = false;
     let mut kill_at: Option<Instant> = None;
+    let mut drain_at: Option<Instant> = None;
     // An already aborted signal fires no listener (`addEventListener`).
     let mut listening = !options.signal.aborted();
     let timer = sleep(Duration::from_millis(options.timeout_ms.max(1)));
@@ -212,9 +217,14 @@ pub async fn run_shell(
     let mut out_buffer = vec![0u8; 65_536];
     let mut err_buffer = vec![0u8; 65_536];
     let mut status: Option<i32> = None;
-    let stop = |kill_at: &mut Option<Instant>| {
+    let stop = |kill_at: &mut Option<Instant>, drain_at: &mut Option<Instant>| {
+        if drain_at.is_some() {
+            return;
+        }
         kill_group(pid, Signal::SIGTERM);
-        *kill_at = Some(Instant::now() + Duration::from_secs(1));
+        if kill_at.is_none() {
+            *kill_at = Some(Instant::now() + Duration::from_secs(1));
+        }
     };
     while stdout.is_some() || stderr.is_some() || status.is_none() {
         let mut chunk: Option<(bool, usize)> = None;
@@ -232,8 +242,10 @@ pub async fn run_shell(
                 }
             }
             // The shell's status counts once both pipes are drained, like
-            // `await child.exited` after the pumps.
-            exit = child.wait(), if status.is_none() && stdout.is_none() && stderr.is_none() => {
+            // `await child.exited` after the pumps; after the group is killed,
+            // wait even while a process outside the group holds them.
+            exit = child.wait(), if status.is_none()
+                && (drain_at.is_some() || (stdout.is_none() && stderr.is_none())) => {
                 status = Some(match exit {
                     Ok(exit) => exit_code(exit),
                     Err(_) => -1,
@@ -242,16 +254,22 @@ pub async fn run_shell(
             () = &mut timer, if timer_armed => {
                 timer_armed = false;
                 timed_out = true;
-                stop(&mut kill_at);
+                stop(&mut kill_at, &mut drain_at);
             }
             () = options.signal.cancelled(), if listening => {
                 listening = false;
                 aborted = true;
-                stop(&mut kill_at);
+                stop(&mut kill_at, &mut drain_at);
             }
             () = async { sleep_until(kill_at.expect("a kill deadline")).await }, if kill_at.is_some() => {
                 kill_at = None;
                 kill_group(pid, Signal::SIGKILL);
+                drain_at = Some(Instant::now() + KILL_DRAIN);
+            }
+            () = async { sleep_until(drain_at.expect("a drain deadline")).await }, if drain_at.is_some() => {
+                // A process outside the group still holds the pipes; report
+                // what was read rather than waiting for its end.
+                break;
             }
         }
         if let Some((is_stdout, n)) = chunk {

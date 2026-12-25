@@ -37,6 +37,41 @@ fn register(f: &Fixture) -> (Arc<Runner>, mpsc::UnboundedReceiver<Outbound>) {
     f.node.runners.lock().runners.insert(row.id, runner.clone());
     (runner, lines)
 }
+
+/// Registers a runner whose agent is the real process `pid` (a process-group
+/// leader); the caller answers or leaves its RPC lines unanswered.
+fn register_process(f: &Fixture, pid: u32) -> (Arc<Runner>, mpsc::UnboundedReceiver<Outbound>) {
+    let row = f.node.db.lock().get_session(&f.current).unwrap();
+    let (stdin, lines) = mpsc::unbounded_channel();
+    let runner = Arc::new(Runner {
+        node: Arc::downgrade(&f.node),
+        session_id: row.id.clone(),
+        workspace: f.node.db.lock().get_workspace(&row.workspace_id).unwrap(),
+        mode: f.mode.clone(),
+        epoch: row.runner_epoch,
+        pid: Some(pid),
+        prepared: Prepared::new(
+            PathBuf::new(),
+            vec![],
+            vec![],
+            Default::default(),
+            vec![],
+            None,
+            || {},
+        ),
+        persistence: None,
+        inference: None,
+        launch: None,
+        stdin,
+        inner: Mutex::default(),
+        view: Mutex::default(),
+        reaped: AtomicBool::new(false),
+        exited: watch::channel(false).0,
+    });
+    f.node.runners.lock().runners.insert(row.id, runner.clone());
+    (runner, lines)
+}
+
 fn receive(f: &Fixture, id: &str, payload: &CommandPayload) {
     let json = serde_json::to_value(payload).unwrap();
     f.node
@@ -1590,5 +1625,110 @@ async fn a_clean_run_after_a_stopped_run_still_succeeds() {
         (next_run.as_str(), RunStatus::Succeeded)
     );
     runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn stop_kills_an_unresponsive_runner_after_ten_seconds_without_replacing_it() {
+    let f = Fixture::new().await;
+    let mut child = tokio::process::Command::new("/bin/sh")
+        .args(["-c", "sleep 60"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = child.id().unwrap();
+    let (runner, mut lines) = register_process(&f, pid);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let run = f.node.db.lock().create_run(&f.current).unwrap();
+    f.node
+        .db
+        .lock()
+        .update_run(&run, RunStatus::Running, None)
+        .unwrap();
+    runner.set_run(&run);
+    let waiting = runner.clone();
+    let waiter = tokio::spawn(async move {
+        use std::os::unix::process::ExitStatusExt;
+        let status = child.wait().await.ok();
+        waiting.reaped.store(true, Ordering::Release);
+        waiting.exit(
+            status.and_then(|status| status.code()),
+            status
+                .and_then(|status| status.signal())
+                .map(|signal| signal.to_string()),
+        );
+    });
+    receive(&f, "stop-unresponsive", &CommandPayload::Stop);
+    let stop = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "stop-unresponsive",
+                    &CommandPayload::Stop,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let clear = next(&mut lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(
+        &runner,
+        &clear,
+        json!({"success": true, "data": {"steering": ["queued"], "followUp": []}}),
+    );
+    let abort = next(&mut lines).await;
+    assert_eq!(abort["type"], "abort");
+    tokio::time::pause();
+    tokio::task::yield_now().await;
+    assert!(!stop.is_finished());
+    tokio::time::advance(Duration::from_secs(9)).await;
+    assert!(
+        !stop.is_finished(),
+        "Stop ended before the ten-second limit"
+    );
+    tokio::time::advance(Duration::from_secs(2)).await;
+    tokio::time::resume();
+    let response = tokio::time::timeout(Duration::from_secs(5), stop)
+        .await
+        .expect("Stop ends a runner unresponsive for ten seconds")
+        .unwrap()
+        .unwrap();
+    waiter.await.unwrap();
+    assert_eq!(response.get("success"), Some(&json!(true)));
+    assert_eq!(
+        response.get("data"),
+        Some(&json!({"cleared": {"steering": ["queued"], "followUp": []}}))
+    );
+    {
+        let db = f.node.db.lock();
+        assert_eq!(
+            db.get_command("stop-unresponsive").unwrap().status,
+            CommandStatus::Accepted
+        );
+        assert_eq!(
+            db.latest_run(&f.current).unwrap().unwrap().status,
+            RunStatus::Interrupted
+        );
+    }
+    assert!(
+        f.node.runners.get(&f.current).is_none(),
+        "Stop must not start another runner"
+    );
+    assert!(!f.node.runners.may_be_alive(&f.current));
+    assert!(!f.node.runners.is_starting(&f.current));
+    f.node.runners.stop_session(&f.current).await.unwrap();
     f.node.close().await;
 }
