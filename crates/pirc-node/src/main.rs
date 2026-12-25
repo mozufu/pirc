@@ -1,6 +1,6 @@
 //! `pirc-node`: the coding node (no subcommand), the chat node (`chat`),
 //! and the internal subcommands its agents and sandbox run (`agent`,
-//! `claude`, `claude-permission`, `ptc-guest`, `sandbox-bridge`). See
+//! `claude`, `claude-permission`, `antigravity`, `ptc-guest`, `sandbox-bridge`). See
 //! `pirc_node` for the modules.
 
 use std::process::ExitCode;
@@ -21,6 +21,16 @@ fn main() -> ExitCode {
         Command::Agent(args) => pirc_agent::run_agent(args),
         Command::Claude(args) => pirc_agent::claude_code::run(args),
         Command::ClaudePermission(args) => pirc_agent::claude_code::permission::run(args),
+        Command::Antigravity(args) => {
+            if args
+                .first()
+                .is_some_and(|word| pirc_node::antigravity::is_command(word))
+            {
+                pirc_node::antigravity::command(&args)
+            } else {
+                pirc_agent::antigravity::run(args)
+            }
+        }
         Command::PtcGuest => pirc_ptc::guest::run(),
         Command::SandboxBridge(args) => pirc_node::sandbox::bridge::run(args),
         Command::Unknown(command) => {

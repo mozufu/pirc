@@ -58,6 +58,7 @@
 //! and state inside a writable path (the temp parent too, on a backend
 //! that does not keep writes out of it).
 
+pub mod antigravity;
 pub mod bridge;
 pub mod claude;
 mod common;
@@ -193,6 +194,18 @@ pub trait Sandbox: Send + Sync {
         _args: Vec<String>,
     ) -> BoxFuture<'_, ApiResult<Prepared>> {
         Box::pin(async { Err(claude::unsupported()) })
+    }
+
+    /// [`Sandbox::prepare`] for an Antigravity conversation: the agent's
+    /// `antigravity` subcommand with `args`, and what `access` changes. The
+    /// native sandboxes have it; no other session's sandbox changes.
+    fn prepare_antigravity(
+        &self,
+        _input: PrepareInput,
+        _access: antigravity::AntigravityAccess,
+        _args: Vec<String>,
+    ) -> BoxFuture<'_, ApiResult<Prepared>> {
+        Box::pin(async { Err(antigravity::unsupported()) })
     }
 
     /// `input.command` read-only and without network, or 503

@@ -116,6 +116,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             crate::session_creation::internal,
         ),
         get("/api/claude-code", crate::claude_code::status_route),
+        get("/api/antigravity", crate::antigravity::status_route),
         get(
             "/api/session-creations/capabilities",
             crate::session_creation::capabilities,
@@ -1053,14 +1054,13 @@ fn next_agent_settings(
     let config =
         pirc_agent::config::load_agent_config(&root.to_string_lossy(), node.models.current(), &env)
             .ok()?;
-    if crate::claude_code::runs(&session.private_session_path) {
+    if let Some(program) = crate::external::External::of_session(&session.private_session_path) {
         // "Ask" unless the user chose full access here.
         let chosen = pirc_agent::auto_mode::recorded_approval_mode(branch)
             .filter(|mode| *mode == pirc_agent::auto_mode::ApprovalMode::FullAccess)
             .unwrap_or(pirc_agent::auto_mode::ApprovalMode::ReadOnly);
         return Some(json!({
-            "model": { "provider": pirc_protocol::claude_code::PROVIDER,
-                "id": pirc_protocol::claude_code::MODEL },
+            "model": { "provider": program.provider(), "id": program.model() },
             "thinkingLevel": "off",
             "approvalMode": chosen.as_str(),
             "defaultApprovalMode": pirc_agent::auto_mode::ApprovalMode::ReadOnly.as_str(),

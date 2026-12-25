@@ -95,6 +95,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
 use crate::error::{ApiError, ApiResult};
+use crate::external::External;
 use crate::services::{Node, WeakNode};
 use crate::store::{CommandStatus, RunStatus, RunnerState, Store, UploadKind};
 pub use process::Runner;
@@ -627,9 +628,9 @@ impl RunnerManager {
             Some(lock.lock().await)
         };
         let node = self.node()?;
-        let claude = initial.is_some_and(|settings| {
-            pirc_protocol::claude_code::is_reference(&settings.provider, &settings.model_id)
-        });
+        // The installed program the conversation is to run, if not the agent.
+        let external = initial
+            .and_then(|settings| External::of_reference(&settings.provider, &settings.model_id));
         // A plain Stop may come from any of the owner's clients without the
         // control lease (plans/roadmap.md M4 step 13); the Gateway has already
         // checked who is asking. Everything else, a stop of a transition
@@ -651,19 +652,15 @@ impl RunnerManager {
             crate::command_environment::require_current(&node, session_id, command_id, lease)
                 .await?;
         }
-        // The choice of Claude Code is recorded before the first runner starts.
-        if claude {
+        // The choice of a program is recorded before the first runner starts.
+        if let Some(program) = external {
             let other = self
                 .get(session_id)
-                .is_some_and(|runner| runner.alive() && !runner.claude());
+                .is_some_and(|runner| runner.alive() && runner.external() != Some(program));
             let chosen = if other {
-                Err(ApiError::new(
-                    409,
-                    "claude_code_unavailable",
-                    "This conversation already has a model",
-                ))
+                Err(program.unavailable("This conversation already has a model"))
             } else {
-                crate::claude_code::choose(&node, session_id)
+                program.choose(&node, session_id)
             };
             if let Err(error) = chosen {
                 node.db.lock().update_command(
@@ -735,8 +732,8 @@ impl RunnerManager {
                 let mut commands = vec![
                     json!({"type":"set_model","provider":settings.provider,"modelId":settings.model_id}),
                 ];
-                // Claude Code has no thinking level of pirc's.
-                if !claude {
+                // An installed program has no thinking level of pirc's.
+                if external.is_none() {
                     commands.push(json!({"type":"set_thinking_level","level":settings.thinking}));
                 }
                 for rpc in commands {
@@ -980,12 +977,8 @@ impl RunnerManager {
         lease: (&str, i64),
         command_id: &str,
     ) -> ApiResult<Arc<Runner>> {
-        if runner.claude() {
-            return Err(ApiError::new(
-                409,
-                "claude_code_unsupported",
-                "A Claude Code conversation cannot be edited or branched",
-            ));
+        if let Some(program) = runner.external() {
+            return Err(program.refuses("cannot be edited or branched"));
         }
         let session_id = runner.session_id.clone();
         let busy = || {
@@ -1098,14 +1091,10 @@ impl RunnerManager {
         let _command = lock.lock().await;
         let node = self.node()?;
         let session = node.db.lock().get_session(session_id)?;
-        // Nothing from outside wakes a Claude Code conversation: not a
-        // schedule, a pot or delegated work.
-        if crate::claude_code::runs(&session.private_session_path) {
-            return Err(ApiError::new(
-                409,
-                "claude_code_unsupported",
-                "A Claude Code conversation takes no delivered work",
-            ));
+        // Nothing from outside wakes a conversation that runs an installed
+        // program: not a schedule, a pot or delegated work.
+        if let Some(program) = External::of_session(&session.private_session_path) {
+            return Err(program.refuses("takes no delivered work"));
         }
         let runner = self.ensure(session_id).await?;
         node.db.lock().require_session_available(session_id)?;
@@ -1257,6 +1246,12 @@ impl RunnerManager {
     }
 }
 
+/// What the runner of an installed program's conversation is started with.
+enum Launch {
+    Claude(crate::claude_code::Launch),
+    Antigravity(crate::antigravity::Launch),
+}
+
 fn branch_state_busy(data: &Value) -> bool {
     // Fail closed if an old agent does not provide the idle-state fields.
     data.get("isStreaming").and_then(Value::as_bool) != Some(false)
@@ -1303,27 +1298,37 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
             session.owner_user.as_deref().unwrap_or_default(),
         )
         .await?;
-        // A conversation that runs Claude Code gets the adapter in place of
-        // the agent, and none of what only the agent reads.
-        let claude = crate::claude_code::runs(&session.private_session_path);
-        let launch = if claude {
-            crate::claude_code::require_work(node, session_id, &mode)?;
+        // A conversation that runs an installed program gets the adapter in
+        // place of the agent, and none of what only the agent reads.
+        let external = External::of_session(&session.private_session_path);
+        if let Some(program) = external {
+            program.require_work(node, session_id, &mode)?;
             if recovery.is_some() {
-                return Err(ApiError::new(
-                    409,
-                    "claude_code_unavailable",
-                    "A recovery continuation cannot run Claude Code",
-                ));
+                return Err(program.unavailable(format!(
+                    "A recovery continuation cannot run {}",
+                    program.name()
+                )));
             }
-            Some(crate::claude_code::launch(
+        }
+        // No check of Antigravity's sign-in runs beside its start.
+        let _check = match external {
+            Some(External::Antigravity) => Some(crate::antigravity::starting().await),
+            _ => None,
+        };
+        let launch = match external {
+            Some(External::ClaudeCode) => Some(Launch::Claude(crate::claude_code::launch(
                 node,
                 Path::new(&session.private_session_path),
                 &root,
-            )?)
-        } else {
-            None
+            )?)),
+            Some(External::Antigravity) => Some(Launch::Antigravity(crate::antigravity::launch(
+                node,
+                Path::new(&session.private_session_path),
+                &root,
+            )?)),
+            None => None,
         };
-        let ledger = if recovery.is_none() && !claude {
+        let ledger = if recovery.is_none() && external.is_none() {
             workspace_ledger(node, &workspace, &root).await
         } else {
             None
@@ -1370,10 +1375,23 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
             }
         };
         let prepared = match launch {
-            Some(launch) => {
+            Some(Launch::Claude(launch)) => {
                 let mut prepared = node
                     .sandbox
                     .prepare_claude(input, launch.access, Vec::new())
+                    .await?;
+                prepared.env.extend(launch.env);
+                prepared
+            }
+            Some(Launch::Antigravity(launch)) => {
+                // Its requests go to Google, not to pirc's inference.
+                let input = crate::sandbox::PrepareInput {
+                    inference_socket: None,
+                    ..input
+                };
+                let mut prepared = node
+                    .sandbox
+                    .prepare_antigravity(input, launch.access, Vec::new())
                     .await?;
                 prepared.env.extend(launch.env);
                 prepared

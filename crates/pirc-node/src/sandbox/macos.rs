@@ -486,6 +486,125 @@ fn internal(what: &str, error: impl std::fmt::Display) -> ApiError {
     ApiError::internal()
 }
 
+impl MacSandbox {
+    /// A session's sandbox around `agent`, with what an Antigravity
+    /// conversation changes.
+    async fn prepare_agent(
+        &self,
+        input: PrepareInput,
+        agent: Vec<OsString>,
+        antigravity: Option<super::antigravity::AntigravityAccess>,
+    ) -> ApiResult<Prepared> {
+        let Session {
+            tmp,
+            mut policy,
+            warnings,
+        } = common::spawn_session(&self.config, &self.env, &self.node_tmp, &input).await?;
+        self.require(&tmp).await?;
+        // Before the profile and the proxy's allowlist are built from it.
+        let keychain_closed = antigravity.is_some();
+        if let Some(access) = antigravity {
+            access.apply(
+                &mut policy,
+                &self.env.home().display().to_string(),
+                nix::unistd::getuid().as_raw(),
+                true,
+            );
+        }
+        let (listener, port) = match ProxyListener::loopback().await {
+            Ok(bound) => bound,
+            Err(error) => {
+                Session::remove_tmp(&tmp);
+                return Err(internal("cannot start the sandbox proxy", error));
+            }
+        };
+        let tag = self.log_tag(&agent);
+        let built = (|| {
+            let (tmp_text, home) = (text(&tmp)?, self.home()?);
+            let socket_dir = input.inference_socket.as_deref().and_then(Path::parent);
+            let extra: Vec<&Path> = [&*input.workspace_root, &input.session_dir, &tmp]
+                .into_iter()
+                .chain(input.inference_socket.as_deref())
+                .chain(socket_dir)
+                .chain(input.protected_paths.iter().map(PathBuf::as_path))
+                .collect();
+            let literal_roots = self.own_paths(&home, &extra)?;
+            let (parent, own) = temp_parent(&tmp)?;
+            let profile = policy_profile(
+                &policy,
+                &Settings {
+                    cwd: &text(&input.workspace_root)?,
+                    home: &home,
+                    proxy_port: Some(port),
+                    allow_pty: true,
+                    log_tag: &tag,
+                    readonly: input.recovery.is_some(),
+                    literal_roots: &literal_roots,
+                    temp_parent: Some(TempParent {
+                        parent: &parent,
+                        own: &own,
+                    }),
+                },
+            )?;
+            let profile = if keychain_closed {
+                profile + super::antigravity::KEYCHAIN_CLOSED
+            } else {
+                profile
+            };
+            Ok::<_, String>((profile, tmp_text))
+        })();
+        let (profile, tmp_text) = match built {
+            Ok(built) => built,
+            Err(error) => {
+                Session::remove_tmp(&tmp);
+                return Err(internal(
+                    "cannot build the session's Seatbelt profile",
+                    error,
+                ));
+            }
+        };
+        let allowlist = Arc::new(Allowlist::new(
+            policy.network.allowed_domains.clone(),
+            policy.network.denied_domains.clone(),
+        ));
+        let auth = Arc::new(ProxyAuth::generate());
+        let env = sandbox_env(
+            &tmp_text,
+            Some((port, &auth)),
+            policy.network.allow_local_binding,
+        );
+        let proxy = match self.network.start(
+            &input.session_id,
+            listener,
+            allowlist.clone(),
+            auth,
+            self.connections.clone(),
+        ) {
+            Ok(lease) => lease,
+            Err(error) => {
+                Session::remove_tmp(&tmp);
+                return Err(error);
+            }
+        };
+        Ok(Prepared::new(
+            PathBuf::from(SANDBOX_EXEC),
+            exec_args(profile, agent),
+            env,
+            policy,
+            warnings,
+            Some(Box::new(MacControl {
+                allowlist,
+                authority: proxy.authority(),
+            })),
+            move || {
+                drop(proxy);
+                Session::remove_tmp(&tmp);
+            },
+        )
+        .with_recovery(input.recovery))
+    }
+}
+
 impl Sandbox for MacSandbox {
     fn network_scopes(&self) -> Option<&proxy::Scopes> {
         Some(&self.network)
@@ -495,102 +614,28 @@ impl Sandbox for MacSandbox {
     }
 
     fn prepare(&self, input: PrepareInput) -> BoxFuture<'_, ApiResult<Prepared>> {
-        Box::pin(async move {
-            let Session {
-                tmp,
-                policy,
-                warnings,
-            } = common::spawn_session(&self.config, &self.env, &self.node_tmp, &input).await?;
-            self.require(&tmp).await?;
-            let (listener, port) = match ProxyListener::loopback().await {
-                Ok(bound) => bound,
-                Err(error) => {
-                    Session::remove_tmp(&tmp);
-                    return Err(internal("cannot start the sandbox proxy", error));
-                }
-            };
-            let mut agent: Vec<OsString> = vec![self.config.agent_command.clone().into()];
-            agent.extend(self.config.agent_args.iter().map(OsString::from));
-            let tag = self.log_tag(&agent);
-            let built = (|| {
-                let (tmp_text, home) = (text(&tmp)?, self.home()?);
-                let socket_dir = input.inference_socket.as_deref().and_then(Path::parent);
-                let extra: Vec<&Path> = [&*input.workspace_root, &input.session_dir, &tmp]
-                    .into_iter()
-                    .chain(input.inference_socket.as_deref())
-                    .chain(socket_dir)
-                    .chain(input.protected_paths.iter().map(PathBuf::as_path))
-                    .collect();
-                let literal_roots = self.own_paths(&home, &extra)?;
-                let (parent, own) = temp_parent(&tmp)?;
-                let profile = policy_profile(
-                    &policy,
-                    &Settings {
-                        cwd: &text(&input.workspace_root)?,
-                        home: &home,
-                        proxy_port: Some(port),
-                        allow_pty: true,
-                        log_tag: &tag,
-                        readonly: input.recovery.is_some(),
-                        literal_roots: &literal_roots,
-                        temp_parent: Some(TempParent {
-                            parent: &parent,
-                            own: &own,
-                        }),
-                    },
-                )?;
-                Ok::<_, String>((profile, tmp_text))
-            })();
-            let (profile, tmp_text) = match built {
-                Ok(built) => built,
-                Err(error) => {
-                    Session::remove_tmp(&tmp);
-                    return Err(internal(
-                        "cannot build the session's Seatbelt profile",
-                        error,
-                    ));
-                }
-            };
-            let allowlist = Arc::new(Allowlist::new(
-                policy.network.allowed_domains.clone(),
-                policy.network.denied_domains.clone(),
-            ));
-            let auth = Arc::new(ProxyAuth::generate());
-            let env = sandbox_env(
-                &tmp_text,
-                Some((port, &auth)),
-                policy.network.allow_local_binding,
-            );
-            let proxy = match self.network.start(
-                &input.session_id,
-                listener,
-                allowlist.clone(),
-                auth,
-                self.connections.clone(),
-            ) {
-                Ok(lease) => lease,
-                Err(error) => {
-                    Session::remove_tmp(&tmp);
-                    return Err(error);
-                }
-            };
-            Ok(Prepared::new(
-                PathBuf::from(SANDBOX_EXEC),
-                exec_args(profile, agent),
-                env,
-                policy,
-                warnings,
-                Some(Box::new(MacControl {
-                    allowlist,
-                    authority: proxy.authority(),
-                })),
-                move || {
-                    drop(proxy);
-                    Session::remove_tmp(&tmp);
-                },
-            )
-            .with_recovery(input.recovery))
-        })
+        let mut agent: Vec<OsString> = vec![self.config.agent_command.clone().into()];
+        agent.extend(self.config.agent_args.iter().map(OsString::from));
+        Box::pin(self.prepare_agent(input, agent, None))
+    }
+
+    fn prepare_antigravity(
+        &self,
+        input: PrepareInput,
+        access: super::antigravity::AntigravityAccess,
+        args: Vec<String>,
+    ) -> BoxFuture<'_, ApiResult<Prepared>> {
+        // It is the agent executable's own subcommand.
+        if self.config.agent_args.first().is_none_or(|a| a != "agent") {
+            return Box::pin(async { Err(super::antigravity::unsupported()) });
+        }
+        let mut agent: Vec<OsString> = vec![
+            self.config.agent_command.clone().into(),
+            "antigravity".into(),
+        ];
+        agent.extend(self.config.agent_args.iter().skip(1).map(OsString::from));
+        agent.extend(args.into_iter().map(OsString::from));
+        Box::pin(self.prepare_agent(input, agent, Some(access)))
     }
 
     fn prepare_readonly(&self, input: ReadonlyInput) -> BoxFuture<'_, ApiResult<Prepared>> {

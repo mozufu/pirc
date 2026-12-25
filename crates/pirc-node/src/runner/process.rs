@@ -24,6 +24,7 @@ use pirc_agent::features::memory::workspace::WorkspaceLedger;
 use super::framing::{JsonlParser, line};
 use super::reducer::ReducedState;
 use crate::error::{ApiError, ApiResult};
+use crate::external::External;
 use crate::sandbox::Prepared;
 use crate::services::{Node, WeakNode};
 use crate::store::{RunStatus, RunnerState, SessionRow, Store, Workspace};
@@ -126,12 +127,16 @@ fn thrown(error: ApiError) -> String {
 }
 
 impl Runner {
-    /// Whether this runner is the Claude Code adapter's.
-    pub(super) fn claude(&self) -> bool {
+    /// The installed program whose adapter this runner is, if not the agent.
+    pub(super) fn external(&self) -> Option<External> {
         self.prepared
             .env
             .iter()
-            .any(|(name, _)| name == pirc_agent::claude_code::PROGRAM_ENV)
+            .find_map(|(name, _)| match name.as_str() {
+                pirc_agent::claude_code::PROGRAM_ENV => Some(External::ClaudeCode),
+                pirc_agent::antigravity::PROGRAM_ENV => Some(External::Antigravity),
+                _ => None,
+            })
     }
 
     pub(crate) fn mode_snapshot(&self) -> &pirc_protocol::Mode {
@@ -928,9 +933,9 @@ impl Runner {
                     .get("toolName")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown_tool");
-                // The agent's own file tools report what they change; Claude
-                // Code's do not.
-                let reported = matches!(tool, "write" | "edit") && !self.claude();
+                // The agent's own file tools report what they change; an
+                // installed program's do not.
+                let reported = matches!(tool, "write" | "edit") && self.external().is_none();
                 if !reported
                     && !matches!(tool, "read" | "ls" | "find" | "grep")
                     && let Some(capture) = &node.checkpoints
@@ -1745,6 +1750,10 @@ mod memory_concurrency_tests {
 #[cfg(test)]
 #[path = "admission_tests.rs"]
 mod admission_tests;
+
+#[cfg(test)]
+#[path = "antigravity_tests.rs"]
+mod antigravity_tests;
 
 #[cfg(test)]
 #[path = "claude_code_tests.rs"]

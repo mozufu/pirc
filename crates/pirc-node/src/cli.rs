@@ -10,6 +10,9 @@ use crate::sandbox::BRIDGE_SUBCOMMAND;
 pub const USAGE: &str = "Usage: pirc-node [chat] [--help | --version]
 
 Starts the coding node with no arguments, or the chat node with `chat`.
+
+`pirc-node antigravity login|logout|status` manages the sign-in of Antigravity
+conversations, in a terminal of the node's account.
 ";
 
 /// What the arguments ask for.
@@ -26,6 +29,9 @@ pub enum Command {
     Claude(Vec<String>),
     /// Internal: the permission server Claude Code runs.
     ClaudePermission(Vec<String>),
+    /// The adapter of an Antigravity conversation or its probe (internal), or
+    /// the user's `login`, `logout` and `status`, with their arguments.
+    Antigravity(Vec<String>),
     /// Internal: one `ptc` script's QuickJS process.
     PtcGuest,
     /// Internal: the native sandbox's in-sandbox bridge, with its arguments.
@@ -48,6 +54,7 @@ pub fn parse(args: Vec<String>) -> Command {
             arg == "agent"
                 || arg == "claude"
                 || arg == "claude-permission"
+                || arg == "antigravity"
                 || arg == BRIDGE_SUBCOMMAND
         })
     {
@@ -70,6 +77,7 @@ pub fn parse(args: Vec<String>) -> Command {
         "agent" => Command::Agent(args.collect()),
         "claude" => Command::Claude(args.collect()),
         "claude-permission" => Command::ClaudePermission(args.collect()),
+        "antigravity" => Command::Antigravity(args.collect()),
         "ptc-guest" => Command::PtcGuest,
         name if name == BRIDGE_SUBCOMMAND => Command::SandboxBridge(args.collect()),
         _ => Command::Unknown(command),

@@ -46,6 +46,7 @@
 //! [`services::Node`]; agent-visible and client-visible texts are TS's.
 
 pub mod agent_gateway;
+pub mod antigravity;
 pub mod app;
 pub mod branch_cache;
 pub mod browser;
@@ -58,6 +59,7 @@ pub mod command_environment;
 pub mod error;
 pub mod events;
 pub mod execution_fences;
+pub mod external;
 pub mod grants;
 mod host_commands;
 pub mod inference;

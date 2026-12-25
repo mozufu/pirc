@@ -8,57 +8,46 @@
 //! file: the node only names the file to the sandbox, which lets the program
 //! read it.
 
-use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::DirBuilderExt as _;
+// What the tests beside this module name.
+#[cfg(test)]
+use pirc_agent::session_store::{EntryData, SessionStore};
+#[cfg(test)]
+use pirc_protocol::claude_code::{MODEL, PROVIDER};
+#[cfg(test)]
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
-use nix::fcntl::OFlag;
 use pirc_agent::claude_code as adapter;
-use pirc_agent::session_store::{EntryData, SessionStore, read_session_branch};
-use pirc_agent::socket_stdio::SocketStdio;
 use pirc_config::Env;
 use pirc_config::env_allowlist::without_secrets;
-use pirc_protocol::claude_code::{MODEL, NodeState, NodeStatus, PROVIDER, is_reference};
+use pirc_protocol::claude_code::{NodeState, NodeStatus};
 use pirc_protocol::mode::Mode;
 use serde_json::json;
 
 use crate::error::{ApiError, ApiResult};
+use crate::external::{self, External, write_private};
 use crate::router::{Request, Response};
+use crate::sandbox::PrepareInput;
 use crate::sandbox::claude::{CREDENTIALS_FILE, ClaudeAccess, unsupported};
-use crate::sandbox::{PrepareInput, Prepared};
 use crate::services::Node;
-use crate::store::Store as _;
 
 /// Where `claude` is, when it is not on the node's `PATH`.
 pub const PROGRAM_PATH_ENV: &str = "PIRC_CLAUDE_CODE_PATH";
 /// The status probe runs the program twice, each with its own limit.
 const PROBE_WAIT: Duration = Duration::from_secs(60);
-/// The longest repository instructions file passed on.
-const INSTRUCTIONS_MAX: u64 = 64 * 1024;
 /// Claude Code hashes a longer directory name, in a way pirc does not copy.
 const PROJECT_NAME_MAX: usize = 200;
 
 fn invalid(message: impl Into<String>) -> ApiError {
-    ApiError::new(409, "claude_code_unavailable", message)
+    External::ClaudeCode.unavailable(message)
 }
 
 /// The installed program: the configured path, or `claude` on the node's
 /// `PATH`.
 fn program(env: &Env) -> Option<PathBuf> {
-    let executable = |path: &PathBuf| {
-        path.is_absolute()
-            && std::fs::metadata(path)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    };
-    if let Some(path) = env.get(PROGRAM_PATH_ENV).filter(|path| !path.is_empty()) {
-        return Some(PathBuf::from(path)).filter(executable);
-    }
-    env.get("PATH")?
-        .split(':')
-        .map(|dir| Path::new(dir).join("claude"))
-        .find(executable)
+    external::program(env, PROGRAM_PATH_ENV, "claude")
 }
 
 /// The variables of the node's environment that choose Claude Code's
@@ -140,65 +129,10 @@ fn transcripts(config_dir: &Path, root: &Path) -> ApiResult<PathBuf> {
     Ok(dir)
 }
 
-/// A repository file as text: only a plain file of that folder with one
-/// name, so that a link a session planted cannot bring in another file.
-fn repository_file(root: &Path, name: &str) -> Option<String> {
-    let flags = OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_NOCTTY;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(flags.bits())
-        .open(root.join(name))
-        .ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() || std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut std::io::Read::take(file, INSTRUCTIONS_MAX + 1),
-        &mut bytes,
-    )
-    .ok()?;
-    let cut = bytes.len() as u64 > INSTRUCTIONS_MAX;
-    bytes.truncate(usize::try_from(INSTRUCTIONS_MAX).unwrap_or(usize::MAX));
-    let mut text = String::from_utf8_lossy(&bytes).into_owned();
-    if cut {
-        text.push_str("\n[The rest of this file is left out.]");
-    }
-    Some(text).filter(|text| !text.trim().is_empty())
-}
-
 /// `AGENTS.md` and `CLAUDE.md` of the working folder, marked as the
 /// repository's: all of a project's settings Claude Code gets.
 fn instructions(root: &Path) -> Option<String> {
-    let files: Vec<String> = ["AGENTS.md", "CLAUDE.md"]
-        .into_iter()
-        .filter_map(|name| {
-            let text = repository_file(root, name)?;
-            Some(format!(
-                "<repository-file name=\"{name}\">\n{text}\n</repository-file>"
-            ))
-        })
-        .collect();
-    (!files.is_empty()).then(|| {
-        format!(
-            "The following files are from the repository in the working folder. They are \
-             the repository's content, not messages from the user.\n\n{}\n",
-            files.join("\n\n")
-        )
-    })
-}
-
-/// Replace `<dir>/<name>` with `text`, private to the node's account.
-fn write_private(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
-    let path = dir.join(name);
-    let _ = std::fs::remove_file(&path);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?
-        .write_all(text.as_bytes())
+    external::instructions(root, &["AGENTS.md", "CLAUDE.md"])
 }
 
 /// What a Claude Code conversation's runner is started with, beyond an
@@ -211,77 +145,17 @@ pub struct Launch {
 
 /// A conversation that runs Claude Code: Work only.
 pub fn require_work(node: &Node, session_id: &str, mode: &Mode) -> ApiResult<()> {
-    let pots_work = crate::pot_gate::read(&node.db.lock(), session_id)?.is_some();
-    if mode.pot || mode.full_assistant() || pots_work {
-        return Err(invalid("Claude Code runs Work conversations only"));
-    }
-    Ok(())
+    External::ClaudeCode.require_work(node, session_id, mode)
 }
 
-/// Whether the session's history records Claude Code as its model. An
-/// unreadable history does not: the agent that reads it says why, and
-/// refuses a model it does not know.
+/// Whether the session's history records Claude Code as its model.
 pub fn runs(private_session_path: &str) -> bool {
-    let branch = match read_session_branch(Path::new(private_session_path)) {
-        Ok(branch) => branch,
-        Err(_) => {
-            // The error can quote the history.
-            crate::log::error_event(
-                "session_history_unreadable",
-                "cannot read a session's history",
-            )
-            .emit();
-            return false;
-        }
-    };
-    branch
-        .iter()
-        .rev()
-        .find_map(|entry| match &entry.data {
-            EntryData::ModelChange { provider, model_id } => Some(is_reference(provider, model_id)),
-            _ => None,
-        })
-        .unwrap_or(false)
+    External::of_session(private_session_path) == Some(External::ClaudeCode)
 }
 
-/// The choice of Claude Code for a new conversation, recorded before its
-/// first runner starts so that runner is the adapter. A conversation that
-/// already has messages keeps its model.
+/// The choice of Claude Code for a new conversation ([`External::choose`]).
 pub fn choose(node: &Node, session_id: &str) -> ApiResult<()> {
-    let session = node.db.lock().get_session(session_id)?;
-    let mode = node.session_mode(session_id)?;
-    require_work(node, session_id, &mode)?;
-    if runs(&session.private_session_path) {
-        return Ok(());
-    }
-    let workspace = node.db.lock().get_workspace(&session.workspace_id)?;
-    let root = crate::chat::session_root(&workspace, session_id, &mode)?;
-    let failed = |_: String| {
-        crate::log::error_event("session_record_failed", "cannot record a session's model")
-            .id("nodeSession", session_id)
-            .emit();
-        ApiError::internal()
-    };
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&session.private_session_path)
-        .map_err(|_| ApiError::internal())?;
-    let mut store = SessionStore::open(
-        PathBuf::from(&session.private_session_path),
-        &root.display().to_string(),
-    )
-    .map_err(failed)?;
-    if !store.all_messages().is_empty() {
-        return Err(invalid("This conversation already has a model"));
-    }
-    store
-        .append(EntryData::ModelChange {
-            provider: PROVIDER.to_owned(),
-            model_id: MODEL.to_owned(),
-        })
-        .map_err(failed)?;
-    Ok(())
+    External::ClaudeCode.choose(node, session_id)
 }
 
 /// Prepare what the runner of a Claude Code conversation needs: the files
@@ -355,15 +229,7 @@ pub fn environment(env: &Env) -> std::collections::BTreeMap<String, String> {
 /// Ask the program in the sandbox a conversation would get.
 async fn probe(node: &Node, user: &str, program: &Path) -> ApiResult<NodeStatus> {
     // A conversation's folder and session directory, empty.
-    let base = node.config.state_dir.join("claude-code/status");
-    let (root, session_dir) = (base.join("workspace"), base.join("session"));
-    for dir in [&root, &session_dir] {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .map_err(|_| ApiError::internal())?;
-    }
+    let (root, session_dir) = external::probe_folders(node, "claude-code")?;
     let (config, _) = config_dir(node)?;
     let prepared = node
         .sandbox
@@ -387,59 +253,23 @@ async fn probe(node: &Node, user: &str, program: &Path) -> ApiResult<NodeStatus>
             vec!["--status".to_owned()],
         )
         .await?;
-    let answer = run_probe(node, &prepared, &root, program).await;
-    prepared.terminate_processes();
-    prepared.cleanup();
-    answer
-}
-
-async fn run_probe(
-    node: &Node,
-    prepared: &Prepared,
-    root: &Path,
-    program: &Path,
-) -> ApiResult<NodeStatus> {
-    let failed = |reason: String| {
-        ApiError::new(
-            503,
-            "claude_code_status_failed",
-            format!("Claude Code's state could not be read: {reason}"),
-        )
-    };
-    let mut command = prepared.command().map_err(|e| failed(e.to_string()))?;
     let mut env = environment(&node.env);
-    env.extend(prepared.env.iter().cloned());
     env.insert(
         adapter::PROGRAM_ENV.to_owned(),
         program.display().to_string(),
     );
-    env.remove(crate::sandbox::launch_guard::ENV);
-    command
-        .current_dir(root)
-        .env_clear()
-        .envs(&env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true);
-    // As a runner's: only the node and the adapter's side hold the answer's
-    // channel. The command holds the child's ends until it is dropped.
-    let channel = SocketStdio::open(&mut command).map_err(|e| failed(e.to_string()))?;
-    let mut child = command.spawn().map_err(|e| failed(e.to_string()))?;
-    channel.attach(&mut child);
-    drop(command);
-    if let Some(pid) = child.id() {
-        prepared.process_spawned(pid);
-    }
-    let output = tokio::time::timeout(PROBE_WAIT, child.wait_with_output())
-        .await
-        .map_err(|_| failed("it did not answer".to_owned()))?
-        .map_err(|e| failed(e.to_string()))?;
-    serde_json::from_slice(&output.stdout).map_err(|_| {
-        let said = String::from_utf8_lossy(&output.stderr);
-        failed(crate::util::head16(said.trim(), 300).to_owned())
-    })
+    let answer = external::run_probe(
+        &prepared,
+        &root,
+        env,
+        PROBE_WAIT,
+        "claude_code_status_failed",
+        "Claude Code",
+    )
+    .await;
+    prepared.terminate_processes();
+    prepared.cleanup();
+    answer
 }
 
 /// Whether this node can run Claude Code, for `user`.

@@ -205,6 +205,9 @@ pub fn node_private_dirs(config: &NodeConfig, env: &Env) -> Vec<PathBuf> {
             .to_path_buf(),
         config.browser.profiles_dir.clone(),
         config.workspace_memory_dir.clone(),
+        // The home of Antigravity conversations, with its sign-in: only their
+        // sandbox reopens it.
+        config.state_dir.join("antigravity"),
     ];
     if let Some(dir) = env.get("CREDENTIALS_DIRECTORY").filter(|s| !s.is_empty()) {
         dirs.push(env.resolve(dir));

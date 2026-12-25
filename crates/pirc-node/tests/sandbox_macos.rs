@@ -200,6 +200,8 @@ struct Options {
     network: Option<&'static str>,
     /// The node's `TMPDIR` instead of `<root>/tmp`.
     tmpdir: Option<&'static str>,
+    /// The agent is a subcommand of its executable, as on a node.
+    subcommand: bool,
 }
 
 fn fixture(name: &str) -> Fixture {
@@ -267,7 +269,11 @@ fn fixture_with(name: &str, options: Options) -> Fixture {
     let env = Env::new(vars, &root);
     let mut config = NodeConfig::load(&env, NodeRole::Node).unwrap();
     config.agent_command = "/bin/sh".to_owned();
-    config.agent_args = Vec::new();
+    config.agent_args = if options.subcommand {
+        vec!["agent".to_owned()]
+    } else {
+        Vec::new()
+    };
     let sandbox = MacSandbox::new(config.clone(), env);
     Fixture {
         root,
@@ -1673,4 +1679,127 @@ async fn a_real_agent_starts_and_answers() {
     );
     serving.abort();
     prepared.cleanup();
+}
+
+/// An Antigravity conversation reaches the program's home, which no other
+/// session does, and neither the keychain, the user's own `~/.gemini` nor the
+/// project's settings, also through a link among them.
+#[tokio::test]
+async fn an_antigravity_conversation_has_its_home_and_no_keychain_or_project_settings() {
+    let f = fixture_with(
+        "agy",
+        Options {
+            subcommand: true,
+            ..Options::default()
+        },
+    );
+    let (root, w) = (f.root.display().to_string(), f.w());
+    let home = pirc_node::antigravity::home(&f.config.state_dir).unwrap();
+    let h = home.display().to_string();
+    fs::write(home.join("kept"), "mine").unwrap();
+    for dir in ["home/Library/Keychains", "home/.gemini"] {
+        fs::create_dir_all(f.root.join(dir)).unwrap();
+        fs::write(f.root.join(dir).join("secret"), "secret").unwrap();
+    }
+    let settings = f.workspace.join(".agents");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(f.workspace.join("elsewhere.json"), "{}").unwrap();
+    std::os::unix::fs::symlink("../elsewhere.json", settings.join("hooks.json")).unwrap();
+    // The subcommand is a script of the working folder here: `sh antigravity
+    // -c <script>`.
+    fs::write(f.workspace.join("antigravity"), "eval \"$2\"\n").unwrap();
+    let covered = pirc_node::sandbox::antigravity::settings_folders(&f.workspace);
+    let sh = async |script: String| {
+        let session_dir = f.config.sessions_dir.join("agy");
+        fs::create_dir_all(&session_dir).unwrap();
+        let prepared = f
+            .sandbox
+            .prepare_antigravity(
+                PrepareInput {
+                    grants: Vec::new(),
+                    session_id: "agy".to_owned(),
+                    workspace_root: f.workspace.clone(),
+                    session_dir,
+                    inference_socket: None,
+                    protected_paths: Vec::new(),
+                    workspace_memory_file: None,
+                    recovery: None,
+                    network_scope: Default::default(),
+                    command_domains: Vec::new(),
+                },
+                pirc_node::sandbox::antigravity::AntigravityAccess {
+                    home: home.clone(),
+                    covered: covered.clone(),
+                    program: None,
+                },
+                vec!["-c".to_owned(), script],
+            )
+            .await
+            .unwrap();
+        for host in pirc_node::sandbox::antigravity::HOSTS {
+            let allowed = &prepared.policy.network.allowed_domains;
+            assert!(allowed.iter().any(|domain| domain == host), "{host}");
+        }
+        let mut command = prepared.command().unwrap();
+        command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .envs(prepared.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&f.workspace)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let status = tokio::time::timeout(Duration::from_secs(30), command.status())
+            .await
+            .unwrap()
+            .unwrap();
+        prepared.cleanup();
+        status.success()
+    };
+    let mut failures = Vec::new();
+    for (name, script) in [
+        ("read its home", format!("cat {h}/kept")),
+        ("write its home", format!("echo new > {h}/written")),
+        ("read the working folder", format!("cat {w}/README")),
+    ] {
+        if !sh(script).await {
+            failures.push(format!("{name}: refused"));
+        }
+    }
+    for (name, script) in [
+        (
+            "read the keychain",
+            format!("cat {root}/home/Library/Keychains/secret"),
+        ),
+        (
+            "read the user's .gemini",
+            format!("cat {root}/home/.gemini/secret"),
+        ),
+        (
+            "read a linked hooks file",
+            format!("cat {w}/.agents/hooks.json"),
+        ),
+        (
+            "write project settings",
+            format!("echo x > {w}/.agents/mcp_config.json"),
+        ),
+        ("make project settings", format!("mkdir {w}/.agent")),
+        ("move project settings", format!("mv {w}/.agents {w}/moved")),
+        ("read the node's state", format!("cat {root}/state/secret")),
+    ] {
+        if sh(script).await {
+            failures.push(format!("{name}: allowed"));
+        }
+    }
+    // Another session has no part in the home.
+    for (name, script) in [
+        ("read the home", format!("cat {h}/kept")),
+        ("write the home", format!("echo x > {h}/other")),
+    ] {
+        if f.sh(&script).await == 0 {
+            failures.push(format!("another session could {name}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -550,13 +550,19 @@ impl NativeSandbox {
     }
 }
 
+/// What a conversation that runs an installed program changes in its sandbox.
+enum Additions {
+    Claude(super::claude::ClaudeAccess),
+    Antigravity(super::antigravity::AntigravityAccess),
+}
+
 impl NativeSandbox {
     async fn prepare_command(
         &self,
         input: PrepareInput,
         agent: Vec<OsString>,
         terminal: bool,
-        claude: Option<super::claude::ClaudeAccess>,
+        additions: Option<Additions>,
     ) -> ApiResult<Prepared> {
         let Session {
             tmp,
@@ -564,19 +570,28 @@ impl NativeSandbox {
             warnings,
         } = common::spawn_session(&self.config, &self.env, &self.node_tmp, &input).await?;
         // Before the mounts and the proxy's allowlist are built from it.
-        if let Some(access) = &claude {
-            let denied: Vec<String> = input
-                .grants
-                .iter()
-                .filter(|grant| grant.access == crate::grants::Access::Deny)
-                .map(|grant| grant.path.display().to_string())
-                .collect();
-            access.apply(
+        match &additions {
+            Some(Additions::Claude(access)) => {
+                let denied: Vec<String> = input
+                    .grants
+                    .iter()
+                    .filter(|grant| grant.access == crate::grants::Access::Deny)
+                    .map(|grant| grant.path.display().to_string())
+                    .collect();
+                access.apply(
+                    &mut policy,
+                    &self.config.config_dir.display().to_string(),
+                    &self.env.home().display().to_string(),
+                    &denied,
+                );
+            }
+            Some(Additions::Antigravity(access)) => access.apply(
                 &mut policy,
-                &self.config.config_dir.display().to_string(),
                 &self.env.home().display().to_string(),
-                &denied,
-            );
+                nix::unistd::getuid().as_raw(),
+                false,
+            ),
+            None => {}
         }
         let fail = |tmp: &Path, error: ApiError| {
             Session::remove_tmp(tmp);
@@ -735,7 +750,28 @@ impl Sandbox for NativeSandbox {
             vec![self.config.agent_command.clone().into(), "claude".into()];
         agent.extend(self.config.agent_args.iter().skip(1).map(OsString::from));
         agent.extend(args.into_iter().map(OsString::from));
-        Box::pin(self.prepare_command(input, agent, false, Some(access)))
+        Box::pin(self.prepare_command(input, agent, false, Some(Additions::Claude(access))))
+    }
+
+    fn prepare_antigravity(
+        &self,
+        input: PrepareInput,
+        access: super::antigravity::AntigravityAccess,
+        args: Vec<String>,
+    ) -> BoxFuture<'_, ApiResult<Prepared>> {
+        // It is the agent executable's own subcommand.
+        let own = self.config.agent_args.first().is_some_and(|a| a == "agent");
+        if !cfg!(target_os = "linux") || !own {
+            return Box::pin(async { Err(super::antigravity::unsupported()) });
+        }
+        let mut agent: Vec<OsString> = vec![
+            self.config.agent_command.clone().into(),
+            "antigravity".into(),
+        ];
+        agent.extend(self.config.agent_args.iter().skip(1).map(OsString::from));
+        agent.extend(args.into_iter().map(OsString::from));
+        let additions = Some(Additions::Antigravity(access));
+        Box::pin(self.prepare_command(input, agent, false, additions))
     }
 
     fn prepare_readonly(&self, input: ReadonlyInput) -> BoxFuture<'_, ApiResult<Prepared>> {
