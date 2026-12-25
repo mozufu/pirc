@@ -2183,6 +2183,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pirc-log"
+version = "0.11.0-dev.2"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "pirc-migrations"
 version = "0.11.0-dev.2"
 dependencies = [
