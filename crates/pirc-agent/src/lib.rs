@@ -10,6 +10,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub mod agent;
+pub mod antigravity;
 pub mod auto_mode;
 pub mod capabilities;
 pub mod channels;

@@ -12,6 +12,7 @@
 //! not parse as invalid, as TS does one that fails its schema.
 
 pub mod address;
+pub mod antigravity;
 pub mod claude_code;
 pub mod effect;
 pub mod external;

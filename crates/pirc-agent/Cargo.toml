@@ -57,6 +57,11 @@ harness = false
 name = "claude_code"
 harness = false
 
+# Its own adapter and the stand-in for `agy`.
+[[test]]
+name = "antigravity"
+harness = false
+
 # `child_signals` resets the signals of started processes in `pre_exec`,
 # which is `unsafe`. Keep unsafe denied for the rest of this package, but do
 # not inherit the workspace `forbid`, which cannot be overridden by that
