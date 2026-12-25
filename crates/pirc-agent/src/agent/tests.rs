@@ -1146,6 +1146,7 @@ fn parses_slash_commands() {
 }
 
 mod admission;
+mod goal_settle;
 mod pot_claim;
 mod pot_gate;
 

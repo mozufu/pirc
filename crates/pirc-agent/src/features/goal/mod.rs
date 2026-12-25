@@ -30,6 +30,7 @@ use self::model::{
 use crate::agent::{Agent, Delivery};
 use crate::feature::{BeforeStart, Feature, FeatureCommand, off_in_mode};
 use crate::session_store::EntryData;
+use crate::signal::AbortSignal;
 use crate::tools::result_schema::{bool_, fields, int, nullable, obj, one_of_strings, str_};
 use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, js, spec_tool};
 use crate::ui::{DialogOptions, NotifyLevel};
@@ -113,6 +114,12 @@ fn parse_settings(value: Option<&Value>) -> Settings {
     parse().unwrap_or(DEFAULTS)
 }
 
+/// The clean-stop outcome of a started run, bound to its signal until settle.
+struct RunOutcome {
+    signal: AbortSignal,
+    clean: bool,
+}
+
 /// The feature's state, shared with its tools (the TS closure).
 #[derive(Default)]
 struct State {
@@ -124,8 +131,10 @@ struct State {
     human: Cell<bool>,
     /// User input arrived since the last run started.
     human_pending: Cell<bool>,
-    /// The last run reached a clean stop (not aborted, failed or cut off).
-    clean_end: Cell<bool>,
+    /// Started runs whose outcome has not reached their settle hook yet. A
+    /// new run may start or settle during another's settle await, so each
+    /// outcome is looked up by the run's own signal.
+    runs: RefCell<Vec<RunOutcome>>,
     /// The model has not seen the current goal state yet.
     needs_snapshot: Cell<bool>,
     scheduled: Cell<bool>,
@@ -588,6 +597,20 @@ impl Feature for GoalFeature {
             && !state.goal.borrow().as_ref().is_some_and(at_limit)
     }
 
+    fn before_model_start<'a>(
+        &'a self,
+        agent: &'a Rc<Agent>,
+        signal: &'a AbortSignal,
+    ) -> LocalBoxFuture<'a, Result<Option<BeforeStart>, String>> {
+        Box::pin(async move {
+            self.state.runs.borrow_mut().push(RunOutcome {
+                signal: signal.clone(),
+                clean: false,
+            });
+            self.before_agent_start(agent).await
+        })
+    }
+
     fn before_agent_start<'a>(
         &'a self,
         _agent: &'a Rc<Agent>,
@@ -595,7 +618,6 @@ impl Feature for GoalFeature {
         Box::pin(async move {
             let state = &self.state;
             state.human.set(state.human_pending.replace(false));
-            state.clean_end.set(false);
             if !state.needs_snapshot.replace(false) {
                 return Ok(None);
             }
@@ -612,7 +634,9 @@ impl Feature for GoalFeature {
         _message: &'a pirc_protocol::AssistantMessage,
     ) -> LocalBoxFuture<'a, Result<(), String>> {
         // A turn after an earlier clean agentEnd (follow-ups) may still fail.
-        self.state.clean_end.set(false);
+        if let Some(run) = self.state.runs.borrow_mut().last_mut() {
+            run.clean = false;
+        }
         Box::pin(async { Ok(()) })
     }
 
@@ -623,22 +647,37 @@ impl Feature for GoalFeature {
     ) -> LocalBoxFuture<'a, Result<(), String>> {
         let clean = matches!(produced.last(),
             Some(Message::Assistant(message)) if message.stop_reason == StopReason::Stop);
-        self.state.clean_end.set(clean);
+        if let Some(run) = self.state.runs.borrow_mut().last_mut() {
+            run.clean = clean;
+        }
         Box::pin(async { Ok(()) })
     }
 
-    fn agent_settled<'a>(&'a self, agent: &'a Rc<Agent>) -> LocalBoxFuture<'a, Result<(), String>> {
+    fn settled_with_signal<'a>(
+        &'a self,
+        agent: &'a Rc<Agent>,
+        signal: &'a AbortSignal,
+    ) -> LocalBoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let state = &self.state;
-            // Another feature (e.g. a background notice) already started the next run.
-            if agent.is_running() {
+            let clean = {
+                let mut runs = state.runs.borrow_mut();
+                match runs.iter().position(|run| run.signal.ptr_eq(signal)) {
+                    Some(index) => runs.remove(index).clean,
+                    None => false,
+                }
+            };
+            // Another feature (e.g. a background notice) already started the
+            // next run while settling. A clean round lets that run decide the
+            // next step; an interrupted or failed round still pauses the goal.
+            if clean && agent.is_running() {
                 return Ok(());
             }
             state.human_pending.set(false);
             if !state.enabled(agent) || !state.active_and_armed() {
                 return Ok(());
             }
-            if !state.clean_end.get() {
+            if !clean {
                 let Some(goal) = state.goal() else {
                     return Ok(());
                 };

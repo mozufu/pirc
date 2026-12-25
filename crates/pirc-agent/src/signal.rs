@@ -85,6 +85,11 @@ impl AbortSignal {
         self.0.aborted.get()
     }
 
+    /// Whether both signals come from the same controller.
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     /// Run `listener` when aborted (at once if it already is).
     pub fn on_abort(&self, listener: impl FnOnce() + 'static) {
         if self.aborted() {
