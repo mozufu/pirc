@@ -1,6 +1,41 @@
 # Troubleshooting
 
-Symptoms first, then the cause and the command that confirms it. Log locations: gateway and node write JSON lines to stdout/stderr (`journalctl -u pirc -u pirc-node`, or the launchd `agent.log`/`agent.err`).
+Symptoms first, then the cause and the command that confirms it. Log locations: gateway and node write JSON lines to stderr (`journalctl -u pirc -u pirc-node`, or the launchd `agent.log`/`agent.err`), and to files when `PIRC_LOG_DIR` is set ([Reading the logs](#reading-the-logs)).
+
+## Reading the logs
+
+The fields and events are listed under [Logs](../development/gateway-and-node.md#logs). The examples read the files in `PIRC_LOG_DIR`; the same lines come from `journalctl -o cat` or `docker compose logs --no-log-prefix`. `fromjson?` skips any line that is not JSON.
+
+One request, by the value of its `X-Pirc-Request-Id` response header, on the Gateway and the node:
+
+```sh
+grep -h '"request":"a1b2c3d4e5f6"' "$PIRC_LOG_DIR"/gateway.jsonl* "$PIRC_LOG_DIR"/node.jsonl*
+```
+
+One command, from its acceptance to the end of its run:
+
+```sh
+cat "$PIRC_LOG_DIR"/*.jsonl* |
+  jq -Rsc '[split("\n")[] | fromjson? | select(.command == "<command id>")] | sort_by(.time)[]'
+```
+
+One session. The Gateway calls it `session`; the node calls it `nodeSession`, and the Gateway's command lines show both:
+
+```sh
+grep -h '"session":"<session id>"' "$PIRC_LOG_DIR"/gateway.jsonl* | grep -m1 nodeSession
+
+cat "$PIRC_LOG_DIR"/*.jsonl* |
+  jq -Rsc '[split("\n")[] | fromjson?
+    | select(.session == "<session id>" or .nodeSession == "<node session id>")]
+    | sort_by(.time)[]'
+```
+
+When the Gateway and the node are on different hosts, run the command on each. Only the warnings and errors of the last hour:
+
+```sh
+cat "$PIRC_LOG_DIR"/*.jsonl |
+  jq -Rc 'fromjson? | select(.level >= 40 and .time > (now - 3600) * 1000)'
+```
 
 ## Start-up
 

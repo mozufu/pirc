@@ -313,6 +313,61 @@ cover macOS, approved host commands, panel terminals or every admitted effect. T
 `sandboxProcesses` counts but still never claims `revocationConfirmed`. See the
 [current U4 evidence and remaining gates](historical-records.md#retired-plans-2026-11-24).
 
+## Logs
+
+The Gateway and the node write one JSON object per line on stderr. `level` (30 info, 40 warn, 50 error), `time` (milliseconds since the epoch) and `msg` are in every line; the other fields are there when they apply. With `PIRC_LOG_DIR` set, the same lines also go to `gateway.jsonl` and `node.jsonl` in that directory (see [Log files](#log-files)).
+
+Lines hold ids, states, error codes, counts, sizes, durations and provider and model names. They do not hold conversation text, prompts, tool arguments or output, file contents, or keys and tokens.
+
+### Fields
+
+| Field         | Meaning                                                                                                  |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `event`       | A stable name for what happened. Search by this, not by `msg`.                                           |
+| `request`     | The request id (below).                                                                                  |
+| `session`     | The Gateway's session id, the one the API and the app use (`session_…`).                                 |
+| `nodeSession` | The node's own id of the same session. Node lines use this one; Gateway lines that know both write both. |
+| `command`     | The command id, the same on the Gateway and the node.                                                    |
+| `run`         | The node's run id.                                                                                       |
+| `node`, `pot` | Node id, pot id.                                                                                         |
+| `provider`    | Provider name; `model` is the model name.                                                                |
+| `status`      | An HTTP status.                                                                                          |
+| `code`        | An error code or class, never a message.                                                                 |
+| `durationMs`  | How long it took (for `node_link_restored`, how long the node was away).                                 |
+
+Some events add small fields of their own, such as `attempt` and `delayMs` for a retry, `tokensBefore` for a compaction, or `exitCode` and `signal` for a process.
+
+### Request id
+
+A client may send `X-Pirc-Request-Id` with 8 to 32 characters of `a-z` and `0-9`. Without it, or with another value, the Gateway makes a 12-character one; a value of another shape is not logged. Every API response, errors included, carries the id in the same header. Response bodies do not change. A request the Gateway relays to a node takes the id with it, so the node's lines about that request have the same `request`.
+
+### Events
+
+| Event                                                                               | Written by | What it says                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request_failed`                                                                    | Gateway    | An API request answered 4xx or 5xx: `request`, `method`, `route` (the pattern, not the path), `status`, `code`, `durationMs`, and `session` for a signed-in caller. Failures without a signed-in caller are rate-limited. Successful reads are not logged. |
+| `command_accepted`, `command_repeated`, `command_refused`, `command_unconfirmed`    | Gateway    | One line for each command: `request`, `command`, `session`, `nodeSession`, `node`, `type`, `status`.                                                                                                                                                       |
+| `first_message_accepted`, `first_message_refused`, `first_message_unconfirmed`      | Gateway    | The same for the first message of a new conversation.                                                                                                                                                                                                      |
+| `node_link_connected`, `node_link_lost`, `node_link_restored`, `node_link_replaced` | Gateway    | A node's link: `node`, `durationMs`.                                                                                                                                                                                                                       |
+| `node_refused`, `node_link_update_only`                                             | Gateway    | A node whose credentials or protocol the Gateway does not take.                                                                                                                                                                                            |
+| `model_request_failed`, `model_request_timed_out`                                   | Gateway    | A model request: `session`, `nodeSession`, `node`, `provider`, `model`, `purpose`, `code`, `durationMs`.                                                                                                                                                   |
+| `model_request_failed`                                                              | Node       | A model request that failed on the node's side (a timeout, a lost link): `nodeSession`, `code`.                                                                                                                                                            |
+| `run_started`, `run_ended`                                                          | Node       | Every run: `nodeSession`, `run`, `command` when one asked for it, and at the end `outcome` (`succeeded`, `failed`, `stopped`, `rejected`, `interrupted`), `code`, `durationMs`.                                                                            |
+| `agent_retry`                                                                       | Node       | An automatic retry: `attempt`, `delayMs`, `provider`, `model`, `code`.                                                                                                                                                                                     |
+| `model_fallback`                                                                    | Node       | A run switched to a fallback model: `from`, `model`.                                                                                                                                                                                                       |
+| `compaction_started`, `compaction_ended`                                            | Node       | `reason`, and at the end `outcome`, `tokensBefore`, `code`, `durationMs`.                                                                                                                                                                                  |
+| `agent_process_started`, `agent_process_exited`, `agent_process_start_failed`       | Node       | An agent process. An exit nobody asked for is an error line with `exitCode`, `signal` and `stderr`.                                                                                                                                                        |
+| `agent_panic`, `agent_loop_error`                                                   | Node       | An agent failed while its process lived.                                                                                                                                                                                                                   |
+| `updater`                                                                           | Updater    | A message of `pirc-updater`, in `updater.jsonl` only; what the updater prints is the same as before.                                                                                                                                                       |
+
+The `stderr` of a failed agent process is filtered: only where a panic happened (not its message), backtrace frames and the agent's own fixed error lines are kept, at most 40 lines and 4 KiB, and the other lines are counted.
+
+The remaining events name other failures (`pot_failed`, `push_failed`, `schedule_failed` and so on) and carry the ids they know.
+
+### Log files
+
+`PIRC_LOG_DIR` is an absolute path; unset, nothing is written to files. The directory is created with mode 0700 when missing and the files with mode 0600. A file is rotated at 10 MiB and five are kept: `gateway.jsonl`, `gateway.jsonl.1` to `gateway.jsonl.4` (the oldest). The node writes `node.jsonl` and the updater `updater.jsonl` the same way. The log directory is private to the node. A directory or file that cannot be used gives one warning on stderr, and the program goes on.
+
 ## Data
 
 Each process keeps its own SQLite below its `PIRC_STATE_DIR`. The gateway's holds the session index, leases, and command outcomes; a node's also holds runs, interactions, and uploads, and its state directory contains the agent session JSONL files (the conversation source of truth) and uploaded files. Non-image uploads are also copied into the workspace at `.pirc/uploads/` so the agent's read/bash tools can reach them (that directory is writable by the uploader but protected from the agent's own writes).

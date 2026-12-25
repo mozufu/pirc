@@ -6,13 +6,14 @@ The gateway refuses to start when a required value is missing or when it sees a 
 
 ## Listening and state
 
-| Variable             | Required | Default                 | Meaning                                                                            |
-| -------------------- | -------- | ----------------------- | ---------------------------------------------------------------------------------- |
-| `PIRC_HOST`          | no       | `127.0.0.1`             | Listen address. Keep it on loopback or a private interface only the proxy reaches. |
-| `PIRC_PORT`          | no       | `8787`                  | Listen port.                                                                       |
-| `PIRC_STATE_DIR`     | no       | `./.state`              | State directory (created `0700`). Set it explicitly in production.                 |
-| `PIRC_DATABASE_PATH` | no       | `$STATE/gateway.sqlite` | SQLite file.                                                                       |
-| `PIRC_UPLOADS_DIR`   | no       | `$STATE/uploads`        | Created but uploads are stored on nodes; leave the default.                        |
+| Variable             | Required | Default                 | Meaning                                                                                                                  |
+| -------------------- | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `PIRC_HOST`          | no       | `127.0.0.1`             | Listen address. Keep it on loopback or a private interface only the proxy reaches.                                       |
+| `PIRC_PORT`          | no       | `8787`                  | Listen port.                                                                                                             |
+| `PIRC_STATE_DIR`     | no       | `./.state`              | State directory (created `0700`). Set it explicitly in production.                                                       |
+| `PIRC_DATABASE_PATH` | no       | `$STATE/gateway.sqlite` | SQLite file.                                                                                                             |
+| `PIRC_UPLOADS_DIR`   | no       | `$STATE/uploads`        | Created but uploads are stored on nodes; leave the default.                                                              |
+| `PIRC_LOG_DIR`       | no       | unset                   | Also write the log to `gateway.jsonl` here, rotated ([Logs](../development/gateway-and-node.md#logs)). An absolute path. |
 
 ## Browser authentication
 
@@ -160,7 +161,7 @@ Nodes are not covered: a node opens its own link to `PIRC_DAEMON_URL` directly, 
 
 - `SIGHUP`: reload `models.json`.
 - `SIGTERM`: graceful shutdown. On the next start, unfinished runs become `interrupted`, pending interactions `stale`, leases are dropped and commands whose acknowledgement was lost become `outcome_unknown` (never retried automatically).
-- Logs are JSON lines on stderr, one object per line: `{"level":30,"time":<ms>,"msg":"…"}` (30 info, 40 warn, 50 error). The node writes the same format. They contain request metadata, never provider bodies or tokens.
+- Logs are JSON lines on stderr, one object per line: `{"level":30,"time":<ms>,"msg":"…"}` (30 info, 40 warn, 50 error), with ids such as `request`, `session` and `command` when they apply. The node writes the same format. They never hold conversation text, provider bodies or tokens ([Logs](../development/gateway-and-node.md#logs)). `PIRC_LOG_DIR` also writes them to files, and `pirc-updater` then writes `updater.jsonl` there.
 
 ## Health check
 
