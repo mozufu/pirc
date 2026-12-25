@@ -35,8 +35,18 @@
 
 name: pirc
 
+# The limit of each service's container log: five files of 10 MB at most. The
+# driver is named so that the limit holds whatever the Docker daemon defaults
+# to. A recreated container starts an empty log (docs/deploy/docker.md, Logs).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
 services:
   net:
+    logging: *logging
     image: docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     command: [sleep, infinity]
     init: true
@@ -51,6 +61,7 @@ services:
 
   gateway:
     image: ${PIRC_GATEWAY_IMAGE:?set in pirc-images.env}
+    logging: *logging
     network_mode: service:net
     depends_on: [net]
     restart: unless-stopped
@@ -83,6 +94,7 @@ services:
 
   chat:
     image: ${PIRC_NODE_IMAGE:?set in pirc-images.env}
+    logging: *logging
     command: [chat]
     network_mode: service:net
     depends_on: [net, gateway]
@@ -111,6 +123,7 @@ services:
 
   web:
     image: ${PIRC_WEB_IMAGE:?set in pirc-images.env}
+    logging: *logging
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -124,6 +137,7 @@ services:
 
   updater:
     image: ${PIRC_UPDATER_IMAGE:?set in pirc-images.env}
+    logging: *logging
     # Serves the Gateway's plan requests on a Unix socket (step 6a); it has no
     # network listener. Run by hand, it updates as before:
     # docker compose --env-file pirc-images.env run --rm updater compose update <version>

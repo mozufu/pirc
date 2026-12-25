@@ -17,6 +17,7 @@
 # the reverse proxy through the published port:
 # - the Gateway answers /api/health and the chat node is linked (nodes: 1);
 # - the chat node's agent sandbox is ready;
+# - every service's container log has its size limit;
 # - the web service answers on its published port with the headers, caching and
 #   fallback of nix/module.nix (smoke-web.mjs);
 # - GET /api/updates reports the install kind `docker` for both, and that the
@@ -188,6 +189,19 @@ if logged 'agent sandbox ready' compose logs chat; then
 else
   fail "chat node: no ready verdict"
   compose logs --tail 20 chat
+fi
+# -- Logs (docs/deploy/docker.md) ----------------------------------------------
+resolved=$(compose config --format json || true)
+if python3 -I -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+limit = {"driver": "json-file", "options": {"max-size": "10m", "max-file": "5"}}
+assert {"net", "gateway", "chat", "web", "updater"} <= set(services), sorted(services)
+unlimited = [name for name, service in services.items() if service.get("logging") != limit]
+assert not unlimited, unlimited' <<< "$resolved"; then
+  pass "logs: every service's container log is limited to five files of 10 MB"
+else
+  fail "logs: a service's container log has no limit"
 fi
 status=$(status_without_secret)
 [ "$status" = 401 ] && pass "a request without the proxy secret is refused (401)" ||
