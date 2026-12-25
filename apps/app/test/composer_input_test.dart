@@ -1110,6 +1110,7 @@ void main() {
         width: 375,
         height: 1200,
         location: '/chat?open=pot:p-butler',
+        network: FakeNetworkHint(online: false),
         overrides: [clockProvider.overrideWithValue(() => fixedNow)],
         reduceMotion: true,
       );
@@ -1155,6 +1156,7 @@ void main() {
         width: 375,
         height: 1200,
         location: '/chat?open=t-mobile',
+        network: FakeNetworkHint(online: false),
         overrides: [clockProvider.overrideWithValue(() => fixedNow)],
         reduceMotion: true,
       );

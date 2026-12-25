@@ -510,6 +510,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get sendUncertainDetail => '再次送出前請先查看對話；草稿已保留。';
+
+  @override
   String get savedStateWaiting => '等待最新狀態';
 
   @override

@@ -365,10 +365,20 @@ class ThreadController extends Notifier<ThreadView> {
     final posted = await ThreadsApi(
       api,
     ).post(thread.id, body, mentions: mentions, all: all);
-    if (ref.mounted && posted.message.seq > 0) {
-      state = state.copyWith(
-        messages: _merge(state.messages, [posted.message]),
+    final message = posted.message;
+    if (message.seq <= 0 ||
+        message.id.isEmpty ||
+        message.threadId != thread.id ||
+        message.authorKind != 'user' ||
+        message.body != body.trim()) {
+      // A 2xx with an empty or unreadable message is not proof that the
+      // Gateway saved it: leave delivery unknown.
+      throw const TransportException(
+        'The Gateway answered without a readable saved message',
       );
+    }
+    if (ref.mounted) {
+      state = state.copyWith(messages: _merge(state.messages, [message]));
     }
     return posted;
   }

@@ -167,6 +167,7 @@
   "cacheUpdating": "更新中…",
   "sendNotSent": "未送出",
   "sendNotSentReason": "未送出 · {reason}",
+  "sendUncertainDetail": "再次送出前請先查看對話；草稿已保留。",
   "@sendNotSentReason": {
     "placeholders": {
       "reason": {

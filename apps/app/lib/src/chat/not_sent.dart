@@ -1,18 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../composer/composer_drafts.dart';
+import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show reasonText;
-import '../connection/data.dart';
+import '../connection/hints.dart';
 import '../platform/network_hint.dart';
 
-/// Whether [error] means the message never reached the Gateway: there was no
-/// connection, or no answer. (A refusal by the Gateway is another case: it
-/// says why in its own words.)
-bool notReachedGateway(Object error) =>
-    error is NotConnected || error is TransportException;
+/// Whether the app believes before sending that it is offline: the Gateway is
+/// not being heard, or the device reports no network. These are hints, so a
+/// send that uses this to skip the transport must make no call at all: then
+/// the message provably never left, and Retry is safe. The hints never
+/// downgrade a transport failure after a request was actually attempted.
+bool knownOfflineBeforeSend(WidgetRef ref) =>
+    ref.read(appConnectionStateProvider) != AppConnectionState.online ||
+    !ref.read(deviceOnlineProvider);
+
+/// Whether [error] leaves delivery unknown. Once a send was attempted, every
+/// transport failure (including timeout and a stale offline hint) and every
+/// proxy/Gateway 5xx may have saved the message. An explicit 4xx refusal means
+/// the Gateway did not save it.
+bool sendOutcomeUnknown(Object error) {
+  if (error is TransportException) return true;
+  if (error is ApiError) return error.status >= 500;
+  return false;
+}
 
 /// "Not sent · No internet connection" with Retry, above a composer that
 /// kept its draft. Nothing is queued: the message goes out only when the user
@@ -51,6 +67,92 @@ class NotSentNote extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The ComposerDrafts extra holding an [UncertainDraft] for a chat draft.
+const sendUncertainKey = 'send-uncertain';
+
+/// The ComposerDrafts extra holding the attempt currently on its way.
+const sendPendingKey = 'send-pending';
+
+/// A send whose POST is still in flight for an exact account/draft/targets,
+/// so reopening the conversation cannot start a second POST for it.
+@immutable
+class PendingSend {
+  const PendingSend({
+    required this.token,
+    required this.version,
+    required this.body,
+    this.mentions = const [],
+    this.all = false,
+  });
+
+  final String token;
+  final ComposerDraftVersion version;
+  final String body;
+  final List<String> mentions;
+  final bool all;
+}
+
+/// A sent message whose answer was lost, kept with the exact account epoch and
+/// draft version it was sent from so that sending an unchanged draft again
+/// cannot duplicate it, while a newer draft or another account stays separate.
+@immutable
+class UncertainDraft {
+  const UncertainDraft({
+    required this.version,
+    required this.body,
+    this.mentions = const [],
+    this.all = false,
+  });
+
+  final ComposerDraftVersion version;
+  final String body;
+  final List<String> mentions;
+  final bool all;
+}
+
+/// "Not sure it arrived" with Check status and Send again, for a message whose
+/// send answer was lost after it may have reached the Gateway. The draft
+/// stays; checking only reads the conversation again. Send again is the user's
+/// own decision, after a look at the conversation, that it did not arrive.
+class SendUncertainNote extends StatelessWidget {
+  const SendUncertainNote({
+    super.key,
+    required this.checking,
+    required this.onCheck,
+    required this.onSendAgain,
+  });
+
+  final bool checking;
+  final VoidCallback onCheck;
+  final VoidCallback onSendAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return PircStatusBanner(
+      key: const ValueKey('send-uncertain'),
+      kind: PircStatusBannerKind.warning,
+      icon: const Icon(LucideIcons.circleHelp),
+      message: l10n.notSureArrived,
+      detail: l10n.sendUncertainDetail,
+      liveRegion: true,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      actions: [
+        TextButton(
+          key: const ValueKey('send-uncertain-check'),
+          onPressed: checking ? null : onCheck,
+          child: Text(l10n.checkStatus),
+        ),
+        TextButton(
+          key: const ValueKey('send-uncertain-send-again'),
+          onPressed: checking ? null : onSendAgain,
+          child: Text(l10n.sendAgain),
+        ),
+      ],
     );
   }
 }

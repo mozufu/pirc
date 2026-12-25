@@ -235,6 +235,9 @@ void main() {
       final fixture = GroupFixture();
       final (gateway, _) = await _pump(tester, fixture);
       await _type(tester, 'thread-composer-field', 'Anyone there?');
+      gateway.socket('/api/hints')!.serverClose(1006);
+      await tester.pump();
+      await tester.pump();
       gateway.sendError = const TransportException('down');
       await _key(tester, 'thread-send');
       expect(

@@ -316,6 +316,7 @@
   "cacheUpdating": "Updating…",
   "sendNotSent": "Not sent",
   "sendNotSentReason": "Not sent · {reason}",
+  "sendUncertainDetail": "Check the conversation before sending again; the draft is kept.",
   "@sendNotSentReason": {
     "placeholders": {
       "reason": {

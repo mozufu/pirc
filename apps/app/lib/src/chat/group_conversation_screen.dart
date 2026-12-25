@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,7 @@ import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../conversation_search.dart';
 import '../diagnostics/shown_error.dart';
+import '../platform/network_hint.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -54,6 +57,14 @@ class _GroupConversationScreenState
 
   /// The last send did not reach the Gateway; the draft stays in [_draft].
   bool _notSent = false;
+
+  /// The message whose send answer was lost, with the draft version, body
+  /// and targets it was sent with: sending that same draft again could
+  /// duplicate it.
+  UncertainDraft? _uncertain;
+
+  /// A status check is reading the conversation again.
+  bool _checking = false;
   late final ComposerDrafts _drafts;
   late final String _draftKey;
   late final TextEditingController _draft;
@@ -99,6 +110,13 @@ class _GroupConversationScreenState
     _lastDraftComposing = _draft.value.composing;
     final targets = _drafts.extra(_draftKey, 'targets');
     if (targets is GroupTargets) _targets = targets;
+    final storedUncertain = _drafts.extra(_draftKey, sendUncertainKey);
+    if (storedUncertain is UncertainDraft &&
+        _matchesUncertain(storedUncertain)) {
+      _uncertain = storedUncertain;
+    } else if (storedUncertain != null) {
+      _drafts.setExtra(_draftKey, sendUncertainKey, null);
+    }
     _draft.addListener(_rememberDraft);
     _drafts.addListener(_onDraftsChanged);
   }
@@ -112,6 +130,74 @@ class _GroupConversationScreenState
       _draftVersion++;
     }
     _drafts.setText(_draftKey, value);
+    _syncUncertainFromDrafts();
+  }
+
+  static bool _sameTargetValues(
+    GroupTargets targets,
+    List<String> mentions,
+    bool all,
+  ) =>
+      targets.all == all &&
+      targets.mentions.length == mentions.length &&
+      [
+        for (var i = 0; i < targets.mentions.length; i++)
+          targets.mentions[i] == mentions[i],
+      ].every((same) => same);
+
+  static bool _sameUncertainTargets(
+    GroupTargets targets,
+    UncertainDraft uncertain,
+  ) => _sameTargetValues(targets, uncertain.mentions, uncertain.all);
+
+  GroupTargets _storedTargets() {
+    final stored = _drafts.extra(_draftKey, 'targets');
+    return stored is GroupTargets ? stored : const GroupTargets();
+  }
+
+  bool _matchesUncertain(UncertainDraft uncertain) {
+    final text = _drafts.text(_draftKey);
+    return _drafts.epoch == uncertain.version.epoch &&
+        _drafts.textVersion(_draftKey) == uncertain.version &&
+        (text?.text.trim() ?? '') == uncertain.body &&
+        _sameUncertainTargets(_storedTargets(), uncertain);
+  }
+
+  PendingSend? _currentPending() {
+    final stored = _drafts.extra(_draftKey, sendPendingKey);
+    if (stored is! PendingSend) return null;
+    final text = _drafts.text(_draftKey);
+    final targets = _storedTargets();
+    return _drafts.epoch == stored.version.epoch &&
+            _drafts.textVersion(_draftKey) == stored.version &&
+            (text?.text.trim() ?? '') == stored.body &&
+            _sameTargetValues(targets, stored.mentions, stored.all)
+        ? stored
+        : null;
+  }
+
+  void _clearPending(String token) {
+    final stored = _drafts.extra(_draftKey, sendPendingKey);
+    if (stored is PendingSend && stored.token == token) {
+      _drafts.setExtra(_draftKey, sendPendingKey, null);
+    }
+  }
+
+  /// Keeps [_uncertain] tied to the exact account draft and targets it was
+  /// sent from. Any edit, target change, cleared draft or account change drops
+  /// it instead of attaching it to a new draft.
+  void _syncUncertainFromDrafts() {
+    final stored = _drafts.extra(_draftKey, sendUncertainKey);
+    final target = stored is UncertainDraft && _matchesUncertain(stored)
+        ? stored
+        : null;
+    if (stored != null && target == null) {
+      _drafts.setExtra(_draftKey, sendUncertainKey, null);
+    }
+    if (!mounted) return;
+    if (!identical(_uncertain, target)) {
+      setState(() => _uncertain = target);
+    }
   }
 
   void _onDraftsChanged() {
@@ -127,13 +213,28 @@ class _GroupConversationScreenState
       _draft.value = TextEditingValue.empty;
     }
     if (accountChanged && _mentionOpen) ComposerOverlays.unregister(this);
-    if ((targetsCleared && !_targets.isEmpty) ||
-        (accountChanged && _mentionOpen)) {
-      setState(() {
-        if (targetsCleared) _targets = const GroupTargets();
-        if (accountChanged) _mentionOpen = false;
-      });
+    if (accountChanged) {
+      if (_uncertain != null ||
+          _notSent ||
+          _postError != null ||
+          _refused.isNotEmpty ||
+          !_targets.isEmpty ||
+          _mentionOpen) {
+        setState(() {
+          _uncertain = null;
+          _notSent = false;
+          _postError = null;
+          _refused = const [];
+          _targets = const GroupTargets();
+          _mentionOpen = false;
+        });
+      }
+      return;
     }
+    if (targetsCleared && !_targets.isEmpty) {
+      setState(() => _targets = const GroupTargets());
+    }
+    _syncUncertainFromDrafts();
   }
 
   void _saveTargets(GroupTargets targets) {
@@ -171,7 +272,8 @@ class _GroupConversationScreenState
     super.dispose();
   }
 
-  /// Sends the kept draft again (never automatically).
+  /// Sends the kept draft again, only when the user asks for it by name:
+  /// Retry after "Not sent", or Send again after "Not sure it arrived".
   Future<void> _retry() async {
     if (_posting) return;
     final controller = _draft;
@@ -179,7 +281,7 @@ class _GroupConversationScreenState
     if (body.isEmpty) return;
     final version = _draftVersion;
     final epoch = _drafts.epoch;
-    if (await _send(body) &&
+    if (await _send(body, retry: true) &&
         mounted &&
         identical(_draft, controller) &&
         _draftVersion == version &&
@@ -188,19 +290,81 @@ class _GroupConversationScreenState
     }
   }
 
-  Future<bool> _send(String body) async {
-    if (_posting) return false;
-    _posting = true;
-    final targets = _targets.within(_memberIds);
-    final textVersion = _drafts.textVersion(_draftKey);
-    final targetsVersion = _drafts.extraVersion(_draftKey, 'targets');
-    if (_mentionOpen) ComposerOverlays.unregister(this);
+  /// Records an uncertain outcome against the exact draft/account/targets it
+  /// was sent from, also when this screen was disposed in the meantime, so
+  /// reopening it cannot post that draft again. A newer draft or another
+  /// account is left untouched.
+  void _recordUncertain(UncertainDraft uncertain) {
+    if (!_matchesUncertain(uncertain)) {
+      if (mounted && _drafts.epoch == uncertain.version.epoch) {
+        unawaited(_checkStatus());
+      }
+      return;
+    }
+    _drafts.setExtra(_draftKey, sendUncertainKey, uncertain);
+    if (!mounted) return;
     setState(() {
+      _uncertain = uncertain;
       _notSent = false;
       _postError = null;
       _refused = const [];
-      _mentionOpen = false;
     });
+    unawaited(_checkStatus());
+  }
+
+  Future<bool> _send(String body, {bool retry = false}) async {
+    if (_posting) return false;
+    final targets = _targets.within(_memberIds);
+    if (!retry && _uncertain != null && _matchesUncertain(_uncertain!)) {
+      // The same draft whose answer was lost is not posted again by Send;
+      // check the conversation instead.
+      unawaited(_checkStatus());
+      return false;
+    }
+    if (_currentPending() != null) {
+      // The same draft/targets already have a POST on its way from this or an
+      // earlier screen; never start a second one for it.
+      return false;
+    }
+    if (!retry && knownOfflineBeforeSend(ref)) {
+      // Known offline before sending: skip the transport call, so the
+      // message provably never left. Retry is never held back by the hint.
+      _drafts.setExtra(_draftKey, sendUncertainKey, null);
+      if (_mentionOpen) ComposerOverlays.unregister(this);
+      if (mounted) {
+        setState(() {
+          _notSent = true;
+          _uncertain = null;
+          _postError = null;
+          _refused = const [];
+          _mentionOpen = false;
+        });
+      }
+      return false;
+    }
+    _posting = true;
+    final textVersion = _drafts.textVersion(_draftKey);
+    final targetsVersion = _drafts.extraVersion(_draftKey, 'targets');
+    final token = randomId();
+    final pending = PendingSend(
+      token: token,
+      version: textVersion,
+      body: body,
+      mentions: List.unmodifiable(targets.mentions),
+      all: targets.all,
+    );
+    _drafts.setExtra(_draftKey, sendUncertainKey, null);
+    _drafts.setExtra(_draftKey, sendPendingKey, pending);
+    if (_mentionOpen) ComposerOverlays.unregister(this);
+    if (mounted) {
+      setState(() {
+        _notSent = false;
+        _uncertain = null;
+        _postError = null;
+        _refused = const [];
+        _mentionOpen = false;
+      });
+    }
     try {
       final posted = await _controller.post(
         body,
@@ -213,7 +377,7 @@ class _GroupConversationScreenState
         'targets',
         targetsVersion,
       );
-      if (mounted) {
+      if (mounted && _drafts.epoch == textVersion.epoch) {
         setState(() {
           _refused = posted.refused;
           if (targetsCleared) _targets = const GroupTargets();
@@ -221,21 +385,41 @@ class _GroupConversationScreenState
       }
       return true;
     } on PircException catch (error) {
-      if (mounted) {
-        setState(() {
-          if (notReachedGateway(error)) {
-            _notSent = true;
-          } else {
-            _postError = ShownError.of(error);
-          }
-        });
+      if (_drafts.epoch != textVersion.epoch) return false;
+      if (sendOutcomeUnknown(error)) {
+        _recordUncertain(
+          UncertainDraft(
+            version: textVersion,
+            body: body,
+            mentions: List.unmodifiable(targets.mentions),
+            all: targets.all,
+          ),
+        );
+      } else if (mounted) {
+        setState(() => _postError = ShownError.of(error));
       }
       return false;
     } on NotConnected {
-      if (mounted) setState(() => _notSent = true);
+      if (mounted && _drafts.epoch == textVersion.epoch) {
+        setState(() => _notSent = true);
+      }
       return false;
     } finally {
+      _clearPending(token);
       _posting = false;
+    }
+  }
+
+  /// Reads the conversation again after an uncertain send; never sends the
+  /// draft again. There is no receipt for thread messages, so the outcome
+  /// stays undetermined until the user checks the conversation.
+  Future<void> _checkStatus() async {
+    if (_checking || !mounted) return;
+    setState(() => _checking = true);
+    try {
+      await _controller.refresh();
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -264,6 +448,8 @@ class _GroupConversationScreenState
       hintRevisionsProvider.select((r) => r['pots_changed'] ?? 0),
       (_, _) => _controller.refresh(),
     );
+    // Keep the device's network hint current for known-offline sends.
+    ref.watch(deviceOnlineProvider);
     final view = ref.watch(threadControllerProvider(widget.threadId));
     final thread = view.thread;
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
@@ -390,7 +576,7 @@ class _GroupConversationScreenState
           potById(ref, wake.potId)?.name ?? wake.potId,
           wake.reason.isNotEmpty ? wake.reason : wake.code,
         ),
-      if (!online && !_notSent) l10n.composerOffline,
+      if (!online && !_notSent && _uncertain == null) l10n.composerOffline,
     ];
     final bottom = Column(
       mainAxisSize: MainAxisSize.min,
@@ -414,6 +600,12 @@ class _GroupConversationScreenState
           _postError?.requestId,
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
         ),
+        if (_uncertain != null)
+          SendUncertainNote(
+            checking: _checking,
+            onCheck: _checkStatus,
+            onSendAgain: _retry,
+          ),
         if (_notSent) NotSentNote(onRetry: _retry),
         ThreadComposer(
           hint: hint,

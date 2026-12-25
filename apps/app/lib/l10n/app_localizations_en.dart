@@ -525,6 +525,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendUncertainDetail =>
+      'Check the conversation before sending again; the draft is kept.';
+
+  @override
   String get savedStateWaiting => 'Waiting for the latest state';
 
   @override

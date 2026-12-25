@@ -998,6 +998,12 @@ abstract class AppLocalizations {
   /// **'Not sent · {reason}'**
   String sendNotSentReason(String reason);
 
+  /// No description provided for @sendUncertainDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the conversation before sending again; the draft is kept.'**
+  String get sendUncertainDetail;
+
   /// No description provided for @savedStateWaiting.
   ///
   /// In en, this message translates to:

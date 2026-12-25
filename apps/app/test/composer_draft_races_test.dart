@@ -97,6 +97,7 @@ void main() {
           width: 375,
           height: 1200,
           location: location,
+          network: FakeNetworkHint(online: false),
           overrides: [clockProvider.overrideWithValue(() => fixedNow)],
           reduceMotion: true,
         );

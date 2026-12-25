@@ -501,6 +501,11 @@ void main() {
       final field = find.byKey(const ValueKey('thread-composer-field'));
       await tester.enterText(field, 'Hello');
       await tester.pump();
+      // The Gateway is known unreachable before sending: no request is made,
+      // so the kept draft can safely be retried.
+      gateway.socket('/api/hints')!.serverClose(1006);
+      await tester.pump();
+      await tester.pump();
       gateway.sendError = const TransportException('down');
       await _tap(tester, find.byKey(const ValueKey('thread-send')));
       expect(

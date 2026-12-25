@@ -111,13 +111,17 @@ class ComposerDrafts extends ChangeNotifier {
 
   void setExtra(String key, String name, Object? value) {
     final slot = '$key\u0000$name';
+    final had = _extra.containsKey(slot);
+    final previous = _extra[slot];
     if (value == null) {
       _extra.remove(slot);
       _extraRevision.remove(slot);
+      if (had) notifyListeners();
       return;
     }
     _extraRevision[slot] = ++_revision;
     _extra[slot] = value;
+    if (!had || previous != value) notifyListeners();
   }
 
   /// Clears one extra slot only if it still matches [version]; returns
