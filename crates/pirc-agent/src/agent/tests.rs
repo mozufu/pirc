@@ -2575,6 +2575,46 @@ async fn a_reply_that_broke_off_before_any_text_is_retried_and_falls_back() {
     }
 }
 
+/// A reached ChatGPT plan limit goes to the configured fallback at once,
+/// without asking the same model again.
+#[tokio::test(start_paused = true)]
+async fn a_plan_limit_falls_back_without_retries() {
+    let limit = pirc_agent_loop::CHATGPT_USAGE_LIMIT_MESSAGE;
+    for (models, expected) in [
+        (
+            &["fake/main", "fake/backup"][..],
+            &["fake/main", "fake/backup"][..],
+        ),
+        (&["fake/main"][..], &["fake/main"][..]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+        let run = ScriptedRun::scripted(vec![
+            ScriptedReply::Failed(limit.to_owned()),
+            ScriptedReply::Reply(vec![reply_text("From the fallback.")], StopReason::Stop),
+        ])
+        .with_models(&["main", "backup"]);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let recorded = events.clone();
+        let emit: crate::rpc::Write =
+            Rc::new(move |event: Value| recorded.borrow_mut().push(event));
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+                set_role_models(&agent, models);
+                run_prompt(&agent, "Work").await;
+                assert_eq!(*run.stream.model_requests.borrow(), expected);
+                assert!(
+                    !events
+                        .borrow()
+                        .iter()
+                        .any(|event| event["type"] == "auto_retry_start")
+                );
+            })
+            .await;
+    }
+}
+
 /// An abort during the retry delay stops before the fallback is tried.
 #[tokio::test(start_paused = true)]
 async fn an_abort_during_a_retry_delay_does_not_fall_back() {

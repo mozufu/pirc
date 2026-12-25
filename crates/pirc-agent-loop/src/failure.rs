@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use pirc_llm_types::{AssistantMessage, StopReason};
+use pirc_llm_types::{AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, StopReason};
 use regex_lite::Regex;
 
 use crate::{Failure, FailureKind};
@@ -29,6 +29,12 @@ static OVERFLOW: LazyLock<Regex> = LazyLock::new(|| {
 /// whether retrying is safe (what was streamed, what the host allows).
 pub fn is_retryable(message: &str) -> bool {
     !message.is_empty() && RETRYABLE.is_match(message)
+}
+
+/// A subscription plan's usage limit is reached. The same model is not asked
+/// again, since no reset time is known, but another one may answer.
+pub fn is_plan_limit(message: &str) -> bool {
+    message == CHATGPT_USAGE_LIMIT_MESSAGE
 }
 
 /// `reply` failed because the request did not fit the model's context.
@@ -63,5 +69,17 @@ impl Failure {
             retry_after_ms: None,
             outcome_unknown: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_limit_is_never_retried_on_the_same_model() {
+        assert!(is_plan_limit(CHATGPT_USAGE_LIMIT_MESSAGE));
+        assert!(!is_retryable(CHATGPT_USAGE_LIMIT_MESSAGE));
+        assert!(!is_plan_limit("Model provider rate limit reached."));
     }
 }

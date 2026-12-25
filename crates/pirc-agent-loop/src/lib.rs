@@ -21,8 +21,9 @@ pub mod history;
 mod partial;
 mod wait;
 
-pub use failure::{is_context_overflow, is_retryable};
+pub use failure::{is_context_overflow, is_plan_limit, is_retryable};
 pub use partial::Partial;
+pub use pirc_llm_types::CHATGPT_USAGE_LIMIT_MESSAGE;
 pub use wait::{WaitReason, WaitToken};
 
 /// Opaque correlation identifier, scoped to one live [Loop]. Not a durable ID.

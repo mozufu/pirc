@@ -2875,17 +2875,15 @@ impl Agent {
             // Text is part of the answer and is not asked for twice. Thinking
             // is not, and the calls of an error reply never run, so a request
             // that broke off before any text is safe to send again.
-            let has_text = message.content.iter().any(
-                |part| matches!(part, AssistantContent::Text { text, .. } if !text.is_empty()),
-            );
-            let retryable = message.stop_reason == StopReason::Error
+            let may_repeat = message.stop_reason == StopReason::Error
                 && !options.no_retries
                 && !signal.aborted()
-                && message
-                    .error_message
-                    .as_deref()
-                    .is_some_and(pirc_agent_loop::is_retryable)
-                && !has_text;
+                && !message.content.iter().any(
+                    |part| matches!(part, AssistantContent::Text { text, .. } if !text.is_empty()),
+                );
+            let error = message.error_message.as_deref().unwrap_or_default();
+            let retryable = may_repeat && pirc_agent_loop::is_retryable(error);
+            let plan_limit = may_repeat && pirc_agent_loop::is_plan_limit(error);
             if retryable && attempt < RETRY_DELAYS.len() {
                 if emit {
                     self.emit_end(&message);
@@ -2907,7 +2905,9 @@ impl Agent {
                 attempt += 1;
                 continue;
             }
-            if retryable && self.fall_back(message.error_message.as_deref().unwrap_or("error"))? {
+            if (retryable || plan_limit)
+                && self.fall_back(message.error_message.as_deref().unwrap_or("error"))?
+            {
                 if emit {
                     self.emit_end(&message);
                 }
