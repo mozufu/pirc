@@ -1,8 +1,7 @@
-//! pi-ai 0.73.1's subscription logins (`utils/oauth/{openai-codex,
-//! github-copilot,pkce,oauth-page}.js`): Codex authorization code + PKCE with
-//! its fixed localhost callback server (raced with a pasted callback URL),
-//! GitHub Copilot's device flow and token minting, and each provider's token
-//! refresh.
+//! Subscription logins: OpenAI's "Sign in with ChatGPT" ([`chatgpt`]), and
+//! pi-ai 0.73.1's (`utils/oauth/{openai-codex,github-copilot,pkce,
+//! oauth-page}.js`) GitHub Copilot device flow and token minting, with the
+//! token refresh of Codex sign-ins made before the official one.
 //!
 //! The caller injects an HTTP client, endpoints and presentation hooks. No
 //! credential persistence, browser opening or backend/catalog lookup occurs.
@@ -25,6 +24,8 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 use serde_json::Map;
+
+pub mod chatgpt;
 
 /// Opaque credential DTO only. The caller owns validation, persistence,
 /// account identity and safe error presentation; values may contain secrets.
@@ -102,9 +103,17 @@ pub trait LoginHooks: Send + Sync {
 /// point them at local servers.
 #[derive(Clone, Debug)]
 pub struct Endpoints {
-    pub codex_authorize: String,
+    /// The authorization page of "Sign in with ChatGPT".
+    pub chatgpt_authorize: String,
+    /// The issuer: its token endpoint and discovery document are under it.
+    pub chatgpt_issuer: String,
+    /// The preferred port of the loopback callback; another free one is used
+    /// when it is taken.
+    pub chatgpt_callback_port: u16,
+    /// The API that serves the plan's model list and requests.
+    pub chatgpt_api: String,
+    /// The token endpoint of Codex sign-ins made before the official one.
     pub codex_token: String,
-    pub codex_callback_port: u16,
     /// The callback server's address (`PI_OAUTH_CALLBACK_HOST`, which the
     /// TS gateway set to 127.0.0.1).
     pub callback_host: String,
@@ -120,9 +129,11 @@ pub struct Endpoints {
 impl Default for Endpoints {
     fn default() -> Self {
         Self {
-            codex_authorize: "https://auth.openai.com/oauth/authorize".to_owned(),
+            chatgpt_authorize: "https://auth.openai.com/api/accounts/authorize".to_owned(),
+            chatgpt_issuer: "https://auth.openai.com".to_owned(),
+            chatgpt_callback_port: 1455,
+            chatgpt_api: chatgpt::RESOURCE.to_owned(),
             codex_token: "https://auth.openai.com/oauth/token".to_owned(),
-            codex_callback_port: 1455,
             callback_host: "127.0.0.1".to_owned(),
             github_override: None,
             copilot_api_override: None,
@@ -132,7 +143,6 @@ impl Default for Endpoints {
 }
 
 const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-const CODEX_SCOPE: &str = "openid profile email offline_access";
 const CODEX_JWT_CLAIM: &str = "https://api.openai.com/auth";
 const COPILOT_CLIENT_ID: &str = "Iv1.b507a08c87ecfe98";
 const COPILOT_HEADERS: [(&str, &str); 4] = [
@@ -192,6 +202,7 @@ pub struct CallbackReply {
 
 /// A localhost callback server, stopped when dropped (`server.close()`).
 pub struct CallbackServer {
+    port: Option<u16>,
     task: tokio::task::JoinHandle<()>,
     code: Option<oneshot::Receiver<(String, Option<String>)>>,
 }
@@ -221,6 +232,7 @@ impl CallbackServer {
                 result => break result?,
             }
         };
+        let port = listener.local_addr()?.port();
         let (sender, receiver) = oneshot::channel();
         let sender = Arc::new(Mutex::new(Some(sender)));
         let handle = Arc::new(handle);
@@ -247,14 +259,21 @@ impl CallbackServer {
             }
         });
         Ok(Self {
+            port: Some(port),
             task,
             code: Some(receiver),
         })
     }
 
-    /// A server that never receives a callback (Codex's failed `listen`).
+    /// The port it listens on.
+    pub fn port(&self) -> Option<u16> {
+        self.port
+    }
+
+    /// A server that never receives a callback (no port could be bound).
     fn unavailable() -> Self {
         Self {
+            port: None,
             task: tokio::spawn(async {}),
             code: None,
         }
@@ -330,62 +349,6 @@ fn query(url: &reqwest::Url, name: &str) -> Option<String> {
     url.query_pairs()
         .find(|(key, _)| key == name)
         .map(|(_, value)| value.into_owned())
-}
-
-/// `parseAuthorizationInput`: a callback URL, `code#state`, a query string
-/// or a bare code.
-pub fn parse_authorization_input(input: &str) -> (Option<String>, Option<String>) {
-    let value = trim(input);
-    if value.is_empty() {
-        return (None, None);
-    }
-    if let Ok(url) = reqwest::Url::parse(value) {
-        return (query(&url, "code"), query(&url, "state"));
-    }
-    if let Some((code, state)) = value.split_once('#') {
-        let state = state.split('#').next().unwrap_or_default();
-        return (Some(code.to_owned()), Some(state.to_owned()));
-    }
-    if value.contains("code=") {
-        let pairs: Vec<(String, String)> = form_urlencoded::parse(value.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect();
-        let get = |name: &str| {
-            pairs
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-        };
-        return (get("code"), get("state"));
-    }
-    (Some(value.to_owned()), None)
-}
-
-/// The code from the callback server or the pasted URL, whichever comes
-/// first (`onManualCodeInput` raced with `waitForCode`).
-async fn race_for_code(
-    server: &mut CallbackServer,
-    hooks: &dyn LoginHooks,
-    expected_state: &str,
-) -> Result<(Option<String>, Option<String>), String> {
-    let mut manual = hooks.manual();
-    let from_manual = |input: String| {
-        let (code, state) = parse_authorization_input(&input);
-        if state
-            .as_deref()
-            .is_some_and(|state| state != expected_state)
-        {
-            return Err("OAuth state mismatch".to_owned());
-        }
-        Ok((code, state))
-    };
-    tokio::select! {
-        callback = server.wait() => match callback {
-            Some((code, state)) => Ok((Some(code), state)),
-            None => from_manual(manual.await?),
-        },
-        input = &mut manual => from_manual(input?),
-    }
 }
 
 /// The longest provider reply a login reads (the TS worker's output cap).
@@ -474,7 +437,7 @@ pub fn codex_account_id(access: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The token response of Codex's exchange or refresh, as credentials.
+/// The token response of Codex's refresh, as credentials.
 fn codex_credentials(json: &Value) -> Result<Credentials, String> {
     let text = |key: &str| {
         json.get(key)
@@ -497,111 +460,8 @@ fn codex_credentials(json: &Value) -> Result<Credentials, String> {
     ]))
 }
 
-/// `loginOpenAICodex` (originator `pi`).
-pub async fn codex_login(
-    client: &reqwest::Client,
-    endpoints: &Endpoints,
-    hooks: &dyn LoginHooks,
-) -> Result<Credentials, String> {
-    let (verifier, challenge) = pkce();
-    let mut random = [0u8; 16];
-    getrandom::fill(&mut random).expect("the system random number generator");
-    let state: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let redirect_uri = format!(
-        "http://localhost:{}/auth/callback",
-        endpoints.codex_callback_port
-    );
-    let mut url = reqwest::Url::parse(&endpoints.codex_authorize).map_err(|e| e.to_string())?;
-    url.query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", CODEX_CLIENT_ID)
-        .append_pair("redirect_uri", &redirect_uri)
-        .append_pair("scope", CODEX_SCOPE)
-        .append_pair("code_challenge", &challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", &state)
-        .append_pair("id_token_add_organizations", "true")
-        .append_pair("codex_cli_simplified_flow", "true")
-        .append_pair("originator", "pi");
-    let expected = state.clone();
-    let server = CallbackServer::start(
-        &endpoints.callback_host,
-        endpoints.codex_callback_port,
-        move |url| {
-            if url.path() != "/auth/callback" {
-                return CallbackReply {
-                    status: 404,
-                    html: error_html("Callback route not found.", None),
-                    code: None,
-                };
-            }
-            if query(url, "state").as_deref() != Some(expected.as_str()) {
-                return CallbackReply {
-                    status: 400,
-                    html: error_html("State mismatch.", None),
-                    code: None,
-                };
-            }
-            let Some(code) = query(url, "code").filter(|code| !code.is_empty()) else {
-                return CallbackReply {
-                    status: 400,
-                    html: error_html("Missing authorization code.", None),
-                    code: None,
-                };
-            };
-            CallbackReply {
-                status: 200,
-                html: success_html("OpenAI authentication completed. You can close this window."),
-                code: Some((code, None)),
-            }
-        },
-    )
-    .await;
-    // A port in use leaves only the pasted URL.
-    let mut server = server.unwrap_or_else(|_| CallbackServer::unavailable());
-    hooks.on_auth(
-        url.as_str(),
-        Some("A browser window should open. Complete login to finish."),
-    )?;
-    let (code, _) = race_for_code(&mut server, hooks, &state).await?;
-    let code = match code.filter(|code| !code.is_empty()) {
-        Some(code) => code,
-        None => {
-            let input = hooks
-                .prompt(Prompt {
-                    message: "Paste the authorization code (or full redirect URL):".to_owned(),
-                    placeholder: None,
-                    allow_empty: None,
-                })
-                .await?;
-            let (code, parsed_state) = parse_authorization_input(&input);
-            if parsed_state
-                .as_deref()
-                .is_some_and(|parsed| parsed != state)
-            {
-                return Err("State mismatch".to_owned());
-            }
-            code.filter(|code| !code.is_empty())
-                .ok_or("Missing authorization code")?
-        }
-    };
-    drop(server);
-    let json = post_form(
-        client,
-        &endpoints.codex_token,
-        &[
-            ("grant_type", "authorization_code"),
-            ("client_id", CODEX_CLIENT_ID),
-            ("code", &code),
-            ("code_verifier", &verifier),
-            ("redirect_uri", &redirect_uri),
-        ],
-    )
-    .await?;
-    codex_credentials(&json)
-}
-
-/// `refreshOpenAICodexToken`.
+/// `refreshOpenAICodexToken`: only for sign-ins made before the official
+/// one.
 pub async fn codex_refresh(
     client: &reqwest::Client,
     endpoints: &Endpoints,
@@ -890,7 +750,7 @@ pub async fn login(
     policy_model_ids: &[String],
 ) -> Result<Credentials, String> {
     match provider {
-        "openai-codex" => codex_login(client, endpoints, hooks).await,
+        // ChatGPT signs in with [`chatgpt::sign_in`].
         "github-copilot" => copilot_login(client, endpoints, hooks, policy_model_ids).await,
         _ => Err("Unknown provider".to_owned()),
     }

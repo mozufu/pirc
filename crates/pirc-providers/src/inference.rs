@@ -8,8 +8,10 @@ use pirc_protocol::{
     AssistantDelta, AssistantMessage, InferenceRequest, Model, ModelApi, Models, Provider,
     RequestPurpose, StopReason, ThinkingLevel, Usage,
 };
+use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::backends::chatgpt::PLAN_COMPAT;
 use crate::claude_token::{CLAUDE_TOKEN_REFUSED, carries_claude_token};
 use crate::errors::safe_inference_error;
 use pirc_llm::{
@@ -240,7 +242,16 @@ impl Inference {
             return fail(message, &cancel, CLAUDE_TOKEN_REFUSED);
         }
         let api = model.api.unwrap_or(provider.api);
-        message.api = api_name(api).to_owned();
+        // The official ChatGPT sign-in's requests are Responses requests to
+        // the public API, whatever protocol the catalog gives its models.
+        let chatgpt_plan = api == ModelApi::OpenaiCodexResponses
+            && provider.compat.get(PLAN_COMPAT).and_then(Value::as_bool) == Some(true);
+        let wire = if chatgpt_plan {
+            ModelApi::OpenaiResponses
+        } else {
+            api
+        };
+        message.api = api_name(wire).to_owned();
         let use_pi = provider
             .pi_provider
             .as_deref()
@@ -256,6 +267,7 @@ impl Inference {
             (true, ModelApi::OpenaiChat | ModelApi::OpenaiCompletions) => Route::Completions,
             (true, ModelApi::AnthropicMessages) => Route::Anthropic,
             (true, ModelApi::OpenaiResponses) => Route::Responses,
+            (true, ModelApi::OpenaiCodexResponses) if chatgpt_plan => Route::ChatGptPlan,
             (true, ModelApi::OpenaiCodexResponses) => Route::Codex,
         };
         let session_id = serde_json::to_string(&[
@@ -269,8 +281,9 @@ impl Inference {
         } else {
             String::new()
         };
-        let endpoint =
+        let mut endpoint =
             ResolvedEndpoint::from_legacy(route, &request.provider_name, provider, model);
+        endpoint.api = wire;
         let runtime_model = ResolvedModel::from(model);
         // These APIs have no unsolicited tool-result role. Keep the origin in
         // the payload for every route without inventing a preceding tool call.

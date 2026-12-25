@@ -1,8 +1,8 @@
 //! Subscription logins (`/api/provider-auth/sessions*`,
 //! `backends/service.ts`) up to the point where a provider would be
 //! contacted: the authorization pages, prompts, pasted-callback checks,
-//! cancellation, sign-out during a login and the localhost callback server.
-//! The callback server listens on its fixed port (1455). Claude has no
+//! cancellation, sign-out during a login and the loopback callback server.
+//! The callback server listens on port 1455 while it is free. Claude has no
 //! subscription login.
 
 use std::time::Duration;
@@ -11,12 +11,13 @@ use pirc_conformance::{Api, Cluster, GatewayOptions, Response, Transcript, brows
 use regex::Regex;
 use serde_json::{Value, json};
 
-/// The random parts of an authorization URL (PKCE challenge, state).
+/// The random parts of an authorization URL (PKCE challenge, state, nonce
+/// and host identifier).
 fn mask_url(url: &str) -> String {
     let challenge = Regex::new(r"code_challenge=[A-Za-z0-9_-]{43}").unwrap();
-    let state = Regex::new(r"([?&])state=[A-Za-z0-9_-]+").unwrap();
+    let random = Regex::new(r"([?&])(state|nonce|ext_agent_host_id)=[^&]+").unwrap();
     let url = challenge.replace_all(url, "code_challenge=<challenge>");
-    state.replace_all(&url, "${1}state=<state>").into_owned()
+    random.replace_all(&url, "${1}${2}=<${2}>").into_owned()
 }
 
 fn mask(mut value: Value) -> Value {
@@ -116,7 +117,7 @@ async fn provider_auth() {
         Some(json!({ "providerId": "anthropic" }))
     );
 
-    // ---- Codex: PKCE with a pasted callback URL ----
+    // ---- ChatGPT: PKCE with a pasted callback URL ----
     let started = call!(
         "start a Codex login",
         "POST",
@@ -156,17 +157,17 @@ async fn provider_auth() {
         (
             "paste another host",
             json!(format!(
-                "http://127.0.0.1:1455/auth/callback?code=c&state={state}"
+                "http://localhost:1455/auth/callback?code=c&state={state}"
             )),
         ),
         (
             "paste another path",
-            json!(format!("http://localhost:1455/other?code=c&state={state}")),
+            json!(format!("http://127.0.0.1:1455/other?code=c&state={state}")),
         ),
         (
             "paste another port",
             json!(format!(
-                "http://localhost:53692/auth/callback?code=c&state={state}"
+                "http://127.0.0.1:53692/auth/callback?code=c&state={state}"
             )),
         ),
         (

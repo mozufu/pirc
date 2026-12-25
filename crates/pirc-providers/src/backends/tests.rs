@@ -876,9 +876,11 @@ impl OAuthRunner for FakeRunner {
     fn login(
         &self,
         provider: String,
+        _saved: Option<Credentials>,
         hooks: Arc<dyn LoginHooks>,
-    ) -> BoxFuture<Result<Credentials, String>> {
-        (self.login)(provider, hooks)
+    ) -> BoxFuture<Result<Credentials, LoginFailure>> {
+        let login = (self.login)(provider, hooks);
+        Box::pin(async move { login.await.map_err(LoginFailure::from) })
     }
     fn refresh(
         &self,
@@ -940,7 +942,7 @@ async fn until(check: impl Fn() -> bool) {
     assert!(check(), "condition not reached");
 }
 
-const CALLBACK: &str = "http://localhost:1455/auth/callback?code=the-code&state=abc";
+const CALLBACK: &str = "http://127.0.0.1:1455/auth/callback?code=the-code&state=abc";
 
 /// A Codex-style flow: authorization URL, then a pasted callback URL,
 /// optionally held until `hold` is notified.
@@ -949,7 +951,7 @@ fn callback_runner(hold: Option<Arc<tokio::sync::Notify>>) -> BackendOptions {
         let hold = hold.clone();
         Box::pin(async move {
             hooks.on_auth(
-                "https://auth.example/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=abc",
+                "https://auth.example/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=abc",
                 Some(&format!("Sign in Bearer {SECRET}")),
             )?;
             let input = hooks.manual().await?;
@@ -974,7 +976,9 @@ fn connected(backends: &BackendService, id: &str) -> bool {
 async fn completes_a_login_from_a_pasted_callback_url() {
     let dir = tempfile::tempdir().unwrap();
     let (backends, changes) = service_with(dir.path(), callback_runner(None));
-    let view = backends.start_auth("me", "openai-codex", false).unwrap();
+    let view = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap();
     assert_eq!(view["status"], "pending");
     let id = view["id"].as_str().unwrap().to_owned();
     let status = || backends.auth_status("me", &id).unwrap();
@@ -997,13 +1001,14 @@ async fn completes_a_login_from_a_pasted_callback_url() {
     let prompt_id = prompt["id"].as_str().unwrap();
     for bad in [
         "the-code",
-        "http://localhost:1455/auth/callback?code=x&state=other",
+        "http://127.0.0.1:1455/auth/callback?code=x&state=other",
         "http://evil.example:1455/auth/callback?code=x&state=abc",
+        "http://localhost:1455/auth/callback?code=x&state=abc",
     ] {
         let error = backends
             .auth_input("me", &id, prompt_id, Some(bad))
             .unwrap_err();
-        assert!(error.message.contains("callback URL"), "{bad}");
+        assert!(error.message.contains("callback address"), "{bad}");
     }
     assert_eq!(
         backends.auth_input("me", &id, prompt_id, None).unwrap_err(),
@@ -1054,10 +1059,12 @@ async fn completes_a_login_from_a_pasted_callback_url() {
                 && p["hasApiKey"] == true)
     );
     // A second login of the same provider waits for the first to end.
-    let second = backends.start_auth("me", "openai-codex", false).unwrap();
+    let second = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap();
     assert_eq!(
         backends
-            .start_auth("me", "openai-codex", false)
+            .start_auth("me", "openai-codex", false, false)
             .unwrap_err(),
         conflict("A login for this provider is already in progress")
     );
@@ -1102,12 +1109,14 @@ async fn copilot_needs_consent_and_checks_its_domain_prompt() {
     );
     assert!(
         backends
-            .start_auth("me", "github-copilot", false)
+            .start_auth("me", "github-copilot", false, false)
             .unwrap_err()
             .message
             .contains("consent")
     );
-    let id = backends.start_auth("me", "github-copilot", true).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "github-copilot", true, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1156,7 +1165,7 @@ async fn unsafe_authorization_pages_and_bad_credentials_fail_the_login() {
         }),
     );
     for provider in ["openai-codex", "github-copilot"] {
-        let id = backends.start_auth("me", provider, true).unwrap()["id"]
+        let id = backends.start_auth("me", provider, true, false).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -1174,7 +1183,9 @@ async fn cancellation_wins_over_a_late_login() {
     let dir = tempfile::tempdir().unwrap();
     let hold = Arc::new(tokio::sync::Notify::new());
     let (backends, _) = service_with(dir.path(), callback_runner(Some(hold.clone())));
-    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1209,7 +1220,9 @@ async fn logins_expire() {
     });
     options.session_timeout = std::time::Duration::from_millis(30);
     let (backends, _) = service_with(dir.path(), options);
-    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1238,7 +1251,9 @@ async fn refreshes_once_for_concurrent_requests_and_sign_out_discards_it() {
             },
         ),
     );
-    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1283,7 +1298,9 @@ async fn refreshes_once_for_concurrent_requests_and_sign_out_discards_it() {
 async fn closing_cancels_logins() {
     let dir = tempfile::tempdir().unwrap();
     let (backends, _) = service_with(dir.path(), callback_runner(None));
-    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1294,7 +1311,7 @@ async fn closing_cancels_logins() {
     );
     assert_eq!(
         backends
-            .start_auth("me", "openai-codex", false)
+            .start_auth("me", "openai-codex", false, false)
             .unwrap_err(),
         closed_error()
     );
@@ -1315,7 +1332,9 @@ async fn a_refresh_with_rotated_credentials_returns_the_saved_ones() {
             },
         ),
     );
-    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1570,7 +1589,9 @@ fn shown_verbosity(backends: &BackendService) -> Option<String> {
 
 /// Sign in to the Codex account with [`callback_runner`]'s flow.
 async fn sign_in_codex(backends: &Arc<BackendService>) {
-    let id = backends.start_auth("me", "openai-codex", false).unwrap()["id"]
+    let id = backends
+        .start_auth("me", "openai-codex", false, false)
+        .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1682,7 +1703,7 @@ async fn a_token_refresh_keeps_the_reply_detail_and_others_keep_none() {
         ),
     );
     for provider in ["openai-codex", "github-copilot"] {
-        let id = backends.start_auth("me", provider, true).unwrap()["id"]
+        let id = backends.start_auth("me", provider, true, false).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -1773,7 +1794,9 @@ async fn erases_a_stored_claude_sign_in_and_leaves_the_rest() {
         not_found()
     );
     assert_eq!(
-        backends.start_auth("me", "anthropic", false).unwrap_err(),
+        backends
+            .start_auth("me", "anthropic", false, false)
+            .unwrap_err(),
         invalid("Unknown OAuth provider")
     );
     drop(backends);

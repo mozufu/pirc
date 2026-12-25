@@ -90,9 +90,11 @@ fn free_port() -> u16 {
 
 fn endpoints(base: &str) -> Endpoints {
     Endpoints {
-        codex_authorize: "https://auth.example/oauth/authorize".to_owned(),
+        chatgpt_authorize: "https://auth.example/authorize".to_owned(),
+        chatgpt_issuer: base.to_owned(),
+        chatgpt_callback_port: 0,
+        chatgpt_api: format!("{base}/v1"),
         codex_token: format!("{base}/codex/token"),
-        codex_callback_port: free_port(),
         callback_host: "127.0.0.1".to_owned(),
         github_override: Some(base.to_owned()),
         copilot_api_override: Some(format!("{base}/copilot")),
@@ -100,17 +102,13 @@ fn endpoints(base: &str) -> Endpoints {
     }
 }
 
-type Paste = Box<dyn Fn(&reqwest::Url) -> String + Send + Sync>;
-
-/// A user who answers prompts from a script and pastes the callback URL
-/// built from the authorization page (unless `paste` is false).
+/// A user who answers prompts from a script.
 #[derive(Default)]
 struct User {
     auth: Mutex<Vec<(String, Option<String>)>>,
     progress: Mutex<Vec<String>>,
     prompts: Mutex<Vec<Prompt>>,
     answers: Mutex<Vec<String>>,
-    paste: Option<Paste>,
 }
 
 impl LoginHooks for User {
@@ -133,32 +131,8 @@ impl LoginHooks for User {
     }
 
     fn manual(&self) -> BoxFuture<Result<String, String>> {
-        let url = self.auth.lock().unwrap().last().map(|(url, _)| url.clone());
-        let pasted = match (&self.paste, url) {
-            (Some(paste), Some(url)) => Some(paste(&reqwest::Url::parse(&url).unwrap())),
-            _ => None,
-        };
-        Box::pin(async move {
-            match pasted {
-                Some(text) => Ok(text),
-                None => std::future::pending().await,
-            }
-        })
+        Box::pin(std::future::pending())
     }
-}
-
-fn param(url: &reqwest::Url, name: &str) -> String {
-    query(url, name).unwrap_or_default()
-}
-
-fn pasted_callback() -> Paste {
-    Box::new(|auth| {
-        format!(
-            "{}?code=the-code&state={}",
-            param(auth, "redirect_uri"),
-            param(auth, "state")
-        )
-    })
 }
 
 fn client() -> reqwest::Client {
@@ -174,174 +148,6 @@ fn client() -> reqwest::Client {
         .tls_backend_preconfigured(tls)
         .build()
         .unwrap()
-}
-
-#[tokio::test]
-async fn codex_exchanges_a_pasted_code_with_pkce() {
-    let (base, seen) = start().await;
-    let endpoints = endpoints(&base);
-    let user = User {
-        paste: Some(pasted_callback()),
-        ..User::default()
-    };
-    codex_login(&client(), &endpoints, &user).await.unwrap();
-
-    let (url, instructions) = user.auth.lock().unwrap()[0].clone();
-    let auth = reqwest::Url::parse(&url).unwrap();
-    assert_eq!(
-        param(&auth, "redirect_uri"),
-        format!(
-            "http://localhost:{}/auth/callback",
-            endpoints.codex_callback_port
-        )
-    );
-    assert!(instructions.unwrap().starts_with("A browser window"));
-    let seen = seen.lock().unwrap();
-    let form: std::collections::HashMap<String, String> =
-        form_urlencoded::parse(seen.requests[0].3.as_bytes())
-            .into_owned()
-            .collect();
-    assert_eq!(form["code"], "the-code");
-    assert_eq!(
-        param(&auth, "code_challenge"),
-        URL_SAFE_NO_PAD.encode(Sha256::digest(form["code_verifier"].as_bytes()))
-    );
-}
-
-#[tokio::test]
-async fn codex_accepts_the_browser_callback() {
-    let (base, _) = start().await;
-    let endpoints = endpoints(&base);
-    let user = Arc::new(User::default());
-    let login = {
-        let (endpoints, user) = (endpoints.clone(), user.clone());
-        tokio::spawn(async move { codex_login(&client(), &endpoints, user.as_ref()).await })
-    };
-    let auth = loop {
-        if let Some((url, _)) = user.auth.lock().unwrap().first().cloned() {
-            break reqwest::Url::parse(&url).unwrap();
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
-    let callback = format!(
-        "http://127.0.0.1:{}/auth/callback",
-        endpoints.codex_callback_port
-    );
-    let http = client();
-    let mismatch = http
-        .get(format!("{callback}?code=x&state=wrong"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(mismatch.status(), 400);
-    assert!(mismatch.text().await.unwrap().contains("State mismatch."));
-    let missing = http
-        .get(format!("{callback}?state={}", param(&auth, "state")))
-        .send()
-        .await
-        .unwrap();
-    assert!(
-        missing
-            .text()
-            .await
-            .unwrap()
-            .contains("Missing authorization code.")
-    );
-    let other = http
-        .get(format!(
-            "http://127.0.0.1:{}/elsewhere",
-            endpoints.codex_callback_port
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(other.status(), 404);
-    let ok = http
-        .get(format!(
-            "{callback}?code=browser-code&state={}",
-            param(&auth, "state")
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(ok.status(), 200);
-    let page = ok.text().await.unwrap();
-    assert!(page.contains("<title>Authentication successful</title>"));
-    assert!(page.contains("OpenAI authentication completed. You can close this window."));
-    let credentials = login.await.unwrap().unwrap();
-    assert_eq!(credentials["accountId"], "acct-1");
-    // The callback server is gone with the login.
-    assert!(
-        http.get(callback.clone())
-            .timeout(Duration::from_secs(2))
-            .send()
-            .await
-            .is_err()
-    );
-}
-
-#[tokio::test]
-async fn codex_refuses_a_foreign_state_and_falls_back_to_the_prompt() {
-    let (base, _) = start().await;
-    let endpoints = endpoints(&base);
-    let user = User {
-        paste: Some(Box::new(|auth| {
-            format!("{}?code=c&state=other", param(auth, "redirect_uri"))
-        })),
-        ..User::default()
-    };
-    let error = codex_login(&client(), &endpoints, &user).await.unwrap_err();
-    assert_eq!(error, "OAuth state mismatch");
-    // A blank paste asks for the code instead.
-    let user = User {
-        paste: Some(Box::new(|_| "  ".to_owned())),
-        answers: Mutex::new(vec!["typed-code".to_owned()]),
-        ..User::default()
-    };
-    codex_login(&client(), &endpoints, &user).await.unwrap();
-    assert_eq!(
-        user.prompts.lock().unwrap()[0].message,
-        "Paste the authorization code (or full redirect URL):"
-    );
-}
-
-#[tokio::test]
-async fn codex_logs_in_with_its_account_id_even_when_the_port_is_taken() {
-    let (base, seen) = start().await;
-    let mut endpoints = endpoints(&base);
-    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    endpoints.codex_callback_port = taken.local_addr().unwrap().port();
-    let user = User {
-        paste: Some(pasted_callback()),
-        ..User::default()
-    };
-    let credentials = codex_login(&client(), &endpoints, &user).await.unwrap();
-    assert_eq!(credentials["accountId"], "acct-1");
-    assert_eq!(credentials["refresh"], "c-refresh");
-    let (url, _) = user.auth.lock().unwrap()[0].clone();
-    let auth = reqwest::Url::parse(&url).unwrap();
-    assert_eq!(param(&auth, "originator"), "pi");
-    assert_eq!(param(&auth, "state").len(), 32);
-    let seen = seen.lock().unwrap();
-    let form: Vec<(String, String)> = form_urlencoded::parse(seen.requests[0].3.as_bytes())
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    let keys: Vec<&str> = form.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(
-        keys,
-        [
-            "grant_type",
-            "client_id",
-            "code",
-            "code_verifier",
-            "redirect_uri"
-        ]
-    );
-    assert_eq!(
-        seen.requests[0].2["content-type"],
-        "application/x-www-form-urlencoded"
-    );
-    drop(taken);
 }
 
 #[tokio::test]
@@ -439,27 +245,6 @@ async fn refreshes_each_provider() {
 }
 
 #[test]
-fn parses_pasted_input() {
-    assert_eq!(
-        parse_authorization_input(" http://localhost:1/cb?code=c&state=s "),
-        (Some("c".to_owned()), Some("s".to_owned()))
-    );
-    assert_eq!(
-        parse_authorization_input("c#s#t"),
-        (Some("c".to_owned()), Some("s".to_owned()))
-    );
-    assert_eq!(
-        parse_authorization_input("code=c&state=s"),
-        (Some("c".to_owned()), Some("s".to_owned()))
-    );
-    assert_eq!(
-        parse_authorization_input("bare"),
-        (Some("bare".to_owned()), None)
-    );
-    assert_eq!(parse_authorization_input("   "), (None, None));
-}
-
-#[test]
 fn reads_codex_account_ids() {
     assert_eq!(codex_account_id(&jwt("acct")).as_deref(), Some("acct"));
     let padded = format!(
@@ -539,40 +324,4 @@ async fn dropping_callback_server_closes_listener_and_incomplete_connections() {
     })
     .await
     .expect("server drop releases listener and connections");
-}
-
-#[tokio::test]
-async fn aborting_a_login_releases_its_callback_port_without_token_exchange() {
-    let (base, seen) = start().await;
-    let endpoints = endpoints(&base);
-    let port = endpoints.codex_callback_port;
-    let user = Arc::new(User::default());
-    let task = {
-        let user = user.clone();
-        tokio::spawn(async move { codex_login(&client(), &endpoints, user.as_ref()).await })
-    };
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if !user.auth.lock().unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    task.abort();
-    assert!(task.await.unwrap_err().is_cancelled());
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if let Ok(listener) = TcpListener::bind(("127.0.0.1", port)).await {
-                drop(listener);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("aborted login releases callback port");
-    assert!(seen.lock().unwrap().requests.is_empty());
 }

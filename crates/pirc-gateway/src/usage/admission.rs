@@ -79,9 +79,11 @@ fn output_limit(app: &AppState, request: &InferenceRequest) -> i64 {
                     .map(|model| (provider, model))
             })
     {
-        // The Codex wire API never sends an output cap, so its requests stay
-        // bounded by the model's configured limit rather than a smaller
-        // request cap. A model-level API overrides its provider's route.
+        // Neither route of this catalog API (the older Codex one and ChatGPT
+        // plan use, which refuses `max_output_tokens`) sends an output cap,
+        // so its requests stay bounded by the model's configured limit rather
+        // than a smaller request cap. A model-level API overrides its
+        // provider's route.
         let uncapped_codex = model.api.unwrap_or(provider.api) == ModelApi::OpenaiCodexResponses;
         if !uncapped_codex && let Some(limit) = request.max_tokens.filter(|limit| *limit > 0) {
             return limit as i64;

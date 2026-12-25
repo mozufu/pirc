@@ -98,6 +98,14 @@ impl App {
                 );
             }
         });
+        let weak = Arc::downgrade(&app);
+        app.backends.set_on_catalog(move || {
+            if let Some(app) = weak.upgrade() {
+                app.nodes.broadcast(
+                    &serde_json::json!({ "type": "models", "models": app.public_models() }),
+                );
+            }
+        });
         Ok(app)
     }
 

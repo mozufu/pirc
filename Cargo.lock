@@ -2168,6 +2168,7 @@ dependencies = [
  "pirc-llm-types",
  "regex-lite",
  "reqwest",
+ "ring",
  "rustls",
  "serde_json",
  "sha2 0.10.9",
@@ -2258,6 +2259,7 @@ name = "pirc-providers"
 version = "0.11.0-dev.2"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "getrandom 0.3.4",
  "indexmap",
@@ -2266,6 +2268,7 @@ dependencies = [
  "pirc-protocol",
  "regex-lite",
  "reqwest",
+ "ring",
  "rustls",
  "rustls-platform-verifier",
  "rustls-webpki",

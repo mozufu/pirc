@@ -8,34 +8,99 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use pirc_llm::oauth::chatgpt::{self, Attempt, ListedModel, RefreshError, SignInError};
 use serde_json::{Value, json};
 use tokio::sync::{oneshot, watch};
 use tokio::task::AbortHandle;
 
 use super::oauth::flows::{BoxFuture, LoginHooks, Prompt};
 use super::{
-    BackendError, BackendService, Credentials, conflict, invalid, keep_account_settings, not_found,
-    oauth, own, random_uuid, valid_credentials,
+    BackendError, BackendService, Credentials, account, conflict, invalid, keep_account_settings,
+    not_found, oauth, own, random_uuid, valid_credentials,
 };
 use crate::stream::now_ms;
 
 /// How logins and refreshes reach the providers; tests replace it.
+///
+/// `openai-codex` signs in with ChatGPT: `login` gets the kept
+/// [`account`] record and returns the new one, which `refresh` (as
+/// `openai-chatgpt`), `list_models` and `revoke` then take. A record not made
+/// by that sign-in is refreshed as before.
 pub trait OAuthRunner: Send + Sync + 'static {
     fn login(
         &self,
         provider: String,
+        saved: Option<Credentials>,
         hooks: Arc<dyn LoginHooks>,
-    ) -> BoxFuture<Result<Credentials, String>>;
+    ) -> BoxFuture<Result<Credentials, LoginFailure>>;
     fn refresh(
         &self,
         provider: String,
         credentials: Credentials,
     ) -> BoxFuture<Result<Credentials, String>>;
+    /// The models a ChatGPT session may use now, or `None` if unread.
+    fn list_models(&self, _record: Credentials) -> BoxFuture<Option<Vec<ListedModel>>> {
+        Box::pin(async { None })
+    }
+    /// Revoke a ChatGPT session; `false` when it was not confirmed.
+    fn revoke(&self, _record: Credentials) -> BoxFuture<bool> {
+        Box::pin(async { false })
+    }
+}
+
+/// Why a login ended without credentials.
+#[derive(Default)]
+pub struct LoginFailure {
+    /// What the app can tell the user about, such as `plan_not_granted`.
+    pub code: Option<&'static str>,
+    /// A ChatGPT client that is registered all the same.
+    pub registration: Option<chatgpt::Registration>,
+}
+
+impl LoginFailure {
+    /// The session's fixed text for this failure.
+    fn message(&self) -> &'static str {
+        match self.code {
+            Some("declined") => "ChatGPT sign-in was not approved.",
+            Some("plan_not_granted") => {
+                "ChatGPT did not grant use of your plan, so nothing was signed in. Sign in again and allow it."
+            }
+            Some("account_mismatch") => {
+                "That is another ChatGPT account or workspace than the one kept here. To switch, sign in with a different account."
+            }
+            Some("state") => "The address belongs to another sign-in attempt. Please retry.",
+            Some("verification") => "The sign-in response could not be verified. Please retry.",
+            _ => "Authorization failed. Please retry.",
+        }
+    }
+}
+
+impl From<String> for LoginFailure {
+    /// A provider's text may quote what it got, so it is not kept.
+    fn from(_: String) -> Self {
+        Self::default()
+    }
+}
+
+impl From<SignInError> for LoginFailure {
+    fn from(error: SignInError) -> Self {
+        let (code, registration) = match error {
+            SignInError::Declined => (Some("declined"), None),
+            SignInError::State => (Some("state"), None),
+            SignInError::AnotherAccount => (Some("account_mismatch"), None),
+            SignInError::PlanNotGranted(kept) => (Some("plan_not_granted"), Some(*kept)),
+            SignInError::Verification => (Some("verification"), None),
+            SignInError::Failed => (None, None),
+        };
+        Self { code, registration }
+    }
 }
 
 /// The real providers ([`oauth::flows`]).
 pub struct ProviderRunner {
     client: reqwest::Client,
+    /// ChatGPT's requests carry codes and tokens: no redirect is followed.
+    direct: reqwest::Client,
     endpoints: oauth::flows::Endpoints,
 }
 
@@ -43,26 +108,62 @@ impl ProviderRunner {
     /// Logins follow the gateway's outbound proxy rule ([`crate::proxy`]).
     pub fn new(endpoints: oauth::flows::Endpoints) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let builder = crate::proxy::apply(reqwest::Client::builder())
-            .expect("the proxy variables were checked at startup");
-        Self {
-            client: builder
+        let builder = || {
+            crate::proxy::apply(reqwest::Client::builder())
+                .expect("the proxy variables were checked at startup")
+        };
+        let build = |builder: reqwest::ClientBuilder| {
+            builder
                 .build()
-                .expect("the HTTP client builds with the ring provider installed"),
+                .expect("the HTTP client builds with the ring provider installed")
+        };
+        Self {
+            client: build(builder()),
+            direct: build(builder().redirect(reqwest::redirect::Policy::none())),
             endpoints,
         }
     }
+}
+
+/// "Sign in with ChatGPT", from the kept record to the new one.
+async fn sign_in_chatgpt(
+    client: &reqwest::Client,
+    endpoints: &oauth::flows::Endpoints,
+    saved: Option<Credentials>,
+    hooks: &dyn LoginHooks,
+) -> Result<Credentials, LoginFailure> {
+    let saved = saved.unwrap_or_default();
+    let attempt = Attempt {
+        host_id: account::host_id(&saved)
+            .ok_or_else(LoginFailure::default)?
+            .to_owned(),
+        registration: account::registration(&saved),
+    };
+    let signed = chatgpt::sign_in(client, endpoints, &attempt, hooks).await?;
+    let mut record = account::session(&attempt.host_id, &signed);
+    hooks.on_progress("Reading the models of your plan");
+    if let Some(models) = chatgpt::list_models(client, endpoints, &signed.tokens.access).await {
+        account::set_models(&mut record, &models, now_ms());
+    }
+    Ok(record)
 }
 
 impl OAuthRunner for ProviderRunner {
     fn login(
         &self,
         provider: String,
+        saved: Option<Credentials>,
         hooks: Arc<dyn LoginHooks>,
-    ) -> BoxFuture<Result<Credentials, String>> {
-        let (client, endpoints) = (self.client.clone(), self.endpoints.clone());
+    ) -> BoxFuture<Result<Credentials, LoginFailure>> {
+        let (client, direct) = (self.client.clone(), self.direct.clone());
+        let endpoints = self.endpoints.clone();
         Box::pin(async move {
-            oauth::flows::login(&client, &endpoints, &provider, hooks.as_ref()).await
+            if provider == account::PROVIDER {
+                return sign_in_chatgpt(&direct, &endpoints, saved, hooks.as_ref()).await;
+            }
+            oauth::flows::login(&client, &endpoints, &provider, hooks.as_ref())
+                .await
+                .map_err(LoginFailure::from)
         })
     }
 
@@ -71,9 +172,43 @@ impl OAuthRunner for ProviderRunner {
         provider: String,
         credentials: Credentials,
     ) -> BoxFuture<Result<Credentials, String>> {
-        let (client, endpoints) = (self.client.clone(), self.endpoints.clone());
+        let (client, direct) = (self.client.clone(), self.direct.clone());
+        let endpoints = self.endpoints.clone();
         Box::pin(async move {
-            oauth::flows::refresh(&client, &endpoints, &provider, &credentials).await
+            if provider != account::ACCOUNT {
+                return oauth::flows::refresh(&client, &endpoints, &provider, &credentials).await;
+            }
+            let (Some(client_id), Some(tokens)) = (
+                account::client_id(&credentials),
+                account::tokens(&credentials),
+            ) else {
+                return Err(account::RENEWAL_FAILED.to_owned());
+            };
+            match chatgpt::refresh(&direct, &endpoints, client_id, &tokens).await {
+                Ok(tokens) => Ok(account::refreshed(credentials, &tokens)),
+                Err(RefreshError::Ended) => Ok(account::after_end(credentials)),
+                Err(RefreshError::Temporary) => Err(account::RENEWAL_FAILED.to_owned()),
+            }
+        })
+    }
+
+    fn list_models(&self, record: Credentials) -> BoxFuture<Option<Vec<ListedModel>>> {
+        let (client, endpoints) = (self.direct.clone(), self.endpoints.clone());
+        Box::pin(async move {
+            let tokens = account::tokens(&record)?;
+            chatgpt::list_models(&client, &endpoints, &tokens.access).await
+        })
+    }
+
+    fn revoke(&self, record: Credentials) -> BoxFuture<bool> {
+        let (client, endpoints) = (self.direct.clone(), self.endpoints.clone());
+        Box::pin(async move {
+            let (Some(client_id), Some(tokens)) =
+                (account::client_id(&record), account::tokens(&record))
+            else {
+                return false;
+            };
+            chatgpt::revoke(&client, &endpoints, client_id, &tokens.refresh).await
         })
     }
 }
@@ -100,6 +235,7 @@ struct View {
     prompts: Vec<PromptView>,
     progress: Option<String>,
     error: Option<String>,
+    error_code: Option<&'static str>,
     expires_at: u64,
 }
 
@@ -139,6 +275,9 @@ impl View {
         if let Some(error) = &self.error {
             out["error"] = json!(error);
         }
+        if let Some(code) = self.error_code {
+            out["errorCode"] = json!(code);
+        }
         out
     }
 }
@@ -153,7 +292,7 @@ struct Session {
     answers: HashMap<String, oneshot::Sender<Option<String>>>,
 }
 
-type RefreshOutcome = Option<Result<Credentials, ()>>;
+pub(super) type RefreshOutcome = Option<Result<Credentials, ()>>;
 
 /// Login and refresh state (locked before the store's state, never after).
 #[derive(Default)]
@@ -204,6 +343,13 @@ impl AuthState {
         for id in pending {
             self.finish(&id, "cancelled", None);
         }
+    }
+
+    /// The outcome of a refresh in flight.
+    pub(super) fn renewal(&self, provider: &str) -> Option<watch::Receiver<RefreshOutcome>> {
+        self.refreshing
+            .get(provider)
+            .map(|(receiver, _)| receiver.clone())
     }
 
     /// `close()`: every login is cancelled, every refresh aborted.
@@ -352,7 +498,7 @@ impl LoginHooks for SessionHooks {
         self.ask(
             true,
             Prompt {
-                message: "Paste the complete localhost callback URL after authorization".to_owned(),
+                message: "Paste the complete callback address after signing in".to_owned(),
                 placeholder: None,
                 allow_empty: Some(false),
             },
@@ -360,8 +506,8 @@ impl LoginHooks for SessionHooks {
     }
 }
 
-/// `validateCallback`: the pasted URL is the expected localhost callback
-/// with this login's state and exactly one code.
+/// `validateCallback`: the pasted URL is this login's loopback callback,
+/// with its state and either one code or one refusal.
 fn valid_callback(view: &View, value: &str) -> bool {
     let check = || -> Option<bool> {
         let url = reqwest::Url::parse(value).ok()?;
@@ -376,9 +522,9 @@ fn valid_callback(view: &View, value: &str) -> bool {
         let state = param(&auth, "state").into_iter().next();
         let states = param(&url, "state");
         let codes = param(&url, "code");
+        let errors = param(&url, "error");
         Some(
             url.scheme() == "http"
-                && url.host_str() == Some("localhost")
                 && url.origin() == redirect.origin()
                 && url.path() == redirect.path()
                 && url.username().is_empty()
@@ -386,9 +532,9 @@ fn valid_callback(view: &View, value: &str) -> bool {
                 && url.fragment().is_none_or(str::is_empty)
                 && state.as_deref().is_some_and(|s| !s.is_empty())
                 && states.first() == state.as_ref()
-                && codes.first().is_some_and(|c| !c.is_empty())
+                && codes.iter().chain(&errors).all(|value| !value.is_empty())
                 && states.len() == 1
-                && codes.len() == 1,
+                && codes.len() + errors.len() == 1,
         )
     };
     check().unwrap_or(false)
@@ -420,6 +566,7 @@ impl BackendService {
         owner: &str,
         provider_id: &str,
         policy_consent: bool,
+        new_account: bool,
     ) -> Result<Value, BackendError> {
         self.check_open()?;
         if oauth::info(provider_id).is_none() {
@@ -461,7 +608,13 @@ impl BackendService {
             prompts: Vec::new(),
             progress: None,
             error: None,
+            error_code: None,
             expires_at,
+        };
+        let saved = if provider_id == account::PROVIDER {
+            Some(self.chatgpt_attempt(new_account)?)
+        } else {
+            None
         };
         let generation = auth.generation(provider_id);
         let weak = self.weak.clone();
@@ -486,7 +639,7 @@ impl BackendService {
             service: weak.clone(),
             id: id.clone(),
         });
-        let login = self.runner.login(provider_id.to_owned(), hooks);
+        let login = self.runner.login(provider_id.to_owned(), saved, hooks);
         let task = {
             let (weak, id, provider) = (weak, id.clone(), provider_id.to_owned());
             tokio::spawn(async move {
@@ -510,6 +663,28 @@ impl BackendService {
         Ok(view.to_json())
     }
 
+    /// The record a ChatGPT sign-in starts from, with this host's identifier,
+    /// made and saved on the first one. `new_account` leaves the kept client
+    /// out, so that another account or workspace registers its own.
+    fn chatgpt_attempt(&self, new_account: bool) -> Result<Credentials, BackendError> {
+        let mut inner = self.lock();
+        let mut record = match inner.state.oauth.get(account::ACCOUNT) {
+            Some(record) if account::host_id(record).is_some() => record.clone(),
+            _ => {
+                let record = account::unsigned(&format!("urn:uuid:{}", random_uuid()));
+                let mut next = inner.state.clone();
+                next.oauth
+                    .insert(account::ACCOUNT.to_owned(), record.clone());
+                self.commit(&mut inner, next)?;
+                record
+            }
+        };
+        if new_account {
+            record = account::unsigned(account::host_id(&record).unwrap_or_default());
+        }
+        Ok(record)
+    }
+
     /// A login's result: saved only while its session is pending and no
     /// sign-out or shutdown happened in between.
     fn complete_login(
@@ -517,7 +692,7 @@ impl BackendService {
         id: &str,
         provider: &str,
         generation: u64,
-        result: Result<Credentials, String>,
+        result: Result<Credentials, LoginFailure>,
     ) {
         let mut auth = self.auth();
         let Some(session) = auth.sessions.get_mut(id) else {
@@ -529,35 +704,78 @@ impl BackendService {
             return;
         }
         let session_generation = session.generation;
-        let failed = |auth: &mut AuthState| {
-            auth.finish(id, "failed", Some("Authorization failed. Please retry."));
+        let current = session_generation == generation
+            && generation == auth.generation(provider)
+            && !self.closed();
+        let failed = |auth: &mut AuthState, failure: LoginFailure| {
+            if let Some(session) = auth.sessions.get_mut(id) {
+                session.view.error_code = failure.code;
+            }
+            auth.finish(id, "failed", Some(failure.message()));
         };
         let credentials = match result {
             Ok(credentials) if valid_credentials(&credentials) => credentials,
-            _ => return failed(&mut auth),
+            Ok(_) => return failed(&mut auth, LoginFailure::default()),
+            Err(failure) => {
+                if current && let Some(registration) = &failure.registration {
+                    self.keep_registration(registration);
+                }
+                return failed(&mut auth, failure);
+            }
         };
-        if session_generation != generation
-            || generation != auth.generation(provider)
-            || self.closed()
-        {
+        if !current {
             return;
         }
         let mut inner = self.lock();
         if own(&inner.baseline.providers, &format!("oauth:{provider}")) {
             drop(inner);
-            return failed(&mut auth);
+            return failed(&mut auth, LoginFailure::default());
         }
         let mut next = inner.state.clone();
-        let credentials = keep_account_settings(credentials, next.oauth.get(provider));
-        next.oauth.insert(provider.to_owned(), credentials);
+        let kept = next.oauth.get(super::record_key(&next, provider)).cloned();
+        let mut credentials = keep_account_settings(credentials, kept.as_ref());
+        let key = if account::is_official(&credentials) {
+            // The same client's list stands until this one is read.
+            if !credentials.contains_key("models")
+                && let Some(old) = next.oauth.get(account::ACCOUNT)
+                && account::client_id(old) == account::client_id(&credentials)
+            {
+                account::keep_models(&mut credentials, old);
+            }
+            next.oauth.shift_remove(provider);
+            // A refresh of the session this one replaces must not undo it.
+            auth.sign_out(account::ACCOUNT);
+            account::ACCOUNT
+        } else {
+            provider
+        };
+        next.oauth.insert(key.to_owned(), credentials);
         if self.commit(&mut inner, next).is_err() {
             drop(inner);
-            return failed(&mut auth);
+            return failed(&mut auth, LoginFailure::default());
         }
         drop(inner);
         auth.finish(id, "succeeded", None);
         drop(auth);
         self.changed();
+    }
+
+    /// Keep a ChatGPT client that was registered by a refused sign-in, so
+    /// that the next one returns to it. A working session stays as it is.
+    fn keep_registration(&self, registration: &chatgpt::Registration) {
+        let mut inner = self.lock();
+        let mut next = inner.state.clone();
+        let Some(record) = next.oauth.get_mut(account::ACCOUNT) else {
+            return;
+        };
+        if account::signed_in(record)
+            && account::client_id(record) != Some(registration.client_id.as_str())
+        {
+            return;
+        }
+        account::keep_registration(record, registration);
+        // The attempt's failure is reported either way.
+        let _ = self.commit(&mut inner, next);
     }
 
     /// `session(owner, id)`: a login of `owner`; an overdue pending one expires.
@@ -623,7 +841,7 @@ impl BackendService {
                 && !valid_callback(&session.view, value)
             {
                 return Err(invalid(
-                    "Paste the complete expected localhost callback URL with matching authorization state",
+                    "Paste the complete callback address of this sign-in attempt",
                 ));
             }
             if !prompt.manual
@@ -644,19 +862,19 @@ impl BackendService {
 
     /// `refresh`: one refresh per account at a time; callers share it. The
     /// result is saved (without a change notification) only if the account
-    /// was not signed out meanwhile.
+    /// was not signed out meanwhile. A ChatGPT session OpenAI ended comes
+    /// back as a record without tokens ([`account::ended`]).
     pub(super) async fn refresh(
         &self,
         provider: &str,
         credentials: Credentials,
     ) -> Result<Credentials, BackendError> {
-        let failed = || {
-            BackendError::new(
-                502,
-                "node_error",
-                "Backend authorization refresh failed; sign in again",
-            )
+        let message = if provider == account::ACCOUNT {
+            account::RENEWAL_FAILED
+        } else {
+            "Backend authorization refresh failed; sign in again"
         };
+        let failed = || BackendError::new(502, "node_error", message);
         let mut receiver = {
             let mut auth = self.auth();
             if self.closed() {
@@ -669,7 +887,9 @@ impl BackendService {
                     // read the credentials already rotated them; refreshing
                     // again would spend the old refresh token.
                     if let Some(saved) = self.lock().state.oauth.get(provider)
-                        && keep_account_settings(saved.clone(), Some(&credentials)) != credentials
+                        && ["access", "refresh"]
+                            .iter()
+                            .any(|key| saved.get(*key) != credentials.get(*key))
                     {
                         return Ok(saved.clone());
                     }
@@ -731,7 +951,13 @@ impl BackendService {
             return Err(());
         }
         let mut next = inner.state.clone();
-        let fresh = keep_account_settings(fresh, next.oauth.get(provider));
+        let mut fresh = keep_account_settings(fresh, next.oauth.get(provider));
+        // The list may have been read while the tokens were being renewed.
+        if account::is_official(&fresh)
+            && let Some(saved) = next.oauth.get(provider)
+        {
+            account::keep_models(&mut fresh, saved);
+        }
         next.oauth.insert(provider.to_owned(), fresh.clone());
         self.commit(&mut inner, next).map_err(|_| ())?;
         drop(auth);
@@ -770,31 +996,36 @@ mod tests {
             provider_id: "openai-codex".to_owned(),
             status: "pending",
             auth: Some((
-                "https://auth.example/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=abc".to_owned(),
+                "https://auth.example/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=abc".to_owned(),
                 None,
                 None,
             )),
             prompts: Vec::new(),
             progress: None,
             error: None,
+            error_code: None,
             expires_at: 0,
         };
-        assert!(valid_callback(
-            &view,
-            "http://localhost:1455/auth/callback?code=c&state=abc"
-        ));
-        for bad in [
-            "http://localhost:1455/auth/callback?code=c&state=nope",
-            "http://localhost:1455/auth/callback?code=c",
-            "http://localhost:1455/auth/callback?state=abc",
-            "http://localhost:1455/auth/callback?code=c&code=d&state=abc",
-            "http://localhost:1455/auth/callback?code=c&state=abc&state=abc",
+        for good in [
             "http://127.0.0.1:1455/auth/callback?code=c&state=abc",
-            "http://localhost:1456/auth/callback?code=c&state=abc",
-            "http://localhost:1455/other?code=c&state=abc",
-            "http://u:p@localhost:1455/auth/callback?code=c&state=abc",
-            "http://localhost:1455/auth/callback?code=c&state=abc#x",
-            "https://localhost:1455/auth/callback?code=c&state=abc",
+            "http://127.0.0.1:1455/auth/callback?code=c&client_id=oaiapp_1&state=abc",
+            "http://127.0.0.1:1455/auth/callback?error=access_denied&state=abc",
+        ] {
+            assert!(valid_callback(&view, good), "{good}");
+        }
+        for bad in [
+            "http://127.0.0.1:1455/auth/callback?code=c&state=nope",
+            "http://127.0.0.1:1455/auth/callback?code=c",
+            "http://127.0.0.1:1455/auth/callback?state=abc",
+            "http://127.0.0.1:1455/auth/callback?code=c&code=d&state=abc",
+            "http://127.0.0.1:1455/auth/callback?code=c&error=e&state=abc",
+            "http://127.0.0.1:1455/auth/callback?code=c&state=abc&state=abc",
+            "http://localhost:1455/auth/callback?code=c&state=abc",
+            "http://127.0.0.1:1456/auth/callback?code=c&state=abc",
+            "http://127.0.0.1:1455/other?code=c&state=abc",
+            "http://u:p@127.0.0.1:1455/auth/callback?code=c&state=abc",
+            "http://127.0.0.1:1455/auth/callback?code=c&state=abc#x",
+            "https://127.0.0.1:1455/auth/callback?code=c&state=abc",
             "the-code",
         ] {
             assert!(!valid_callback(&view, bad), "{bad}");

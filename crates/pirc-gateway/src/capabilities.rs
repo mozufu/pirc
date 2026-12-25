@@ -145,6 +145,17 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `oauth:openai-codex` signs in with ChatGPT.
+            // `POST /api/provider-auth/sessions` takes `newAccount`, a failed
+            // session says why in `errorCode`, the account's entry of
+            // `GET /api/providers` has `officialSignIn`, `legacySignIn`,
+            // `signInEnded` and `registered`, and a sign-out that OpenAI did
+            // not confirm answers `revocationUnconfirmed`.
+            "chatgptSignIn": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: `GET /api/pending-proposals`, the confirmations the
             // Gateway itself asks for that wait in any of the user's chats,
             // and the `proposals_changed` hint (proposals.rs).

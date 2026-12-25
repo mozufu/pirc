@@ -4,6 +4,7 @@
 //! `<state>/backends/settings.json` (0600, atomic writes).
 
 mod auth;
+pub(crate) mod chatgpt;
 mod discovery;
 mod oauth;
 mod refresh;
@@ -13,7 +14,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
@@ -23,14 +24,16 @@ use pirc_protocol::{Model, ModelRef, Models, Provider, REMOVED_SIGN_IN_MESSAGE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub use auth::{OAuthRunner, ProviderRunner};
+pub use auth::{LoginFailure, OAuthRunner, ProviderRunner};
 pub use discovery::{
     BackendPreset, ConnectionResult, DiscoveredModel, UiModel, catalog_presets, name_order,
     parse_model_list,
 };
 pub use oauth::flows::{BoxFuture, Endpoints, LoginHooks, Prompt};
 pub use oauth::{OAUTH_PROVIDERS, OAuthProviderInfo};
+pub use pirc_llm::oauth::chatgpt::{ListedModel, Registration};
 
+use self::chatgpt as account;
 use crate::catalog::{CatalogModel, catalog_models};
 use crate::claude_token::{CLAUDE_TOKEN_REFUSED, is_claude_token};
 use crate::inference::{Inference, Resolve, Resolved};
@@ -128,6 +131,24 @@ const CODEX_ACCOUNT: &str = "openai-codex";
 /// an account's extra values through.
 const TEXT_VERBOSITY_KEY: &str = "textVerbosity";
 
+/// The key of the account record that serves `oauth:<id>`: a ChatGPT
+/// sign-in made before the official one while it is there, else the official
+/// sign-in's own record.
+fn record_key<'a>(state: &DiskState, id: &'a str) -> &'a str {
+    if id == CODEX_ACCOUNT && !own(&state.oauth, CODEX_ACCOUNT) {
+        account::ACCOUNT
+    } else {
+        id
+    }
+}
+
+/// The record that serves `oauth:<id>`, if any does.
+fn served<'a>(state: &'a DiskState, id: &str) -> Option<&'a Credentials> {
+    let record = state.oauth.get(record_key(state, id))?;
+    (!account::is_official(record) || account::signed_in(record) || account::ended(record))
+        .then_some(record)
+}
+
 /// The reply detail an account record asks for.
 fn text_verbosity(record: &Credentials) -> TextVerbosity {
     record
@@ -212,6 +233,12 @@ pub struct BackendService {
     file: PathBuf,
     inner: Mutex<Inner>,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Told when only the offered models changed; requests in flight go on.
+    on_catalog: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Where the ChatGPT account's requests go.
+    chatgpt_api: String,
+    /// When the ChatGPT model list was last asked for.
+    models_tried: AtomicU64,
     probes: AtomicUsize,
     closed: AtomicBool,
     /// Probes reach user-chosen endpoints: redirects are never followed.
@@ -232,6 +259,8 @@ pub struct BackendOptions {
     pub runner: Option<Arc<dyn OAuthRunner>>,
     /// How long a login may stay pending (10 minutes).
     pub session_timeout: Duration,
+    /// The providers' addresses.
+    pub endpoints: Endpoints,
 }
 
 impl Default for BackendOptions {
@@ -239,6 +268,7 @@ impl Default for BackendOptions {
         Self {
             runner: None,
             session_timeout: Duration::from_secs(10 * 60),
+            endpoints: Endpoints::default(),
         }
     }
 }
@@ -392,10 +422,11 @@ impl BackendService {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| format!("HTTP client: {error}"))?;
-        let merged = Arc::new(merge(&baseline, &state));
+        let chatgpt_api = options.endpoints.chatgpt_api.clone();
+        let merged = Arc::new(merge(&baseline, &state, &chatgpt_api));
         let runner = options
             .runner
-            .unwrap_or_else(|| Arc::new(ProviderRunner::new(Endpoints::default())));
+            .unwrap_or_else(|| Arc::new(ProviderRunner::new(options.endpoints)));
         Ok(Arc::new_cyclic(|weak| Self {
             file,
             inner: Mutex::new(Inner {
@@ -404,6 +435,9 @@ impl BackendService {
                 merged,
             }),
             on_change: OnceLock::new(),
+            on_catalog: OnceLock::new(),
+            chatgpt_api,
+            models_tried: AtomicU64::new(0),
             probes: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
             probe_client,
@@ -434,6 +468,17 @@ impl BackendService {
     /// Set the change hook (once).
     pub fn set_on_change(&self, hook: impl Fn() + Send + Sync + 'static) {
         let _ = self.on_change.set(Box::new(hook));
+    }
+
+    /// Set the hook for changes of the offered models alone (once).
+    pub fn set_on_catalog(&self, hook: impl Fn() + Send + Sync + 'static) {
+        let _ = self.on_catalog.set(Box::new(hook));
+    }
+
+    fn catalog_changed(&self) {
+        if let Some(hook) = self.on_catalog.get() {
+            hook();
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -472,7 +517,7 @@ impl BackendService {
     pub fn set_baseline(&self, baseline: Models) {
         {
             let mut inner = self.lock();
-            inner.merged = Arc::new(merge(&baseline, &inner.state));
+            inner.merged = Arc::new(merge(&baseline, &inner.state, &self.chatgpt_api));
             inner.baseline = baseline;
         }
         self.changed();
@@ -487,7 +532,7 @@ impl BackendService {
         write_atomic(&self.file, &next).map_err(|()| {
             BackendError::new(500, "node_error", "Unable to save backend settings")
         })?;
-        inner.merged = Arc::new(merge(&inner.baseline, &next));
+        inner.merged = Arc::new(merge(&inner.baseline, &next, &self.chatgpt_api));
         inner.state = next;
         Ok(())
     }
@@ -506,6 +551,7 @@ impl BackendService {
 
     /// `snapshot()`: the settings page's secret-free view.
     pub fn snapshot(&self) -> Value {
+        self.refresh_models_later();
         let inner = self.lock();
         let config = inner.merged.clone();
         let safe = public_models(&config);
@@ -545,17 +591,39 @@ impl BackendService {
         let oauth_providers: Vec<Value> = OAUTH_PROVIDERS
             .iter()
             .map(|info| {
+                let record = served(&inner.state, info.id);
+                let ended = record.is_some_and(account::ended);
+                let provider_id = format!("oauth:{}", info.id);
+                let models = config
+                    .providers
+                    .get(&provider_id)
+                    .filter(|_| !own(&inner.baseline.providers, &provider_id))
+                    .map_or_else(|| catalog_models(info.id).len(), |p| p.models.len());
                 let mut view = json!({ "id": info.id, "name": info.name,
-                    "providerId": format!("oauth:{}", info.id),
-                    "connected": own(&inner.state.oauth, info.id),
+                    "providerId": provider_id,
+                    "connected": record.is_some() && !ended,
                     "requiresPolicyConsent": info.id == "github-copilot",
                     "usesCallbackServer": info.uses_callback_server,
-                    "modelCount": catalog_models(info.id).len() });
+                    "modelCount": models });
+                if info.id == CODEX_ACCOUNT {
+                    view["officialSignIn"] = json!(true);
+                    view["legacySignIn"] = json!(own(&inner.state.oauth, info.id));
+                    view["signInEnded"] = json!(ended);
+                    view["registered"] = json!(
+                        inner
+                            .state
+                            .oauth
+                            .get(account::ACCOUNT)
+                            .and_then(account::client_id)
+                            .is_some()
+                    );
+                }
                 // Present while the setting applies: a signed-in account
                 // that no file-managed backend replaces.
                 if info.id == CODEX_ACCOUNT
-                    && !own(&inner.baseline.providers, &format!("oauth:{}", info.id))
-                    && let Some(record) = inner.state.oauth.get(info.id)
+                    && !own(&inner.baseline.providers, &provider_id)
+                    && !ended
+                    && let Some(record) = record
                 {
                     view["textVerbosity"] = json!(text_verbosity(record).as_str());
                 }
@@ -640,12 +708,13 @@ impl BackendService {
         if own(&inner.baseline.providers, id) {
             return Err(conflict("File-managed backends are read-only"));
         }
-        if !own(&inner.state.oauth, CODEX_ACCOUNT) {
+        if !served(&inner.state, CODEX_ACCOUNT).is_some_and(|record| !account::ended(record)) {
             return Err(not_found());
         }
         let level = schema::account(input).ok_or_else(invalid_settings)?;
         let mut next = inner.state.clone();
-        if let Some(record) = next.oauth.get_mut(CODEX_ACCOUNT) {
+        let key = record_key(&next, CODEX_ACCOUNT);
+        if let Some(record) = next.oauth.get_mut(key) {
             if level == TextVerbosity::default() {
                 record.shift_remove(TEXT_VERBOSITY_KEY);
             } else {
@@ -886,6 +955,13 @@ impl BackendService {
             // A login or refresh still in flight must not bring the account back.
             auth.sign_out(provider_id);
             next.oauth.shift_remove(provider_id);
+            if provider_id == CODEX_ACCOUNT {
+                auth.sign_out(account::ACCOUNT);
+                // The registered client is kept for the next sign-in.
+                if let Some(record) = next.oauth.get_mut(account::ACCOUNT) {
+                    *record = account::signed_out(record);
+                }
+            }
         } else if next.providers.shift_remove(id).is_none() {
             return Err(not_found());
         }
@@ -898,6 +974,113 @@ impl BackendService {
         }
         drop(auth);
         self.commit_and_notify(inner, next)
+    }
+
+    /// Sign out or delete ([`BackendService::delete_provider`]), and revoke
+    /// a ChatGPT session at OpenAI. `Some(false)` when OpenAI did not confirm
+    /// the revocation; the sign-out here has happened either way.
+    pub async fn remove_provider(&self, id: &str) -> Result<Option<bool>, BackendError> {
+        let mut session = None;
+        if id == format!("oauth:{CODEX_ACCOUNT}") && !own(&self.lock().baseline.providers, id) {
+            // Let a renewal finish, so that the token revoked is the current one.
+            let renewal = self.auth().renewal(account::ACCOUNT);
+            if let Some(mut renewal) = renewal {
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    renewal.wait_for(Option::is_some),
+                )
+                .await;
+            }
+            session = self
+                .lock()
+                .state
+                .oauth
+                .get(account::ACCOUNT)
+                .filter(|record| account::signed_in(record))
+                .cloned();
+        }
+        self.delete_provider(id)?;
+        let Some(session) = session else {
+            return Ok(None);
+        };
+        // Its own task: a client that goes away does not stop it.
+        let revocation = tokio::spawn(self.runner.revoke(session));
+        let confirmed = tokio::time::timeout(Duration::from_secs(20), revocation).await;
+        Ok(Some(matches!(confirmed, Ok(Ok(true)))))
+    }
+
+    /// Read the ChatGPT model list again when it has grown old, without
+    /// making anyone wait.
+    fn refresh_models_later(&self) {
+        let now = crate::stream::now_ms();
+        let due = {
+            let inner = self.lock();
+            served(&inner.state, CODEX_ACCOUNT).is_some_and(|record| {
+                account::is_official(record)
+                    && account::signed_in(record)
+                    && now.saturating_sub(account::models_read_at(record))
+                        >= account::MODELS_STALE_MS
+            })
+        };
+        if !due
+            || now.saturating_sub(self.models_tried.load(Ordering::SeqCst))
+                < account::MODELS_RETRY_MS
+        {
+            return;
+        }
+        let (Some(service), Ok(runtime)) =
+            (self.weak.upgrade(), tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        self.models_tried.store(now, Ordering::SeqCst);
+        runtime.spawn(async move { service.read_models().await });
+    }
+
+    /// Read and keep the ChatGPT account's model list. A failed read keeps
+    /// the last good one.
+    pub async fn read_models(&self) {
+        let Some(mut record) = self.lock().state.oauth.get(account::ACCOUNT).cloned() else {
+            return;
+        };
+        if self.closed() || !account::signed_in(&record) {
+            return;
+        }
+        if expiring(&record) {
+            match self.refresh(account::ACCOUNT, record).await {
+                Ok(fresh) if account::signed_in(&fresh) => record = fresh,
+                _ => return,
+            }
+        }
+        let client = account::client_id(&record).map(str::to_owned);
+        let Some(listed) = self.runner.list_models(record).await else {
+            return;
+        };
+        {
+            let mut inner = self.lock();
+            let mut next = inner.state.clone();
+            let Some(record) = next.oauth.get_mut(account::ACCOUNT) else {
+                return;
+            };
+            if self.closed()
+                || !account::signed_in(record)
+                || account::client_id(record) != client.as_deref()
+                || !account::set_models(record, &listed, crate::stream::now_ms())
+            {
+                return;
+            }
+            let offered = |models: &Models| {
+                models
+                    .providers
+                    .get("oauth:openai-codex")
+                    .map(|provider| provider.models.clone())
+            };
+            let before = offered(&inner.merged);
+            if self.commit(&mut inner, next).is_err() || before == offered(&inner.merged) {
+                return;
+            }
+        }
+        self.catalog_changed();
     }
 
     /// `setDefault`: `null` clears the preferred model.
@@ -949,19 +1132,26 @@ impl Resolve for BackendService {
             .strip_prefix("oauth:")
             .filter(|_| !own(&self.lock().baseline.providers, provider_name))
         {
-            let saved = self.lock().state.oauth.get(id).cloned();
-            let (Some(mut credentials), Some(_)) = (saved, oauth::info(id)) else {
-                return Err(missing());
+            oauth::info(id).ok_or_else(missing)?;
+            let (key, mut credentials) = {
+                let inner = self.lock();
+                let record = served(&inner.state, id).ok_or_else(missing)?;
+                (record_key(&inner.state, id).to_owned(), record.clone())
             };
-            let expires = credentials
-                .get("expires")
-                .and_then(Value::as_f64)
-                .unwrap_or(f64::NEG_INFINITY);
-            if expires <= crate::stream::now_ms() as f64 + 60_000.0 {
+            let official = account::is_official(&credentials);
+            if official && account::ended(&credentials) {
+                return Err(account::SESSION_ENDED.to_owned());
+            }
+            if expiring(&credentials) {
                 credentials = self
-                    .refresh(id, credentials)
+                    .refresh(&key, credentials)
                     .await
                     .map_err(|error| error.message)?;
+                if official && account::ended(&credentials) {
+                    // The settings page says so too.
+                    self.catalog_changed();
+                    return Err(account::SESSION_ENDED.to_owned());
+                }
             }
             if self.closed() {
                 return Err(missing());
@@ -970,12 +1160,21 @@ impl Resolve for BackendService {
             // (during a refresh) counts for this request.
             {
                 let inner = self.lock();
-                let record = inner.state.oauth.get(id).ok_or_else(missing)?;
+                let record = inner.state.oauth.get(&key).ok_or_else(missing)?;
                 if id == CODEX_ACCOUNT {
                     verbosity = text_verbosity(record);
                 }
+                if official {
+                    credentials = record.clone();
+                }
             }
-            let provider = oauth::provider_config(id, &credentials).ok_or_else(missing)?;
+            let provider = if official {
+                self.refresh_models_later();
+                account::provider(&credentials, &self.chatgpt_api)
+            } else {
+                oauth::provider_config(id, &credentials)
+            }
+            .ok_or_else(missing)?;
             let key = credentials
                 .get("access")
                 .and_then(Value::as_str)
@@ -1008,16 +1207,32 @@ impl Resolve for BackendService {
     }
 }
 
+/// Whether an account's access token ends within a minute.
+fn expiring(record: &Credentials) -> bool {
+    let expires = record
+        .get("expires")
+        .and_then(Value::as_f64)
+        .unwrap_or(f64::NEG_INFINITY);
+    expires <= crate::stream::now_ms() as f64 + 60_000.0
+}
+
 /// `merged()` of a baseline and a saved state. Web-managed backends take the
 /// current catalog's settings here; the saved state is not changed.
-fn merge(baseline: &Models, state: &DiskState) -> Models {
+fn merge(baseline: &Models, state: &DiskState, chatgpt_api: &str) -> Models {
     let mut providers: IndexMap<String, Provider> = state
         .providers
         .iter()
         .map(|(id, saved)| (id.clone(), refresh::current(id, saved)))
         .collect();
     for (id, credentials) in &state.oauth {
-        if let Some(provider) = oauth::provider_config(id, credentials) {
+        if id == account::ACCOUNT {
+            // A sign-in made before the official one still counts.
+            if !own(&state.oauth, CODEX_ACCOUNT)
+                && let Some(provider) = account::provider(credentials, chatgpt_api)
+            {
+                providers.insert(format!("oauth:{CODEX_ACCOUNT}"), provider);
+            }
+        } else if let Some(provider) = oauth::provider_config(id, credentials) {
             providers.insert(format!("oauth:{id}"), provider);
         }
     }
@@ -1061,5 +1276,7 @@ fn write_atomic(file: &Path, state: &DiskState) -> Result<(), ()> {
     result.map_err(|_| ())
 }
 
+#[cfg(test)]
+mod chatgpt_tests;
 #[cfg(test)]
 mod tests;

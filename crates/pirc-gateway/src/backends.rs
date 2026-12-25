@@ -164,21 +164,29 @@ async fn update(State(app): State<AppState>, uri: Uri, ReqBody(body): ReqBody) -
 
 async fn remove(State(app): State<AppState>, uri: Uri) -> Handled {
     let id = last_segment(&uri);
-    app.backends
-        .delete_provider(id_param(&id)?)
+    let revoked = app
+        .backends
+        .remove_provider(id_param(&id)?)
+        .await
         .map_err(api_error)?;
-    Ok(ok(app.backends.snapshot()))
+    let mut snapshot = app.backends.snapshot();
+    // Signed out here, but OpenAI did not confirm that the session is over.
+    if revoked == Some(false) {
+        snapshot["revocationUnconfirmed"] = json!(true);
+    }
+    Ok(ok(snapshot))
 }
 
-/// `{ providerId: string(1..100), policyConsent?: boolean }.strict()`.
-fn start_body(body: &Body) -> Result<(String, bool), ApiError> {
+/// `{ providerId: string(1..100), policyConsent?: boolean,
+/// newAccount?: boolean }.strict()`.
+fn start_body(body: &Body) -> Result<(String, bool, bool), ApiError> {
     let value = body_or(body, json!({}));
     let object = value
         .as_object()
         .filter(|object| {
             object
                 .keys()
-                .all(|key| key == "providerId" || key == "policyConsent")
+                .all(|key| ["providerId", "policyConsent", "newAccount"].contains(&key.as_str()))
         })
         .ok_or_else(ApiError::invalid_input)?;
     let provider_id = object
@@ -186,12 +194,16 @@ fn start_body(body: &Body) -> Result<(String, bool), ApiError> {
         .and_then(Value::as_str)
         .filter(|id| (1..=100).contains(&id.encode_utf16().count()))
         .ok_or_else(ApiError::invalid_input)?;
-    let consent = match object.get("policyConsent") {
-        None => false,
-        Some(Value::Bool(consent)) => *consent,
-        Some(_) => return Err(ApiError::invalid_input()),
+    let flag = |key: &str| match object.get(key) {
+        None => Ok(false),
+        Some(Value::Bool(flag)) => Ok(*flag),
+        Some(_) => Err(ApiError::invalid_input()),
     };
-    Ok((provider_id.to_owned(), consent))
+    Ok((
+        provider_id.to_owned(),
+        flag("policyConsent")?,
+        flag("newAccount")?,
+    ))
 }
 
 async fn start_auth(
@@ -199,10 +211,10 @@ async fn start_auth(
     Extension(identity): Extension<Identity>,
     ReqBody(body): ReqBody,
 ) -> Handled {
-    let (provider_id, consent) = start_body(&body)?;
+    let (provider_id, consent, new_account) = start_body(&body)?;
     let session = app
         .backends
-        .start_auth(&identity.user, &provider_id, consent)
+        .start_auth(&identity.user, &provider_id, consent, new_account)
         .map_err(api_error)?;
     Ok(json_response(201, &session))
 }
@@ -330,18 +342,24 @@ mod tests {
         let start = |value: Value| start_body(&Body::Json(value));
         assert_eq!(
             start(json!({ "providerId": "anthropic" })).unwrap(),
-            ("anthropic".to_owned(), false)
+            ("anthropic".to_owned(), false, false)
         );
         assert!(
             start(json!({ "providerId": "a", "policyConsent": true }))
                 .unwrap()
                 .1
         );
+        assert!(
+            start(json!({ "providerId": "a", "newAccount": true }))
+                .unwrap()
+                .2
+        );
         for bad in [
             json!({}),
             json!({ "providerId": "" }),
             json!({ "providerId": "a", "x": 1 }),
             json!({ "providerId": "a", "policyConsent": "yes" }),
+            json!({ "providerId": "a", "newAccount": 1 }),
         ] {
             assert!(start(bad.clone()).is_err(), "{bad}");
         }

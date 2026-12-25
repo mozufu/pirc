@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use regex_lite::Regex;
 
+use crate::backends::chatgpt::{RENEWAL_FAILED, SESSION_ENDED};
 use crate::claude_token::CLAUDE_TOKEN_REFUSED;
 
 fn regex(pattern: &str) -> Regex {
@@ -27,7 +28,14 @@ static SAFE_NETWORK: LazyLock<Regex> =
 /// classifications, never reflect upstream response bodies, URLs or tokens.
 pub fn safe_inference_error(text: &str) -> String {
     // The gateway's own fixed refusals say what to do; they quote nothing.
-    if text == REMOVED_SIGN_IN_MESSAGE || text == CLAUDE_TOKEN_REFUSED {
+    if [
+        REMOVED_SIGN_IN_MESSAGE,
+        CLAUDE_TOKEN_REFUSED,
+        SESSION_ENDED,
+        RENEWAL_FAILED,
+    ]
+    .contains(&text)
+    {
         return text.to_owned();
     }
     if SAFE_OVERFLOW.is_match(text) {
@@ -74,7 +82,12 @@ mod tests {
             safe_inference_error("Unable to connect. Is the computer able to access the url?"),
             "Model network request failed"
         );
-        for own in [REMOVED_SIGN_IN_MESSAGE, CLAUDE_TOKEN_REFUSED] {
+        for own in [
+            REMOVED_SIGN_IN_MESSAGE,
+            CLAUDE_TOKEN_REFUSED,
+            SESSION_ENDED,
+            RENEWAL_FAILED,
+        ] {
             assert_eq!(safe_inference_error(own), own);
         }
         assert_eq!(
