@@ -34,9 +34,16 @@ void main() {
   });
 
   test('reads the percentage, with or without the field', () async {
-    Future<int?> read(Object? json) =>
-        AgentPreferencesApi(_answering(json).$1).compactionPercent();
-    expect(await read({'questionLanguage': 'en', 'compactionPercent': 70}), 70);
+    Future<CompactionPoint?> read(Object? json) =>
+        AgentPreferencesApi(_answering(json).$1).compactionPoint();
+    expect(
+      await read({'questionLanguage': 'en', 'compactionPercent': 70}),
+      const CompactionPoint(70),
+    );
+    expect(
+      await read({'questionLanguage': 'en', 'compactionPercent': null}),
+      const CompactionPoint.automatic(),
+    );
     // A Gateway from before the setting.
     expect(await read({'questionLanguage': 'en'}), isNull);
     expect(await read({'compactionPercent': '70'}), isNull);
@@ -51,15 +58,41 @@ void main() {
     );
   });
 
+  // The same numbers as `the_compaction_point_...` in
+  // crates/pirc-agent/src/agent/tests/compaction_percent.rs.
+  test('says where a model compacts, as the node decides it', () {
+    for (final (window, at25, at80, at95, automatic, percent) in [
+      (2000000, 500000, 1600000, 1900000, 400000, 20),
+      (1048576, 262144, 838860, 996147, 400000, 38),
+      (1000000, 250000, 800000, 950000, 400000, 40),
+      (500000, 125000, 400000, 475000, 400000, 80),
+      (400000, 100000, 320000, 380000, 320000, 80),
+      (128000, 32000, 102400, 111616, 102400, 80),
+      (8192, 2048, 6144, 6144, 6144, 80),
+    ]) {
+      const auto = CompactionPoint.automatic();
+      expect(const CompactionPoint(25).tokensOf(window), at25);
+      expect(const CompactionPoint(80).tokensOf(window), at80);
+      expect(const CompactionPoint(95).tokensOf(window), at95);
+      expect(auto.tokensOf(window), automatic, reason: '$window');
+      expect(auto.percentOf(window), percent, reason: '$window');
+      expect(const CompactionPoint(65).percentOf(window), 65);
+    }
+    expect(const CompactionPoint.automatic().tokensOf(0), 0);
+    expect(const CompactionPoint.automatic().percentOf(0), 80);
+  });
+
   test('each change puts its own field alone', () async {
     final (api, transport) = _answering(const <String, Object?>{});
     final preferences = AgentPreferencesApi(api);
-    await preferences.setCompactionPercent(65);
+    await preferences.setCompactionPoint(const CompactionPoint(65));
+    await preferences.setCompactionPoint(const CompactionPoint.automatic());
     await preferences.setQuestionLanguage(QuestionLanguage.english);
     expect(
       [for (final request in transport.requests) request.json],
       [
         {'compactionPercent': 65},
+        {'compactionPercent': null},
         {'questionLanguage': 'en'},
       ],
     );
