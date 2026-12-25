@@ -1876,6 +1876,56 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersSignedIn => '已登入。';
 
   @override
+  String get providersContinueChatGpt => '使用 ChatGPT 繼續';
+
+  @override
+  String get providersChatGptPlanNote => '未登入。使用你的 ChatGPT 方案內含的用量。';
+
+  @override
+  String get providersChatGptConnected => '已登入，使用你的 ChatGPT 方案。';
+
+  @override
+  String get providersChatGptEnded => 'ChatGPT 登入已結束，請重新登入。';
+
+  @override
+  String get providersChatGptUpgrade => '請重新登入，改用 OpenAI 官方登入方式';
+
+  @override
+  String get providersChatGptSignInNote =>
+      '這會使用你的 ChatGPT 方案內含的用量。請在 OpenAI 自己的頁面登入，要開啟的網址會顯示在這裡。';
+
+  @override
+  String get providersChatGptOtherAccount => '改用其他帳號或工作區';
+
+  @override
+  String get providersChatGptPaste =>
+      '如果瀏覽器在另一台裝置上，127.0.0.1 的頁面在那裡會打不開。請複製它的完整網址並貼到這裡。';
+
+  @override
+  String get providersChatGptDeclined => 'ChatGPT 登入未獲同意。';
+
+  @override
+  String get providersChatGptPlanNotGranted =>
+      'ChatGPT 沒有授權使用你的方案，因此尚未登入。請再試一次並允許使用。';
+
+  @override
+  String get providersChatGptAccountMismatch =>
+      '這是另一個 ChatGPT 帳號或工作區，和這裡保留的不同。如要更換，請選取「改用其他帳號或工作區」。';
+
+  @override
+  String get providersChatGptUnverified => '無法驗證登入回應，請再試一次。';
+
+  @override
+  String get providersChatGptRevocationUnconfirmed =>
+      '已在這裡登出，但 OpenAI 未確認。若要確保中斷連結，請到 ChatGPT 設定中移除 pirc。';
+
+  @override
+  String get providersManageUsage => '管理用量';
+
+  @override
+  String get providersManageUsageNote => '開啟你的 ChatGPT 用量頁面';
+
+  @override
   String get providersReplyDetail => '回覆詳細程度';
 
   @override

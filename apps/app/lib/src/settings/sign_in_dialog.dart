@@ -21,6 +21,8 @@ class SignInDialog extends ConsumerStatefulWidget {
     required this.providerId,
     required this.name,
     required this.consent,
+    this.chatGpt = false,
+    this.registered = false,
   });
 
   final String providerId;
@@ -28,6 +30,12 @@ class SignInDialog extends ConsumerStatefulWidget {
 
   /// Whether the user has to accept the provider's terms first.
   final bool consent;
+
+  /// "Sign in with ChatGPT", OpenAI's official sign-in.
+  final bool chatGpt;
+
+  /// Whether the Gateway keeps a ChatGPT account to sign in to again.
+  final bool registered;
 
   @override
   ConsumerState<SignInDialog> createState() => _SignInDialogState();
@@ -41,6 +49,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
   /// What is typed to each prompt, by its ID.
   final _answers = <String, TextEditingController>{};
   bool _agreed = false;
+  bool _otherAccount = false;
   bool _starting = false;
 
   // Held, so that the sign-in can be cancelled as the dialog is disposed.
@@ -57,6 +66,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
       final session = await api.signIn(
         widget.providerId,
         policyConsent: _agreed,
+        newAccount: _otherAccount,
       );
       if (!mounted) {
         // Closed before the Gateway answered: nothing is left waiting.
@@ -134,6 +144,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
     required String spoken,
     required String copyLabel,
     TextStyle? style,
+    int? maxLines,
   }) {
     final colors = PircColorTokens.of(context);
     return [
@@ -150,6 +161,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
           child: SelectableText(
             value,
             key: ValueKey('sign-in-$kind'),
+            maxLines: maxLines,
             style: style ?? Theme.of(context).textTheme.bodyMedium,
           ),
         ),
@@ -179,9 +191,14 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
     final status = session?['status'];
     return PircFormDialog(
       key: const ValueKey('sign-in'),
-      title: l10n.providersSignInTo(widget.name),
+      // Short, beside the wider "Continue with ChatGPT" on a phone.
+      title: widget.chatGpt ? 'ChatGPT' : l10n.providersSignInTo(widget.name),
       cancelLabel: session == null || _pending ? l10n.cancel : l10n.done,
-      saveLabel: session == null ? l10n.providersSignIn : null,
+      saveLabel: session != null
+          ? null
+          : widget.chatGpt
+          ? l10n.providersContinueChatGpt
+          : l10n.providersSignIn,
       onCancel: () => Navigator.pop(context),
       onSave: _starting || (widget.consent && !_agreed) ? null : _start,
       child: Column(
@@ -206,8 +223,18 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
               )
             else
               Text(
-                l10n.providersSignInNote,
+                widget.chatGpt
+                    ? l10n.providersChatGptSignInNote
+                    : l10n.providersSignInNote,
                 style: text.bodySmall?.copyWith(color: colors['text.muted']),
+              ),
+            if (widget.chatGpt && widget.registered)
+              PircOptionRow(
+                key: const ValueKey('sign-in-other-account'),
+                label: l10n.providersChatGptOtherAccount,
+                checked: _otherAccount,
+                enabled: !_starting,
+                onTap: () => setState(() => _otherAccount = !_otherAccount),
               ),
           ],
           if (url != null) ...[
@@ -217,6 +244,8 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
               '$url',
               spoken: '$url',
               copyLabel: l10n.providersCopyAddress,
+              // It is long; copying takes all of it.
+              maxLines: widget.chatGpt ? 4 : null,
             ),
           ],
           if (code != null)
@@ -246,19 +275,30 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
                 text: l10n.providersSignedIn,
               ),
               'expired' => PircInlineNotice(text: l10n.providersSignInExpired),
-              _ => PircInlineNotice(
-                text: '${session['error'] ?? l10n.providersSignInFailed}',
-              ),
+              _ => PircInlineNotice(text: _failureText(l10n, session)),
             },
         ],
       ),
     );
   }
 
+  /// Why the sign-in failed, in the app's language where the Gateway names
+  /// the reason.
+  static String _failureText(AppLocalizations l10n, Map session) =>
+      switch (session['errorCode']) {
+        'declined' => l10n.providersChatGptDeclined,
+        'plan_not_granted' => l10n.providersChatGptPlanNotGranted,
+        'account_mismatch' => l10n.providersChatGptAccountMismatch,
+        'verification' => l10n.providersChatGptUnverified,
+        _ => '${session['error'] ?? l10n.providersSignInFailed}',
+      };
+
   List<Widget> _prompt(AppLocalizations l10n, Map prompt) {
     final id = '${prompt['id']}';
     final field = _answers.putIfAbsent(id, TextEditingController.new);
-    final message = '${prompt['message']}';
+    final message = widget.chatGpt && prompt['kind'] == 'manual'
+        ? l10n.providersChatGptPaste
+        : '${prompt['message']}';
     return [
       Text(message, style: Theme.of(context).textTheme.bodySmall),
       Semantics(

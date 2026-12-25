@@ -82,14 +82,18 @@ class ProvidersApi {
       const {};
 
   /// Starts a sign-in (`providerId` is the bare id, e.g. `anthropic`).
+  /// [newAccount] registers a new ChatGPT client instead of returning to the
+  /// kept one, for another account or workspace.
   Future<Map<String, Object?>> signIn(
     String providerId, {
     bool policyConsent = false,
+    bool newAccount = false,
   }) async =>
       object(
         await api.post('/api/provider-auth/sessions', {
           'providerId': providerId,
           if (policyConsent) 'policyConsent': true,
+          if (newAccount) 'newAccount': true,
         }),
       ) ??
       const {};

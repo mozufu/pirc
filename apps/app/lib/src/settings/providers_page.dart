@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -9,6 +10,8 @@ import '../chat/pot_form.dart' show providerLabel;
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import '../platform/links.dart';
+import '../platform/web_page.dart';
 import 'add_provider_dialog.dart';
 import 'antigravity_section.dart';
 import 'claude_code_section.dart';
@@ -22,6 +25,9 @@ import '../work/composer/model_sheet.dart'
     show goneModelLabel, goneModelNote, modelCatalogProvider;
 import 'settings_widgets.dart';
 import 'sign_in_dialog.dart';
+
+/// Where a ChatGPT account's usage is shown and managed.
+final chatGptUsageAddress = Uri.parse('https://chatgpt.com/settings/usage');
 
 /// The providers snapshot; read only with the `providers` grant.
 final providersProvider = FutureProvider.autoDispose<Map<String, Object?>?>((
@@ -48,6 +54,12 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   bool _busy = false;
   bool _checking = false;
 
+  /// The last sign-out was not confirmed by OpenAI.
+  bool _revocationUnconfirmed = false;
+
+  /// No browser could be opened for the usage page.
+  bool _showUsageAddress = false;
+
   bool get _blocked => _busy || _checking || _failureUnknown;
 
   Future<void> _run(Future<Object?> Function(ProvidersApi p) action) async {
@@ -58,6 +70,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
       _busy = true;
       _failure = null;
       _failureUnknown = false;
+      _revocationUnconfirmed = false;
     });
     try {
       await action(ProvidersApi(api));
@@ -140,6 +153,46 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     }
   }
 
+  Future<void> _signOut(String providerId) => _run((api) async {
+    final next = await api.remove(providerId);
+    _revocationUnconfirmed = next['revocationUnconfirmed'] == true;
+    return next;
+  });
+
+  Future<void> _signIn(Map o) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => SignInDialog(
+        providerId: '${o['id']}',
+        name: '${o['name']}',
+        consent: o['requiresPolicyConsent'] == true,
+        chatGpt: o['officialSignIn'] == true,
+        registered: o['registered'] == true,
+      ),
+    );
+    if (!mounted) return;
+    ref.invalidate(providersProvider);
+    ref.invalidate(modelCatalogProvider);
+  }
+
+  Future<void> _manageUsage() async {
+    final page = ref.read(webPageProvider);
+    if (ref.read(isWebProvider) && page != null) {
+      page.open(chatGptUsageAddress);
+      return;
+    }
+    final links = ref.read(appLinksProvider);
+    if (links != null) {
+      try {
+        await links.openBrowser(chatGptUsageAddress);
+        return;
+      } on Exception {
+        // No browser: show the address with a copy action.
+      }
+    }
+    if (mounted) setState(() => _showUsageAddress = true);
+  }
+
   /// The saved default model when the list the page shows does not have it.
   static ({String provider, String id, ModelGone why})? _goneDefault(
     Map<String, Object?> snapshot,
@@ -211,12 +264,33 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
           ],
         ),
         GroupLabel(l10n.providersAccounts),
+        for (final o
+            in (value['oauthProviders'] as List? ?? const []).cast<Map>())
+          if (o['legacySignIn'] == true)
+            _notice(
+              PircInlineNotice(
+                key: const ValueKey('chatgpt-old-sign-in'),
+                tone: PircInlineNoticeTone.info,
+                text: l10n.providersChatGptUpgrade,
+                actionLabel: l10n.providersContinueChatGpt,
+                actionKey: const ValueKey('chatgpt-old-sign-in-action'),
+                onAction: _blocked ? null : () => _signIn(o),
+              ),
+            ),
+        if (_revocationUnconfirmed)
+          _notice(
+            PircInlineNotice(
+              key: const ValueKey('chatgpt-revocation-unconfirmed'),
+              tone: PircInlineNoticeTone.warning,
+              text: l10n.providersChatGptRevocationUnconfirmed,
+            ),
+          ),
         GroupedList(
           children: [
             for (final o
                 in (value['oauthProviders'] as List? ?? const [])
                     .cast<Map>()) ...[
-              _accountTile(context, ref, o, l10n, _run),
+              _accountTile(o, l10n),
               // The gateway sends the level only for an account that takes it.
               if (o['textVerbosity'] case final String level)
                 _ReplyDetail(
@@ -225,9 +299,30 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                   run: _run,
                   enabled: !_blocked,
                 ),
+              if (o['officialSignIn'] == true && o['connected'] == true)
+                GroupedRow(
+                  key: const ValueKey('manage-usage'),
+                  leading: const SettingsLeadingIcon(LucideIcons.externalLink),
+                  title: l10n.providersManageUsage,
+                  subtitle: l10n.providersManageUsageNote,
+                  wrapSubtitle: true,
+                  onTap: _manageUsage,
+                ),
             ],
           ],
         ),
+        if (_showUsageAddress)
+          _notice(
+            PircInlineNotice(
+              key: const ValueKey('manage-usage-address'),
+              tone: PircInlineNoticeTone.info,
+              text: '${l10n.updatesOpenAddress}\n$chatGptUsageAddress',
+              actionLabel: l10n.copy,
+              onAction: () => Clipboard.setData(
+                ClipboardData(text: '$chatGptUsageAddress'),
+              ).ignore(),
+            ),
+          ),
         const ClaudeCodeSection(),
         const AntigravitySection(),
       ],
@@ -338,51 +433,71 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   Map? _latest(String id) =>
       editableProvider(ref.read(providersProvider).value ?? const {}, id);
 
-  Widget _accountTile(
-    BuildContext context,
-    WidgetRef ref,
-    Map o,
-    AppLocalizations l10n,
-    Future<void> Function(Future<Object?> Function(ProvidersApi p)) run,
-  ) {
+  static Widget _notice(Widget notice) =>
+      Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: notice);
+
+  Widget _accountTile(Map o, AppLocalizations l10n) {
     final id = '${o['id']}';
     final connected = o['connected'] == true;
+    final chatGpt = o['officialSignIn'] == true;
     final name = '${o['name']}';
-    final subtitle = connected
-        ? l10n.providersConnected
-        : l10n.providersNotConnected;
+    final subtitle = switch ((chatGpt, connected)) {
+      (true, true) when o['legacySignIn'] != true =>
+        l10n.providersChatGptConnected,
+      (_, true) => l10n.providersConnected,
+      (true, false) when o['signInEnded'] == true => l10n.providersChatGptEnded,
+      (true, false) => l10n.providersChatGptPlanNote,
+      _ => l10n.providersNotConnected,
+    };
     final action = connected
         ? TextButton(
-            onPressed: _blocked
-                ? null
-                : () => run((api) => api.remove('${o['providerId']}')),
+            onPressed: _blocked ? null : () => _signOut('${o['providerId']}'),
             child: Text(l10n.providersSignOut),
           )
         : TextButton(
-            onPressed: _blocked
-                ? null
-                : () async {
-                    await showDialog<void>(
-                      context: context,
-                      builder: (_) => SignInDialog(
-                        providerId: id,
-                        name: '${o['name']}',
-                        consent: o['requiresPolicyConsent'] == true,
-                      ),
-                    );
-                    if (!mounted) return;
-                    ref.invalidate(providersProvider);
-                    ref.invalidate(modelCatalogProvider);
-                  },
-            child: Text(l10n.providersSignIn),
+            onPressed: _blocked ? null : () => _signIn(o),
+            child: Text(
+              chatGpt ? l10n.providersContinueChatGpt : l10n.providersSignIn,
+            ),
           );
-    return SettingsControlRow(
+    const leading = SettingsLeadingIcon(LucideIcons.keyRound);
+    final row = SettingsControlRow(
       key: ValueKey('account-$id'),
-      leading: const SettingsLeadingIcon(LucideIcons.keyRound),
+      leading: leading,
       title: name,
       subtitle: subtitle,
       wrapSubtitle: true,
       control: action,
+    );
+    if (!chatGpt || connected) return row;
+    // The longer action has its own line on a narrow card.
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= 480
+          ? row
+          : Column(
+              key: ValueKey('account-$id'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                GroupedRow(
+                  leading: leading,
+                  title: name,
+                  subtitle: subtitle,
+                  wrapSubtitle: true,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    PircSpacing.gutterPhone,
+                    0,
+                    PircSpacing.gutterPhone,
+                    PircSpacing.stackMd,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: action,
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

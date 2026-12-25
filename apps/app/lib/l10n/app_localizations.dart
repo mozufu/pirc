@@ -3464,6 +3464,96 @@ abstract class AppLocalizations {
   /// **'Signed in.'**
   String get providersSignedIn;
 
+  /// No description provided for @providersContinueChatGpt.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with ChatGPT'**
+  String get providersContinueChatGpt;
+
+  /// No description provided for @providersChatGptPlanNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Not signed in. Uses the usage included in your ChatGPT plan.'**
+  String get providersChatGptPlanNote;
+
+  /// No description provided for @providersChatGptConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in. Uses your ChatGPT plan.'**
+  String get providersChatGptConnected;
+
+  /// No description provided for @providersChatGptEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Your ChatGPT sign-in ended. Sign in again.'**
+  String get providersChatGptEnded;
+
+  /// No description provided for @providersChatGptUpgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again to use OpenAI\'s official sign-in'**
+  String get providersChatGptUpgrade;
+
+  /// No description provided for @providersChatGptSignInNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This uses the usage included in your ChatGPT plan. You sign in on OpenAI\'s own page; the address to open is shown here.'**
+  String get providersChatGptSignInNote;
+
+  /// No description provided for @providersChatGptOtherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a different account or workspace'**
+  String get providersChatGptOtherAccount;
+
+  /// No description provided for @providersChatGptPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'If the browser is on another device, the page at 127.0.0.1 does not load there. Copy its whole address and paste it here.'**
+  String get providersChatGptPaste;
+
+  /// No description provided for @providersChatGptDeclined.
+  ///
+  /// In en, this message translates to:
+  /// **'The ChatGPT sign-in was not approved.'**
+  String get providersChatGptDeclined;
+
+  /// No description provided for @providersChatGptPlanNotGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'ChatGPT did not grant use of your plan, so you are not signed in. Try again and allow it.'**
+  String get providersChatGptPlanNotGranted;
+
+  /// No description provided for @providersChatGptAccountMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'That is another ChatGPT account or workspace than the one kept here. To switch, choose “Use a different account or workspace”.'**
+  String get providersChatGptAccountMismatch;
+
+  /// No description provided for @providersChatGptUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in response could not be verified. Try again.'**
+  String get providersChatGptUnverified;
+
+  /// No description provided for @providersChatGptRevocationUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed out here, but OpenAI did not confirm it. To be sure, disconnect pirc in your ChatGPT settings.'**
+  String get providersChatGptRevocationUnconfirmed;
+
+  /// No description provided for @providersManageUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage usage'**
+  String get providersManageUsage;
+
+  /// No description provided for @providersManageUsageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens your ChatGPT usage page'**
+  String get providersManageUsageNote;
+
   /// No description provided for @providersReplyDetail.
   ///
   /// In en, this message translates to:

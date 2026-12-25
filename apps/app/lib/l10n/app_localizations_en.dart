@@ -1954,6 +1954,62 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersSignedIn => 'Signed in.';
 
   @override
+  String get providersContinueChatGpt => 'Continue with ChatGPT';
+
+  @override
+  String get providersChatGptPlanNote =>
+      'Not signed in. Uses the usage included in your ChatGPT plan.';
+
+  @override
+  String get providersChatGptConnected => 'Signed in. Uses your ChatGPT plan.';
+
+  @override
+  String get providersChatGptEnded =>
+      'Your ChatGPT sign-in ended. Sign in again.';
+
+  @override
+  String get providersChatGptUpgrade =>
+      'Sign in again to use OpenAI\'s official sign-in';
+
+  @override
+  String get providersChatGptSignInNote =>
+      'This uses the usage included in your ChatGPT plan. You sign in on OpenAI\'s own page; the address to open is shown here.';
+
+  @override
+  String get providersChatGptOtherAccount =>
+      'Use a different account or workspace';
+
+  @override
+  String get providersChatGptPaste =>
+      'If the browser is on another device, the page at 127.0.0.1 does not load there. Copy its whole address and paste it here.';
+
+  @override
+  String get providersChatGptDeclined =>
+      'The ChatGPT sign-in was not approved.';
+
+  @override
+  String get providersChatGptPlanNotGranted =>
+      'ChatGPT did not grant use of your plan, so you are not signed in. Try again and allow it.';
+
+  @override
+  String get providersChatGptAccountMismatch =>
+      'That is another ChatGPT account or workspace than the one kept here. To switch, choose “Use a different account or workspace”.';
+
+  @override
+  String get providersChatGptUnverified =>
+      'The sign-in response could not be verified. Try again.';
+
+  @override
+  String get providersChatGptRevocationUnconfirmed =>
+      'Signed out here, but OpenAI did not confirm it. To be sure, disconnect pirc in your ChatGPT settings.';
+
+  @override
+  String get providersManageUsage => 'Manage usage';
+
+  @override
+  String get providersManageUsageNote => 'Opens your ChatGPT usage page';
+
+  @override
   String get providersReplyDetail => 'Reply detail';
 
   @override
