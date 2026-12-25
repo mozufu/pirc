@@ -1,17 +1,17 @@
 # Model Backends and Subscription Logins — Architecture Reference
 
-This documents how pirc's gateway manages model backends and subscription logins: single-user, trusted-network threat model; gateway-centralized inference; the ChatGPT/Codex and GitHub Copilot subscription logins of `@mariozechner/pi-ai@0.73.1`, whose logins, catalog and transports are ported to Rust (no JS runtime). Implementation: `crates/pirc-providers/src/backends/` (settings, OAuth logins and refresh, discovery), `crates/pirc-providers/src/` (pi-ai adapter mapping in `pi.rs`, transports, gateway inference in `inference.rs`, embedded `catalog.json`), `crates/pirc-gateway/src/backends.rs` (browser routes), `crates/pirc-protocol/src/inference.rs` (inference wire), `crates/pirc-node/src/inference.rs` (node inference socket), `crates/pirc-agent/src/remote.rs` (agent client), `apps/app/lib/src/settings/providers_page.dart` (the Flutter settings page).
+This documents how pirc's gateway manages model backends and subscription logins: single-user, trusted-network threat model; gateway-centralized inference; OpenAI's official [Sign in with ChatGPT](#sign-in-with-chatgpt), and the GitHub Copilot login, catalog and transports of `@mariozechner/pi-ai@0.73.1`, ported to Rust (no JS runtime). Implementation: `crates/pirc-providers/src/backends/` (settings, OAuth logins and refresh, discovery), `crates/pirc-providers/src/` (pi-ai adapter mapping in `pi.rs`, transports, gateway inference in `inference.rs`, embedded `catalog.json`), `crates/pirc-gateway/src/backends.rs` (browser routes), `crates/pirc-protocol/src/inference.rs` (inference wire), `crates/pirc-node/src/inference.rs` (node inference socket), `crates/pirc-agent/src/remote.rs` (agent client), `apps/app/lib/src/settings/providers_page.dart` (the Flutter settings page).
 
 Deliberate deviations from the upstream/library defaults:
 
-- Codex requests never send `max_output_tokens`: pi-ai 0.73.1 itself doesn't, the Codex subscription backend isn't the public Responses API, and sending it risks per-request rejection; `maxTokens` is not a hard cap for Codex.
+- ChatGPT account requests never send `max_output_tokens`: ChatGPT plan use refuses it, and the older Codex route (pi-ai 0.73.1) never sent it. `maxTokens` is not a hard cap for this account.
 - Errors from the pi-ai path keep only a classification (HTTP status, context overflow, usage limit) and never forward upstream response bodies; Codex errors surface as `status NNN`, to avoid the agent's own retries stacking on top of the three built-in retries the Codex transport keeps from pi-ai.
 - A custom endpoint with no configured key uses a fixed placeholder bearer, so the transport never falls back to reading a key from the gateway's own environment variables; a subscription account missing credentials fails immediately instead of silently reusing another backend's key.
 - Changing settings (login, logout, edit, reload) cancels in-flight inference; a token refresh does not.
 
 ## 1. Requirements and threat model
 
-The goal is to let the **pirc web UI configure model backends and hold real conversations using the ChatGPT/Codex and GitHub Copilot subscription logins of the ported pi-ai version** — and not by requiring a CLI login on a node first. Claude is used with an API key only ([Claude](#claude)).
+The goal is to let the **pirc web UI configure model backends and hold real conversations using ChatGPT and GitHub Copilot subscriptions** — and not by requiring a CLI login on a node first. Claude is used with an API key only ([Claude](#claude)).
 
 pirc ports `@mariozechner/pi-ai`'s OAuth registry, login/refresh functions, model catalog and model transport layer to Rust (`crates/pirc-providers`); it keeps its own agent loop, tools, sessions, compaction, memory, and team features. The web UI bridges the interactive login flow; the gateway holds account state.
 
@@ -34,11 +34,11 @@ OAuth/transport baseline: `@mariozechner/pi-ai@0.73.1` (tag `v0.73.1`, commit `7
 
 Two OAuth providers:
 
-| ID               | Display name                                                 | Auth flow                                                     | Model API family used                                          |
-| ---------------- | ------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| `github-copilot` | GitHub Copilot                                               | Device code; optional Enterprise domain                       | `anthropic-messages`, `openai-completions`, `openai-responses` |
-| `openai-codex`   | ChatGPT Plus/Pro (Codex Subscription)                        | Authorization Code + PKCE; localhost callback or manual paste | `openai-codex-responses`                                       |
-| —                | (removed upstream in 0.71.0) Google Gemini CLI / Antigravity | —                                                             | —                                                              |
+| ID               | Display name                                                 | Auth flow                                     | Model API family used                                          |
+| ---------------- | ------------------------------------------------------------ | --------------------------------------------- | -------------------------------------------------------------- |
+| `github-copilot` | GitHub Copilot                                               | Device code; optional Enterprise domain       | `anthropic-messages`, `openai-completions`, `openai-responses` |
+| `openai-codex`   | ChatGPT Plus/Pro (Codex Subscription)                        | [Sign in with ChatGPT](#sign-in-with-chatgpt) | `openai-codex-responses`, sent as public Responses requests    |
+| —                | (removed upstream in 0.71.0) Google Gemini CLI / Antigravity | —                                             | —                                                              |
 
 pi-ai's `anthropic` login is not ported ([Claude](#claude)).
 
@@ -71,14 +71,20 @@ Neither ported provider calls `onSelect`, so the Rust port has no select prompts
 
 ## 4. Per-provider constraints
 
-### OpenAI Codex
+### Sign in with ChatGPT
 
-Fixed redirect `http://localhost:1455/auth/callback`; manual input is supported, and a port-bind failure falls back to the manual path. Also does not honor `callbacks.signal`.
+The flow is OpenAI's [Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source/sign-in): dynamic client registration (`dynamic_agent_client`, replaced by the issued client ID), authorization code with PKCE on a `http://127.0.0.1:<port>/auth/callback` redirect, `resource=https://api.openai.com/v1`, and a stable `urn:uuid:` host identifier per Gateway. Code: `crates/pirc-llm/src/oauth/chatgpt.rs` (protocol), `crates/pirc-llm/src/chatgpt_plan.rs` (requests), `crates/pirc-providers/src/backends/chatgpt.rs` (the account record).
 
-- The realistic baseline for a remote web UI is "open the authorization page → finish login → paste back the final redirect URL", not a guaranteed automatic bounce back into pirc.
-- The redirect URI must not be rewritten to a pirc-owned domain; the public interface has no generic hosted-callback configuration.
-- The login result must capture the account ID; model calls use Codex's dedicated API and account header, not `/chat/completions`.
-- The manually pasted URL is submitted via an authenticated POST body, never placed in a pirc query string, general event log, or localStorage. The bridge validates the expected host/path/state of the full URL rather than treating any string as a fetchable resource.
+- The ID token's signature (from the issuer's JWKS), issuer, audience, expiry, nonce and subject are checked, and the sign-in is refused without the `chatgpt.tokens.use.direct` scope.
+- The browser is usually on another machine than the Gateway, so the callback address can be pasted into the app. It is submitted in an authenticated POST body, never placed in a pirc query string, log or localStorage; the Gateway checks its origin, path and state, and keeps the PKCE verifier.
+- Refresh tokens rotate: one refresh runs at a time and its result is saved before use. The errors that end a session clear the tokens and keep the issued client ID.
+- Sign-out revokes the refresh token at the `revocation_endpoint` of the issuer's discovery document, only on the issuer's own origin, and signs out locally whether or not that was confirmed.
+- Requests are built field by field for `POST /v1/responses`, with `store: false` and `stream: true`, and succeed only on `response.completed`. The route has no retries of its own.
+- Models are those of `GET /v1/models` with `visibility: "list"` that the built-in catalog knows.
+
+**Storage.** The account is `oauth["openai-chatgpt"]` in `settings.json`: tokens, expiry, issued client ID, host identifier, ID token, subject, granted scope, model list and reply detail. Signed out, `access` and `refresh` hold a placeholder, because an earlier Gateway requires both of every account and ignores accounts it does not know. The provider it serves is still `oauth:openai-codex`.
+
+**Earlier sign-ins.** A record `oauth["openai-codex"]` made before this flow is refreshed and used as before (`crates/pirc-llm/src/codex.rs`, the Codex backend and its account header) until a new sign-in replaces it. That path is separate so that it can be removed.
 
 ### GitHub Copilot
 
@@ -111,10 +117,10 @@ Consequences of B, as built:
 - Refresh and access tokens never reach a node; account authorization stays centralized.
 - The node↔gateway link (`crates/pirc-protocol/src/link.rs`) carries model-request/chunk/end/error/cancel messages, multiplexed with size limits, timeouts, and disconnect cleanup.
 - Prompts, images, and tool schemas pass through the gateway, which is now a dependency for every model call's availability.
-- This is not "one more OpenAI-compatible proxy": Copilot's multi-API model list, and Codex's OAuth-specific behavior, are preserved end to end.
+- This is not "one more OpenAI-compatible proxy": Copilot's multi-API model list, and the ChatGPT account's plan rules, are preserved end to end.
 - The same model-request channel serves ordinary chat, team/subagent calls, memory, title generation, and compaction; the gateway resolves fresh credentials on every call, so agents never need a credential-update RPC or a restart when a token expires.
 - If the gateway is temporarily unreachable, new model requests fail; existing tool/session runtime on the node is unaffected, but work needing another model turn cannot complete. A disconnect must never cause a silent fallback to handing credentials to the node.
-- Refresh/login/logout are serialized per credential ID with a revision check, so a stale refresh cannot resurrect a logged-out account. Provider-reported expiry values are inconsistent (some subtract a safety margin, Codex does not); the host applies one consistent refresh policy. A 401 does not unconditionally replay a request that has already started streaming output.
+- Refresh/login/logout are serialized per credential ID with a revision check, so a stale refresh cannot resurrect a logged-out account. Provider-reported expiry values are inconsistent (some subtract a safety margin, others do not); the host applies one consistent refresh policy. A 401 does not unconditionally replay a request that has already started streaming output.
 
 ## 6. Web authorization protocol
 
@@ -147,14 +153,14 @@ The integration boundary is the agent's model call (`StreamRequest` in `crates/p
 6. Provider-specific options such as tool-choice are checked per call, not assumed uniform; compaction sends tools with `toolChoice: none` and this must not be silently dropped.
 7. The legacy `openai-chat` alias and pi-ai's `openai-completions` are mapped compatibly; existing custom endpoints, keyless backends, and header/compat options are not force-migrated in one step.
 8. The pi-ai adapter runs on the gateway; the agent-side stream (`RemoteStream`) is a remote-request adapter. It never reads a node's environment for keys, and the gateway's own environment keys are only used via explicit configuration, never silently swapped on logout.
-9. pi-ai's Codex defaults to `auto` transport, which may reuse a cached WebSocket; pirc uses SSE explicitly to bound replay/connection lifetime risk, and the WebSocket transport is not ported. This does not reduce provider coverage.
+9. The notes on pi-ai's Codex transport (here and in 10) apply to sign-ins made before Sign in with ChatGPT. pi-ai's Codex defaults to `auto` transport, which may reuse a cached WebSocket; pirc uses SSE explicitly to bound replay/connection lifetime risk, and the WebSocket transport is not ported. This does not reduce provider coverage.
 10. pi-ai 0.73.1's Codex SSE path hardcodes three retries, and the Rust port keeps them; they are not configurable. pirc's own retry logic must not stack on top, and must not blindly replay a request that has already streamed output.
 
 The existing OpenAI prompt-cache warming path (`crates/pirc-agent/src/compaction.rs`) keys off the `openai-chat` API; it is not assumed to apply to every subscription backend — cache, reasoning, and tool-choice support are capability-checked per backend.
 
 ## 8. Acceptance bar
 
-- The UI's login list matches the ported version's `getOAuthProviders()` (ported as `OAUTH_PROVIDERS`); a future pi-ai bump means re-porting the registry and regenerating the catalog (`bun scripts/model-catalog.ts --check` flags a stale snapshot), not a silent gap.
+- The UI's login list is `OAUTH_PROVIDERS`, as the ported version's `getOAuthProviders()`; a future pi-ai bump means re-porting the registry and regenerating the catalog (`bun scripts/model-catalog.ts --check` flags a stale snapshot), not a silent gap.
 - Both providers can complete login and hold a real multi-turn conversation with tool calls from the web UI; no CLI or public callback port is required on a node.
 - Error states, wrong-owner access, duplicate prompts, cancel/TTL/restart/port-conflict are all handled; a late login result never gets persisted.
 - Concurrent refreshes collapse to one in-flight request; the rotated result persists; logout is never overwritten by a refresh that was already in flight.

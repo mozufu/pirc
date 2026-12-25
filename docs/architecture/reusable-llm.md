@@ -66,13 +66,14 @@ grant execution or change hook/approval/write-lease order.
 - `openai-chat`
 - `anthropic-messages` — preserves both native and Pi paths
 - `openai-completions`
-- `openai-responses`
+- `openai-responses` — also the ChatGPT plan route
 - `openai-codex-responses`
 - `oauth` — independent, default off; subscription-token inference does not
   require login-flow code
 
-There are five wire feature names and six routes because the Anthropic feature
-contains two intentionally distinct paths. They are not deduplicated into one
+There are five wire feature names and seven routes: the Anthropic feature
+contains two intentionally distinct paths, and the Responses feature also has
+the ChatGPT plan route, which sends only the fields plan use accepts. They are not deduplicated into one
 supposedly equivalent serializer. `pirc-providers` explicitly enables all required
 wire features and OAuth so existing pirc backend choices remain available.
 
@@ -103,8 +104,9 @@ already chosen by a caller's client builder.
 
 ## Optional OAuth
 
-The optional OAuth module provides PKCE, the Codex authorization-code flow,
-GitHub Copilot device/token flows, refresh and callback presentation helpers.
+The optional OAuth module provides PKCE, OpenAI's Sign in with ChatGPT
+(sign-in, refresh, revocation and model list), GitHub Copilot device/token flows,
+the refresh of earlier Codex sign-ins and callback presentation helpers.
 Callers pass an HTTP client, explicit endpoints/callback address, presentation
 hooks and host-selected Copilot policy IDs. An empty policy-ID list causes no
 policy-enable request. Backend-specific catalog discovery remains with pirc.
