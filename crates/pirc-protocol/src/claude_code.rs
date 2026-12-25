@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::external::NodeState;
+
 /// The provider of the model reference `claude-code/default`. It is never in
 /// the model catalog, so no inference request can name it.
 pub const PROVIDER: &str = "claude-code";
@@ -17,21 +19,6 @@ pub const MINIMUM_VERSION: &str = "2.1.354";
 /// Whether a model reference chooses Claude Code.
 pub fn is_reference(provider: &str, model: &str) -> bool {
     provider == PROVIDER && model == MODEL
-}
-
-/// Whether a node can run Claude Code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NodeState {
-    /// The node does not answer the status route: it predates this.
-    NodeTooOld,
-    /// Not on this platform or sandbox.
-    Unsupported,
-    NotInstalled,
-    /// Older than [`MINIMUM_VERSION`].
-    TooOld,
-    NotSignedIn,
-    Ready,
 }
 
 /// `GET /api/claude-code` of a node.

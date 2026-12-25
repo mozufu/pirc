@@ -137,6 +137,7 @@ pub async fn require_node(app: &AppState, node_id: &str, user: &str) -> ApiResul
         NodeState::NotInstalled => "Install Claude Code on this node",
         NodeState::TooOld => "Update Claude Code on this node",
         NodeState::NotSignedIn => "Sign in to Claude Code on this node",
+        NodeState::CouldNotCheck => "Claude Code could not be checked on this node",
     };
     Err(ApiError::new(409, "claude_code_node_unready", message))
 }

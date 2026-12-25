@@ -22,8 +22,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _};
 
 use self::adapter::{Adapter, Settings};
-use crate::channels::{node_channels, process_write_lease};
-use crate::rpc::{RpcUi, stdout_write};
+use crate::channels::process_write_lease;
+use crate::external::conversation::{Start, required, run_process};
 
 /// What the node tells the adapter: the program, the directory of the files
 /// it wrote, the permission socket, this folder's transcript directory and
@@ -81,13 +81,6 @@ fn tools(mode: &Mode) -> Option<String> {
     .map(|(_, claude)| claude)
     .collect();
     (!tools.is_empty()).then(|| tools.join(","))
-}
-
-fn required(name: &str) -> Result<String, String> {
-    std::env::var(name)
-        .ok()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("{name} is required"))
 }
 
 fn process_env(name: &str) -> Option<String> {
@@ -156,26 +149,8 @@ async fn serve_permissions(listener: tokio::net::UnixListener, adapter: Rc<Adapt
 }
 
 async fn serve(args: Vec<String>) -> Result<(), String> {
-    let parsed = crate::run::parse_args(&args);
-    let Some(crate::run::Arg::Value(session_dir)) = parsed.session_dir else {
-        return Err("--session-dir is required".to_owned());
-    };
-    let cwd = std::env::current_dir()
-        .map_err(|error| error.to_string())?
-        .to_string_lossy()
-        .into_owned();
-    let write = stdout_write();
-    let ui = RpcUi::new(write.clone());
-    let mut lines = crate::run::stdin_lines();
-    let configured = crate::run::read_configure(&mut lines).await?;
-    crate::state_io::configure(configured.persistence)?;
-    let mode: Mode = serde_json::from_str(&required("PIRC_MODE")?)
-        .map_err(|error| format!("Invalid PIRC_MODE: {error}"))?;
-    // The node refuses these already: Work conversations only.
-    if mode.pot || mode.full_assistant() {
-        return Err("Claude Code runs Work conversations only".to_owned());
-    }
-    let tools = tools(&mode).ok_or("This mode allows none of Claude Code's tools")?;
+    let start = Start::read(&adapter::PRODUCT, &args).await?;
+    let tools = tools(&start.mode).ok_or("This mode allows none of Claude Code's tools")?;
     let node = configured_here()?;
     let settings = Settings {
         program: PathBuf::from(required(PROGRAM_ENV)?),
@@ -189,8 +164,8 @@ async fn serve(args: Vec<String>) -> Result<(), String> {
         ),
         tools,
         env: node.env,
-        cwd,
-        session_dir,
+        cwd: start.cwd.clone(),
+        session_dir: start.session_dir.clone(),
         deny: node.deny,
     };
     let socket = settings.socket.clone();
@@ -201,53 +176,19 @@ async fn serve(args: Vec<String>) -> Result<(), String> {
         })
         .map_err(|error| format!("The permission socket could not be opened: {error}"))?;
     launch::adopt_orphans();
-    let adapter = Adapter::open(settings, write.clone(), ui.clone(), process_write_lease())?;
+    let adapter = Adapter::open(
+        settings,
+        start.write.clone(),
+        start.ui.clone(),
+        process_write_lease(),
+    )?;
     tokio::task::spawn_local(serve_permissions(listener, adapter.clone()));
-    let channels = node_channels();
-    let signal = |kind| tokio::signal::unix::signal(kind).map_err(|error| error.to_string());
-    let mut terminate = signal(tokio::signal::unix::SignalKind::terminate())?;
-    let mut interrupt = signal(tokio::signal::unix::SignalKind::interrupt())?;
-    let served = tokio::select! {
-        served = crate::rpc::serve(adapter.clone(), ui.clone(), channels.clone(), write,
-            &mut lines) => served,
-        _ = terminate.recv() => Ok(()),
-        _ = interrupt.recv() => Ok(()),
-    };
-    // Stop the answer under way, then end whatever is left.
-    crate::rpc::Commands::abort(&adapter);
-    channels.close_all();
-    let _ = tokio::time::timeout(
-        Duration::from_secs(10),
-        crate::rpc::Commands::idle(adapter.as_ref()),
-    )
-    .await;
-    adapter.shutdown();
-    served
+    start.serve(adapter, adapter::ClaudeCode::shutdown).await
 }
 
 /// Run `pirc-node claude`; `args` follow `claude`.
 pub fn run(args: Vec<String>) -> ExitCode {
-    // The RPC pipes and what Claude Code inherits from here are not for the
-    // tools in this sandbox.
-    #[cfg(target_os = "linux")]
-    if let Err(error) =
-        nix::sys::prctl::set_dumpable(false).and_then(|()| nix::sys::prctl::set_no_new_privs())
-    {
-        eprintln!("error: cannot protect agent RPC process: {error}");
-        return ExitCode::FAILURE;
-    }
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            eprintln!("error: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let local = tokio::task::LocalSet::new();
-    let outcome = runtime.block_on(local.run_until(async {
+    run_process(async {
         if args.first().is_some_and(|arg| arg == "--status") {
             let program = PathBuf::from(required(PROGRAM_ENV)?);
             let status = status::status(&program, &configured_here()?.env).await;
@@ -259,12 +200,5 @@ pub fn run(args: Vec<String>) -> ExitCode {
         } else {
             serve(args).await
         }
-    }));
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    })
 }

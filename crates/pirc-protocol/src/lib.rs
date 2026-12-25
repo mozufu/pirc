@@ -14,6 +14,7 @@
 pub mod address;
 pub mod claude_code;
 pub mod effect;
+pub mod external;
 pub mod host;
 mod inference;
 mod link;
