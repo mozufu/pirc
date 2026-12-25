@@ -2,7 +2,7 @@
 //! The fake process answers RPC lines; no sandbox or external provider runs.
 use super::super::{CommandPayload, Delivery, DeliveryModel, InitialSettings};
 use super::*;
-use crate::store::{CommandStatus, Store};
+use crate::store::{CommandStatus, RunStatus, Store};
 use crate::workspace_memory::tests::Fixture;
 
 fn register(f: &Fixture) -> (Arc<Runner>, mpsc::UnboundedReceiver<Outbound>) {
@@ -1227,6 +1227,200 @@ async fn a_stop_ends_a_round_of_checks_first_and_says_it_was_a_stop() {
     assert_eq!(abort["type"], "abort");
     answer(&runner, &abort, json!({"success":true}));
     stop.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+fn start_run(f: &Fixture, runner: &Arc<Runner>) -> String {
+    let run = f.node.db.lock().create_run(&f.current).unwrap();
+    runner.set_run(&run);
+    runner
+        .handle_value(json!({ "type": "agent_start" }))
+        .unwrap();
+    run
+}
+
+fn finish_turn(runner: &Arc<Runner>, stop_reason: &str) {
+    runner
+        .handle_value(json!({
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": stop_reason,
+                "content": [{ "type": "text", "text": "Done." }],
+            },
+        }))
+        .unwrap();
+    runner
+        .handle_value(json!({ "type": "agent_settled" }))
+        .unwrap();
+}
+
+async fn dispatch_stop(
+    f: &Fixture,
+    lease_generation: i64,
+    runner: &Arc<Runner>,
+    lines: &mut mpsc::UnboundedReceiver<Outbound>,
+    command_id: &str,
+) {
+    receive(f, command_id, &CommandPayload::Stop);
+    let stop = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        let command_id = command_id.to_owned();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    &command_id,
+                    &CommandPayload::Stop,
+                    "alice",
+                    ("phone", lease_generation),
+                )
+                .await
+        })
+    };
+    let clear = next(lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(runner, &clear, json!({"success": true}));
+    let abort = next(lines).await;
+    assert_eq!(abort["type"], "abort");
+    answer(runner, &abort, json!({"success": true}));
+    stop.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_user_stop_records_interrupted_when_the_agent_settles_before_the_abort_answer() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let run = start_run(&f, &runner);
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Running
+    );
+    receive(&f, "stop", &CommandPayload::Stop);
+    let stop = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "stop",
+                    &CommandPayload::Stop,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let clear = next(&mut lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(&runner, &clear, json!({"success": true}));
+    let abort = next(&mut lines).await;
+    assert_eq!(abort["type"], "abort");
+    // The agent settles the aborted run before it answers the abort request.
+    finish_turn(&runner, "aborted");
+    let settled = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        (settled.id.as_str(), settled.status),
+        (run.as_str(), RunStatus::Interrupted)
+    );
+    answer(&runner, &abort, json!({"success": true}));
+    stop.await.unwrap().unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Interrupted);
+    assert_eq!(
+        f.node.db.lock().get_command("stop").unwrap().status,
+        CommandStatus::Accepted
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_run_that_settles_without_a_stop_still_succeeds() {
+    let f = Fixture::new().await;
+    let (runner, _lines) = register(&f);
+    let run = start_run(&f, &runner);
+    finish_turn(&runner, "stop");
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        (latest.id.as_str(), latest.status),
+        (run.as_str(), RunStatus::Succeeded)
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn stop_after_a_finished_run_changes_nothing_and_does_not_leak_into_the_next_run() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let finished = start_run(&f, &runner);
+    finish_turn(&runner, "stop");
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "late-stop").await;
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        (latest.id.as_str(), latest.status),
+        (finished.as_str(), RunStatus::Succeeded)
+    );
+
+    let next_run = start_run(&f, &runner);
+    finish_turn(&runner, "stop");
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        (latest.id.as_str(), latest.status),
+        (next_run.as_str(), RunStatus::Succeeded)
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_clean_run_after_a_stopped_run_still_succeeds() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let stopped = start_run(&f, &runner);
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "stop").await;
+    finish_turn(&runner, "aborted");
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        (latest.id.as_str(), latest.status),
+        (stopped.as_str(), RunStatus::Interrupted)
+    );
+
+    let next_run = start_run(&f, &runner);
+    finish_turn(&runner, "stop");
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        (latest.id.as_str(), latest.status),
+        (next_run.as_str(), RunStatus::Succeeded)
+    );
     runner.exit(Some(0), None);
     f.node.close().await;
 }

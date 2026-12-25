@@ -837,6 +837,7 @@ impl RunnerManager {
                 if !truthy(cleared.get("success")) {
                     return Err(Failure::Other(error_text(&cleared, "clear_queue rejected")));
                 }
+                runner.mark_run_stopped();
                 let mut abort = Map::new();
                 abort.insert("type".into(), json!("abort"));
                 let mut response = runner.request(abort).await?;

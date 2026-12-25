@@ -72,6 +72,9 @@ pub(super) struct Inner {
     pub current_run: Option<String>,
     /// Error from the latest assistant turn; a later successful turn clears it.
     pub run_error: Option<String>,
+    /// The current run was stopped by the user: its `agent_settled` records
+    /// `interrupted` even when the abort response arrives afterwards.
+    pub stopped_run: Option<String>,
     pub gateway_requests: usize,
 }
 
@@ -361,7 +364,35 @@ impl Runner {
     }
 
     pub fn set_run(&self, run_id: &str) {
-        self.lock().current_run = Some(run_id.to_owned());
+        let mut inner = self.lock();
+        inner.current_run = Some(run_id.to_owned());
+        inner.stopped_run = None;
+    }
+
+    /// Remember that the user stopped the current run. Only an open run that
+    /// is still current is marked, so a Stop after the run finished, or one
+    /// that races a new run, changes nothing.
+    pub(super) fn mark_run_stopped(&self) {
+        let Some(run) = self.lock().current_run.clone() else {
+            return;
+        };
+        let Some(node) = self.node() else {
+            return;
+        };
+        let open = node
+            .db
+            .lock()
+            .latest_run(&self.session_id)
+            .ok()
+            .flatten()
+            .is_some_and(|latest| latest.id == run && latest.status.is_open());
+        if !open {
+            return;
+        }
+        let mut inner = self.lock();
+        if inner.current_run.as_deref() == Some(run.as_str()) {
+            inner.stopped_run = Some(run);
+        }
     }
 
     /// Send an RPC command (`{type, ...}`, without `id`) and wait for its
@@ -876,9 +907,15 @@ impl Runner {
                 Ok(())
             }
             "agent_settled" => {
-                let (run, error) = {
+                let (run, error, stopped) = {
                     let mut inner = self.lock();
-                    (inner.current_run.take(), inner.run_error.take())
+                    let run = inner.current_run.take();
+                    let error = inner.run_error.take();
+                    let stopped = inner
+                        .stopped_run
+                        .take()
+                        .is_some_and(|stopped| run.as_deref() == Some(stopped.as_str()));
+                    (run, error, stopped)
                 };
                 if let Some(run) = run {
                     if let Some(capture) = &node.checkpoints {
@@ -889,12 +926,14 @@ impl Runner {
                             false,
                         );
                     }
-                    let status = if error.is_none() {
-                        RunStatus::Succeeded
+                    let (status, reason) = if stopped {
+                        (RunStatus::Interrupted, None)
+                    } else if error.is_none() {
+                        (RunStatus::Succeeded, None)
                     } else {
-                        RunStatus::Failed
+                        (RunStatus::Failed, error.as_deref())
                     };
-                    self.update_run(node, &run, status, error.as_deref())?;
+                    self.update_run(node, &run, status, reason)?;
                 }
                 node.writes.release(&self.session_id);
                 Ok(())
