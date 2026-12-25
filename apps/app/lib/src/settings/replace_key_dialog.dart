@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import 'provider_edit.dart';
 
 /// Replaces the saved API key of the provider [id]. It saves the key itself,
@@ -27,7 +28,7 @@ class _ReplaceKeyDialogState extends ConsumerState<ReplaceKeyDialog> {
   /// A key was sent and no answer came back. It cannot be checked, since the
   /// Gateway never shows a key, so the user may send it again.
   bool _unknown = false;
-  String? _error;
+  ShownError? _error;
 
   @override
   void dispose() {
@@ -56,7 +57,7 @@ class _ReplaceKeyDialogState extends ConsumerState<ReplaceKeyDialog> {
       if (row == null) {
         setState(() {
           _saving = false;
-          _error = l10n.providersGoneElsewhere;
+          _error = ShownError(l10n.providersGoneElsewhere);
         });
         return;
       }
@@ -74,7 +75,7 @@ class _ReplaceKeyDialogState extends ConsumerState<ReplaceKeyDialog> {
         if (sent && error is TransportException) {
           _unknown = true;
         } else {
-          _error = l10n.providersNotSaved(error.message);
+          _error = ShownError.of(error, l10n.providersNotSaved(error.message));
         }
       });
     }
@@ -88,7 +89,8 @@ class _ReplaceKeyDialogState extends ConsumerState<ReplaceKeyDialog> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final message = _error ?? (_unknown ? l10n.providersKeyUnknown : null);
+    final message =
+        _error?.text ?? (_unknown ? l10n.providersKeyUnknown : null);
     return PopScope<ProviderDialogOutcome>(
       canPop: !_saving && !_unknown,
       onPopInvokedWithResult: (didPop, _) {
@@ -113,6 +115,7 @@ class _ReplaceKeyDialogState extends ConsumerState<ReplaceKeyDialog> {
                     ? PircInlineNoticeTone.warning
                     : PircInlineNoticeTone.danger,
                 text: message,
+                reference: requestReference(context, _error?.requestId),
               ),
             Text(
               widget.name,

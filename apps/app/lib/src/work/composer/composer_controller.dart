@@ -10,6 +10,7 @@ import '../../composer/draft_storage.dart';
 import '../../claude_code.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
+import '../../diagnostics/shown_error.dart';
 import '../session_controller.dart';
 import 'attachments.dart';
 import 'model_sheet.dart';
@@ -44,6 +45,7 @@ class ComposerState {
     this.uncertain,
     this.checking = false,
     this.error,
+    this.errorId,
   });
 
   final String draft;
@@ -60,6 +62,9 @@ class ComposerState {
   /// The last refusal, shown under the composer.
   final String? error;
 
+  /// The ID of the request behind [error], when it helps.
+  final String? errorId;
+
   ComposerState copyWith({
     String? draft,
     SendWhen? when,
@@ -70,6 +75,7 @@ class ComposerState {
     bool clearUncertain = false,
     bool? checking,
     String? error,
+    String? errorId,
     bool clearError = false,
   }) => ComposerState(
     draft: draft ?? this.draft,
@@ -80,6 +86,12 @@ class ComposerState {
     uncertain: clearUncertain ? null : uncertain ?? this.uncertain,
     checking: checking ?? this.checking,
     error: clearError ? null : error ?? this.error,
+    // The ID goes with the words it came with.
+    errorId: clearError
+        ? null
+        : error != null
+        ? errorId
+        : this.errorId,
   );
 }
 
@@ -385,6 +397,7 @@ class ComposerController extends Notifier<ComposerState> {
             error: name == null || name.isEmpty
                 ? error.message
                 : '$name: ${error.message}',
+            errorId: shownRequestId(error),
           );
         }
         return;
@@ -531,7 +544,10 @@ class ComposerController extends Notifier<ComposerState> {
       }
     } on PircException catch (error) {
       if (!_isCurrent(generation, connection)) return;
-      state = state.copyWith(error: error.message);
+      state = state.copyWith(
+        error: error.message,
+        errorId: shownRequestId(error),
+      );
     } finally {
       if (_isCurrent(generation, connection) && state.checking) {
         state = state.copyWith(checking: false);
@@ -607,7 +623,10 @@ class ComposerController extends Notifier<ComposerState> {
         return null;
       }
       if (!ref.read(connectionProvider.notifier).report(error)) {
-        state = state.copyWith(error: error.message);
+        state = state.copyWith(
+          error: error.message,
+          errorId: shownRequestId(error),
+        );
       }
     } on ArgumentError {
       if (!transportCurrent()) return null;

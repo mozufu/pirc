@@ -6,6 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../diagnostics/shown_error.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
 import '../platform/files.dart';
@@ -656,7 +657,7 @@ class AvatarPicker extends ConsumerStatefulWidget {
 
 class _AvatarPickerState extends ConsumerState<AvatarPicker> {
   bool _uploading = false;
-  String? _uploadError;
+  ShownError? _uploadError;
 
   Future<void> _pickPicture() async {
     final l10n = AppLocalizations.of(context);
@@ -696,15 +697,15 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
       if (!mounted || error.code == FilesError.busy) return;
       final l10n = AppLocalizations.of(context);
       setState(
-        () => _uploadError = switch (error.code) {
+        () => _uploadError = ShownError(switch (error.code) {
           FilesError.unavailable => l10n.filePickerFailed,
           RefusedFile.tooLarge => l10n.pictureTooLarge,
           _ => l10n.pictureNotRead,
-        },
+        }),
       );
       return;
     } on Object catch (error) {
-      if (mounted) setState(() => _uploadError = '$error');
+      if (mounted) setState(() => _uploadError = ShownError('$error'));
       return;
     }
     final api = ref.read(apiProvider);
@@ -722,7 +723,7 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
       if (mounted) {
         setState(() {
           _uploading = false;
-          _uploadError = error.message;
+          _uploadError = ShownError.of(error);
         });
       }
     }
@@ -779,7 +780,12 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
           ),
         ),
         GroupNote(
-          _uploading ? l10n.potAvatarUploading : _uploadError ?? widget.note,
+          _uploading
+              ? l10n.potAvatarUploading
+              : _uploadError?.text ?? widget.note,
+          reference: _uploading
+              ? null
+              : requestReference(context, _uploadError?.requestId),
           error: _uploadError != null && !_uploading,
           textAlign: TextAlign.center,
           padding: const EdgeInsets.fromLTRB(32, 4, 32, 0),

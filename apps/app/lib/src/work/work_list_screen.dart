@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../diagnostics/shown_error.dart';
 import '../known_text.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
@@ -141,7 +142,10 @@ class _WorkListScreenState extends ConsumerState<WorkListScreen> {
       );
     } else if (!list.isLoading && error != null && error is! NotConnected) {
       stateKey = 'error';
-      content = PircListError(onRetry: () => ref.invalidate(sessionsProvider));
+      content = PircListError(
+        error: error,
+        onRetry: () => ref.invalidate(sessionsProvider),
+      );
     } else if (!_hasLoadedOnce) {
       stateKey = 'skeleton';
       content = const PircListSkeleton(kind: PircListSkeletonKind.work);
@@ -615,6 +619,7 @@ class _WorkRowState extends ConsumerState<WorkRow> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.message,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.unknown ? l10n.checkStatus : null,
               actionKey: ValueKey('work-row-check-${item.session.id}'),
               onAction: _failure!.unknown && !_opening && !_checking
@@ -688,8 +693,13 @@ void openWorkSession(
 /// Why a work row action did not finish.
 @immutable
 class WorkActionFailure {
-  const WorkActionFailure({required this.message, required this.unknown});
+  const WorkActionFailure({
+    required this.message,
+    required this.unknown,
+    this.requestId,
+  });
   final String message;
+  final String? requestId;
   final bool unknown;
 }
 
@@ -755,6 +765,7 @@ Future<WorkActionFailure?> showWorkRowActions(
             ? l10n.workActionUnknown
             : l10n.actionFailed(error.message),
         unknown: unknown,
+        requestId: shownRequestId(error),
       );
     }
   }

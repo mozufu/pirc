@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -40,7 +41,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
   /// Create was pressed: the problems are shown.
   bool _checked = false;
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
 
   @override
   void dispose() {
@@ -80,7 +81,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = ShownError.of(error);
       });
     }
   }
@@ -153,7 +154,11 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (_error != null)
-                        ErrorBox(_error!, key: const ValueKey('group-error')),
+                        ErrorBox(
+                          _error!.text,
+                          requestId: _error!.requestId,
+                          key: const ValueKey('group-error'),
+                        ),
                       Padding(
                         padding: const EdgeInsets.only(top: 12, bottom: 8),
                         child: Center(

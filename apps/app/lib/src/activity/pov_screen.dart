@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/pot_conversation_screen.dart';
@@ -87,7 +88,10 @@ class _PovScreenState extends ConsumerState<PovScreen> {
     final value = view.value;
     if (value == null) {
       body = view.hasError
-          ? _Failed(onRetry: () => ref.invalidate(potViewProvider(potId)))
+          ? _Failed(
+              error: view.error,
+              onRetry: () => ref.invalidate(potViewProvider(potId)),
+            )
           : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       final threads = [...value.threads]
@@ -382,7 +386,7 @@ class PovThreadScreen extends ConsumerWidget {
     if (!view.loaded) {
       body = view.error == null || view.error is NotConnected
           ? const Center(child: PircProgress(size: PircProgressSize.block))
-          : _Failed(onRetry: controller.refresh);
+          : _Failed(error: view.error, onRetry: controller.refresh);
     } else {
       body = ThreadMessageList(
         view: view,
@@ -511,7 +515,10 @@ class PovWorkScreen extends ConsumerWidget {
     final Widget body;
     if (value == null) {
       body = view.hasError
-          ? _Failed(onRetry: () => ref.invalidate(potViewProvider(potId)))
+          ? _Failed(
+              error: view.error,
+              onRetry: () => ref.invalidate(potViewProvider(potId)),
+            )
           : const Center(child: PircProgress(size: PircProgressSize.block));
     } else if (work == null || work.instructions.isEmpty) {
       body = Center(
@@ -599,8 +606,9 @@ class PovWorkScreen extends ConsumerWidget {
 }
 
 class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
+  const _Failed({required this.onRetry, this.error});
   final VoidCallback onRetry;
+  final Object? error;
 
   @override
   Widget build(BuildContext context) {
@@ -611,6 +619,7 @@ class _Failed extends StatelessWidget {
         spacing: 8,
         children: [
           Text(l10n.listFailed),
+          ...requestIdLines(shownRequestId(error)),
           OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
         ],
       ),

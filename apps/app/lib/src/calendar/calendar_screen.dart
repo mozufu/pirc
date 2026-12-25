@@ -11,6 +11,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../shell/app_drawer.dart';
 import 'calendar_data.dart';
 import 'calendar_forms.dart';
@@ -274,6 +275,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     ? PircInlineNoticeTone.warning
                     : PircInlineNoticeTone.danger,
                 text: _failure!.message,
+                reference: requestReference(context, _failure!.requestId),
                 actionLabel: l10n.checkStatus,
                 actionKey: const ValueKey('calendar-action-check'),
                 onAction: _checking ? null : _checkCalendar,
@@ -866,9 +868,15 @@ class _CalendarBodyState extends State<_CalendarBody> {
       stateKey = 'error';
       child = Center(
         key: const ValueKey('calendar-error'),
-        child: TextButton(
-          onPressed: widget.onRetry,
-          child: Text('${l10n.listFailed} ${l10n.retry}'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: widget.onRetry,
+              child: Text('${l10n.listFailed} ${l10n.retry}'),
+            ),
+            ...requestIdLines(shownRequestId(items.error)),
+          ],
         ),
       );
     } else if (showPrevious) {

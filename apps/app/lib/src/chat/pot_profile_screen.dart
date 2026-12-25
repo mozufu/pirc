@@ -12,6 +12,7 @@ import '../activity/activity_screen.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
@@ -79,6 +80,7 @@ class PotProfileScreen extends ConsumerWidget {
                 spacing: 8,
                 children: [
                   Text(l10n.listFailed),
+                  ...requestIdLines(shownRequestId(value.error)),
                   OutlinedButton(
                     onPressed: () => ref.invalidate(potProvider(potId)),
                     child: Text(l10n.retry),
@@ -286,6 +288,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _resumeFailure!.message,
+              reference: requestReference(context, _resumeFailure!.requestId),
               actionLabel: _resumeFailure!.unknown
                   ? l10n.checkStatus
                   : l10n.retry,
@@ -531,7 +534,11 @@ class _ActivitySection extends ConsumerWidget {
           ),
         ),
         if (entries.hasError && rows.isEmpty)
-          GroupNote(l10n.listFailed, error: true)
+          GroupNote(
+            l10n.listFailed,
+            reference: requestReference(context, shownRequestId(entries.error)),
+            error: true,
+          )
         else if (entries.isLoading && rows.isEmpty)
           const SizedBox(height: 56)
         else if (rows.isEmpty)
@@ -605,7 +612,8 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
 
   /// The last failure on a note, shown on that note; [unknown] is a sent
   /// change whose result is not known yet.
-  final _failures = <String, ({String text, bool unknown})>{};
+  final _failures =
+      <String, ({String text, bool unknown, String? requestId})>{};
 
   Future<void> _change(
     PotNote note,
@@ -641,7 +649,13 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
           : unknown
           ? l10n.potNoteUpdateUnknown
           : l10n.actionFailed(error.message);
-      setState(() => _failures[note.id] = (text: text, unknown: unknown));
+      setState(
+        () => _failures[note.id] = (
+          text: text,
+          unknown: unknown,
+          requestId: shownRequestId(error),
+        ),
+      );
       // The note's current state is read again after a refusal or an
       // unknown outcome; the failed change is never sent again here.
     } finally {
@@ -827,6 +841,7 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
                     ? PircInlineNoticeTone.warning
                     : PircInlineNoticeTone.danger,
                 text: failure.text,
+                reference: requestReference(context, failure.requestId),
                 actionLabel: failure.unknown ? l10n.checkStatus : null,
                 actionKey: ValueKey('note-check-${note.id}'),
                 onAction: failure.unknown && !checking
@@ -850,7 +865,11 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
       children: [
         GroupLabel(l10n.potProfileMemory),
         if (memory.hasError && memory.value == null)
-          GroupNote(l10n.listFailed, error: true)
+          GroupNote(
+            l10n.listFailed,
+            reference: requestReference(context, shownRequestId(memory.error)),
+            error: true,
+          )
         else if (memory.value == null)
           const SizedBox(height: 56)
         else if (notes.isEmpty)

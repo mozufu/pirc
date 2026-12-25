@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
+import '../diagnostics/shown_error.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
 import '../conversation_card_layout.dart';
@@ -229,7 +230,7 @@ class DecisionCard extends StatelessWidget {
   final String? inlineActionLabel;
   final VoidCallback? onInlineAction;
   final Widget? actions;
-  final String? error;
+  final ShownError? error;
 
   /// Why the actions wait (calm text, not an error).
   final String? note;
@@ -310,13 +311,14 @@ class DecisionCard extends StatelessWidget {
                     ),
                   if (error != null)
                     Text(
-                      error!,
+                      error!.text,
                       style: TextStyle(
                         fontSize: PircType.caption.size,
                         height: 18 / PircType.caption.size,
                         color: colors['status.danger'],
                       ),
                     ),
+                  ...requestIdLines(error?.requestId),
                 ],
               ),
             ),
@@ -657,7 +659,7 @@ class BudgetCardView extends ConsumerStatefulWidget {
 
 class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
 
   Future<void> _answer(String answer) async {
     final api = ref.read(apiProvider);
@@ -669,7 +671,7 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
     try {
       await answerBudgetRequest(ref, api, widget.id, answer: answer);
     } on PircException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) setState(() => _error = ShownError.of(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -975,7 +977,7 @@ class LoopGuardCardView extends ConsumerStatefulWidget {
 
 class _LoopGuardCardViewState extends ConsumerState<LoopGuardCardView> {
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
 
   Future<void> _run(Future<void> Function(ApiClient api) action) async {
     final api = ref.read(apiProvider);
@@ -987,7 +989,7 @@ class _LoopGuardCardViewState extends ConsumerState<LoopGuardCardView> {
     try {
       await action(api);
     } on PircException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) setState(() => _error = ShownError.of(error));
     } finally {
       if (mounted) {
         ref.invalidate(causalRootProvider(widget.rootId));

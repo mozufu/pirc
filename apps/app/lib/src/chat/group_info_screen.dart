@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -55,6 +56,7 @@ class GroupInfoScreen extends ConsumerWidget {
                 spacing: 8,
                 children: [
                   Text(l10n.listFailed),
+                  ...requestIdLines(shownRequestId(error)),
                   OutlinedButton(
                     onPressed: () =>
                         ref.invalidate(groupThreadProvider(threadId)),
@@ -111,7 +113,7 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
   bool _deleting = false;
   bool _deleteChecking = false;
   bool _deleteUnknown = false;
-  String? _deleteError;
+  ShownError? _deleteError;
 
   bool get _deleteBlocked => _deleting || _deleteChecking || _deleteUnknown;
 
@@ -150,9 +152,12 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
       final unknown = error is TransportException;
       setState(() {
         _deleteUnknown = unknown;
-        _deleteError = unknown
-            ? strings.groupDeleteUnknown
-            : strings.actionFailed(error.message);
+        _deleteError = ShownError.of(
+          error,
+          unknown
+              ? strings.groupDeleteUnknown
+              : strings.actionFailed(error.message),
+        );
       });
       ref.invalidate(groupThreadProvider(thread.id));
       ref.invalidate(threadsProvider);
@@ -359,7 +364,8 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
               tone: _deleteUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _deleteError!,
+              text: _deleteError!.text,
+              reference: requestReference(context, _deleteError!.requestId),
               actionLabel: _deleteUnknown ? l10n.checkStatus : l10n.retry,
               actionKey: const ValueKey('group-delete-action'),
               onAction: _deleteUnknown
@@ -417,7 +423,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
   /// or after a 409 the one read again.
   late int _revision = start.revision;
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
   bool _conflict = false;
 
   /// What [save] would change; Save is enabled while it is true.
@@ -467,7 +473,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
       setState(() {
         _busy = false;
         _conflict = false;
-        _error = error.message;
+        _error = ShownError.of(error);
       });
     }
   }
@@ -499,7 +505,11 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
             ),
           ),
         if (_error != null)
-          ErrorBox(_error!, key: const ValueKey('group-edit-error')),
+          ErrorBox(
+            _error!.text,
+            requestId: _error!.requestId,
+            key: const ValueKey('group-edit-error'),
+          ),
         ...children,
         if (problem != null)
           GroupNote(

@@ -157,6 +157,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
     } else if (!loading && error != null && error is! NotConnected) {
       stateKey = 'error';
       content = PircListError(
+        error: error,
         onRetry: () {
           ref.invalidate(threadsProvider);
           ref.invalidate(potsProvider);

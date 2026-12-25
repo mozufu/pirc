@@ -16,6 +16,7 @@ import '../chat/pot_conversation_screen.dart';
 import '../chat/pot_form.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
@@ -122,12 +123,12 @@ class PotsSettingsPage extends ConsumerStatefulWidget {
 
 class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
   bool _saving = false;
-  String? _error;
-  String? _restoreError;
+  ShownError? _error;
+  ShownError? _restoreError;
   final _restoring = <String>{};
   bool _readerSaving = false;
   bool _readerConflict = false;
-  String? _readerError;
+  ShownError? _readerError;
 
   Future<void> _setApiEquivalent(PotSettings limits, bool value) async {
     final api = ref.read(apiProvider);
@@ -142,9 +143,12 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
         api,
       ).updateSettings(limits.copyWith(countSubscriptionMoney: value));
     } on PircException catch (error) {
-      _error = error is ApiError && error.status == 409
-          ? l10n.potsSettingsConflict
-          : error.message;
+      _error = ShownError.of(
+        error,
+        error is ApiError && error.status == 409
+            ? l10n.potsSettingsConflict
+            : error.message,
+      );
     }
     ref.invalidate(potLimitsProvider);
     if (mounted) setState(() => _saving = false);
@@ -176,7 +180,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
       if (error is ApiError && error.status == 409) {
         _readerConflict = true;
       } else {
-        _readerError = error.message;
+        _readerError = ShownError.of(error);
       }
     }
     ref.invalidate(readerModelProvider);
@@ -234,9 +238,12 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     try {
       await PotsApi(api).restore(pot.id, revision: pot.revision);
     } on PircException catch (error) {
-      _restoreError = error is ApiError && error.status == 409
-          ? l10n.potsRestoreConflict(pot.name)
-          : error.message;
+      _restoreError = ShownError.of(
+        error,
+        error is ApiError && error.status == 409
+            ? l10n.potsRestoreConflict(pot.name)
+            : error.message,
+      );
     }
     ref.invalidate(potListProvider);
     ref.invalidate(potsProvider);
@@ -284,6 +291,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
         if (failed)
           SettingsErrorState(
             message: l10n.listFailed,
+            requestId: shownRequestId(limitsValue.error ?? listValue.error),
             retryLabel: l10n.retry,
             onRetry: () {
               ref.invalidate(potLimitsProvider);
@@ -354,7 +362,12 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
         ],
       ),
       if (_error != null)
-        GroupNote(_error!, error: true, key: const ValueKey('pots-error')),
+        GroupNote(
+          _error!.text,
+          reference: requestReference(context, _error!.requestId),
+          error: true,
+          key: const ValueKey('pots-error'),
+        ),
       GroupNote(
         active.any((pot) => pot.permissions.noLimits)
             ? l10n.potsCapsNoteNone
@@ -391,7 +404,8 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
         ),
       if (_readerError != null)
         GroupNote(
-          _readerError!,
+          _readerError!.text,
+          reference: requestReference(context, _readerError!.requestId),
           error: true,
           key: const ValueKey('pots-reader-error'),
         ),
@@ -462,7 +476,8 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
         ),
         if (_restoreError != null)
           GroupNote(
-            _restoreError!,
+            _restoreError!.text,
+            reference: requestReference(context, _restoreError!.requestId),
             error: true,
             key: const ValueKey('pots-restore-error'),
           ),
@@ -851,7 +866,7 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
   late PotSettings _base = start;
   bool _busy = false;
   bool _conflict = false;
-  String? _error;
+  ShownError? _error;
 
   /// The settings with the edit applied, or null while it is invalid.
   PotSettings? edited(PotSettings base);
@@ -898,7 +913,7 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
         setState(() {
           _busy = false;
           _conflict = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
       }
     }
@@ -933,7 +948,11 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
               ),
             ),
           if (_error != null)
-            ErrorBox(_error!, key: const ValueKey('pots-limits-error')),
+            ErrorBox(
+              _error!.text,
+              requestId: _error!.requestId,
+              key: const ValueKey('pots-limits-error'),
+            ),
           ...children,
           if (problem != null)
             GroupNote(

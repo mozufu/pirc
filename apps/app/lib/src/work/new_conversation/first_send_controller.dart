@@ -10,6 +10,7 @@ import '../../cache/snapshot_reads.dart';
 import '../../composer/draft_storage.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
+import '../../diagnostics/shown_error.dart';
 import '../client_names.dart';
 import '../composer/composer_controller.dart' show updateDrainingError;
 import '../composer/attachments.dart';
@@ -44,6 +45,7 @@ class FirstSendState {
     this.commandId,
     this.retryEligible = false,
     this.error,
+    this.errorId,
     this.digest,
     this.acceptRequested = false,
     this.draftKept = false,
@@ -60,6 +62,9 @@ class FirstSendState {
   final String? commandId;
   final bool retryEligible;
   final String? error;
+
+  /// The ID of the request behind [error], when it helps.
+  final String? errorId;
 
   /// Identifies the content sent under [operationId], which the Gateway binds
   /// to it for good.
@@ -313,6 +318,7 @@ class FirstSendController extends Notifier<FirstSendState> {
           digest: digest,
           acceptRequested: state.acceptRequested,
           error: _reason(error),
+          errorId: shownRequestId(error),
         ),
       );
     }
@@ -373,6 +379,7 @@ class FirstSendController extends Notifier<FirstSendState> {
         digest: earlier.digest,
         acceptRequested: true,
         error: _reason(error),
+        errorId: shownRequestId(error),
         held: true,
       );
 
@@ -412,7 +419,11 @@ class FirstSendController extends Notifier<FirstSendState> {
           ),
         );
       } else {
-        state = _copy(state.phase, error: error.message);
+        state = _copy(
+          state.phase,
+          error: error.message,
+          errorId: shownRequestId(error),
+        );
       }
     } on PircException catch (error) {
       if (!_isCurrent(epoch)) return;
@@ -458,11 +469,19 @@ class FirstSendController extends Notifier<FirstSendState> {
       if (!_isCurrent(epoch)) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!_isCurrent(epoch)) return;
-      state = _copy(FirstSendPhase.refused, error: _reason(error));
+      state = _copy(
+        FirstSendPhase.refused,
+        error: _reason(error),
+        errorId: shownRequestId(error),
+      );
     }
   }
 
-  FirstSendState _copy(FirstSendPhase phase, {String? error}) => FirstSendState(
+  FirstSendState _copy(
+    FirstSendPhase phase, {
+    String? error,
+    String? errorId,
+  }) => FirstSendState(
     phase: phase,
     operationId: state.operationId,
     sessionId: state.sessionId,
@@ -471,6 +490,7 @@ class FirstSendController extends Notifier<FirstSendState> {
     commandId: state.commandId,
     retryEligible: state.retryEligible,
     error: error,
+    errorId: errorId,
     digest: state.digest,
     acceptRequested: state.acceptRequested,
     draftKept: state.draftKept,

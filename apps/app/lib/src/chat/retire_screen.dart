@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../work/work_data.dart';
@@ -39,7 +40,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
   final _targets = <String, HandoverTo>{};
   final _expanded = <String>{};
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
 
   /// The last preview read, shown while the next one loads.
   RetirePreview? _shown;
@@ -127,7 +128,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
         PircHaptics.light(context);
       }
@@ -174,7 +175,10 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
     if (held == null) {
       children.add(
         heldValue.hasError
-            ? _Failed(onRetry: () => ref.invalidate(heldProvider(potId)))
+            ? _Failed(
+                error: heldValue.error,
+                onRetry: () => ref.invalidate(heldProvider(potId)),
+              )
             : const Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(
@@ -250,6 +254,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
           previewError is PircException
               ? previewError.message
               : l10n.listFailed,
+          requestId: shownRequestId(previewError),
         ),
       );
     }
@@ -257,7 +262,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
       children.add(
         KeyedSubtree(
           key: const ValueKey('retire-error'),
-          child: ErrorBox(_error!),
+          child: ErrorBox(_error!.text, requestId: _error!.requestId),
         ),
       );
     }
@@ -444,8 +449,9 @@ class _Lines extends StatelessWidget {
 }
 
 class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
+  const _Failed({required this.onRetry, this.error});
   final VoidCallback onRetry;
+  final Object? error;
 
   @override
   Widget build(BuildContext context) {
@@ -456,6 +462,7 @@ class _Failed extends StatelessWidget {
         spacing: 8,
         children: [
           Text(l10n.listFailed),
+          ...requestIdLines(shownRequestId(error)),
           OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
         ],
       ),

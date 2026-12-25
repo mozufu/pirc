@@ -8,6 +8,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
+import '../../diagnostics/shown_error.dart';
 import '../session_controller.dart';
 
 /// The path of a session sub-route.
@@ -83,6 +84,7 @@ class PanelBody<T> extends ConsumerWidget {
         text: error is ApiError && error.status == 503
             ? l10n.panelHostOffline
             : l10n.panelFailed,
+        requestId: shownRequestId(error),
         icon: LucideIcons.circleAlert,
         action: OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
       );
@@ -98,12 +100,15 @@ class PanelNote extends StatelessWidget {
     required this.icon,
     this.action,
     this.compact = false,
+    this.requestId,
   });
 
   final String text;
   final IconData icon;
   final Widget? action;
   final bool compact;
+
+  final String? requestId;
 
   @override
   Widget build(BuildContext context) {
@@ -134,6 +139,7 @@ class PanelNote extends StatelessWidget {
             Icon(icon, size: 28, color: colors['text.faint']),
             const SizedBox(height: 8),
             note,
+            ...requestIdLines(requestId, textAlign: TextAlign.center),
             if (action != null) ...[const SizedBox(height: 8), action!],
           ],
         ),

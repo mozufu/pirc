@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import 'model_choice.dart';
 import 'provider_edit.dart';
 
@@ -68,7 +69,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   /// The name of a save whose answer was lost, until the providers are read.
   String? _unknown;
   bool _checking = false;
-  String? _error;
+  ShownError? _error;
 
   String get _address => _baseUrl.text.trim();
   String get _name => _id.text.trim();
@@ -153,7 +154,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       Navigator.pop(context);
       return;
     }
-    setState(() => _error = message);
+    setState(() => _error = ShownError.of(error, message));
     _revealNotice();
   }
 
@@ -276,7 +277,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       setState(() {
         _checking = false;
         _unknown = null;
-        _error = AppLocalizations.of(context).providersAddNotSaved;
+        _error = ShownError(AppLocalizations.of(context).providersAddNotSaved);
       });
     } on PircException catch (error) {
       if (!mounted) return;
@@ -328,7 +329,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   /// The refusal of the last request, or a save whose answer was lost.
   Widget? _notice(AppLocalizations l10n) {
     final unknown = _unknown != null;
-    final message = unknown ? l10n.providersAddUnknown : _error;
+    final message = unknown ? l10n.providersAddUnknown : _error?.text;
     if (message == null) return null;
     return KeyedSubtree(
       key: _noticeKey,
@@ -337,6 +338,9 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
             ? PircInlineNoticeTone.warning
             : PircInlineNoticeTone.danger,
         text: message,
+        reference: unknown
+            ? null
+            : requestReference(context, _error?.requestId),
         actionLabel: unknown ? l10n.checkStatus : null,
         actionKey: const ValueKey('add-provider-check'),
         onAction: _checking ? null : _checkSaved,

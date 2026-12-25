@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import 'settings_widgets.dart';
 
 /// Reads a settings page's data; read again on `memory_changed` for memory
@@ -43,6 +44,7 @@ List<Widget> _states<T>(
     AsyncValue(:final error?) when error is! NotConnected => [
       SettingsErrorState(
         message: l10n.listFailed,
+        requestId: shownRequestId(error),
         retryLabel: l10n.retry,
         onRetry: onRetry,
       ),
@@ -62,7 +64,7 @@ class MemoryPage extends ConsumerStatefulWidget {
 }
 
 class _MemoryPageState extends ConsumerState<MemoryPage> {
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
   bool _busy = false;
   bool _checking = false;
@@ -86,7 +88,10 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
       final unknown = error is TransportException;
       setState(() {
         _failureUnknown = unknown;
-        _failure = unknown ? l10n.memoryChangeUnknown : l10n.memoryChangeFailed;
+        _failure = ShownError.of(
+          error,
+          unknown ? l10n.memoryChangeUnknown : l10n.memoryChangeFailed,
+        );
       });
     } finally {
       if (mounted) {
@@ -152,7 +157,8 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _failure!,
+              text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failureUnknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('memory-action-check'),
               onAction: _failureUnknown && !_checking && !_busy ? _check : null,
@@ -232,7 +238,7 @@ class CalendarAccessPage extends ConsumerStatefulWidget {
 }
 
 class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
   bool _busy = false;
   bool _checking = false;
@@ -261,9 +267,10 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
       final unknown = error is TransportException;
       setState(() {
         _failureUnknown = unknown;
-        _failure = unknown
-            ? l10n.settingChangeUnknown
-            : l10n.calendarAccessFailed;
+        _failure = ShownError.of(
+          error,
+          unknown ? l10n.settingChangeUnknown : l10n.calendarAccessFailed,
+        );
       });
       if (!unknown) PircHaptics.light(context);
     } finally {
@@ -310,7 +317,8 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _failure!,
+              text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failureUnknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('calendar-access-check'),
               onAction: _failureUnknown && !_checking && !_busy ? _check : null,

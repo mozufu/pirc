@@ -11,6 +11,7 @@ import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/diagnostics_group.dart';
+import '../diagnostics/shown_error.dart';
 import '../diagnostics/startup_timings.dart';
 import '../format.dart';
 import '../platform/web_page.dart';
@@ -265,7 +266,14 @@ class _CheckState extends ConsumerWidget {
     }
     return GroupedRow(
       key: const Key('updates-state'),
-      titleWidget: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+      titleWidget: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text, style: Theme.of(context).textTheme.bodyMedium),
+          if (updates.hasError) RequestIdText(shownRequestId(updates.error)),
+        ],
+      ),
     );
   }
 }
@@ -443,7 +451,7 @@ class _SettingsState extends ConsumerState<_Settings> {
   /// The settings a change returned, until a newer report shows them.
   UpdateSettings? _changed;
 
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
   VoidCallback? _failureRetry;
 
@@ -495,7 +503,7 @@ class _SettingsState extends ConsumerState<_Settings> {
           ? l10n.updatesSettingsChanged
           : l10n.updatesActionFailed;
       setState(() {
-        _failure = text;
+        _failure = ShownError.of(error, text);
         _failureUnknown = unknown;
         _failureRetry = unknown || (error is ApiError && error.status == 429)
             ? null
@@ -583,7 +591,8 @@ class _SettingsState extends ConsumerState<_Settings> {
             tone: _failureUnknown
                 ? PircInlineNoticeTone.warning
                 : PircInlineNoticeTone.danger,
-            text: _failure!,
+            text: _failure!.text,
+            reference: requestReference(context, _failure!.requestId),
             actionLabel: _failureUnknown
                 ? l10n.checkStatus
                 : _failureRetry != null

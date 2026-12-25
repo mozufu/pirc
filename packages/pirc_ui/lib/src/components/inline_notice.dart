@@ -22,6 +22,7 @@ class PircInlineNotice extends StatelessWidget {
     this.onAction,
     this.actionKey,
     this.liveRegion = true,
+    this.reference,
   });
 
   /// The explanation, including what happened and the next step. Long text
@@ -41,6 +42,9 @@ class PircInlineNotice extends StatelessWidget {
 
   /// Announce the notice once when it appears.
   final bool liveRegion;
+
+  /// A [PircReferenceText] below the explanation, such as a request's ID.
+  final String? reference;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +95,15 @@ class PircInlineNotice extends StatelessWidget {
               Expanded(child: Text(text, style: textStyle)),
             ],
           ),
+          if (reference case final reference?)
+            Padding(
+              // Below the words, past the icon and its gap.
+              padding: const EdgeInsetsDirectional.only(
+                start: 16 + PircSpacing.stackSm,
+                top: 2,
+              ),
+              child: PircReferenceText(reference),
+            ),
           if (action != null)
             Align(
               alignment: AlignmentDirectional.centerEnd,
@@ -114,4 +127,22 @@ class PircInlineNotice extends StatelessWidget {
     if (!liveRegion) return content;
     return Semantics(liveRegion: true, container: true, child: content);
   }
+}
+
+/// The small secondary line that names a failure, such as a request's ID. It
+/// can be selected and copied, to compare with the server's logs.
+class PircReferenceText extends StatelessWidget {
+  const PircReferenceText(this.text, {super.key, this.textAlign});
+
+  final String text;
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context) => SelectableText(
+    text,
+    textAlign: textAlign,
+    style: Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(fontSize: PircType.meta.size - 1),
+  );
 }

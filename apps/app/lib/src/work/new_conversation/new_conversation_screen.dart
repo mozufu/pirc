@@ -12,6 +12,7 @@ import '../../claude_code.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
 import '../../composer/draft_storage.dart';
+import '../../diagnostics/shown_error.dart';
 import '../../expanded_draft.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
@@ -790,6 +791,8 @@ class _Status extends ConsumerWidget {
               textAlign: TextAlign.center,
             ),
           ),
+        if (state.error != null)
+          ...requestIdLines(state.errorId, textAlign: TextAlign.center),
         if (action != null)
           Padding(padding: const EdgeInsets.only(top: 12), child: action),
       ],
@@ -844,7 +847,13 @@ class _WorkspaceSheet extends ConsumerWidget {
         ),
         AsyncValue(:final error?) when error is! NotConnected => Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(l10n.listFailed),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(l10n.listFailed),
+              ...requestIdLines(shownRequestId(error)),
+            ],
+          ),
         ),
         _ => const Padding(
           padding: EdgeInsets.all(24),

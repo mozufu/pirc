@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'handover_data.dart';
@@ -43,7 +44,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
   final _ticked = <String>{};
   final _expanded = <String>{};
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
 
   List<PotSummary> get _pots =>
       ref.watch(potsProvider).value ?? const <PotSummary>[];
@@ -74,7 +75,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         PircHaptics.light(context);
         setState(() {
           _busy = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
       }
     }
@@ -146,7 +147,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         PircHaptics.light(context);
         setState(() {
           _busy = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
       }
     }
@@ -185,7 +186,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
     );
   }
 
-  Widget _failed(VoidCallback onRetry) {
+  Widget _failed(VoidCallback onRetry, Object? error) {
     final l10n = AppLocalizations.of(context);
     return Center(
       child: Column(
@@ -193,6 +194,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         spacing: 8,
         children: [
           Text(l10n.listFailed),
+          ...requestIdLines(shownRequestId(error)),
           OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
         ],
       ),
@@ -252,7 +254,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
     final Widget items;
     if (held == null) {
       items = heldValue.hasError
-          ? _failed(() => ref.invalidate(heldProvider(potId)))
+          ? _failed(() => ref.invalidate(heldProvider(potId)), heldValue.error)
           : const Padding(
               padding: EdgeInsets.all(24),
               child: Center(child: PircProgress(size: PircProgressSize.block)),
@@ -310,7 +312,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         if (_error != null)
           KeyedSubtree(
             key: const ValueKey('handover-error'),
-            child: ErrorBox(_error!),
+            child: ErrorBox(_error!.text, requestId: _error!.requestId),
           ),
       ]),
       actions: BottomActions(
@@ -341,7 +343,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
           onPressed: () => context.go('/chat'),
         ),
         body: value.hasError
-            ? _failed(() => ref.invalidate(handoverProvider(id)))
+            ? _failed(() => ref.invalidate(handoverProvider(id)), value.error)
             : const Center(child: PircProgress(size: PircProgressSize.block)),
       );
     }
@@ -418,7 +420,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         if (_error != null)
           KeyedSubtree(
             key: const ValueKey('handover-error'),
-            child: ErrorBox(_error!),
+            child: ErrorBox(_error!.text, requestId: _error!.requestId),
           ),
       ]),
       actions: pending

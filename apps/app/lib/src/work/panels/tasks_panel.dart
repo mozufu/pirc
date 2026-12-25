@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
+import '../../diagnostics/shown_error.dart';
 import 'panel_common.dart';
 import '../labels.dart';
 
@@ -127,7 +128,7 @@ class _TaskDetail extends ConsumerStatefulWidget {
 }
 
 class _TaskDetailState extends ConsumerState<_TaskDetail> {
-  ({String text, bool unknown})? _failure;
+  ({String text, bool unknown, String? requestId})? _failure;
   bool _stopping = false;
   bool _checking = false;
 
@@ -170,6 +171,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
               ? l10n.taskStopUnknown
               : l10n.actionFailed(error.message),
           unknown: unknown,
+          requestId: shownRequestId(error),
         );
       });
     } finally {
@@ -237,6 +239,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.unknown ? l10n.checkStatus : l10n.retry,
               actionKey: const ValueKey('task-stop-action'),
               onAction: pendingWrite

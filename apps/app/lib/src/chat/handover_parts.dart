@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import 'chat_data.dart';
 import 'handover_data.dart';
@@ -200,13 +201,24 @@ class InfoBanner extends StatelessWidget {
 
 /// A refusal or failure in a `status.dangerSoft` box.
 class ErrorBox extends StatelessWidget {
-  const ErrorBox(this.text, {super.key});
+  const ErrorBox(this.text, {super.key, this.requestId});
 
   final String text;
+
+  /// The failed request's ID, from [shownRequestId].
+  final String? requestId;
 
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    final words = Text(
+      text,
+      style: TextStyle(
+        fontSize: PircType.meta.size,
+        height: 20 / PircType.meta.size,
+        color: colors['status.danger'],
+      ),
+    );
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -214,14 +226,19 @@ class ErrorBox extends StatelessWidget {
         color: colors['status.dangerSoft'],
         borderRadius: BorderRadius.circular(PircRadius.md),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: PircType.meta.size,
-          height: 20 / PircType.meta.size,
-          color: colors['status.danger'],
-        ),
-      ),
+      child: requestId == null
+          ? words
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                words,
+                ...requestIdLines(
+                  requestId,
+                  padding: const EdgeInsets.only(top: 2),
+                ),
+              ],
+            ),
     );
   }
 }

@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
+import '../../diagnostics/shown_error.dart';
 import '../../platform/files.dart';
 import '../../platform/media.dart';
 import 'panel_common.dart';
@@ -49,7 +50,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
   List<String> _recordings = const [];
   Uint8List? _frame;
   Size _frameSize = const Size(1280, 800);
-  String? _error;
+  ShownError? _error;
   bool _closed = false;
   bool _connecting = true;
   final _url = TextEditingController();
@@ -83,7 +84,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
       if (mounted && ref.read(connectionProvider.notifier).report(error)) {
         return;
       }
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) setState(() => _error = ShownError.of(error));
     } finally {
       if (mounted) setState(() => _connecting = false);
     }
@@ -115,7 +116,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
           setState(() => _recordings = {..._recordings, ...more}.toList());
         }
       case 'error':
-        setState(() => _error = '${frame['message'] ?? ''}');
+        setState(() => _error = ShownError('${frame['message'] ?? ''}'));
     }
   }
 
@@ -146,7 +147,10 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
     }
     if (state == null) {
       return PanelNote(
-        text: _error ?? (_closed ? l10n.browserUnavailable : l10n.browserEmpty),
+        text:
+            _error?.text ??
+            (_closed ? l10n.browserUnavailable : l10n.browserEmpty),
+        requestId: _error?.requestId,
         icon: LucideIcons.globe,
       );
     }
@@ -205,9 +209,16 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.all(8),
-              child: Text(
-                _error!,
-                style: Theme.of(context).textTheme.bodySmall,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    _error!.text,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  ...requestIdLines(_error!.requestId),
+                ],
               ),
             ),
           if (_recordings.isNotEmpty)

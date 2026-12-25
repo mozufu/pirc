@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import 'calendar_data.dart';
 import 'calendar_forms.dart';
 
@@ -130,6 +131,7 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
                     ? PircInlineNoticeTone.warning
                     : PircInlineNoticeTone.danger,
                 text: _failure!.message,
+                reference: requestReference(context, _failure!.requestId),
                 actionLabel: l10n.checkStatus,
                 actionKey: const ValueKey('calendar-detail-check'),
                 onAction: _checking ? null : _checkCalendar,

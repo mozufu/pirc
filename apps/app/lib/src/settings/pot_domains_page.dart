@@ -9,6 +9,7 @@ import '../chat/pot_form.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import 'settings_widgets.dart';
 
 /// The domains the owner lets the shell commands of pots and their work
@@ -48,7 +49,7 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
   bool _conflict = false;
 
   /// Why the typed entry, or the last change, was refused.
-  String? _error;
+  ShownError? _error;
 
   /// The host of a pasted address, offered in its place.
   String? _host;
@@ -79,7 +80,7 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
     final host = hostOfAddress(entry);
     if (host != null) {
       setState(() {
-        _error = l10n.potDomainsUrl;
+        _error = ShownError(l10n.potDomainsUrl);
         _host = host.isEmpty ? null : host;
         _conflict = false;
       });
@@ -103,7 +104,7 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
       _host = null;
     });
     var conflict = false;
-    String? error;
+    ShownError? error;
     try {
       await CommandDomainsApi(api).set(domains, revision: list.revision);
       // What was typed stays on a refusal, so that it can be corrected.
@@ -112,7 +113,7 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
       if (failure is ApiError && failure.code == 'revision_conflict') {
         conflict = true;
       } else {
-        error = _refusal(l10n, failure, list.maximum);
+        error = ShownError.of(failure, _refusal(l10n, failure, list.maximum));
       }
     }
     if (!mounted) return;
@@ -167,6 +168,7 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
         if (value.hasError)
           SettingsErrorState(
             message: l10n.listFailed,
+            requestId: shownRequestId(value.error),
             retryLabel: l10n.retry,
             onRetry: () => ref.invalidate(potCommandDomainsProvider),
           )
@@ -238,7 +240,8 @@ class _PotDomainsPageState extends ConsumerState<PotDomainsPage> {
         Semantics(
           liveRegion: true,
           child: GroupNote(
-            _error!,
+            _error!.text,
+            reference: requestReference(context, _error!.requestId),
             error: true,
             key: const ValueKey('pot-domains-error'),
           ),

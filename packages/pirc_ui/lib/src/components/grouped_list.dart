@@ -7,6 +7,7 @@ import '../haptics.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'inline_notice.dart';
 
 /// `c-gl`: a group's title, `label.section` 32 from the edge.
 class GroupLabel extends StatelessWidget {
@@ -34,6 +35,7 @@ class GroupNote extends StatelessWidget {
     super.key,
     this.error = false,
     this.textAlign,
+    this.reference,
     this.padding = const EdgeInsets.fromLTRB(
       PircSpacing.gutterGroupedText,
       8,
@@ -47,18 +49,32 @@ class GroupNote extends StatelessWidget {
   final TextAlign? textAlign;
   final EdgeInsetsGeometry padding;
 
+  /// A [PircReferenceText] below the note, such as a failed request's ID.
+  final String? reference;
+
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    final note = Text(
+      text,
+      textAlign: textAlign,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: error ? colors['status.danger'] : colors['text.muted'],
+      ),
+    );
     return Padding(
       padding: padding,
-      child: Text(
-        text,
-        textAlign: textAlign,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: error ? colors['status.danger'] : colors['text.muted'],
+      child: switch (reference) {
+        null => note,
+        final reference => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            note,
+            PircReferenceText(reference, textAlign: textAlign),
+          ],
         ),
-      ),
+      },
     );
   }
 }

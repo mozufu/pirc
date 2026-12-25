@@ -10,6 +10,7 @@ import 'package:xterm/xterm.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
+import '../../diagnostics/shown_error.dart';
 import '../session_controller.dart';
 import 'panel_common.dart';
 
@@ -31,7 +32,8 @@ class TerminalsPanel extends ConsumerStatefulWidget {
 
 class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
   bool _creating = false;
-  ({String text, bool unknown, VoidCallback? action})? _failure;
+  ({String text, bool unknown, VoidCallback? action, String? requestId})?
+  _failure;
 
   PanelKey get _key =>
       panelKey(widget.sessionId, 'terminals', sections: const [anyPanelChange]);
@@ -87,6 +89,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             text: _notStarted(l10n, code, state),
             unknown: false,
             action: () => _create(),
+            requestId: null,
           );
         });
       } else if (state == 'outcome_unknown') {
@@ -95,6 +98,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             text: l10n.terminalStartUnknown,
             unknown: true,
             action: () => _check(requestId),
+            requestId: null,
           );
         });
       } else {
@@ -104,6 +108,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             text: l10n.terminalStillStarting,
             unknown: true,
             action: () => _check(requestId),
+            requestId: null,
           );
         });
       }
@@ -121,6 +126,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
               : l10n.actionFailed(error.message),
           unknown: unknown,
           action: unknown ? () => _check(requestId) : () => _create(),
+          requestId: shownRequestId(error),
         );
       });
     } finally {
@@ -156,6 +162,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             text: _notStarted(l10n, code, state),
             unknown: false,
             action: () => _create(),
+            requestId: null,
           );
         });
       } else if (state == 'outcome_unknown') {
@@ -164,6 +171,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             text: l10n.terminalStartUnknown,
             unknown: true,
             action: () => _check(requestId),
+            requestId: null,
           );
         });
       } else {
@@ -172,6 +180,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             text: l10n.terminalStillStarting,
             unknown: true,
             action: () => _check(requestId),
+            requestId: null,
           );
         });
       }
@@ -186,6 +195,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
           text: l10n.terminalStartUnknown,
           unknown: true,
           action: () => _check(requestId),
+          requestId: shownRequestId(error),
         );
       });
     } finally {
@@ -233,6 +243,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.action == null
                   ? null
                   : _failure!.unknown
@@ -295,7 +306,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   StreamSubscription<Object?>? _frames;
   int? _exitCode;
   bool _exited = false;
-  String? _error;
+  ShownError? _error;
   bool _ctrl = false;
 
   @override
@@ -329,7 +340,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       if (mounted && ref.read(connectionProvider.notifier).report(error)) {
         return;
       }
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) setState(() => _error = ShownError.of(error));
     }
   }
 
@@ -346,7 +357,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
           _exitCode = (frame['exitCode'] as num?)?.toInt();
         });
       case 'error':
-        setState(() => _error = '${frame['message'] ?? ''}');
+        setState(() => _error = ShownError('${frame['message'] ?? ''}'));
     }
   }
 
@@ -435,7 +446,14 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                     child: Text(l10n.takeControl),
                   ),
                 ),
-              if (_error != null) ListTile(dense: true, title: Text(_error!)),
+              if (_error case final error?)
+                ListTile(
+                  dense: true,
+                  title: Text(error.text),
+                  subtitle: error.requestId == null
+                      ? null
+                      : RequestIdText(error.requestId),
+                ),
               Expanded(
                 child: TerminalView(
                   terminal,

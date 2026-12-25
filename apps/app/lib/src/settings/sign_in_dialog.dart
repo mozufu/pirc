@@ -10,6 +10,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 
 /// A provider account sign-in: open the address, answer the prompts, and
 /// wait until it succeeds, fails or expires. Closing it while it waits cancels
@@ -35,7 +36,7 @@ class SignInDialog extends ConsumerStatefulWidget {
 class _SignInDialogState extends ConsumerState<SignInDialog> {
   Map<String, Object?>? _session;
   Timer? _poll;
-  String? _error;
+  ShownError? _error;
 
   /// What is typed to each prompt, by its ID.
   final _answers = <String, TextEditingController>{};
@@ -88,7 +89,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
       Navigator.pop(context);
       return;
     }
-    setState(() => _error = error.message);
+    setState(() => _error = ShownError.of(error));
   }
 
   Future<void> _answer(String promptId, TextEditingController field) async {
@@ -191,7 +192,8 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
           if (_error != null)
             PircInlineNotice(
               key: const ValueKey('sign-in-error'),
-              text: _error!,
+              text: _error!.text,
+              reference: requestReference(context, _error!.requestId),
             ),
           if (session == null) ...[
             if (widget.consent)

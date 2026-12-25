@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../diagnostics/shown_error.dart';
+
 /// The app version; `test/version_test.dart` keeps it equal to pubspec.yaml.
 const appVersion = '0.11.0-dev.2';
 
@@ -339,6 +341,7 @@ class SettingsErrorRow extends StatelessWidget {
     this.detail,
     this.retryLabel,
     this.onRetry,
+    this.requestId,
   });
 
   final String message;
@@ -346,13 +349,27 @@ class SettingsErrorRow extends StatelessWidget {
   final String? retryLabel;
   final VoidCallback? onRetry;
 
+  /// The failed request's ID, from [shownRequestId].
+  final String? requestId;
+
   @override
   Widget build(BuildContext context) {
     final label = retryLabel;
+    final reference = requestReference(context, requestId);
     return SettingsControlRow(
       leading: const SettingsLeadingIcon(LucideIcons.circleAlert),
       title: message,
-      subtitle: detail,
+      subtitle: reference == null ? detail : null,
+      subtitleWidget: reference == null
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (detail case final detail?) Text(detail),
+                PircReferenceText(reference),
+              ],
+            ),
       wrapSubtitle: true,
       control: onRetry == null || label == null
           ? null
@@ -370,12 +387,14 @@ class SettingsErrorState extends StatelessWidget {
     this.detail,
     this.retryLabel,
     this.onRetry,
+    this.requestId,
   });
 
   final String message;
   final String? detail;
   final String? retryLabel;
   final VoidCallback? onRetry;
+  final String? requestId;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -389,6 +408,7 @@ class SettingsErrorState extends StatelessWidget {
             detail: detail,
             retryLabel: retryLabel,
             onRetry: onRetry,
+            requestId: requestId,
           ),
         ],
       ),

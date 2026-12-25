@@ -8,6 +8,7 @@ import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import 'settings_widgets.dart';
 
 /// Whether the Gateway keeps the language agents ask questions in.
@@ -39,7 +40,7 @@ class QuestionLanguageGroup extends ConsumerStatefulWidget {
 class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
   /// The choice being saved.
   QuestionLanguage? _saving;
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
 
   Future<void> _save(QuestionLanguage language) async {
@@ -57,9 +58,12 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
         final l10n = AppLocalizations.of(context);
         setState(() {
           _failureUnknown = error is TransportException;
-          _failure = _failureUnknown
-              ? l10n.questionLanguageUnknown
-              : l10n.questionLanguageSaveFailed;
+          _failure = ShownError.of(
+            error,
+            _failureUnknown
+                ? l10n.questionLanguageUnknown
+                : l10n.questionLanguageSaveFailed,
+          );
         });
       }
     }
@@ -171,7 +175,8 @@ class _QuestionLanguageGroupState extends ConsumerState<QuestionLanguageGroup> {
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _failure!,
+              text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
             ),
           ),
       ],

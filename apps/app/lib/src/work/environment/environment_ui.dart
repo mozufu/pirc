@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../connection/data.dart';
+import '../../diagnostics/shown_error.dart';
 import '../session_controller.dart';
 import 'environment_controller.dart';
 
@@ -90,6 +91,7 @@ class EnvironmentBanner extends ConsumerWidget {
         Text(
           env.error == 'plan_changed' ? l10n.transitionPlanChanged : env.error!,
         ),
+      ...requestIdLines(env.errorId),
     ];
     final bannerActions = <Widget>[
       if (env.transitioning && controls) ...[
@@ -222,7 +224,12 @@ class _WorkspaceSheet extends ConsumerWidget {
               ),
           ],
           AsyncValue(:final error?) when error is! NotConnected => [
-            ListTile(title: Text(l10n.listFailed)),
+            ListTile(
+              title: Text(l10n.listFailed),
+              subtitle: shownRequestId(error) == null
+                  ? null
+                  : RequestIdText(shownRequestId(error)),
+            ),
           ],
           _ => [
             const Center(child: PircProgress(size: PircProgressSize.block)),
@@ -333,7 +340,7 @@ class _PreviewDialog extends ConsumerStatefulWidget {
 
 class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
   Map<String, Object?>? _preview;
-  String? _error;
+  ShownError? _error;
   bool _confirming = false;
 
   @override
@@ -347,7 +354,7 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
     final binding = ExpectedBinding.maybe(env.environment?['binding']);
     final api = ref.read(apiProvider);
     if (binding == null || api == null) {
-      setState(() => _error = 'stale_environment');
+      setState(() => _error = const ShownError('stale_environment'));
       return;
     }
     try {
@@ -359,7 +366,12 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
       if (mounted) setState(() => _preview = preview);
     } on PircException catch (error) {
       if (mounted) {
-        setState(() => _error = error is ApiError ? error.code : error.message);
+        setState(
+          () => _error = ShownError.of(
+            error,
+            error is ApiError ? error.code : error.message,
+          ),
+        );
       }
     }
   }
@@ -370,7 +382,8 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
     final preview = _preview;
     final blocked = (preview?['blockedBy'] as List? ?? const []).cast<String>();
     final canConfirm = preview?['canConfirm'] == true;
-    final envError = ref.watch(environmentProvider(widget.sessionId)).error;
+    final env = ref.watch(environmentProvider(widget.sessionId));
+    final envError = env.error;
     return PircConfirmSheet(
       cancelLabel: l10n.cancel,
       confirmLabel: l10n.envConfirm,
@@ -406,8 +419,11 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
                 const SizedBox(height: 8),
                 for (final reason in blocked)
                   Text('• ${_reason(l10n, reason)}'),
-                if (_error != null) Text(_error!),
+                if (_error != null) Text(_error!.text),
+                ...requestIdLines(_error?.requestId),
                 if (envError != null && _confirming) Text(envError),
+                if (envError != null && _confirming)
+                  ...requestIdLines(env.errorId),
               ],
             ),
     );

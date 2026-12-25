@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import 'work_data.dart';
 import 'work_list_screen.dart';
 import 'project_checks.dart';
@@ -51,7 +52,8 @@ class ProjectScreen extends ConsumerStatefulWidget {
 }
 
 class _ProjectScreenState extends ConsumerState<ProjectScreen> {
-  ({String text, bool unknown, VoidCallback? retry})? _failure;
+  ({String text, bool unknown, VoidCallback? retry, String? requestId})?
+  _failure;
   bool _removing = false;
   bool _checkingRemove = false;
 
@@ -158,6 +160,7 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                       ? PircInlineNoticeTone.warning
                       : PircInlineNoticeTone.danger,
                   text: _failure!.text,
+                  reference: requestReference(context, _failure!.requestId),
                   actionLabel: _failure!.unknown
                       ? l10n.checkStatus
                       : _failure!.retry != null
@@ -238,6 +241,7 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                 : l10n.actionFailed(error.message),
             unknown: unknown,
             retry: () => _remove(workspace),
+            requestId: shownRequestId(error),
           );
         });
         ref.invalidate(workspacesProvider);
@@ -287,7 +291,7 @@ class _Resources extends ConsumerStatefulWidget {
 }
 
 class _ResourcesState extends ConsumerState<_Resources> {
-  ({String text, bool unknown})? _failure;
+  ({String text, bool unknown, String? requestId})? _failure;
   bool _saving = false;
   bool _checking = false;
 
@@ -316,6 +320,7 @@ class _ResourcesState extends ConsumerState<_Resources> {
               ? l10n.projectResourceUnknown
               : l10n.actionFailed(error.message),
           unknown: unknown,
+          requestId: shownRequestId(error),
         );
       });
     } finally {
@@ -373,10 +378,16 @@ class _ResourcesState extends ConsumerState<_Resources> {
         ],
       ),
       AsyncValue(:final error?) when error is! NotConnected => Center(
-        child: TextButton(
-          onPressed: () =>
-              ref.invalidate(_capabilitiesProvider(widget.workspaceId)),
-          child: Text('${l10n.listFailed} ${l10n.retry}'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () =>
+                  ref.invalidate(_capabilitiesProvider(widget.workspaceId)),
+              child: Text('${l10n.listFailed} ${l10n.retry}'),
+            ),
+            ...requestIdLines(shownRequestId(error)),
+          ],
         ),
       ),
       _ => const Center(child: PircProgress(size: PircProgressSize.block)),
@@ -393,6 +404,7 @@ class _ResourcesState extends ConsumerState<_Resources> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.unknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('project-resources-check'),
               onAction: _failure!.unknown && !pending ? _check : null,
@@ -416,7 +428,7 @@ class _Rules extends ConsumerStatefulWidget {
 }
 
 class _RulesState extends ConsumerState<_Rules> {
-  ({String text, bool unknown})? _failure;
+  ({String text, bool unknown, String? requestId})? _failure;
   bool _trusting = false;
   bool _checking = false;
 
@@ -448,6 +460,7 @@ class _RulesState extends ConsumerState<_Rules> {
               ? l10n.projectTrustUnknown
               : l10n.actionFailed(error.message),
           unknown: unknown,
+          requestId: shownRequestId(error),
         );
       });
     } finally {
@@ -542,13 +555,20 @@ class _RulesState extends ConsumerState<_Rules> {
         ],
       ),
       AsyncValue(:final error?) when error is! NotConnected => Center(
-        child: TextButton(
-          onPressed: () => ref.invalidate(_configProvider(widget.workspaceId)),
-          child: Text(
-            error is ApiError && error.code == 'node_offline'
-                ? l10n.panelHostOffline
-                : '${l10n.listFailed} ${l10n.retry}',
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () =>
+                  ref.invalidate(_configProvider(widget.workspaceId)),
+              child: Text(
+                error is ApiError && error.code == 'node_offline'
+                    ? l10n.panelHostOffline
+                    : '${l10n.listFailed} ${l10n.retry}',
+              ),
+            ),
+            ...requestIdLines(shownRequestId(error)),
+          ],
         ),
       ),
       _ => const Center(child: PircProgress(size: PircProgressSize.block)),
@@ -565,6 +585,7 @@ class _RulesState extends ConsumerState<_Rules> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.unknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('project-rules-check'),
               onAction: _failure!.unknown && !pending ? _check : null,
@@ -620,7 +641,7 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
   final _name = TextEditingController();
   final _path = TextEditingController();
   String? _node;
-  String? _error;
+  ShownError? _error;
   bool _busy = false;
 
   @override
@@ -649,7 +670,7 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
     } on PircException catch (error) {
       if (mounted) {
         PircHaptics.light(context);
-        setState(() => _error = error.message);
+        setState(() => _error = ShownError.of(error));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -713,13 +734,14 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
             Semantics(
               liveRegion: true,
               child: Text(
-                _error!,
+                _error!.text,
                 key: const ValueKey('project-error'),
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: colors['status.danger']),
               ),
             ),
+          ...requestIdLines(_error?.requestId),
         ],
       ),
     );

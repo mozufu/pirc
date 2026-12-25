@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import 'check_proof.dart';
 import 'session_controller.dart';
 
@@ -231,9 +232,11 @@ class WorkRunResultFailure {
     required this.kind,
     required this.resultIdentity,
     this.message,
+    this.requestId,
   });
 
   final WorkRunResultFailureKind kind;
+  final String? requestId;
 
   /// The session/run/round identity that was displayed when this failure
   /// happened. A different round does not inherit the old failure.
@@ -393,6 +396,7 @@ class WorkRunResultController extends Notifier<WorkRunResultState> {
           kind: kind,
           resultIdentity: resultIdentity,
           message: error.message.isNotEmpty ? error.message : error.code,
+          requestId: shownRequestId(error),
         ),
       );
       if (kind == WorkRunResultFailureKind.runChanged ||
@@ -412,6 +416,7 @@ class WorkRunResultController extends Notifier<WorkRunResultState> {
           failure: WorkRunResultFailure(
             kind: WorkRunResultFailureKind.unknown,
             resultIdentity: resultIdentity,
+            requestId: shownRequestId(error),
           ),
         );
       } else {
@@ -421,6 +426,7 @@ class WorkRunResultController extends Notifier<WorkRunResultState> {
             kind: WorkRunResultFailureKind.failed,
             resultIdentity: resultIdentity,
             message: error.message,
+            requestId: shownRequestId(error),
           ),
         );
       }
@@ -525,6 +531,7 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
   String? _detailsLoadedFor;
   String? _detailsLoadingFor;
   String? _detailsFailedFor;
+  String? _detailsRequestId;
   String? _detailsStaleFor;
   int _detailsToken = 0;
 
@@ -656,6 +663,7 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
           _detailsFailedFor = null;
         } else {
           _detailsFailedFor = key;
+          _detailsRequestId = shownRequestId(error);
           _detailsStaleFor = null;
         }
       });
@@ -667,7 +675,10 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
           ref.read(appConnectionStateProvider) != AppConnectionState.online;
       setState(() {
         _detailsLoadingFor = null;
-        if (!offlineNow) _detailsFailedFor = key;
+        if (!offlineNow) {
+          _detailsFailedFor = key;
+          _detailsRequestId = null;
+        }
       });
     }
   }
@@ -869,6 +880,7 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
     final actionEnabled =
         actionVisible && online && !actionBusy && !failureUnknown;
     final failureText = failure == null ? null : _failureText(l10n, failure);
+    final failureRequestId = failure?.requestId;
 
     Widget? detailsBody;
     if (detailsOpen) {
@@ -888,6 +900,7 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
         loading: loading,
         online: online,
         failed: failed,
+        requestId: _detailsRequestId,
         stale: stale,
         onRetry: _retryDetails,
       );
@@ -1051,6 +1064,7 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
                     ? PircInlineNoticeTone.warning
                     : PircInlineNoticeTone.danger,
                 text: failureText,
+                reference: requestReference(context, failureRequestId),
                 actionLabel: failureUnknown ? l10n.runChecksCheckStatus : null,
                 actionKey: ValueKey(
                   'work-run-result-check-status-${widget.sessionId}',
@@ -1080,6 +1094,7 @@ class _RunChecksDetails extends StatelessWidget {
     required this.loading,
     required this.online,
     required this.failed,
+    this.requestId,
     required this.stale,
     required this.onRetry,
   });
@@ -1089,6 +1104,7 @@ class _RunChecksDetails extends StatelessWidget {
   final bool loading;
   final bool online;
   final bool failed;
+  final String? requestId;
   final bool stale;
   final VoidCallback onRetry;
 
@@ -1154,6 +1170,7 @@ class _RunChecksDetails extends StatelessWidget {
             PircInlineNotice(
               key: ValueKey('work-run-checks-failed-$sessionId'),
               text: l10n.runChecksDetailsFailed,
+              reference: requestReference(context, requestId),
               actionLabel: l10n.retry,
               actionKey: ValueKey('work-run-checks-retry-$sessionId'),
               onAction: onRetry,

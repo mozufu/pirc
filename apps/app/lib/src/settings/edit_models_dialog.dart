@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/composer/model_sheet.dart' show goneModelNote;
 import 'model_choice.dart';
 import 'provider_edit.dart';
@@ -46,7 +47,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
   List<Map<String, Object?>>? _listed;
 
   /// Why the address could not be listed.
-  String? _listError;
+  ShownError? _listError;
 
   /// Counts discoveries. A reply for an earlier address is not of this form.
   int _form = 0;
@@ -59,7 +60,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
 
   /// The provider is gone, or no longer one this app changes.
   bool _gone = false;
-  String? _error;
+  ShownError? _error;
 
   @override
   void initState() {
@@ -123,7 +124,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
       }
       setState(() {
         _finding = false;
-        _listError = error.message;
+        _listError = ShownError.of(error);
       });
     }
   }
@@ -164,7 +165,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
       setState(() {
         _saving = false;
         _gone = true;
-        _error = l10n.providersGoneElsewhere;
+        _error = ShownError(l10n.providersGoneElsewhere);
       });
       _revealNotice();
       return null;
@@ -183,7 +184,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
     setState(() {
       _saving = false;
       moved = _adopt(latest);
-      _error = l10n.providersChangedElsewhere;
+      _error = ShownError(l10n.providersChangedElsewhere);
     });
     if (moved) _find();
     _revealNotice();
@@ -295,7 +296,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
         if (sent && error is TransportException) {
           _unknown = ids;
         } else {
-          _error = l10n.providersNotSaved(error.message);
+          _error = ShownError.of(error, l10n.providersNotSaved(error.message));
         }
       });
       _revealNotice();
@@ -324,9 +325,9 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
         _unknown = null;
         if (row == null) {
           _gone = true;
-          _error = l10n.providersGoneElsewhere;
+          _error = ShownError(l10n.providersGoneElsewhere);
         } else if (!changed) {
-          _error = l10n.providersEditNotSaved;
+          _error = ShownError(l10n.providersEditNotSaved);
         }
       });
       if (changed) _changedElsewhere(row);
@@ -355,7 +356,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
   /// The refusal of the last save, or a save whose answer was lost.
   Widget? _notice(AppLocalizations l10n) {
     final unknown = _unknown != null;
-    final message = unknown ? l10n.providersEditUnknown : _error;
+    final message = unknown ? l10n.providersEditUnknown : _error?.text;
     if (message == null) return null;
     return KeyedSubtree(
       key: _noticeKey,
@@ -364,6 +365,9 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
             ? PircInlineNoticeTone.warning
             : PircInlineNoticeTone.danger,
         text: message,
+        reference: unknown
+            ? null
+            : requestReference(context, _error?.requestId),
         actionLabel: unknown ? l10n.checkStatus : null,
         actionKey: const ValueKey('edit-models-check'),
         onAction: _checking ? null : _checkSaved,
@@ -397,7 +401,8 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
           if (listError != null)
             PircInlineNotice(
               key: const ValueKey('edit-models-list-error'),
-              text: l10n.providersListFailed(listError),
+              text: l10n.providersListFailed(listError.text),
+              reference: requestReference(context, listError.requestId),
               actionLabel: l10n.retry,
               actionKey: const ValueKey('edit-models-retry'),
               onAction: _saving ? null : _find,

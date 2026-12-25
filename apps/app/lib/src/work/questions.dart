@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../claude_code.dart';
+import '../diagnostics/shown_error.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -34,7 +35,7 @@ class QuestionsState {
   /// Questions that left an older snapshot without an end status: the one
   /// neutral fallback, used only when the backend does not say.
   final Map<String, Interaction> ended;
-  final Map<String, String> errors;
+  final Map<String, ShownError> errors;
 }
 
 final questionsProvider = NotifierProvider.autoDispose
@@ -122,7 +123,7 @@ class QuestionsController extends Notifier<QuestionsState> {
       ended: state.ended,
       errors: {...state.errors}..remove(interaction.id),
     );
-    String? error;
+    ShownError? error;
     var stale = false;
     try {
       await api.post(
@@ -140,13 +141,13 @@ class QuestionsController extends Notifier<QuestionsState> {
         );
       } else {
         ref.read(connectionProvider.notifier).report(e);
-        error = e.message;
+        error = ShownError.of(e);
       }
     } on PircException catch (e) {
       // A fatal error (pairing gone, app too old) is handled app-wide; the
       // question still did not get its answer.
       ref.read(connectionProvider.notifier).report(e);
-      error = e.message;
+      error = ShownError.of(e);
     }
     state = QuestionsState(
       sending: {...state.sending}..remove(interaction.id),
@@ -616,11 +617,18 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: PircSpacing.stackXs),
-                  child: Text(
-                    error,
-                    style: text.bodySmall?.copyWith(
-                      color: colors['status.danger'],
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        error.text,
+                        style: text.bodySmall?.copyWith(
+                          color: colors['status.danger'],
+                        ),
+                      ),
+                      ...requestIdLines(error.requestId),
+                    ],
                   ),
                 ),
               const SizedBox(height: PircSpacing.stackSm),

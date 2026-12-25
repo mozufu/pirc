@@ -13,6 +13,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../conversation_search.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -49,7 +50,7 @@ class GroupConversationScreen extends ConsumerStatefulWidget {
 
 class _GroupConversationScreenState
     extends ConsumerState<GroupConversationScreen> {
-  String? _postError;
+  ShownError? _postError;
 
   /// The last send did not reach the Gateway; the draft stays in [_draft].
   bool _notSent = false;
@@ -225,7 +226,7 @@ class _GroupConversationScreenState
           if (notReachedGateway(error)) {
             _notSent = true;
           } else {
-            _postError = error.message;
+            _postError = ShownError.of(error);
           }
         });
       }
@@ -316,6 +317,7 @@ class _GroupConversationScreenState
                 spacing: 8,
                 children: [
                   Text(l10n.threadFailed),
+                  ...requestIdLines(shownRequestId(view.error)),
                   OutlinedButton(
                     onPressed: _controller.refresh,
                     child: Text(l10n.retry),
@@ -382,7 +384,7 @@ class _GroupConversationScreenState
         ? l10n.groupComposerHint(host.name)
         : l10n.groupComposerHintNoHost;
     final notes = [
-      ?_postError,
+      ?_postError?.text,
       for (final wake in _refused)
         l10n.threadRefused(
           potById(ref, wake.potId)?.name ?? wake.potId,
@@ -408,6 +410,10 @@ class _GroupConversationScreenState
               ),
             ),
           ),
+        ...requestIdLines(
+          _postError?.requestId,
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+        ),
         if (_notSent) NotSentNote(onRetry: _retry),
         ThreadComposer(
           hint: hint,

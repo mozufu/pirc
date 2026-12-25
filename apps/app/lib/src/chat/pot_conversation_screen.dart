@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../composer/composer_drafts.dart';
 import '../composer/composer_input.dart';
@@ -50,7 +51,7 @@ class PotConversationScreen extends ConsumerStatefulWidget {
 }
 
 class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
-  String? _postError;
+  ShownError? _postError;
 
   /// The last send did not reach the Gateway; the draft stays in [_draft].
   bool _notSent = false;
@@ -153,7 +154,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
           if (notReachedGateway(error)) {
             _notSent = true;
           } else {
-            _postError = error.message;
+            _postError = ShownError.of(error);
           }
         });
       }
@@ -206,7 +207,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     if (!view.loaded) {
       body = view.error == null || view.error is NotConnected
           ? const Center(child: PircProgress(size: PircProgressSize.block))
-          : _Failed(onRetry: _controller.refresh);
+          : _Failed(error: view.error, onRetry: _controller.refresh);
     } else {
       body = ThreadMessageList(
         view: view,
@@ -236,7 +237,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       );
     } else {
       final notes = [
-        ?_postError,
+        ?_postError?.text,
         for (final wake in _refused)
           l10n.threadRefused(
             potById(ref, wake.potId)?.name ?? name,
@@ -262,6 +263,10 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
                 ),
               ),
             ),
+          ...requestIdLines(
+            _postError?.requestId,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          ),
           if (_notSent) NotSentNote(onRetry: _retry),
           ThreadComposer(
             hint: l10n.threadComposerHint(name),
@@ -660,8 +665,9 @@ String compactTokens(int tokens) {
 }
 
 class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
+  const _Failed({required this.onRetry, this.error});
   final VoidCallback onRetry;
+  final Object? error;
 
   @override
   Widget build(BuildContext context) {
@@ -672,6 +678,7 @@ class _Failed extends StatelessWidget {
         spacing: 8,
         children: [
           Text(l10n.threadFailed),
+          ...requestIdLines(shownRequestId(error)),
           OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
         ],
       ),

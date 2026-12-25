@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
+import '../../diagnostics/shown_error.dart';
 import '../session_controller.dart';
 
 /// Waits between reads of an open transition: 1, 2, 4, 8, 15, 30 s.
@@ -32,6 +33,7 @@ class EnvironmentState {
     this.environment,
     this.status,
     this.error,
+    this.errorId,
     this.busy = false,
   });
 
@@ -41,6 +43,9 @@ class EnvironmentState {
   /// The open (or just finished) transition's status read model.
   final Map<String, Object?>? status;
   final String? error;
+
+  /// The ID of the request behind [error], when it helps.
+  final String? errorId;
   final bool busy;
 
   Map<String, Object?>? get active =>
@@ -99,12 +104,18 @@ class EnvironmentState {
     Map<String, Object?>? environment,
     Map<String, Object?>? status,
     String? error,
+    String? errorId,
     bool clearError = false,
     bool? busy,
   }) => EnvironmentState(
     environment: environment ?? this.environment,
     status: status ?? this.status,
     error: clearError ? null : error ?? this.error,
+    errorId: clearError
+        ? null
+        : error != null
+        ? errorId
+        : this.errorId,
     busy: busy ?? this.busy,
   );
 }
@@ -159,7 +170,10 @@ class EnvironmentController extends Notifier<EnvironmentState> {
     } on PircException catch (error) {
       if (_disposed) return;
       if (!ref.read(connectionProvider.notifier).report(error)) {
-        state = state.copyWith(error: error.message);
+        state = state.copyWith(
+          error: error.message,
+          errorId: shownRequestId(error),
+        );
       }
     }
   }
@@ -181,6 +195,7 @@ class EnvironmentController extends Notifier<EnvironmentState> {
       if (_disposed) return;
       state = state.copyWith(
         error: error is ApiError ? error.code : error.message,
+        errorId: shownRequestId(error),
       );
     }
     final step = state.step;
@@ -224,6 +239,7 @@ class EnvironmentController extends Notifier<EnvironmentState> {
       state = state.copyWith(
         busy: false,
         error: error is ApiError ? error.code : error.message,
+        errorId: shownRequestId(error),
       );
     }
     return false;
@@ -290,6 +306,7 @@ class EnvironmentController extends Notifier<EnvironmentState> {
     } on PircException catch (error) {
       state = state.copyWith(
         error: error is ApiError ? error.code : error.message,
+        errorId: shownRequestId(error),
       );
     }
   }
@@ -303,6 +320,7 @@ class EnvironmentController extends Notifier<EnvironmentState> {
     } on PircException catch (error) {
       state = state.copyWith(
         error: error is ApiError ? error.code : error.message,
+        errorId: shownRequestId(error),
       );
     }
   }

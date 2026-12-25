@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
@@ -543,9 +544,18 @@ class _NotificationAnswerSheetState
           if (error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
-              child: Text(
-                error,
-                style: text.bodySmall?.copyWith(color: colors['status.danger']),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    error.text,
+                    style: text.bodySmall?.copyWith(
+                      color: colors['status.danger'],
+                    ),
+                  ),
+                  ...requestIdLines(error.requestId),
+                ],
               ),
             ),
           const SizedBox(height: PircSpacing.stackSm),

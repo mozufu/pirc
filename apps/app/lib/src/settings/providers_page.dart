@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../chat/pot_form.dart' show providerLabel;
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import 'add_provider_dialog.dart';
 import 'claude_code_section.dart';
 import 'compaction_percent_group.dart';
@@ -41,7 +42,7 @@ class ProvidersPage extends ConsumerStatefulWidget {
 }
 
 class _ProvidersPageState extends ConsumerState<ProvidersPage> {
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
   bool _busy = false;
   bool _checking = false;
@@ -68,11 +69,14 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
       final unknown = error is TransportException;
       setState(() {
         _failureUnknown = unknown;
-        _failure = conflict
-            ? l10n.providersChanged
-            : unknown
-            ? l10n.providersOutcomeUnknown
-            : l10n.providersActionFailed;
+        _failure = ShownError.of(
+          error,
+          conflict
+              ? l10n.providersChanged
+              : unknown
+              ? l10n.providersOutcomeUnknown
+              : l10n.providersActionFailed,
+        );
       });
     } finally {
       if (mounted) {
@@ -99,7 +103,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     setState(() {
       _failureUnknown = unknown;
       _failure = unknown
-          ? AppLocalizations.of(context).providersOutcomeUnknown
+          ? ShownError(AppLocalizations.of(context).providersOutcomeUnknown)
           : null;
     });
   }
@@ -164,6 +168,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         SettingsErrorState(
           message: l10n.listFailed,
           detail: '$error',
+          requestId: shownRequestId(error),
           retryLabel: l10n.retry,
           onRetry: () => ref.invalidate(providersProvider),
         ),
@@ -228,6 +233,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         SettingsErrorState(
           message: l10n.listFailed,
           detail: '$error',
+          requestId: shownRequestId(error),
           retryLabel: l10n.retry,
           onRetry: () => ref.invalidate(providersProvider),
         ),
@@ -245,7 +251,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _failure!,
+              text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failureUnknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('providers-action-check'),
               onAction: _failureUnknown && !_checking && !_busy

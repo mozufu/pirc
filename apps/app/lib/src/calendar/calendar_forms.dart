@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String dateText(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
@@ -410,9 +411,11 @@ class CalendarActionFailure {
     required this.message,
     required this.unknown,
     this.conflict = false,
+    this.requestId,
   });
 
   final String message;
+  final String? requestId;
   final bool unknown;
   final bool conflict;
 }
@@ -447,6 +450,7 @@ Future<CalendarActionFailure?> calendarAction(
           : l10n.actionFailed(error.message),
       unknown: unknown,
       conflict: conflict,
+      requestId: shownRequestId(error),
     );
   }
 }

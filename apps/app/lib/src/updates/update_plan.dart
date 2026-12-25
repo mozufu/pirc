@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../settings/management_access.dart';
 
@@ -108,6 +109,7 @@ class UpdateApprovalState {
     this.address,
     this.expiresAt,
     this.error,
+    this.requestId,
   });
 
   final ApprovalPhase phase;
@@ -121,6 +123,9 @@ class UpdateApprovalState {
   /// When the request expires, local time.
   final DateTime? expiresAt;
   final String? error;
+
+  /// The ID of the request that failed, when it helps.
+  final String? requestId;
 }
 
 final updateApprovalProvider =
@@ -224,6 +229,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
       error: error is TransportException
           ? updateOutcomeUnknownError
           : error.message,
+      requestId: shownRequestId(error),
     );
   }
 

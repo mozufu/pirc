@@ -8,10 +8,12 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'combination_warning.dart';
+import 'handover_parts.dart' show ErrorBox;
 import 'pot_draft.dart';
 import 'pot_form.dart';
 
@@ -41,7 +43,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   final _shown = <int>{};
 
   /// The Gateway's message for a step, after a refused create.
-  final _errors = <int, String>{};
+  final _errors = <int, ShownError>{};
   bool _busy = false;
   final _scroll = ScrollController();
   final _uploads = PotLookUploads();
@@ -136,7 +138,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
         if (!mounted) return;
         setState(() {
           _busy = false;
-          _errors[PotStep.look] = error.message;
+          _errors[PotStep.look] = ShownError.of(error);
         });
         if (_step != PotStep.look) _go(PotStep.look);
         return;
@@ -183,7 +185,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       final step = error is ApiError ? potErrorStep(error) ?? _step : _step;
       setState(() {
         _busy = false;
-        _errors[step] = error.message;
+        _errors[step] = ShownError.of(error);
       });
       if (step != _step) _go(step);
     }
@@ -261,22 +263,10 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (error != null)
-          Container(
+          ErrorBox(
+            error.text,
+            requestId: error.requestId,
             key: const ValueKey('pot-error'),
-            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors['status.dangerSoft'],
-              borderRadius: BorderRadius.circular(PircRadius.md),
-            ),
-            child: Text(
-              error,
-              style: TextStyle(
-                fontSize: PircType.meta.size,
-                height: 20 / PircType.meta.size,
-                color: colors['status.danger'],
-              ),
-            ),
           ),
         section,
         if (warn)

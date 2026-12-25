@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
@@ -58,7 +59,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   /// Sections whose problems are shown (Save was pressed there).
   final _shown = <int>{};
   final _busy = <int>{};
-  final _errors = <int, String>{};
+  final _errors = <int, ShownError>{};
   final _conflicts = <int>{};
   final _saved = <int>{};
 
@@ -249,7 +250,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       } else if (mounted) {
         setState(() {
           _busy.remove(step);
-          _errors[step] = error.message;
+          _errors[step] = ShownError.of(error);
         });
         PircHaptics.light(context);
       }
@@ -257,7 +258,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       if (mounted) {
         setState(() {
           _busy.remove(step);
-          _errors[step] = error.message;
+          _errors[step] = ShownError.of(error);
         });
         PircHaptics.light(context);
       }
@@ -280,7 +281,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       if (mounted) {
         setState(() {
           _busy.remove(step);
-          _errors[step] = error.message;
+          _errors[step] = ShownError.of(error);
         });
         PircHaptics.light(context);
       }
@@ -289,7 +290,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
 
   bool _resetting = false;
   bool _resetTrustChecking = false;
-  String? _resetTrustError;
+  ShownError? _resetTrustError;
   bool _resetTrustUnknown = false;
   bool _resetTrustConflict = false;
   PotResumeFailure? _resumeFailure;
@@ -377,9 +378,12 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         _resetting = false;
         _resetTrustConflict = conflict;
         _resetTrustUnknown = unknown;
-        _resetTrustError = unknown
-            ? l10n.potResetTrustUnknown
-            : l10n.potResetTrustFailed(error.message);
+        _resetTrustError = ShownError.of(
+          error,
+          unknown
+              ? l10n.potResetTrustUnknown
+              : l10n.potResetTrustFailed(error.message),
+        );
       });
       if (!unknown) PircHaptics.light(context);
       ref.invalidate(potProvider(widget.potId));
@@ -457,6 +461,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                 spacing: 8,
                 children: [
                   Text(l10n.listFailed),
+                  ...requestIdLines(shownRequestId(value.error)),
                   OutlinedButton(
                     onPressed: () => ref.invalidate(potProvider(widget.potId)),
                     child: Text(l10n.retry),
@@ -591,6 +596,10 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                         ? PircInlineNoticeTone.warning
                         : PircInlineNoticeTone.danger,
                     text: _resumeFailure!.message,
+                    reference: requestReference(
+                      context,
+                      _resumeFailure!.requestId,
+                    ),
                     actionLabel: _resumeFailure!.unknown
                         ? l10n.checkStatus
                         : l10n.retry,
@@ -608,7 +617,11 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                     tone: _resetTrustUnknown
                         ? PircInlineNoticeTone.warning
                         : PircInlineNoticeTone.danger,
-                    text: _resetTrustError!,
+                    text: _resetTrustError!.text,
+                    reference: requestReference(
+                      context,
+                      _resetTrustError!.requestId,
+                    ),
                     actionLabel: _resetTrustUnknown
                         ? l10n.checkStatus
                         : _resetTrustConflict
@@ -697,7 +710,7 @@ class _Section extends StatelessWidget {
   final bool busy;
   final bool saved;
   final String? conflict;
-  final String? error;
+  final ShownError? error;
 
   /// Shown below the form, above the problems and Save.
   final Widget? notice;
@@ -755,7 +768,12 @@ class _Section extends StatelessWidget {
             ),
           ),
         if (error != null)
-          GroupNote(error!, error: true, key: ValueKey('error-$name')),
+          GroupNote(
+            error!.text,
+            reference: requestReference(context, error!.requestId),
+            error: true,
+            key: ValueKey('error-$name'),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Row(

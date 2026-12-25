@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../connection/pairing_widgets.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 
 const double _approvalCodeLetterSpacing = 4;
@@ -63,7 +64,7 @@ class PairingApprovalScreen extends ConsumerStatefulWidget {
 
 class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
   _Shown? _decided;
-  String? _error;
+  ShownError? _error;
   bool _busy = false;
   late final Timer _age;
 
@@ -101,12 +102,12 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
         // Decided elsewhere or gone: show what the Gateway says now.
         ref.invalidate(_pairingApprovalProvider(widget.requestId));
       } else {
-        setState(() => _error = error.message);
+        setState(() => _error = ShownError.of(error));
       }
       PircHaptics.light(context);
     } on PircException catch (error) {
       if (mounted) {
-        setState(() => _error = error.message);
+        setState(() => _error = ShownError.of(error));
         PircHaptics.light(context);
       }
     } finally {
@@ -298,7 +299,8 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
           PairingFeedback(
             tone: PairingFeedbackTone.danger,
             icon: LucideIcons.circleX,
-            text: _error!,
+            text: _error!.text,
+            reference: requestReference(context, _error!.requestId),
           ),
         ],
         const SizedBox(height: PircSpacing.stackLg),

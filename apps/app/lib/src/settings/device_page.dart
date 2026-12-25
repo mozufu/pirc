@@ -8,6 +8,7 @@ import '../connection/connection.dart';
 import '../connection/connection_screens.dart';
 import '../connection/data.dart';
 import '../connection/rotation.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/client_names.dart';
 import '../work/session_controller.dart';
 import 'settings_widgets.dart';
@@ -30,7 +31,7 @@ class ThisDevicePage extends ConsumerStatefulWidget {
 class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
   final _name = TextEditingController();
   final _nameShake = PircInvalidShakeController();
-  String? _error;
+  ShownError? _error;
   bool _saving = false;
   bool _edited = false;
 
@@ -55,7 +56,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
     final name = _name.text.trim();
     final length = name.runes.length;
     if ((!web && length == 0) || length > 60) {
-      setState(() => _error = l10n.thisDeviceNameRule);
+      setState(() => _error = ShownError(l10n.thisDeviceNameRule));
       _nameShake.shake();
       PircHaptics.light(context);
       return;
@@ -87,7 +88,11 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
       if (!mounted) return;
       showPircToast(context, l10n.thisDeviceSaved);
     } on PircException catch (error) {
-      if (mounted) setState(() => _error = l10n.actionFailed(error.message));
+      if (mounted) {
+        setState(
+          () => _error = ShownError.of(error, l10n.actionFailed(error.message)),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -107,12 +112,13 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
             decoration: InputDecoration(
               labelText: l10n.deviceName,
               hintText: web ? l10n.thisDeviceWebHint : null,
-              errorText: _error,
+              errorText: _error?.text,
             ),
             onChanged: (_) => setState(() => _edited = true),
             onSubmitted: (_) => _save(),
           ),
         ),
+        ...requestIdLines(_error?.requestId),
         if (web)
           Text(
             l10n.thisDeviceWebHint,
@@ -152,6 +158,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
           SettingsErrorRow(
             message: l10n.listFailed,
             detail: '$error',
+            requestId: shownRequestId(error),
             retryLabel: l10n.retry,
             onRetry: () => ref.invalidate(thisDeviceProvider),
           ),

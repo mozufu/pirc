@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
@@ -115,7 +116,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
   bool _withReason = false;
   bool _busy = false;
   String? _reviewedDigest;
-  String? _error;
+  ShownError? _error;
 
   @override
   void dispose() {
@@ -157,7 +158,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
       } else {
         setState(() {
           _busy = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
       }
       PircHaptics.light(context);
@@ -165,7 +166,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
         PircHaptics.light(context);
       }
@@ -180,6 +181,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
     if (approval == null) {
       return SheetStatus(
         failed: value.hasError,
+        error: value.error,
         onRetry: () => ref.invalidate(approvalProvider(widget.id)),
       );
     }
@@ -337,7 +339,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
   final _amount = TextEditingController();
   late bool _other = widget.otherAmount;
   bool _busy = false;
-  String? _error;
+  ShownError? _error;
 
   @override
   void dispose() {
@@ -383,7 +385,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
         PircHaptics.light(context);
       }
@@ -398,6 +400,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
     if (request == null) {
       return SheetStatus(
         failed: value.hasError,
+        error: value.error,
         onRetry: () => ref.invalidate(budgetRequestProvider(widget.id)),
       );
     }
@@ -554,7 +557,7 @@ class DecisionSheetBody extends StatelessWidget {
   /// The width of the facts' labels.
   final double labelWidth;
   final String? note;
-  final String? error;
+  final ShownError? error;
   final Widget? extra;
   final Widget actions;
 
@@ -645,9 +648,10 @@ class DecisionSheetBody extends StatelessWidget {
           if (error != null) ...[
             const SizedBox(height: 8),
             Text(
-              error!,
+              error!.text,
               style: text.bodySmall?.copyWith(color: colors['status.danger']),
             ),
+            ...requestIdLines(error!.requestId),
           ],
           const SizedBox(height: 16),
           actions,
@@ -797,8 +801,14 @@ class SheetAnswered extends StatelessWidget {
 }
 
 class SheetStatus extends StatelessWidget {
-  const SheetStatus({super.key, required this.failed, required this.onRetry});
+  const SheetStatus({
+    super.key,
+    required this.failed,
+    required this.onRetry,
+    this.error,
+  });
   final bool failed;
+  final Object? error;
   final VoidCallback onRetry;
 
   @override
@@ -812,6 +822,7 @@ class SheetStatus extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(l10n.listFailed),
+                  ...requestIdLines(shownRequestId(error)),
                   const SizedBox(height: 8),
                   OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
                 ],

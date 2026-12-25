@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../notifications/web_push_controller.dart';
 import '../platform/notifications.dart';
@@ -64,7 +65,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   /// The last failure on this page, shown in place; [unknown] means a sent
   /// request whose result is not known yet.
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
   VoidCallback? _failureRetry;
   bool _checking = false;
@@ -162,10 +163,15 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
   }
 
-  void _fail(String message, {bool unknown = false, VoidCallback? retry}) {
+  void _fail(
+    Object? error,
+    String message, {
+    bool unknown = false,
+    VoidCallback? retry,
+  }) {
     if (!mounted) return;
     setState(() {
-      _failure = message;
+      _failure = ShownError.of(error, message);
       _failureUnknown = unknown;
       _failureRetry = retry;
     });
@@ -259,6 +265,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       _fail(
+        error,
         unknown ? l10n.pushSettingUnknown : l10n.pushSettingFailed,
         unknown: unknown,
         retry: unknown ? null : () => unawaited(_setPush(on)),
@@ -287,7 +294,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     } on Exception {
       // The system could not ask.
       if (!mounted) return;
-      _fail(AppLocalizations.of(context).pushSettingFailed);
+      _fail(null, AppLocalizations.of(context).pushSettingFailed);
     }
   }
 
@@ -323,6 +330,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       // person to check this phone rather than claiming it arrived.
       final web = ref.read(webPushPlatformProvider) != null;
       _fail(
+        error,
         unknown
             ? (web ? l10n.pushWebTestUnknown : l10n.pushTestUnknown)
             : l10n.pushTestFailed,
@@ -385,6 +393,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       }
       final unknown = error is TransportException;
       _fail(
+        error,
         unknown ? l10n.pushSettingUnknown : l10n.pushSettingFailed,
         unknown: unknown,
         retry: unknown
@@ -435,6 +444,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       if (!mounted) return;
       final unknown = error is TransportException;
       _fail(
+        error,
         unknown ? l10n.pushTargetRemoveUnknown : l10n.pushTargetRemoveFailed,
         unknown: unknown,
       );
@@ -488,7 +498,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             tone: _failureUnknown
                 ? PircInlineNoticeTone.warning
                 : PircInlineNoticeTone.danger,
-            text: _failure!,
+            text: _failure!.text,
+            reference: requestReference(context, _failure!.requestId),
             actionLabel: _failureUnknown
                 ? l10n.checkStatus
                 : _failureRetry != null
@@ -534,6 +545,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         AsyncValue(:final error?) when error is! NotConnected => [
           SettingsErrorState(
             message: l10n.listFailed,
+            requestId: shownRequestId(error),
             retryLabel: l10n.retry,
             onRetry: () => ref.invalidate(pushTargetsProvider),
           ),

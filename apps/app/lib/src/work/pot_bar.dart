@@ -12,14 +12,20 @@ import '../chat/thread_cards.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import 'timeline.dart';
 import 'work_data.dart';
 
 /// Why a take-over did not finish.
 @immutable
 class PotTakeOverFailure {
-  const PotTakeOverFailure({required this.message, required this.unknown});
+  const PotTakeOverFailure({
+    required this.message,
+    required this.unknown,
+    this.requestId,
+  });
   final String message;
+  final String? requestId;
   final bool unknown;
 }
 
@@ -53,6 +59,7 @@ Future<PotTakeOverFailure?> takeOverWork(
           ? l10n.takeOverUnknown
           : l10n.actionFailed(error.message),
       unknown: unknown,
+      requestId: shownRequestId(error),
     );
   }
   if (context.mounted) ref.invalidate(potWorksProvider);
@@ -264,6 +271,7 @@ class _PotBarState extends ConsumerState<PotBar> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.message,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.unknown ? l10n.checkStatus : l10n.retry,
               actionKey: const ValueKey('pot-bar-error-action'),
               onAction: _takingOver || _checking

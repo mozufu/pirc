@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../plain_text.dart';
 import 'management_access.dart';
@@ -118,8 +119,10 @@ class AccessCard extends ConsumerWidget {
                 Text(l10n.accessDenied, style: text.bodySmall),
               if (mine && access.phase == AccessPhase.expired)
                 Text(l10n.accessExpired, style: text.bodySmall),
-              if (mine && access.error != null)
-                Text(access.error!, style: text.bodySmall),
+              if (mine && access.error != null) ...[
+                Text(access.error!.text, style: text.bodySmall),
+                ...requestIdLines(access.error!.requestId),
+              ],
               const SizedBox(height: PircSpacing.stackMd),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
@@ -309,6 +312,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
             SettingsErrorState(
               message: l10n.listFailed,
               detail: '$error',
+              requestId: shownRequestId(error),
               retryLabel: l10n.retry,
               onRetry: () => ref.invalidate(devicesProvider),
             ),
@@ -571,7 +575,7 @@ final _approvalRequestProvider = FutureProvider.autoDispose
 class _ManagementApprovalScreenState
     extends ConsumerState<ManagementApprovalScreen> {
   ManagementRequest? _decided;
-  String? _error;
+  ShownError? _error;
   bool _busy = false;
 
   Future<void> _decide(bool approve) async {
@@ -583,7 +587,7 @@ class _ManagementApprovalScreenState
           : await api.deny(widget.requestId);
       setState(() => _decided = result);
     } on PircException catch (error) {
-      setState(() => _error = error.message);
+      setState(() => _error = ShownError.of(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -697,7 +701,10 @@ class _ManagementApprovalScreenState
                     ),
                   ],
                 ),
-              if (_error != null) Text(_error!, style: text.bodySmall),
+              if (_error != null) ...[
+                Text(_error!.text, style: text.bodySmall),
+                ...requestIdLines(_error!.requestId),
+              ],
             ],
           );
         },

@@ -6,6 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../connection/data.dart';
+import '../../diagnostics/shown_error.dart';
 import '../../format.dart';
 import 'panel_common.dart';
 import '../labels.dart';
@@ -105,7 +106,7 @@ class _CaptureState extends ConsumerState<_Capture> {
   };
   Map? _preview;
   Map? _job;
-  String? _error;
+  ShownError? _error;
   bool _busy = false;
 
   String get _base =>
@@ -121,7 +122,7 @@ class _CaptureState extends ConsumerState<_Capture> {
     try {
       await action(api);
     } on PircException catch (error) {
-      setState(() => _error = error.message);
+      setState(() => _error = ShownError.of(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -234,7 +235,13 @@ class _CaptureState extends ConsumerState<_Capture> {
                     '${((job['manifest'] as Map?)?['paths'] as List? ?? const []).length}',
                   ),
                 ),
-              if (_error != null) ListTile(title: Text(_error!)),
+              if (_error case final error?)
+                ListTile(
+                  title: Text(error.text),
+                  subtitle: error.requestId == null
+                      ? null
+                      : RequestIdText(error.requestId),
+                ),
             ],
           ),
         ),

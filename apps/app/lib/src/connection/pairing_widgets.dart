@@ -103,11 +103,15 @@ class PairingFeedback extends StatelessWidget {
     required this.tone,
     required this.icon,
     required this.text,
+    this.reference,
   });
 
   final PairingFeedbackTone tone;
   final IconData icon;
   final String text;
+
+  /// A [PircReferenceText] below the words, such as a failed request's ID.
+  final String? reference;
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +166,15 @@ class PairingFeedback extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: Text(text, style: style?.copyWith(color: foreground)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(text, style: style?.copyWith(color: foreground)),
+                  if (reference case final reference?)
+                    PircReferenceText(reference),
+                ],
+              ),
             ),
           ],
         ),

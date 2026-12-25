@@ -9,6 +9,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 
 enum AccessPhase { none, requesting, waiting, granted, denied, expired, failed }
@@ -40,7 +41,7 @@ class AccessState {
 
   /// When the grant (or the request) expires, local time.
   final DateTime? expiresAt;
-  final String? error;
+  final ShownError? error;
   final bool browser;
 
   bool covers(String capability) =>
@@ -131,7 +132,10 @@ class ManagementAccess extends Notifier<AccessState> {
       });
     } on PircException catch (error) {
       if (!ref.read(connectionProvider.notifier).report(error)) {
-        state = AccessState(phase: AccessPhase.failed, error: error.message);
+        state = AccessState(
+          phase: AccessPhase.failed,
+          error: ShownError.of(error),
+        );
       }
     }
   }

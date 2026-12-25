@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show reasonText;
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../platform/network_hint.dart';
 import '../me/me_screen.dart';
 import '../preferences.dart';
@@ -188,7 +189,10 @@ class _Hosts extends ConsumerWidget {
     final view = ref.watch(hostsViewProvider);
     if (!view.loaded) {
       return nodes.hasError
-          ? _Note(text: l10n.hostsFailed)
+          ? _Note(
+              text: l10n.hostsFailed,
+              requestId: shownRequestId(nodes.error),
+            )
           : const SizedBox.shrink();
     }
     if (view.rows.isEmpty) return _Note(text: l10n.noHosts);
@@ -252,13 +256,21 @@ class _Hosts extends ConsumerWidget {
 }
 
 class _Note extends StatelessWidget {
-  const _Note({required this.text});
+  const _Note({required this.text, this.requestId});
   final String text;
+  final String? requestId;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackXl),
-    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: Theme.of(context).textTheme.bodySmall),
+        ...requestIdLines(requestId),
+      ],
+    ),
   );
 }
 

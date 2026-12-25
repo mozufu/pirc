@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../conversation_search.dart';
+import '../diagnostics/shown_error.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
 import '../message_search.dart';
@@ -89,6 +90,7 @@ class ConversationScreen extends ConsumerWidget {
           ? const Center(child: PircProgress(size: PircProgressSize.block))
           : _Note(
               text: l10n.sessionFailed,
+              requestId: shownRequestId(view.error),
               action: OutlinedButton(
                 onPressed: () => ref
                     .read(sessionControllerProvider(sessionId).notifier)
@@ -327,9 +329,10 @@ class _ContinuedNotice extends StatelessWidget {
 }
 
 class _Note extends StatelessWidget {
-  const _Note({required this.text, this.action});
+  const _Note({required this.text, this.action, this.requestId});
   final String text;
   final Widget? action;
+  final String? requestId;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -343,6 +346,7 @@ class _Note extends StatelessWidget {
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          ...requestIdLines(requestId, textAlign: TextAlign.center),
           if (action != null) ...[
             const SizedBox(height: PircSpacing.stackSm),
             action!,

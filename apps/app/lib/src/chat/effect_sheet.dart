@@ -10,6 +10,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../plain_text.dart';
 import '../work/work_data.dart';
@@ -246,7 +247,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
   /// Digests of long arguments the user opened.
   final _reviewed = <String>{};
   final _busy = <String>{};
-  final _errors = <String, String>{};
+  final _errors = <String, ShownError>{};
   bool _all = false;
   String? _allError;
 
@@ -283,7 +284,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
   }) async {
     final l10n = env.l10n;
     if (answer != 'deny' && !argsMatchDigest(approval)) {
-      _errors[approval.id] = l10n.effectDigestMismatch;
+      _errors[approval.id] = ShownError(l10n.effectDigestMismatch);
       return false;
     }
     try {
@@ -297,17 +298,22 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
       return true;
     } on ApiError catch (error) {
       if (mounted && error.status != 409) {
-        _errors[approval.id] = error.code == 'approval_review_required'
-            ? l10n.effectReviewRequired
-            : error.message;
+        _errors[approval.id] = ShownError.of(
+          error,
+          error.code == 'approval_review_required'
+              ? l10n.effectReviewRequired
+              : error.message,
+        );
       }
       return false;
     } on PircException catch (error) {
-      if (mounted) _errors[approval.id] = error.message;
+      if (mounted) _errors[approval.id] = ShownError.of(error);
       return false;
     } on ArgumentError {
       // An answer the client refuses to send: read the card again.
-      if (mounted) _errors[approval.id] = l10n.effectReviewRequired;
+      if (mounted) {
+        _errors[approval.id] = ShownError(l10n.effectReviewRequired);
+      }
       return false;
     } finally {
       // The container outlives the sheet.
@@ -381,6 +387,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
     if (focus == null) {
       return SheetStatus(
         failed: focusValue.hasError,
+        error: focusValue.error,
         onRetry: () => ref.invalidate(effectApprovalProvider(widget.id)),
       );
     }
@@ -490,6 +497,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
             ),
             final value => SheetStatus(
               failed: value.hasError,
+              error: value.error,
               onRetry: () => ref.invalidate(effectApprovalProvider(id)),
             ),
           },
@@ -638,7 +646,7 @@ class _Card extends ConsumerWidget {
   /// The deny reason is being written.
   final bool denying;
   final TextEditingController reason;
-  final String? error;
+  final ShownError? error;
   final VoidCallback onReviewed;
   final ValueChanged<bool> onDeny;
   final VoidCallback onReasonChanged;

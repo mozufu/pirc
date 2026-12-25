@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../plain_text.dart';
 import '../settings/settings_widgets.dart';
@@ -247,6 +248,7 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
                 ? PircInlineNoticeTone.warning
                 : PircInlineNoticeTone.danger,
             text: _failure!.message,
+            reference: requestReference(context, _failure!.requestId),
             actionLabel: _failure!.unknown ? l10n.checkStatus : null,
             actionKey: const ValueKey('update-plan-check'),
             onAction: _failure!.unknown && !_busy && !_checking
@@ -263,8 +265,13 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
 /// A refusal or unknown outcome from an update action, shown in place.
 @immutable
 class UpdateActionFailure {
-  const UpdateActionFailure(this.message, {required this.unknown});
+  const UpdateActionFailure(
+    this.message, {
+    required this.unknown,
+    this.requestId,
+  });
   final String message;
+  final String? requestId;
   final bool unknown;
 }
 
@@ -300,6 +307,7 @@ Future<UpdateGuardResult> _guard(
       UpdateActionFailure(
         unknown ? l10n.updatesOutcomeUnknown : l10n.updatesActionFailed,
         unknown: unknown,
+        requestId: shownRequestId(error),
       ),
     );
   }
@@ -827,6 +835,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
               text: _failure!.message,
+              reference: requestReference(context, _failure!.requestId),
               actionLabel: _failure!.unknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('update-sheet-check'),
               onAction: _failure!.unknown && !_busy && !_checkingPlan
@@ -982,6 +991,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       ApprovalPhase.failed => [
         PircInlineNotice(
           key: const Key('update-sheet-failed'),
+          reference: requestReference(context, approval.requestId),
           tone: approval.error == updateOutcomeUnknownError
               ? PircInlineNoticeTone.warning
               : PircInlineNoticeTone.danger,

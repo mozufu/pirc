@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../settings/settings_widgets.dart';
 
 /// The editor dialog's inputs and available ordering actions.
@@ -83,9 +84,11 @@ class _Notice {
     this.unknown = false,
     this.info = false,
     this.action = _NoticeAction.none,
+    this.requestId,
   });
 
   final String text;
+  final String? requestId;
   final bool unknown;
   final bool info;
   final _NoticeAction action;
@@ -137,6 +140,9 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   /// The revision the save with an unknown outcome was sent with.
   int _sentRevision = 0;
   _LoadFailure? _loadFailure;
+
+  /// The ID of the read that [_LoadFailure.failed] names, when it helps.
+  String? _loadRequestId;
   _Notice? _notice;
   String? _timeoutError;
 
@@ -403,6 +409,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       setState(() {
         _reading = false;
         _loadFailure = _LoadFailure.failed;
+        _loadRequestId = shownRequestId(error);
       });
     } catch (_) {
       if (!mounted) return;
@@ -422,6 +429,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       setState(() {
         _reading = false;
         _loadFailure = _LoadFailure.failed;
+        _loadRequestId = null;
       });
     }
   }
@@ -513,7 +521,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       _timeoutError = null;
       _notice = null;
     });
-    void lockUnknown() {
+    void lockUnknown([Object? error]) {
       if (!mounted) return;
       setState(() {
         _saving = false;
@@ -525,6 +533,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
           l10n.projectChecksSaveUnknown,
           unknown: true,
           action: _NoticeAction.checkStatus,
+          requestId: shownRequestId(error),
         );
       });
       if (_isOnline) unawaited(_readAfterUnknown());
@@ -576,7 +585,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
         return;
       }
       if (error is TransportException) {
-        lockUnknown();
+        lockUnknown(error);
       } else if (error is ApiError && error.status == 409) {
         setState(() {
           _saving = false;
@@ -595,7 +604,10 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       } else {
         setState(() {
           _saving = false;
-          _notice = _Notice(l10n.projectChecksSaveFailed);
+          _notice = _Notice(
+            l10n.projectChecksSaveFailed,
+            requestId: shownRequestId(error),
+          );
         });
         PircHaptics.light(context);
       }
@@ -804,6 +816,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
           spacing: 12,
           children: [
             Text(l10n.projectChecksLoadFailed),
+            ...requestIdLines(_loadRequestId),
             OutlinedButton(
               key: const ValueKey('project-checks-retry-load'),
               style: ghostButtonStyle(context),
@@ -846,6 +859,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
                         ? PircInlineNoticeTone.info
                         : PircInlineNoticeTone.danger,
                     text: notice.text,
+                    reference: requestReference(context, notice.requestId),
                     actionLabel: switch (notice.action) {
                       _NoticeAction.checkStatus => l10n.checkStatus,
                       _NoticeAction.retryRead => l10n.retry,

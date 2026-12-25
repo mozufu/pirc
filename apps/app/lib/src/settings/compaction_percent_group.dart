@@ -8,6 +8,7 @@ import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/composer/model_sheet.dart' show modelCatalogProvider;
 import 'settings_widgets.dart';
 
@@ -63,7 +64,7 @@ class _CompactionPercentGroupState
   /// The value let go last, until the Gateway's answer is read again.
   CompactionPoint? _wanted;
   bool _saving = false;
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
 
   void _release(int percent) {
@@ -134,9 +135,12 @@ class _CompactionPercentGroupState
     final l10n = AppLocalizations.of(context);
     setState(() {
       _failureUnknown = error is TransportException;
-      _failure = _failureUnknown
-          ? l10n.compactionPercentUnknown
-          : l10n.compactionPercentSaveFailed;
+      _failure = ShownError.of(
+        error,
+        _failureUnknown
+            ? l10n.compactionPercentUnknown
+            : l10n.compactionPercentSaveFailed,
+      );
     });
   }
 
@@ -213,7 +217,8 @@ class _CompactionPercentGroupState
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _failure!,
+              text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
             ),
           ),
       ],

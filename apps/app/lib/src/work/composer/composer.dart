@@ -16,6 +16,7 @@ import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
 import '../../connection/connection.dart';
 import '../../connection/hints.dart';
+import '../../diagnostics/shown_error.dart';
 import '../../expanded_draft.dart';
 import '../../platform/files.dart';
 import '../questions.dart';
@@ -279,6 +280,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       uncertain,
       checking,
       error,
+      errorId,
     ) = ref.watch(
       composerProvider(widget.sessionId).select(
         (s) => (
@@ -289,6 +291,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
           s.uncertain,
           s.checking,
           s.error,
+          s.errorId,
         ),
       ),
     );
@@ -385,11 +388,18 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 horizontal: 20,
                 vertical: PircSpacing.stackXs,
               ),
-              child: Text(
-                errorText,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: colors['status.danger']),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    errorText,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors['status.danger'],
+                    ),
+                  ),
+                  ...requestIdLines(errorId),
+                ],
               ),
             ),
           _dropArea(

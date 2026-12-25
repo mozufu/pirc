@@ -15,6 +15,7 @@ import '../chat/thread_cards.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../list_ui.dart';
 import '../shell/app_drawer.dart';
@@ -525,6 +526,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     } else if (feed.error != null && feed.error is! NotConnected) {
       stateKey = 'error';
       content = PircListError(
+        error: feed.error,
         onRetry: ref.read(activityFeedProvider(_query).notifier).refresh,
       );
     } else if (!_hasLoadedOnce) {
@@ -645,7 +647,7 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
   bool _marking = false;
   bool _checking = false;
   bool _unknown = false;
-  String? _failure;
+  ShownError? _failure;
 
   @override
   bool get wantKeepAlive =>
@@ -673,9 +675,12 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
       final unknown = error is TransportException;
       setState(() {
         _unknown = unknown;
-        _failure = unknown
-            ? l10n.activityMarkReadUnknown
-            : l10n.actionFailed(error.message);
+        _failure = ShownError.of(
+          error,
+          unknown
+              ? l10n.activityMarkReadUnknown
+              : l10n.actionFailed(error.message),
+        );
       });
       // A refusal or an unknown outcome reads the item's current state.
       ref.invalidate(notificationsProvider);
@@ -882,7 +887,11 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
                             tone: _unknown
                                 ? PircInlineNoticeTone.warning
                                 : PircInlineNoticeTone.danger,
-                            text: _failure!,
+                            text: _failure!.text,
+                            reference: requestReference(
+                              context,
+                              _failure!.requestId,
+                            ),
                             actionLabel: _unknown
                                 ? l10n.checkStatus
                                 : l10n.retry,

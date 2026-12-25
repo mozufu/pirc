@@ -15,6 +15,7 @@ import '../chat/pot_form.dart';
 import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show PairingEndWarning;
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../format.dart';
 import '../settings/pots_page.dart';
 import '../work/composer/model_sheet.dart';
@@ -194,6 +195,9 @@ class _MeScreenState extends ConsumerState<MeScreen> {
                 spacing: 8,
                 children: [
                   Text(l10n.listFailed),
+                  ...requestIdLines(
+                    shownRequestId(rangeValue.error ?? monthValue.error),
+                  ),
                   OutlinedButton(
                     onPressed: () {
                       ref.invalidate(usageRangeProvider(weeks));
@@ -510,7 +514,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   late int _revision = start.revision;
   bool _busy = false;
   bool _conflict = false;
-  String? _error;
+  ShownError? _error;
 
   @override
   void dispose() {
@@ -572,7 +576,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
         setState(() {
           _busy = false;
           _conflict = false;
-          _error = error.message;
+          _error = ShownError.of(error);
         });
       }
     }
@@ -605,7 +609,11 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
             ),
           ),
         if (_error != null)
-          ErrorBox(_error!, key: const ValueKey('me-edit-error')),
+          ErrorBox(
+            _error!.text,
+            requestId: _error!.requestId,
+            key: const ValueKey('me-edit-error'),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Center(

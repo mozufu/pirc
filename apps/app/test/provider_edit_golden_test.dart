@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_client/pirc_client.dart';
 
 import 'support/edit_provider.dart';
 import 'support/fonts.dart';
@@ -211,6 +212,10 @@ final _states = <String, _State>{
 /// The dialogs that change a provider or sign an account in, and the menu that
 /// opens them. The CJK font covers both languages.
 void main() {
+  // The failure states show the request's ID, which is random otherwise.
+  setUp(() => debugRequestIds = () => 'k3f9x2m7q1ab');
+  tearDown(() => debugRequestIds = null);
+
   for (final MapEntry(key: state, value: show) in _states.entries) {
     for (final (language, width, mode) in [
       ('en', 375.0, ThemeMode.light),

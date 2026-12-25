@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/shown_error.dart';
 import '../work/work_data.dart';
 import 'thread_data.dart';
 
@@ -47,6 +48,7 @@ Future<PotResumeFailure?> resumePot(
           ? l10n.potResumeUnknown
           : l10n.actionFailed(error.message),
       unknown: unknown,
+      requestId: shownRequestId(error),
     );
   } finally {
     if (context.mounted) {
@@ -59,9 +61,14 @@ Future<PotResumeFailure?> resumePot(
 /// Why a resume did not finish, and whether its outcome is unknown.
 @immutable
 class PotResumeFailure {
-  const PotResumeFailure({required this.message, required this.unknown});
+  const PotResumeFailure({
+    required this.message,
+    required this.unknown,
+    this.requestId,
+  });
   final String message;
   final bool unknown;
+  final String? requestId;
 }
 
 class _PauseSheet extends ConsumerStatefulWidget {
@@ -76,7 +83,7 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
   bool _busy = false;
   bool _checking = false;
   bool _unknown = false;
-  String? _error;
+  ShownError? _error;
 
   Future<void> _pause() async {
     if (!mounted) return;
@@ -108,7 +115,10 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
       setState(() {
         _busy = false;
         _unknown = unknown;
-        _error = unknown ? l10n.potPauseUnknown : error.message;
+        _error = ShownError.of(
+          error,
+          unknown ? l10n.potPauseUnknown : error.message,
+        );
       });
       if (!unknown) PircHaptics.light(context);
     } finally {
@@ -193,7 +203,8 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
               tone: _unknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _error!,
+              text: _error!.text,
+              reference: requestReference(context, _error!.requestId),
               actionLabel: _unknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('pause-error-check'),
               onAction: _unknown && !_checking ? _checkStatus : null,

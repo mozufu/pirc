@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'diagnostics/shown_error.dart';
 
 /// Which rows a static loading skeleton outlines.
 enum PircListSkeletonKind { chat, work, activity }
@@ -304,9 +305,12 @@ class PircListEmpty extends StatelessWidget {
 
 /// The shared list read-failure state with one retry action.
 class PircListError extends StatelessWidget {
-  const PircListError({super.key, required this.onRetry});
+  const PircListError({super.key, required this.onRetry, this.error});
 
   final VoidCallback onRetry;
+
+  /// What the read failed with; its request ID is shown when it helps.
+  final Object? error;
 
   @override
   Widget build(BuildContext context) {
@@ -316,6 +320,7 @@ class PircListError extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(l10n.listFailed, style: Theme.of(context).textTheme.bodySmall),
+          ...requestIdLines(shownRequestId(error)),
           const SizedBox(height: PircSpacing.stackSm),
           OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
         ],
