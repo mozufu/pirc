@@ -64,7 +64,10 @@ fn configured_here(home: &std::path::Path) -> Result<Configured, String> {
     let inherited = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
     Ok(Configured {
-        env: launch::environment(inherited, &node.env, home),
+        env: launch::with_certificates(
+            launch::environment(inherited, &node.env, home),
+            cfg!(target_os = "macos").then_some(launch::MACOS_CERTIFICATES),
+        ),
         deny: crate::auto_mode::auto_mode_deny(&node.features),
     })
 }

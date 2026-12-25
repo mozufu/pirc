@@ -34,6 +34,10 @@ person.
   NixOS module hide `/home`.
 - A sign-in made with pirc's command, below.
 
+On macOS, `agy` inside the sandbox accepts the certificates listed in
+`/etc/ssl/cert.pem`, which comes with the system. If your network needs another list,
+name it as `SSL_CERT_FILE` under `env` in the node's `config.json`.
+
 ## Signing in
 
 pirc keeps a home folder for `agy` in the node's state directory

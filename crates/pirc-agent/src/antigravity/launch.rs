@@ -107,6 +107,28 @@ pub fn environment(
     env
 }
 
+/// The certificate list that comes with macOS.
+pub const MACOS_CERTIFICATES: &str = "/etc/ssl/cert.pem";
+
+/// Name `list` as `agy`'s certificate list unless `env` names one: inside
+/// the macOS sandbox it cannot ask the system's trust service, and without a
+/// list no connection is accepted.
+pub fn with_certificates(
+    mut env: Vec<(String, String)>,
+    list: Option<&str>,
+) -> Vec<(String, String)> {
+    let named = env
+        .iter()
+        .any(|(name, value)| name.starts_with("SSL_CERT_") && !value.is_empty());
+    if let Some(list) = list
+        && !named
+    {
+        env.retain(|(name, _)| name != "SSL_CERT_FILE");
+        env.push(("SSL_CERT_FILE".to_owned(), list.to_owned()));
+    }
+    env
+}
+
 /// The command line of a conversation. Never
 /// `--dangerously-skip-permissions`.
 pub fn arguments() -> Vec<OsString> {
@@ -147,5 +169,24 @@ mod tests {
             ]
         );
         assert_eq!(arguments(), ["acp", "--disable-telemetry"]);
+    }
+
+    #[test]
+    fn a_certificate_list_is_named_unless_the_operator_named_one() {
+        let env = |name: &str, value: &str| vec![(name.to_owned(), value.to_owned())];
+        assert_eq!(with_certificates(Vec::new(), None), Vec::new());
+        let list = env("SSL_CERT_FILE", MACOS_CERTIFICATES);
+        for unset in [Vec::new(), env("SSL_CERT_FILE", "")] {
+            assert_eq!(with_certificates(unset, Some(MACOS_CERTIFICATES)), list);
+        }
+        for own in [
+            env("SSL_CERT_FILE", "/own.pem"),
+            env("SSL_CERT_DIR", "/certs"),
+        ] {
+            assert_eq!(
+                with_certificates(own.clone(), Some(MACOS_CERTIFICATES)),
+                own
+            );
+        }
     }
 }
