@@ -154,7 +154,7 @@ impl SkillsFeature {
         } else {
             args.to_owned()
         };
-        agent.steer(request, Vec::new());
+        agent.steer(request, Vec::new())?;
         Ok(())
     }
 }

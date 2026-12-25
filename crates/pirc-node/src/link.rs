@@ -2160,6 +2160,28 @@ mod tests {
     }
 
     #[test]
+    fn an_event_at_the_default_line_limit_fits_the_node_link_queue() {
+        let message = NodeMessage::Event {
+            session_id: "session".into(),
+            event: json!({
+                "type": "pi_event",
+                "data": {"text": "x".repeat(pirc_config::DEFAULT_RPC_MAX_LINE_BYTES)},
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        };
+        let len = frame(&message).len();
+        assert!(len > pirc_config::DEFAULT_RPC_MAX_LINE_BYTES);
+        assert!(len < pirc_protocol::NODE_FRAME_MAX_BYTES);
+        let link = LinkSender::new();
+        let queue = link.open();
+        link.set_registered(queue.id);
+        assert!(link.send(&message));
+        assert_eq!(link.buffered_amount(), len);
+    }
+
+    #[test]
     fn invalid_mode_frames_revoke_instead_of_retaining_old_grants() {
         for frame in [
             serde_json::json!({"type":"modes", "modes":[{"id":"bad"}]}),

@@ -3,6 +3,7 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 
+use pirc_protocol::Message;
 use serde_json::{Value, json};
 
 use super::bash::{BashTool, ShellOptions, run_shell};
@@ -54,6 +55,12 @@ impl Fixture {
 
     fn context(&self) -> testing::Context {
         testing::context(testing::config(&self.ws(), json!({})), AbortSignal::never())
+    }
+
+    fn context_with_rpc_limit(&self, limit: usize) -> testing::Context {
+        let mut config = testing::config(&self.ws(), json!({}));
+        config.limits.rpc_max_line_bytes = limit;
+        testing::context(config, AbortSignal::never())
     }
 
     async fn call(&self, name: &str, request: Value) -> Result<ToolResult, String> {
@@ -137,6 +144,126 @@ async fn reads_text_with_line_numbers_and_typed_data() {
         f.text("read", json!({ "path": "link" })).await,
         "1\tline one\n2\tline two\n3\t"
     );
+}
+
+#[tokio::test]
+async fn refuses_read_results_that_would_exceed_the_rpc_line_limit() {
+    let f = Fixture::new();
+    fs::write(format!("{}/big.txt", f.ws()), "x".repeat(2000)).unwrap();
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.resize(1008, 0);
+    fs::write(format!("{}/big.png", f.ws()), png).unwrap();
+    let tools = builtin_tools();
+    let read = &tools[0];
+    for path in ["big.txt", "big.png"] {
+        let error = read
+            .execute(
+                args(json!({ "path": path })),
+                f.context_with_rpc_limit(512).ctx,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.contains("too large"), "{error}");
+        assert!(error.contains("512"), "{error}");
+        assert!(error.contains("PIRC_RPC_MAX_LINE_BYTES"), "{error}");
+        assert!(error.contains(path), "{error}");
+        // The default limit still reads both.
+        let result = read
+            .execute(args(json!({ "path": path })), f.context().ctx)
+            .await
+            .unwrap();
+        assert!(!result.content.is_empty());
+    }
+    // The file was not changed by a refused read.
+    assert_eq!(
+        fs::read_to_string(format!("{}/big.txt", f.ws())).unwrap(),
+        "x".repeat(2000)
+    );
+}
+
+#[test]
+fn read_result_size_matches_its_message_and_event_and_includes_nested_parent() {
+    let f = Fixture::new();
+    let result = ToolResult {
+        content: vec![
+            UserBlock::Text {
+                text: "Image photo.png (2000 bytes)".to_owned(),
+                text_signature: None,
+            },
+            UserBlock::Image {
+                data: "A".repeat(2000),
+                mime_type: "image/png".to_owned(),
+            },
+        ],
+        ..ToolResult::default()
+    };
+    let timestamp = crate::now_ms();
+    let message = Message::ToolResult {
+        tool_call_id: "call-1".to_owned(),
+        tool_name: "read".to_owned(),
+        content: result.content.clone(),
+        details: None,
+        is_error: false,
+        timestamp,
+    };
+    let event = json!({
+        "type": "tool_execution_end",
+        "toolCallId": "call-1",
+        "toolName": "read",
+        "result": result.to_json(),
+        "isError": false,
+    });
+    let expected = crate::messages::json_len(&event).max(crate::messages::json_len(
+        &json!({"type": "message_start", "message": &message}),
+    ));
+    let direct = f.context_with_rpc_limit(expected).ctx;
+    assert!(
+        super::files::check_read_result_limit_with(&direct, "photo.png", &result, false).is_ok()
+    );
+    let tight = f.context_with_rpc_limit(expected - 1).ctx;
+    let error = super::files::check_read_result_limit_with(&tight, "photo.png", &result, false)
+        .unwrap_err();
+    assert!(
+        error.contains(&format!("{expected} bytes exceeds")),
+        "{error}"
+    );
+
+    let mut nested = f.context_with_rpc_limit(expected + 100).ctx;
+    nested.parent_tool_call_id = Some("p".repeat(200));
+    let error = super::files::check_read_result_limit_with(&nested, "photo.png", &result, false)
+        .unwrap_err();
+    assert!(error.contains("node RPC line limit"), "{error}");
+}
+
+#[test]
+fn remote_read_result_over_session_write_limit_is_refused_with_a_useful_error() {
+    let f = Fixture::new();
+    let result = |chars: usize| ToolResult {
+        content: vec![
+            UserBlock::Text {
+                text: "Image photo.png (5000000 bytes)".to_owned(),
+                text_signature: None,
+            },
+            UserBlock::Image {
+                data: "A".repeat(chars),
+                mime_type: "image/png".to_owned(),
+            },
+        ],
+        ..ToolResult::default()
+    };
+    let ctx = f.context().ctx;
+    // base64 of a 5,000,000-byte image; over the 6 MiB session record limit.
+    let too_big = result(6_666_668);
+    let error =
+        super::files::check_read_result_limit_with(&ctx, "photo.png", &too_big, true).unwrap_err();
+    assert!(error.contains("session write limit"), "{error}");
+    assert!(error.contains("6 MiB"), "{error}");
+    assert!(error.contains("photo.png"), "{error}");
+    // A standalone local session keeps accepting the same tool result.
+    assert!(super::files::check_read_result_limit_with(&ctx, "photo.png", &too_big, false).is_ok());
+    // Under the remote record limit (and RPC line limit) it is accepted.
+    let fits = result(6_000_000);
+    assert!(super::files::check_read_result_limit_with(&ctx, "photo.png", &fits, true).is_ok());
 }
 
 #[tokio::test]

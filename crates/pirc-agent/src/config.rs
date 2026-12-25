@@ -111,6 +111,9 @@ pub struct Limits {
     pub tool_output_bytes: u64,
     pub max_turns: u64,
     pub completion_wait_ms: u64,
+    /// Effective node RPC line limit (`PIRC_RPC_MAX_LINE_BYTES`); never read
+    /// from a JSON config file.
+    pub rpc_max_line_bytes: usize,
 }
 
 impl Default for Limits {
@@ -121,6 +124,7 @@ impl Default for Limits {
             tool_output_bytes: 51_200,
             max_turns: 200,
             completion_wait_ms: 60_000,
+            rpc_max_line_bytes: pirc_config::DEFAULT_RPC_MAX_LINE_BYTES,
         }
     }
 }
@@ -669,6 +673,11 @@ pub fn load_agent_config(
     protected_paths.extend(pirc_policy::session::mode_write_paths(&config_dir)?);
     let mut features = global.features;
     apply_mode_features(&mut features, &mode);
+    let mut limits = global.limits;
+    limits.rpc_max_line_bytes = pirc_config::integer(
+        env("PIRC_RPC_MAX_LINE_BYTES").as_deref(),
+        pirc_config::DEFAULT_RPC_MAX_LINE_BYTES as u64,
+    ) as usize;
     Ok(AgentConfig {
         role_dirs: crate::roles::role_dirs(&config_dir, &project_root),
         config_dir,
@@ -683,7 +692,7 @@ pub fn load_agent_config(
         sandboxed,
         env: merge_env(&global.env, &project.env),
         hooks,
-        limits: global.limits,
+        limits,
         features,
         system_prompt,
         mode,

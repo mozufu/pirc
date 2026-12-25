@@ -136,6 +136,8 @@ pub struct ToolContext {
     pub guard: Rc<PathGuard>,
     pub signal: AbortSignal,
     pub tool_call_id: String,
+    /// The parent call when this tool runs inside a `ptc` operation.
+    pub parent_tool_call_id: Option<String>,
     pub ui: Rc<dyn Ui>,
     /// Whether a human can answer dialogs.
     pub has_ui: bool,

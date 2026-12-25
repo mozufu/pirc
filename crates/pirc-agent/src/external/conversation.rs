@@ -503,20 +503,20 @@ impl<B: Backend> Commands for Adapter<B> {
     }
 
     /// There is no steering: the message follows the turn.
-    fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
-        self.follow_up(text, images);
+    fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
+        self.follow_up(text, images)
     }
 
-    fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
+    fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
         if !self.conversation.running.get() {
-            let _ = self.start_run(Input { text, images });
-            return;
+            return self.start_run(Input { text, images });
         }
         self.conversation
             .queue
             .borrow_mut()
             .push_back(Input { text, images });
         self.conversation.queue_update();
+        Ok(())
     }
 
     fn abort(self: &Rc<Self>) {

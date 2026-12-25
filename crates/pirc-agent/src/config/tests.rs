@@ -104,6 +104,60 @@ fn project(extra: &str) -> Value {
 }
 
 #[test]
+fn reads_the_rpc_line_limit_and_keeps_the_default() {
+    let setup = workspace_with(json!({}));
+    assert_eq!(
+        load(&setup, &setup.workspace, &[])
+            .limits
+            .rpc_max_line_bytes,
+        pirc_config::DEFAULT_RPC_MAX_LINE_BYTES
+    );
+    assert_eq!(
+        load(
+            &setup,
+            &setup.workspace,
+            &[("PIRC_RPC_MAX_LINE_BYTES", "2097152")]
+        )
+        .limits
+        .rpc_max_line_bytes,
+        2 * 1024 * 1024
+    );
+    // An invalid value takes the default, as the node's parser does.
+    assert_eq!(
+        load(
+            &setup,
+            &setup.workspace,
+            &[("PIRC_RPC_MAX_LINE_BYTES", "0")]
+        )
+        .limits
+        .rpc_max_line_bytes,
+        pirc_config::DEFAULT_RPC_MAX_LINE_BYTES
+    );
+    // A JSON config file cannot change the effective env-derived limit.
+    fs::write(
+        setup.config_dir.join("config.json"),
+        json!({"limits": {"rpcMaxLineBytes": 4096}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        load(&setup, &setup.workspace, &[])
+            .limits
+            .rpc_max_line_bytes,
+        pirc_config::DEFAULT_RPC_MAX_LINE_BYTES
+    );
+    assert_eq!(
+        load(
+            &setup,
+            &setup.workspace,
+            &[("PIRC_RPC_MAX_LINE_BYTES", "2097152")]
+        )
+        .limits
+        .rpc_max_line_bytes,
+        2 * 1024 * 1024
+    );
+}
+
+#[test]
 fn ignores_hooks_env_and_allowed_paths_until_their_hash_is_trusted() {
     let extra = tempfile::tempdir().unwrap();
     let extra = text(&fs::canonicalize(extra.path()).unwrap());

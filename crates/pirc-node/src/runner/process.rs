@@ -1349,6 +1349,12 @@ fn spawn_child(
     for (name, value) in &prepared.env {
         set(name, value.clone());
     }
+    // The agent applies the same effective line limit to image inputs and
+    // read results before it records or emits an oversized line.
+    set(
+        "PIRC_RPC_MAX_LINE_BYTES",
+        node.config.rpc_max_line_bytes.to_string(),
+    );
     // Forced after repository env. Old/standalone agents and team children do
     // not gain a new capture channel merely by inheriting the node's config.
     set(

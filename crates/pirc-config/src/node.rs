@@ -19,6 +19,9 @@ use crate::{
 /// The chat node's workspace that holds each pot's own session.
 pub const POTS_WORKSPACE_ID: &str = "pots";
 
+/// Default longest line an agent may write on stdout (`PIRC_RPC_MAX_LINE_BYTES`).
+pub const DEFAULT_RPC_MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+
 /// Hostnames that may use plain `ws://` (`new URL(...).hostname` keeps the
 /// brackets of an IPv6 address).
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "[::1]", "localhost"];
@@ -116,7 +119,7 @@ pub struct NodeConfig {
     /// How often the mirror looks for new workspace memory (`PIRC_MEMORY_MIRROR_MS`, 30 s).
     pub memory_mirror_ms: u64,
     pub event_buffer_size: usize,
-    /// Longest line an agent may write on stdout (`PIRC_RPC_MAX_LINE_BYTES`, 1 MiB).
+    /// Longest line an agent may write on stdout (`PIRC_RPC_MAX_LINE_BYTES`, 8 MiB).
     pub rpc_max_line_bytes: usize,
     pub upload_max_bytes: usize,
     /// Interactive shells in the web side panel (`PIRC_TERMINALS`, default on).
@@ -250,7 +253,10 @@ impl NodeConfig {
             workspaces,
             memory_mirror_ms: integer(env.get("PIRC_MEMORY_MIRROR_MS"), 30_000),
             event_buffer_size: integer(env.get("PIRC_EVENT_BUFFER_SIZE"), 1000) as usize,
-            rpc_max_line_bytes: integer(env.get("PIRC_RPC_MAX_LINE_BYTES"), 1_048_576) as usize,
+            rpc_max_line_bytes: integer(
+                env.get("PIRC_RPC_MAX_LINE_BYTES"),
+                DEFAULT_RPC_MAX_LINE_BYTES as u64,
+            ) as usize,
             upload_max_bytes,
             terminals_enabled: bool_var(env.get("PIRC_TERMINALS"), true),
             terminal_shell: truthy("PIRC_TERMINAL_SHELL").map(str::to_owned),
@@ -600,7 +606,8 @@ mod tests {
         assert_eq!(config.workspace_memory_dir, state.join("workspace-memory"));
         assert_eq!(config.config_dir, PathBuf::from("/home/test/.config/.pirc"));
         assert_eq!(config.memory_mirror_ms, 30_000);
-        assert_eq!(config.rpc_max_line_bytes, 1_048_576);
+        assert_eq!(config.rpc_max_line_bytes, DEFAULT_RPC_MAX_LINE_BYTES);
+        assert_eq!(config.rpc_max_line_bytes, 8 * 1024 * 1024);
         assert_eq!(config.upload_max_bytes, 10_485_760);
         assert!(config.terminals_enabled);
         assert_eq!(config.lease_ttl_ms, 30_000);
@@ -630,6 +637,24 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&state).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn explicit_rpc_line_limit_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().to_str().unwrap();
+        let config = NodeConfig::load(
+            &node_env(state, &[("PIRC_RPC_MAX_LINE_BYTES", "16777216")]),
+            NodeRole::Node,
+        )
+        .unwrap();
+        assert_eq!(config.rpc_max_line_bytes, 16 * 1024 * 1024);
+        let config = NodeConfig::load(
+            &node_env(state, &[("PIRC_RPC_MAX_LINE_BYTES", "524288")]),
+            NodeRole::Node,
+        )
+        .unwrap();
+        assert_eq!(config.rpc_max_line_bytes, 512 * 1024);
     }
 
     #[test]

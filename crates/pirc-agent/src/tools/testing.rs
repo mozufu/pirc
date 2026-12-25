@@ -143,6 +143,7 @@ pub fn context(config: AgentConfig, signal: AbortSignal) -> Context {
             guard: Rc::new(guard),
             signal,
             tool_call_id: "call-1".to_owned(),
+            parent_tool_call_id: None,
             ui: Rc::new(TestUi::default()),
             has_ui: false,
             env: Vec::new(),

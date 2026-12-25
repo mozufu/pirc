@@ -8,6 +8,119 @@ pub use pirc_protocol::{
     UserContent,
 };
 
+use std::io;
+
+use serde::Serialize;
+
+/// Counts serialized JSON bytes without retaining them.
+struct JsonCounter {
+    bytes: usize,
+}
+
+impl io::Write for JsonCounter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.bytes = self.bytes.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A borrowed JSON size accumulator: static punctuation plus serialized values
+/// written straight to a byte counter, with no retained JSON copy.
+pub(crate) struct JsonSize {
+    bytes: usize,
+}
+
+impl JsonSize {
+    pub(crate) fn new() -> Self {
+        Self { bytes: 0 }
+    }
+
+    pub(crate) fn raw(&mut self, text: &str) -> &mut Self {
+        self.bytes = self.bytes.saturating_add(text.len());
+        self
+    }
+
+    pub(crate) fn add(&mut self, bytes: usize) -> &mut Self {
+        self.bytes = self.bytes.saturating_add(bytes);
+        self
+    }
+
+    pub(crate) fn value<T: Serialize + ?Sized>(&mut self, value: &T) -> &mut Self {
+        let mut counter = JsonCounter { bytes: 0 };
+        if serde_json::to_writer(&mut counter, value).is_err() {
+            self.bytes = usize::MAX;
+        } else {
+            self.bytes = self.bytes.saturating_add(counter.bytes);
+        }
+        self
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.bytes
+    }
+}
+
+/// The compact JSON bytes of one value, without allocating its serialization.
+pub(crate) fn json_len<T: Serialize + ?Sized>(value: &T) -> usize {
+    let mut size = JsonSize::new();
+    size.value(value);
+    size.len()
+}
+
+/// The larger `message_start` wrapper around a serialized message line.
+pub(crate) const MESSAGE_EVENT_OVERHEAD: usize = 35;
+
+/// The serialized JSON length of a user message with `images`, counted from
+/// borrowed blocks without cloning them.
+pub(crate) fn user_message_len(text: &str, images: &[UserBlock], timestamp: u64) -> usize {
+    let mut size = JsonSize::new();
+    size.raw("{\"role\":\"user\",\"content\":");
+    if images.is_empty() {
+        size.value(text);
+    } else {
+        size.raw("[");
+        size.raw("{\"type\":\"text\",\"text\":");
+        size.value(text);
+        size.raw("}");
+        for image in images {
+            size.raw(",").value(image);
+        }
+        size.raw("]");
+    }
+    size.raw(",\"timestamp\":").value(&timestamp).raw("}");
+    size.len()
+}
+
+/// Node persistence refuses a serialized `session_append` payload above 6 MiB
+/// and its base64 request body must fit the 8 MiB frame.
+const REMOTE_SESSION_PAYLOAD_LIMIT: usize = 6 * 1024 * 1024;
+/// Reserve for the session entry, hash and append-object wrappers.
+const REMOTE_RECORD_WRAPPER_RESERVE: usize = 4096;
+/// Reserve for the base64 request JSON wrapper and session path.
+const REMOTE_REQUEST_FRAME_RESERVE: usize = 2048;
+
+fn base64_len(bytes: usize) -> usize {
+    bytes.div_ceil(3).saturating_mul(4)
+}
+
+/// Estimated session record payload size for a message of `message_len` JSON
+/// bytes, including fixed entry and append wrappers.
+pub(crate) fn remote_record_payload_len(message_len: usize) -> usize {
+    message_len.saturating_add(REMOTE_RECORD_WRAPPER_RESERVE)
+}
+
+/// Whether a message of `message_len` JSON bytes fits the node persistence
+/// session-record payload and base64 request-frame limits.
+pub(crate) fn remote_record_fits(message_len: usize) -> bool {
+    let payload = remote_record_payload_len(message_len);
+    payload <= REMOTE_SESSION_PAYLOAD_LIMIT
+        && base64_len(payload).saturating_add(REMOTE_REQUEST_FRAME_RESERVE)
+            <= pirc_protocol::INFERENCE_REQUEST_MAX_BYTES
+}
+
 /// Characters an image counts as.
 const IMAGE_CHARS: usize = 4800;
 
@@ -225,5 +338,47 @@ mod tests {
             "content": [{"type": "text", "text": "结果"}], "isError": false, "timestamp": 1
         }));
         assert_eq!(estimate_tokens(&result), 2);
+    }
+
+    #[test]
+    fn rpc_line_helpers_measure_the_exact_event_lines() {
+        let text = "look \"at\" this\nline";
+        let image = UserBlock::Image {
+            data: "iVBORw==".to_owned(),
+            mime_type: "image/png".to_owned(),
+        };
+        for images in [Vec::new(), vec![image]] {
+            let content = if images.is_empty() {
+                UserContent::Text(text.to_owned())
+            } else {
+                let mut blocks = vec![UserBlock::Text {
+                    text: text.to_owned(),
+                    text_signature: None,
+                }];
+                blocks.extend(images.clone());
+                UserContent::Blocks(blocks)
+            };
+            let message = Message::User {
+                content,
+                timestamp: 7,
+            };
+            let start = json!({"type": "message_start", "message": &message});
+            let expected = json_len(&start);
+            assert_eq!(
+                super::user_message_len(text, &images, 7) + super::MESSAGE_EVENT_OVERHEAD,
+                expected
+            );
+        }
+        // The wrapper constant is the real difference between an event and
+        // its serialized message.
+        let message = Message::User {
+            content: UserContent::Text(text.to_owned()),
+            timestamp: 7,
+        };
+        let event = json!({"type": "message_start", "message": &message});
+        assert_eq!(
+            json_len(&event),
+            json_len(&message) + super::MESSAGE_EVENT_OVERHEAD
+        );
     }
 }

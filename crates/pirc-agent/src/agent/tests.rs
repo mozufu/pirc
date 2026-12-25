@@ -748,6 +748,98 @@ async fn run_prompt(agent: &Rc<Agent>, text: &str) {
     assert!(agent.run_loop.borrow().is_none());
 }
 
+/// Oversized image inputs and follow-ups are refused before they are recorded
+/// or emitted, and the same agent keeps answering plain messages.
+#[tokio::test]
+async fn refuses_oversized_image_messages_before_recording_and_stays_usable() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.limits.rpc_max_line_bytes = 2048;
+    let run = ScriptedRun::new(vec![(vec![reply_text("done")], StopReason::Stop)]);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    let emit: crate::rpc::Write = Rc::new(move |event| recorded.borrow_mut().push(event));
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+            let image = || UserBlock::Image {
+                data: "A".repeat(4096),
+                mime_type: "image/png".to_owned(),
+            };
+            let error = agent
+                .prompt("look at this".to_owned(), vec![image()])
+                .unwrap_err();
+            assert!(error.contains("too large"), "{error}");
+            assert!(error.contains("2048 bytes"), "{error}");
+            assert!(error.contains("PIRC_RPC_MAX_LINE_BYTES"), "{error}");
+            assert!(agent.all_messages().is_empty());
+            assert!(events.borrow().is_empty());
+            for error in [
+                agent.steer("look".to_owned(), vec![image()]).unwrap_err(),
+                agent
+                    .follow_up("look".to_owned(), vec![image()])
+                    .unwrap_err(),
+            ] {
+                assert!(error.contains("too large"), "{error}");
+                assert!(agent.all_messages().is_empty());
+                assert!(events.borrow().is_empty());
+            }
+            run_prompt(&agent, "plain text").await;
+            assert!(agent.all_messages().iter().any(|message| {
+                matches!(message, Message::User { content: UserContent::Text(text), .. }
+                    if text == "plain text")
+            }));
+        })
+        .await;
+}
+
+/// A queued image steer or follow-up cannot wait for journal admission, so a
+/// remote record over the persistence write limit is refused before queueing.
+#[tokio::test]
+async fn queued_image_steer_and_follow_up_preflight_the_remote_write_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::new(vec![(vec![reply_text("done")], StopReason::Stop)]);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    let emit: crate::rpc::Write = Rc::new(move |event| recorded.borrow_mut().push(event));
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+            let image = || UserBlock::Image {
+                data: "A".repeat(6_666_668),
+                mime_type: "image/png".to_owned(),
+            };
+            // Standalone/local storage keeps accepting it.
+            assert!(
+                agent
+                    .check_user_message("look", &[image()], true, false)
+                    .is_ok()
+            );
+            // A normal prompt still relies on admission waiting for the write.
+            assert!(
+                agent
+                    .check_user_message("look", &[image()], false, true)
+                    .is_ok()
+            );
+            for error in [
+                agent
+                    .steer_with("look".to_owned(), vec![image()], true)
+                    .unwrap_err(),
+                agent
+                    .follow_up_with("look".to_owned(), vec![image()], true)
+                    .unwrap_err(),
+            ] {
+                assert!(error.contains("session write limit"), "{error}");
+                assert!(error.contains("6 MiB write limit"), "{error}");
+            }
+            assert!(!agent.running.get());
+            assert!(agent.all_messages().is_empty());
+            assert!(events.borrow().is_empty());
+        })
+        .await;
+}
+
 /// A stopped reply's text reaches both `message_end` and the session, so a
 /// reload shows it beside the stopped marker.
 #[tokio::test]
@@ -1816,7 +1908,7 @@ impl Tool for BoundaryProbe {
             let agent = self.agent.borrow().upgrade();
             if first && let Some(agent) = agent {
                 if let Some(text) = self.queue {
-                    agent.follow_up(text.to_owned(), Vec::new());
+                    agent.follow_up(text.to_owned(), Vec::new()).unwrap();
                 }
                 agent.abort_at_tool_boundary();
                 // The call is not cut short: it finishes its work.

@@ -1877,6 +1877,38 @@ impl Agent {
         }
     }
 
+    /// Refuses a user message with images whose event would exceed the node
+    /// RPC line limit, before it is recorded or emitted. A queued steer or
+    /// follow-up also refuses a remote session record over the persistence
+    /// write limit, because it cannot wait on journal admission. Plain text
+    /// prompts keep their existing behavior.
+    fn check_user_message(
+        &self,
+        text: &str,
+        images: &[UserBlock],
+        queued: bool,
+        remote: bool,
+    ) -> Result<(), String> {
+        if images.is_empty() {
+            return Ok(());
+        }
+        let message_len = crate::messages::user_message_len(text, images, now_ms());
+        let size = message_len.saturating_add(crate::messages::MESSAGE_EVENT_OVERHEAD);
+        let limit = self.config.limits.rpc_max_line_bytes;
+        if size > limit {
+            return Err(format!(
+                "The message with images is too large for the node RPC line limit: {size} bytes exceeds {limit} bytes. Raise PIRC_RPC_MAX_LINE_BYTES or send smaller images."
+            ));
+        }
+        if queued && remote && !crate::messages::remote_record_fits(message_len) {
+            let payload = crate::messages::remote_record_payload_len(message_len);
+            return Err(format!(
+                "The message with images is too large for the session write limit: its record needs about {payload} bytes and exceeds the 6 MiB write limit. Send smaller images."
+            ));
+        }
+        Ok(())
+    }
+
     fn begin_prompt(
         self: &Rc<Self>,
         text: String,
@@ -1893,37 +1925,62 @@ impl Agent {
         if self.running.get() {
             return Err("Agent is already running; use steer or follow_up".to_owned());
         }
+        self.check_user_message(&text, &images, false, false)?;
         self.user_input(&text);
         self.start_run_receipted(vec![Self::user_item(text, images)], receipt);
         Ok(())
     }
 
-    pub fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
+    pub fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
+        self.steer_with(text, images, crate::state_io::config().is_some())
+    }
+
+    fn steer_with(
+        self: &Rc<Self>,
+        text: String,
+        images: Vec<UserBlock>,
+        remote: bool,
+    ) -> Result<(), String> {
         if self.try_command(&text, None) {
-            return;
+            return Ok(());
         }
+        self.check_user_message(&text, &images, true, remote)?;
         self.user_input(&text);
         let item = Self::user_item(text, images);
         if !self.running.get() {
-            return self.start_run(vec![item]);
+            self.start_run(vec![item]);
+            return Ok(());
         }
         self.steering.borrow_mut().push(item);
         self.completion_changed();
         self.emit_queue();
+        Ok(())
     }
 
-    pub fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
+    pub fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
+        self.follow_up_with(text, images, crate::state_io::config().is_some())
+    }
+
+    fn follow_up_with(
+        self: &Rc<Self>,
+        text: String,
+        images: Vec<UserBlock>,
+        remote: bool,
+    ) -> Result<(), String> {
         if self.try_command(&text, None) {
-            return;
+            return Ok(());
         }
+        self.check_user_message(&text, &images, true, remote)?;
         self.user_input(&text);
         let item = Self::user_item(text, images);
         if !self.running.get() {
-            return self.start_run(vec![item]);
+            self.start_run(vec![item]);
+            return Ok(());
         }
         self.follow_ups.borrow_mut().push(item);
         self.completion_changed();
         self.emit_queue();
+        Ok(())
     }
 
     /// `sendNow`: deliver the `index`th queued user message now.
@@ -3341,12 +3398,14 @@ impl Agent {
     ) -> ToolContext {
         let agent = self.weak.clone();
         let lease_signal = signal.clone();
+        let parent_tool_call_id = self.operation_parents.borrow().get(tool_call_id).cloned();
         ToolContext {
             cwd: self.config.workspace.clone(),
             config: self.config.clone(),
             guard: self.guard.clone(),
             signal: signal.clone(),
             tool_call_id: tool_call_id.to_owned(),
+            parent_tool_call_id,
             ui: self.ui.clone(),
             has_ui: self.has_ui,
             env: self.config.env.clone(),

@@ -444,8 +444,8 @@ pub(crate) trait Commands: 'static {
     }
     /// Private Node opt-in for `slash_command_completion` events.
     fn enable_slash_command_events(&self) {}
-    fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>);
-    fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>);
+    fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String>;
+    fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String>;
     fn abort(self: &Rc<Self>);
     /// Stop once the running tool call ends: an update's drain limit.
     fn abort_at_tool_boundary(self: &Rc<Self>) {
@@ -516,11 +516,11 @@ impl Commands for Agent {
     fn enable_slash_command_events(&self) {
         Agent::enable_slash_command_events(self);
     }
-    fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
-        Agent::steer(self, text, images);
+    fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
+        Agent::steer(self, text, images)
     }
-    fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
-        Agent::follow_up(self, text, images);
+    fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
+        Agent::follow_up(self, text, images)
     }
     fn abort(self: &Rc<Self>) {
         Agent::abort(self);
@@ -630,8 +630,8 @@ pub(crate) async fn dispatch<A: Commands>(
         Some("prompt") => {
             if agent.is_running() {
                 match command.get("streamingBehavior").and_then(Value::as_str) {
-                    Some("followUp") => agent.follow_up(message, images(command)),
-                    Some("steer") => agent.steer(message, images(command)),
+                    Some("followUp") => agent.follow_up(message, images(command))?,
+                    Some("steer") => agent.steer(message, images(command))?,
                     _ => return Err("Agent is already running; use steer or follow_up".to_owned()),
                 }
             } else {
@@ -648,7 +648,7 @@ pub(crate) async fn dispatch<A: Commands>(
         }
         Some("steer") => {
             if agent.is_running() {
-                agent.steer(message, images(command));
+                agent.steer(message, images(command))?;
             } else {
                 agent.prompt_admitted(message, images(command)).await?;
             }
@@ -656,7 +656,7 @@ pub(crate) async fn dispatch<A: Commands>(
         }
         Some("follow_up") => {
             if agent.is_running() {
-                agent.follow_up(message, images(command));
+                agent.follow_up(message, images(command))?;
             } else {
                 agent.prompt_admitted(message, images(command)).await?;
             }

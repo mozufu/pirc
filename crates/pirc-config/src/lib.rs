@@ -24,7 +24,8 @@ mod secret_files;
 pub mod text;
 
 pub use node::{
-    BrowserSettings, ConfigWorkspace, NodeConfig, POTS_WORKSPACE_ID, SandboxSettings, Viewport,
+    BrowserSettings, ConfigWorkspace, DEFAULT_RPC_MAX_LINE_BYTES, NodeConfig, POTS_WORKSPACE_ID,
+    SandboxSettings, Viewport,
 };
 pub use secret_files::FILE_SECRETS;
 

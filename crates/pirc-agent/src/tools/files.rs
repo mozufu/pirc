@@ -57,6 +57,143 @@ fn cut_json(text: &str, bytes: usize) -> &str {
     text
 }
 
+/// Room for tool ids, event/message wrappers and a timestamp in the text bound.
+const SMALL_TEXT_RESULT_OVERHEAD: usize = 2048;
+
+/// A plain-text result whose worst-case JSON footprint is safely below both
+/// limits skips exact serialization.
+fn small_text_fits(ctx: &ToolContext, result: &ToolResult, limit: usize, remote: bool) -> bool {
+    if result.details.is_some() {
+        return false;
+    }
+    let mut bound = SMALL_TEXT_RESULT_OVERHEAD
+        .saturating_add(crate::messages::json_len(&ctx.tool_call_id))
+        .saturating_add(
+            ctx.parent_tool_call_id
+                .as_ref()
+                .map_or(0, crate::messages::json_len),
+        );
+    for block in &result.content {
+        match block {
+            UserBlock::Text {
+                text,
+                text_signature,
+            } => {
+                bound = bound.saturating_add(text.len().saturating_mul(6).saturating_add(32));
+                if let Some(signature) = text_signature {
+                    bound =
+                        bound.saturating_add(signature.len().saturating_mul(6).saturating_add(32));
+                }
+            }
+            UserBlock::Image { .. } => return false,
+        }
+    }
+    if bound > limit {
+        return false;
+    }
+    if remote && !crate::messages::remote_record_fits(bound) {
+        return false;
+    }
+    true
+}
+
+/// Refuse a `read` result whose recorded message or emitted
+/// `tool_execution_end` event would exceed the node RPC line limit, or whose
+/// session record would exceed the node persistence write limit. Sizes are
+/// counted straight to a byte counter from the borrowed blocks.
+fn check_read_result_limit(
+    ctx: &ToolContext,
+    requested: &str,
+    result: &ToolResult,
+) -> Result<(), String> {
+    check_read_result_limit_with(ctx, requested, result, crate::state_io::config().is_some())
+}
+
+pub(super) fn check_read_result_limit_with(
+    ctx: &ToolContext,
+    requested: &str,
+    result: &ToolResult,
+    remote: bool,
+) -> Result<(), String> {
+    let limit = ctx.config.limits.rpc_max_line_bytes;
+    if small_text_fits(ctx, result, limit, remote) {
+        return Ok(());
+    }
+    let content_len = crate::messages::json_len(&result.content);
+    let details_len = result.details.as_ref().map(crate::messages::json_len);
+    let error_len = crate::messages::json_len(&result.is_error);
+    let id_len = crate::messages::json_len(&ctx.tool_call_id);
+
+    let mut observed = crate::messages::JsonSize::new();
+    observed.raw("{\"content\":").add(content_len);
+    if let Some(details_len) = details_len {
+        observed.raw(",\"details\":").add(details_len);
+    }
+    if result.is_error || result.is_error_set {
+        observed.raw(",\"isError\":").add(error_len);
+    }
+    observed.raw("}");
+
+    let mut event = crate::messages::JsonSize::new();
+    event
+        .raw("{\"type\":\"tool_execution_end\",\"toolCallId\":")
+        .add(id_len)
+        .raw(",\"toolName\":\"read\",\"result\":")
+        .add(observed.len())
+        .raw(",\"isError\":")
+        .add(error_len);
+    if let Some(parent) = &ctx.parent_tool_call_id {
+        event
+            .raw(",\"parentToolCallId\":")
+            .add(crate::messages::json_len(parent));
+    }
+    event.raw("}");
+
+    let timestamp = crate::now_ms();
+    let mut message = crate::messages::JsonSize::new();
+    message
+        .raw("{\"role\":\"toolResult\",\"toolCallId\":")
+        .add(id_len)
+        .raw(",\"toolName\":\"read\",\"content\":")
+        .add(content_len);
+    if let Some(details_len) = details_len {
+        message.raw(",\"details\":").add(details_len);
+    }
+    message
+        .raw(",\"isError\":")
+        .add(error_len)
+        .raw(",\"timestamp\":")
+        .value(&timestamp)
+        .raw("}");
+
+    let needed = event.len().max(
+        message
+            .len()
+            .saturating_add(crate::messages::MESSAGE_EVENT_OVERHEAD),
+    );
+    if needed > limit {
+        let advice = if result
+            .content
+            .iter()
+            .any(|block| matches!(block, UserBlock::Image { .. }))
+        {
+            "Use a smaller image or raise PIRC_RPC_MAX_LINE_BYTES."
+        } else {
+            "Read fewer lines with offset and limit, or raise PIRC_RPC_MAX_LINE_BYTES."
+        };
+        return Err(format!(
+            "The read result for {requested} is too large for the node RPC line limit: {needed} bytes exceeds {limit} bytes. {advice}"
+        ));
+    }
+    if remote && !crate::messages::remote_record_fits(message.len()) {
+        let payload = crate::messages::remote_record_payload_len(message.len());
+        return Err(format!(
+            "The read result for {requested} is too large for the session write limit: its record needs about {payload} bytes and exceeds the 6 MiB write limit. Use a smaller image or read fewer lines."
+        ));
+    }
+    Ok(())
+}
+
 /// `fs.stat`.
 fn stat(path: &str) -> Result<fs::Metadata, String> {
     fs::metadata(path).map_err(|error| fs_error(&error, "stat", Some(path)))
@@ -163,7 +300,7 @@ impl ReadTool {
             }
             let bytes = blocking(move || read_bytes(&file)).await?;
             let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-            return Ok(ToolResult {
+            let result = ToolResult {
                 content: vec![
                     UserBlock::Text {
                         text: format!("Image {requested} ({} bytes)", info.size()),
@@ -178,7 +315,9 @@ impl ReadTool {
                     .as_object()
                     .cloned(),
                 ..ToolResult::default()
-            });
+            };
+            check_read_result_limit(&ctx, &requested, &result)?;
+            return Ok(result);
         }
         let raw = blocking(move || read_text(&file)).await?;
         let lines: Vec<&str> = raw.split('\n').collect();
@@ -224,7 +363,7 @@ impl ReadTool {
         } else {
             content
         };
-        Ok(typed(
+        let result = typed(
             shown,
             json!({
                 "kind": "text",
@@ -239,7 +378,9 @@ impl ReadTool {
             }),
             None,
             false,
-        ))
+        );
+        check_read_result_limit(&ctx, &requested, &result)?;
+        Ok(result)
     }
 }
 

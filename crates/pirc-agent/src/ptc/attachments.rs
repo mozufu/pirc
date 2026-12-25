@@ -24,7 +24,7 @@ pub mod limits {
     /// Attachments one `ptc` result may carry.
     pub const COUNT: usize = 4;
     /// The queued images of one result, decoded. The result travels as one
-    /// node RPC line (1 MiB by default) three times over, with its text and
+    /// node RPC line (8 MiB by default) several times over, with its text and
     /// details, so its base64 (4/3 larger) must stay well below that limit.
     pub const BYTES_EACH: u64 = 512 * 1024;
     pub const BYTES_TOTAL: u64 = 512 * 1024;
@@ -316,7 +316,7 @@ mod tests {
                 .message
                 .contains("larger than")
         );
-        // Queued images together stay well below one node RPC line (1 MiB, base64).
+        // Queued images together stay well below one node RPC line (8 MiB by default, base64).
         assert!((limits::BYTES_TOTAL * 4).div_ceil(3) < 1024 * 1024);
         let mut pair = Attachments::new(takes(true));
         let first = handle_of(&pair.register(&image(300 * 1024)));

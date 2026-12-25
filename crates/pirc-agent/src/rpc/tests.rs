@@ -348,11 +348,13 @@ impl Commands for Fake {
         *self.images.borrow_mut() = images;
         Ok(())
     }
-    fn steer(self: &Rc<Self>, text: String, _: Vec<UserBlock>) {
+    fn steer(self: &Rc<Self>, text: String, _: Vec<UserBlock>) -> Result<(), String> {
         self.call(format!("steer {text}"));
+        Ok(())
     }
-    fn follow_up(self: &Rc<Self>, text: String, _: Vec<UserBlock>) {
+    fn follow_up(self: &Rc<Self>, text: String, _: Vec<UserBlock>) -> Result<(), String> {
         self.call(format!("follow_up {text}"));
+        Ok(())
     }
     fn abort(self: &Rc<Self>) {
         self.call("abort");

@@ -466,7 +466,9 @@ async fn messages_that_are_not_a_pots_instruction_never_claim() {
                 .set_claim_transport(gateway(&asked, refuses()));
             agent.prompt("Work".to_owned(), Vec::new()).unwrap();
             // A user follow-up while the turn runs.
-            agent.follow_up("A user follow-up".to_owned(), Vec::new());
+            agent
+                .follow_up("A user follow-up".to_owned(), Vec::new())
+                .unwrap();
             settle(&agent).await;
             assert_eq!(agent.pending_count(), 0);
             for text in [
