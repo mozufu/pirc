@@ -635,7 +635,87 @@ pub(super) fn routes() -> Router<AppState> {
             post(retry::retire),
         )
 }
+/// The line that links the request, the command and the session of a first
+/// message, however the request to send it ended.
+fn report_first_message(
+    app: &AppState,
+    identity: &Identity,
+    op: &str,
+    result: &ApiResult<axum::Json<Value>>,
+) {
+    if !valid_id(op) {
+        return;
+    }
+    let (found, record) = {
+        let db = app.db.lock();
+        let found = db
+            .query_row(
+                "SELECT s.session_id,s.command_id,a.node_session_id FROM conversation_submissions s LEFT JOIN conversation_submission_acceptances a USING(owner_user,operation_id) WHERE s.owner_user=?1 AND s.operation_id=?2",
+                params![identity.user, op],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .ok()
+            .flatten();
+        (found, read(&db, &identity.user, op).ok().flatten())
+    };
+    // Not this user's operation: the request's own failure line says enough.
+    let Some((session, command, remote)) = found else {
+        return;
+    };
+    let not_sent = result
+        .as_ref()
+        .is_ok_and(|reply| reply.0["preparation"]["deliveryError"] == NOT_SENT);
+    let (status, code) = match result {
+        Err(error) => (error.status, Some(error.code.to_owned())),
+        Ok(_) if not_sent => (200, Some(NOT_SENT.to_owned())),
+        Ok(_) => (200, record.as_ref().and_then(|r| r.error.clone())),
+    };
+    let admitted = record.as_ref().is_some_and(|r| r.admitted.is_some());
+    let rejected = record.as_ref().is_some_and(|r| r.state == "rejected");
+    let line = if result.is_err() || not_sent || rejected {
+        crate::log::warn_event("first_message_refused", "a first message was refused")
+    } else if admitted {
+        crate::log::info_event("first_message_accepted", "a first message was accepted")
+    } else {
+        crate::log::warn_event(
+            "first_message_unconfirmed",
+            "a first message's outcome is not known",
+        )
+    };
+    let mut line = line
+        .id("session", session)
+        .id("command", record.map_or(command, |r| r.command))
+        .maybe_id("nodeSession", remote)
+        .field("status", status);
+    if let Some(code) = code {
+        line = line.code(&code);
+    }
+    line.emit();
+}
 async fn dispatch(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(op): Path<String>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let result = submit(
+        State(app.clone()),
+        Extension(identity.clone()),
+        Path(op.clone()),
+        ReqBody(body),
+    )
+    .await;
+    report_first_message(&app, &identity, &op, &result);
+    result
+}
+async fn submit(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
     Path(op): Path<String>,

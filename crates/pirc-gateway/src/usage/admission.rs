@@ -450,7 +450,12 @@ pub fn cancel(app: &AppState, reservation: Option<&Reservation>) {
         }
         Ok(_) => {}
         Err(error) => {
-            crate::log::warn(&format!("budget reservation {}: {error}", reservation.id));
+            crate::log::warn_event(
+                "budget_record_failed",
+                format!("budget reservation {}: {error}", reservation.id),
+            )
+            .id("reservation", &reservation.id)
+            .emit();
         }
     }
 }
@@ -494,13 +499,22 @@ fn settle(app: &AppState, reservation: &Reservation, usage: Option<&Usage>) {
                 tokens,
             )
             .unwrap_or_else(|error| {
-                crate::log::warn(&format!("root {root_id} settlement: {error}"));
+                crate::log::warn_event(
+                    "budget_record_failed",
+                    format!("root {root_id} settlement: {error}"),
+                )
+                .id("root", root_id)
+                .emit();
             });
         }
         changed
     };
     if let Err(error) = result {
-        crate::log::warn(&format!("could not settle budget reservation: {error}"));
+        crate::log::warn_event(
+            "budget_record_failed",
+            format!("could not settle budget reservation: {error}"),
+        )
+        .emit();
         return;
     }
     let windows = reservation.windows;

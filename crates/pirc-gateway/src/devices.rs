@@ -157,7 +157,11 @@ impl DeviceTokens {
                     return;
                 };
                 if let Err(error) = devices.sweep() {
-                    crate::log::warn(&format!("device sweep failed: {error}"));
+                    crate::log::warn_event(
+                        "database_failed",
+                        format!("device sweep failed: {error}"),
+                    )
+                    .emit();
                 }
             }
         });

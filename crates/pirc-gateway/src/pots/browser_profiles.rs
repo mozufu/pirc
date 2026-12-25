@@ -86,8 +86,11 @@ pub fn kept_by_owner(
     Ok(kept.into_iter().collect())
 }
 
-fn warn(what: &str, node_id: &str, reason: &str) {
-    crate::log::warn(&format!("{what} not told to {node_id}: {reason}"));
+fn warn(what: &str, node_id: &str, code: &str) {
+    crate::log::warn_event("node_not_told", format!("{what} not told to {node_id}"))
+        .id("node", node_id)
+        .code(code)
+        .emit();
 }
 
 /// Tell a Node that just registered which of its sessions belong to which
@@ -100,8 +103,8 @@ pub async fn tell_node(app: &App, node_id: &str) {
             kept_by_owner(&conn, app.config.auth.allowed_users.iter().cloned()),
         ) {
             (Ok(sessions), Ok(owners)) => (sessions, owners),
-            (Err(error), _) | (_, Err(error)) => {
-                warn("pot browser profiles", node_id, &error.to_string());
+            (Err(_), _) | (_, Err(_)) => {
+                warn("pot browser profiles", node_id, "database_failed");
                 return;
             }
         }
@@ -119,8 +122,8 @@ pub async fn tell_node(app: &App, node_id: &str) {
             Some(json!({ "potId": session.pot_id })),
         )
         .await;
-        if let Err(failure) = told {
-            warn("a pot's session", node_id, &failure.0);
+        if told.is_err() {
+            warn("a pot's session", node_id, "node_request_failed");
         }
     }
     for (owner, kept) in owners {
@@ -133,8 +136,12 @@ pub async fn tell_node(app: &App, node_id: &str) {
             Some(json!({ "potIds": kept })),
         )
         .await;
-        if let Err(failure) = told {
-            warn("the pots that keep browser logins", node_id, &failure.0);
+        if told.is_err() {
+            warn(
+                "the pots that keep browser logins",
+                node_id,
+                "node_request_failed",
+            );
         }
     }
 }
@@ -156,8 +163,8 @@ pub async fn kept_changed(app: &App, owner: &str, pot_id: &str, keep: bool) {
             Some(json!({ "keep": keep })),
         )
         .await;
-        if let Err(failure) = told {
-            warn("a pot's browser setting", &node.id, &failure.0);
+        if told.is_err() {
+            warn("a pot's browser setting", &node.id, "node_request_failed");
         }
     }
 }

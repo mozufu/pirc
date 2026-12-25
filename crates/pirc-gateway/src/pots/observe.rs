@@ -368,7 +368,11 @@ pub fn start(app: &crate::app::AppState) {
                         runtime::kick(&app, &owner, &pot);
                     }
                 }
-                Err(error) => crate::log::warn(&format!("pot observation poll: {}", error.message)),
+                Err(error) => {
+                    crate::log::warn_event("pot_observation_failed", "pot observation poll failed")
+                        .code(error.code)
+                        .emit()
+                }
             }
         }
     });
@@ -385,7 +389,13 @@ pub fn on_session(app: &App, session_id: &str, condition: SessionCondition, occu
     ) {
         Ok(woken) => woken,
         Err(error) => {
-            crate::log::warn(&format!("observation of {session_id}: {}", error.message));
+            crate::log::warn_event(
+                "pot_observation_failed",
+                format!("observation of {session_id} failed"),
+            )
+            .id("session", session_id)
+            .code(error.code)
+            .emit();
             return;
         }
     };

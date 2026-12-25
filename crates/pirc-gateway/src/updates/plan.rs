@@ -79,7 +79,11 @@ fn unavailable() -> ApiError {
 }
 
 fn bad_answer(problem: &str) -> ApiError {
-    crate::log::error(&format!("the updater's answer was refused: {problem}"));
+    crate::log::error_event(
+        "updater_failed",
+        format!("the updater's answer was refused: {problem}"),
+    )
+    .emit();
     ApiError::new(
         502,
         "updater_error",
@@ -153,17 +157,21 @@ fn refusal(failure: Failure) -> ApiError {
         Failure::CONFLICT => (409, "conflict"),
         Failure::REFUSED => (422, "update_refused"),
         Failure::PROTOCOL => {
-            crate::log::error(&format!(
-                "the updater speaks another protocol: {}",
-                failure.message
-            ));
+            crate::log::error_event(
+                "updater_failed",
+                format!("the updater speaks another protocol: {}", failure.message),
+            )
+            .code(&failure.code)
+            .emit();
             (502, "updater_protocol")
         }
         _ => {
-            crate::log::error(&format!(
-                "the updater failed ({}): {:?}",
-                failure.code, failure.message
-            ));
+            crate::log::error_event(
+                "updater_failed",
+                format!("the updater failed ({})", failure.code),
+            )
+            .code(&failure.code)
+            .emit();
             return ApiError::new(502, "updater_error", "The updater could not do this");
         }
     };

@@ -37,6 +37,7 @@ mod pots;
 mod proposals;
 mod push;
 mod reader;
+mod request_log;
 mod request_shape;
 mod response_types;
 mod routes;
@@ -98,6 +99,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    log::init_file(config.log_dir.as_deref(), log::FILE);
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -108,13 +110,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run(config, Env::from_process())) {
+    let code = match runtime.block_on(run(config, Env::from_process())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("pirc-gateway: {error}");
             ExitCode::FAILURE
         }
-    }
+    };
+    log::flush();
+    code
 }
 
 async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
@@ -181,7 +185,7 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
         .local_addr()
         .map_err(|error| format!("listener address: {error}"))?;
     tokio::spawn(reload_on_hangup(app.clone()));
-    log::info(&format!("listening on http://{address}"));
+    log::info_event("listening", format!("listening on http://{address}")).emit();
     axum::serve(
         listener,
         app::router(app.clone()).into_make_service_with_connect_info::<SocketAddr>(),
@@ -225,7 +229,7 @@ async fn shutdown() {
         _ = interrupt.recv() => "SIGINT",
         _ = terminate.recv() => "SIGTERM",
     };
-    log::info(&format!("{name}: shutting down"));
+    log::info_event("shutting_down", format!("{name}: shutting down")).emit();
 }
 
 #[cfg(test)]

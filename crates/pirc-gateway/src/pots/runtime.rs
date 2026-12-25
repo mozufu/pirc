@@ -208,7 +208,13 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
         && let Err(error) =
             super::guard::note_wake(conn, root_id, pot_id, wake.from_pot, &wake.purpose)
     {
-        crate::log::warn(&format!("loop guard for root {root_id}: {}", error.message));
+        crate::log::warn_event(
+            "loop_guard_failed",
+            format!("loop guard for root {root_id} failed"),
+        )
+        .id("root", root_id)
+        .code(error.code)
+        .emit();
     }
     if wake.source != Source::Review {
         super::autonomy::engage(conn, pot_id)?;
@@ -870,7 +876,10 @@ pub fn kick(app: &AppState, owner: &str, pot_id: &str) {
     let (app, owner, pot_id) = (app.clone(), owner.to_owned(), pot_id.to_owned());
     tokio::spawn(async move {
         if let Err(error) = check(&app, &owner, &pot_id).await {
-            crate::log::warn(&format!("pot {pot_id}: {}", error.message));
+            crate::log::warn_event("pot_failed", format!("pot {pot_id}: a step failed"))
+                .id("pot", &pot_id)
+                .code(error.code)
+                .emit();
         }
     });
 }
@@ -957,10 +966,13 @@ pub fn start(app: &AppState) {
                     checker.activity_changed(&owner);
                 }
                 Ok(None) => {}
-                Err(error) => crate::log::warn(&format!(
-                    "session {session_id}: checking {tool} against the gate: {}",
-                    error.message
-                )),
+                Err(error) => crate::log::warn_event(
+                    "tool_gate_failed",
+                    format!("session {session_id}: checking {tool} against the gate failed"),
+                )
+                .id("session", session_id)
+                .code(error.code)
+                .emit(),
             }
         }
     });
@@ -968,7 +980,9 @@ pub fn start(app: &AppState) {
     tokio::spawn(async move {
         while let Some(signal) = shown_signals.recv().await {
             if let Err(error) = super::replies::apply(&marker, signal) {
-                crate::log::warn(&format!("reply phase: {}", error.message));
+                crate::log::warn_event("reply_phase_failed", "reply phase failed")
+                    .code(error.code)
+                    .emit();
             }
         }
     });
@@ -982,9 +996,13 @@ pub fn start(app: &AppState) {
                     recorder.activity_changed(&owner);
                 }
                 Ok(None) => {}
-                Err(error) => {
-                    crate::log::warn(&format!("session {session_id} trust: {}", error.message))
-                }
+                Err(error) => crate::log::warn_event(
+                    "node_trust_failed",
+                    format!("session {session_id} trust failed"),
+                )
+                .id("session", session_id)
+                .code(error.code)
+                .emit(),
             }
         }
     });
@@ -1014,13 +1032,18 @@ pub fn start(app: &AppState) {
                     }
                     pots.extend(woken);
                 }
-                Err(error) => crate::log::warn(&format!("pot autonomy: {}", error.message)),
+                Err(error) => crate::log::warn_event("pot_failed", "pot autonomy failed")
+                    .code(error.code)
+                    .emit(),
             }
             pots.sort();
             pots.dedup();
             for (owner, pot_id) in pots {
                 if let Err(error) = check(&app, &owner, &pot_id).await {
-                    crate::log::warn(&format!("pot {pot_id}: {}", error.message));
+                    crate::log::warn_event("pot_failed", format!("pot {pot_id}: a step failed"))
+                        .id("pot", &pot_id)
+                        .code(error.code)
+                        .emit();
                 }
             }
             tokio::time::sleep(SWEEP).await;

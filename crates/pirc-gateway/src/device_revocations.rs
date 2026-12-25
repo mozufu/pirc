@@ -123,7 +123,8 @@ pub async fn drain(app: &AppState, node: Option<&str>, device: Option<&str>) {
         match rows {
             Ok(rows) => rows,
             Err(error) => {
-                crate::log::error(&format!("device revocations: {error}"));
+                crate::log::error_event("database_failed", format!("device revocations: {error}"))
+                    .emit();
                 return;
             }
         }
@@ -144,10 +145,13 @@ pub async fn drain(app: &AppState, node: Option<&str>, device: Option<&str>) {
         tasks.spawn(async move {
             for (device, user) in rows {
                 if let Err(error) = tell(&app, &device, &user, &node_id).await {
-                    crate::log::warn(&format!(
-                        "device revocation on node {node_id}: {}",
-                        error.message
-                    ));
+                    crate::log::warn_event(
+                        "device_revocation_failed",
+                        format!("device revocation on node {node_id} failed"),
+                    )
+                    .id("node", &node_id)
+                    .code(error.code)
+                    .emit();
                 }
             }
         });

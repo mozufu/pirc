@@ -2131,6 +2131,7 @@ dependencies = [
  "indexmap",
  "p256",
  "pirc-config",
+ "pirc-log",
  "pirc-migrations",
  "pirc-node",
  "pirc-policy",

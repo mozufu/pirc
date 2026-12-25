@@ -652,19 +652,33 @@ pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
     // While an update drains, no run starts: the answer is not told, as when
     // its delivery fails, and the pot can instruct the work again.
     if crate::updates::drain::fenced(&app.db.lock()).unwrap_or(true) {
-        crate::log::warn(&format!(
-            "approval {} not told to work session {session_id}: pirc is updating",
-            approval.id
-        ));
+        crate::log::warn_event(
+            "approval_not_told",
+            format!(
+                "approval {} not told to work session {session_id}: pirc is updating",
+                approval.id
+            ),
+        )
+        .id("session", session_id)
+        .id("approval", &approval.id)
+        .code("updating")
+        .emit();
         return;
     }
     let session = match app.db.lock().get_session(session_id) {
         Ok(session) => session,
         Err(error) => {
-            crate::log::warn(&format!(
-                "approval {} for work session {session_id}: {}",
-                approval.id, error.message
-            ));
+            crate::log::warn_event(
+                "approval_not_told",
+                format!(
+                    "approval {} for work session {session_id} failed",
+                    approval.id
+                ),
+            )
+            .id("session", session_id)
+            .id("approval", &approval.id)
+            .code(error.code)
+            .emit();
             return;
         }
     };
@@ -681,13 +695,19 @@ pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
             "trust": Trust::parse_or_external(Some(&approval.trust)),
         },
     });
-    if let super::delivery::Sent::Refused(reason) | super::delivery::Sent::Uncertain(reason) =
+    if let super::delivery::Sent::Refused(_) | super::delivery::Sent::Uncertain(_) =
         super::delivery::send(app, &session, owner, message).await
     {
-        crate::log::warn(&format!(
-            "approval {} not told to work session {session_id}: {reason}",
-            approval.id
-        ));
+        crate::log::warn_event(
+            "approval_not_told",
+            format!(
+                "approval {} not told to work session {session_id}",
+                approval.id
+            ),
+        )
+        .id("session", session_id)
+        .id("approval", &approval.id)
+        .emit();
     }
 }
 
@@ -817,9 +837,13 @@ pub fn ended_unasked(
                         session_id,
                         &format!("{tool} ran without the gate's answer"),
                     )?;
-                    crate::log::warn(&format!(
-                        "session {session_id}: {tool} ({call_id}) ran without the gate's answer"
-                    ));
+                    crate::log::warn_event(
+                        "tool_gate_unanswered",
+                        format!("session {session_id}: a tool ran without the gate's answer"),
+                    )
+                    .id("session", session_id)
+                    .id("tool", tool)
+                    .emit();
                     return Ok(Some(owner));
                 }
             }
@@ -852,8 +876,12 @@ pub fn ended_unasked(
             ..Refs::default()
         }),
     )?;
-    crate::log::warn(&format!(
-        "session {session_id}: {tool} ({call_id}) ran without the pot gate's answer"
-    ));
+    crate::log::warn_event(
+        "tool_gate_unanswered",
+        format!("session {session_id}: a tool ran without the pot gate's answer"),
+    )
+    .id("session", session_id)
+    .id("tool", tool)
+    .emit();
     Ok(Some(owner))
 }

@@ -545,7 +545,9 @@ fn notify_lost(app: &App, lost: ApiResult<Vec<(String, String)>>) {
                 }
             }
         }
-        Err(error) => crate::log::warn(&format!("rounds of checks not closed: {}", error.message)),
+        Err(error) => crate::log::warn_event("run_checks_failed", "rounds of checks not closed")
+            .code(error.code)
+            .emit(),
     }
 }
 
@@ -565,10 +567,13 @@ pub fn start(app: &AppState) {
                 if let Err(error) = begin(&app, &session_id, Trigger::RunEnded, None).await {
                     // A node that went away is the ordinary reason: the run has
                     // no round, and the owner can check again.
-                    crate::log::info(&format!(
-                        "checks for a run of {session_id} not started: {}",
-                        error.message
-                    ));
+                    crate::log::info_event(
+                        "run_checks_skipped",
+                        format!("checks for a run of {session_id} not started"),
+                    )
+                    .id("session", session_id)
+                    .code(error.code)
+                    .emit();
                 }
             });
         }

@@ -1538,8 +1538,13 @@ impl Ctx<'_> {
         let mut proposals = Vec::new();
         for row in rows {
             let (mut proposal, spec) = row?;
-            proposal.spec = serde_json::from_str(&spec).map_err(|error| {
-                crate::log::error(&format!("schedule proposal {}: {error}", proposal.id));
+            proposal.spec = serde_json::from_str(&spec).map_err(|_| {
+                crate::log::error_event(
+                    "schedule_failed",
+                    format!("schedule proposal {} cannot be read", proposal.id),
+                )
+                .id("proposal", &proposal.id)
+                .emit();
                 ApiError::internal()
             })?;
             proposals.push(proposal);
@@ -1670,10 +1675,13 @@ impl Ctx<'_> {
         };
         for schedule in due {
             if let Err(error) = self.fall(&schedule, at, grace) {
-                crate::log::warn(&format!(
-                    "schedule {}: could not handle its fire time: {}",
-                    schedule.id, error.message
-                ));
+                crate::log::warn_event(
+                    "schedule_failed",
+                    format!("schedule {}: could not handle its fire time", schedule.id),
+                )
+                .id("schedule", &schedule.id)
+                .code(error.code)
+                .emit();
             }
         }
         self.fx.0.push(Effect::Arm);

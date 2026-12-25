@@ -99,12 +99,12 @@ fn outcome(
     speaks: &[u64],
 ) -> Result<Option<UpdaterEnvelope>, RefusalCode> {
     let warn = |problem: &str| {
-        crate::log::warn_limited(
-            "updater relay",
-            node,
-            LOG_INTERVAL,
-            &format!("updater relay for node {node:?}: {problem}"),
-        );
+        crate::log::warn_event(
+            "updater_relay_failed",
+            format!("updater relay for node {node:?}: {problem}"),
+        )
+        .id("node", node)
+        .emit_limited("updater relay", node, LOG_INTERVAL);
     };
     let Some(answer) = answer else {
         warn("the coordinator cannot be reached");

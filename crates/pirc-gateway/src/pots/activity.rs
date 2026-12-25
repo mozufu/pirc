@@ -483,13 +483,22 @@ pub fn start(app: &crate::app::AppState) {
         loop {
             interval.tick().await;
             if let Err(error) = sweep(&app.db.lock(), now_ms()) {
-                crate::log::warn(&format!("pot activity retention: {error}"));
+                crate::log::warn_event(
+                    "pot_retention_failed",
+                    format!("pot activity retention: {error}"),
+                )
+                .emit();
             }
             if let Err(error) = super::retire::sweep(&app.db.lock(), now_ms()) {
-                crate::log::warn(&format!("deleted pots' threads retention: {error}"));
+                crate::log::warn_event(
+                    "pot_retention_failed",
+                    format!("deleted pots' threads retention: {error}"),
+                )
+                .emit();
             }
             if let Err(error) = crate::images::sweep(&app.db.lock(), now_ms()) {
-                crate::log::warn(&format!("unused pictures: {error}"));
+                crate::log::warn_event("pot_retention_failed", format!("unused pictures: {error}"))
+                    .emit();
             }
         }
     });

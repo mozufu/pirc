@@ -238,10 +238,10 @@ fn ingest_within(
         Ok(end)
     })?;
     if refused.get() > 0 {
-        crate::log::warn(&format!(
+        crate::log::warn_event("memory_mirror_over_quota", format!(
             "memory mirror: node {node_id} is over its quota ({max_rows} rows, {max_bytes} bytes); {} new records not kept for search",
             refused.get()
-        ));
+        )).id("node", node_id).emit();
     }
     Ok(stored)
 }

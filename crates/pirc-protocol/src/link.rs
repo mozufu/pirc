@@ -376,6 +376,11 @@ pub enum GatewayMessage {
     Request {
         request_id: String,
         data: NodeHttpRequest,
+        /// The client's request id, for the node's log lines only. Absent
+        /// when the Gateway asks on its own; a Node that does not know it
+        /// ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_request: Option<String>,
     },
     TerminalOpen {
         stream_id: String,
@@ -506,6 +511,18 @@ mod tests {
         let without = json!({ "type": "request", "requestId": "r",
             "data": { "method": "GET", "url": "/api/x", "user": "u" } });
         round_trip::<GatewayMessage>(&without).unwrap();
+    }
+
+    #[test]
+    fn the_client_request_of_a_relayed_request_is_optional_and_ignorable() {
+        let mut frame = json!({ "type": "request", "requestId": "r",
+            "data": { "method": "GET", "url": "/api/x", "user": "u" } });
+        round_trip::<GatewayMessage>(&frame).unwrap();
+        frame["clientRequest"] = json!("abcdefgh1234");
+        round_trip::<GatewayMessage>(&frame).unwrap();
+        // As a Node without a field reads a newer Gateway's frame.
+        frame["someLaterField"] = json!("x");
+        serde_json::from_value::<GatewayMessage>(frame).unwrap();
     }
 
     #[test]

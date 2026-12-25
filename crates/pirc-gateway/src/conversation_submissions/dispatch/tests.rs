@@ -329,6 +329,47 @@ async fn stop_before_dispatch_fences_delayed_first_sends_and_allows_explicit_new
     );
 }
 #[tokio::test]
+async fn an_accepted_command_is_logged_with_its_session() {
+    let (app, _dir, session) = ready(false).await;
+    let proof = json!({"operationId":operation(&app),"sessionId":"session-stable","state":"stopped","command":null,"inputHash":null,"stopRequested":true,"stopConfirmed":true});
+    let read_proof = proof.clone();
+    app.nodes.set_test_node(connected(), move |r| {
+        if r.method == HttpMethod::Get {
+            return Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({ "admission": read_proof })),
+            });
+        }
+        let input = r.payload.unwrap();
+        Ok(pirc_protocol::NodeHttpResponse {
+            status: 202,
+            body: Some(json!({"command":{"id":input["commandId"],"status":"accepted"},"initialAdmission":proof})),
+        })
+    });
+    let capture = crate::log::capture();
+    let (code, body) = call(
+        &app,
+        "POST",
+        &format!("/api/sessions/{session}/commands"),
+        Some("alice"),
+        None,
+        Some(json!({"commandId":"command_log_accepted","clientId":"phone","generation":1,"payload":{"type":"stop"}})),
+    )
+    .await;
+    assert_eq!(code, 202, "{body}");
+    let lines: Vec<serde_json::Value> = capture
+        .lines()
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|line: &serde_json::Value| line["command"] == "command_log_accepted")
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["event"], "command_accepted");
+    assert_eq!(lines[0]["session"], session.as_str());
+    assert_eq!(lines[0]["type"], "stop");
+    assert!(lines[0]["request"].is_string() && lines[0]["nodeSession"].is_string());
+}
+#[tokio::test]
 async fn owner_hidden_receipts_and_deletion_never_revive_an_initial_command() {
     let (app, _dir, session) = ready(false).await;
     let send = reserve(&app, &identity(), "draft-1", &control())

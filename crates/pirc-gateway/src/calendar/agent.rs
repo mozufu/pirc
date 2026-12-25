@@ -593,10 +593,12 @@ fn proposal_rows(conn: &Connection, session_id: &str, at: i64) -> ApiResult<Vec<
 /// Pending proposals projected as ordinary chat confirmations.
 pub fn pending_interactions(app: &App, session_id: &str) -> Vec<Value> {
     if let Err(error) = sweep_expired(app, now_ms()) {
-        crate::log::warn(&format!(
-            "calendar proposals: expiry scan failed: {}",
-            error.message
-        ));
+        crate::log::warn_event(
+            "calendar_scan_failed",
+            "calendar proposals: expiry scan failed",
+        )
+        .code(error.code)
+        .emit();
     }
     let conn = app.db.lock();
     proposal_rows(&conn, session_id, now_ms())

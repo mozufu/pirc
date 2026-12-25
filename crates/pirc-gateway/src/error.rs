@@ -96,6 +96,10 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// The code of a failed reply's body, kept beside it for the log.
+#[derive(Clone, Debug)]
+pub struct ErrorCode(pub String);
+
 /// A JSON reply with Fastify's `content-type`.
 pub fn json_response(status: u16, body: &Value) -> Response {
     let mut response = body.to_string().into_response();
@@ -104,6 +108,13 @@ pub fn json_response(status: u16, body: &Value) -> Response {
         header::CONTENT_TYPE,
         HeaderValue::from_static(JSON_CONTENT_TYPE),
     );
+    if status >= 400
+        && let Some(code) = body["error"]["code"]
+            .as_str()
+            .or_else(|| body["code"].as_str())
+    {
+        response.extensions_mut().insert(ErrorCode(code.to_owned()));
+    }
     response
 }
 

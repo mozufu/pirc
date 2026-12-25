@@ -329,6 +329,8 @@ struct State {
     /// last was while connected (P77). The ones not in `connections` are
     /// listed offline.
     seen: HashMap<String, OfflineNode>,
+    /// When each node's link was last lost, until it registers again.
+    lost: HashMap<String, Instant>,
     #[cfg(test)]
     test_connections: HashMap<String, ConnectedNode>,
     #[cfg(test)]
@@ -764,7 +766,13 @@ impl NodeRegistry {
             if connection.is_some_and(|expected| expected.0 != link.id) {
                 return Err(connection_changed());
             }
-            let frame = json!({ "type": kind, "requestId": request_id, "data": data });
+            let mut frame = json!({ "type": kind, "requestId": request_id, "data": data });
+            // Beside `data`, for the Node's lines about a client's request.
+            if kind == "request"
+                && let Some(client) = crate::log::current_request()
+            {
+                frame["clientRequest"] = json!(&*client);
+            }
             if let Err(failure) = link.send(&frame, 0) {
                 return Err(match failure {
                     SendFailure::TooLarge => ApiError::new(
@@ -1386,15 +1394,20 @@ impl LinkSession {
             ),
             None => "it announces no updater envelope, so no update-only link".to_owned(),
         };
-        crate::log::warn_limited(
-            "node protocol",
-            &self.node_id,
-            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
-            &format!(
+        crate::log::warn_event(
+            "node_refused",
+            format!(
                 "refused node {:?}: {mismatch}; closed with {PROTOCOL_MISMATCH_CLOSE}; {hint}. \
                  Update this node by hand together with the gateway (docs/deploy/upgrades.md)",
                 self.node_id
             ),
+        )
+        .id("node", &self.node_id)
+        .field("code", "node_protocol_mismatch")
+        .emit_limited(
+            "node protocol",
+            &self.node_id,
+            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
         );
         self.close(PROTOCOL_MISMATCH_CLOSE, mismatch);
     }
@@ -1455,30 +1468,35 @@ impl LinkSession {
             "envelope": version,
             "nodeProtocol": NODE_PROTOCOL_VERSION,
         }));
-        crate::log::warn_limited(
-            "update-only link",
-            &self.node_id,
-            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
-            &format!(
+        crate::log::warn_event(
+            "node_link_update_only",
+            format!(
                 "node {:?} speaks node protocol {} and this gateway {NODE_PROTOCOL_VERSION}: its \
                  link is update-only (updater envelope {version}); no work is dispatched to it \
                  until it runs the same node protocol",
                 self.node_id,
                 protocol.map_or_else(|| "1".to_owned(), |protocol| protocol.to_string()),
             ),
+        )
+        .id("node", &self.node_id)
+        .emit_limited(
+            "update-only link",
+            &self.node_id,
+            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
         );
         self.app.updates_changed();
     }
 
     /// A node that registers replaces its earlier links: the ordinary one,
     /// with the disconnect events its clients see, and an update-only one.
-    fn replace_previous_links(&self) {
+    fn replace_previous_links(&self) -> bool {
         let registry = &self.app.nodes;
         let previous = registry
             .lock()
             .connections
             .get(&self.node_id)
             .map(|c| c.link.clone());
+        let replaced = previous.is_some();
         if let Some(previous) = previous {
             self.app.on_node_disconnect(&self.node_id);
             previous.close(4000, "replaced by new connection");
@@ -1494,6 +1512,29 @@ impl LinkSession {
         if let Some(previous) = update_only {
             previous.link.close(4000, "replaced by new connection");
         }
+        replaced
+    }
+
+    /// The line of a registered link: restored after a loss (with how long
+    /// the node was away), in place of one still open, or the first.
+    fn report_link(&self, replaced: bool) {
+        let away = self
+            .app
+            .nodes
+            .lock()
+            .lost
+            .remove(&self.node_id)
+            .map(|lost| lost.elapsed());
+        let line = match away {
+            Some(away) => crate::log::info_event("node_link_restored", "a node link was restored")
+                .duration(away),
+            None if replaced => crate::log::warn_event(
+                "node_link_replaced",
+                "a node opened a new link while its earlier one was still open",
+            ),
+            None => crate::log::info_event("node_link_connected", "a node connected"),
+        };
+        line.id("node", &self.node_id).emit();
     }
 
     /// Keep what a refused node said about itself, to name it on the updates
@@ -1572,14 +1613,21 @@ impl LinkSession {
             other => {
                 if !self.ignored {
                     self.ignored = true;
-                    crate::log::warn(&format!(
-                        "node {:?} sent {} on an update-only link; ignored (only updater messages are carried)",
-                        self.node_id,
-                        other.map_or_else(
-                            || "a frame without a type".to_owned(),
-                            |t| format!("{t:?}")
+                    // The frame's type is the node's text: not repeated.
+                    crate::log::warn_event(
+                        "node_frame_ignored",
+                        format!(
+                            "node {:?} sent {} on an update-only link; ignored (only updater messages are carried)",
+                            self.node_id,
+                            if other.is_some() {
+                                "another frame"
+                            } else {
+                                "a frame without a type"
+                            },
                         ),
-                    ));
+                    )
+                    .id("node", &self.node_id)
+                    .emit();
                 }
             }
         }
@@ -1700,7 +1748,7 @@ impl LinkSession {
             let mut state = registry.lock();
             state.pending_registrations = state.pending_registrations.saturating_sub(1);
         }
-        self.replace_previous_links();
+        let replaced = self.replace_previous_links();
         registry.lock().refused.remove(&self.node_id);
         self.touch(true);
         let stamp = now_ms();
@@ -1739,6 +1787,7 @@ impl LinkSession {
                 },
             );
         }
+        self.report_link(replaced);
         self.app.on_node_register(&node);
         // The Node gates and confines every pot work it hosts, also ones it
         // has no record of.
@@ -1916,18 +1965,29 @@ impl LinkSession {
             }
             return;
         }
-        let current = {
+        let (current, connected_at) = {
             let mut state = registry.lock();
             let current = state
                 .connections
                 .get(&self.node_id)
                 .is_some_and(|connection| connection.link.id == self.link.id);
+            let mut connected_at = None;
             if current {
-                state.connections.remove(&self.node_id);
+                connected_at = state
+                    .connections
+                    .remove(&self.node_id)
+                    .map(|connection| connection.node.connected_at);
+                state.lost.insert(self.node_id.clone(), Instant::now());
             }
-            current
+            (current, connected_at)
         };
         if current {
+            let connected =
+                connected_at.map_or(0, |at| u64::try_from(now_ms() - at).unwrap_or_default());
+            crate::log::warn_event("node_link_lost", "a node link was lost")
+                .id("node", &self.node_id)
+                .field("durationMs", connected)
+                .emit();
             registry.fail_node(&self.node_id);
             self.app.on_node_disconnect(&self.node_id);
         }
@@ -2279,6 +2339,38 @@ pub(crate) enum Charged {
     TimedOut,
 }
 
+/// The line of a model request that failed or timed out.
+fn model_request_line(
+    app: &AppState,
+    node_id: &str,
+    node_session: &str,
+    request: &InferenceRequest,
+    started: Instant,
+    timed_out: bool,
+) -> crate::log::Line {
+    let session: Option<String> = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT id FROM sessions WHERE node_id=?1 AND pi_session_id=?2",
+            [node_id, node_session],
+            |row| row.get(0),
+        )
+        .ok();
+    let line = if timed_out {
+        crate::log::warn_event("model_request_timed_out", "a model request timed out")
+    } else {
+        crate::log::warn_event("model_request_failed", "a model request failed")
+    };
+    line.id("node", node_id)
+        .maybe_id("session", session)
+        .id("nodeSession", node_session)
+        .name("provider", &request.provider_name)
+        .name("model", &request.model_id)
+        .field("purpose", request.purpose.as_str())
+        .duration(started.elapsed())
+}
+
 /// Run `request`, already admitted with `reservation`
 /// ([`crate::usage::admission::begin`]), for Node session `node_session`,
 /// within `timeout` ([`INFERENCE_TIMEOUT`] for an agent's request), and
@@ -2297,6 +2389,7 @@ pub(crate) async fn run_charged(
     stopped: impl std::future::Future<Output = ()>,
     timeout: Duration,
 ) -> Charged {
+    let started = Instant::now();
     let run = app
         .inference
         .run(app.backends.as_ref(), request, node_id, on_delta);
@@ -2312,22 +2405,23 @@ pub(crate) async fn run_charged(
                 crate::usage::admission::finish(app, reservation, &message);
             }
             if message.stop_reason == pirc_protocol::StopReason::Error {
-                // Already a fixed classification (status included when
-                // known), never an upstream body.
-                crate::log::warn(&format!(
-                    "inference for node {node_id} failed: {}/{}: {}",
-                    request.provider_name,
-                    request.model_id,
-                    message.error_message.as_deref().unwrap_or("no error message")
-                ));
+                // The class of the error, never its text.
+                let (code, status) = crate::log::model_error_class(
+                    message.error_message.as_deref().unwrap_or_default(),
+                );
+                let line = model_request_line(app, node_id, node_session, request, started, false)
+                    .code(code);
+                match status {
+                    Some(status) => line.field("status", status).emit(),
+                    None => line.emit(),
+                }
             }
             Charged::Answered(Box::new(message))
         }
         () = tokio::time::sleep(timeout) => {
-            crate::log::warn(&format!(
-                "inference for node {node_id} timed out: {}/{}",
-                request.provider_name, request.model_id
-            ));
+            model_request_line(app, node_id, node_session, request, started, true)
+                .code("timeout")
+                .emit();
             crate::usage::admission::keep_unknown(app, reservation);
             Charged::TimedOut
         }

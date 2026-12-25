@@ -179,18 +179,27 @@ impl App {
                     crate::log::warn(&warning.to_string());
                 }
                 if let Err(error) = self.replace_catalog(catalog) {
-                    crate::log::error(&format!(
-                        "mode policy persistence failed; keeping previous catalog: {error}"
-                    ));
+                    crate::log::error_event(
+                        "mode_catalog_failed",
+                        format!(
+                            "mode policy persistence failed; keeping previous catalog: {error}"
+                        ),
+                    )
+                    .emit();
                     return;
                 }
                 self.nodes
                     .broadcast(&serde_json::json!({"type":"modes", "modes":self.public_modes()}));
                 self.directory_changed();
             }
-            Err(error) => crate::log::error(&format!(
-                "modes reload failed; keeping previous catalog: {error}"
-            )),
+            Err(error) => crate::log::error_event(
+                "mode_catalog_failed",
+                format!(
+                    "modes reload failed; keeping previous catalog: {}",
+                    crate::log::without_values(&error.to_string())
+                ),
+            )
+            .emit(),
         }
     }
 
@@ -298,9 +307,14 @@ impl App {
                 self.warn_refused_models();
             }
             // The same message a bad file stops the gateway with at startup.
-            Err(error) => crate::log::error(&format!(
-                "models reload failed; keeping the previous providers: {error}"
-            )),
+            Err(error) => crate::log::error_event(
+                "models_reload_failed",
+                format!(
+                    "models reload failed; keeping the previous providers: {}",
+                    crate::log::without_values(&error)
+                ),
+            )
+            .emit(),
         }
     }
 
@@ -536,9 +550,11 @@ pub fn router(app: AppState) -> Router {
         .layer(middleware::from_fn(crate::features::no_store))
         // Outside `no_store`: Fastify's router refused before any scope's hooks.
         .layer(middleware::from_fn(param_length))
-        .layer(middleware::from_fn(detach))
-        // Outermost: every reply, including those of the layers above.
+        // Every reply, including those of the layers above.
         .layer(middleware::from_fn(crate::response_types::guard))
+        // Outermost: the request id, the failure line, and a handler that
+        // runs to its end.
+        .layer(middleware::from_fn(crate::request_log::layer))
         .with_state(app)
 }
 
@@ -700,16 +716,6 @@ async fn param_length(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
-/// Fastify ran a handler to its end even when the client went away (a
-/// relayed command still records its outcome). Handlers run in their own
-/// task, so a dropped connection does not cancel them halfway.
-async fn detach(request: Request, next: Next) -> Response {
-    match tokio::spawn(next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => ApiError::internal().into_response(),
-    }
-}
-
 /// The `Upgrade` header as the TS gateway saw it (duplicates joined).
 fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
     auth::header(headers, header::UPGRADE.as_str())
@@ -797,7 +803,11 @@ async fn authenticate(
                 return error.into_response();
             }
             request.extensions_mut().insert(identity);
-            next.run(request).await
+            let mut response = next.run(request).await;
+            response
+                .extensions_mut()
+                .insert(crate::request_log::Authenticated);
+            response
         }
         Err(error) => error.into_response(),
     }

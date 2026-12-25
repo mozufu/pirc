@@ -733,15 +733,16 @@ fn log_refused_node(node_id: Option<&str>) {
         Some(id) => format!("{:?}", id.chars().take(64).collect::<String>()),
         None => "(none)".to_owned(),
     };
-    crate::log::warn_limited(
-        "node credentials",
-        &shown,
-        REFUSED_NODE_LOG_INTERVAL,
-        &format!(
+    crate::log::warn_event(
+            "node_refused",
+            format!(
             "refused a node connection: no PIRC_NODE_TOKENS entry matches node id {shown} and its token \
              (answered 401 before any upgrade; the same refusal is logged once a minute)"
         ),
-    );
+        )
+        .id("node", &shown)
+        .code("invalid_node_credentials")
+        .emit_limited("node credentials", &shown, REFUSED_NODE_LOG_INTERVAL);
 }
 
 pub async fn node_connect(

@@ -220,10 +220,16 @@ fn response(remote: NodeHttpResponse, stage: &str) -> ApiResult<Value> {
                 code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
             })
             .unwrap_or("unclassified");
-        crate::log::warn(&format!(
-            "First-message {stage} refused: Node status {}, code {code}",
-            remote.status
-        ));
+        crate::log::warn_event(
+            "first_message_stage_refused",
+            format!(
+                "First-message {stage} refused: Node status {}, code {code}",
+                remote.status
+            ),
+        )
+        .field("status", remote.status)
+        .code(code)
+        .emit();
         return Err(ApiError::new(
             if remote.status == 404 {
                 409

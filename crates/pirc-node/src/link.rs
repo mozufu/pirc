@@ -870,6 +870,7 @@ fn within_limits(message: &GatewayMessage) -> bool {
         GatewayMessage::Request {
             request_id: id,
             data,
+            ..
         } => {
             request_id(id)
                 && data.url.starts_with("/api/")
@@ -992,7 +993,9 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
                 providers.join(", ")
             ));
         }
-        GatewayMessage::Request { request_id, data } => {
+        GatewayMessage::Request {
+            request_id, data, ..
+        } => {
             let node = node.clone();
             tokio::spawn(async move {
                 let data = node.router.handle(&node, data).await;

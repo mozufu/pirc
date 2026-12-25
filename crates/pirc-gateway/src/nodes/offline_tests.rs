@@ -242,6 +242,29 @@ async fn every_user_sees_the_same_offline_nodes() {
 }
 
 #[tokio::test]
+async fn a_lost_and_a_restored_link_are_logged_with_the_node() {
+    let (app, _dir) = app();
+    let capture = crate::log::capture();
+    connect(&app, "dropped", "node", None).closed();
+    let _again = connect(&app, "dropped", "node", None);
+    let lines: Vec<Value> = capture
+        .lines()
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["node"] == "dropped")
+        .collect();
+    for event in [
+        "node_link_connected",
+        "node_link_lost",
+        "node_link_restored",
+    ] {
+        let line = lines.iter().find(|line| line["event"] == event);
+        let line = line.unwrap_or_else(|| panic!("no {event}: {lines:?}"));
+        assert!(event == "node_link_connected" || line["durationMs"].is_u64());
+    }
+}
+
+#[tokio::test]
 async fn a_node_replaced_by_a_new_link_is_never_listed_offline() {
     let (app, _dir) = app();
     let old = connect(&app, "kept", "node", None);

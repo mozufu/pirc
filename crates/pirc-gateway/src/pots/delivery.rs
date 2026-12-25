@@ -96,7 +96,9 @@ pub async fn tell_pot_works(app: &App, node_id: &str) {
     let works = match works_on(&app.db.lock(), node_id) {
         Ok(works) => works,
         Err(error) => {
-            crate::log::warn(&format!("pot works on {node_id}: {error}"));
+            crate::log::warn_event("node_not_told", format!("pot works on {node_id}: {error}"))
+                .id("node", node_id)
+                .emit();
             return;
         }
     };
@@ -117,14 +119,23 @@ pub async fn tell_pot_works(app: &App, node_id: &str) {
         };
         let failure = match app.nodes.request(node_id, request).await {
             Ok(response) if response.status < 400 => None,
-            Ok(response) => Some(format!("{node_id} answered {}", response.status)),
-            Err(error) => Some(error.message),
+            Ok(response) => Some((Some(response.status), None)),
+            Err(error) => Some((None, Some(error.code))),
         };
-        if let Some(reason) = failure {
-            crate::log::warn(&format!(
-                "pot work session {} not told to {node_id}: {reason}",
-                work.session_id
-            ));
+        if let Some((status, code)) = failure {
+            let mut line = crate::log::warn_event(
+                "node_not_told",
+                format!("pot work session {} not told to {node_id}", work.session_id),
+            )
+            .id("session", &work.session_id)
+            .id("node", node_id);
+            if let Some(status) = status {
+                line = line.field("status", status);
+            }
+            if let Some(code) = code {
+                line = line.code(code);
+            }
+            line.emit();
         }
     }
 }

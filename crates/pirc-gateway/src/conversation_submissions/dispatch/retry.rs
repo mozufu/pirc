@@ -138,6 +138,22 @@ pub(super) async fn retry(
     Path(op): Path<String>,
     ReqBody(body): ReqBody,
 ) -> ApiResult<axum::Json<Value>> {
+    let result = resubmit(
+        State(app.clone()),
+        Extension(identity.clone()),
+        Path(op.clone()),
+        ReqBody(body),
+    )
+    .await;
+    report_first_message(&app, &identity, &op, &result);
+    result
+}
+async fn resubmit(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(op): Path<String>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
     if !valid_id(&op) {
         return Err(ApiError::invalid_input());
     }

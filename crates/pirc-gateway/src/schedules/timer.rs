@@ -99,17 +99,18 @@ pub fn start(app: &AppState) {
 
 fn sweep(app: &AppState) {
     if let Err(error) = with(app, |ctx| ctx.sweep()) {
-        crate::log::warn(&format!(
-            "schedule proposals: sweep failed: {}",
-            error.message
-        ));
+        crate::log::warn_event("schedule_failed", "schedule proposals: sweep failed")
+            .code(error.code)
+            .emit();
     }
 }
 
 /// Handle every schedule that is due now.
 pub(super) fn tick(app: &AppState) {
     if let Err(error) = with(app, |ctx| ctx.tick(DEFAULT_GRACE_MS)) {
-        crate::log::warn(&format!("schedules: tick failed: {}", error.message));
+        crate::log::warn_event("schedule_failed", "schedules: tick failed")
+            .code(error.code)
+            .emit();
     }
 }
 
@@ -118,10 +119,12 @@ pub(super) fn tick(app: &AppState) {
 pub fn release_held(app: &AppState, since: i64) {
     let held = (now_ms() - since).max(0);
     if let Err(error) = with(app, |ctx| ctx.tick(DEFAULT_GRACE_MS.saturating_add(held))) {
-        crate::log::warn(&format!(
-            "schedules: after the update drain: {}",
-            error.message
-        ));
+        crate::log::warn_event(
+            "schedule_failed",
+            "schedules: after the update drain failed",
+        )
+        .code(error.code)
+        .emit();
     }
     arm(app);
 }
@@ -236,10 +239,13 @@ pub(super) async fn dispatch(app: AppState, schedule: Schedule, run: Run, worksp
             )
         });
         if let Err(error) = failed {
-            crate::log::warn(&format!(
-                "scheduled run {}: could not record its failure: {}",
-                run.id, error.message
-            ));
+            crate::log::warn_event(
+                "schedule_failed",
+                format!("scheduled run {}: could not record its failure", run.id),
+            )
+            .id("run", &run.id)
+            .code(error.code)
+            .emit();
         }
     }
 }
@@ -264,8 +270,14 @@ fn schedule_check(app: &AppState, runtime: &Arc<Runtime>, id: String) {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&id);
-        if let Err(message) = check(&app, &id).await {
-            crate::log::warn(&format!("scheduled run {id}: check failed: {message}"));
+        if let Err(code) = check(&app, &id).await {
+            crate::log::warn_event(
+                "scheduled_check_failed",
+                format!("scheduled run {id}: check failed"),
+            )
+            .id("run", &id)
+            .code(&code)
+            .emit();
         }
     });
 }
@@ -285,7 +297,7 @@ pub(super) async fn check(app: &AppState, id: &str) -> Result<(), String> {
         let session = ctx.conn.get_session(&session_id)?;
         Ok(Some((run, session)))
     })
-    .map_err(|error| error.message)?;
+    .map_err(|error| error.code)?;
     let Some((run, session)) = found else {
         return Ok(());
     };
@@ -303,7 +315,7 @@ pub(super) async fn check(app: &AppState, id: &str) -> Result<(), String> {
         },
     )
     .await
-    .map_err(|failure| failure.0)?;
+    .map_err(|_| "node_request_failed".to_owned())?;
     let outcome: ApiResult<()> = with(app, |ctx| match progress {
         Progress::Dropped => ctx.finish(
             id,

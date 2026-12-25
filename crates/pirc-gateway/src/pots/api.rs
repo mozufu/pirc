@@ -979,7 +979,13 @@ async fn delete_pot_session(app: &AppState, owner: &str, session_id: &str) {
         Err(_) => return,
     };
     if let Err(error) = app.db.lock().begin_session_deletion(session_id, owner) {
-        crate::log::warn(&format!("pot session {session_id}: {}", error.message));
+        crate::log::warn_event(
+            "pot_session_delete_failed",
+            format!("pot session {session_id} was not deleted"),
+        )
+        .id("session", session_id)
+        .code(error.code)
+        .emit();
         return;
     }
     let (Some(node), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
@@ -997,8 +1003,15 @@ async fn delete_pot_session(app: &AppState, owner: &str, session_id: &str) {
         None,
     )
     .await;
-    if let Err(failure) = deleted {
-        crate::log::warn(&format!("pot session {session_id}: {}", failure.0));
+    if deleted.is_err() {
+        crate::log::warn_event(
+            "pot_session_delete_failed",
+            format!("pot session {session_id} was not deleted on its node"),
+        )
+        .id("session", session_id)
+        .id("node", node)
+        .code("node_request_failed")
+        .emit();
         return;
     }
     let conn = app.db.lock();
@@ -1007,7 +1020,13 @@ async fn delete_pot_session(app: &AppState, owner: &str, session_id: &str) {
         conn.finish_session_deletion(session_id)
     });
     if let Err(error) = finished {
-        crate::log::warn(&format!("pot session {session_id}: {}", error.message));
+        crate::log::warn_event(
+            "pot_session_delete_failed",
+            format!("pot session {session_id} was not deleted"),
+        )
+        .id("session", session_id)
+        .code(error.code)
+        .emit();
     }
     app.events.forget(session_id);
     app.sessions_changed(Some(owner));
@@ -1182,7 +1201,10 @@ async fn stop_reply(
     // the pot that decides a round's end.
     let reply = if send {
         if let Err(error) = super::runtime::check(&app, &identity.user, &found.pot_id).await {
-            crate::log::warn(&format!("pot {}: {}", found.pot_id, error.message));
+            crate::log::warn_event("pot_failed", format!("pot {}: a step failed", found.pot_id))
+                .id("pot", &found.pot_id)
+                .code(error.code)
+                .emit();
         }
         super::replies::get(&app.db.lock(), &identity.user, &thread, &reply)?
     } else {

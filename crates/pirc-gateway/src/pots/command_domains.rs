@@ -231,10 +231,13 @@ async fn tell(app: &AppState, node_id: &str, owner: &str) -> Option<Behind> {
     let setting = match setting {
         Ok(setting) => setting,
         Err(error) => {
-            crate::log::warn(&format!(
-                "command domains not told to {node_id}: {}",
-                error.message
-            ));
+            crate::log::warn_event(
+                "node_not_told",
+                format!("command domains not told to {node_id}"),
+            )
+            .id("node", node_id)
+            .code(error.code)
+            .emit();
             return Some(Behind::Unconfirmed);
         }
     };
@@ -263,17 +266,26 @@ async fn tell(app: &AppState, node_id: &str, owner: &str) -> Option<Behind> {
         // A Node from before the list: it applies only its configuration.
         Ok(response) if response.status == 404 => Some(Behind::Outdated),
         Ok(response) => {
-            crate::log::warn(&format!(
-                "command domains not told to {node_id}: it answered {}",
-                response.status
-            ));
+            crate::log::warn_event(
+                "node_not_told",
+                format!(
+                    "command domains not told to {node_id}: it answered {}",
+                    response.status
+                ),
+            )
+            .id("node", node_id)
+            .field("status", response.status)
+            .emit();
             Some(Behind::Unconfirmed)
         }
         Err(error) => {
-            crate::log::warn(&format!(
-                "command domains not told to {node_id}: {}",
-                error.message
-            ));
+            crate::log::warn_event(
+                "node_not_told",
+                format!("command domains not told to {node_id}"),
+            )
+            .id("node", node_id)
+            .code(error.code)
+            .emit();
             Some(Behind::Unconfirmed)
         }
     };
@@ -344,7 +356,12 @@ pub async fn tell_node(app: &AppState, node_id: &str) {
     let owners = match owners(app) {
         Ok(owners) => owners,
         Err(error) => {
-            crate::log::warn(&format!("command domains not told to {node_id}: {error}"));
+            crate::log::warn_event(
+                "node_not_told",
+                format!("command domains not told to {node_id}: {error}"),
+            )
+            .id("node", node_id)
+            .emit();
             return;
         }
     };

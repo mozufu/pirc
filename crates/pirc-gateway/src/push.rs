@@ -1039,7 +1039,11 @@ impl Push {
             let rows = match rows {
                 Ok(rows) => rows,
                 Err(error) => {
-                    crate::log::warn(&format!("push: cannot read subscriptions: {error}"));
+                    crate::log::warn_event(
+                        "push_failed",
+                        format!("push: cannot read subscriptions: {error}"),
+                    )
+                    .emit();
                     return 0;
                 }
             };
@@ -1155,10 +1159,11 @@ impl Push {
             params![row.id, MAX_FAILURES],
         );
         drop(conn);
-        crate::log::warn(&format!(
-            "push to {} failed: {failure}",
-            host_of(&row.endpoint)
-        ));
+        crate::log::warn_event(
+            "push_failed",
+            format!("push to {} failed: {failure}", host_of(&row.endpoint)),
+        )
+        .emit();
         false
     }
 }
@@ -1192,7 +1197,7 @@ fn state(app: &App) -> Result<Arc<Push>, String> {
 
 fn push_of(app: &App) -> ApiResult<Arc<Push>> {
     state(app).map_err(|error| {
-        crate::log::error(&format!("push: {error}"));
+        crate::log::error_event("push_failed", format!("push: {error}")).emit();
         ApiError::internal()
     })
 }

@@ -44,18 +44,19 @@ struct Due {
 
 fn tick(app: &AppState) {
     if let Err(error) = super::agent::sweep_expired(app, now_ms()) {
-        crate::log::warn(&format!(
-            "calendar proposals: expiry scan failed: {}",
-            error.message
-        ));
+        crate::log::warn_event(
+            "calendar_scan_failed",
+            "calendar proposals: expiry scan failed",
+        )
+        .code(error.code)
+        .emit();
     }
     let due = match collect_due(app, now_ms()) {
         Ok(due) => due,
         Err(error) => {
-            crate::log::warn(&format!(
-                "calendar reminders: scan failed: {}",
-                error.message
-            ));
+            crate::log::warn_event("calendar_scan_failed", "calendar reminders: scan failed")
+                .code(error.code)
+                .emit();
             return;
         }
     };

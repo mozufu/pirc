@@ -1144,7 +1144,9 @@ pub fn post_pot(
         && matches!(thread.kind.as_str(), "direct" | "group")
         && let Err(error) = super::guard::progress(conn, root_id, from, "message")
     {
-        crate::log::warn(&format!("loop guard progress: {}", error.message));
+        crate::log::warn_event("loop_guard_failed", "loop guard progress failed")
+            .code(error.code)
+            .emit();
     }
     let preview: String = message
         .body
@@ -1220,7 +1222,9 @@ pub fn post_pot(
             && thread.kind == "pot_dm"
             && let Err(error) = super::guard::note_message(conn, root_id, from, &pot, &purpose)
         {
-            crate::log::warn(&format!("loop guard message: {}", error.message));
+            crate::log::warn_event("loop_guard_failed", "loop guard message failed")
+                .code(error.code)
+                .emit();
         }
         let text = wake_text(conn, owner, &thread, &author, &message.body);
         let source = if thread.kind == "group" {
@@ -1501,7 +1505,9 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
             }
         };
         if let Err(error) = result {
-            crate::log::warn(&format!("loop guard reply: {}", error.message));
+            crate::log::warn_event("loop_guard_failed", "loop guard reply failed")
+                .code(error.code)
+                .emit();
         }
     }
     Ok(Some(message))

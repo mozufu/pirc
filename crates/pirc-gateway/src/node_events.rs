@@ -171,7 +171,13 @@ impl App {
                 })
         };
         if let Err(error) = synced {
-            crate::log::error(&format!("workspace sync of {}: {error}", node.id));
+            crate::log::error_event(
+                "workspace_sync_failed",
+                format!("workspace sync of {} failed", node.id),
+            )
+            .id("node", &node.id)
+            .code(error.code)
+            .emit();
         }
         self.directory_changed();
         // `/api/updates` lists the nodes and the versions they reported.
@@ -366,10 +372,13 @@ impl App {
                     self.activity_changed(&owner);
                 }
             }
-            Err(error) => crate::log::warn(&format!(
-                "node {node_id} trust after {when}: {}",
-                error.message
-            )),
+            Err(error) => crate::log::warn_event(
+                "node_trust_failed",
+                format!("node {node_id} trust after {when} failed"),
+            )
+            .id("node", node_id)
+            .code(error.code)
+            .emit(),
         }
     }
 
@@ -418,10 +427,13 @@ impl App {
             }
             if finished && let Err(error) = crate::pots::roots::work_run_finished(&conn, session_id)
             {
-                crate::log::warn(&format!(
-                    "loop guard work progress for {session_id}: {}",
-                    error.message
-                ));
+                crate::log::warn_event(
+                    "loop_guard_failed",
+                    format!("loop guard work progress for {session_id} failed"),
+                )
+                .id("session", session_id)
+                .code(error.code)
+                .emit();
             }
             if let Ok(session) = conn.get_session(session_id)
                 && let Some(owner) = session.owner_user

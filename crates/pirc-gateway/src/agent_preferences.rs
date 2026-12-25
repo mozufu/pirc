@@ -153,7 +153,9 @@ async fn change(
         preferences.compaction_percent = percent;
     }
     write(&app.config.state_dir, preferences).map_err(|error| {
-        crate::log::error(&format!("cannot save {FILE}: {error}"));
+        crate::log::error_event("preferences_save_failed", format!("cannot save {FILE}"))
+            .code(crate::log::io_code(&error))
+            .emit();
         ApiError::new(500, "node_error", "Unable to save the preferences")
     })?;
     // Running agents keep what they started with; requests in flight go on.

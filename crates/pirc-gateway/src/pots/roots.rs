@@ -472,7 +472,12 @@ pub fn release(
     held_tokens: i64,
 ) {
     if let Err(error) = settle(conn, reservation_id, root_id, held_money, held_tokens, 0, 0) {
-        crate::log::warn(&format!("root {root_id} reservation: {error}"));
+        crate::log::warn_event(
+            "budget_record_failed",
+            format!("root {root_id} reservation: {error}"),
+        )
+        .id("root", root_id)
+        .emit();
     }
 }
 

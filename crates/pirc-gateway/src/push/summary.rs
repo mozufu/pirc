@@ -41,7 +41,11 @@ impl Push {
             let rows = match rows {
                 Ok(rows) => rows,
                 Err(error) => {
-                    crate::log::warn(&format!("push: cannot read subscriptions: {error}"));
+                    crate::log::warn_event(
+                        "push_failed",
+                        format!("push: cannot read subscriptions: {error}"),
+                    )
+                    .emit();
                     return 0;
                 }
             };
@@ -69,7 +73,11 @@ impl Push {
                     }
                     Ok(items) => due.push((row, items)),
                     Err(error) => {
-                        crate::log::warn(&format!("push: cannot read a summary: {error}"));
+                        crate::log::warn_event(
+                            "push_failed",
+                            format!("push: cannot read a summary: {error}"),
+                        )
+                        .emit();
                     }
                 }
             }
@@ -99,7 +107,11 @@ impl Push {
             };
             sent += 1;
             if let Err(error) = settle(&self.db.lock(), &id, last, now, revision) {
-                crate::log::warn(&format!("push: cannot settle a summary: {error}"));
+                crate::log::warn_event(
+                    "push_failed",
+                    format!("push: cannot settle a summary: {error}"),
+                )
+                .emit();
             }
         }
         sent
@@ -132,9 +144,11 @@ pub(super) fn keep_for_summary(
             )
         });
     if let Err(error) = kept {
-        crate::log::warn(&format!(
-            "push: cannot keep an item for the summary: {error}"
-        ));
+        crate::log::warn_event(
+            "push_failed",
+            format!("push: cannot keep an item for the summary: {error}"),
+        )
+        .emit();
     }
 }
 

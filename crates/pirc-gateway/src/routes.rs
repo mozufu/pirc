@@ -899,7 +899,119 @@ fn command_payload(mut payload: Map<String, Value>) -> Result<Map<String, Value>
     Ok(payload)
 }
 
+/// The command types a line may name (the node's `commandPayload` union):
+/// any other `type` is a text the caller chose.
+const COMMAND_TYPES: [&str; 12] = [
+    "prompt",
+    "steer",
+    "follow_up",
+    "edit_message",
+    "switch_branch",
+    "stop",
+    "stop_transition",
+    "clear_queue",
+    "send_now",
+    "set_model",
+    "set_thinking",
+    "set_approval_mode",
+];
+
+/// `POST /api/sessions/{id}/commands`: handled, then one line that links the
+/// request, the command and the session, however it ended.
 pub async fn command(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(session_id): Path<String>,
+    ReqBody(body): ReqBody,
+) -> Handled {
+    let named = body.json().map(|body| {
+        let id = body["commandId"].as_str().map(str::to_owned);
+        let kind = COMMAND_TYPES
+            .into_iter()
+            .find(|kind| body["payload"]["type"] == *kind);
+        (id, kind)
+    });
+    let (command_id, kind) = named.unwrap_or_default();
+    let result = submit_command(
+        State(app.clone()),
+        Extension(identity.clone()),
+        Path(session_id.clone()),
+        ReqBody(body),
+    )
+    .await;
+    report_command(
+        &app,
+        &identity,
+        &session_id,
+        command_id.as_deref(),
+        kind,
+        &result,
+    );
+    result
+}
+
+fn report_command(
+    app: &AppState,
+    identity: &Identity,
+    session_id: &str,
+    command_id: Option<&str>,
+    kind: Option<&'static str>,
+    result: &Handled,
+) {
+    let (status, code) = match result {
+        Ok(response) => (response.status().as_u16(), error_code(response)),
+        Err(Fail::Api(error)) => (error.status, Some(error.code.to_owned())),
+        Err(Fail::Reply(response)) => (response.status().as_u16(), error_code(response)),
+    };
+    let (node, remote, stored) = {
+        let db = app.db.lock();
+        let session = db
+            .get_session(session_id)
+            .ok()
+            .filter(|session| session.owner_user.as_deref() == Some(identity.user.as_str()));
+        let stored = command_id
+            .filter(|_| session.is_some())
+            .and_then(|id| db.get_command(id).ok())
+            .map(|command| command.status);
+        match session {
+            Some(session) => (session.node_id, session.pi_session_id, stored),
+            None => (None, None, stored),
+        }
+    };
+    // A reply without an error body says how the command stands.
+    let code = code.or_else(|| (status != 202).then(|| stored.clone()).flatten());
+    let line = match status {
+        202 => crate::log::info_event("command_accepted", "a command was accepted"),
+        200 => crate::log::info_event("command_repeated", "a command was sent again"),
+        _ if stored.as_deref() == Some("outcome_unknown") => {
+            crate::log::warn_event("command_unconfirmed", "a command's outcome is not known")
+        }
+        500.. => crate::log::warn_event("command_refused", "a command was refused"),
+        _ => crate::log::info_event("command_refused", "a command was refused"),
+    };
+    let mut line = line
+        .id("session", session_id)
+        .maybe_id("command", command_id)
+        .maybe_id("nodeSession", remote)
+        .maybe_id("node", node)
+        .field("status", status);
+    if let Some(kind) = kind {
+        line = line.field("type", kind);
+    }
+    if let Some(code) = code {
+        line = line.code(&code);
+    }
+    line.emit();
+}
+
+fn error_code(response: &Response) -> Option<String> {
+    response
+        .extensions()
+        .get::<crate::error::ErrorCode>()
+        .map(|code| code.0.clone())
+}
+
+async fn submit_command(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
     Path(session_id): Path<String>,

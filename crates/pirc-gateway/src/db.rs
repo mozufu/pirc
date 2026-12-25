@@ -1004,8 +1004,12 @@ impl Store for Connection {
             .optional()?;
         match stored {
             None => Ok(Capabilities::default()),
-            Some(json) => serde_json::from_str(&json).map_err(|error| {
-                crate::log::error(&format!("capabilities of {workspace_id}: {error}"));
+            Some(json) => serde_json::from_str(&json).map_err(|_| {
+                crate::log::error_event(
+                    "database_failed",
+                    format!("capabilities of {workspace_id} cannot be read"),
+                )
+                .emit();
                 ApiError::internal()
             }),
         }

@@ -579,7 +579,9 @@ pub fn start(app: &AppState) {
                 Ok(Some(wait)) if wait.is_zero() => match check(&app).await {
                     Ok(()) => continue,
                     Err(error) => {
-                        crate::log::error(&format!("update check: {}", error.message));
+                        crate::log::error_event("update_check_failed", "update check failed")
+                            .code(error.code)
+                            .emit();
                         TICK
                     }
                 },

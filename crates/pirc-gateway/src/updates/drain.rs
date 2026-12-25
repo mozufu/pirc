@@ -133,7 +133,7 @@ pub fn lift(app: &AppState, since: i64) -> ApiResult<()> {
     app.db
         .lock()
         .execute("DELETE FROM update_drain_fence", [])?;
-    crate::log::info("update drain fence lifted");
+    crate::log::info_event("update_drain_lifted", "update drain fence lifted").emit();
     crate::schedules::release_held(app, since);
     crate::pots::release_held(app);
     app.updates_changed();
@@ -247,8 +247,15 @@ impl Watch {
         let problem = problem.or_else(|| self.refused.clone());
         if self.problem != problem {
             match &problem {
-                Some(problem) => crate::log::warn(&format!("update drain: {problem}")),
-                None => crate::log::info("update drain: working again"),
+                Some(problem) => crate::log::warn_event(
+                    "update_drain_problem",
+                    format!("update drain: {problem}"),
+                )
+                .emit(),
+                None => {
+                    crate::log::info_event("update_drain_resumed", "update drain: working again")
+                        .emit()
+                }
             }
             self.problem = problem;
         }
@@ -271,13 +278,18 @@ pub fn start(app: &AppState) {
         let left = fence(&app.db.lock());
         match left {
             Ok(Some((plan, since))) => {
-                crate::log::warn(&format!(
-                    "update drain fence of plan {plan} lifted: no updater is configured"
-                ));
+                crate::log::warn_event(
+                    "update_drain_lifted",
+                    format!("update drain fence of plan {plan} lifted: no updater is configured"),
+                )
+                .id("plan", plan)
+                .emit();
                 let _ = lift(app, since);
             }
             Ok(None) => {}
-            Err(error) => crate::log::error(&format!("update drain: {}", error.message)),
+            Err(error) => crate::log::error_event("update_drain_problem", "update drain failed")
+                .code(error.code)
+                .emit(),
         }
         return;
     }
@@ -349,7 +361,12 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
                     *problem = Some(format!("the fence cannot be put up: {}", error.message));
                     return true;
                 }
-                crate::log::info(&format!("update drain fence up for plan {}", plan.id));
+                crate::log::info_event(
+                    "update_drain_started",
+                    format!("update drain fence up for plan {}", plan.id),
+                )
+                .id("plan", &plan.id)
+                .emit();
                 // Only polls with the fence up count towards `drained`.
                 watch.idle_polls = 0;
                 app.updates_changed();
@@ -482,14 +499,23 @@ async fn stop_at_tool_boundary(app: &AppState) {
         };
         match app.nodes.request(&node, request).await {
             Ok(response) if response.status < 400 || response.status == 404 => {}
-            Ok(response) => crate::log::warn(&format!(
-                "update drain: session {session} was not asked to stop at a tool boundary ({})",
-                response.status
-            )),
-            Err(error) => crate::log::warn(&format!(
-                "update drain: session {session} was not asked to stop at a tool boundary: {}",
-                error.message
-            )),
+            Ok(response) => crate::log::warn_event(
+                "update_drain_problem",
+                format!(
+                    "update drain: session {session} was not asked to stop at a tool boundary ({})",
+                    response.status
+                ),
+            )
+            .id("session", session)
+            .field("status", response.status)
+            .emit(),
+            Err(error) => crate::log::warn_event(
+                "update_drain_problem",
+                format!("update drain: session {session} was not asked to stop at a tool boundary"),
+            )
+            .id("session", session)
+            .code(error.code)
+            .emit(),
         }
     }
 }

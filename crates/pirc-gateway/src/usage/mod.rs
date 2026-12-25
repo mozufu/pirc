@@ -235,7 +235,11 @@ pub fn record(
         )
     });
     if let Err(error) = result {
-        crate::log::warn(&format!("could not record model usage: {error}"));
+        crate::log::warn_event(
+            "usage_record_failed",
+            format!("could not record model usage: {error}"),
+        )
+        .emit();
     }
 }
 

@@ -516,10 +516,10 @@ pub(crate) async fn run_within(
                 crate::pots::store::UrlSource::Digest,
             )
         {
-            crate::log::warn(&format!(
-                "digest links of pot {pot_id}: {}",
-                failure.message
-            ));
+            crate::log::warn_event("pot_failed", format!("digest links of pot {pot_id} failed"))
+                .id("pot", &pot_id)
+                .code(failure.code)
+                .emit();
         }
         // The digest is outside content: the context is external.
         crate::pots::trust::admit_session_tool(

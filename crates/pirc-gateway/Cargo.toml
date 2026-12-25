@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio", "ws"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz.workspace = true
@@ -42,6 +42,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 url = "2"
 
 pirc-config = { path = "../pirc-config" }
+pirc-log = { path = "../pirc-log" }
 pirc-migrations = { path = "../pirc-migrations" }
 pirc-policy = { path = "../pirc-policy" }
 pirc-protocol = { path = "../pirc-protocol" }
