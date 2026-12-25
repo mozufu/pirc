@@ -27,7 +27,7 @@ function fixture() {
   mkdirSync(path.join(root, 'apps/app/lib/src/settings'), { recursive: true });
   writeFileSync(
     path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'),
-    "const appVersion = '0.1.0';\n",
+    "const appVersion = '0.1.0';\nconst appBuild = 7;\n",
   );
   mkdirSync(path.join(root, 'apps/app/macos/Runner/Configs'), { recursive: true });
   writeFileSync(
@@ -54,7 +54,7 @@ it('uses the Flutter manifest as Android version metadata and increments its bui
   );
   expect(
     readFileSync(path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'), 'utf8'),
-  ).toBe("const appVersion = '0.2.0';\n");
+  ).toBe("const appVersion = '0.2.0';\nconst appBuild = 8;\n");
   const cargoToml = readFileSync(path.join(root, 'Cargo.toml'), 'utf8');
   expect(cargoToml).toContain('authors = ["a"]\nversion = "0.2.0"');
   // Only [workspace.package] follows the product version.
@@ -67,6 +67,14 @@ it('uses the Flutter manifest as Android version metadata and increments its bui
   expect(() => bumpVersion(root, '0.2.0')).toThrow('increase');
   expect(() => bumpVersion(root, '0.1.9')).toThrow('increase');
 });
+it('rejects an app build number that differs from the Flutter manifest', () => {
+  const root = fixture();
+  writeFileSync(
+    path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'),
+    "const appVersion = '0.1.0';\nconst appBuild = 6;\n",
+  );
+  expect(() => checkVersions(root)).toThrow('App build number mismatch');
+});
 it('rejects mismatches and malformed versions without writing', () => {
   for (const version of ['v0.2.0', '0.02.0', '0.2', '-1.2.0'])
     expect(() => parseVersion(version)).toThrow();
@@ -77,7 +85,7 @@ it('rejects mismatches and malformed versions without writing', () => {
   const appVersion = fixture();
   writeFileSync(
     path.join(appVersion, 'apps/app/lib/src/settings/settings_widgets.dart'),
-    "const appVersion = '0.9.0';\n",
+    "const appVersion = '0.9.0';\nconst appBuild = 7;\n",
   );
   expect(() => bumpVersion(appVersion, '1.0.0')).toThrow('App version mismatch');
   expect(JSON.parse(readFileSync(path.join(appVersion, 'package.json'), 'utf8')).version).toBe(
@@ -220,7 +228,7 @@ it('bumps to a staged version, keeps the build number rising and refuses to go b
     expect(readFileSync(path.join(root, 'Cargo.toml'), 'utf8')).toContain(`version = "${next}"`);
     expect(
       readFileSync(path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'), 'utf8'),
-    ).toBe(`const appVersion = '${next}';\n`);
+    ).toBe(`const appVersion = '${next}';\nconst appBuild = ${code};\n`);
     syncLocks(root, next);
     expect(checkVersions(root)).toBe(next);
   }

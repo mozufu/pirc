@@ -8,7 +8,8 @@ void main() {
     final line = File(
       'pubspec.yaml',
     ).readAsLinesSync().firstWhere((line) => line.startsWith('version:'));
-    final version = line.split(':').last.trim().split('+').first;
+    final [version, build] = line.split(':').last.trim().split('+');
     expect(appVersion, version);
+    expect(appBuild, int.parse(build));
   });
 }

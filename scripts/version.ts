@@ -25,6 +25,9 @@ function mobileVersion(text: string): { version: string; code: number } {
 function dartAppVersion(text: string): string {
   return field(text, /(?:^|\n)const appVersion = '([^']+)';/);
 }
+function dartAppBuild(text: string): number {
+  return Number(field(text, /(?:^|\n)const appBuild = (\d+);/));
+}
 /** The `+<build>` of the Flutter app: Android's `versionCode`, macOS's `CFBundleVersion`. */
 export function appBuildNumber(root: string): number {
   return mobileVersion(readFileSync(path.join(root, mobile), 'utf8')).code;
@@ -137,8 +140,10 @@ export function checkVersions(root: string): string {
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
   const version = JSON.parse(read(manifest)).version as string;
   parseVersion(version);
-  if (mobileVersion(read(mobile)).version !== version) throw new Error('Flutter version mismatch');
+  const flutter = mobileVersion(read(mobile));
+  if (flutter.version !== version) throw new Error('Flutter version mismatch');
   if (dartAppVersion(read(appVersion)) !== version) throw new Error('App version mismatch');
+  if (dartAppBuild(read(appVersion)) !== flutter.code) throw new Error('App build number mismatch');
   checkMacos(read(macosVersion), version);
   if (cargoVersion(read(cargo)) !== version) throw new Error(`Version mismatch: ${cargo}`);
   for (const [name, locked] of cargoLockVersions(read(cargoLock)))
@@ -147,13 +152,13 @@ export function checkVersions(root: string): string {
   return version;
 }
 export function bumpVersion(root: string, next: string): void {
-  const current = checkVersions(root);
-  parseVersion(next);
-  if (compareVersions(next, current) <= 0) throw new Error('Version must increase');
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
   const mobileText = read(mobile);
   const mobileCurrent = mobileVersion(mobileText);
   if (mobileCurrent.code >= 2100000000) throw new Error('Flutter Android versionCode exhausted');
+  const current = checkVersions(root);
+  parseVersion(next);
+  if (compareVersions(next, current) <= 0) throw new Error('Version must increase');
   const appVersionText = read(appVersion);
   if (dartAppVersion(appVersionText) !== current) throw new Error('App version mismatch');
   const cargoLines = read(cargo).split('\n');
@@ -166,7 +171,9 @@ export function bumpVersion(root: string, next: string): void {
   writeFileSync(path.join(root, manifest), JSON.stringify(manifestJson, null, 2) + '\n');
   writeFileSync(
     path.join(root, appVersion),
-    appVersionText.replace(/(^|\n)const appVersion = '[^']+';/, `$1const appVersion = '${next}';`),
+    appVersionText
+      .replace(/(^|\n)const appVersion = '[^']+';/, `$1const appVersion = '${next}';`)
+      .replace(/(^|\n)const appBuild = \d+;/, `$1const appBuild = ${mobileCurrent.code + 1};`),
   );
   writeFileSync(
     path.join(root, mobile),
