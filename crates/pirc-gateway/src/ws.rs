@@ -2,12 +2,13 @@
 //! never wait, the bytes not yet written are counted (`bufferedAmount`), and
 //! a close frame ends the queue.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::sink::Sink;
+use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{Notify, mpsc};
 
@@ -21,6 +22,7 @@ pub struct Outbox {
     buffered: AtomicUsize,
     open: AtomicBool,
     closed: Notify,
+    cancel: Arc<Notify>,
 }
 
 impl Outbox {
@@ -29,13 +31,15 @@ impl Outbox {
     pub fn start(socket: WebSocket) -> (Arc<Self>, SplitStream<WebSocket>) {
         let (sink, stream) = socket.split();
         let (queue, receiver) = mpsc::unbounded_channel();
+        let cancel = Arc::new(Notify::new());
         let outbox = Arc::new(Self {
             queue,
             buffered: AtomicUsize::new(0),
             open: AtomicBool::new(true),
             closed: Notify::new(),
+            cancel: cancel.clone(),
         });
-        tokio::spawn(write(outbox.clone(), sink, receiver));
+        tokio::spawn(write(Arc::downgrade(&outbox), cancel, sink, receiver));
         (outbox, stream)
     }
 
@@ -49,6 +53,7 @@ impl Outbox {
             buffered: AtomicUsize::new(0),
             open: AtomicBool::new(true),
             closed: Notify::new(),
+            cancel: Arc::new(Notify::new()),
         });
         (outbox, receiver)
     }
@@ -98,7 +103,12 @@ impl Outbox {
 
     fn mark_closed(&self) {
         self.open.store(false, Ordering::Release);
+        self.stop();
         self.closed.notify_waiters();
+    }
+
+    fn stop(&self) {
+        self.cancel.notify_one();
     }
 
     /// Resolves once the socket is closing.
@@ -111,33 +121,60 @@ impl Outbox {
     }
 }
 
-async fn write(
-    outbox: Arc<Outbox>,
-    mut sink: SplitSink<WebSocket, Message>,
+impl Drop for Outbox {
+    fn drop(&mut self) {
+        self.cancel.notify_one();
+    }
+}
+
+async fn write<S>(
+    outbox: Weak<Outbox>,
+    cancel: Arc<Notify>,
+    mut sink: S,
     mut receiver: mpsc::UnboundedReceiver<Outgoing>,
-) {
-    while let Some(item) = receiver.recv().await {
+) where
+    S: Sink<Message> + Unpin,
+{
+    loop {
+        let item = tokio::select! {
+            item = receiver.recv() => item,
+            () = cancel.notified() => break,
+        };
+        let Some(item) = item else {
+            break;
+        };
         match item {
             Outgoing::Text(text) => {
                 let length = text.len();
-                let sent = sink.send(Message::Text(text.into())).await;
-                outbox.buffered.fetch_sub(length, Ordering::AcqRel);
-                if sent.is_err() {
+                let sent = tokio::select! {
+                    sent = sink.send(Message::Text(text.into())) => Some(sent),
+                    () = cancel.notified() => None,
+                };
+                if let Some(outbox) = outbox.upgrade() {
+                    outbox.buffered.fetch_sub(length, Ordering::AcqRel);
+                }
+                if !matches!(sent, Some(Ok(()))) {
                     break;
                 }
             }
             Outgoing::Close(code, reason) => {
-                let _ = sink
-                    .send(Message::Close(Some(CloseFrame {
+                tokio::select! {
+                    _ = sink.send(Message::Close(Some(CloseFrame {
                         code,
                         reason: reason.into(),
-                    })))
-                    .await;
+                    }))) => {}
+                    () = cancel.notified() => {}
+                }
                 break;
             }
         }
     }
-    outbox.mark_closed();
+    if let Some(outbox) = outbox.upgrade() {
+        outbox.mark_closed();
+    }
+    // A peer's close frame queues the reply to be flushed by the sink. The
+    // bounded wait keeps a stalled peer from holding the task and socket.
+    let _ = tokio::time::timeout(CLOSE_GRACE, sink.close()).await;
 }
 
 /// How long a closing socket waits for the peer's close frame.
@@ -191,4 +228,293 @@ pub async fn receive(
         }
     })
     .await;
+    outbox.stop();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::future::Future;
+    use std::net::SocketAddr;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Weak};
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+
+    use axum::Router;
+    use axum::extract::State;
+    use axum::extract::ws::WebSocketUpgrade;
+    use axum::response::Response;
+    use axum::routing::any;
+    use futures_util::Sink;
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::net::TcpStream;
+    use tokio::sync::{mpsc, oneshot};
+    use tokio_tungstenite::tungstenite::Message as ClientMessage;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+    type SocketFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+    type SharedHandler = Arc<dyn Fn(WebSocket) -> SocketFuture + Send + Sync>;
+    type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+    async fn upgrade(State(handler): State<SharedHandler>, upgrade: WebSocketUpgrade) -> Response {
+        upgrade.on_upgrade(move |socket| handler(socket))
+    }
+
+    async fn serve(
+        handler: impl Fn(WebSocket) -> SocketFuture + Send + Sync + 'static,
+    ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let handler: SharedHandler = Arc::new(handler);
+        let router = Router::new()
+            .route("/socket", any(upgrade))
+            .with_state(handler);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        (address, server)
+    }
+
+    async fn connect(address: SocketAddr) -> Client {
+        let request = format!("ws://{address}/socket")
+            .into_client_request()
+            .unwrap();
+        tokio_tungstenite::connect_async(request).await.unwrap().0
+    }
+
+    async fn next(socket: &mut Client) -> Option<ClientMessage> {
+        tokio::time::timeout(Duration::from_secs(1), socket.next())
+            .await
+            .expect("a frame in time")
+            .transpose()
+            .expect("a valid frame")
+    }
+
+    async fn released(weak: Weak<Outbox>) {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while weak.strong_count() > 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the outbox is released");
+    }
+
+    fn close_frame(code: u16, reason: &str) -> ClientMessage {
+        ClientMessage::Close(Some(CloseFrame {
+            code: code.into(),
+            reason: reason.to_owned().into(),
+        }))
+    }
+
+    #[tokio::test]
+    async fn a_peer_close_is_answered_and_releases_the_socket() {
+        let (weak_tx, mut weak_rx) = mpsc::unbounded_channel();
+        let hold = Arc::new(Notify::new());
+        let held = hold.clone();
+        let (address, server) = serve(move |socket| {
+            let weak_tx = weak_tx.clone();
+            let held = held.clone();
+            Box::pin(async move {
+                let (outbox, mut stream) = Outbox::start(socket);
+                let _ = weak_tx.send(Arc::downgrade(&outbox));
+                receive(&outbox, &mut stream, |_| {}).await;
+                // Hold both halves until the test has seen the answer.
+                held.notified().await;
+                drop(stream);
+                drop(outbox);
+            })
+        })
+        .await;
+        let mut client = connect(address).await;
+        let weak = weak_rx.recv().await.unwrap();
+        client.send(close_frame(1000, "bye")).await.unwrap();
+        match next(&mut client)
+            .await
+            .expect("the peer's close is answered")
+        {
+            ClientMessage::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 1000),
+            other => panic!("expected a close frame, got {other:?}"),
+        }
+        assert!(
+            weak.upgrade().is_some(),
+            "the answer does not wait for the outbox to drop"
+        );
+        hold.notify_one();
+        released(weak).await;
+        assert!(
+            next(&mut client).await.is_none(),
+            "the server closes the connection"
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn server_close_sends_queued_text_before_its_close_frame() {
+        let (weak_tx, mut weak_rx) = mpsc::unbounded_channel();
+        let (address, server) = serve(move |socket| {
+            let weak_tx = weak_tx.clone();
+            Box::pin(async move {
+                let (outbox, mut stream) = Outbox::start(socket);
+                let _ = weak_tx.send(Arc::downgrade(&outbox));
+                assert!(outbox.send("first".to_owned()));
+                outbox.close(1001, "going away");
+                receive(&outbox, &mut stream, |_| {}).await;
+                drop(stream);
+                drop(outbox);
+            })
+        })
+        .await;
+        let mut client = connect(address).await;
+        let weak = weak_rx.recv().await.unwrap();
+        match next(&mut client).await.expect("the queued text is sent") {
+            ClientMessage::Text(text) => assert_eq!(text.as_str(), "first"),
+            other => panic!("expected text first, got {other:?}"),
+        }
+        match next(&mut client).await.expect("the close is sent") {
+            ClientMessage::Close(Some(frame)) => {
+                assert_eq!(u16::from(frame.code), 1001);
+                assert_eq!(frame.reason.as_str(), "going away");
+            }
+            other => panic!("expected a close frame, got {other:?}"),
+        }
+        assert!(
+            next(&mut client).await.is_none(),
+            "the server closes the connection"
+        );
+        released(weak).await;
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn repeated_peer_closes_are_answered_and_released() {
+        const ROUNDS: usize = 32;
+        let (weak_tx, mut weak_rx) = mpsc::unbounded_channel();
+        let (address, server) = serve(move |socket| {
+            let weak_tx = weak_tx.clone();
+            Box::pin(async move {
+                let (outbox, mut stream) = Outbox::start(socket);
+                let _ = weak_tx.send(Arc::downgrade(&outbox));
+                receive(&outbox, &mut stream, |_| {}).await;
+                drop(stream);
+                drop(outbox);
+            })
+        })
+        .await;
+        for _ in 0..ROUNDS {
+            let mut client = connect(address).await;
+            let weak = weak_rx.recv().await.unwrap();
+            client.send(close_frame(1000, "bye")).await.unwrap();
+            match next(&mut client)
+                .await
+                .expect("the peer's close is answered")
+            {
+                ClientMessage::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 1000),
+                other => panic!("expected a close frame, got {other:?}"),
+            }
+            released(weak).await;
+            assert!(
+                next(&mut client).await.is_none(),
+                "the server closes the connection"
+            );
+        }
+        server.abort();
+    }
+
+    struct StalledSink {
+        started: Option<oneshot::Sender<()>>,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl Sink<Message> for StalledSink {
+        type Error = std::io::Error;
+
+        fn poll_ready(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn start_send(mut self: Pin<&mut Self>, _item: Message) -> Result<(), Self::Error> {
+            if let Some(started) = self.started.take() {
+                let _ = started.send(());
+            }
+            Ok(())
+        }
+
+        fn poll_flush(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+
+        fn poll_close(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            self.closed.store(true, Ordering::Release);
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    async fn stalled_write() -> (
+        Arc<Outbox>,
+        tokio::task::JoinHandle<()>,
+        Arc<AtomicBool>,
+        oneshot::Receiver<()>,
+    ) {
+        let (outbox, receiver) = Outbox::detached();
+        let (started_tx, started_rx) = oneshot::channel();
+        let closed = Arc::new(AtomicBool::new(false));
+        assert!(outbox.send("stalled".to_owned()));
+        let writer = tokio::spawn(write(
+            Arc::downgrade(&outbox),
+            outbox.cancel.clone(),
+            StalledSink {
+                started: Some(started_tx),
+                closed: closed.clone(),
+            },
+            receiver,
+        ));
+        (outbox, writer, closed, started_rx)
+    }
+
+    async fn wait_for_start(started: oneshot::Receiver<()>) {
+        tokio::time::timeout(Duration::from_secs(1), started)
+            .await
+            .expect("the write starts")
+            .unwrap();
+    }
+
+    async fn wait_for_writer(writer: tokio::task::JoinHandle<()>) {
+        tokio::time::timeout(Duration::from_secs(1), writer)
+            .await
+            .expect("the writer stops")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_disconnect_cancels_a_stalled_write() {
+        let (outbox, writer, closed, started) = stalled_write().await;
+        wait_for_start(started).await;
+        outbox.mark_closed();
+        wait_for_writer(writer).await;
+        assert!(closed.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn dropping_the_outbox_cancels_a_stalled_write() {
+        let (outbox, writer, closed, started) = stalled_write().await;
+        wait_for_start(started).await;
+        drop(outbox);
+        wait_for_writer(writer).await;
+        assert!(closed.load(Ordering::Acquire));
+    }
 }
