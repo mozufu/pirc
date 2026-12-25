@@ -521,7 +521,7 @@ class _WorkComposerCard extends StatefulWidget {
   final String hint;
   final String modelLabel;
 
-  /// Claude Code takes a message sent while it runs after its answer, so
+  /// An installed program takes a message sent while it runs after its answer, so
   /// there is no steer or queue choice, and its model cannot be changed.
   final bool external;
   final bool approvalModeEnabled;
