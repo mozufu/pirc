@@ -45,26 +45,16 @@ expression: r.into_value()
       "panel_changed",
       "message_update text_start",
       "message_update text_delta",
-      "message_end assistant error (not persisted)",
-      "auto_retry_start 1/3 2000ms: Inference request timed out",
-      "panel_changed",
-      "auto_retry_end 1 true",
-      "message_start assistant",
-      "panel_changed",
-      "message_update text_start",
-      "message_update text_delta",
-      "message_update text_delta",
-      "message_update text_end",
-      "message_end assistant stop (persisted)",
+      "message_end assistant error (persisted)",
       "panel_changed",
       "turn_end",
       "agent_end",
       "agent_settled"
     ],
-    "step": "a transport timeout after streamed text (the reply keeps no text, so it is retried)"
+    "step": "a transport timeout after streamed text keeps its text and is not retried"
   },
   {
-    "observed": 2,
+    "observed": 1,
     "step": "model requests"
   },
   {
@@ -119,7 +109,7 @@ expression: r.into_value()
       "message user",
       "message assistant stop",
       "message user",
-      "message assistant stop",
+      "message assistant error: Inference request timed out",
       "message user",
       "message assistant error: Model provider request failed (HTTP 503).",
       "message user",
