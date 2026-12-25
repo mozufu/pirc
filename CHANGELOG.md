@@ -47,6 +47,9 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - A goal pauses when its run is stopped or fails, even if a finished background task starts a new run at that moment. The notice is still delivered; it no longer keeps the goal going.
 - Stopping a new conversation after its first message was sent again works. It answered with an internal error.
+- A message whose attachments are too large to save in the conversation is refused with the reason, and the next message can be sent. The conversation took no more messages after it.
+- On the Web, **This is a shared computer** also keeps message drafts and an unsent first message in memory only, and deletes what the browser had saved of them. Signing out, a sign-in that expires and a change of account delete them on every computer.
+- The Gateway answers when a client closes its connection and releases it at once, also while a write to that client is stuck.
 - A model whose output limit is about as large as its context window can be used. A reply is limited to the room the conversation leaves, less a small margin, instead of keeping the whole output limit free.
 - Chinese, Japanese and Korean text counts as at least one token per character when pirc estimates whether a conversation still fits the model.
 - A model request that could not reach the node's inference socket, and so was never sent, is tried again instead of ending the run.
