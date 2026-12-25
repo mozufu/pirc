@@ -595,6 +595,194 @@ async fn the_database_keeps_a_voided_command_from_being_dispatched_or_recorded()
     );
 }
 
+#[tokio::test]
+async fn a_stop_after_a_voided_attempt_is_delivered_for_the_retry_and_keeps_its_identity() {
+    let (app, _dir, session) = ready_with_file().await;
+    let world = install(&app, true, &[Delivery::Dropped, Delivery::Reply]);
+    let prep = dispatch(&app).await;
+    let first = prep["messageAdmission"]["commandId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prep = receipt(&app).await;
+    assert_eq!(prep["state"], "admission_failed", "{prep}");
+    assert_eq!(prep["messageAdmission"]["recovery"], "voided", "{prep}");
+    let prep = retry(&app, &first, "retry-a").await;
+    assert_eq!(prep["state"], "admitted", "{prep}");
+    let second = prep["messageAdmission"]["commandId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(second, first);
+
+    let creation = operation(&app);
+    let spec = specification(&app.db.lock(), "alice", "draft-1").unwrap();
+    let mut proof = evidence(&spec.request, "accepted");
+    proof["operationId"] = json!(creation);
+    proof["state"] = json!("stopped");
+    proof["stopRequested"] = json!(true);
+    proof["stopConfirmed"] = json!(true);
+    let forwarded = Arc::new(Mutex::new(Vec::new()));
+    let recorded = forwarded.clone();
+    let answer = proof.clone();
+    app.nodes.set_test_node(connected(), move |r| {
+        if r.method == HttpMethod::Get {
+            return respond(200, json!({"admission": answer.clone()}));
+        }
+        recorded.lock().unwrap().push(r.clone());
+        let input = r.payload.as_ref().unwrap();
+        Ok(NodeHttpResponse {
+            status: 202,
+            body: Some(json!({
+                "command": {"id": input["commandId"], "status": "accepted"},
+                "initialAdmission": answer.clone()
+            })),
+        })
+    });
+    let stop = json!({
+        "commandId": "stop-1",
+        "clientId": "phone",
+        "payload": {"type": "stop"}
+    });
+
+    // Another owner cannot Stop the conversation or reach its Node.
+    let (code, _) = call(
+        &app,
+        "POST",
+        &format!("/api/sessions/{session}/commands"),
+        Some("bob"),
+        None,
+        Some(json!({
+            "commandId": "stop-bob",
+            "clientId": "phone",
+            "payload": {"type": "stop"}
+        })),
+    )
+    .await;
+    assert_eq!(code, 403);
+    assert!(forwarded.lock().unwrap().is_empty());
+    let untouched = read(&app.db.lock(), "alice", "draft-1").unwrap().unwrap();
+    assert_eq!(untouched.command, second);
+    assert!(!untouched.stop && !untouched.confirmed);
+
+    let (code, body) = call(
+        &app,
+        "POST",
+        &format!("/api/sessions/{session}/commands"),
+        Some("alice"),
+        None,
+        Some(stop.clone()),
+    )
+    .await;
+    assert_eq!(code, 202, "{body}");
+    assert_eq!(body["command"]["id"], "stop-1");
+    assert_eq!(body["command"]["status"], "accepted");
+    let sent = forwarded.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "the Node receives one Stop");
+    assert_eq!(sent[0].method, HttpMethod::Post);
+    assert_eq!(sent[0].url, "/api/sessions/session-stable/commands");
+    let forwarded_payload = sent[0].payload.as_ref().unwrap();
+    assert_eq!(forwarded_payload["commandId"], "stop-1");
+    assert_eq!(forwarded_payload["payload"], json!({"type": "stop"}));
+
+    // The dispatch remains the retry attempt, never the voided original id.
+    let row = lookup(&app.db.lock(), "alice", "draft-1").unwrap();
+    assert_eq!(row.state, Phase::Admitted);
+    let admission = row.message_admission.unwrap();
+    assert_eq!(admission.command_id.as_deref(), Some(second.as_str()));
+    assert_eq!(admission.outcome, "admitted");
+    assert_eq!(admission.attempt_number, 1);
+    assert!(admission.stop_requested && admission.stop_confirmed);
+    let stored = read(&app.db.lock(), "alice", "draft-1").unwrap().unwrap();
+    assert_eq!(stored.command, second);
+    assert!(stored.stop && stored.confirmed);
+    {
+        let world = world.lock().unwrap();
+        assert!(world.voided.contains(&first));
+        assert_eq!(world.posts, vec![second.clone()]);
+    }
+
+    // Repeating the same Stop command id is a receipt lookup, not a resend.
+    let (code, again) = call(
+        &app,
+        "POST",
+        &format!("/api/sessions/{session}/commands"),
+        Some("alice"),
+        None,
+        Some(stop),
+    )
+    .await;
+    assert_eq!(code, 200, "{again}");
+    assert_eq!(again["duplicate"], true);
+    assert_eq!(forwarded.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_stop_after_a_voided_attempt_before_retry_is_accepted_without_reusing_the_voided_id() {
+    let (app, _dir, session) = ready_with_file().await;
+    let world = install(&app, true, &[Delivery::Dropped]);
+    let prep = dispatch(&app).await;
+    let first = prep["messageAdmission"]["commandId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prep = receipt(&app).await;
+    assert_eq!(prep["state"], "admission_failed", "{prep}");
+    assert_eq!(prep["messageAdmission"]["recovery"], "voided", "{prep}");
+    let creation = operation(&app);
+    let proof = json!({
+        "operationId": creation,
+        "sessionId": "session-stable",
+        "state": "stopped",
+        "command": null,
+        "inputHash": null,
+        "stopRequested": true,
+        "stopConfirmed": true
+    });
+    let forwarded = Arc::new(Mutex::new(Vec::new()));
+    let recorded = forwarded.clone();
+    let answer = proof.clone();
+    app.nodes.set_test_node(connected(), move |r| {
+        if r.method == HttpMethod::Get {
+            return respond(200, json!({"admission": answer.clone()}));
+        }
+        recorded.lock().unwrap().push(r.clone());
+        let input = r.payload.as_ref().unwrap();
+        Ok(NodeHttpResponse {
+            status: 202,
+            body: Some(json!({
+                "command": {"id": input["commandId"], "status": "accepted"},
+                "initialAdmission": answer.clone()
+            })),
+        })
+    });
+    let (code, body) = call(
+        &app,
+        "POST",
+        &format!("/api/sessions/{session}/commands"),
+        Some("alice"),
+        None,
+        Some(json!({
+            "commandId": "stop-1",
+            "clientId": "phone",
+            "payload": {"type": "stop"}
+        })),
+    )
+    .await;
+    assert_eq!(code, 202, "{body}");
+    assert_eq!(forwarded.lock().unwrap().len(), 1);
+    let row = lookup(&app.db.lock(), "alice", "draft-1").unwrap();
+    assert_eq!(row.state, Phase::Stopped);
+    let admission = row.message_admission.unwrap();
+    assert_eq!(admission.command_id.as_deref(), Some(first.as_str()));
+    assert_eq!(admission.outcome, "not_admitted");
+    assert!(admission.stop_requested && admission.stop_confirmed);
+    let stored = read(&app.db.lock(), "alice", "draft-1").unwrap().unwrap();
+    assert_eq!(stored.command, first);
+    assert!(stored.stop && stored.confirmed);
+    assert!(world.lock().unwrap().voided.contains(&first));
+}
+
 /// A real Node on `dir`, as pirc-node's own tests start one.
 async fn real_node(dir: &std::path::Path) -> pirc_node::services::Node {
     use pirc_config::{Env, NodeConfig};

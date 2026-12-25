@@ -696,7 +696,19 @@ async fn receipt(
 /// command, in that same transaction. This fences future initial sends locally.
 pub(crate) fn note_stop(db: &Connection, session: &str, user: &str) -> ApiResult<()> {
     let stamp = now_ms();
-    db.execute("INSERT INTO conversation_submission_dispatches(owner_user,operation_id,command_id,state,outcome,stop_requested,created_at,updated_at) SELECT s.owner_user,s.operation_id,s.command_id,'stopping','outcome_unknown',1,?3,?3 FROM conversation_submissions s JOIN conversation_submission_acceptances a USING(owner_user,operation_id) WHERE s.session_id=?1 AND s.owner_user=?2 AND a.phase!='cancelled' ON CONFLICT(owner_user,operation_id) DO UPDATE SET stop_requested=1,state=CASE WHEN admitted_at IS NULL THEN 'stopping' ELSE state END,updated_at=excluded.updated_at",params![session,user,stamp])?;
+    // An existing dispatch keeps its current attempt's command identity: the
+    // submission's original command id may already be permanently voided, and
+    // a proposed upsert row carrying it is refused before conflict resolution.
+    let updated = db.execute(
+        "UPDATE conversation_submission_dispatches SET stop_requested=1,state=CASE WHEN admitted_at IS NULL THEN 'stopping' ELSE state END,updated_at=?3 WHERE owner_user=?2 AND operation_id IN (SELECT s.operation_id FROM conversation_submissions s JOIN conversation_submission_acceptances a USING(owner_user,operation_id) WHERE s.session_id=?1 AND s.owner_user=?2 AND a.phase!='cancelled')",
+        params![session, user, stamp],
+    )?;
+    if updated == 0 {
+        db.execute(
+            "INSERT INTO conversation_submission_dispatches(owner_user,operation_id,command_id,state,outcome,stop_requested,created_at,updated_at) SELECT s.owner_user,s.operation_id,s.command_id,'stopping','outcome_unknown',1,?3,?3 FROM conversation_submissions s JOIN conversation_submission_acceptances a USING(owner_user,operation_id) WHERE s.session_id=?1 AND s.owner_user=?2 AND a.phase!='cancelled'",
+            params![session, user, stamp],
+        )?;
+    }
     Ok(())
 }
 pub(crate) fn observe_stop(
