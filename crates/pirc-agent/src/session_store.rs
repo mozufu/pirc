@@ -318,6 +318,57 @@ pub fn parse_entries(text: &str) -> Result<Vec<SessionEntry>, String> {
         .collect()
 }
 
+/// Serialize one session entry as the single JSONL line both the agent and
+/// the node's persistence write, including its trailing newline. Object keys
+/// keep their order. Numbers are written as JavaScript's `JSON.stringify`
+/// writes them (`5.0` is `5`, `1e3` is `1000`), except integer values keep
+/// their exact decimal digits past 2^53 (`9007199254740993`) instead of
+/// rounding through `f64`.
+pub fn entry_line(value: &Value) -> String {
+    fn write_value(value: &Value, out: &mut String) {
+        match value {
+            Value::Null => out.push_str("null"),
+            Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
+            Value::Number(number) => {
+                if let Some(integer) = number.as_i64() {
+                    out.push_str(&integer.to_string());
+                } else if let Some(integer) = number.as_u64() {
+                    out.push_str(&integer.to_string());
+                } else {
+                    out.push_str(&js::number_text(number.as_f64().unwrap_or(0.0)));
+                }
+            }
+            Value::String(text) => out.push_str(&js::string_literal(text)),
+            Value::Array(items) => {
+                out.push('[');
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    write_value(item, out);
+                }
+                out.push(']');
+            }
+            Value::Object(map) => {
+                out.push('{');
+                for (index, (key, item)) in map.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&js::string_literal(key));
+                    out.push(':');
+                    write_value(item, out);
+                }
+                out.push('}');
+            }
+        }
+    }
+    let mut out = String::new();
+    write_value(value, &mut out);
+    out.push('\n');
+    out
+}
+
 /// `chainOf(byId, leafId)`: entries on the chain ending at `leaf`, root
 /// first. (A parent cycle, which TS would follow forever, ends the chain.)
 fn chain_of<'a>(
@@ -831,7 +882,7 @@ impl SessionStore {
             timestamp: crate::now_ms(),
             data,
         };
-        let line = format!("{}\n", js::stringify(&entry.to_value()));
+        let line = entry_line(&entry.to_value());
         if self.write_failed {
             return Err("commit_outcome_unknown_reopen".into());
         }
@@ -1145,6 +1196,58 @@ mod tests {
         let raw = std::fs::read_to_string(&store.file).unwrap();
         assert!(raw.contains(r#""details":{"files":1}"#));
         assert!(raw.ends_with('\n'));
+    }
+
+    #[test]
+    fn local_journal_numbers_stay_exact_and_keep_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("session");
+        let mut store = SessionStore::open(dir.clone(), "/work").unwrap();
+        let numbers: Value = serde_json::from_str(
+            r#"{"five":5.0,"thirty":30.0,"thousand":1e3,"big":9007199254740993}"#,
+        )
+        .unwrap();
+        let number_entry = store
+            .append(EntryData::Custom {
+                custom_type: "numbers".into(),
+                data: numbers.clone(),
+            })
+            .unwrap();
+        let following = store.append(user("following")).unwrap();
+        let raw = std::fs::read_to_string(&store.file).unwrap();
+        let written: Vec<&str> = raw.lines().collect();
+        assert_eq!(written.len(), 3);
+        assert!(
+            written[1].starts_with(
+                r#"{"type":"custom","customType":"numbers","data":{"five":5,"thirty":30,"thousand":1000,"big":9007199254740993},"id":"#
+            ),
+            "{}",
+            written[1]
+        );
+        let stored = serde_json::from_str::<Value>(written[1]).unwrap();
+        assert_eq!(stored["data"]["five"].as_f64(), Some(5.0));
+        assert_eq!(stored["data"]["thirty"].as_f64(), Some(30.0));
+        assert_eq!(stored["data"]["thousand"].as_f64(), Some(1e3));
+        assert_eq!(stored["data"]["big"].as_u64(), Some(9_007_199_254_740_993));
+        assert_eq!(
+            serde_json::from_str::<Value>(written[2]).unwrap()["id"],
+            following.id
+        );
+        let reopened = SessionStore::open(dir.clone(), "/work").unwrap();
+        assert_eq!(reopened.branch().len(), 3);
+        assert_eq!(reopened.branch()[1].id, number_entry.id);
+        assert_eq!(reopened.branch()[2].id, following.id);
+
+        let mut stale = SessionStore::open(dir, "/work").unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&stale.file)
+            .unwrap();
+        file.write_all(b"{}\n").unwrap();
+        assert_eq!(
+            stale.append(user("late")).unwrap_err(),
+            "writer_stale_reopen"
+        );
     }
 
     #[test]

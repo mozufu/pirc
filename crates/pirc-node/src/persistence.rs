@@ -238,9 +238,7 @@ impl Scope {
                     if pirc_agent::journal::digest(raw) != append.expected {
                         return Err("writer_stale_reopen".into());
                     }
-                    let mut line =
-                        serde_json::to_vec(&append.entry).map_err(|_| "invalid_session_entry")?;
-                    line.push(b'\n');
+                    let line = pirc_agent::session_store::entry_line(&append.entry).into_bytes();
                     let mut next = raw.to_vec();
                     next.extend_from_slice(&line);
                     pirc_agent::session_store::validate_values(
@@ -423,6 +421,69 @@ mod tests {
                 .apply(token, body("append", &journal, "revoked"))
                 .is_err()
         );
+    }
+    fn append_body(journal: &Path, expected: &str, entry: &Value) -> Value {
+        let data = serde_json::to_vec(&json!({"expected": expected, "entry": entry})).unwrap();
+        json!({
+            "op": "session_append",
+            "path": journal,
+            "data": base64::engine::general_purpose::STANDARD.encode(data),
+        })
+    }
+    #[test]
+    fn session_appends_match_the_agent_numbers_and_detect_stale_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("session");
+        private_dir(&root);
+        let writes = Arc::new(Writes::default());
+        let lease = writes.register("/fake/socket", &root, None).unwrap();
+        let token = &lease.config.token;
+        let journal = root.join("session.jsonl");
+        writes
+            .apply(token, body("session_open", &journal, ""))
+            .unwrap();
+        let header = json!({"type":"session","version":1,"sessionId":"s","cwd":"/w","id":"h","parentId":null,"timestamp":1});
+        let header_line = pirc_agent::session_store::entry_line(&header);
+        let mut expected = pirc_agent::journal::digest(&[]);
+        writes
+            .apply(token, append_body(&journal, &expected, &header))
+            .unwrap();
+        assert_eq!(std::fs::read(&journal).unwrap(), header_line.as_bytes());
+        expected = pirc_agent::journal::digest(header_line.as_bytes());
+
+        let numbers: Value = serde_json::from_str(
+            r#"{"type":"custom","customType":"numbers","data":{"five":5.0,"thirty":30.0,"thousand":1e3,"big":9007199254740993},"id":"n","parentId":"h","timestamp":2}"#,
+        )
+        .unwrap();
+        writes
+            .apply(token, append_body(&journal, &expected, &numbers))
+            .unwrap();
+        let after_numbers = std::fs::read(&journal).unwrap();
+        let numbers_line = pirc_agent::session_store::entry_line(&numbers);
+        assert!(
+            numbers_line.contains(
+                r#""data":{"five":5,"thirty":30,"thousand":1000,"big":9007199254740993}"#
+            ),
+            "{numbers_line}"
+        );
+        let mut expected_bytes = header_line.into_bytes();
+        expected_bytes.extend_from_slice(numbers_line.as_bytes());
+        assert_eq!(after_numbers, expected_bytes);
+
+        let stale = writes
+            .apply(token, append_body(&journal, "stale", &header))
+            .unwrap_err();
+        assert!(stale.to_string().contains("writer_stale_reopen"));
+        assert_eq!(std::fs::read(&journal).unwrap(), after_numbers);
+
+        expected = pirc_agent::journal::digest(&after_numbers);
+        let following = json!({"type":"custom","customType":"following","data":{"ok":true},"id":"f","parentId":"n","timestamp":3});
+        writes
+            .apply(token, append_body(&journal, &expected, &following))
+            .unwrap();
+        expected_bytes
+            .extend_from_slice(pirc_agent::session_store::entry_line(&following).as_bytes());
+        assert_eq!(std::fs::read(&journal).unwrap(), expected_bytes);
     }
     #[test]
     fn refuses_linked_files_and_parent_redirects_before_truncation() {
