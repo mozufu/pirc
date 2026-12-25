@@ -195,7 +195,11 @@ Loading or deserializing a mode refuses:
 SIGHUP reloads models and modes independently. When a definition changes or
 disappears, the node stops affected running agents and their terminals, and
 cancels in-flight inference. A subsequent allowed action starts an agent with
-the new snapshot. A missing/invalid mode makes the workspace unavailable:
+the new snapshot. The node keeps the last catalog in memory across a temporary
+link disconnect, so approved running work continues. After reconnect the
+gateway sends its current catalog; changed or removed definitions stop affected
+work then. The catalog is not persisted across a node restart, and an invalid
+catalog or explicit empty list still revokes all modes. A missing/invalid mode makes the workspace unavailable:
 no new sessions or session mutations, but existing history remains readable.
 Stopping a session remains allowed. Restoring a valid file and reloading makes
 the mode available again; defaults are never silently restored.

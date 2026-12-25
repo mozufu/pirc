@@ -16,7 +16,7 @@
 //! | `terminal_open`/`terminal_input`/`terminal_close` | `streams.open`/`input`/`close` (panels) |
 //! | `agent_response` | `agent_gateway.receive(...)` (runner) |
 //! | `memory_mirror_ack` | `mirror.receive(ledger_key, watermark)` (panels) |
-//! | socket closed | [`LinkSender::close`], `agent_gateway.disconnect()`, `mirror.disconnect()`, `inference.disconnect()`, `streams.close_all()`, reconnect in 3 s |
+//! | socket closed | [`LinkSender::close`], `agent_gateway.disconnect()`, `mirror.disconnect()`, `inference.disconnect()`, `streams.close_all()`; keep the last mode catalog in memory, reconnect in 3 s |
 //!
 //! Frames before `registered` are dropped; a frame that is not JSON closes
 //! the socket with 1007 "invalid JSON"; one that does not parse as a
@@ -777,7 +777,11 @@ async fn connect(
     if !node.link.close(id) {
         return ended;
     }
-    node.replace_modes(Vec::new()).await;
+    // A temporary disconnect is not a catalog revocation: keep the last
+    // validated catalog in memory so running work keeps its approved mode.
+    // The Gateway sends its current catalog after the next registration and
+    // `replace_modes` enforces changes and removals then. Invalid or empty
+    // catalogs still revoke explicitly.
     node.agent_gateway.disconnect();
     node.reader.disconnect();
     node.mirror.disconnect();
@@ -1846,6 +1850,313 @@ mod tests {
         fn message_frame() -> Value {
             serde_json::json!({ "type": "updater", "envelope": 1, "id": "a-1", "plan": null,
                 "body": { "x": 1 } })
+        }
+    }
+
+    struct SleepSandbox;
+
+    impl crate::sandbox::Sandbox for SleepSandbox {
+        fn check(&self) -> crate::sandbox::BoxFuture<'_, crate::sandbox::SandboxStatus> {
+            Box::pin(async {
+                crate::sandbox::SandboxStatus::Active {
+                    description: "link mode test".into(),
+                }
+            })
+        }
+
+        fn prepare(
+            &self,
+            _: crate::sandbox::PrepareInput,
+        ) -> crate::sandbox::BoxFuture<'_, crate::error::ApiResult<crate::sandbox::Prepared>>
+        {
+            Box::pin(async {
+                Ok(crate::sandbox::Prepared::new(
+                    "/bin/sh".into(),
+                    vec!["-c".into(), "exec /bin/sleep 30".into()],
+                    vec![],
+                    Default::default(),
+                    vec![],
+                    None,
+                    || {},
+                ))
+            })
+        }
+
+        fn prepare_readonly(
+            &self,
+            _: crate::sandbox::ReadonlyInput,
+        ) -> crate::sandbox::BoxFuture<'_, crate::error::ApiResult<crate::sandbox::Prepared>>
+        {
+            Box::pin(async { Err(crate::error::ApiError::internal()) })
+        }
+    }
+
+    async fn mode_fixture(extra: &[(&str, &str)]) -> crate::workspace_memory::tests::Fixture {
+        let mut vars = vec![
+            ("PIRC_AGENT_COMMAND", "/bin/true"),
+            ("PIRC_AGENT_ARGS", r#"["rpc"]"#),
+            ("PIRC_SHUTDOWN_GRACE_MS", "200"),
+        ];
+        vars.extend_from_slice(extra);
+        crate::workspace_memory::tests::Fixture::with_env_and_sandbox(&vars, Arc::new(SleepSandbox))
+            .await
+    }
+
+    async fn serve_gateway(listener: &tokio::net::TcpListener, modes_frame: Option<Value>) {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let register = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(register.contains(r#""type":"register""#), "{register}");
+        socket
+            .send(Message::text(
+                json!({
+                    "type": "registered",
+                    "nodeId": "memory-test",
+                    "models": { "providers": {} },
+                    "mirrors": {},
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+        if let Some(frame) = modes_frame {
+            socket.send(Message::text(frame.to_string())).await.unwrap();
+        }
+        socket
+            .send(Message::text(
+                json!({
+                    "type": "request",
+                    "requestId": "sync",
+                    "data": {
+                        "method": "GET",
+                        "url": "/api/execution-fences/capabilities",
+                        "user": "alice",
+                    },
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(Ok(message)) = socket.next().await {
+                if let Message::Text(text) = message {
+                    let value: Value = serde_json::from_str(text.as_ref()).unwrap();
+                    if value["type"] == "response" && value["requestId"] == "sync" {
+                        return;
+                    }
+                }
+            }
+            panic!("gateway closed before the node answered the sync request");
+        })
+        .await
+        .expect("the node answered the sync request");
+        drop(socket);
+    }
+
+    async fn exchange(
+        node: &Node,
+        listener: &tokio::net::TcpListener,
+        url: &Url,
+        modes_frame: Option<Value>,
+    ) {
+        let mut terminated = node.terminated();
+        let (ended, ()) = tokio::join!(
+            async {
+                tokio::time::timeout(
+                    Duration::from_secs(10),
+                    connect(node, url, &mut terminated, quick()),
+                )
+                .await
+                .expect("say a link attempt ended")
+            },
+            serve_gateway(listener, modes_frame),
+        );
+        assert!(ended.registered);
+    }
+
+    fn runner_alive(node: &Node, session: &str) -> bool {
+        node.runners
+            .get(session)
+            .is_some_and(|runner| runner.alive())
+    }
+
+    async fn start_runner(node: &Node, session: &str) {
+        let runner = node.runners.ensure_for_test(session).await.unwrap();
+        assert!(runner.alive());
+    }
+
+    async fn wait_stopped(node: &Node, session: &str) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while runner_alive(node, session) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the affected runner stopped");
+    }
+
+    #[tokio::test]
+    async fn a_link_drop_keeps_the_last_mode_catalog_and_running_runner() {
+        use pirc_protocol::ModeId;
+        let f = mode_fixture(&[]).await;
+        let directory = f.mode.clone();
+        f.node.replace_modes(vec![directory.clone()]).await;
+        start_runner(&f.node, &f.current).await;
+        let (listener, url) = fake_gateway().await;
+        exchange(&f.node, &listener, &url, None).await;
+        assert_eq!(
+            *f.node.modes.read().unwrap(),
+            std::collections::BTreeMap::from([(ModeId::new("directory").unwrap(), directory)])
+        );
+        assert!(
+            runner_alive(&f.node, &f.current),
+            "a temporary disconnect must not stop approved work"
+        );
+        f.node.close().await;
+    }
+
+    #[tokio::test]
+    async fn unchanged_mode_catalog_on_reconnect_keeps_running_runner() {
+        use pirc_protocol::ModeId;
+        let f = mode_fixture(&[]).await;
+        let directory = f.mode.clone();
+        f.node.replace_modes(vec![directory.clone()]).await;
+        start_runner(&f.node, &f.current).await;
+        let (listener, url) = fake_gateway().await;
+        let frame = || json!({ "type": "modes", "modes": [directory.clone()] });
+        exchange(&f.node, &listener, &url, Some(frame())).await;
+        assert!(runner_alive(&f.node, &f.current));
+        exchange(&f.node, &listener, &url, Some(frame())).await;
+        assert_eq!(
+            *f.node.modes.read().unwrap(),
+            std::collections::BTreeMap::from([(ModeId::new("directory").unwrap(), directory)])
+        );
+        assert!(
+            runner_alive(&f.node, &f.current),
+            "an unchanged catalog on reconnect must leave running work alone"
+        );
+        f.node.close().await;
+    }
+
+    #[tokio::test]
+    async fn revoked_mode_on_reconnect_stops_its_runner_and_keeps_another_running() {
+        use pirc_protocol::ModeId;
+        let f = mode_fixture(&[("PIRC_MODES", "directory,review")]).await;
+        let mut directory = f.mode.clone();
+        directory.workspace_memory = false;
+        directory.project_config = false;
+        let mut review = directory.clone();
+        review.id = ModeId::new("review").unwrap();
+        review.label = "Review".into();
+        f.node
+            .replace_modes(vec![directory.clone(), review.clone()])
+            .await;
+        let root = std::path::Path::new(f.node.env.get("HOME").unwrap());
+        let review_root = root.join("review-repo");
+        std::fs::create_dir(&review_root).unwrap();
+        let review_session = {
+            let session_dir = root.parent().unwrap().join("review-session");
+            std::fs::create_dir(&session_dir).unwrap();
+            pirc_agent::session_store::SessionStore::open(
+                session_dir.clone(),
+                review_root.to_str().unwrap(),
+            )
+            .unwrap();
+            let db = f.node.db.lock();
+            db.add_workspace(
+                "review",
+                "memory-test",
+                "Review",
+                review_root.to_str().unwrap(),
+                ModeId::new("review").unwrap(),
+            )
+            .unwrap();
+            db.create_session("review", session_dir.to_str().unwrap(), "alice")
+                .unwrap()
+        };
+        start_runner(&f.node, &f.current).await;
+        start_runner(&f.node, &review_session.id).await;
+        let (listener, url) = fake_gateway().await;
+        exchange(&f.node, &listener, &url, None).await;
+        assert!(runner_alive(&f.node, &f.current));
+        assert!(runner_alive(&f.node, &review_session.id));
+        exchange(
+            &f.node,
+            &listener,
+            &url,
+            Some(json!({ "type": "modes", "modes": [review.clone()] })),
+        )
+        .await;
+        wait_stopped(&f.node, &f.current).await;
+        assert!(
+            runner_alive(&f.node, &review_session.id),
+            "a still-valid mode keeps running after another mode is revoked"
+        );
+        assert_eq!(
+            *f.node.modes.read().unwrap(),
+            std::collections::BTreeMap::from([(ModeId::new("review").unwrap(), review)])
+        );
+        f.node.close().await;
+    }
+
+    #[tokio::test]
+    async fn changed_mode_definition_on_reconnect_stops_its_runner() {
+        use pirc_protocol::ModeId;
+        let f = mode_fixture(&[]).await;
+        let mut directory = f.mode.clone();
+        directory.workspace_memory = false;
+        directory.project_config = false;
+        f.node.replace_modes(vec![directory.clone()]).await;
+        start_runner(&f.node, &f.current).await;
+        let (listener, url) = fake_gateway().await;
+        exchange(&f.node, &listener, &url, None).await;
+        assert!(runner_alive(&f.node, &f.current));
+        let mut changed = directory.clone();
+        changed.body = "A changed definition with a different prompt.".into();
+        changed.prompt = vec![pirc_protocol::mode::PromptSection::Body];
+        changed.validate().unwrap();
+        exchange(
+            &f.node,
+            &listener,
+            &url,
+            Some(json!({ "type": "modes", "modes": [changed.clone()] })),
+        )
+        .await;
+        wait_stopped(&f.node, &f.current).await;
+        assert_eq!(
+            *f.node.modes.read().unwrap(),
+            std::collections::BTreeMap::from([(ModeId::new("directory").unwrap(), changed)])
+        );
+        f.node.close().await;
+    }
+
+    #[tokio::test]
+    async fn explicit_empty_and_invalid_mode_catalogs_still_fail_closed() {
+        use pirc_protocol::ModeId;
+        let directory = pirc_protocol::mode::default_work();
+        for frame in [
+            json!({ "type": "modes", "modes": [] }),
+            json!({ "type": "modes", "modes": [{ "id": "bad" }] }),
+            json!({ "type": "modes", "modes": [directory.clone(), directory.clone()] }),
+        ] {
+            let f = mode_fixture(&[]).await;
+            f.node.replace_modes(vec![directory.clone()]).await;
+            start_runner(&f.node, &f.current).await;
+            let (listener, url) = fake_gateway().await;
+            exchange(&f.node, &listener, &url, Some(frame.clone())).await;
+            wait_stopped(&f.node, &f.current).await;
+            assert!(
+                f.node.modes.read().unwrap().is_empty(),
+                "catalog must be revoked for {frame}"
+            );
+            assert!(
+                !f.node
+                    .modes
+                    .read()
+                    .unwrap()
+                    .contains_key(&ModeId::new("directory").unwrap())
+            );
+            f.node.close().await;
         }
     }
 

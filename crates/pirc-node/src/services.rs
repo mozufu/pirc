@@ -194,6 +194,10 @@ impl Services {
         Ok(mode)
     }
 
+    /// Replace the in-memory mode catalog with the Gateway's current one.
+    /// Definitions differ in a field or disappear: stop affected runners,
+    /// dispose their terminals and disconnect in-flight inference. An empty
+    /// or invalid catalog clears the map. The catalog is never persisted.
     pub async fn replace_modes(&self, modes: Vec<Mode>) {
         let next: BTreeMap<_, _> = modes
             .into_iter()

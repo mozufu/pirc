@@ -23,6 +23,13 @@ impl Fixture {
     pub(crate) async fn with_sandbox(sandbox: std::sync::Arc<dyn crate::sandbox::Sandbox>) -> Self {
         Self::build(&[], Some(sandbox)).await
     }
+    /// With `sandbox` and extra node environment variables.
+    pub(crate) async fn with_env_and_sandbox(
+        extra: &[(&str, &str)],
+        sandbox: std::sync::Arc<dyn crate::sandbox::Sandbox>,
+    ) -> Self {
+        Self::build(extra, Some(sandbox)).await
+    }
     async fn build(
         extra: &[(&str, &str)],
         sandbox: Option<std::sync::Arc<dyn crate::sandbox::Sandbox>>,

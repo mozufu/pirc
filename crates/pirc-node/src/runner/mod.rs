@@ -491,6 +491,12 @@ impl RunnerManager {
         }
     }
 
+    /// Test only: start or reuse a live runner through the normal `ensure` path.
+    #[cfg(test)]
+    pub(crate) async fn ensure_for_test(&self, session_id: &str) -> ApiResult<Arc<Runner>> {
+        self.ensure(session_id).await
+    }
+
     /// `ensure`: the live runner, or the one start in flight, or a new one.
     async fn ensure(&self, session_id: &str) -> ApiResult<Arc<Runner>> {
         let node = self.node()?;
