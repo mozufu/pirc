@@ -76,10 +76,13 @@ used an API key placeholder and a local stand-in for the model.
 | On macOS with the keychain closed by a sandbox, the sign-in is read from the same file                                                                                                       | Measured |
 | `agy login --status` contacts `oauth2.googleapis.com` to check a saved sign-in                                                                                                               | Measured |
 | `loadSession` and resume are announced                                                                                                                                                       | Measured |
-| Sessions can be resumed after a restart                                                                                                                                                      | Read     |
+| A session can be resumed after the program was restarted                                                                                                                                     | Measured |
+| Stopping during a shell command ends the command at once and the turn with `cancelled`                                                                                                       | Measured |
+| A command left in the background ends with the program                                                                                                                                       | Measured |
+| In pirc's sandbox on Linux and macOS, a session starts and `agy login --status` gets Google's answer; `www.googleapis.com` is refused there                                                  | Measured |
+| In the macOS sandbox `agy` accepts no certificate through the system's trust service, and does with `SSL_CERT_FILE`                                                                          | Measured |
 
-Not tested: anything with a real account, renewing a sign-in, which hosts a run needs,
-stopping during a shell command, resuming.
+Not tested: anything with a real account, renewing a sign-in, which hosts a run needs.
 
 ## Design
 
@@ -106,6 +109,9 @@ from the protocol, so there is no permission server and no socket.
   other request, such as a workflow script. Subagents, swarms and timers start without
   a request; what they run or change asks, and the same rules answer it.
 - After each turn, a process the program left running is ended.
+- On macOS `agy` is given `SSL_CERT_FILE=/etc/ssl/cert.pem`, the list that comes with
+  the system, unless the node's settings name another. The sandbox stays closed to the
+  system's trust service.
 - Project settings in `.agents`, `.agent`, `_agents` and `_agent` of the working folder
   and its parents:
   on macOS the sandbox denies them, whether or not they exist. On Linux an existing
@@ -152,10 +158,9 @@ last answer is given.
 3. Done: Gateway (the switch with the accepted notice, admission and a capability).
 4. Done: app (the switch, the notice, node states, the model picker and the
    conversation).
-5. On a CI machine without an account. Done: which tools ask before they act, and what
-   of a project the program loads. To do: that `agy` reaches its hosts through the
-   sandbox's proxy, checks certificates on macOS without the system's trust service,
-   and works where the sandbox closes its local port.
+5. Done on CI machines, without an account: which tools ask before they act, what of a
+   project the program loads, stopping, resuming, and reaching Google through the
+   sandbox on both platforms.
 6. A trial by the owner with a real account: signing in with the command, a renewed
    sign-in, the hosts a run needs, resuming, stopping during a shell command, and
    what the token counts include.
