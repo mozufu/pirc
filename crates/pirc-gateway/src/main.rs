@@ -6,6 +6,7 @@
 
 mod agent_ops;
 mod agent_preferences;
+mod antigravity;
 mod app;
 mod auth;
 mod backends;
@@ -22,6 +23,7 @@ mod devices;
 mod dispatch;
 mod error;
 mod events;
+mod external;
 mod features;
 mod hints;
 mod http;

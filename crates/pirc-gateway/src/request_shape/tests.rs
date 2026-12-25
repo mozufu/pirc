@@ -572,7 +572,8 @@ async fn every_registered_state_changing_route_requires_the_request_shape() {
                 && (decoded.split('/').nth(2).is_some_and(|scope| {
                     ["devices", "providers", "provider-auth"].contains(&scope)
                 }) || decoded == "/api/assistant/node/release"
-                    || (method.as_str() == "PUT" && decoded == "/api/claude-code"));
+                    || (method.as_str() == "PUT"
+                        && matches!(decoded.as_str(), "/api/claude-code" | "/api/antigravity")));
             if device_only_route {
                 assert_eq!(status, 403, "{} {method} {path}", who.label());
                 continue;

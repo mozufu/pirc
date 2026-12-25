@@ -10,23 +10,21 @@
 //! pots, schedules and delegated work, which take only catalog models,
 //! cannot name it.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+#[cfg(test)]
+use std::fs;
+use std::path::Path;
 
 use axum::Router;
 use axum::extract::{Extension, Path as UrlPath, State};
 use axum::routing::get;
 use pirc_protocol::claude_code::{NodeState, NodeStatus};
-use pirc_protocol::{HttpMethod, NodeHttpRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::app::{AppState, ReqBody};
 use crate::auth::Identity;
 use crate::error::{ApiError, ApiResult};
+use crate::external::{read_switch, write_switch};
 
 const FILE: &str = "claude-code.json";
 
@@ -37,39 +35,10 @@ struct Switch {
     enabled: bool,
 }
 
-/// Serializes changes of the switch.
-static WRITES: Mutex<()> = Mutex::new(());
-
-fn file(state_dir: &Path) -> PathBuf {
-    state_dir.join("backends").join(FILE)
-}
-
 /// Off until the owner switches it on, and when the file is not one this
 /// version reads.
 pub fn enabled(state_dir: &Path) -> bool {
-    let Ok(bytes) = fs::read(file(state_dir)) else {
-        return false;
-    };
-    serde_json::from_slice::<Switch>(&bytes).is_ok_and(|switch| switch.enabled)
-}
-
-/// Save through a fresh 0600 temporary file and a rename.
-fn write(state_dir: &Path, switch: Switch) -> std::io::Result<()> {
-    let file = file(state_dir);
-    let temporary = file.with_extension("json.tmp");
-    let _ = fs::remove_file(&temporary);
-    let result = (|| {
-        let mut handle = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        handle.write_all(&serde_json::to_vec(&switch)?)?;
-        handle.sync_all()?;
-        fs::rename(&temporary, &file)
-    })();
-    let _ = fs::remove_file(&temporary);
-    result
+    read_switch::<Switch>(state_dir, FILE).is_some_and(|switch| switch.enabled)
 }
 
 /// Whether a conversation of `mode` may run Claude Code now: the switch is
@@ -92,40 +61,17 @@ pub fn require_admissible(app: &AppState, mode: &pirc_protocol::Mode) -> ApiResu
     Ok(())
 }
 
-/// Ask a node whether it can run Claude Code. A node without the route is
-/// too old.
+/// Ask a node whether it can run Claude Code.
 async fn node_status(app: &AppState, node_id: &str, user: &str) -> ApiResult<NodeStatus> {
-    let remote = app
-        .nodes
-        .request(
-            node_id,
-            NodeHttpRequest {
-                method: HttpMethod::Get,
-                url: "/api/claude-code".into(),
-                user: user.to_owned(),
-                payload: None,
-                body_base64: None,
-                content_type: None,
-            },
-        )
-        .await?;
-    if remote.status == 404 {
-        return Ok(NodeState::NodeTooOld.into());
-    }
-    let unreadable = || {
-        ApiError::new(
-            502,
-            "claude_code_status_failed",
-            "The node could not say whether it can run Claude Code",
-        )
-    };
-    if remote.status != 200 {
-        return Err(unreadable());
-    }
-    remote
-        .body
-        .and_then(|body| serde_json::from_value(body).ok())
-        .ok_or_else(unreadable)
+    crate::external::node_status(
+        app,
+        node_id,
+        user,
+        "/api/claude-code",
+        "claude_code_status_failed",
+        "Claude Code",
+    )
+    .await
 }
 
 /// The node of a new Claude Code conversation must be ready for it.
@@ -157,13 +103,7 @@ async fn change(
     ReqBody(body): ReqBody,
 ) -> ApiResult<axum::Json<Value>> {
     let switch: Switch = body.parse()?;
-    let _writes = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
-    write(&app.config.state_dir, switch).map_err(|error| {
-        crate::log::error_event("preferences_save_failed", format!("cannot save {FILE}"))
-            .code(crate::log::io_code(&error))
-            .emit();
-        ApiError::new(500, "node_error", "Unable to save the setting")
-    })?;
+    write_switch(&app.config.state_dir, FILE, &switch)?;
     Ok(axum::Json(json!(switch)))
 }
 

@@ -175,6 +175,15 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": crate::claude_code::enabled(&app.config.state_dir),
                 "version": 1,
             },
+            // Version 1: the switch "Run Antigravity" (`GET|PUT
+            // /api/antigravity`, `enabled` here), each node's state
+            // (`GET /api/antigravity/nodes/{nodeId}`) and the reference
+            // `antigravity/default` for a new Work conversation.
+            "antigravity": {
+                "supported": true,
+                "enabled": crate::antigravity::enabled(&app.config.state_dir),
+                "version": 1,
+            },
             // `GET /api/updates` (plans/updates.md step 1).
             "updates": {
                 "supported": true,

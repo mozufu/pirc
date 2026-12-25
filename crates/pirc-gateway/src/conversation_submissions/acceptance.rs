@@ -126,10 +126,11 @@ fn choices(
                 "Select an available model before sending",
             )
         })?;
-    // Claude Code is never in the catalog: the switch and the mode admit it.
-    if selected.is_claude_code() {
+    // An installed program is never in the catalog: its switch and the mode
+    // admit it.
+    if let Some(program) = selected.external() {
         let workspace = db.get_workspace(&spec.workspace_id)?;
-        crate::claude_code::require_admissible(app, &app.require_mode(&workspace)?)?;
+        program.require_admissible(app, &app.require_mode(&workspace)?)?;
     } else if !models
         .providers
         .get(&selected.provider)
@@ -361,7 +362,7 @@ pub(super) async fn accept_intent(
     identity: &Identity,
     op: &str,
 ) -> ApiResult<Preparation> {
-    let (row, target, claude) = {
+    let (row, target, program) = {
         let db = app.db.lock();
         let row = lookup(&db, &identity.user, op)?;
         if row.accepted {
@@ -371,8 +372,8 @@ pub(super) async fn accept_intent(
         let target = target(&db, &identity.user, op)?;
         require_current(app, &db, &identity.user, &row, &target)?;
         let spec = row.submission.as_ref().ok_or_else(pending_error)?;
-        let claude = choices(app, &db, spec)?.0.is_claude_code();
-        (row, target, claude)
+        let program = choices(app, &db, spec)?.0.external();
+        (row, target, program)
     };
     supported(
         app,
@@ -381,8 +382,10 @@ pub(super) async fn accept_intent(
         row.submission.as_ref().ok_or_else(pending_error)?,
     )
     .await?;
-    if claude {
-        crate::claude_code::require_node(app, &target.node, &identity.user).await?;
+    if let Some(program) = program {
+        program
+            .require_node(app, &target.node, &identity.user)
+            .await?;
     }
     let app = app.clone();
     let identity = identity.clone();

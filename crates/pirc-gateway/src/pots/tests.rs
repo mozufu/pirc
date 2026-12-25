@@ -1997,6 +1997,28 @@ mod http {
                 "{error}"
             );
         }
+        // Nor on the user's Antigravity.
+        for field in ["fallbacks", "workModels"] {
+            let mut installed = body();
+            installed["models"][field] = json!([{ "provider": "antigravity", "model": "default" }]);
+            let (status, error) = call(
+                &app,
+                "POST",
+                "/api/pots",
+                Some("alice"),
+                None,
+                Some(installed),
+            )
+            .await;
+            assert!(
+                status == 400
+                    && matches!(
+                        error["error"]["code"].as_str(),
+                        Some("unknown_model" | "invalid_input")
+                    ),
+                "{error}"
+            );
+        }
         let mut hidden = body();
         hidden["permissions"]["workLocations"] =
             json!([{ "workspaceId": "node:missing", "access": "read" }]);

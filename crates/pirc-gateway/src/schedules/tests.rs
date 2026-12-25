@@ -245,6 +245,11 @@ async fn validates_input() {
             json!({ "cron": "0 9 * * *", "model": { "provider": "claude-code", "id": "default" } }),
             "Unknown model claude-code/default",
         ),
+        // Nor does Antigravity.
+        (
+            json!({ "cron": "0 9 * * *", "model": { "provider": "antigravity", "id": "default" } }),
+            "Unknown model antigravity/default",
+        ),
         (json!({}), "Give cron (repeating) or at (once)"),
         (json!({ "prompt": "  " }), "prompt is required"),
     ] {

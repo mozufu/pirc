@@ -34,6 +34,7 @@ use crate::{
     auth::Identity,
     db::Store,
     error::{ApiError, ApiResult},
+    external::External,
     util::{new_id, now_ms, payload_hash},
 };
 
@@ -45,8 +46,9 @@ struct ModelChoice {
 }
 
 impl ModelChoice {
-    fn is_claude_code(&self) -> bool {
-        pirc_protocol::claude_code::is_reference(&self.provider, &self.id)
+    /// The installed program the choice names, which is in no catalog.
+    fn external(&self) -> Option<External> {
+        External::of_reference(&self.provider, &self.id)
     }
 }
 
@@ -358,8 +360,8 @@ async fn prepare(
         let mode = app.require_conversation_start(&workspace)?;
         if let Some(model) = &input.submission.model {
             let models = app.models();
-            if model.is_claude_code() {
-                crate::claude_code::require_admissible(&app, &mode)?;
+            if let Some(program) = model.external() {
+                program.require_admissible(&app, &mode)?;
             } else if !models
                 .providers
                 .get(&model.provider)
@@ -405,6 +407,8 @@ async fn discard(
     ))
 }
 
+#[cfg(test)]
+mod antigravity_tests;
 #[cfg(test)]
 mod claude_code_tests;
 #[cfg(test)]

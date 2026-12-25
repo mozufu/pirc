@@ -175,9 +175,9 @@ fn validated_send(
         .as_str()
         .ok_or_else(ApiError::internal)?;
     let model = selected["id"].as_str().ok_or_else(ApiError::internal)?;
-    if pirc_protocol::claude_code::is_reference(provider, model) {
+    if let Some(program) = crate::external::External::of_reference(provider, model) {
         let workspace = db.get_workspace(&claimed.workspace_id)?;
-        crate::claude_code::require_admissible(app, &app.require_mode(&workspace)?)?;
+        program.require_admissible(app, &app.require_mode(&workspace)?)?;
     } else if !app
         .models()
         .providers

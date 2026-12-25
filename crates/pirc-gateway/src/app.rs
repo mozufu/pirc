@@ -541,6 +541,7 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::management::routes())
         .merge(crate::backends::routes())
         .merge(crate::claude_code::routes())
+        .merge(crate::antigravity::routes())
         .merge(crate::agent_preferences::routes())
         .merge(crate::proposals::routes())
         .fallback(not_found)
@@ -562,6 +563,7 @@ pub fn router(app: AppState) -> Router {
 /// tail is not limited).
 const PARAM_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/claude-code/nodes/{node_id}"),
+    ("GET", "/api/antigravity/nodes/{node_id}"),
     ("GET", "/api/sessions/{id}/terminals/{terminal_id}/stream"),
     ("GET", "/api/sessions/{id}/browser/stream"),
     ("DELETE", "/api/workspaces/{workspace_id}"),

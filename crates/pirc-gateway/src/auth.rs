@@ -145,13 +145,13 @@ pub(crate) fn device_token(headers: &HeaderMap) -> Option<String> {
 }
 
 /// Routes a device token may not reach: device management, model
-/// backends/credentials, changing the Claude Code switch and releasing the
-/// chat node binding.
+/// backends/credentials, changing the Claude Code or Antigravity switch and
+/// releasing the chat node binding.
 fn device_denied(method: &str, path: &str) -> bool {
     let decoded = percent_decode(path);
     let reads = matches!(method, "GET" | "HEAD");
     [path, decoded.as_str()].iter().any(|path| {
-        if !reads && *path == "/api/claude-code" {
+        if !reads && matches!(*path, "/api/claude-code" | "/api/antigravity") {
             return true;
         }
         [
@@ -700,6 +700,9 @@ mod tests {
         assert!(!device_denied("GET", "/api/claude-code/nodes/n"));
         assert!(device_denied("PUT", "/api/claude-code"));
         assert!(device_denied("PUT", "/api/claude%2Dcode"));
+        assert!(!device_denied("GET", "/api/antigravity"));
+        assert!(!device_denied("GET", "/api/antigravity/nodes/n"));
+        assert!(device_denied("PUT", "/api/antigravity"));
         // Reading the binding stays open to a device; only releasing it is management.
         assert!(check("127.0.0.1", &device, "/api/assistant/node", None, false).is_ok());
         assert!(
