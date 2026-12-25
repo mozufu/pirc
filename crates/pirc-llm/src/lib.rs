@@ -44,6 +44,8 @@ mod anthropic;
 mod anthropic_native;
 #[cfg(feature = "openai-chat")]
 mod chat;
+#[cfg(feature = "openai-responses")]
+mod chatgpt_plan;
 #[cfg(feature = "openai-codex-responses")]
 mod codex;
 #[cfg(feature = "openai-completions")]

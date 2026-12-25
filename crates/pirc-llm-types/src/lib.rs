@@ -27,6 +27,11 @@ pub use models::{
     model_thinking_levels, supports_thinking_level,
 };
 
+/// The reply when the ChatGPT plan's usage limit is reached. The transport
+/// writes it and the agent loop reads it: the same model is not asked again,
+/// but a fallback the user configured may take over.
+pub const CHATGPT_USAGE_LIMIT_MESSAGE: &str = "Your ChatGPT plan's usage limit is reached. Open Manage usage to check it: https://chatgpt.com/settings/usage";
+
 /// Preserve explicit null separately from an absent opaque field.
 mod opaque {
     use serde::{Deserialize, Deserializer};

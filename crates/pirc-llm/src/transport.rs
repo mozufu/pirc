@@ -11,6 +11,8 @@ pub enum Route {
     Anthropic,
     Responses,
     Codex,
+    /// The Responses API under ChatGPT plan use.
+    ChatGptPlan,
     Chat,
     NativeAnthropic,
 }
@@ -133,6 +135,8 @@ impl Transport {
             Route::Responses => run!(crate::responses::ResponsesRun, self.long_cache_retention),
             #[cfg(feature = "openai-codex-responses")]
             Route::Codex => run!(crate::codex::CodexRun, self.long_cache_retention),
+            #[cfg(feature = "openai-responses")]
+            Route::ChatGptPlan => run!(crate::chatgpt_plan::PlanRun),
             #[cfg(feature = "openai-chat")]
             Route::Chat => run!(crate::chat::ChatRun),
             #[cfg(feature = "anthropic-messages")]
