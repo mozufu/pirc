@@ -571,6 +571,14 @@ impl Feature for GoalFeature {
         Box::pin(async move { self.state.command(agent, &args).await })
     }
 
+    fn command_continues(&self, agent: &Agent) -> bool {
+        let state = &self.state;
+        state.scheduled.get()
+            && state.enabled(agent)
+            && state.active_and_armed()
+            && !state.goal().as_ref().is_some_and(at_limit)
+    }
+
     fn init<'a>(&'a self, agent: &'a Rc<Agent>) -> LocalBoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let state = &self.state;
@@ -970,6 +978,194 @@ spec_tool!(UpdateGoal, ptc: false);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::AgentOptions;
+    use crate::session_store::SessionStore;
+    use crate::tools::testing::{TestUi, config};
+
+    struct Harness {
+        agent: Rc<Agent>,
+        events: Rc<RefCell<Vec<Value>>>,
+    }
+
+    fn harness(dir: &std::path::Path, feature: Rc<dyn Feature>) -> Harness {
+        let ui = Rc::new(TestUi::default());
+        let mut settings = config(&dir.display().to_string(), json!({}));
+        settings.mode = pirc_protocol::mode::default_work();
+        settings.role_dirs = crate::roles::role_dirs(&settings.config_dir, &settings.workspace);
+        let store = SessionStore::open(dir.join("session"), &settings.workspace).unwrap();
+        let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+        let sink = events.clone();
+        let agent = Agent::new(AgentOptions {
+            config: settings,
+            capabilities: Default::default(),
+            role: None,
+            store,
+            emit: Rc::new(move |event| sink.borrow_mut().push(event)),
+            ui,
+            has_ui: true,
+            tools: crate::tools::builtin_tools(),
+            features: vec![feature],
+            acquire_write: None,
+            allowed_tools: None,
+            stream_override: None,
+        });
+        Harness { agent, events }
+    }
+
+    async fn enable_and_prompt(h: &Harness, id: &str, text: &str) {
+        crate::rpc::handle_command(&h.agent, &json!({"type": "enable_slash_command_events"}))
+            .await
+            .unwrap();
+        crate::rpc::handle_command(
+            &h.agent,
+            &json!({"type": "prompt", "message": text, "id": id}),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn completion(h: &Harness, id: &str) -> Value {
+        for _ in 0..500 {
+            if let Some(event) = h
+                .events
+                .borrow()
+                .iter()
+                .find(|event| {
+                    event["type"] == "slash_command_completion" && event["promptId"] == id
+                })
+                .cloned()
+            {
+                return event;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("no slash_command_completion event for {id}");
+    }
+
+    #[tokio::test]
+    async fn active_goal_commands_without_a_run_report_no_continuation() {
+        let dir = tempfile::tempdir().unwrap();
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let state = Rc::new(State::default());
+                *state.goal.borrow_mut() = Some(create_goal("goal-a", "Ship it", None, 1).unwrap());
+                state.armed.set(true);
+                let h = harness(
+                    dir.path(),
+                    Rc::new(GoalFeature {
+                        state: state.clone(),
+                    }),
+                );
+                for (id, text, ok) in [
+                    ("show", "/goal show", true),
+                    ("help", "/goal help", true),
+                    ("invalid", "/goal bogus", false),
+                    ("replace", "/goal set Replace it", true),
+                ] {
+                    enable_and_prompt(&h, id, text).await;
+                    let event = completion(&h, id).await;
+                    assert_eq!(event["ok"], json!(ok), "{text}: {event}");
+                    assert_eq!(event["continues"], json!(false), "{text}: {event}");
+                    assert!(!h.agent.is_running(), "{text}");
+                }
+                enable_and_prompt(&h, "pause", "/goal pause").await;
+                let event = completion(&h, "pause").await;
+                assert_eq!(event["ok"], json!(true), "{event}");
+                assert_eq!(event["continues"], json!(false), "{event}");
+                for _ in 0..20 {
+                    tokio::task::yield_now().await;
+                }
+                assert!(
+                    !h.events
+                        .borrow()
+                        .iter()
+                        .any(|event| event["type"] == "agent_start"),
+                    "a paused goal must not start a run"
+                );
+                assert_eq!(
+                    state.goal.borrow().as_ref().map(Goal::phase).as_deref(),
+                    Some("paused")
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn goal_resume_and_set_really_continue() {
+        let resumed_dir = tempfile::tempdir().unwrap();
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let state = Rc::new(State::default());
+                let active = create_goal("goal-r", "Ship it", None, 1).unwrap();
+                let paused =
+                    apply_update(&active, GoalAction::Pause, &GoalUpdate::default(), 3, 2).unwrap();
+                *state.goal.borrow_mut() = Some(paused);
+                let h = harness(
+                    resumed_dir.path(),
+                    Rc::new(GoalFeature {
+                        state: state.clone(),
+                    }),
+                );
+                enable_and_prompt(&h, "resume", "/goal resume").await;
+                let event = completion(&h, "resume").await;
+                assert_eq!(event["ok"], json!(true), "{event}");
+                assert_eq!(event["continues"], json!(true), "{event}");
+                for _ in 0..500 {
+                    if h.events
+                        .borrow()
+                        .iter()
+                        .any(|event| event["type"] == "agent_start")
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                assert!(
+                    h.events
+                        .borrow()
+                        .iter()
+                        .any(|event| event["type"] == "agent_start"),
+                    "resume did not start its continuation run"
+                );
+                h.agent.abort();
+            })
+            .await;
+
+        let set_dir = tempfile::tempdir().unwrap();
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let state = Rc::new(State::default());
+                let h = harness(
+                    set_dir.path(),
+                    Rc::new(GoalFeature {
+                        state: state.clone(),
+                    }),
+                );
+                enable_and_prompt(&h, "set", "/goal set New objective").await;
+                let event = completion(&h, "set").await;
+                assert_eq!(event["ok"], json!(true), "{event}");
+                assert_eq!(event["continues"], json!(true), "{event}");
+                for _ in 0..500 {
+                    if h.events
+                        .borrow()
+                        .iter()
+                        .any(|event| event["type"] == "agent_start")
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                assert!(
+                    h.events
+                        .borrow()
+                        .iter()
+                        .any(|event| event["type"] == "agent_start"),
+                    "set did not start its continuation run"
+                );
+                h.agent.abort();
+            })
+            .await;
+    }
 
     #[test]
     fn settings_fall_back_as_a_whole() {

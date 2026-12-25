@@ -1257,8 +1257,11 @@ pub fn workspace_roles(config: &pirc_config::NodeConfig, root: &str) -> Option<V
 /// Every open run and every write-lease holder, whole.
 fn activity(node: &Node) -> crate::error::ApiResult<Vec<SessionActivity>> {
     let mut sessions: Vec<SessionActivity> = Vec::new();
-    let runs = node.db.lock().active_runs()?;
-    for (session_id, status) in runs {
+    let runs = node.db.lock().active_run_rows()?;
+    for (run_id, session_id, status) in runs {
+        if node.runners.command_run_hidden(&session_id, &run_id) {
+            continue;
+        }
         let run = match status {
             RunStatus::Queued => SessionRun::Queued,
             RunStatus::Running => SessionRun::Running,
@@ -1336,6 +1339,54 @@ mod tests {
         let delays: Vec<u64> = (1..=8).map(secs).collect();
         assert_eq!(delays, [6, 12, 24, 48, 96, 192, 300, 300]);
         assert_eq!(secs(u32::MAX), 300);
+    }
+
+    #[tokio::test]
+    async fn activity_omits_only_the_exact_hidden_slash_command_run() {
+        let f = crate::workspace_memory::tests::Fixture::new().await;
+        let first = f.node.db.lock().create_run(&f.current).unwrap();
+        f.node.runners.hide_command_run(&f.current, &first);
+        assert!(
+            activity(&f.node)
+                .unwrap()
+                .iter()
+                .all(|entry| entry.id != f.current)
+        );
+        // A stale exact marker for an old run never hides a newer run of the
+        // same session.
+        f.node
+            .db
+            .lock()
+            .update_run(&first, RunStatus::Interrupted, Some("test cleanup"))
+            .unwrap();
+        let second = f.node.db.lock().create_run(&f.current).unwrap();
+        assert!(
+            activity(&f.node)
+                .unwrap()
+                .iter()
+                .any(|entry| entry.id == f.current && entry.run.is_some())
+        );
+        f.node.runners.unhide_command_run(&f.current, &first);
+        f.node.runners.hide_command_run(&f.current, &second);
+        assert!(
+            activity(&f.node)
+                .unwrap()
+                .iter()
+                .all(|entry| entry.id != f.current)
+        );
+        f.node.runners.unhide_command_run(&f.current, &second);
+        assert!(
+            activity(&f.node)
+                .unwrap()
+                .iter()
+                .any(|entry| entry.id == f.current && entry.run.is_some())
+        );
+        f.node
+            .db
+            .lock()
+            .update_run(&second, RunStatus::Interrupted, Some("test cleanup"))
+            .unwrap();
+        f.node.close().await;
     }
 
     #[tokio::test]

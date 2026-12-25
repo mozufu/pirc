@@ -408,20 +408,21 @@ impl RecapFeature {
         Ok(())
     }
 
-    async fn command(&self, agent: &Rc<Agent>, args: &str) {
+    async fn command(&self, agent: &Rc<Agent>, args: &str) -> Result<(), String> {
         if !available(agent) {
-            return;
+            return Ok(());
         }
         let ui = agent.ui();
         if self.inflight.borrow().is_some() {
-            ui.notify("A recap is already running.", NotifyLevel::Warning);
-            return;
+            let error = "A recap is already running.";
+            ui.notify(error, NotifyLevel::Warning);
+            return Err(error.to_owned());
         }
         let (days, focus) = match parse_recap_args(args) {
             Ok(parsed) => parsed,
             Err(error) => {
                 ui.notify(&error, NotifyLevel::Warning);
-                return;
+                return Err(error);
             }
         };
         let controller = AbortController::new();
@@ -442,16 +443,15 @@ impl RecapFeature {
         let signal = combined.signal();
         let outcome = self.recap(agent, days, &focus, &signal).await;
         timeout.abort();
-        if outcome.is_err() {
-            ui.notify(
-                if signal.aborted() {
-                    "Recap cancelled or timed out; no partial report was saved."
-                } else {
-                    "Recap failed; no partial report was saved."
-                },
-                NotifyLevel::Warning,
-            );
-        }
+        let failure = outcome.err().map(|_| {
+            let message = if signal.aborted() {
+                "Recap cancelled or timed out; no partial report was saved."
+            } else {
+                "Recap failed; no partial report was saved."
+            };
+            ui.notify(message, NotifyLevel::Warning);
+            message.to_owned()
+        });
         let current = self
             .inflight
             .borrow()
@@ -461,6 +461,10 @@ impl RecapFeature {
             *self.inflight.borrow_mut() = None;
             agent.completion_changed();
             ui.set_status("recap", None);
+        }
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 
@@ -502,10 +506,11 @@ impl Feature for RecapFeature {
         _name: &'a str,
         args: String,
     ) -> LocalBoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            self.command(agent, &args).await;
-            Ok(())
-        })
+        Box::pin(async move { self.command(agent, &args).await })
+    }
+
+    fn reports_command_errors(&self) -> bool {
+        true
     }
 
     fn completion_blockers(&self, _agent: &Rc<Agent>) -> Vec<String> {
@@ -562,6 +567,11 @@ mod tests {
             parsed(&format!("3 {}", "x".repeat(2001))).unwrap_err(),
             "Recap focus must be at most 2000 characters."
         );
+    }
+
+    #[test]
+    fn reports_its_own_command_errors() {
+        assert!(feature().reports_command_errors());
     }
 
     #[test]

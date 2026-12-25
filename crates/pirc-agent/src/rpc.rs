@@ -434,6 +434,16 @@ pub(crate) trait Commands: 'static {
         let result = self.prompt(text, images);
         Box::pin(async move { result })
     }
+    fn prompt_admitted_for(
+        self: &Rc<Self>,
+        text: String,
+        images: Vec<UserBlock>,
+        _prompt_id: Option<String>,
+    ) -> LocalBoxFuture<'_, Result<(), String>> {
+        self.prompt_admitted(text, images)
+    }
+    /// Private Node opt-in for `slash_command_completion` events.
+    fn enable_slash_command_events(&self) {}
     fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>);
     fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>);
     fn abort(self: &Rc<Self>);
@@ -494,6 +504,17 @@ impl Commands for Agent {
         images: Vec<UserBlock>,
     ) -> LocalBoxFuture<'_, Result<(), String>> {
         Box::pin(Agent::prompt_admitted(self, text, images))
+    }
+    fn prompt_admitted_for(
+        self: &Rc<Self>,
+        text: String,
+        images: Vec<UserBlock>,
+        prompt_id: Option<String>,
+    ) -> LocalBoxFuture<'_, Result<(), String>> {
+        Box::pin(Agent::prompt_admitted_for(self, text, images, prompt_id))
+    }
+    fn enable_slash_command_events(&self) {
+        Agent::enable_slash_command_events(self);
     }
     fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
         Agent::steer(self, text, images);
@@ -614,8 +635,15 @@ pub(crate) async fn dispatch<A: Commands>(
                     _ => return Err("Agent is already running; use steer or follow_up".to_owned()),
                 }
             } else {
-                agent.prompt_admitted(message, images(command)).await?;
+                let prompt_id = command.get("id").and_then(Value::as_str).map(str::to_owned);
+                agent
+                    .prompt_admitted_for(message, images(command), prompt_id)
+                    .await?;
             }
+            Ok(None)
+        }
+        Some("enable_slash_command_events") => {
+            agent.enable_slash_command_events();
             Ok(None)
         }
         Some("steer") => {
@@ -817,6 +845,11 @@ pub(crate) async fn serve<A: Commands>(
             "team_result" => {
                 crate::features::team::channel::parent_channel().receive(&command);
                 tokio::task::yield_now().await;
+                continue;
+            }
+            "enable_slash_command_events" => {
+                agent.enable_slash_command_events();
+                write(response(&command, Ok(None)));
                 continue;
             }
             _ if channels.route(kind, &command) => {

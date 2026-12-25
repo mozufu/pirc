@@ -219,6 +219,8 @@ pub struct Agent {
     /// cleared when the run ends and never written to the session, so the
     /// selected model (`model_ref`) stays intact.
     run_model: RefCell<Option<(String, String)>>,
+    /// Emit private `slash_command_completion` events to the opted-in Node.
+    slash_command_events: Cell<bool>,
     /// Whether `run_model` is a fallback switch of this run, as opposed to
     /// the run's configured starting primary.
     run_fallback: Cell<bool>,
@@ -788,6 +790,7 @@ impl Agent {
                 closed: Cell::new(false),
                 model_ref: RefCell::new(None),
                 run_model: RefCell::new(None),
+                slash_command_events: Cell::new(false),
                 run_fallback: Cell::new(false),
                 pot_models: RefCell::new(None),
                 thinking: Cell::new(ThinkingLevel::Medium),
@@ -1708,8 +1711,10 @@ impl Agent {
     }
 
     /// `tryCommand`: run `/name args` if a feature registered it (names may
-    /// be namespaced, e.g. `om:workspace`); true when handled.
-    fn try_command(self: &Rc<Self>, text: &str) -> bool {
+    /// be namespaced, e.g. `om:workspace`); true when handled. With an
+    /// opted-in Node and a prompt RPC id, emits a private
+    /// `slash_command_completion` event when the command ends.
+    fn try_command(self: &Rc<Self>, text: &str, prompt_id: Option<&str>) -> bool {
         let Some((name, args)) = parse_command(text) else {
             return false;
         };
@@ -1726,13 +1731,36 @@ impl Agent {
         else {
             return false;
         };
+        let notify = self.slash_command_events.get();
+        let prompt_id = prompt_id.map(str::to_owned);
         let agent = self.clone();
         crate::spawn_eager(async move {
-            if let Err(error) = feature.run_command(&agent, &name, args).await {
-                agent.ui.notify(&error, NotifyLevel::Error);
+            let result = feature.run_command(&agent, &name, args).await;
+            if let Err(error) = &result
+                && !feature.reports_command_errors()
+            {
+                agent.ui.notify(error, NotifyLevel::Error);
+            }
+            if notify && let Some(prompt_id) = prompt_id {
+                let continues = agent.is_running()
+                    || agent.pending_count() > 0
+                    || feature.command_continues(&agent);
+                agent.emit(json!({
+                    "type": "slash_command_completion",
+                    "promptId": prompt_id,
+                    "ok": result.is_ok(),
+                    "error": result.as_ref().err().cloned(),
+                    "continues": continues,
+                }));
             }
         });
         true
+    }
+
+    /// Private Node opt-in: emit `slash_command_completion` events for slash
+    /// commands submitted as prompts.
+    pub(crate) fn enable_slash_command_events(&self) {
+        self.slash_command_events.set(true);
     }
 
     /// `panelState`: side-panel state contributed by features, merged.
@@ -1804,7 +1832,7 @@ impl Agent {
     /// Start a run; `Err` while one is active. Internal callers acknowledge
     /// scheduling here; the RPC path uses `prompt_admitted` to await storage.
     pub fn prompt(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
-        self.begin_prompt(text, images, None)
+        self.begin_prompt(text, images, None, None)
     }
 
     /// RPC acknowledgement waits for initial admission, including deferred
@@ -1814,8 +1842,19 @@ impl Agent {
         text: String,
         images: Vec<UserBlock>,
     ) -> Result<(), String> {
+        self.prompt_admitted_for(text, images, None).await
+    }
+
+    /// As [`Agent::prompt_admitted`], keeping the prompt RPC id for the
+    /// private slash command completion event.
+    pub(crate) async fn prompt_admitted_for(
+        self: &Rc<Self>,
+        text: String,
+        images: Vec<UserBlock>,
+        prompt_id: Option<String>,
+    ) -> Result<(), String> {
         let (receipt, answer) = oneshot::channel();
-        self.begin_prompt(text, images, Some(receipt))?;
+        self.begin_prompt(text, images, Some(receipt), prompt_id)?;
         match answer.await {
             Ok(Ok(())) => Ok(()),
             // A record refused for its size was not written, so it is a clear,
@@ -1832,8 +1871,9 @@ impl Agent {
         text: String,
         images: Vec<UserBlock>,
         receipt: Option<AdmissionReceipt>,
+        prompt_id: Option<String>,
     ) -> Result<(), String> {
-        if self.try_command(&text) {
+        if self.try_command(&text, prompt_id.as_deref()) {
             if let Some(receipt) = receipt {
                 let _ = receipt.send(Ok(()));
             }
@@ -1848,7 +1888,7 @@ impl Agent {
     }
 
     pub fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
-        if self.try_command(&text) {
+        if self.try_command(&text, None) {
             return;
         }
         self.user_input(&text);
@@ -1862,7 +1902,7 @@ impl Agent {
     }
 
     pub fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) {
-        if self.try_command(&text) {
+        if self.try_command(&text, None) {
             return;
         }
         self.user_input(&text);

@@ -1125,6 +1125,105 @@ fn interrupted_notes_carry_the_partial_text() {
     }
 }
 
+/// Private slash command completion events are opt-in, keyed by prompt RPC
+/// id, and never start an agent run or another model request.
+#[tokio::test]
+async fn slash_command_completion_events_are_opt_in_and_keyed() {
+    let dir = tempfile::tempdir().unwrap();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let ui = Rc::new(crate::tools::testing::TestUi::default());
+            let mut config =
+                crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+            config.mode = pirc_protocol::mode::default_work();
+            config.role_dirs = crate::roles::role_dirs(&config.config_dir, &config.workspace);
+            let store = SessionStore::open(dir.path().join("session"), &config.workspace).unwrap();
+            let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+            let sink = events.clone();
+            let agent = Agent::new(AgentOptions {
+                config,
+                capabilities: Default::default(),
+                role: None,
+                store,
+                emit: Rc::new(move |event| sink.borrow_mut().push(event)),
+                ui,
+                has_ui: true,
+                tools: crate::tools::builtin_tools(),
+                features: crate::features::builtin_features(),
+                acquire_write: None,
+                allowed_tools: None,
+                stream_override: None,
+            });
+            let completions = || {
+                events
+                    .borrow()
+                    .iter()
+                    .filter(|event| event["type"] == "slash_command_completion")
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            // Without the private opt-in there is no extra event.
+            assert_eq!(
+                crate::rpc::handle_command(
+                    &agent,
+                    &json!({"type": "prompt", "message": "/todo add hidden", "id": "p-off"}),
+                )
+                .await
+                .unwrap(),
+                None
+            );
+            assert!(completions().is_empty());
+            assert_eq!(
+                crate::rpc::handle_command(&agent, &json!({"type": "enable_slash_command_events"}))
+                    .await
+                    .unwrap(),
+                None
+            );
+            for (id, text, ok, error) in [
+                ("p-ok", "/todo add write the report", true, None),
+                (
+                    "p-fail",
+                    "/todo bogus",
+                    false,
+                    Some("Provide a valid todo ID"),
+                ),
+            ] {
+                let prompt = json!({"type": "prompt", "message": text, "id": id});
+                assert_eq!(
+                    crate::rpc::handle_command(&agent, &prompt).await.unwrap(),
+                    None
+                );
+                for _ in 0..200 {
+                    if completions().iter().any(|event| event["promptId"] == id) {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                let event = completions()
+                    .into_iter()
+                    .find(|event| event["promptId"] == id)
+                    .unwrap_or_else(|| panic!("no completion event for {id}"));
+                assert_eq!(event["ok"], json!(ok), "{id}: {event}");
+                assert_eq!(event["continues"], json!(false), "{id}: {event}");
+                if let Some(error) = error {
+                    assert!(
+                        event["error"]
+                            .as_str()
+                            .is_some_and(|text| text.contains(error)),
+                        "{id}: {event}"
+                    );
+                } else {
+                    assert_eq!(event["error"], Value::Null, "{id}: {event}");
+                }
+                assert!(
+                    !agent.is_running(),
+                    "{id}: a slash command must not start a run"
+                );
+            }
+        })
+        .await;
+}
+
 #[test]
 fn parses_slash_commands() {
     let parsed = |text: &str| parse_command(text);

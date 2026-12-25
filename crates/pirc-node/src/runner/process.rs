@@ -30,6 +30,8 @@ use crate::services::{Node, WeakNode};
 use crate::store::{RunStatus, RunnerState, SessionRow, Store, Workspace};
 use crate::util::{head16, now_ms, prefix_uuid, uuid};
 
+type RpcAnswer = oneshot::Receiver<ApiResult<Map<String, Value>>>;
+
 /// Interactions the node asks itself (sandbox approvals) carry rpc ids
 /// with this prefix. Answers to them never reach the agent, and the agent
 /// can neither open nor cancel one: its word is not the human's.
@@ -73,10 +75,13 @@ pub(super) struct Inner {
     pub current_run: Option<String>,
     /// What the lines about the run under way need.
     pub trace: super::trace::Trace,
+    /// Prompt RPC ids whose queued run waits for a private slash command
+    /// completion event, mapped to that exact run id.
+    pub command_prompts: HashMap<String, String>,
     /// Error from the latest assistant turn; a later successful turn clears it.
     pub run_error: Option<String>,
-    /// The current run was stopped by the user: its `agent_settled` records
-    /// `interrupted` even when the abort response arrives afterwards.
+    /// The current run was stopped by the user: its `agent_settled` or slash
+    /// command completion records `interrupted`.
     pub stopped_run: Option<String>,
     pub gateway_requests: usize,
 }
@@ -351,6 +356,121 @@ impl Runner {
         }
     }
 
+    /// Settle the exact queued run of a prompt-owned slash command. Only
+    /// when this runner still owns that run and its row is still `queued` is
+    /// the row updated; another run is never touched. A stopped exact run is
+    /// recorded `interrupted` regardless of the requested outcome. When
+    /// `requested` is `None` (a successful continuation), only a stopped run
+    /// is settled; otherwise it stays queued and hidden for its real run.
+    fn settle_queued_command_run(
+        &self,
+        node: &Node,
+        run_id: &str,
+        requested: Option<(RunStatus, Option<&str>)>,
+    ) -> ApiResult<bool> {
+        let mut settled = false;
+        let mut unhide = requested.is_some();
+        let mut ended: Option<(RunStatus, Option<String>, bool)> = None;
+        {
+            let mut inner = self.lock();
+            let owns = !inner.closed && inner.current_run.as_deref() == Some(run_id);
+            if owns {
+                let stopped = inner.stopped_run.as_deref() == Some(run_id);
+                if stopped || requested.is_some() {
+                    let db = node.db.lock();
+                    if db
+                        .get_run(run_id)?
+                        .is_some_and(|run| run.status == RunStatus::Queued)
+                    {
+                        let (status, reason) = if stopped {
+                            (RunStatus::Interrupted, None)
+                        } else {
+                            let (status, reason) = requested.unwrap();
+                            (status, reason)
+                        };
+                        db.update_run(run_id, status, reason)?;
+                        inner.current_run = None;
+                        inner.run_error = None;
+                        if inner.stopped_run.as_deref() == Some(run_id) {
+                            inner.stopped_run = None;
+                        }
+                        settled = true;
+                        unhide = true;
+                        ended = Some((status, reason.map(str::to_owned), stopped));
+                    } else if inner.stopped_run.as_deref() == Some(run_id) {
+                        inner.stopped_run = None;
+                        unhide = true;
+                    }
+                }
+            } else if requested.is_some() && inner.stopped_run.as_deref() == Some(run_id) {
+                inner.stopped_run = None;
+            }
+        }
+        if let Some((status, reason, stopped)) = ended {
+            if stopped {
+                self.trace_run_ended(run_id, "stopped", None);
+            } else if status == RunStatus::Interrupted {
+                self.trace_run_ended(run_id, "interrupted", None);
+            } else if status == RunStatus::Failed {
+                self.trace_run_settled(run_id, reason.as_deref());
+            } else if status == RunStatus::Succeeded {
+                self.trace_run_settled(run_id, None);
+            }
+        }
+        if unhide {
+            node.runners.unhide_command_run(&self.session_id, run_id);
+        }
+        if settled {
+            node.writes.release(&self.session_id);
+            node.activity.notify_one();
+        }
+        Ok(settled)
+    }
+
+    /// Finish the exact queued run of a prompt-owned slash command with its
+    /// command outcome. A Stop already recorded for this exact run wins and
+    /// settles it `interrupted`.
+    pub(super) fn finish_queued_command_run(
+        &self,
+        node: &Node,
+        run_id: &str,
+        status: RunStatus,
+        reason: Option<&str>,
+    ) -> ApiResult<bool> {
+        self.settle_queued_command_run(node, run_id, Some((status, reason)))
+    }
+
+    /// Private completion event from an opted-in agent: keyed by the prompt
+    /// RPC id, it settles only that prompt's still-queued run on this runner.
+    fn slash_command_completed(&self, node: &Node, message: &Map<String, Value>) -> ApiResult<()> {
+        let Some(prompt_id) = message.get("promptId").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let run_id = self.lock().command_prompts.remove(prompt_id);
+        let Some(run_id) = run_id else {
+            return Ok(());
+        };
+        let ok = message.get("ok").and_then(Value::as_bool) == Some(true);
+        if ok && message.get("continues").and_then(Value::as_bool) == Some(true) {
+            // A successful command that really continues a run leaves the
+            // queued run to its agent_start, unless the user already stopped
+            // it: then it must settle interrupted instead of staying queued.
+            self.settle_queued_command_run(node, &run_id, None)?;
+            return Ok(());
+        }
+        let error = message.get("error").and_then(Value::as_str);
+        let (status, reason) = if ok {
+            (RunStatus::Succeeded, None)
+        } else {
+            (
+                RunStatus::Failed,
+                Some(error.unwrap_or("The command failed")),
+            )
+        };
+        self.finish_queued_command_run(node, &run_id, status, reason)?;
+        Ok(())
+    }
+
     /// A runner with no agent process and no node, for tests of its side
     /// channels: its stdin lines (the agent's replies) come out of the
     /// receiver.
@@ -414,6 +534,28 @@ impl Runner {
         }
     }
 
+    /// Settle a queued slash-command run that was stopped while waiting for
+    /// its scheduled continuation: no second completion event will arrive.
+    /// A run still awaiting its command completion keeps its mapping and is
+    /// settled by that event as interrupted.
+    pub(super) fn settle_stopped_queued_continuation(&self, node: &Node) -> ApiResult<bool> {
+        let Some(run_id) = self.lock().stopped_run.clone() else {
+            return Ok(false);
+        };
+        if !node.runners.command_run_hidden(&self.session_id, &run_id) {
+            return Ok(false);
+        }
+        let pending = self
+            .lock()
+            .command_prompts
+            .values()
+            .any(|mapped| mapped == &run_id);
+        if pending {
+            return Ok(false);
+        }
+        self.settle_queued_command_run(node, &run_id, Some((RunStatus::Interrupted, None)))
+    }
+
     /// Send an RPC command (`{type, ...}`, without `id`) and wait for its
     /// `response` line (no timeout, as TS). 503 `runner_unavailable`
     /// "Runner is not available" when the process is gone, or "Runner
@@ -465,10 +607,7 @@ impl Runner {
 
     /// The first half of [`Runner::request`]: the line is queued now, in
     /// order with every other line (TS wrote synchronously).
-    pub(super) fn send_request(
-        &self,
-        command: Map<String, Value>,
-    ) -> ApiResult<oneshot::Receiver<ApiResult<Map<String, Value>>>> {
+    pub(super) fn send_request(&self, command: Map<String, Value>) -> ApiResult<RpcAnswer> {
         let mut inner = self.lock();
         self.send_request_locked(&mut inner, command)
     }
@@ -479,20 +618,41 @@ impl Runner {
     pub(super) fn send_request_locked(
         &self,
         inner: &mut Inner,
+        command: Map<String, Value>,
+    ) -> ApiResult<RpcAnswer> {
+        let (_, answer) = self.send_request_locked_tracked(inner, command, None)?;
+        Ok(answer)
+    }
+
+    /// As [`Self::send_request_locked`], also returning the request id. When
+    /// `prompt_run` names a run, the request id is mapped to it before the
+    /// line is written, so a completion event cannot precede the mapping.
+    pub(super) fn send_request_locked_tracked(
+        &self,
+        inner: &mut Inner,
         mut command: Map<String, Value>,
-    ) -> ApiResult<oneshot::Receiver<ApiResult<Map<String, Value>>>> {
+        prompt_run: Option<&str>,
+    ) -> ApiResult<(String, RpcAnswer)> {
         if inner.closed || self.stdin.is_closed() {
             return Err(runner_unavailable());
         }
         let request_id = prefix_uuid("rpc");
         let (waiter, answer) = oneshot::channel();
         inner.pending.insert(request_id.clone(), waiter);
+        if let Some(run_id) = prompt_run {
+            inner
+                .command_prompts
+                .insert(request_id.clone(), run_id.to_owned());
+        }
         command.insert("id".to_owned(), Value::String(request_id.clone()));
         if !self.write(&Value::Object(command)) {
             inner.pending.remove(&request_id);
+            if prompt_run.is_some() {
+                inner.command_prompts.remove(&request_id);
+            }
             return Err(runner_unavailable());
         }
-        Ok(answer)
+        Ok((request_id, answer))
     }
 
     /// `answer`: a node dialog is resolved here, anything else goes to the
@@ -657,7 +817,7 @@ impl Runner {
 
     /// `exit(code, signal)`, once.
     fn exit(&self, code: Option<i32>, signal: Option<String>) {
-        let (pending, browser, sandbox, dialogs, run) = {
+        let (pending, browser, sandbox, dialogs, run, command_runs) = {
             let mut inner = self.lock();
             if inner.closed {
                 return;
@@ -669,6 +829,11 @@ impl Runner {
                 std::mem::take(&mut inner.sandbox_requests),
                 inner.node_dialogs.keys().cloned().collect::<Vec<_>>(),
                 inner.current_run.clone(),
+                inner
+                    .command_prompts
+                    .drain()
+                    .map(|(_, run_id)| run_id)
+                    .collect::<Vec<_>>(),
             )
         };
         // `ensure` and `stop` wait for this: it must come even if a step
@@ -749,6 +914,12 @@ impl Runner {
                     .code(&error.code)
                     .emit();
             }
+            if let Some(run) = &run {
+                node.runners.unhide_command_run(&self.session_id, run);
+            }
+            for run_id in &command_runs {
+                node.runners.unhide_command_run(&self.session_id, run_id);
+            }
             node.activity.notify_one();
             self.publish("runner_exit", json!({ "code": code, "signal": signal }));
             node.runners.exited(self);
@@ -769,6 +940,11 @@ impl Runner {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        if kind == "slash_command_completion" {
+            self.slash_command_completed(&node, &message)
+                .map_err(thrown)?;
+            return Ok(());
+        }
         if kind == "response"
             && let Some(Value::String(id)) = message.get("id")
         {
@@ -914,7 +1090,13 @@ impl Runner {
                         run
                     }
                 };
-                self.lock().run_error = None;
+                {
+                    let mut inner = self.lock();
+                    inner.run_error = None;
+                    inner
+                        .command_prompts
+                        .retain(|_, mapped| mapped.as_str() != run.as_str());
+                }
                 self.trace_run_started(&run, None);
                 if let Some(capture) = &node.checkpoints
                     && capture.enabled(&self.workspace.id)
@@ -926,6 +1108,7 @@ impl Runner {
                         .id("run", &run)
                         .emit();
                 }
+                node.runners.unhide_command_run(&self.session_id, &run);
                 self.update_run(node, &run, RunStatus::Running, None)
             }
             "tool_execution_start" => {
@@ -958,9 +1141,15 @@ impl Runner {
                         .stopped_run
                         .take()
                         .is_some_and(|stopped| run.as_deref() == Some(stopped.as_str()));
+                    if let Some(run) = &run {
+                        inner
+                            .command_prompts
+                            .retain(|_, mapped| mapped.as_str() != run.as_str());
+                    }
                     (run, error, stopped)
                 };
                 if let Some(run) = run {
+                    node.runners.unhide_command_run(&self.session_id, &run);
                     if let Some(capture) = &node.checkpoints {
                         capture.seal(
                             self.session_id.clone(),
@@ -1362,6 +1551,11 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         serde_json::to_value(models).unwrap_or_default(),
     );
     runner.write(&Value::Object(configure));
+    // Private opt-in: the agent emits slash command completion events only
+    // to this Node, after this request is handled before later lines.
+    let mut enable_events = Map::new();
+    enable_events.insert("type".into(), json!("enable_slash_command_events"));
+    let _ = runner.send_request(enable_events);
 
     // The agent runs: from here on a store failure is logged, not a failed start.
     if let Err(error) = node

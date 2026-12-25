@@ -120,6 +120,17 @@ pub trait Feature {
         Box::pin(async { Ok(()) })
     }
 
+    /// `run_command` reports its own failures to the UI, so the caller must
+    /// not add an error notification for its `Err` result.
+    fn reports_command_errors(&self) -> bool {
+        false
+    }
+
+    /// Whether `run_command` scheduled a real run to start after it returns.
+    fn command_continues(&self, _agent: &Agent) -> bool {
+        false
+    }
+
     /// A human (not an extension) submitted input (slash commands
     /// excluded).
     fn user_input(&self, _agent: &Rc<Agent>, _text: &str) {}

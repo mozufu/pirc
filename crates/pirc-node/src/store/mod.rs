@@ -477,6 +477,10 @@ pub trait Store {
         failure_reason: Option<&str>,
     ) -> ApiResult<()>;
     fn latest_run(&self, session_id: &str) -> ApiResult<Option<RunRow>>;
+    /// The run with `run_id`, if it exists.
+    fn get_run(&self, run_id: &str) -> ApiResult<Option<RunRow>>;
+    /// `(run id, session id, status)` of every open run.
+    fn active_run_rows(&self) -> ApiResult<Vec<(String, String, RunStatus)>>;
     /// The command and whether it is a duplicate; 409 `conflict` "commandId
     /// was already used with a different payload".
     fn receive_command(
@@ -746,6 +750,17 @@ pub fn check_role(workspaces: &[Workspace], modes: &[ModeId]) -> Result<(), Stri
         ));
     }
     Ok(())
+}
+
+fn run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
+    Ok(RunRow {
+        id: row.get(0)?,
+        status: parse_enum(row.get(1)?)?,
+        started_at: row.get(2)?,
+        ended_at: row.get(3)?,
+        failure_reason: row.get(4)?,
+        created_at: row.get(5)?,
+    })
 }
 
 impl Store for Connection {
@@ -1331,6 +1346,16 @@ impl Store for Connection {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    fn active_run_rows(&self) -> ApiResult<Vec<(String, String, RunStatus)>> {
+        let mut statement = self.prepare(&format!(
+            "SELECT id, session_id, status FROM runs WHERE status IN {OPEN_RUNS} ORDER BY rowid"
+        ))?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, parse_enum(row.get(2)?)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     fn create_run(&self, session_id: &str) -> ApiResult<String> {
         let active = self
             .query_row(
@@ -1386,16 +1411,18 @@ impl Store for Connection {
                 "SELECT id, status, started_at, ended_at, failure_reason, created_at FROM runs \
                  WHERE session_id=?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 [session_id],
-                |row| {
-                    Ok(RunRow {
-                        id: row.get(0)?,
-                        status: parse_enum(row.get(1)?)?,
-                        started_at: row.get(2)?,
-                        ended_at: row.get(3)?,
-                        failure_reason: row.get(4)?,
-                        created_at: row.get(5)?,
-                    })
-                },
+                run_row,
+            )
+            .optional()?)
+    }
+
+    fn get_run(&self, run_id: &str) -> ApiResult<Option<RunRow>> {
+        Ok(self
+            .query_row(
+                "SELECT id, status, started_at, ended_at, failure_reason, created_at FROM runs \
+                 WHERE id=?1",
+                [run_id],
+                run_row,
             )
             .optional()?)
     }

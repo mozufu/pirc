@@ -67,6 +67,7 @@ fn register_process(f: &Fixture, pid: u32) -> (Arc<Runner>, mpsc::UnboundedRecei
         view: Mutex::default(),
         reaped: AtomicBool::new(false),
         exited: watch::channel(false).0,
+        life: Default::default(),
     });
     f.node.runners.lock().runners.insert(row.id, runner.clone());
     (runner, lines)
@@ -1730,5 +1731,812 @@ async fn stop_kills_an_unresponsive_runner_after_ten_seconds_without_replacing_i
     assert!(!f.node.runners.may_be_alive(&f.current));
     assert!(!f.node.runners.is_starting(&f.current));
     f.node.runners.stop_session(&f.current).await.unwrap();
+    f.node.close().await;
+}
+
+async fn start_prompt(
+    f: &Fixture,
+    _runner: &Arc<Runner>,
+    lines: &mut mpsc::UnboundedReceiver<Outbound>,
+    command_id: &str,
+    message: &str,
+) -> (
+    tokio::task::JoinHandle<ApiResult<Map<String, Value>>>,
+    Value,
+    String,
+) {
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::Prompt {
+        message: message.into(),
+        upload_ids: None,
+    };
+    receive(f, command_id, &payload);
+    let node = f.node.clone();
+    let session = f.current.clone();
+    let command = command_id.to_owned();
+    let send = tokio::spawn(async move {
+        node.runners
+            .dispatch(
+                &session,
+                &command,
+                &payload,
+                "alice",
+                ("phone", lease.generation),
+            )
+            .await
+    });
+    let prompt = next(lines).await;
+    assert_eq!(prompt["type"], "prompt");
+    assert_eq!(prompt["message"].as_str(), Some(message));
+    let run = f.node.db.lock().latest_run(&f.current).unwrap().unwrap().id;
+    (send, prompt, run)
+}
+
+fn completion(prompt_id: &str, ok: bool, error: Option<&str>, continues: bool) -> Value {
+    json!({
+        "type": "slash_command_completion",
+        "promptId": prompt_id,
+        "ok": ok,
+        "error": error,
+        "continues": continues,
+    })
+}
+
+async fn wait_run_status(
+    f: &Fixture,
+    run_id: &str,
+    expected: RunStatus,
+) -> (Option<i64>, Option<i64>) {
+    for _ in 0..200 {
+        let run = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+        if run.id == run_id && run.status == expected {
+            return (run.started_at, run.ended_at);
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!(
+        "run {run_id} never reached {expected:?}: {:?}",
+        f.node.db.lock().latest_run(&f.current).unwrap()
+    );
+}
+
+/// A slash command has no agent run of its own: its private completion event
+/// settles the exact queued run once, and a late duplicate changes nothing.
+#[tokio::test]
+async fn a_slash_command_settles_its_run_on_the_private_completion_event() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(
+        &f,
+        &runner,
+        &mut lines,
+        "slash-ok",
+        "/todo add write report",
+    )
+    .await;
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    assert_eq!(runner.lock().command_prompts.len(), 1);
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    answer(&runner, &prompt, json!({"success": true}));
+    let response = send.await.unwrap().unwrap();
+    assert_eq!(response["success"], json!(true));
+    assert!(lines.try_recv().is_err(), "no extra polling RPC");
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, false))
+        .unwrap();
+    let (started, ended) = wait_run_status(&f, &run, RunStatus::Succeeded).await;
+    assert!(ended.is_some());
+    assert!(started.is_none(), "no agent run ever started");
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    runner
+        .handle_value(completion(prompt_id, false, Some("late"), false))
+        .unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Succeeded);
+    assert_eq!(latest.failure_reason, None);
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_failing_slash_command_settles_its_run_as_failed_and_frees_the_next_prompt() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(&f, &runner, &mut lines, "slash-fail", "/compact").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(
+            prompt_id,
+            false,
+            Some("Nothing to compact"),
+            false,
+        ))
+        .unwrap();
+    let (started, ended) = wait_run_status(&f, &run, RunStatus::Failed).await;
+    assert!(ended.is_some());
+    assert!(started.is_none());
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.failure_reason.as_deref(), Some("Nothing to compact"));
+    // No open run keeps the session from taking the next prompt.
+    let (next_send, next_prompt, next_run) =
+        start_prompt(&f, &runner, &mut lines, "next-prompt", "next question").await;
+    assert_ne!(next_run, run);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &next_run));
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    answer(&runner, &next_prompt, json!({"success": true}));
+    next_send.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_completion_before_the_prompt_ack_does_not_get_overwritten() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "early-ok", "/todo add before ack").await;
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, false))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Succeeded).await;
+    assert!(
+        !send.is_finished(),
+        "the prompt acknowledgement is still pending"
+    );
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    answer(&runner, &prompt, json!({"success": true}));
+    let response = send.await.unwrap().unwrap();
+    assert_eq!(response["success"], json!(true));
+    assert_eq!(
+        f.node.db.lock().get_command("early-ok").unwrap().status,
+        CommandStatus::Accepted
+    );
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Succeeded);
+    assert!(runner.lock().command_prompts.is_empty());
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_failed_completion_before_the_prompt_ack_stays_failed() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(&f, &runner, &mut lines, "early-fail", "/compact").await;
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(
+            prompt_id,
+            false,
+            Some("Nothing to compact"),
+            false,
+        ))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Failed).await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Failed);
+    assert_eq!(latest.failure_reason.as_deref(), Some("Nothing to compact"));
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_failed_completion_settles_even_when_it_claims_a_continuation() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "failed-continues", "/goal bogus").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(
+            prompt_id,
+            false,
+            Some("Unknown command (/goal help)"),
+            true,
+        ))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Failed).await;
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(
+        latest.failure_reason.as_deref(),
+        Some("Unknown command (/goal help)")
+    );
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+/// A command that starts or continues a real run (a goal continuation, a
+/// loaded skill) leaves the prompt's run to that run's own lifecycle.
+#[tokio::test]
+async fn a_slash_command_that_continues_a_run_leaves_it_for_the_agent() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "slash-goal", "/goal set Finish it").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, true))
+        .unwrap();
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    runner.handle_value(json!({"type": "agent_start"})).unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.id, run);
+    assert_eq!(latest.status, RunStatus::Running);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    runner
+        .handle_value(json!({"type": "agent_settled"}))
+        .unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.id, run);
+    assert_eq!(latest.status, RunStatus::Succeeded);
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+/// A malformed or unknown slash-looking prompt is a normal run: agent_start
+/// clears its pending command mapping and exact hidden marker.
+#[tokio::test]
+async fn an_unknown_slash_message_falls_back_to_a_normal_run() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(
+        &f,
+        &runner,
+        &mut lines,
+        "unknown-slash",
+        "/not-a-command hello",
+    )
+    .await;
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    assert_eq!(runner.lock().command_prompts.len(), 1);
+    runner.handle_value(json!({"type": "agent_start"})).unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.id, run);
+    assert_eq!(latest.status, RunStatus::Running);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    runner
+        .handle_value(json!({"type": "agent_settled"}))
+        .unwrap();
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Succeeded
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+/// An ordinary prompt still takes the agent's normal run path and registers
+/// no command mapping or hidden marker.
+#[tokio::test]
+async fn a_plain_prompt_does_not_register_a_command_prompt() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "plain", "a plain message").await;
+    assert!(runner.lock().command_prompts.is_empty());
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    assert!(lines.try_recv().is_err());
+    runner.handle_value(json!({"type": "agent_start"})).unwrap();
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Running
+    );
+    runner
+        .handle_value(json!({"type": "agent_settled"}))
+        .unwrap();
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Succeeded
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_send_error_settles_and_unhides_the_queued_run() {
+    let f = Fixture::new().await;
+    let (runner, lines) = register(&f);
+    drop(lines); // the agent's stdin is closed: sending the prompt fails
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::Prompt {
+        message: "/todo add cannot send".into(),
+        upload_ids: None,
+    };
+    receive(&f, "cannot-send", &payload);
+    let result = f
+        .node
+        .runners
+        .dispatch(
+            &f.current,
+            "cannot-send",
+            &payload,
+            "alice",
+            ("phone", lease.generation),
+        )
+        .await;
+    assert!(result.is_err(), "{result:?}");
+    let run = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(run.status, RunStatus::Failed);
+    assert!(
+        run.failure_reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("Runner is not available"))
+    );
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run.id));
+    assert!(runner.lock().command_prompts.is_empty());
+    assert_eq!(
+        f.node.db.lock().get_command("cannot-send").unwrap().status,
+        CommandStatus::Rejected
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn stop_during_a_slash_command_settles_interrupted_and_frees_the_session() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(&f, &runner, &mut lines, "slash-recap", "/recap").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let probe = f.dir.join("slash-stop-write");
+    assert!(matches!(
+        f.node.writes.acquire(&f.current, &probe),
+        crate::write_broker::WriteGrant::Granted
+    ));
+    assert!(f.node.writes.holders().unwrap().contains(&f.current));
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "stop").await;
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    assert_eq!(runner.lock().stopped_run.as_deref(), Some(run.as_str()));
+    assert_eq!(runner.lock().current_run.as_deref(), Some(run.as_str()));
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, false, Some("cancelled"), false))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Interrupted).await;
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Interrupted);
+    assert_eq!(latest.failure_reason, None);
+    assert_eq!(runner.lock().stopped_run, None);
+    assert_eq!(runner.lock().current_run, None);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    assert!(!f.node.writes.holders().unwrap().contains(&f.current));
+    // No verification checks are requested for the interrupted run.
+    assert!(lines.try_recv().is_err());
+    let (next_send, next_prompt, next_run) =
+        start_prompt(&f, &runner, &mut lines, "after-stop", "next question").await;
+    assert_ne!(next_run, run);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &next_run));
+    answer(&runner, &next_prompt, json!({"success": true}));
+    next_send.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn stop_while_the_prompt_ack_is_pending_still_settles_on_completion() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (prompt_send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "pending-slash", "/recap").await;
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    // Stop overtakes the queued prompt before its acknowledgement arrives.
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    receive(&f, "stop", &CommandPayload::Stop);
+    let node = f.node.clone();
+    let session = f.current.clone();
+    let stop = tokio::spawn(async move {
+        node.runners
+            .dispatch(
+                &session,
+                "stop",
+                &CommandPayload::Stop,
+                "alice",
+                ("phone", lease.generation),
+            )
+            .await
+    });
+    let clear = next(&mut lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(&runner, &clear, json!({"success": true}));
+    let abort = next(&mut lines).await;
+    assert_eq!(abort["type"], "abort");
+    answer(&runner, &abort, json!({"success": true}));
+    stop.await.unwrap().unwrap();
+    assert_eq!(
+        runner.lock().stopped_run.as_deref(),
+        Some(run.as_str()),
+        "a Stop before the prompt acknowledgement still marks the queued run"
+    );
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    answer(&runner, &prompt, json!({"success": true}));
+    prompt_send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, false, Some("cancelled"), false))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Interrupted).await;
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Interrupted);
+    assert_eq!(latest.failure_reason, None);
+    assert_eq!(runner.lock().stopped_run, None);
+    assert_eq!(runner.lock().current_run, None);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    assert!(lines.try_recv().is_err());
+    let (next_send, next_prompt, next_run) = start_prompt(
+        &f,
+        &runner,
+        &mut lines,
+        "after-pending-stop",
+        "next question",
+    )
+    .await;
+    assert_ne!(next_run, run);
+    answer(&runner, &next_prompt, json!({"success": true}));
+    next_send.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_slash_steer_during_a_real_run_does_not_touch_its_run() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "real-run", "a plain message").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    runner.handle_value(json!({"type": "agent_start"})).unwrap();
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let steer = CommandPayload::Steer {
+        message: "/compact".into(),
+        upload_ids: None,
+    };
+    receive(&f, "slash-steer", &steer);
+    let node = f.node.clone();
+    let session = f.current.clone();
+    let sending = tokio::spawn(async move {
+        node.runners
+            .dispatch(
+                &session,
+                "slash-steer",
+                &steer,
+                "alice",
+                ("phone", lease.generation),
+            )
+            .await
+    });
+    let steer_line = next(&mut lines).await;
+    assert_eq!(steer_line["type"], "steer");
+    assert_eq!(steer_line["message"], "/compact");
+    answer(&runner, &steer_line, json!({"success": true}));
+    sending.await.unwrap().unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.id, run);
+    assert_eq!(latest.status, RunStatus::Running);
+    assert!(runner.lock().command_prompts.is_empty());
+    runner
+        .handle_value(json!({"type": "agent_settled"}))
+        .unwrap();
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Succeeded
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_late_completion_cannot_change_a_newer_run() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "first-slash", "/compact").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, false))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Succeeded).await;
+    let (next_send, next_prompt, next_run) =
+        start_prompt(&f, &runner, &mut lines, "second-prompt", "next question").await;
+    assert_ne!(next_run, run);
+    answer(&runner, &next_prompt, json!({"success": true}));
+    next_send.await.unwrap().unwrap();
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "stop-newer").await;
+    assert_eq!(
+        runner.lock().stopped_run.as_deref(),
+        Some(next_run.as_str())
+    );
+    runner
+        .handle_value(completion(prompt_id, false, Some("late failure"), false))
+        .unwrap();
+    runner
+        .finish_queued_command_run(&f.node, &run, RunStatus::Failed, Some("late"))
+        .unwrap();
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.id, next_run);
+    assert_eq!(latest.status, RunStatus::Queued);
+    assert_eq!(latest.failure_reason, None);
+    assert_eq!(
+        runner.lock().current_run.as_deref(),
+        Some(next_run.as_str())
+    );
+    assert_eq!(
+        runner.lock().stopped_run.as_deref(),
+        Some(next_run.as_str())
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+/// Stop during a queued slash command whose successful completion claims a
+/// continuation still records that exact queued run interrupted and never
+/// leaves it queued waiting for a run that may not start.
+#[tokio::test]
+async fn stop_during_queued_continues_slash_command_settles_interrupted() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(
+        &f,
+        &runner,
+        &mut lines,
+        "slash-goal-stop",
+        "/goal set Finish it",
+    )
+    .await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "stop-goal").await;
+    assert_eq!(runner.lock().stopped_run.as_deref(), Some(run.as_str()));
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, true))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Interrupted).await;
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Interrupted);
+    assert_eq!(runner.lock().stopped_run, None);
+    assert_eq!(runner.lock().current_run, None);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    assert!(lines.try_recv().is_err());
+    let (next_send, next_prompt, next_run) =
+        start_prompt(&f, &runner, &mut lines, "after-goal-stop", "next question").await;
+    assert_ne!(next_run, run);
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    answer(&runner, &next_prompt, json!({"success": true}));
+    next_send.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+/// Stop after a successful continuation completion (queued for its real run,
+/// before agent_start) settles the exact queued slash run interrupted without
+/// waiting for an event that will not come again.
+#[tokio::test]
+async fn stop_after_queued_continuation_completion_settles_interrupted() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) = start_prompt(
+        &f,
+        &runner,
+        &mut lines,
+        "continued-then-stop",
+        "/goal set Finish it",
+    )
+    .await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, true))
+        .unwrap();
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .latest_run(&f.current)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Queued
+    );
+    assert!(f.node.runners.command_run_hidden(&f.current, &run));
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "stop-continued").await;
+    wait_run_status(&f, &run, RunStatus::Interrupted).await;
+    assert_eq!(runner.lock().stopped_run, None);
+    assert_eq!(runner.lock().current_run, None);
+    assert!(!f.node.runners.command_run_hidden(&f.current, &run));
+    assert!(runner.lock().command_prompts.is_empty());
+    assert!(lines.try_recv().is_err());
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn stop_after_a_slash_command_succeeded_leaves_it_succeeded() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let (send, prompt, run) =
+        start_prompt(&f, &runner, &mut lines, "slash-done", "/todo add done").await;
+    answer(&runner, &prompt, json!({"success": true}));
+    send.await.unwrap().unwrap();
+    let prompt_id = prompt["id"].as_str().unwrap();
+    runner
+        .handle_value(completion(prompt_id, true, None, false))
+        .unwrap();
+    wait_run_status(&f, &run, RunStatus::Succeeded).await;
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    dispatch_stop(&f, lease.generation, &runner, &mut lines, "stop-done").await;
+    let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+    assert_eq!(latest.status, RunStatus::Succeeded);
+    assert_eq!(latest.failure_reason, None);
+    assert_eq!(runner.lock().stopped_run, None);
+    assert_eq!(runner.lock().current_run, None);
+    runner.exit(Some(0), None);
     f.node.close().await;
 }

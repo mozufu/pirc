@@ -84,7 +84,7 @@ mod side;
 mod stderr;
 mod trace;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -263,6 +263,9 @@ struct Managed {
     /// time for each (P79). The value is why the round was stopped, once it
     /// was.
     checking: HashMap<String, Option<pirc_protocol::run_checks::Cancelled>>,
+    /// Exact `(session id, run id)` pairs of queued slash-command prompts,
+    /// not agent work: activity omits them and they settle without checks.
+    command_runs: HashSet<(String, String)>,
 }
 
 /// A session's round of checks, held while it runs; dropping it lets the
@@ -304,6 +307,26 @@ impl RunnerManager {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Keep one exact queued slash-command run out of the activity inventory
+    /// until it settles or a real agent run takes over that run.
+    pub(crate) fn hide_command_run(&self, session_id: &str, run_id: &str) {
+        self.lock()
+            .command_runs
+            .insert((session_id.to_owned(), run_id.to_owned()));
+    }
+
+    pub(crate) fn unhide_command_run(&self, session_id: &str, run_id: &str) {
+        self.lock()
+            .command_runs
+            .remove(&(session_id.to_owned(), run_id.to_owned()));
+    }
+
+    pub(crate) fn command_run_hidden(&self, session_id: &str, run_id: &str) -> bool {
+        self.lock()
+            .command_runs
+            .contains(&(session_id.to_owned(), run_id.to_owned()))
     }
 
     fn command_lock(&self, session_id: &str) -> Arc<CommandGate> {
@@ -839,6 +862,15 @@ impl RunnerManager {
                 .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Superseded)
                 .await;
         }
+        let slash_track = match (payload, run_id.as_deref()) {
+            (CommandPayload::Prompt { message, .. }, Some(run_id))
+                if slash_command_message(message) =>
+            {
+                Some(run_id.to_owned())
+            }
+            _ => None,
+        };
+        let mut sent_prompt_id = None;
         let outcome: Result<Map<String, Value>, Failure> = async {
             if matches!(payload, CommandPayload::Stop) {
                 let deadline = tokio::time::Instant::now() + STOP_UNRESPONSIVE;
@@ -893,6 +925,12 @@ impl RunnerManager {
                     }
                 };
                 node.host_commands.wait_session(&node, session_id).await?;
+                if let Err(error) = runner.settle_stopped_queued_continuation(&node) {
+                    crate::log::warn(&format!(
+                        "settling a stopped slash command continuation failed: {}",
+                        error.message
+                    ));
+                }
                 let mut data = Map::new();
                 if let Some(cleared) = cleared {
                     data.insert("cleared".into(), cleared);
@@ -908,19 +946,38 @@ impl RunnerManager {
                 // Keep ordinary commands/deliveries serialized. Stop can
                 // overtake only once this RPC is actually queued, so it cannot
                 // miss a not-yet-sent prompt or allow a model change to retarget it.
-                let answer = if initial.is_some() {
+                let (answer, prompt_id) = if initial.is_some() {
                     // Synchronous enqueue shares the Stop fence's SQLite lock.
                     let (mut inner, db) = runner.locks_for_admission(&node);
                     crate::session_creation::admission::require_sendable(
                         &db, session_id, command_id, user,
                     )?;
                     db.validate_lease(session_id, lease.0, lease.1)?;
-                    runner.send_request_locked(&mut inner, rpc)?
+                    if let Some(run_id) = &slash_track {
+                        let (prompt_id, answer) = runner.send_request_locked_tracked(
+                            &mut inner,
+                            rpc,
+                            Some(run_id.as_str()),
+                        )?;
+                        (answer, Some(prompt_id))
+                    } else {
+                        (runner.send_request_locked(&mut inner, rpc)?, None)
+                    }
                 } else {
                     let (mut inner, db) = runner.locks_for_admission(&node);
                     crate::execution_fences::require_open(&db, session_id)?;
-                    runner.send_request_locked(&mut inner, rpc)?
+                    if let Some(run_id) = &slash_track {
+                        let (prompt_id, answer) = runner.send_request_locked_tracked(
+                            &mut inner,
+                            rpc,
+                            Some(run_id.as_str()),
+                        )?;
+                        (answer, Some(prompt_id))
+                    } else {
+                        (runner.send_request_locked(&mut inner, rpc)?, None)
+                    }
                 };
+                sent_prompt_id = prompt_id;
                 admission_wait = Some(lock.admission());
                 Ok(answer
                     .await
@@ -932,34 +989,42 @@ impl RunnerManager {
         .await;
         match outcome {
             Ok(response) => {
-                let db = node.db.lock();
                 let status = response_status(&response);
-                if status == CommandStatus::Accepted {
-                    db.update_command(
-                        command_id,
-                        CommandStatus::Accepted,
-                        Some(&Value::Object(response.clone())),
-                        None,
-                    )?;
-                } else {
-                    db.update_command(
-                        command_id,
-                        status,
-                        Some(&Value::Object(response.clone())),
-                        Some(&error_text(&response, "Agent rejected command")),
-                    )?;
+                {
+                    let db = node.db.lock();
+                    if status == CommandStatus::Accepted {
+                        db.update_command(
+                            command_id,
+                            CommandStatus::Accepted,
+                            Some(&Value::Object(response.clone())),
+                            None,
+                        )?;
+                    } else {
+                        db.update_command(
+                            command_id,
+                            status,
+                            Some(&Value::Object(response.clone())),
+                            Some(&error_text(&response, "Agent rejected command")),
+                        )?;
+                    }
+                }
+                if status != CommandStatus::Accepted {
+                    if let Some(prompt_id) = &sent_prompt_id {
+                        runner.lock().command_prompts.remove(prompt_id);
+                    }
                     if let Some(run) = &run_id {
+                        let run_status = if status == CommandStatus::OutcomeUnknown {
+                            RunStatus::Interrupted
+                        } else {
+                            RunStatus::Failed
+                        };
                         runner.trace_run_ended(run, "rejected", None);
-                        db.update_run(
+                        runner.finish_queued_command_run(
+                            &node,
                             run,
-                            if status == CommandStatus::OutcomeUnknown {
-                                RunStatus::Interrupted
-                            } else {
-                                RunStatus::Failed
-                            },
+                            run_status,
                             Some(&error_text(&response, "Agent rejected prompt")),
                         )?;
-                        node.activity.notify_one();
                     }
                 }
                 Ok(response)
@@ -977,16 +1042,18 @@ impl RunnerManager {
                 {
                     let db = node.db.lock();
                     db.update_command(command_id, status, None, Some(&message))?;
-                    if let Some(run) = &run_id {
-                        let status = if alive {
-                            RunStatus::Failed
-                        } else {
-                            RunStatus::Interrupted
-                        };
-                        runner.trace_run_ended(run, "failed", Some("dispatch_failed"));
-                        db.update_run(run, status, Some(&message))?;
-                        node.activity.notify_one();
-                    }
+                }
+                if let Some(prompt_id) = &sent_prompt_id {
+                    runner.lock().command_prompts.remove(prompt_id);
+                }
+                if let Some(run) = &run_id {
+                    let run_status = if alive {
+                        RunStatus::Failed
+                    } else {
+                        RunStatus::Interrupted
+                    };
+                    runner.trace_run_ended(run, "failed", Some("dispatch_failed"));
+                    runner.finish_queued_command_run(&node, run, run_status, Some(&message))?;
                 }
                 match failure {
                     // An uncertain message admission is read back from the
@@ -1504,6 +1571,13 @@ fn dispatch_failed(session_id: &str, command_id: &str) {
         .emit();
 }
 
+/// A prompt that may name a feature slash command (`/name ...`), the same
+/// shape the agent parses (`parse_command`).
+fn slash_command_message(message: &str) -> bool {
+    let mut chars = pirc_agent::tools::js::trim(message).chars();
+    chars.next() == Some('/') && chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+}
+
 /// The RPC command of a payload, and the run a prompt opens.
 fn build_rpc(
     node: &Node,
@@ -1549,6 +1623,11 @@ fn build_rpc(
             }
             if matches!(payload, CommandPayload::Prompt { .. }) {
                 let run = node.db.lock().create_run(session_id)?;
+                if let CommandPayload::Prompt { message, .. } = payload
+                    && slash_command_message(message)
+                {
+                    node.runners.hide_command_run(session_id, &run);
+                }
                 node.activity.notify_one();
                 runner.set_run(&run);
                 run_id = Some(run);
