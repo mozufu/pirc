@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -57,9 +58,14 @@ class BackgroundClientTest {
         assertEquals("Bearer pirc_dev_old", get.headers["Authorization"])
         assertEquals("pirc-app/2", get.headers["X-Pirc-Client"])
         assertNull(get.headers["X-Pirc-Request"])
+        val id = get.headers["X-Pirc-Request-Id"]!!
+        assertTrue(id.matches(Regex("[a-z0-9]{12}")))
 
         assertTrue(client.scheduleRun("sc1", "r 1") is BackgroundResult.Done)
-        assertEquals("/api/schedules/sc1/runs/r%201", server.takeRequest().url.encodedPath)
+        val run = server.takeRequest()
+        assertEquals("/api/schedules/sc1/runs/r%201", run.url.encodedPath)
+        // Each request that is sent has its own ID.
+        assertNotEquals(id, run.headers["X-Pirc-Request-Id"])
     }
 
     @Test fun sendsAnswersAndScheduleDecisionsWithTheRequestHeader() {
