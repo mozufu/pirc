@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../claude_code.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
+import '../../composer/draft_storage.dart';
 import '../../expanded_draft.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
@@ -117,7 +118,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       // The saved draft is the newer one: it may have been changed since the
       // message the journal holds.
       final text =
-          ref.read(sharedPreferencesProvider).getString(_draftKey) ??
+          ref.read(draftStorageProvider).read(_draftKey) ??
           (first.phase != FirstSendPhase.idle ? first.message : '');
       initial = TextEditingValue(
         text: text,
@@ -295,8 +296,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   void _saveDraft(String text) {
-    final prefs = ref.read(sharedPreferencesProvider);
-    text.isEmpty ? prefs.remove(_draftKey) : prefs.setString(_draftKey, text);
+    if (!mounted) return;
+    ref.read(draftStorageProvider).write(_draftKey, text);
     setState(() {});
   }
 
@@ -395,7 +396,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     ref.listen(firstSendProvider, (_, next) {
       if (next.phase == FirstSendPhase.done && next.sessionId != null) {
         if (!next.draftKept) {
-          ref.read(sharedPreferencesProvider).remove(_draftKey);
+          ref.read(draftStorageProvider).remove(_draftKey);
           _drafts.remove(newConversationKey);
         }
         ref.read(firstSendProvider.notifier).reset();

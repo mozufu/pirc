@@ -44,15 +44,21 @@ final sharedComputerProvider = NotifierProvider<SharedComputerNotifier, bool>(
 
 class SharedComputerNotifier extends Notifier<bool> {
   @override
-  bool build() =>
-      ref.read(isWebProvider) &&
-      ref.read(sharedPreferencesProvider).getBool(PrefKeys.sharedComputer) ==
-          true;
+  bool build() {
+    final shared =
+        ref.read(isWebProvider) &&
+        ref.read(sharedPreferencesProvider).getBool(PrefKeys.sharedComputer) ==
+            true;
+    if (shared) purgeStoredDrafts(ref.read(sharedPreferencesProvider));
+    return shared;
+  }
 
   void select(bool value) {
     if (!ref.read(isWebProvider)) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (value) purgeStoredDrafts(prefs);
     state = value;
-    ref.read(sharedPreferencesProvider).setBool(PrefKeys.sharedComputer, value);
+    prefs.setBool(PrefKeys.sharedComputer, value);
   }
 }
 
@@ -126,6 +132,9 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
     if (previous == scope) return;
     final store = ref.read(snapshotStoreProvider);
     if (previous != null) {
+      if (ref.read(isWebProvider)) {
+        purgeStoredDrafts(ref.read(sharedPreferencesProvider));
+      }
       if (previous.gateway != scope.gateway) {
         unawaited(store.clearGateway(previous.gateway));
       } else {
@@ -144,8 +153,12 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
   /// was saved for that Gateway goes, and so does the identity.
   Future<void> ended() async {
     final previous = state;
+    final prefs = _prefs;
+    if (prefs != null && ref.read(isWebProvider)) {
+      purgeStoredDrafts(prefs);
+    }
     state = null;
-    await _prefs?.remove(snapshotIdentityKey);
+    await prefs?.remove(snapshotIdentityKey);
     if (previous != null) {
       await ref.read(snapshotStoreProvider).clearGateway(previous.gateway);
     }

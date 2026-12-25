@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../composer/composer_drafts.dart';
+import '../../composer/draft_storage.dart';
 import '../../claude_code.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
@@ -111,7 +112,7 @@ class ComposerController extends Notifier<ComposerState> {
   ComposerDrafts get _drafts => ref.read(composerDraftsProvider);
 
   ComposerState _draftState() {
-    final saved = ref.read(sharedPreferencesProvider).getString(_draftKey);
+    final saved = ref.read(draftStorageProvider).read(_draftKey);
     final stored = _drafts.text(sessionId);
     final when = _drafts.extra(sessionId, 'when');
     return ComposerState(
@@ -247,8 +248,8 @@ class ComposerController extends Notifier<ComposerState> {
   /// in step, preserving its selection and composition when the text is the
   /// same.
   void _writeDraft(String text) {
-    final prefs = ref.read(sharedPreferencesProvider);
-    text.isEmpty ? prefs.remove(_draftKey) : prefs.setString(_draftKey, text);
+    if (!ref.mounted) return;
+    ref.read(draftStorageProvider).write(_draftKey, text);
     final stored = _drafts.text(sessionId);
     if (text.isEmpty) {
       _drafts.setText(sessionId, TextEditingValue.empty);

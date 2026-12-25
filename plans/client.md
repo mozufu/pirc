@@ -154,8 +154,10 @@ Owner decision P80. Done on branch `startup-cache`.
   Gateway". The report only chooses the words; Retry is never held back by it.
 - **Web.** Saved answers are kept in IndexedDB by default. The sign-in page and
   Settings → Account offer "This is a shared computer, do not keep data on this
-  device": saved answers then live in memory only, what the browser already held is
-  deleted and the identity is not remembered. Native builds always keep.
+  device": saved answers, Work drafts and the first-send journal then live in memory
+  only, what the browser already held is deleted and the identity is not remembered.
+  A Web sign-out or account switch also deletes saved drafts and the first-send
+  journal. Native builds always keep.
 - **Service worker.** `apps/app/web/sw.js` is a template; `tool/generate_web_sw.py`
   (run by `tool/build_web.sh`, so CI, the release and `nix/web.nix` all get it) lists
   the build's static files, derives a build id from their bytes and the worker, and

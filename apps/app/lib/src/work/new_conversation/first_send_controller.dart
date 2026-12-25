@@ -6,11 +6,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../../cache/snapshot_reads.dart';
+import '../../composer/draft_storage.dart';
 import '../../connection/connection.dart';
-import '../composer/composer_controller.dart' show updateDrainingError;
 import '../../connection/data.dart';
-import '../../connection/storage.dart';
 import '../client_names.dart';
+import '../composer/composer_controller.dart' show updateDrainingError;
 import '../composer/attachments.dart';
 import '../session_controller.dart';
 
@@ -101,11 +102,22 @@ final firstSendProvider = NotifierProvider<FirstSendController, FirstSendState>(
 /// Creates a conversation with `FirstSendClient.send`. A journal in app
 /// storage lets the app check an open operation after a restart.
 class FirstSendController extends Notifier<FirstSendState> {
+  /// Bumped when the account or Gateway changes, so an answer for the earlier
+  /// identity cannot update this one.
+  int _epoch = 0;
+
+  DraftStorage get _storage => ref.read(draftStorageProvider);
+
+  bool _isCurrent(int epoch) => ref.mounted && epoch == _epoch;
+
   @override
   FirstSendState build() {
-    final raw = ref
-        .read(sharedPreferencesProvider)
-        .getString(PrefKeys.firstSendJournal);
+    ref.listen(snapshotIdentityProvider, (previous, next) {
+      if (previous == null || previous == next) return;
+      _epoch++;
+      state = const FirstSendState();
+    });
+    final raw = _storage.firstSendJournal;
     if (raw == null) return const FirstSendState();
     final json = jsonDecode(raw);
     if (json is! Map || json['operationId'] is! String) {
@@ -132,14 +144,14 @@ class FirstSendController extends Notifier<FirstSendState> {
   }
 
   void _journal(FirstSendState next) {
+    if (!ref.mounted) return;
     state = next;
-    final prefs = ref.read(sharedPreferencesProvider);
     if (next.operationId == null ||
         next.phase == FirstSendPhase.done ||
         next.phase == FirstSendPhase.idle) {
-      prefs.remove(PrefKeys.firstSendJournal);
+      _storage.writeFirstSendJournal(null);
     } else {
-      prefs.setString(PrefKeys.firstSendJournal, jsonEncode(next.toJson()));
+      _storage.writeFirstSendJournal(jsonEncode(next.toJson()));
     }
   }
 
@@ -176,7 +188,12 @@ class FirstSendController extends Notifier<FirstSendState> {
     List<PendingAttachment> attachments = const [],
   }) async {
     final client = _client;
-    if (client == null || state.phase == FirstSendPhase.sending) return;
+    if (!ref.mounted ||
+        client == null ||
+        state.phase == FirstSendPhase.sending) {
+      return;
+    }
+    final epoch = _epoch;
     final submission = Submission(
       workspaceId: workspaceId,
       message: message,
@@ -205,7 +222,8 @@ class FirstSendController extends Notifier<FirstSendState> {
         workspaceId: workspaceId,
         message: message,
       );
-      final kept = await _discard(client, earlier);
+      final kept = await _discard(client, earlier, epoch);
+      if (!_isCurrent(epoch)) return;
       if (kept != null) {
         _journal(kept);
         return;
@@ -233,17 +251,21 @@ class FirstSendController extends Notifier<FirstSendState> {
             : null,
         submission: submission,
         attachments: {for (final a in attachments) a.id: a.bytes},
-        onAccept: () => _journal(
-          FirstSendState(
-            phase: FirstSendPhase.sending,
-            operationId: operationId,
-            workspaceId: workspaceId,
-            message: message,
-            digest: digest,
-            acceptRequested: true,
-          ),
-        ),
+        onAccept: () {
+          if (!_isCurrent(epoch)) return;
+          _journal(
+            FirstSendState(
+              phase: FirstSendPhase.sending,
+              operationId: operationId,
+              workspaceId: workspaceId,
+              message: message,
+              digest: digest,
+              acceptRequested: true,
+            ),
+          );
+        },
       );
+      if (!_isCurrent(epoch)) return;
       switch (outcome) {
         case FirstSendDispatched(:final preparation):
           _journal(_from(preparation));
@@ -261,7 +283,9 @@ class FirstSendController extends Notifier<FirstSendState> {
           );
       }
     } on PircException catch (error) {
+      if (!_isCurrent(epoch)) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!_isCurrent(epoch)) return;
       // The conversation this operation made was deleted, so it can never be
       // sent: the message goes out as a new one.
       if (again && error is ApiError && error.code == 'submission_cancelled') {
@@ -300,13 +324,16 @@ class FirstSendController extends Notifier<FirstSendState> {
   Future<FirstSendState?> _discard(
     FirstSendClient client,
     FirstSendState earlier,
+    int epoch,
   ) async {
     final operationId = earlier.operationId!;
     try {
       await client.cancel(operationId);
       return null;
     } on PircException catch (error) {
+      if (!_isCurrent(epoch)) return null;
       if (ref.read(connectionProvider.notifier).report(error)) return earlier;
+      if (!_isCurrent(epoch)) return null;
       if (error is ApiError && error.status == 404) return null;
       if (error is! ApiError || error.code != 'submission_accepted') {
         // Nothing sends a message that was never accepted, and the Gateway
@@ -316,6 +343,7 @@ class FirstSendController extends Notifier<FirstSendState> {
     }
     try {
       final found = await client.receipt(operationId);
+      if (!_isCurrent(epoch)) return null;
       if (found.state == 'cancelled') return null;
       final sessionId = found.sessionId;
       final neverDispatched =
@@ -329,7 +357,9 @@ class FirstSendController extends Notifier<FirstSendState> {
       await SessionsApi(client.api).delete(sessionId);
       return null;
     } on PircException catch (error) {
+      if (!_isCurrent(epoch)) return null;
       if (ref.read(connectionProvider.notifier).report(error)) return earlier;
+      if (!_isCurrent(epoch)) return null;
       return _held(earlier, error);
     }
   }
@@ -365,9 +395,13 @@ class FirstSendController extends Notifier<FirstSendState> {
     final client = _client;
     final operationId = state.operationId;
     if (client == null || operationId == null) return;
+    final epoch = _epoch;
     try {
-      _journal(_from(await client.receipt(operationId)));
+      final found = await client.receipt(operationId);
+      if (!_isCurrent(epoch)) return;
+      _journal(_from(found));
     } on ApiError catch (error) {
+      if (!_isCurrent(epoch)) return;
       if (error.status == 404) {
         // The Gateway never prepared it: nothing was created or sent.
         _journal(
@@ -381,6 +415,7 @@ class FirstSendController extends Notifier<FirstSendState> {
         state = _copy(state.phase, error: error.message);
       }
     } on PircException catch (error) {
+      if (!_isCurrent(epoch)) return;
       ref.read(connectionProvider.notifier).report(error);
     }
   }
@@ -397,6 +432,7 @@ class FirstSendController extends Notifier<FirstSendState> {
         commandId == null) {
       return;
     }
+    final epoch = _epoch;
     state = _copy(FirstSendPhase.sending);
     try {
       final lease = await client.control.acquire(
@@ -406,20 +442,22 @@ class FirstSendController extends Notifier<FirstSendState> {
             ? ref.read(webClientNameProvider)
             : null,
       );
-      _journal(
-        _from(
-          await client.retry(
-            operationId,
-            retryId: randomId(),
-            previousCommandId: commandId,
-            lease: lease,
-          ),
-        ),
+      if (!_isCurrent(epoch)) return;
+      final retried = await client.retry(
+        operationId,
+        retryId: randomId(),
+        previousCommandId: commandId,
+        lease: lease,
       );
+      if (!_isCurrent(epoch)) return;
+      _journal(_from(retried));
     } on TransportException {
+      if (!_isCurrent(epoch)) return;
       _journal(_copy(FirstSendPhase.uncertain));
     } on PircException catch (error) {
+      if (!_isCurrent(epoch)) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!_isCurrent(epoch)) return;
       state = _copy(FirstSendPhase.refused, error: _reason(error));
     }
   }

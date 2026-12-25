@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -73,6 +75,18 @@ abstract final class PrefKeys {
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';
+}
+
+/// Whether [key] is a saved Work draft or the first-send journal.
+bool isStoredDraftKey(String key) =>
+    key == PrefKeys.firstSendJournal || key.startsWith(PrefKeys.draftPrefix);
+
+/// Removes every saved Work draft and the first-send journal from [prefs].
+/// Unrelated preferences are kept.
+void purgeStoredDrafts(SharedPreferences prefs) {
+  for (final key in prefs.getKeys().toList()) {
+    if (isStoredDraftKey(key)) unawaited(prefs.remove(key));
+  }
 }
 
 /// Secrets: the device token. Android keeps it in the Keystore through the

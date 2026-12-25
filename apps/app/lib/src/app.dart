@@ -7,6 +7,7 @@ import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'composer/draft_storage.dart';
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
 import 'connection/hints.dart';
@@ -79,6 +80,9 @@ class PircApp extends ConsumerWidget {
     // Keeps this browser's Web Push in step with the sign-in, the account and
     // "This is a shared computer" (the Web build).
     ref.listen(webPushProvider, (_, _) {});
+    // Removes persisted Work drafts and the first-send journal at launch when
+    // this browser is a shared computer.
+    ref.watch(draftStorageProvider);
     final textScale = ref.watch(textScaleProvider);
     final motionPreference = ref.watch(motionPreferenceProvider);
     final haptics = ref.watch(hapticsProvider);
