@@ -412,6 +412,173 @@ async fn dropping_an_admission_answer_is_unknown_even_with_a_live_runner() {
     f.node.close().await;
 }
 
+#[tokio::test]
+async fn runner_exit_during_admission_keeps_the_unknown_receipt() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::Prompt {
+        message: "written before the runner died".into(),
+        upload_ids: None,
+    };
+    receive(&f, "written-then-crash", &payload);
+    let send = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        let payload = payload.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "written-then-crash",
+                    &payload,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let prompt = next(&mut lines).await;
+    assert_eq!(prompt["type"], "prompt");
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .get_command("written-then-crash")
+            .unwrap()
+            .status,
+        CommandStatus::Dispatched
+    );
+    runner.exit(None, Some("SIGKILL".into()));
+    // The caller reads the durable receipt rather than mistaking the dead
+    // runner's error for a refusal.
+    let answer = send.await.unwrap().unwrap();
+    assert!(answer.is_empty());
+    let row = f.node.db.lock().get_command("written-then-crash").unwrap();
+    assert_eq!(row.status, CommandStatus::OutcomeUnknown);
+    assert!(
+        row.error
+            .as_deref()
+            .is_some_and(|error| error.contains("SIGKILL"))
+    );
+    let raw = serde_json::to_value(&payload).unwrap();
+    let (duplicate, is_duplicate) = f
+        .node
+        .db
+        .lock()
+        .receive_command(
+            "written-then-crash",
+            &f.current,
+            &crate::util::payload_hash(&raw),
+            &raw,
+        )
+        .unwrap();
+    assert!(is_duplicate);
+    assert_eq!(duplicate.status, CommandStatus::OutcomeUnknown);
+    assert!(lines.try_recv().is_err());
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn runner_exit_during_non_admission_command_keeps_the_explicit_api_error() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::SetThinking {
+        level: "high".into(),
+    };
+    receive(&f, "thinking-then-crash", &payload);
+    let send = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        let payload = payload.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "thinking-then-crash",
+                    &payload,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let rpc = next(&mut lines).await;
+    assert_eq!(rpc["type"], "set_thinking_level");
+    runner.exit(None, Some("SIGKILL".into()));
+    let error = send.await.unwrap().unwrap_err();
+    assert_eq!(error.code, "runner_unavailable");
+    assert!(error.message.contains("SIGKILL"));
+    assert_eq!(
+        f.node
+            .db
+            .lock()
+            .get_command("thinking-then-crash")
+            .unwrap()
+            .status,
+        CommandStatus::OutcomeUnknown
+    );
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn uncertain_host_stop_keeps_the_explicit_api_error() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    f.node
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO host_command_runs(id,session_id,workspace_id,runner_epoch,incarnation,request_id,state,created_at,updated_at) VALUES('old-host',?1,'repo',0,'previous-incarnation','request','running',1,1)",
+            [&f.current],
+        )
+        .unwrap();
+    receive(&f, "stop-with-host", &CommandPayload::Stop);
+    let send = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "stop-with-host",
+                    &CommandPayload::Stop,
+                    "alice",
+                    ("phone", 1),
+                )
+                .await
+        })
+    };
+    let clear = next(&mut lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(&runner, &clear, json!({"success":true}));
+    let abort = next(&mut lines).await;
+    assert_eq!(abort["type"], "abort");
+    answer(&runner, &abort, json!({"success":true}));
+    let error = send.await.unwrap().unwrap_err();
+    assert_eq!(error.code, "host_stop_unconfirmed");
+    let row = f.node.db.lock().get_command("stop-with-host").unwrap();
+    assert_eq!(row.status, CommandStatus::OutcomeUnknown);
+    assert!(
+        row.error
+            .as_deref()
+            .is_some_and(|error| error.contains("host command"))
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
 fn initial(f: &Fixture) -> (CommandPayload, InitialSettings, i64) {
     let payload = CommandPayload::Prompt {
         message: "immutable first text".into(),

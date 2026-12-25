@@ -928,15 +928,15 @@ impl RunnerManager {
             Err(failure) => {
                 let message = failure.message();
                 let alive = runner.alive();
+                let uncertain_stop = matches!(payload, CommandPayload::Stop)
+                    && matches!(&failure, Failure::Api(error) if error.code == "host_stop_unconfirmed");
+                let status = if alive && admission_wait.is_none() && !uncertain_stop {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::OutcomeUnknown
+                };
                 {
                     let db = node.db.lock();
-                    let uncertain_stop = matches!(payload, CommandPayload::Stop)
-                        && matches!(&failure, Failure::Api(error) if error.code == "host_stop_unconfirmed");
-                    let status = if alive && admission_wait.is_none() && !uncertain_stop {
-                        CommandStatus::Rejected
-                    } else {
-                        CommandStatus::OutcomeUnknown
-                    };
                     db.update_command(command_id, status, None, Some(&message))?;
                     if let Some(run) = &run_id {
                         let status = if alive {
@@ -950,6 +950,14 @@ impl RunnerManager {
                     }
                 }
                 match failure {
+                    // An uncertain message admission is read back from the
+                    // durable receipt instead of discarding it. Every other
+                    // explicit API error keeps its previous propagation.
+                    Failure::Api(_)
+                        if admission_wait.is_some() && status == CommandStatus::OutcomeUnknown =>
+                    {
+                        Ok(Map::new())
+                    }
                     Failure::Api(error) => Err(error),
                     Failure::Other(_) => {
                         dispatch_failed(session_id, command_id);
