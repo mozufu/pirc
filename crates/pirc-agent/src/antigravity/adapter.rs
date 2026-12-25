@@ -136,19 +136,32 @@ fn refused(params: &Value) -> Value {
     outcome(params, false).unwrap_or_else(cancelled)
 }
 
-/// What the program says about a failure, safe to show: no secret, no
-/// address, and not long.
-fn said(message: &str) -> String {
-    let words: Vec<&str> = message
-        .split_whitespace()
-        .map(|word| {
-            if word.contains("://") || word.contains("accounts.google.") {
-                "[address]"
-            } else {
-                word
-            }
-        })
+/// A word without the address in it: its host stays, so that a host the
+/// sandbox refused can be told apart. Nothing of a sign-in page stays.
+fn without_address(word: &str) -> String {
+    if word.contains("accounts.google.") {
+        return "[address]".to_owned();
+    }
+    let Some((_, rest)) = word.split_once("://") else {
+        return word.to_owned();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // A proxy's address carries its password before the host.
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host: String = host
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || ".-:".contains(*c))
         .collect();
+    match host.trim_end_matches([':', '.']) {
+        "" => "[address]".to_owned(),
+        host => host.to_owned(),
+    }
+}
+
+/// What the program says about a failure, safe to show: no secret, no more of
+/// an address than its host, and not long.
+fn said(message: &str) -> String {
+    let words: Vec<String> = message.split_whitespace().map(without_address).collect();
     let text = crate::redact::redact_secrets(&words.join(" "));
     crate::tools::js::head16(&text, 300).to_owned()
 }
@@ -940,5 +953,21 @@ impl Backend for Antigravity {
 
     fn turn_over(&self) {
         self.stream.borrow_mut().next_turn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said;
+
+    #[test]
+    fn a_failure_keeps_a_refused_host_and_nothing_else_of_an_address() {
+        assert_eq!(
+            said(
+                "Post \"https://cloudcode-pa.googleapis.com/v1/x?key=abc\": refused by \
+                 http://pirc:password@127.0.0.1:4100 at https://accounts.google.com/o?code=abc"
+            ),
+            "Post cloudcode-pa.googleapis.com refused by 127.0.0.1:4100 at [address]"
+        );
     }
 }
