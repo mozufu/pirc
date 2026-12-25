@@ -191,6 +191,35 @@ A [Claude Code conversation](../guides/claude-code.md) runs the installed progra
 
 The program and the sign-in share one sandbox with the commands it runs: a command in such a conversation can read what Claude Code can read. Do not use it in a folder whose content you would not give your sign-in to. Claude Code's other writes under `~/.claude` are refused, the sign-in file included, so a sign-in renewed during a conversation cannot be saved there: if runs start failing with a sign-in error, run `claude` on the node once, outside pirc.
 
+### Antigravity conversations
+
+An [Antigravity conversation](../guides/antigravity.md) runs the installed program
+inside the same sandbox as an agent of that folder, on Linux and macOS. Such a
+conversation, and no other session, also gets:
+
+- **read and write** of the program's own home, `antigravity/home` in the node's state
+  directory, which is closed to every other session. It holds the sign-in, the
+  program's settings and its sessions;
+- the network hosts `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com`,
+  `daily-cloudcode-pa.googleapis.com` and `generativelanguage.googleapis.com`, each
+  on port 443 only. If a run fails because another host is refused, add it to
+  `allowedDomains`.
+
+And it is closed to more than an agent's sandbox, whatever `allowRead`, `allowWrite`
+or `allowUnixSockets` say:
+
+- the system keyring: on Linux there is no session bus, `/run/user` and
+  `~/.local/share/keyrings` are unreadable; on macOS `~/Library/Keychains` is
+  unreadable and the security server cannot be looked up;
+- your own `~/.gemini`;
+- `.agents` and `.agent` of the working folder and of its parents
+  ([project settings](../guides/antigravity.md#project-settings)).
+
+The program and the sign-in share one sandbox with the commands it runs: a command in
+such a conversation can read and change what Antigravity can. Do not use it in a
+folder whose content you would not give your sign-in to. Before each message pirc
+writes the program's settings, hooks and MCP configuration there anew.
+
 ### Git and the GitHub CLI
 
 Without setup, this is what works inside the sandbox:

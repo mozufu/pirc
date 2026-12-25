@@ -1,8 +1,9 @@
 # Antigravity in Work
 
-Status: approved on 2026-12-25, in progress. Work conversations can be run by the
-user's own Antigravity CLI (`agy`), as [Claude Code](claude-code.md) is. This page
-says only what differs.
+Status: approved on 2026-12-25; built, not yet tried with a real account. Work
+conversations can be run by the user's own Antigravity CLI (`agy`), as
+[Claude Code](claude-code.md) is. This page says only what differs. The user guide is
+[Antigravity](../docs/guides/antigravity.md).
 
 ## Decisions
 
@@ -83,17 +84,27 @@ The adapter takes the place of the one for Claude Code, in the same native sandb
 shares its session file, lease, approval cards and process handling. Approval cards come
 from the protocol, so there is no permission server and no socket.
 
-- Never `--dangerously-skip-permissions`. The mode is always `default`. "Full access"
-  means that the adapter allows each request after the write lease and the deny list.
+- Never `--dangerously-skip-permissions`. The mode is always `default`, and a run
+  that leaves it is stopped. "Full access" means that the adapter allows each request
+  after the write lease and the deny list. A request counts only for a tool call seen
+  on the same stream, once, and only a single-use allowance is ever answered.
 - `AGY_CLI_DISABLE_AUTO_UPDATE=true` and `--disable-telemetry`.
-- The model and thinking level are chosen from what `session/new` offers.
-- The repository's `AGENTS.md` is passed as appended instructions, fenced as repository
-  content.
-- Inside the sandbox an empty read-only folder covers the project's `.agents`, so its
-  hooks, MCP servers and plugins do not load. Other places that load project settings
-  must be found and covered before release.
-- Tools that act outside what pirc shows (schedules, swarms, remote control) are denied.
-  Whether each one asks first is not known and must be measured.
+- The model and thinking level are Antigravity's own defaults. Choosing them from what
+  `session/new` offers needs more than the existing controls and is left for later.
+- The repository's `AGENTS.md` is a fenced first part of a new session's first
+  message. The form of `_meta.antigravity.systemPrompt.append` could not be
+  established from the measured exchange.
+- The adapter lets `run_command`, `write_file`, `edit_file`, `read_file`,
+  `search_web`, `manage_task` and `update_steps` be asked about and refuses every
+  other request, so schedules, swarms, workflows, subagents and messages are denied
+  when they ask. Whether each one asks first is not known.
+- After each turn, a process the program left running is ended.
+- Project settings in `.agents` and `.agent` of the working folder and its parents:
+  on macOS the sandbox denies them, whether or not they exist. On Linux an existing
+  folder without settings is covered; a mount cannot cover a missing one without
+  making it in the user's project, so a conversation does not start where one holds
+  hooks, MCP configuration or plugins, and the adapter stops a run where they appear.
+  A link in place of such a folder stops the start on both.
 - An older node or Gateway behaves as for Claude Code.
 
 ### Sign-in
@@ -108,6 +119,9 @@ other passwords. Instead:
   keyring closed. pirc does not take part in the exchange;
 - the user's own `~/.gemini` is neither read nor written.
 
+`pirc-node antigravity logout` removes the file from the node, which does not revoke
+the sign-in with Google.
+
 The tools of a conversation run beside `agy` and can read this sign-in, as with Claude
 Code. They can also write this home, so settings and hooks there are put back before
 each start.
@@ -118,12 +132,23 @@ opened.
 ### States
 
 As for Claude Code: node too old, not installed, too old, not signed in, ready. One
-more: "could not check", when Google cannot be reached.
+more: "could not check", when Google cannot be reached. A state is asked for on
+request only, one at a time. While an Antigravity conversation of the node runs, the
+last answer is given.
 
 ## Steps
 
-1. Protocol, adapter and tests with a stand-in program.
-2. Sandbox: the home folder, the covered project settings and the hosts.
-3. Gateway: the switch with the accepted notice, admission and a capability.
-4. App: the switch, the notice, node states, the model picker and the conversation.
-5. A trial by the owner with a real account.
+1. Done: protocol, adapter and tests with a stand-in program.
+2. Done: sandbox (the home folder, the covered project settings and the hosts). The
+   macOS sandbox test ran; the Linux one has been type-checked and waits for CI.
+3. Done: Gateway (the switch with the accepted notice, admission and a capability).
+4. Done: app (the switch, the notice, node states, the model picker and the
+   conversation).
+5. To measure on a CI machine without an account: which tools ask before they act, in
+   particular those pirc refuses; other places that load project settings (for one
+   `_agents`, and `AGENTS.md` or `GEMINI.md` of parent folders); that `agy` reaches
+   its hosts through the sandbox's proxy, checks certificates on macOS without the
+   system's trust service, and needs no local port.
+6. A trial by the owner with a real account: signing in with the command, a renewed
+   sign-in, the hosts a run needs, resuming, stopping during a shell command, and
+   what the token counts include.

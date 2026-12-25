@@ -12,6 +12,7 @@
 | [Schedules and notifications](schedules.md)    | Scheduled runs, approvals, missed runs, time zones and push notifications                  |
 | [Calendar](calendar.md)                        | Month/week/day views, personal events, recurrence, reminders and agent confirmation grants |
 | [Claude Code](claude-code.md)                  | Work conversations that run the user's own, installed Claude Code on a Linux node          |
+| [Antigravity](antigravity.md)                  | Work conversations that run the user's own, installed Antigravity CLI on a node            |
 
 [pirc pots](pots.md) covers opt-in progress observation, durable suggestions,
 tracking-only tasks and the execution-unavailable checkpoint boundary.
