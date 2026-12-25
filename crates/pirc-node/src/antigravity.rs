@@ -206,7 +206,9 @@ pub fn launch(node: &Node, session_dir: &Path, root: &Path) -> ApiResult<Launch>
     }
     let files = session_dir.join("antigravity");
     let failed = |error: std::io::Error| {
-        crate::log::error(&format!("cannot write Antigravity's files: {error}"));
+        crate::log::error_event("file_operation_failed", "cannot write Antigravity's files")
+            .code(crate::log::io_code(&error))
+            .emit();
         ApiError::internal()
     };
     let home = home(&node.config.state_dir).map_err(failed)?;
@@ -261,7 +263,9 @@ async fn probe(node: &Node, user: &str, program: &Path) -> ApiResult<NodeStatus>
     // the private folder of the home, which the sandbox closes.
     let (root, session_dir) = external::probe_folders(node, "antigravity-check")?;
     let home = home(&node.config.state_dir).map_err(|error| {
-        crate::log::error(&format!("cannot make Antigravity's home: {error}"));
+        crate::log::error_event("file_operation_failed", "cannot make Antigravity's home")
+            .code(crate::log::io_code(&error))
+            .emit();
         ApiError::internal()
     })?;
     let prepared = node
