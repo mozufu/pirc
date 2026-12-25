@@ -45,6 +45,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- A goal pauses when its run is stopped or fails, even if a finished background task starts a new run at that moment. The notice is still delivered; it no longer keeps the goal going.
+- Stopping a new conversation after its first message was sent again works. It answered with an internal error.
 - A model whose output limit is about as large as its context window can be used. A reply is limited to the room the conversation leaves, less a small margin, instead of keeping the whole output limit free.
 - Chinese, Japanese and Korean text counts as at least one token per character when pirc estimates whether a conversation still fits the model.
 - A model request that could not reach the node's inference socket, and so was never sent, is tried again instead of ending the run.
