@@ -265,7 +265,7 @@ void removedSignInGoldens(String language, {String? textFont}) {
           'oauthProviders': [
             {
               'id': 'openai-codex',
-              'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+              'name': 'ChatGPT',
               'providerId': 'oauth:openai-codex',
               'connected': false,
             },

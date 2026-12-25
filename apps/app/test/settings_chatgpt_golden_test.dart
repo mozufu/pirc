@@ -33,7 +33,7 @@ Map<String, Object?> _snapshot({required bool legacy}) => {
   'oauthProviders': [
     {
       'id': 'openai-codex',
-      'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+      'name': 'ChatGPT',
       'providerId': 'oauth:openai-codex',
       'connected': legacy,
       'officialSignIn': true,

@@ -30,7 +30,7 @@ Map<String, Object?> _snapshot({
   'oauthProviders': [
     {
       'id': 'openai-codex',
-      'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+      'name': 'ChatGPT',
       'providerId': 'oauth:openai-codex',
       'connected': connected,
       'requiresPolicyConsent': false,

@@ -46,7 +46,7 @@ final _snapshot = <String, Object?>{
   'oauthProviders': [
     _account(
       'openai-codex',
-      'ChatGPT Plus/Pro (Codex Subscription)',
+      'ChatGPT',
       connected: true,
       textVerbosity: 'medium',
     ),

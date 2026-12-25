@@ -103,7 +103,7 @@ Map<String, Object?> _codexSnapshot({
   'oauthProviders': [
     {
       'id': 'openai-codex',
-      'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+      'name': 'ChatGPT',
       'providerId': 'oauth:openai-codex',
       'connected': connected,
       'requiresPolicyConsent': false,
@@ -1554,10 +1554,7 @@ void main() {
       await _page(tester, (g) {
         g.json['GET /api/providers'] = (_) => _codexSnapshot(level: null);
       });
-      expect(
-        find.text('ChatGPT Plus/Pro (Codex Subscription)'),
-        findsOneWidget,
-      );
+      expect(find.text('ChatGPT'), findsOneWidget);
       expect(find.byKey(_detailRow), findsNothing);
       expect(find.text('Reply detail'), findsNothing);
     });

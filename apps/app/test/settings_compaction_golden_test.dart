@@ -33,7 +33,7 @@ final _snapshot = <String, Object?>{
   'oauthProviders': [
     {
       'id': 'openai-codex',
-      'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+      'name': 'ChatGPT',
       'providerId': 'oauth:openai-codex',
       'connected': true,
       'textVerbosity': 'medium',

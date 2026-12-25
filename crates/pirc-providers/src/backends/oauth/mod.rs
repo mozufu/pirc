@@ -29,7 +29,7 @@ pub const OAUTH_PROVIDERS: [OAuthProviderInfo; 2] = [
     },
     OAuthProviderInfo {
         id: "openai-codex",
-        name: "ChatGPT Plus/Pro (Codex Subscription)",
+        name: "ChatGPT",
         uses_callback_server: true,
     },
 ];

@@ -441,7 +441,7 @@ void main() {
           ..accounts = [
             {
               'id': 'openai-codex',
-              'name': 'ChatGPT Plus/Pro (Codex Subscription)',
+              'name': 'ChatGPT',
               'providerId': 'oauth:openai-codex',
               'connected': false,
               'requiresPolicyConsent': false,

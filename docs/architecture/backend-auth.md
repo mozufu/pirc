@@ -37,7 +37,7 @@ Two OAuth providers:
 | ID               | Display name                                                 | Auth flow                                     | Model API family used                                          |
 | ---------------- | ------------------------------------------------------------ | --------------------------------------------- | -------------------------------------------------------------- |
 | `github-copilot` | GitHub Copilot                                               | Device code; optional Enterprise domain       | `anthropic-messages`, `openai-completions`, `openai-responses` |
-| `openai-codex`   | ChatGPT Plus/Pro (Codex Subscription)                        | [Sign in with ChatGPT](#sign-in-with-chatgpt) | `openai-codex-responses`, sent as public Responses requests    |
+| `openai-codex`   | ChatGPT                                                      | [Sign in with ChatGPT](#sign-in-with-chatgpt) | `openai-codex-responses`, sent as public Responses requests    |
 | —                | (removed upstream in 0.71.0) Google Gemini CLI / Antigravity | —                                             | —                                                              |
 
 pi-ai's `anthropic` login is not ported ([Claude](#claude)).
