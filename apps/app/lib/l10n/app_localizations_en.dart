@@ -2010,6 +2010,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersManageUsageNote => 'Opens your ChatGPT usage page';
 
   @override
+  String get chatGptPlanUsing => 'Using ChatGPT plan';
+
+  @override
+  String get chatGptPlanIntroTitle => 'You\'re using your ChatGPT plan';
+
+  @override
+  String get chatGptPlanIntro =>
+      'Requests to this account\'s models use the usage included in your ChatGPT plan. pirc does not charge for them. You can see and manage your usage in the ChatGPT settings.';
+
+  @override
+  String get chatGptPlanGotIt => 'Got it';
+
+  @override
   String get providersReplyDetail => 'Reply detail';
 
   @override

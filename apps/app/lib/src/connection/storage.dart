@@ -60,6 +60,9 @@ abstract final class PrefKeys {
   /// device, kept across unpairing and never synced to the Gateway.
   static const firstRunSeen = 'firstRunSeen';
 
+  /// Whether the use of the ChatGPT plan was explained after a sign-in.
+  static const chatGptPlanExplained = 'chatGptPlanExplained';
+
   /// macOS only: which of the app's own notifications are on (Settings →
   /// Notifications). On when absent.
   static const notifyNeedsYou = 'notifyNeedsYou';

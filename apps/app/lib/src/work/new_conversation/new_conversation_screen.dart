@@ -671,6 +671,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                       child: Align(
                                         alignment: Alignment.centerLeft,
                                         child: TextButton(
+                                          key: const Key(
+                                            'new-conversation-model',
+                                          ),
                                           onPressed: _pickModel,
                                           style: TextButton.styleFrom(
                                             backgroundColor:

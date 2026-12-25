@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../diagnostics/shown_error.dart';
+import '../chatgpt_plan.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
 import '../platform/files.dart';
@@ -2284,6 +2285,19 @@ class PotModelsForm extends ConsumerWidget {
           ..._errors(l10n, issues, const [PotIssue.noModel]),
         for (final note in goneNotes) GroupNote(note, error: true),
         GroupNote(l10n.potModelsNote),
+        if ([?main, ...draft.fallbacks].any(
+          (choice) =>
+              choice.provider == chatGptPlanProvider &&
+              goneOf(choice.provider, choice.model) == null,
+        ))
+          const ChatGptPlanNote(
+            padding: EdgeInsets.fromLTRB(
+              PircSpacing.gutterGroupedText,
+              0,
+              PircSpacing.gutterPhone,
+              0,
+            ),
+          ),
         GroupLabel(l10n.potGroupThinking),
         if (levels.isEmpty)
           GroupedList(

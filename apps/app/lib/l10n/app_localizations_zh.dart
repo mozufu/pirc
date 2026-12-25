@@ -1926,6 +1926,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersManageUsageNote => '開啟你的 ChatGPT 用量頁面';
 
   @override
+  String get chatGptPlanUsing => '使用 ChatGPT 方案';
+
+  @override
+  String get chatGptPlanIntroTitle => '你正在使用 ChatGPT 方案';
+
+  @override
+  String get chatGptPlanIntro =>
+      '這個帳號的模型會使用你 ChatGPT 方案內含的用量，pirc 不會另外收費。你可以在 ChatGPT 的設定查看和管理用量。';
+
+  @override
+  String get chatGptPlanGotIt => '知道了';
+
+  @override
   String get providersReplyDetail => '回覆詳細程度';
 
   @override

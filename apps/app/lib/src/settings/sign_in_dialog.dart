@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import '../connection/storage.dart';
 
 /// A provider account sign-in: open the address, answer the prompts, and
 /// wait until it succeeds, fails or expires. Closing it while it waits cancels
@@ -81,8 +82,7 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
         try {
           final next = await api.signInStatus('${_session!['id']}');
           if (!mounted) return;
-          setState(() => _session = next);
-          if (next['status'] != 'pending') _poll?.cancel();
+          _show(next);
         } on PircException {
           // Try again on the next tick.
         }
@@ -91,6 +91,22 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
       if (!mounted) return;
       _starting = false;
       _fail(error);
+    }
+  }
+
+  /// The first ChatGPT sign-in on this device closes the dialog with `true`:
+  /// the page then explains the use of the plan, which says it worked.
+  void _show(Map<String, Object?> session) {
+    setState(() => _session = session);
+    if (_pending) return;
+    _poll?.cancel();
+    if (widget.chatGpt &&
+        session['status'] == 'succeeded' &&
+        ref
+                .read(sharedPreferencesProvider)
+                .getBool(PrefKeys.chatGptPlanExplained) !=
+            true) {
+      Navigator.pop(context, true);
     }
   }
 
@@ -110,11 +126,9 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
         field.text,
       );
       if (!mounted) return;
-      setState(() {
-        _session = next;
-        _error = null;
-      });
       field.clear();
+      _error = null;
+      _show(next);
     } on PircException catch (error) {
       if (mounted) _fail(error);
     }

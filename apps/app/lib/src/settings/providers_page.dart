@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -7,11 +6,10 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../chat/pot_form.dart' show providerLabel;
+import '../chatgpt_plan.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
-import '../platform/links.dart';
-import '../platform/web_page.dart';
 import 'add_provider_dialog.dart';
 import 'antigravity_section.dart';
 import 'claude_code_section.dart';
@@ -25,9 +23,6 @@ import '../work/composer/model_sheet.dart'
     show goneModelLabel, goneModelNote, modelCatalogProvider;
 import 'settings_widgets.dart';
 import 'sign_in_dialog.dart';
-
-/// Where a ChatGPT account's usage is shown and managed.
-final chatGptUsageAddress = Uri.parse('https://chatgpt.com/settings/usage');
 
 /// The providers snapshot; read only with the `providers` grant.
 final providersProvider = FutureProvider.autoDispose<Map<String, Object?>?>((
@@ -160,7 +155,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   });
 
   Future<void> _signIn(Map o) async {
-    await showDialog<void>(
+    final explain = await showDialog<bool>(
       context: context,
       builder: (_) => SignInDialog(
         providerId: '${o['id']}',
@@ -173,24 +168,15 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     if (!mounted) return;
     ref.invalidate(providersProvider);
     ref.invalidate(modelCatalogProvider);
+    if (explain != true) return;
+    if (await explainChatGptPlanOnce(context, ref) && mounted) {
+      await _manageUsage();
+    }
   }
 
   Future<void> _manageUsage() async {
-    final page = ref.read(webPageProvider);
-    if (ref.read(isWebProvider) && page != null) {
-      page.open(chatGptUsageAddress);
-      return;
-    }
-    final links = ref.read(appLinksProvider);
-    if (links != null) {
-      try {
-        await links.openBrowser(chatGptUsageAddress);
-        return;
-      } on Exception {
-        // No browser: show the address with a copy action.
-      }
-    }
-    if (mounted) setState(() => _showUsageAddress = true);
+    final opened = await openChatGptUsage(ref);
+    if (mounted && !opened) setState(() => _showUsageAddress = true);
   }
 
   /// The saved default model when the list the page shows does not have it.
@@ -313,15 +299,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         ),
         if (_showUsageAddress)
           _notice(
-            PircInlineNotice(
-              key: const ValueKey('manage-usage-address'),
-              tone: PircInlineNoticeTone.info,
-              text: '${l10n.updatesOpenAddress}\n$chatGptUsageAddress',
-              actionLabel: l10n.copy,
-              onAction: () => Clipboard.setData(
-                ClipboardData(text: '$chatGptUsageAddress'),
-              ).ignore(),
-            ),
+            const ChatGptUsageAddress(key: ValueKey('manage-usage-address')),
           ),
         const ClaudeCodeSection(),
         const AntigravitySection(),

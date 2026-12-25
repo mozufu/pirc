@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/chatgpt_plan.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
-import 'package:pirc_app/src/settings/providers_page.dart';
 
+import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 
 class _Granted extends ManagementAccess {
@@ -63,6 +64,7 @@ Future<FakeGateway> _page(
   Map<String, Object?> snapshot, {
   double width = 1300,
   String language = 'en',
+  bool explained = false,
   AppLinks? links,
   void Function(FakeGateway g)? routes,
 }) async {
@@ -79,6 +81,7 @@ Future<FakeGateway> _page(
       prefs: {
         PrefKeys.gatewayUrl: 'https://gateway.test/',
         PrefKeys.language: language,
+        if (explained) PrefKeys.chatGptPlanExplained: true,
       },
     ),
     overrides: [managementAccessProvider.overrideWith(_Granted.new)],
@@ -265,4 +268,146 @@ void main() {
     expect(find.text('管理用量'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  void succeeds(FakeGateway g) {
+    g.json['POST $_sessions'] = (_) => _session();
+    g.json['GET $_sessions/s1'] = (_) => _session(status: 'succeeded');
+  }
+
+  /// Signs in and lets the dialog's next look find that it succeeded.
+  Future<void> signIn(WidgetTester tester) async {
+    await _start(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+  }
+
+  final intro = find.byKey(const ValueKey('chatgpt-plan-intro'));
+
+  appTest('explains the use of the plan once, after the first sign-in', (
+    tester,
+  ) async {
+    await _page(tester, _snapshot(), routes: succeeds);
+    await signIn(tester);
+    expect(intro, findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in')), findsNothing);
+    expect(find.textContaining('pirc does not charge'), findsOneWidget);
+    await tester.tap(find.text('Got it'));
+    await tester.pumpAndSettle();
+    expect(intro, findsNothing);
+    // The next sign-in says in its own dialog that it worked.
+    await signIn(tester);
+    expect(intro, findsNothing);
+    expect(find.text('Signed in.'), findsOneWidget);
+  });
+
+  appTest('does not explain the plan again on a device that has seen it', (
+    tester,
+  ) async {
+    await _page(tester, _snapshot(), explained: true, routes: succeeds);
+    await signIn(tester);
+    expect(intro, findsNothing);
+    expect(find.text('Signed in.'), findsOneWidget);
+  });
+
+  appTest('opens the usage page from the explanation', (tester) async {
+    final links = FakeAppLinks();
+    await _page(tester, _snapshot(), links: links, routes: succeeds);
+    await signIn(tester);
+    await tester.tap(
+      find.descendant(of: intro, matching: find.text('Manage usage')),
+    );
+    await tester.pumpAndSettle();
+    expect(intro, findsNothing);
+    expect(links.opened, [chatGptUsageAddress]);
+  });
+
+  const plan = {'provider': 'oauth:openai-codex', 'id': 'gpt-x', 'name': 'X'};
+  const other = {'provider': 'openrouter', 'id': 'm1', 'name': 'Model one'};
+  final label = find.text('Using ChatGPT plan');
+
+  Future<void> modelSheet(
+    WidgetTester tester,
+    Map<String, Object?> defaultModel, {
+    AppLinks? links,
+  }) async {
+    final gateway = FakeGateway();
+    gateway.json['GET /api/models'] = (_) => {
+      'models': [plan, other],
+      'defaultModel': {
+        'provider': defaultModel['provider'],
+        'id': defaultModel['id'],
+      },
+    };
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      location: '/work?open=new',
+      links: links,
+    );
+    await tester.tap(find.byKey(const Key('new-conversation-field')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-model')));
+    await tester.pumpAndSettle();
+  }
+
+  appTest('the model sheet says when the ChatGPT plan is used', (tester) async {
+    final links = FakeAppLinks();
+    await modelSheet(tester, plan, links: links);
+    expect(label, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chatgpt-plan-manage')));
+    await tester.pumpAndSettle();
+    expect(links.opened, [chatGptUsageAddress]);
+  });
+
+  appTest('the model sheet shows the usage address without a browser', (
+    tester,
+  ) async {
+    await modelSheet(tester, plan, links: FakeAppLinks(browserFails: true));
+    await tester.tap(find.byKey(const ValueKey('chatgpt-plan-manage')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('$chatGptUsageAddress'), findsOneWidget);
+  });
+
+  appTest('the model sheet says nothing for another provider', (tester) async {
+    await modelSheet(tester, other);
+    expect(label, findsNothing);
+  });
+
+  for (final (name, main, fallback, signedIn, shown) in [
+    ('main', plan, other, true, true),
+    ('fallback', other, plan, true, true),
+    ('neither', other, other, true, false),
+    ('signed out', plan, plan, false, false),
+  ]) {
+    appTest('a pot says when its models use the plan: $name', (tester) async {
+      final fixture = PotProfileFixture();
+      Map<String, Object?> choice(Map<String, Object?> model) => {
+        'provider': model['provider'],
+        'model': model['id'],
+      };
+      fixture.pot = {
+        ...fixture.pot,
+        'models': {
+          'main': choice(main),
+          'fallbacks': [choice(fallback)],
+          'thinking': 'medium',
+          'thinkingAuto': true,
+          'workModels': <Object?>[],
+        },
+      };
+      final gateway = fixture.install();
+      gateway.json['GET /api/models'] = (_) => {
+        'models': [if (signedIn) plan, other],
+      };
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat?open=settings:p-butler&section=models',
+        reduceMotion: true,
+      );
+      expect(label, shown ? findsOneWidget : findsNothing);
+    });
+  }
 }

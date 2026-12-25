@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../chat/pot_form.dart' show providerLabel;
 import '../../antigravity.dart';
+import '../../chatgpt_plan.dart';
 import '../../claude_code.dart';
 import '../../installed_program.dart';
 import '../../connection/data.dart';
@@ -195,6 +196,10 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     final provider = widget.provider;
     final gone = modelGone(provider, modelId, readModels(models));
     final program = installedProgramName(provider, modelId);
+    // Without a choice the Gateway's default model answers.
+    final answering = modelId != null
+        ? provider ?? current?.provider
+        : ref.watch(modelCatalogProvider).value?.defaultModel?.provider;
     final node = widget.programNode;
     final offered = node != null && ref.watch(claudeCodeOfferedProvider(node));
     final antigravity =
@@ -227,6 +232,8 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
             // In line with the sheet's rows rather than a grouped list.
             padding: const EdgeInsets.fromLTRB(16, 0, 24, 8),
           ),
+        if (gone == null && answering == chatGptPlanProvider)
+          const ChatGptPlanNote(padding: EdgeInsets.fromLTRB(16, 0, 12, 0)),
         if (_open == 'model') ...[
           if (models.isLoading && list.isEmpty)
             Center(

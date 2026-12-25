@@ -3554,6 +3554,30 @@ abstract class AppLocalizations {
   /// **'Opens your ChatGPT usage page'**
   String get providersManageUsageNote;
 
+  /// No description provided for @chatGptPlanUsing.
+  ///
+  /// In en, this message translates to:
+  /// **'Using ChatGPT plan'**
+  String get chatGptPlanUsing;
+
+  /// No description provided for @chatGptPlanIntroTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re using your ChatGPT plan'**
+  String get chatGptPlanIntroTitle;
+
+  /// No description provided for @chatGptPlanIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Requests to this account\'s models use the usage included in your ChatGPT plan. pirc does not charge for them. You can see and manage your usage in the ChatGPT settings.'**
+  String get chatGptPlanIntro;
+
+  /// No description provided for @chatGptPlanGotIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get chatGptPlanGotIt;
+
   /// No description provided for @providersReplyDetail.
   ///
   /// In en, this message translates to:

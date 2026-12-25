@@ -53,9 +53,10 @@ Map<String, Object?> _snapshot({required bool legacy}) => {
 
 /// Settings, model providers, with a ChatGPT account signed out ("out") and
 /// one signed in before the official sign-in ("old"), and the dialog that
-/// starts a sign-in ("dialog"). The CJK font covers both languages.
+/// starts a sign-in ("dialog"), and what follows the first one ("intro"). The
+/// CJK font covers both languages.
 void main() {
-  for (final state in ['out', 'old', 'dialog']) {
+  for (final state in ['out', 'old', 'dialog', 'intro']) {
     for (final language in ['en', 'zh-TW']) {
       for (final width in [375.0, 1300.0]) {
         for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -69,6 +70,18 @@ void main() {
             final gateway = FakeGateway();
             gateway.json['GET /api/providers'] = (_) =>
                 _snapshot(legacy: state == 'old');
+            const sessions = '/api/provider-auth/sessions';
+            for (final (route, status) in [
+              ('POST $sessions', 'pending'),
+              ('GET $sessions/s1', 'succeeded'),
+            ]) {
+              gateway.json[route] = (_) => {
+                'id': 's1',
+                'providerId': 'openai-codex',
+                'status': status,
+                'prompts': <Object?>[],
+              };
+            }
             final container = await pumpApp(
               tester,
               gateway: gateway,
@@ -89,10 +102,21 @@ void main() {
             final account = find.byKey(const ValueKey('account-openai-codex'));
             await tester.ensureVisible(account);
             await tester.pumpAndSettle();
-            if (state == 'dialog') {
+            if (state == 'dialog' || state == 'intro') {
               await tester.tap(
                 find.descendant(of: account, matching: find.byType(TextButton)),
               );
+              await tester.pumpAndSettle();
+            }
+            if (state == 'intro') {
+              await tester.tap(
+                find.descendant(
+                  of: find.byKey(const ValueKey('sign-in')),
+                  matching: find.byType(FilledButton),
+                ),
+              );
+              await tester.pump();
+              await tester.pump(const Duration(seconds: 2));
               await tester.pumpAndSettle();
             }
             await expectLater(
