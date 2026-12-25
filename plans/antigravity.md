@@ -145,10 +145,9 @@ last answer is given.
 4. Done: app (the switch, the notice, node states, the model picker and the
    conversation).
 5. To measure on a CI machine without an account: which tools ask before they act, in
-   particular those pirc refuses; other places that load project settings (for one
-   `_agents`, and `AGENTS.md` or `GEMINI.md` of parent folders); that `agy` reaches
-   its hosts through the sandbox's proxy, checks certificates on macOS without the
-   system's trust service, and needs no local port.
+   particular those pirc refuses; what else of a project the program loads; that `agy`
+   reaches its hosts through the sandbox's proxy, checks certificates on macOS without
+   the system's trust service, and needs no local port.
 6. A trial by the owner with a real account: signing in with the command, a renewed
    sign-in, the hosts a run needs, resuming, stopping during a shell command, and
    what the token counts include.
