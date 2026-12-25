@@ -37,8 +37,7 @@ expression: t.into_value()
   {
     "observed": {
       "auth": {
-        "instructions": "A browser window should open. Complete login to finish.",
-        "url": "https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access&code_challenge=<challenge>&code_challenge_method=S256&state=<state>&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=pi"
+        "url": "https://auth.openai.com/api/accounts/authorize?response_type=code&client_id=dynamic_agent_client&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access+resource.invoke+chatgpt.tokens.use.direct&resource=https%3A%2F%2Fapi.openai.com%2Fv1&state=<state>&nonce=<nonce>&code_challenge=<challenge>&code_challenge_method=S256&ext_agent_host_id=<ext_agent_host_id>&agent_name_hint=pirc"
       },
       "expiresAt": "<epoch-ms>",
       "id": "<uuid:1>",
@@ -47,7 +46,7 @@ expression: t.into_value()
           "allowEmpty": false,
           "id": "<uuid:2>",
           "kind": "manual",
-          "message": "Paste the complete localhost callback URL after authorization"
+          "message": "Paste the complete callback address after signing in"
         }
       ],
       "providerId": "openai-codex",
@@ -74,7 +73,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -89,7 +88,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -104,7 +103,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -119,7 +118,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -134,7 +133,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -149,7 +148,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -164,7 +163,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -179,7 +178,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Paste the complete expected localhost callback URL with matching authorization state"
+        "message": "Paste the complete callback address of this sign-in attempt"
       }
     },
     "headers": {
@@ -278,8 +277,7 @@ expression: t.into_value()
   {
     "body": {
       "auth": {
-        "instructions": "A browser window should open. Complete login to finish.",
-        "url": "https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access&code_challenge=<challenge>&code_challenge_method=S256&state=<state>&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=pi"
+        "url": "https://auth.openai.com/api/accounts/authorize?response_type=code&client_id=dynamic_agent_client&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access+resource.invoke+chatgpt.tokens.use.direct&resource=https%3A%2F%2Fapi.openai.com%2Fv1&state=<state>&nonce=<nonce>&code_challenge=<challenge>&code_challenge_method=S256&ext_agent_host_id=<ext_agent_host_id>&agent_name_hint=pirc"
       },
       "expiresAt": "<epoch-ms>",
       "id": "<uuid:1>",
@@ -288,7 +286,7 @@ expression: t.into_value()
           "allowEmpty": false,
           "id": "<uuid:2>",
           "kind": "manual",
-          "message": "Paste the complete localhost callback URL after authorization"
+          "message": "Paste the complete callback address after signing in"
         }
       ],
       "providerId": "openai-codex",
@@ -401,10 +399,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -603,10 +605,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],

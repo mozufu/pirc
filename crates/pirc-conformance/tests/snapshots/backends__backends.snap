@@ -23,10 +23,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -1900,10 +1904,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -2434,10 +2442,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -2580,10 +2592,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -2726,10 +2742,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -2977,10 +2997,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -4292,10 +4316,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -4607,10 +4635,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -4753,10 +4785,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -4899,10 +4935,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -5045,10 +5085,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -5191,10 +5235,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -5354,10 +5402,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -5530,10 +5582,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -5653,10 +5709,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -5912,10 +5972,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6059,10 +6123,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6206,10 +6274,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6344,10 +6416,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6491,10 +6567,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6638,10 +6718,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6776,10 +6860,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -6923,10 +7011,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -7070,10 +7162,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -7252,10 +7348,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -7399,10 +7499,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
@@ -7730,10 +7834,14 @@ expression: t.into_value()
         {
           "connected": false,
           "id": "openai-codex",
+          "legacySignIn": false,
           "modelCount": 11,
           "name": "ChatGPT Plus/Pro (Codex Subscription)",
+          "officialSignIn": true,
           "providerId": "oauth:openai-codex",
+          "registered": false,
           "requiresPolicyConsent": false,
+          "signInEnded": false,
           "usesCallbackServer": true
         }
       ],
