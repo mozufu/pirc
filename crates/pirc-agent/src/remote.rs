@@ -10,11 +10,12 @@
 mod http;
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use pirc_protocol::{
     AssistantContent, AssistantDelta, AssistantMessage, InferenceConfig, InferenceErrorCode,
-    InferenceRequest, Message, Models, StopReason, is_inference_progress,
+    InferenceRequest, Message, Models, StopReason, UserBlock, UserContent, is_inference_progress,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -362,16 +363,218 @@ async fn run(
     Err(Failure::Broken)
 }
 
+/// Placeholder text shown to the model where an older user image was left
+/// out of a request body to fit the inference transport limit.
+const OMITTED_IMAGE_PLACEHOLDER: &str =
+    "(older image omitted to fit the inference request size limit)";
+/// Placeholder text shown to the model where an older tool-result image was
+/// left out of a request body to fit the inference transport limit.
+const OMITTED_TOOL_IMAGE_PLACEHOLDER: &str =
+    "(older tool image omitted to fit the inference request size limit)";
+
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The exact serialized length of `value`, without keeping the bytes.
+fn serialized_len<T: serde::Serialize + ?Sized>(value: &T) -> usize {
+    let mut count = ByteCount(0);
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
+
+fn placeholder_len(text: &str) -> usize {
+    serialized_len(&UserBlock::Text {
+        text: text.to_owned(),
+        text_signature: None,
+    })
+}
+
+struct ImageSlot {
+    message: usize,
+    block: usize,
+    placeholder: &'static str,
+    saved: usize,
+}
+
+fn collect_image_slots(
+    blocks: &[UserBlock],
+    message: usize,
+    placeholder: &'static str,
+    placeholder_len: usize,
+    out: &mut Vec<ImageSlot>,
+) {
+    for (block_index, block) in blocks.iter().enumerate() {
+        if matches!(block, UserBlock::Image { .. }) {
+            let old_len = serialized_len(block);
+            if old_len > placeholder_len {
+                out.push(ImageSlot {
+                    message,
+                    block: block_index,
+                    placeholder,
+                    saved: old_len - placeholder_len,
+                });
+            }
+        }
+    }
+}
+
+/// Whether `message` begins the current task turn: a user prompt, a
+/// scheduled run, or a pot's wake or instruction. Pot and scheduled tasks
+/// start with custom messages rather than a user message.
+fn starts_task(message: &Message) -> bool {
+    match message {
+        Message::User { .. } => true,
+        Message::Custom { custom_type, .. } => {
+            matches!(custom_type.as_str(), "scheduled-run" | "pot-wake")
+                || custom_type == crate::effect_gate::POT_INSTRUCTION
+        }
+        _ => false,
+    }
+}
+
+/// Replace the oldest historical images with text placeholders until the
+/// request shrinks by at least `excess` bytes. Returns the number omitted and
+/// leaves the messages untouched when even all of them cannot cover `excess`.
+///
+/// The current turn (from its task start message on) and everything after it
+/// (active tool results) stays verbatim. Images are measured as serialized
+/// JSON blocks, so the caller's request body shrinks by the exact saved byte
+/// count without re-encoding it per image.
+fn omit_oldest_images(messages: &mut [Message], excess: usize) -> usize {
+    if excess == 0 {
+        return 0;
+    }
+    let Some(last_task) = messages.iter().rposition(starts_task) else {
+        return 0;
+    };
+    let user_placeholder_len = placeholder_len(OMITTED_IMAGE_PLACEHOLDER);
+    let tool_placeholder_len = placeholder_len(OMITTED_TOOL_IMAGE_PLACEHOLDER);
+    let mut slots = Vec::new();
+    for (index, message) in messages.iter().enumerate().take(last_task) {
+        match message {
+            Message::User {
+                content: UserContent::Blocks(blocks),
+                ..
+            } => collect_image_slots(
+                blocks,
+                index,
+                OMITTED_IMAGE_PLACEHOLDER,
+                user_placeholder_len,
+                &mut slots,
+            ),
+            Message::ToolResult { content, .. } => collect_image_slots(
+                content,
+                index,
+                OMITTED_TOOL_IMAGE_PLACEHOLDER,
+                tool_placeholder_len,
+                &mut slots,
+            ),
+            _ => {}
+        }
+    }
+    let available: usize = slots.iter().map(|slot| slot.saved).sum();
+    if available < excess {
+        return 0;
+    }
+    let mut saved = 0usize;
+    let mut chosen = Vec::new();
+    for slot in slots {
+        if saved >= excess {
+            break;
+        }
+        saved += slot.saved;
+        chosen.push(slot);
+    }
+    let omitted = chosen.len();
+    for slot in chosen {
+        let blocks = match &mut messages[slot.message] {
+            Message::User {
+                content: UserContent::Blocks(blocks),
+                ..
+            } => blocks,
+            Message::ToolResult { content, .. } => content,
+            _ => unreachable!("an image slot always names a user or tool-result message"),
+        };
+        blocks[slot.block] = UserBlock::Text {
+            text: slot.placeholder.to_owned(),
+            text_signature: None,
+        };
+    }
+    omitted
+}
+
+enum PreparedRequest {
+    Ready {
+        body: Vec<u8>,
+        omitted_images: usize,
+    },
+    TooLarge {
+        bytes: usize,
+    },
+}
+
+/// Serialize the inference request projection once, and when it is over
+/// `limit` omit only the oldest historical images needed from the projection
+/// copy. The original body is dropped before re-encoding so two huge JSON
+/// buffers never coexist.
+fn prepare_request(
+    request: &StreamRequest,
+    limit: usize,
+) -> Result<PreparedRequest, serde_json::Error> {
+    let mut projection = inference_request(request);
+    let body = serde_json::to_vec(&projection)?;
+    let bytes = body.len();
+    if bytes <= limit {
+        return Ok(PreparedRequest::Ready {
+            body,
+            omitted_images: 0,
+        });
+    }
+    drop(body);
+    let omitted_images = omit_oldest_images(&mut projection.messages, bytes - limit);
+    if omitted_images == 0 {
+        return Ok(PreparedRequest::TooLarge { bytes });
+    }
+    let body = serde_json::to_vec(&projection)?;
+    if body.len() > limit {
+        return Ok(PreparedRequest::TooLarge { bytes: body.len() });
+    }
+    Ok(PreparedRequest::Ready {
+        body,
+        omitted_images,
+    })
+}
+
+fn request_limit_message(bytes: usize, limit: usize) -> String {
+    let mib = limit / (1024 * 1024);
+    format!(
+        "The model request is {bytes} bytes, over the {mib} MiB ({limit}-byte) inference limit. \
+         Older history images are omitted when possible; the latest turn's images and active \
+         tool images are kept. Use /compact to reduce the conversation."
+    )
+}
+
 /// `createRemoteStream(config)`.
 pub struct RemoteStream {
     pub config: InferenceConfig,
 }
 
-impl StreamFn for RemoteStream {
-    fn stream<'a>(
+impl RemoteStream {
+    fn stream_with_notify<'a>(
         &'a self,
         request: StreamRequest,
         on_delta: &'a mut dyn FnMut(&pirc_protocol::AssistantDelta),
+        notify: Option<&'a dyn Fn(usize)>,
     ) -> LocalBoxFuture<'a, pirc_protocol::AssistantMessage> {
         Box::pin(async move {
             let api = request.model.api.unwrap_or(request.provider.api);
@@ -416,17 +619,26 @@ impl StreamFn for RemoteStream {
                     ..partial.clone()
                 }
             };
-            let Ok(body) = serde_json::to_vec(&inference_request(&request)) else {
+            let Ok(prepared) = prepare_request(&request, INFERENCE_REQUEST_MAX_BYTES) else {
                 return failure(
                     inference_error_message(InferenceErrorCode::Unavailable),
                     Vec::new(),
                 );
             };
-            if body.len() > INFERENCE_REQUEST_MAX_BYTES {
-                return failure(
-                    inference_error_message(InferenceErrorCode::LimitExceeded),
-                    Vec::new(),
-                );
+            let (body, omitted_images) = match prepared {
+                PreparedRequest::Ready {
+                    body,
+                    omitted_images,
+                } => (body, omitted_images),
+                PreparedRequest::TooLarge { bytes } => {
+                    let message = request_limit_message(bytes, INFERENCE_REQUEST_MAX_BYTES);
+                    return failure(&message, Vec::new());
+                }
+            };
+            if omitted_images > 0
+                && let Some(notify) = notify
+            {
+                notify(omitted_images);
             }
             let mut streamed = StreamedContent::default();
             let outcome = {
@@ -485,6 +697,43 @@ impl StreamFn for RemoteStream {
                 }
             }
         })
+    }
+}
+
+impl StreamFn for RemoteStream {
+    fn stream<'a>(
+        &'a self,
+        request: StreamRequest,
+        on_delta: &'a mut dyn FnMut(&pirc_protocol::AssistantDelta),
+    ) -> LocalBoxFuture<'a, pirc_protocol::AssistantMessage> {
+        self.stream_with_notify(request, on_delta, None)
+    }
+}
+
+/// The agent's inference stream: like [`RemoteStream`], and tells the UI how
+/// many older history images a request had to omit to fit the transport limit.
+pub(crate) struct NotifyingRemoteStream {
+    remote: RemoteStream,
+    notify: Rc<dyn Fn(usize)>,
+}
+
+impl NotifyingRemoteStream {
+    pub(crate) fn new(config: InferenceConfig, notify: Rc<dyn Fn(usize)>) -> Self {
+        Self {
+            remote: RemoteStream { config },
+            notify,
+        }
+    }
+}
+
+impl StreamFn for NotifyingRemoteStream {
+    fn stream<'a>(
+        &'a self,
+        request: StreamRequest,
+        on_delta: &'a mut dyn FnMut(&pirc_protocol::AssistantDelta),
+    ) -> LocalBoxFuture<'a, pirc_protocol::AssistantMessage> {
+        self.remote
+            .stream_with_notify(request, on_delta, Some(&*self.notify))
     }
 }
 

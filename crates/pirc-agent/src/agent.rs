@@ -305,6 +305,17 @@ pub fn sanitize_history(messages: &[Message]) -> Vec<Message> {
     pirc_agent_loop::history::project(messages, now_ms())
 }
 
+/// What the user is told when a request leaves out older history images to fit
+/// the inference transport limit.
+fn omitted_images_notice(count: usize) -> String {
+    let noun = if count == 1 { "image" } else { "images" };
+    let limit = pirc_protocol::INFERENCE_REQUEST_MAX_BYTES / (1024 * 1024);
+    format!(
+        "Omitted {count} older {noun} from this model request to fit the {limit} MiB inference \
+         limit. Saved history is unchanged; use /compact to reduce the conversation."
+    )
+}
+
 /// JavaScript's `String.prototype.length` slicing, by UTF-16 units.
 fn slice16(text: &str, max: usize) -> (String, bool) {
     let mut units = 0;
@@ -2732,9 +2743,15 @@ impl Agent {
             return stream.clone();
         }
         match &self.config.models.inference {
-            Some(inference) => Rc::new(crate::remote::RemoteStream {
-                config: inference.clone(),
-            }),
+            Some(inference) => {
+                let ui = self.ui.clone();
+                Rc::new(crate::remote::NotifyingRemoteStream::new(
+                    inference.clone(),
+                    Rc::new(move |count| {
+                        ui.notify(&omitted_images_notice(count), NotifyLevel::Warning);
+                    }),
+                ))
+            }
             None => Rc::new(NoInference),
         }
     }

@@ -66,6 +66,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - A run you stop is recorded as interrupted, not as finished, and its checks do not start.
 - The Gateway answers when a client closes its connection and releases it at once, also while a write to that client is stuck.
 - A model whose output limit is about as large as its context window can be used. A reply is limited to the room the conversation leaves, less a small margin, instead of keeping the whole output limit free.
+- A conversation that has collected many large images keeps going. When a model request would exceed the 8 MiB inference limit, pirc leaves the oldest historical images out of that request only, puts a text placeholder where each one was, and tells you; the saved conversation, the latest turn's images and active tool images stay. If the request still cannot fit, it says why and suggests `/compact`.
 - Chinese, Japanese and Korean text counts as at least one token per character when pirc estimates whether a conversation still fits the model.
 - A model request that could not reach the node's inference socket, and so was never sent, is tried again instead of ending the run.
 - A model provider's HTTP status is no longer lost when it refuses a request, so a busy or failing provider (408, 409, 429, 5xx) is tried again or its fallback model used.

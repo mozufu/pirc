@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use pirc_protocol::{Message, ThinkingLevel, UserContent};
+use pirc_protocol::{Message, ThinkingLevel, UserBlock, UserContent};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener;
@@ -687,7 +687,7 @@ async fn reassembles_lines_and_characters_split_across_chunks() {
 }
 
 #[tokio::test]
-async fn refuses_oversize_requests_locally() {
+async fn refuses_oversize_requests_locally_with_a_clear_limit_message() {
     let server = serve(|_| ndjson(&[])).await;
     let remote = RemoteStream {
         config: server.config.clone(),
@@ -695,11 +695,392 @@ async fn refuses_oversize_requests_locally() {
     let mut large = request(AbortSignal::never());
     large.system_prompt = "x".repeat(INFERENCE_REQUEST_MAX_BYTES);
     let message = remote.stream(large, &mut |_| {}).await;
-    assert_eq!(
-        message.error_message.as_deref(),
-        Some("Inference transport limit exceeded")
-    );
+    let error = message.error_message.as_deref().unwrap();
+    assert!(error.contains("inference limit"), "{error}");
+    assert!(error.contains("Use /compact"), "{error}");
     assert!(server.seen.lock().unwrap().is_empty());
+}
+
+fn image_message(text: &str, image_bytes: usize, timestamp: u64) -> Message {
+    Message::User {
+        content: UserContent::Blocks(vec![
+            UserBlock::Text {
+                text: text.to_owned(),
+                text_signature: None,
+            },
+            UserBlock::Image {
+                data: "A".repeat(image_bytes),
+                mime_type: "image/png".to_owned(),
+            },
+        ]),
+        timestamp,
+    }
+}
+
+fn tool_image_message(call: &str, image_bytes: usize, timestamp: u64) -> Message {
+    Message::ToolResult {
+        tool_call_id: call.to_owned(),
+        tool_name: "read".to_owned(),
+        content: vec![
+            UserBlock::Text {
+                text: format!("Image {call}"),
+                text_signature: None,
+            },
+            UserBlock::Image {
+                data: "A".repeat(image_bytes),
+                mime_type: "image/png".to_owned(),
+            },
+        ],
+        details: None,
+        is_error: false,
+        timestamp,
+    }
+}
+
+fn image_request(messages: Vec<Message>) -> StreamRequest {
+    let mut request = request(AbortSignal::never());
+    request.messages = messages;
+    request
+}
+
+fn custom_message(custom_type: &str, timestamp: u64) -> Message {
+    Message::Custom {
+        custom_type: custom_type.to_owned(),
+        content: "wake".to_owned(),
+        display: false,
+        details: None,
+        timestamp,
+    }
+}
+
+fn ready(prepared: PreparedRequest) -> (Vec<u8>, usize) {
+    match prepared {
+        PreparedRequest::Ready {
+            body,
+            omitted_images,
+        } => (body, omitted_images),
+        PreparedRequest::TooLarge { bytes } => {
+            panic!("request still exceeds the limit at {bytes} bytes")
+        }
+    }
+}
+
+fn image_count(messages: &[Message]) -> usize {
+    messages
+        .iter()
+        .map(|message| match message {
+            Message::User {
+                content: UserContent::Blocks(blocks),
+                ..
+            } => blocks
+                .iter()
+                .filter(|block| matches!(block, UserBlock::Image { .. }))
+                .count(),
+            Message::ToolResult { content, .. } => content
+                .iter()
+                .filter(|block| matches!(block, UserBlock::Image { .. }))
+                .count(),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn fits_at_the_exact_limit_without_omitting_or_notifying() {
+    let request = image_request(vec![
+        image_message("old", 1_000, 1),
+        image_message("latest", 1_000, 2),
+    ]);
+    let exact = serde_json::to_vec(&inference_request(&request)).unwrap();
+    let (body, omitted) = ready(prepare_request(&request, exact.len()).unwrap());
+    assert_eq!(omitted, 0);
+    assert_eq!(body, exact);
+    // One byte over omits only the oldest image.
+    let (body, omitted) = ready(prepare_request(&request, exact.len() - 1).unwrap());
+    assert_eq!(omitted, 1);
+    assert!(body.len() < exact.len());
+    let fitted: InferenceRequest = serde_json::from_slice(&body).unwrap();
+    assert_eq!(image_count(&fitted.messages), 1);
+    assert!(matches!(
+        &fitted.messages[0],
+        Message::User { content: UserContent::Blocks(blocks), .. }
+            if matches!(&blocks[1], UserBlock::Text { text, .. } if text == OMITTED_IMAGE_PLACEHOLDER)
+    ));
+}
+
+#[test]
+fn pot_and_scheduled_task_starts_bound_the_current_turn() {
+    let image = UserBlock::Image {
+        data: "A".repeat(1_000),
+        mime_type: "image/png".to_owned(),
+    };
+    let saved = serialized_len(&image) - placeholder_len(OMITTED_IMAGE_PLACEHOLDER);
+    for custom_type in [
+        "pot-wake",
+        crate::effect_gate::POT_INSTRUCTION,
+        "scheduled-run",
+    ] {
+        // The older user image is before the task start and can be omitted.
+        let request = image_request(vec![
+            image_message("old", 1_000, 1),
+            custom_message(custom_type, 2),
+        ]);
+        let full = serde_json::to_vec(&inference_request(&request)).unwrap();
+        let (body, omitted) = ready(prepare_request(&request, full.len() - 1).unwrap());
+        assert_eq!(omitted, 1);
+        assert!(body.len() < full.len());
+        let mut messages = vec![
+            image_message("old", 1_000, 1),
+            custom_message(custom_type, 2),
+            tool_image_message("active", 1_000, 3),
+        ];
+        // The active tool image is after the task start and is not eligible:
+        // asking for more than the older image saves leaves all images be.
+        assert_eq!(omit_oldest_images(&mut messages, saved + 1), 0);
+        assert_eq!(image_count(&messages), 2);
+        assert_eq!(omit_oldest_images(&mut messages, saved), 1);
+        assert_eq!(image_count(&messages), 1);
+        assert!(matches!(
+            &messages[0],
+            Message::User { content: UserContent::Blocks(blocks), .. }
+                if matches!(&blocks[1], UserBlock::Text { text, .. } if text == OMITTED_IMAGE_PLACEHOLDER)
+        ));
+        assert!(matches!(
+            &messages[2],
+            Message::ToolResult { content, .. }
+                if matches!(&content[1], UserBlock::Image { .. })
+        ));
+    }
+}
+
+#[test]
+fn omits_only_the_oldest_historical_images_needed_and_keeps_protected_ones() {
+    let mut latest = image_message("latest", 1_000, 4);
+    if let Message::User {
+        content: UserContent::Blocks(blocks),
+        ..
+    } = &mut latest
+    {
+        blocks.push(UserBlock::Image {
+            data: "B".repeat(1_000),
+            mime_type: "image/jpeg".to_owned(),
+        });
+    }
+    let request = image_request(vec![
+        image_message("old 1", 1_000, 1),
+        image_message("old 2", 1_000, 2),
+        tool_image_message("old tool", 1_000, 3),
+        latest,
+        tool_image_message("active tool", 1_000, 5),
+    ]);
+    let original = serde_json::to_vec(&inference_request(&request)).unwrap();
+    let original_images = image_count(&request.messages);
+    assert_eq!(original_images, 6);
+    let (body, omitted) = ready(prepare_request(&request, original.len() - 2_000).unwrap());
+    assert_eq!(omitted, 3);
+    assert!(body.len() <= original.len() - 2_000);
+    // The request passed in is a copy; its messages keep every image.
+    assert_eq!(image_count(&request.messages), original_images);
+    let fitted: InferenceRequest = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        fitted.messages[0],
+        Message::User {
+            content: UserContent::Blocks(vec![
+                UserBlock::Text {
+                    text: "old 1".to_owned(),
+                    text_signature: None,
+                },
+                UserBlock::Text {
+                    text: OMITTED_IMAGE_PLACEHOLDER.to_owned(),
+                    text_signature: None,
+                },
+            ]),
+            timestamp: 1,
+        }
+    );
+    assert!(matches!(
+        &fitted.messages[1],
+        Message::User { content: UserContent::Blocks(blocks), .. }
+            if matches!(&blocks[1], UserBlock::Text { text, .. } if text == OMITTED_IMAGE_PLACEHOLDER)
+    ));
+    assert!(matches!(
+        &fitted.messages[2],
+        Message::ToolResult { content, .. }
+            if matches!(&content[1], UserBlock::Text { text, .. } if text == OMITTED_TOOL_IMAGE_PLACEHOLDER)
+    ));
+    // The latest user turn's two images and the active tool image stay.
+    assert!(matches!(
+        &fitted.messages[3],
+        Message::User { content: UserContent::Blocks(blocks), .. }
+            if blocks.iter().filter(|b| matches!(b, UserBlock::Image { .. })).count() == 2
+    ));
+    assert!(matches!(
+        &fitted.messages[4],
+        Message::ToolResult { content, .. }
+            if content.iter().filter(|b| matches!(b, UserBlock::Image { .. })).count() == 1
+    ));
+    assert_eq!(image_count(&fitted.messages), 3);
+}
+
+#[tokio::test]
+async fn omits_oldest_history_images_for_an_oversize_request_and_notifies() {
+    let server =
+        serve(|_| ndjson(&[json!({ "type": "model_end", "message": final_message() })])).await;
+    let mut huge = Vec::new();
+    for n in 0..9 {
+        huge.push(image_message(&format!("picture {n}"), 950_000, n + 1));
+    }
+    let request = image_request(huge);
+    let full = serde_json::to_vec(&inference_request(&request)).unwrap();
+    assert!(full.len() > INFERENCE_REQUEST_MAX_BYTES);
+    let notified = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = notified.clone();
+    let remote = NotifyingRemoteStream::new(
+        server.config.clone(),
+        Rc::new(move |count| record.borrow_mut().push(count)),
+    );
+    let mut ignore = |_: &AssistantDelta| {};
+    let message = remote.stream(request, &mut ignore).await;
+    assert_eq!(message.stop_reason, StopReason::Stop);
+    assert_eq!(message.error_message, None);
+    let seen = server.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].body.len() <= INFERENCE_REQUEST_MAX_BYTES);
+    assert!(seen[0].body.len() < full.len());
+    let fitted: InferenceRequest = serde_json::from_slice(&seen[0].body).unwrap();
+    assert_eq!(image_count(&fitted.messages), 8);
+    assert_eq!(*notified.borrow(), [1]);
+    // Every selected image is replaced with the placeholder, oldest first.
+    assert!(matches!(
+        &fitted.messages[0],
+        Message::User { content: UserContent::Blocks(blocks), .. }
+            if matches!(&blocks[1], UserBlock::Text { text, .. } if text == OMITTED_IMAGE_PLACEHOLDER)
+    ));
+    for message in &fitted.messages[1..] {
+        if let Message::User {
+            content: UserContent::Blocks(blocks),
+            ..
+        } = message
+        {
+            assert!(blocks.iter().any(|b| matches!(b, UserBlock::Image { .. })));
+        }
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_request_whose_protected_images_still_do_not_fit() {
+    let server = serve(|_| ndjson(&[])).await;
+    let request = image_request(vec![
+        image_message("old", 1_000, 1),
+        image_message("latest", 1_000, 2),
+    ]);
+    let full = serde_json::to_vec(&inference_request(&request)).unwrap();
+    let latest_only = image_request(vec![image_message("latest", 1_000, 2)]);
+    let latest = serde_json::to_vec(&inference_request(&latest_only)).unwrap();
+    // Even omitting every historical image cannot cover this limit: the
+    // remaining old message text alone pushes it over.
+    let prepared = prepare_request(&request, latest.len() - 1).unwrap();
+    assert!(matches!(
+        prepared,
+        PreparedRequest::TooLarge { bytes } if bytes == full.len()
+    ));
+    assert_eq!(image_count(&request.messages), 2);
+    assert_eq!(image_count(&latest_only.messages), 1);
+    let mut protected_too_large = latest_only;
+    protected_too_large.system_prompt = "x".repeat(INFERENCE_REQUEST_MAX_BYTES);
+    let notified = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = notified.clone();
+    let remote = NotifyingRemoteStream::new(
+        server.config.clone(),
+        Rc::new(move |count| record.borrow_mut().push(count)),
+    );
+    let message = remote.stream(protected_too_large, &mut |_| {}).await;
+    let error = message.error_message.as_deref().unwrap();
+    assert!(error.contains("Use /compact"), "{error}");
+    assert!(error.contains("latest turn's images"), "{error}");
+    assert!(notified.borrow().is_empty());
+    assert!(server.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn agent_notifies_and_keeps_stored_history_when_a_request_omits_an_image() {
+    let server =
+        serve(|_| ndjson(&[json!({ "type": "model_end", "message": final_message() })])).await;
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let mut config = crate::tools::testing::config(&workspace.display().to_string(), json!({}));
+    let mut catalog = models();
+    catalog.inference = Some(server.config.clone());
+    config.models = catalog;
+    config.default_model = Some(pirc_protocol::ModelRef {
+        provider: "test".to_owned(),
+        id: "model".to_owned(),
+        thinking: None,
+    });
+    let ui = Rc::new(crate::tools::testing::TestUi::default());
+    let store =
+        crate::session_store::SessionStore::open(dir.path().join("session"), &config.workspace)
+            .unwrap();
+    let agent = crate::agent::Agent::new(crate::agent::AgentOptions {
+        config,
+        capabilities: Default::default(),
+        role: None,
+        store,
+        emit: Rc::new(|_| {}),
+        ui: ui.clone(),
+        has_ui: false,
+        tools: Vec::new(),
+        features: Vec::new(),
+        acquire_write: None,
+        allowed_tools: None,
+        stream_override: None,
+    });
+    for n in 0..3u64 {
+        agent
+            .append_message(image_message(&format!("picture {n}"), 3_000_000, n + 1))
+            .unwrap();
+    }
+    let stored_before: Vec<_> = agent
+        .context_entries()
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(image_count(&stored_before), 3);
+    let reply = agent
+        .stream(
+            &agent.system_prompt(),
+            &AbortSignal::never(),
+            crate::agent::StreamOptions {
+                quiet: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply.stop_reason, StopReason::Stop);
+    assert_eq!(reply.error_message, None);
+    let stored_after: Vec<_> = agent
+        .context_entries()
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(stored_after, stored_before);
+    assert_eq!(image_count(&stored_after), 3);
+    let notes = ui.notes.borrow();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("Omitted 1 older image"), "{notes:?}");
+    assert!(notes[0].contains("/compact"), "{notes:?}");
+    let seen = server.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].body.len() <= INFERENCE_REQUEST_MAX_BYTES);
+    let sent: InferenceRequest = serde_json::from_slice(&seen[0].body).unwrap();
+    assert_eq!(image_count(&sent.messages), 2);
+    assert!(matches!(
+        &sent.messages[0],
+        Message::User { content: UserContent::Blocks(blocks), .. }
+            if matches!(&blocks[1], UserBlock::Text { text, .. } if text == OMITTED_IMAGE_PLACEHOLDER)
+    ));
 }
 
 #[tokio::test(start_paused = true)]
