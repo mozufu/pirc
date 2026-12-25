@@ -148,6 +148,11 @@ void main() {
     await pumpApp(tester, gateway: FakeGateway(), location: '/settings/about');
     expect(find.text(appVersion), findsOneWidget);
     expect(find.text('2.0.0-test'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Licences'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     await _open(tester, 'Licences');
     expect(find.byType(LicensePage), findsOneWidget);
   });

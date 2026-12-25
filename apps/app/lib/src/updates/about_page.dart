@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/diagnostics_group.dart';
 import '../diagnostics/startup_timings.dart';
 import '../format.dart';
 import '../platform/web_page.dart';
@@ -114,6 +115,7 @@ class AboutPage extends ConsumerWidget {
         ],
         if (report != null) _Settings(settings: report.settings),
         const _StartupTimingsGroup(),
+        const DiagnosticsGroup(),
         const SizedBox(height: PircSpacing.stackLg),
         GroupedList(
           children: [

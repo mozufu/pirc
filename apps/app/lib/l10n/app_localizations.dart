@@ -11773,6 +11773,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No phone or browser receives push notifications.'**
   String get pushNoneElsewhere;
+
+  /// No description provided for @diagnosticsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get diagnosticsTitle;
+
+  /// No description provided for @diagnosticsExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export diagnostics'**
+  String get diagnosticsExport;
+
+  /// No description provided for @diagnosticsClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get diagnosticsClear;
+
+  /// No description provided for @diagnosticsClearTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear diagnostics?'**
+  String get diagnosticsClearTitle;
+
+  /// No description provided for @diagnosticsClearBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The events recorded on this device are deleted. Nothing else changes.'**
+  String get diagnosticsClearBody;
+
+  /// No description provided for @diagnosticsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The last 7 days of connections, failed or slow requests, commands and app errors, with times, IDs, codes and versions. No messages, drafts, file names or contents, addresses, account names or passwords. It stays on this device, and nothing is sent.'**
+  String get diagnosticsNote;
+
+  /// No description provided for @diagnosticsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing recorded yet.'**
+  String get diagnosticsEmpty;
+
+  /// No description provided for @diagnosticsExportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the file.'**
+  String get diagnosticsExportFailed;
+
+  /// No description provided for @diagnosticsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {name}'**
+  String diagnosticsSaved(String name);
+
+  /// No description provided for @requestIdLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'ID {id}'**
+  String requestIdLabel(String id);
 }
 
 class _AppLocalizationsDelegate

@@ -605,7 +605,8 @@ void main() {
     Finder key(String name) => find.byKey(Key(name));
 
     Future<void> tap(WidgetTester tester, String name) async {
-      await tester.ensureVisible(key(name));
+      // Mid-screen, so that a shorter state of the same tile stays built.
+      await Scrollable.ensureVisible(tester.element(key(name)), alignment: 0.5);
       await tester.pump();
       await tester.tap(key(name));
       await tester.pump();

@@ -7002,4 +7002,40 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pushNoneElsewhere =>
       'No phone or browser receives push notifications.';
+
+  @override
+  String get diagnosticsTitle => 'Diagnostics';
+
+  @override
+  String get diagnosticsExport => 'Export diagnostics';
+
+  @override
+  String get diagnosticsClear => 'Clear';
+
+  @override
+  String get diagnosticsClearTitle => 'Clear diagnostics?';
+
+  @override
+  String get diagnosticsClearBody =>
+      'The events recorded on this device are deleted. Nothing else changes.';
+
+  @override
+  String get diagnosticsNote =>
+      'The last 7 days of connections, failed or slow requests, commands and app errors, with times, IDs, codes and versions. No messages, drafts, file names or contents, addresses, account names or passwords. It stays on this device, and nothing is sent.';
+
+  @override
+  String get diagnosticsEmpty => 'Nothing recorded yet.';
+
+  @override
+  String get diagnosticsExportFailed => 'Could not save the file.';
+
+  @override
+  String diagnosticsSaved(String name) {
+    return 'Saved $name';
+  }
+
+  @override
+  String requestIdLabel(String id) {
+    return 'ID $id';
+  }
 }

@@ -32,7 +32,8 @@ FakeGateway _gateway([Map<String, Object?>? report]) {
 
 /// Scrolls [finder] into view, lets the list settle, then taps it.
 Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
+  // Mid-screen, so that what appears around it stays on screen.
+  await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
   await tester.pumpAndSettle();
   await tester.tap(finder);
 }

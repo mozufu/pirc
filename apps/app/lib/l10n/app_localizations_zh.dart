@@ -6589,4 +6589,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pushNoneElsewhere => '沒有手機或瀏覽器會收到推播通知。';
+
+  @override
+  String get diagnosticsTitle => '診斷';
+
+  @override
+  String get diagnosticsExport => '匯出診斷紀錄';
+
+  @override
+  String get diagnosticsClear => '清除';
+
+  @override
+  String get diagnosticsClearTitle => '清除診斷紀錄？';
+
+  @override
+  String get diagnosticsClearBody => '會刪除這台裝置上記錄的事件，其他資料不受影響。';
+
+  @override
+  String get diagnosticsNote =>
+      '最近 7 天的連線狀態、失敗或過慢的請求、指令和 App 錯誤，含時間、編號、錯誤代碼和版本。不含訊息、草稿、檔名或檔案內容、網址、帳號名稱或密碼。紀錄只留在這台裝置上，不會傳送到任何地方。';
+
+  @override
+  String get diagnosticsEmpty => '目前沒有紀錄。';
+
+  @override
+  String get diagnosticsExportFailed => '無法儲存檔案。';
+
+  @override
+  String diagnosticsSaved(String name) {
+    return '已儲存 $name';
+  }
+
+  @override
+  String requestIdLabel(String id) {
+    return '編號 $id';
+  }
 }

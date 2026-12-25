@@ -4442,5 +4442,17 @@
   "localCategoryMissedRunsNote": "A scheduled run that waits for you to run or dismiss it",
   "localNotificationsNote": "pirc notifies you here while it is open and its window is not in front. These choices stay on this Mac.",
   "pushTargetsElsewhere": "Push to phones and browsers",
-  "pushNoneElsewhere": "No phone or browser receives push notifications."
+  "pushNoneElsewhere": "No phone or browser receives push notifications.",
+  "diagnosticsTitle": "Diagnostics",
+  "diagnosticsExport": "Export diagnostics",
+  "diagnosticsClear": "Clear",
+  "diagnosticsClearTitle": "Clear diagnostics?",
+  "diagnosticsClearBody": "The events recorded on this device are deleted. Nothing else changes.",
+  "diagnosticsNote": "The last 7 days of connections, failed or slow requests, commands and app errors, with times, IDs, codes and versions. No messages, drafts, file names or contents, addresses, account names or passwords. It stays on this device, and nothing is sent.",
+  "diagnosticsEmpty": "Nothing recorded yet.",
+  "diagnosticsExportFailed": "Could not save the file.",
+  "diagnosticsSaved": "Saved {name}",
+  "@diagnosticsSaved": {"placeholders": {"name": {"type": "String"}}},
+  "requestIdLabel": "ID {id}",
+  "@requestIdLabel": {"placeholders": {"id": {"type": "String"}}}
 }
