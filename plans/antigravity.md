@@ -65,6 +65,7 @@ used an API key placeholder and a local stand-in for the model.
 | A project's `.agents/hooks.json` runs without an approval                                                      | Measured |
 | With another `HOME`, all its files go there                                                                    | Measured |
 | On Linux without a keyring service, the sign-in is read from `.gemini/antigravity-cli/antigravity-oauth-token` | Measured |
+| On macOS with the keychain closed by a sandbox, the sign-in is read from the same file                         | Measured |
 | `agy login --status` contacts `oauth2.googleapis.com` to check a saved sign-in                                 | Measured |
 | `loadSession` and resume are announced                                                                         | Measured |
 | Sessions can be resumed after a restart                                                                        | Read     |
@@ -111,8 +112,8 @@ The tools of a conversation run beside `agy` and can read this sign-in, as with 
 Code. They can also write this home, so settings and hooks there are put back before
 each start.
 
-On macOS this needs `agy` to use its file when the keychain is closed. If it does not,
-macOS is left out of the first version.
+Both platforms use this. A Mac needs no opt-in of its own, because the keychain is never
+opened.
 
 ### States
 
