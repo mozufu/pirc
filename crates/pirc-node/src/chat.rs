@@ -22,8 +22,11 @@ pub use pirc_config::text::trim as js_trim;
 
 /// A file-system failure the caller cannot fix: logged, answered 500 (TS
 /// threw a plain error).
-fn io_failure(what: &str, path: &Path, error: std::io::Error) -> ApiError {
-    crate::log::error(&format!("{what} {}: {error}", path.display()));
+fn io_failure(what: &str, _path: &Path, error: std::io::Error) -> ApiError {
+    // The path can name the user or a workspace's files: not written.
+    crate::log::error_event("file_operation_failed", format!("{what} a file failed"))
+        .code(crate::log::io_code(&error))
+        .emit();
     ApiError::internal()
 }
 

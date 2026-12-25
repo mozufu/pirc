@@ -79,6 +79,7 @@ fn start_with(f: &Fixture, mode: pirc_protocol::Mode, policy: SessionPolicy) -> 
         view: Mutex::default(),
         reaped: AtomicBool::new(true),
         exited: watch::channel(false).0,
+        life: Default::default(),
     });
     Started {
         runner,

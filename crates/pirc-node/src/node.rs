@@ -28,6 +28,7 @@ pub async fn run(config: NodeConfig, env: Env) -> Result<(), String> {
             _ = interrupt.recv() => 130,
             _ = terminate.recv() => 143,
         };
+        crate::log::flush();
         std::process::exit(code);
     });
     node.close().await;

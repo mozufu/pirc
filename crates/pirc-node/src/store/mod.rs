@@ -745,8 +745,17 @@ pub fn check_role(workspaces: &[Workspace], modes: &[ModeId]) -> Result<(), Stri
 
 impl Store for Connection {
     fn recover_startup(&self) -> ApiResult<Recovery> {
-        atomic(self, |db| {
+        let mut ended = Vec::new();
+        let recovery = atomic(self, |db| {
             let stamp = now_ms();
+            let mut open = db.prepare(&format!(
+                "SELECT id, session_id FROM runs WHERE status IN {OPEN_RUNS}"
+            ))?;
+            ended = open
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
             let interrupted_runs = db.execute(
                 &format!(
                     "UPDATE runs SET status='interrupted', ended_at=?1, \
@@ -774,7 +783,16 @@ impl Store for Connection {
                 stale_interactions,
                 unknown_commands,
             })
-        })
+        })?;
+        for (run, session) in ended {
+            crate::log::warn_event("run_ended", "a run ended with the node's restart")
+                .id("nodeSession", session)
+                .id("run", run)
+                .field("outcome", "interrupted")
+                .code("node_restarted")
+                .emit();
+        }
+        Ok(recovery)
     }
 
     fn sync_workspaces(

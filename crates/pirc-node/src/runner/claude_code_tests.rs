@@ -124,6 +124,7 @@ async fn nothing_is_delivered_to_it_and_it_is_not_branched() {
         view: Mutex::default(),
         reaped: AtomicBool::new(true),
         exited: watch::channel(false).0,
+        life: Default::default(),
     });
     let error = f
         .node

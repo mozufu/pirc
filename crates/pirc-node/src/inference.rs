@@ -325,6 +325,13 @@ impl Relay {
         let Some(pending) = self.remove(request_id) else {
             return;
         };
+        // A failure found here, which the Gateway does not log: its own
+        // arrive as `model_error` frames.
+        let name = serde_json::to_value(code).ok();
+        crate::log::warn_event("model_request_failed", "a model request failed on the node")
+            .id("nodeSession", &pending.scope.identity.session)
+            .code(name.as_ref().and_then(Value::as_str).unwrap_or_default())
+            .emit();
         if cancel {
             self.send(&NodeMessage::ModelCancel {
                 request_id: request_id.to_owned(),

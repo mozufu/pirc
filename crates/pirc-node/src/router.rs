@@ -487,10 +487,27 @@ impl Router {
             Ok(Ok(response)) => reply(response.status, response.body),
             Ok(Err(error)) => error_reply(&error),
             Err(error) => {
-                crate::log::error(&format!(
-                    "{} {path} failed: {error}",
-                    method_name(request.method)
-                ));
+                // A panic's message can quote what the handler read.
+                crate::log::error_event(
+                    "node_request_failed",
+                    format!(
+                        "{} {} failed: {}",
+                        method_name(request.method),
+                        route.pattern,
+                        if error.is_panic() {
+                            "the handler panicked"
+                        } else {
+                            "the handler was cancelled"
+                        }
+                    ),
+                )
+                .field("route", route.pattern)
+                .code(if error.is_panic() {
+                    "panic"
+                } else {
+                    "cancelled"
+                })
+                .emit();
                 error_reply(&ApiError::internal())
             }
         }

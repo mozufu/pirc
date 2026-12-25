@@ -224,8 +224,13 @@ pub fn require_work(node: &Node, session_id: &str, mode: &Mode) -> ApiResult<()>
 pub fn runs(private_session_path: &str) -> bool {
     let branch = match read_session_branch(Path::new(private_session_path)) {
         Ok(branch) => branch,
-        Err(error) => {
-            crate::log::error(&format!("cannot read a session's history: {error}"));
+        Err(_) => {
+            // The error can quote the history.
+            crate::log::error_event(
+                "session_history_unreadable",
+                "cannot read a session's history",
+            )
+            .emit();
             return false;
         }
     };
@@ -251,8 +256,10 @@ pub fn choose(node: &Node, session_id: &str) -> ApiResult<()> {
     }
     let workspace = node.db.lock().get_workspace(&session.workspace_id)?;
     let root = crate::chat::session_root(&workspace, session_id, &mode)?;
-    let failed = |error: String| {
-        crate::log::error(&format!("cannot record a session's model: {error}"));
+    let failed = |_: String| {
+        crate::log::error_event("session_record_failed", "cannot record a session's model")
+            .id("nodeSession", session_id)
+            .emit();
         ApiError::internal()
     };
     std::fs::DirBuilder::new()
@@ -307,8 +314,9 @@ pub fn launch(node: &Node, session_dir: &Path, root: &Path) -> ApiResult<Launch>
             },
         }
     };
-    write().map_err(|error| {
-        crate::log::error(&format!("cannot write Claude Code's files: {error}"));
+    write().map_err(|_| {
+        // The error can name paths.
+        crate::log::error_event("file_operation_failed", "cannot write Claude Code's files").emit();
         ApiError::internal()
     })?;
     let text = |path: &Path| path.display().to_string();

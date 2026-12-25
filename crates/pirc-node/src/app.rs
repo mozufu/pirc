@@ -340,9 +340,29 @@ pub(crate) fn claim_mutable(node: &Node, request: &Request) -> ApiResult<Session
     Ok(session)
 }
 
+fn history_unreadable(session_id: &str) {
+    crate::log::error_event(
+        "session_history_unreadable",
+        format!("reading session {session_id} failed"),
+    )
+    .id("nodeSession", session_id)
+    .emit();
+}
+
+fn memory_unreadable(ledger_key: &str) {
+    crate::log::error_event(
+        "workspace_memory_unreadable",
+        format!("workspace memory {ledger_key} could not be read"),
+    )
+    .emit();
+}
+
 /// A file-system failure: logged, answered 500 (TS threw a plain error).
-fn io_failure(what: &str, path: &Path, error: impl std::fmt::Display) -> ApiError {
-    crate::log::error(&format!("{what} {}: {error}", path.display()));
+fn io_failure(what: &str, _path: &Path, error: std::io::Error) -> ApiError {
+    // The path can name the user or a workspace's files: not written.
+    crate::log::error_event("file_operation_failed", format!("{what} a file failed"))
+        .code(crate::log::io_code(&error))
+        .emit();
     ApiError::internal()
 }
 
@@ -697,10 +717,15 @@ async fn remove_session(node: &Node, session: &SessionRow, workspace: &Workspace
     if !pirc_policy::is_inside(&private, &sessions_dir)
         || private == pirc_policy::resolve_path("/", &sessions_dir)
     {
-        crate::log::error(&format!(
-            "deleting session {}: invalid private session path",
-            session.id
-        ));
+        crate::log::error_event(
+            "session_delete_failed",
+            format!(
+                "deleting session {}: invalid private session path",
+                session.id
+            ),
+        )
+        .id("nodeSession", &session.id)
+        .emit();
         return Err(ApiError::internal());
     }
     if let Some(capture) = &node.checkpoints {
@@ -973,14 +998,15 @@ async fn snapshot(node: Node, request: Request) -> ApiResult<Response> {
     let branch = node
         .branches
         .read(Path::new(&claimed.private_session_path))
-        .map_err(|error| {
-            crate::log::error(&format!("reading session {session_id}: {error}"));
+        .map_err(|_| {
+            // The error can quote the session's file.
+            history_unreadable(&session_id);
             ApiError::internal()
         })?;
     let history =
         pirc_agent::session_store::read_session_history(Path::new(&claimed.private_session_path))
-            .map_err(|error| {
-            crate::log::error(&format!("reading session history {session_id}: {error}"));
+            .map_err(|_| {
+            history_unreadable(&session_id);
             ApiError::internal()
         })?;
     // No live runner: the settings the next agent starts with, so the
@@ -1135,8 +1161,8 @@ async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Resp
         ledger_key.to_owned(),
         String::new(),
     );
-    let fold = ledger.fold().map_err(|error| {
-        crate::log::error(&format!("workspace memory {ledger_key}: {error}"));
+    let fold = ledger.fold().map_err(|_| {
+        memory_unreadable(ledger_key);
         ApiError::internal()
     })?;
     let mut readable = true;
@@ -1160,8 +1186,8 @@ async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Resp
         readable = owner.as_deref() == Some(request.user.as_str());
     }
     let result = if readable {
-        workspace::recall_from_workspace(&fold, id).map_err(|error| {
-            crate::log::error(&format!("workspace memory {ledger_key}: {error}"));
+        workspace::recall_from_workspace(&fold, id).map_err(|_| {
+            memory_unreadable(ledger_key);
             ApiError::internal()
         })?
     } else {

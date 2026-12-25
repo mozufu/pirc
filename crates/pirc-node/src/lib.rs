@@ -118,6 +118,7 @@ pub fn run_role(role: NodeRole) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    log::init_file(config.log_dir.as_deref(), log::FILE);
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -128,13 +129,15 @@ pub fn run_role(role: NodeRole) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(node::run(config, env)) {
+    let code = match runtime.block_on(node::run(config, env)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("pirc-node: {error}");
             ExitCode::FAILURE
         }
-    }
+    };
+    log::flush();
+    code
 }
 
 pub mod workspace_memory;

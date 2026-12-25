@@ -70,6 +70,8 @@ pub(super) struct Inner {
     /// The sandbox's allowlist was narrowed to a pot work's.
     pub network_narrowed: bool,
     pub current_run: Option<String>,
+    /// What the lines about the run under way need.
+    pub trace: super::trace::Trace,
     /// Error from the latest assistant turn; a later successful turn clears it.
     pub run_error: Option<String>,
     /// The current run was stopped by the user: its `agent_settled` records
@@ -102,6 +104,7 @@ pub struct Runner {
     /// process from then on.
     reaped: AtomicBool,
     exited: watch::Sender<bool>,
+    pub(super) life: super::trace::Life,
 }
 
 /// Marks the end of `exit` when dropped.
@@ -254,10 +257,15 @@ impl Runner {
         // Read here, not passed in: the list as it is when it is applied.
         let listed = node.command_domains.of(owner.as_deref());
         if let Err(error) = self.prepared.keep_command_domains(&listed) {
-            crate::log::error(&format!(
-                "session {}: cannot remove a command domain from its network: {error}",
-                self.session_id
-            ));
+            crate::log::error_event(
+                "network_narrowing_failed",
+                format!(
+                    "session {}: cannot remove a command domain from its network",
+                    self.session_id
+                ),
+            )
+            .id("nodeSession", &self.session_id)
+            .emit();
             self.fail(&format!(
                 "A removed domain could not be taken from this agent's network, so it was stopped: {error}"
             ));
@@ -268,10 +276,15 @@ impl Runner {
     /// agent is stopped: a pot's work never goes on with the wider network.
     pub(super) fn confine_network_or_stop(&self) -> Result<(), String> {
         self.confine_network().inspect_err(|error| {
-            crate::log::error(&format!(
-                "session {}: cannot narrow the network of a pot's work: {error}",
-                self.session_id
-            ));
+            crate::log::error_event(
+                "network_narrowing_failed",
+                format!(
+                    "session {}: cannot narrow the network of a pot's work",
+                    self.session_id
+                ),
+            )
+            .id("nodeSession", &self.session_id)
+            .emit();
             self.fail(&format!(
                 "The network of this pot's work could not be narrowed, so its agent was stopped: {error}"
             ));
@@ -359,6 +372,7 @@ impl Runner {
             view: Mutex::default(),
             reaped: AtomicBool::new(true),
             exited: watch::channel(false).0,
+            life: Default::default(),
         });
         (runner, lines)
     }
@@ -555,6 +569,7 @@ impl Runner {
     /// `fail`: report the error and kill the agent (its exit follows).
     pub(super) fn fail(&self, message: &str) {
         if !self.lock().closed {
+            self.trace_killed();
             self.publish("runner_error", json!({ "message": message }));
             self.kill(Signal::SIGKILL);
         }
@@ -566,6 +581,7 @@ impl Runner {
     /// the child's `exit` event, after the runner's own teardown), so the
     /// caller never races the exit's bookkeeping.
     pub(super) async fn stop(&self, grace: Duration) {
+        self.trace_stop_requested();
         self.cancel_sandbox_requests();
         let mut exited = self.exited.subscribe();
         if !self.lock().closed {
@@ -653,6 +669,14 @@ impl Runner {
         // `ensure` and `stop` wait for this: it must come even if a step
         // below panics.
         let _exited = Exited(&self.exited);
+        self.trace_process_exited(
+            code,
+            signal.as_deref(),
+            self.node().is_some_and(|node| node.closing()),
+        );
+        if let Some(run) = &run {
+            self.trace_run_ended(run, "interrupted", Some("agent_exited"));
+        }
         if let Some(lease) = &self.inference {
             lease.close();
         }
@@ -693,10 +717,13 @@ impl Runner {
                 && let Err(error) =
                     crate::process_journal::observe(&node.db.lock(), launch, &process_snapshot)
             {
-                crate::log::error(&format!(
-                    "cannot save sandbox exit evidence: {}",
-                    error.message
-                ));
+                crate::log::error_event(
+                    "sandbox_evidence_failed",
+                    "cannot save sandbox exit evidence",
+                )
+                .id("nodeSession", &self.session_id)
+                .code(&error.code)
+                .emit();
             }
             if let Some(capture) = &node.checkpoints {
                 capture.seal(self.session_id.clone(), self.epoch, None, true);
@@ -711,7 +738,11 @@ impl Runner {
                 .and_then(|()| db.set_runner_state(&self.session_id, RunnerState::Failed));
             drop(db);
             if let Err(error) = result {
-                crate::log::error(&format!("runner exit bookkeeping failed: {error}"));
+                crate::log::error_event("run_record_failed", "runner exit bookkeeping failed")
+                    .id("nodeSession", &self.session_id)
+                    .maybe_id("run", run.as_deref())
+                    .code(&error.code)
+                    .emit();
             }
             node.activity.notify_one();
             self.publish("runner_exit", json!({ "code": code, "signal": signal }));
@@ -860,6 +891,7 @@ impl Runner {
     /// Runs follow the agent's events; only the final assistant turn decides
     /// how a run ends (a retried or recovered error must not leave it failed).
     fn bookkeeping(&self, node: &Node, kind: &str, message: &Map<String, Value>) -> ApiResult<()> {
+        self.trace_event(kind, message);
         match kind {
             "agent_start" => {
                 // A run that began on its own (not by a command above).
@@ -878,12 +910,16 @@ impl Runner {
                     }
                 };
                 self.lock().run_error = None;
+                self.trace_run_started(&run, None);
                 if let Some(capture) = &node.checkpoints
                     && capture.enabled(&self.workspace.id)
                     && self.mode.workdir == pirc_protocol::mode::Workdir::Workspace
                     && let Err(error) = capture.start(node, self)
                 {
-                    crate::log::error(&error);
+                    crate::log::error_event("checkpoint_failed", error)
+                        .id("nodeSession", &self.session_id)
+                        .id("run", &run)
+                        .emit();
                 }
                 self.update_run(node, &run, RunStatus::Running, None)
             }
@@ -902,7 +938,9 @@ impl Runner {
                     && self.mode.workdir == pirc_protocol::mode::Workdir::Workspace
                     && let Err(error) = capture.note(node, self, tool)
                 {
-                    crate::log::error(&error);
+                    crate::log::error_event("checkpoint_failed", error)
+                        .id("nodeSession", &self.session_id)
+                        .emit();
                 }
                 Ok(())
             }
@@ -933,6 +971,11 @@ impl Runner {
                     } else {
                         (RunStatus::Failed, error.as_deref())
                     };
+                    if stopped {
+                        self.trace_run_ended(&run, "stopped", None);
+                    } else {
+                        self.trace_run_settled(&run, error.as_deref());
+                    }
                     self.update_run(node, &run, status, reason)?;
                 }
                 node.writes.release(&self.session_id);
@@ -1204,6 +1247,18 @@ fn spawn_child(
     Ok((child, epoch, launch))
 }
 
+/// The line of an agent process that did not start. The error's text can
+/// name paths: only its code is written.
+fn start_failed(session_id: &str, error: &ApiError) {
+    crate::log::error_event(
+        "agent_process_start_failed",
+        "an agent process did not start",
+    )
+    .id("nodeSession", session_id)
+    .code(&error.code)
+    .emit();
+}
+
 pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
     let Spawn {
         session,
@@ -1240,6 +1295,7 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         Ok(spawned) => spawned,
         Err(error) => {
             prepared.cleanup();
+            start_failed(&session.id, &error);
             return Err(error);
         }
     };
@@ -1257,6 +1313,7 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         let _ =
             crate::process_journal::observe(&node.db.lock(), &launch, &prepared.process_snapshot());
         prepared.cleanup();
+        start_failed(&session.id, &error);
         return Err(error);
     }
     let pid = child.id();
@@ -1280,7 +1337,9 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         view: Mutex::default(),
         reaped: AtomicBool::new(false),
         exited,
+        life: Default::default(),
     });
+    runner.trace_process_started(pid);
     tokio::spawn(observe_process_scope(runner.clone()));
     if let Some(stdin) = child.stdin.take() {
         tokio::spawn(write_stdin(stdin, stdin_rx));
@@ -1305,7 +1364,10 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         .lock()
         .set_runner_state(&session.id, RunnerState::Ready)
     {
-        crate::log::error(&format!("runner start: {error}"));
+        crate::log::error_event("run_record_failed", "runner start: the state was not saved")
+            .id("nodeSession", &session.id)
+            .code(&error.code)
+            .emit();
     }
     runner.publish("runner_ready", json!({ "sandbox": { "active": true } }));
     // In the timeline, and in the snapshot for clients that connect later.
@@ -1429,10 +1491,13 @@ async fn observe_process_scope(runner: Arc<Runner>) {
                 && let Err(error) =
                     crate::process_journal::observe(&node.db.lock(), launch, &snapshot)
             {
-                crate::log::error(&format!(
-                    "cannot save sandbox launch evidence: {}",
-                    error.message
-                ));
+                crate::log::error_event(
+                    "sandbox_evidence_failed",
+                    "cannot save sandbox launch evidence",
+                )
+                .id("nodeSession", &runner.session_id)
+                .code(&error.code)
+                .emit();
             }
             return;
         }
@@ -1490,6 +1555,7 @@ async fn read_stderr(runner: Arc<Runner>, mut stderr: tokio::process::ChildStder
         match stderr.read(&mut buffer).await {
             Ok(0) | Err(_) => return,
             Ok(read) => {
+                runner.trace_stderr(&buffer[..read]);
                 let text = String::from_utf8_lossy(&buffer[..read]);
                 runner.publish("runner_stderr", json!({ "text": head16(&text, 8192) }));
             }
@@ -1574,6 +1640,7 @@ mod memory_concurrency_tests {
             view: Mutex::default(),
             reaped: AtomicBool::new(true),
             exited: watch::channel(false).0,
+            life: Default::default(),
         });
         f.node.runners.lock().runners.insert(row.id, runner.clone());
         runner
@@ -1694,3 +1761,7 @@ mod host_admission_tests;
 #[cfg(test)]
 #[path = "pot_gate_tests.rs"]
 mod pot_gate_tests;
+
+#[cfg(test)]
+#[path = "log_tests.rs"]
+mod log_tests;

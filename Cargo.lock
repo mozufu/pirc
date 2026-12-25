@@ -2211,6 +2211,7 @@ dependencies = [
  "pirc-agent",
  "pirc-config",
  "pirc-conformance",
+ "pirc-log",
  "pirc-migrations",
  "pirc-policy",
  "pirc-protocol",

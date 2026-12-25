@@ -54,6 +54,7 @@ url = "2"
 
 pirc-agent = { path = "../pirc-agent" }
 pirc-config = { path = "../pirc-config" }
+pirc-log = { path = "../pirc-log" }
 pirc-migrations = { path = "../pirc-migrations" }
 pirc-policy = { path = "../pirc-policy" }
 pirc-protocol = { path = "../pirc-protocol" }

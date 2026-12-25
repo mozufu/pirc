@@ -1,25 +1,7 @@
-//! One JSON object per line on stderr, like the TS node's logger (pino
-//! levels: 30 info, 40 warn, 50 error). Messages never carry secrets.
+//! The node's lines, through the shared logger ([`pirc_log`]): JSON
+//! on stderr and, with `PIRC_LOG_DIR`, in `node.jsonl`.
 
-use serde_json::json;
+pub use pirc_log::*;
 
-use crate::util::now_ms;
-
-fn write(level: u8, message: &str) {
-    eprintln!(
-        "{}",
-        json!({ "level": level, "time": now_ms(), "msg": message })
-    );
-}
-
-pub fn info(message: &str) {
-    write(30, message);
-}
-
-pub fn warn(message: &str) {
-    write(40, message);
-}
-
-pub fn error(message: &str) {
-    write(50, message);
-}
+/// The file in `PIRC_LOG_DIR`.
+pub const FILE: &str = "node.jsonl";

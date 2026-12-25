@@ -32,6 +32,7 @@ fn register(f: &Fixture) -> (Arc<Runner>, mpsc::UnboundedReceiver<Outbound>) {
         view: Mutex::default(),
         reaped: AtomicBool::new(true),
         exited: watch::channel(false).0,
+        life: Default::default(),
     });
     f.node.runners.lock().runners.insert(row.id, runner.clone());
     (runner, lines)

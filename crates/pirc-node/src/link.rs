@@ -364,11 +364,15 @@ pub async fn run(node: Node) {
                 ended.close_reason,
                 reconnect_delay(mismatches).as_secs()
             );
-            if mismatches == 1 {
-                crate::log::error(&message);
+            let line = if mismatches == 1 {
+                crate::log::error_event("node_link_refused", &message)
             } else {
-                crate::log::warn(&message);
-            }
+                crate::log::warn_event("node_link_refused", &message)
+            };
+            line.id("node", &node.config.node_id)
+                .code("node_protocol_mismatch")
+                .field("attempt", mismatches)
+                .emit();
         } else {
             mismatches = 0;
         }
@@ -385,12 +389,18 @@ pub async fn run(node: Node) {
             && !refusal_reported
         {
             refusal_reported = true;
-            crate::log::error(&format!(
-                "the gateway refused this node's credentials ({refusal}): \
+            crate::log::error_event(
+                "node_link_refused",
+                format!(
+                    "the gateway refused this node's credentials ({refusal}): \
                  PIRC_NODE_ID and PIRC_NODE_TOKEN must match an entry of the gateway's \
                  PIRC_NODE_TOKENS; retrying every {} s without logging this again",
-                RECONNECT_MS / 1000
-            ));
+                    RECONNECT_MS / 1000
+                ),
+            )
+            .id("node", &node.config.node_id)
+            .code("invalid_node_credentials")
+            .emit();
         }
         if node.closing() || *terminated.borrow() {
             break;
@@ -431,6 +441,17 @@ pub fn endpoint(daemon_url: &str) -> Result<Url, String> {
         return Err(invalid());
     }
     Ok(url)
+}
+
+/// A line of a link that failed. The error is the transport library's own
+/// text: what failed on the socket, never a frame.
+fn transport_failure(node: &Node, message: &str, fatal: bool) {
+    let line = if fatal {
+        crate::log::error_event("node_link_failed", message)
+    } else {
+        crate::log::warn_event("node_link_failed", message)
+    };
+    line.id("node", &node.config.node_id).emit();
 }
 
 /// The TLS settings of `wss://`: rustls with ring and the platform's roots.
@@ -540,7 +561,7 @@ async fn connect(
     let mut request = match endpoint.as_str().into_client_request() {
         Ok(request) => request,
         Err(error) => {
-            crate::log::error(&format!("node transport failure: {error}"));
+            transport_failure(node, &format!("node transport failure: {error}"), true);
             return Ended::default();
         }
     };
@@ -557,7 +578,11 @@ async fn connect(
                 headers.insert(name, value);
             }
             Err(_) => {
-                crate::log::error("node transport failure: invalid node credentials header");
+                transport_failure(
+                    node,
+                    "node transport failure: invalid node credentials header",
+                    true,
+                );
                 return Ended::default();
             }
         }
@@ -566,7 +591,7 @@ async fn connect(
         match tls() {
             Ok(config) => Some(Connector::Rustls(config)),
             Err(error) => {
-                crate::log::error(&format!("node transport failure: TLS: {error}"));
+                transport_failure(node, &format!("node transport failure: TLS: {error}"), true);
                 return Ended::default();
             }
         }
@@ -591,7 +616,7 @@ async fn connect(
             };
         }
         Err(error) => {
-            crate::log::warn(&format!("node transport failure: {error}"));
+            transport_failure(node, &format!("node transport failure: {error}"), false);
             return Ended::default();
         }
     };
@@ -643,7 +668,7 @@ async fn connect(
                 match sent {
                     Ok(()) => {}
                     Err(Some(error)) => {
-                        crate::log::warn(&format!("node transport failure: {error}"));
+                        transport_failure(node, &format!("node transport failure: {error}"), false);
                         break;
                     }
                     Err(None) => {
@@ -659,7 +684,7 @@ async fn connect(
                 match write_within(&mut sink, Message::Ping(Default::default()), &mut silence).await {
                     Ok(()) => {}
                     Err(Some(error)) => {
-                        crate::log::warn(&format!("node transport failure: {error}"));
+                        transport_failure(node, &format!("node transport failure: {error}"), false);
                         break;
                     }
                     Err(None) => {
@@ -697,7 +722,7 @@ async fn connect(
                 let text = match message {
                     None => break,
                     Some(Err(error)) => {
-                        crate::log::warn(&format!("node transport failure: {error}"));
+                        transport_failure(node, &format!("node transport failure: {error}"), false);
                         break;
                     }
                     Some(Ok(Message::Close(frame))) => {
@@ -917,7 +942,14 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             code,
             message,
         } => {
-            crate::log::error(&format!("{message} (status {status}, code {code})"));
+            crate::log::error_event(
+                "node_registration_failed",
+                format!("{message} (status {status}, code {code})"),
+            )
+            .id("node", &node.config.node_id)
+            .field("status", status)
+            .code(&code)
+            .emit();
             return;
         }
         GatewayMessage::Registered {
@@ -932,11 +964,16 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             send_activity(node);
             let providers: Vec<String> = models.providers.keys().cloned().collect();
             node.models.set(models, node.models.inference());
-            crate::log::info(&format!(
-                "registered with daemon {}; providers: {}",
-                node.config.daemon_url,
-                providers.join(", ")
-            ));
+            crate::log::info_event(
+                "node_link_registered",
+                format!(
+                    "registered with daemon {}; providers: {}",
+                    node.config.daemon_url,
+                    providers.join(", ")
+                ),
+            )
+            .id("node", &node.config.node_id)
+            .emit();
             return;
         }
         GatewayMessage::UpdateOnly {
@@ -994,11 +1031,17 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             ));
         }
         GatewayMessage::Request {
-            request_id, data, ..
+            request_id,
+            data,
+            client_request,
         } => {
             let node = node.clone();
+            let client = client_request
+                .filter(|id| crate::log::valid_request_id(id))
+                .map(std::sync::Arc::from);
             tokio::spawn(async move {
-                let data = node.router.handle(&node, data).await;
+                let handled = node.router.handle(&node, data);
+                let data = crate::log::with_request(client, handled).await;
                 node.link.send(&NodeMessage::Response { request_id, data });
             });
         }
@@ -1161,8 +1204,12 @@ pub async fn workspace_details(
     });
     match read.await {
         Ok(details) => details,
-        Err(error) => {
-            crate::log::warn(&format!("workspace roles and repositories: {error}"));
+        Err(_) => {
+            crate::log::warn_event(
+                "workspace_read_failed",
+                "workspace roles and repositories could not be read",
+            )
+            .emit();
             vec![(None, None, None); count]
         }
     }
@@ -1194,8 +1241,10 @@ pub fn workspace_roles(config: &pirc_config::NodeConfig, root: &str) -> Option<V
                 })
                 .collect(),
         ),
-        Err(error) => {
-            crate::log::warn(&format!("roles of {root}: {error}"));
+        Err(_) => {
+            // The path and the error name the workspace's files.
+            crate::log::warn_event("workspace_read_failed", "a workspace's roles do not load")
+                .emit();
             None
         }
     }

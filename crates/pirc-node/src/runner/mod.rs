@@ -81,6 +81,8 @@ pub(crate) mod host;
 mod process;
 pub mod reducer;
 mod side;
+mod stderr;
+mod trace;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -803,13 +805,17 @@ impl RunnerManager {
                         Some(&message),
                     )?;
                 }
-                crate::log::error(&format!("command dispatch failed: {message}"));
+                // The message can name what was attached: not written.
+                dispatch_failed(session_id, command_id);
                 return Ok(Map::new());
             }
         };
         node.db
             .lock()
             .update_command(command_id, CommandStatus::Dispatched, None, None)?;
+        if let Some(run) = &run_id {
+            runner.trace_run_started(run, Some(command_id));
+        }
         let mut admission_wait = None;
         // A command that starts a run would change the workspace under a round
         // of checks: the round is stopped first (P79).
@@ -898,6 +904,7 @@ impl RunnerManager {
                         Some(&error_text(&response, "Agent rejected command")),
                     )?;
                     if let Some(run) = &run_id {
+                        runner.trace_run_ended(run, "rejected", None);
                         db.update_run(
                             run,
                             if status == CommandStatus::OutcomeUnknown {
@@ -931,14 +938,15 @@ impl RunnerManager {
                         } else {
                             RunStatus::Interrupted
                         };
+                        runner.trace_run_ended(run, "failed", Some("dispatch_failed"));
                         db.update_run(run, status, Some(&message))?;
                         node.activity.notify_one();
                     }
                 }
                 match failure {
                     Failure::Api(error) => Err(error),
-                    Failure::Other(message) => {
-                        crate::log::error(&format!("command dispatch failed: {message}"));
+                    Failure::Other(_) => {
+                        dispatch_failed(session_id, command_id);
                         Ok(Map::new())
                     }
                 }
@@ -1413,6 +1421,13 @@ async fn workspace_ledger(
     })
     .await
     .ok()
+}
+
+fn dispatch_failed(session_id: &str, command_id: &str) {
+    crate::log::error_event("command_dispatch_failed", "command dispatch failed")
+        .id("nodeSession", session_id)
+        .id("command", command_id)
+        .emit();
 }
 
 /// The RPC command of a payload, and the run a prompt opens.
