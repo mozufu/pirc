@@ -215,3 +215,73 @@ async fn a_failed_start_before_the_goal_hook_does_not_reuse_a_clean_round() {
         })
         .await;
 }
+
+/// Sends the user's next message while the first run is still settling, and
+/// asks for a new goal at the end of the run that message started.
+#[derive(Default)]
+struct UserReply {
+    sent: Cell<bool>,
+    answer: RefCell<Option<String>>,
+}
+
+impl Feature for UserReply {
+    fn name(&self) -> &'static str {
+        "test-user-reply"
+    }
+
+    fn agent_end<'a>(
+        &'a self,
+        agent: &'a Rc<Agent>,
+        _produced: &'a [Message],
+    ) -> LocalBoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if self.sent.get() {
+                let context = crate::tools::testing::context(
+                    crate::tools::testing::config("/", json!({})),
+                    AbortSignal::never(),
+                );
+                let args = json!({ "objective": "Another goal" });
+                let result = agent
+                    .get_tool("create_goal")
+                    .expect("the goal tool")
+                    .execute(args.as_object().unwrap().clone(), context.ctx)
+                    .await?;
+                *self.answer.borrow_mut() =
+                    Some(serde_json::to_string(&result.content).unwrap_or_default());
+            }
+            Ok(())
+        })
+    }
+
+    fn agent_settled<'a>(&'a self, agent: &'a Rc<Agent>) -> LocalBoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if !self.sent.replace(true) {
+                agent.prompt("Set a new goal".to_owned(), Vec::new())?;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_user_message_while_a_failed_round_settles_may_still_change_the_goal() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let dir = tempfile::tempdir().unwrap();
+            let user = Rc::new(UserReply::default());
+            let (run, agent) = setup(
+                dir.path(),
+                vec![(Vec::new(), StopReason::Error), text("Seen.")],
+                vec![user.clone()],
+            );
+            start(&agent).await;
+            let state = wait_paused(&agent).await;
+            assert_eq!(reason(&state), INTERRUPTED);
+            assert_eq!(run.stream.requests.borrow().len(), 2);
+            // The tool takes this as the user's own request: it answers about
+            // the open goal, not that only the user may ask.
+            let answer = user.answer.borrow().clone().expect("the tool answered");
+            assert!(answer.contains("change it with update_goal"), "{answer}");
+        })
+        .await;
+}

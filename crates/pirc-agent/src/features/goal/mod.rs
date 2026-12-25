@@ -673,7 +673,10 @@ impl Feature for GoalFeature {
             if clean && agent.is_running() {
                 return Ok(());
             }
-            state.human_pending.set(false);
+            // Input that came while settling belongs to the run it started.
+            if !agent.is_running() {
+                state.human_pending.set(false);
+            }
             if !state.enabled(agent) || !state.active_and_armed() {
                 return Ok(());
             }
