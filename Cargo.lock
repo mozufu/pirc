@@ -2020,7 +2020,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pirc-agent"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-agent-loop"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "pirc-llm-types",
  "regex-lite",
@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-bundle"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "rusqlite",
  "rustix",
@@ -2071,7 +2071,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-config"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "chrono-tz",
  "iana-time-zone",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-conformance"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -2115,7 +2115,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-gateway"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -2158,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-llm"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-llm-types"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "indexmap",
  "serde",
@@ -2186,14 +2186,14 @@ dependencies = [
 
 [[package]]
 name = "pirc-log"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "pirc-migrations"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-node"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "command-fds",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-policy"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-protocol"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "indexmap",
  "libc",
@@ -2256,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-providers"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-ptc"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "libc",
  "nix",
@@ -2293,7 +2293,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-release-fetch"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "pirc-release-info",
  "reqwest",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-release-info"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-tool-schema"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "regress",
  "serde_json",
@@ -2322,7 +2322,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-update-plan"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "pirc-updater"
-version = "0.11.0-dev.2"
+version = "0.11.0-alpha.1"
 dependencies = [
  "flate2",
  "pirc-bundle",

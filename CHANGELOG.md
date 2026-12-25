@@ -4,6 +4,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+## [0.11.0-alpha.1] - 2026-12-25
+
 ### Added
 
 - **Settings → Model providers and default model → Compaction** sets how full a model's context window gets before a conversation is compacted automatically: 25% to 95% in steps of 5, one value for Work sessions and pots alike. Until you move the slider it is automatic: 80%, or 400,000 tokens when that comes first (40% of a window of a million), because models lose track of details in a very long context. Below the slider the app says how many tokens that is with your default model. Until now compaction came only when 16,384 tokens (a quarter of a small window) were left, so long conversations are now compacted earlier. Lower costs less but compacts more often and forgets details; higher remembers more, but every request costs more. Room for the reply always stays, and an agent takes a new value when it next starts ([Built-in tools](docs/guides/tools.md)).
@@ -108,6 +110,15 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Security
 
 - Update the bundled QuickJS, which runs `ptc` scripts, through `rquickjs` 0.15 (RUSTSEC-2026-0709). With the newer engine a script can no longer catch an `InternalError`: it ends the script.
+
+### Upgrade notes
+
+- Back up first. The Gateway steps its database from schema 1136 to 1141 at its first start, and an older Gateway refuses the result: to go back, restore the backup. The node's database, the node protocol (22) and the API version (2) are those of 0.11.0-dev.2. State of a 0.11.0 pre-release is not carried to 0.11.0 itself.
+- Update the Gateway, the chat node and every coding node. An older node stays connected, but what this version adds for conversations needs the node's update too.
+- `PIRC_WORKSPACES`: a folder listed twice, or an `id` already registered for another folder, now stops the node from starting. So does an invalid `cost` in `models.json` for the Gateway. Check both before you update.
+- Restore archived workspaces before you go back to an older node: it does not read the archive list and registers them again.
+- Behind your own reverse proxy, let the proxy state the client's address and name that header in `PIRC_CLIENT_ADDRESS_HEADER`; pairing limits and the approval page use it ([Client address](docs/deploy/reverse-proxy.md#client-address)).
+- Known limits: Antigravity conversations and the new ChatGPT sign-in have been tested against stand-ins only, not with a real account. The macOS app is not notarized.
 
 ## [0.11.0-dev.2] - 2026-12-14
 

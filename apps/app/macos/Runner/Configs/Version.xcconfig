@@ -5,5 +5,5 @@
 // MAJOR.MINOR.PATCH; CFBundleVersion, the build number of pubspec.yaml, rises
 // with every release and tells the stages apart. PircVersion holds the release
 // version as it is.
-PIRC_VERSION = 0.11.0-dev.2
+PIRC_VERSION = 0.11.0-alpha.1
 PIRC_SHORT_VERSION = 0.11.0

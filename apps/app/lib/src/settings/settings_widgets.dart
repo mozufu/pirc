@@ -5,10 +5,10 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../diagnostics/shown_error.dart';
 
 /// The app version; `test/version_test.dart` keeps it equal to pubspec.yaml.
-const appVersion = '0.11.0-dev.2';
+const appVersion = '0.11.0-alpha.1';
 
 /// The build number (`+<build>` in pubspec.yaml), kept equal the same way.
-const appBuild = 80;
+const appBuild = 81;
 
 /// A settings page: at most 720 wide, grouped rows on `surface.grouped`.
 class SettingsPage extends StatelessWidget {
