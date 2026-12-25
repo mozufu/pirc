@@ -10,6 +10,20 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 static CONFIG: OnceLock<InferenceConfig> = OnceLock::new();
+
+/// Largest serialized `session_append` payload the node persistence channel
+/// accepts (6 MiB); its base64 request body must also fit the transport frame.
+const MAX_SESSION_APPEND_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
+
+/// The preflight refusal for a record too large for the node persistence
+/// channel. It is produced before any I/O, so it is a proven rejection.
+pub const SESSION_RECORD_TOO_LARGE: &str =
+    "Session record is too large: it exceeds the 6 MiB write limit";
+
+/// Whether `error` is the proven preflight size refusal.
+pub fn is_record_too_large(error: &str) -> bool {
+    error == SESSION_RECORD_TOO_LARGE
+}
 pub fn config() -> Option<&'static InferenceConfig> {
     CONFIG.get()
 }
@@ -27,18 +41,27 @@ pub fn configure(config: Option<InferenceConfig>) -> Result<(), String> {
 fn request(op: &str, path: &Path, to: Option<&Path>, data: &[u8]) -> io::Result<()> {
     exchange(op, path, to, data).map(|_| ())
 }
+fn request_body(op: &str, path: &Path, to: Option<&Path>, data: &[u8]) -> io::Result<Vec<u8>> {
+    serde_json::to_vec(
+        &json!({"op":op,"path":path,"to":to,"data":base64::engine::general_purpose::STANDARD.encode(data)}),
+    )
+    .map_err(Into::into)
+}
+
 fn exchange(
     op: &str,
     path: &Path,
     to: Option<&Path>,
     data: &[u8],
 ) -> io::Result<serde_json::Value> {
+    let body = request_body(op, path, to, data)?;
+    exchange_body(&body)
+}
+
+fn exchange_body(body: &[u8]) -> io::Result<serde_json::Value> {
     let config = CONFIG
         .get()
         .ok_or_else(|| io::Error::other("Persistence unavailable"))?;
-    let body = serde_json::to_vec(
-        &json!({"op":op,"path":path,"to":to,"data":base64::engine::general_purpose::STANDARD.encode(data)}),
-    )?;
     let address = pirc_protocol::SocketPath::new(Path::new(&config.socket_path))?;
     let mut stream = UnixStream::connect(&address.path)?;
     drop(address);
@@ -50,7 +73,7 @@ fn exchange(
         config.token,
         body.len()
     )?;
-    stream.write_all(&body)?;
+    stream.write_all(body)?;
     let mut response = Vec::new();
     stream.take(64 * 1024).read_to_end(&mut response)?;
     let body = response
@@ -69,6 +92,10 @@ fn exchange(
         ));
     }
     Ok(value)
+}
+
+fn record_too_large() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, SESSION_RECORD_TOO_LARGE)
 }
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
     if CONFIG.get().is_some() {
@@ -204,11 +231,110 @@ pub fn session_open(path: &Path) -> io::Result<Vec<u8>> {
     }
     Err(io::Error::other("writer_busy"))
 }
+fn session_append_body(
+    path: &Path,
+    expected: &str,
+    entry: &serde_json::Value,
+) -> io::Result<Vec<u8>> {
+    let data = serde_json::to_vec(&json!({"expected":expected,"entry":entry}))?;
+    if data.len() > MAX_SESSION_APPEND_PAYLOAD_BYTES {
+        return Err(record_too_large());
+    }
+    // The request body base64-encodes the decoded payload once more, so the
+    // outer frame limit can be reached before the decoded limit.
+    let body = request_body("session_append", path, None, &data)?;
+    if body.len() > pirc_protocol::INFERENCE_REQUEST_MAX_BYTES {
+        return Err(record_too_large());
+    }
+    Ok(body)
+}
+
 pub fn session_append(path: &Path, expected: &str, entry: &serde_json::Value) -> io::Result<()> {
-    request(
-        "session_append",
-        path,
-        None,
-        &serde_json::to_vec(&json!({"expected":expected,"entry":entry}))?,
-    )
+    let body = session_append_body(path, expected, entry)?;
+    exchange_body(&body).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn image_entry(data_chars: usize) -> Value {
+        json!({
+            "type": "message",
+            "message": {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "data": "A".repeat(data_chars), "mimeType": "image/png"}
+                ],
+                "timestamp": 1
+            },
+            "id": "abcd",
+            "parentId": "head",
+            "timestamp": 1
+        })
+    }
+
+    fn expected() -> String {
+        "0".repeat(64)
+    }
+
+    #[test]
+    fn session_append_refuses_serialized_payloads_over_the_record_limit() {
+        let path = std::path::Path::new("/session/session.jsonl");
+        let expected = expected();
+        let empty = image_entry(0);
+        let overhead = serde_json::to_vec(&json!({"expected":expected.as_str(),"entry":empty}))
+            .unwrap()
+            .len();
+        let data_chars = MAX_SESSION_APPEND_PAYLOAD_BYTES - overhead;
+        let at_inner_limit = image_entry(data_chars);
+        let inner =
+            serde_json::to_vec(&json!({"expected":expected.as_str(),"entry":at_inner_limit}))
+                .unwrap();
+        assert_eq!(inner.len(), MAX_SESSION_APPEND_PAYLOAD_BYTES);
+
+        // The decoded payload fits the 6 MiB limit, but its base64 outer frame
+        // does not fit the transport's 8 MiB body limit.
+        let outer = request_body("session_append", path, None, &inner).unwrap();
+        assert!(outer.len() > pirc_protocol::INFERENCE_REQUEST_MAX_BYTES);
+        let error = session_append_body(path, &expected, &at_inner_limit).unwrap_err();
+        assert_eq!(error.to_string(), SESSION_RECORD_TOO_LARGE);
+        assert!(is_record_too_large(&error.to_string()));
+
+        let over = image_entry(data_chars + 1);
+        let error = session_append_body(path, &expected, &over).unwrap_err();
+        assert_eq!(error.to_string(), SESSION_RECORD_TOO_LARGE);
+
+        let under = image_entry(data_chars - 600);
+        let body = session_append_body(path, &expected, &under).unwrap();
+        assert!(body.len() <= pirc_protocol::INFERENCE_REQUEST_MAX_BYTES);
+    }
+
+    #[test]
+    fn session_append_refuses_the_two_reported_image_messages() {
+        use base64::Engine;
+        let path = std::path::Path::new("/session/session.jsonl");
+        let expected = expected();
+        let encode =
+            |bytes: usize| base64::engine::general_purpose::STANDARD.encode(vec![0u8; bytes]);
+        for sizes in [vec![5_000_000], vec![700_000; 7]] {
+            let parts: Vec<Value> = sizes
+                .iter()
+                .map(|size| json!({"type":"image","data":encode(*size),"mimeType":"image/png"}))
+                .collect();
+            let entry = json!({
+                "type": "message",
+                "message": {"role": "user", "content": parts, "timestamp": 1},
+                "id": "abcd",
+                "parentId": "head",
+                "timestamp": 1
+            });
+            // No persistence configuration is present in this test process: the
+            // refusal happens before any connection is attempted.
+            let error = session_append(path, &expected, &entry).unwrap_err();
+            assert_eq!(error.to_string(), SESSION_RECORD_TOO_LARGE);
+        }
+    }
 }

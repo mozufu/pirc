@@ -867,6 +867,7 @@ impl SessionStore {
         };
         match result {
             Ok(hash) => self.disk_hash = hash,
+            Err(error) if crate::state_io::is_record_too_large(&error) => return Err(error),
             Err(error) => {
                 self.write_failed = true;
                 return Err(error);
@@ -1404,5 +1405,63 @@ mod tests {
             serde_json::from_value::<SessionEntry>(value).unwrap(),
             branch[1]
         );
+    }
+
+    fn image_message(sizes: &[usize]) -> EntryData {
+        use base64::Engine;
+        let mut blocks = vec![UserBlock::Text {
+            text: "look".into(),
+            text_signature: None,
+        }];
+        for size in sizes {
+            blocks.push(UserBlock::Image {
+                data: base64::engine::general_purpose::STANDARD.encode(vec![0u8; *size]),
+                mime_type: "image/png".into(),
+            });
+        }
+        EntryData::Message(Message::User {
+            content: UserContent::Blocks(blocks),
+            timestamp: 1,
+        })
+    }
+
+    #[test]
+    fn standalone_local_store_keeps_writing_large_image_records() {
+        for sizes in [vec![5_000_000], vec![700_000; 7]] {
+            let root = tempfile::tempdir().unwrap();
+            let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+            let image = store.append(image_message(&sizes)).unwrap();
+            let next = store.append(user("plain text after the image")).unwrap();
+            assert_eq!(next.parent_id.as_deref(), Some(image.id.as_str()));
+            assert!(!store.write_failed());
+            drop(store);
+            let reopened = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+            assert!(reopened.all_messages().iter().any(|message| {
+                matches!(message, Message::User { content: UserContent::Text(text), .. } if text == "plain text after the image")
+            }));
+        }
+    }
+
+    #[test]
+    fn an_uncertain_write_failure_keeps_the_store_closed_until_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+        store.append(user("before")).unwrap();
+        let before = std::fs::read(&store.file).unwrap();
+        crate::journal::fail_directory_sync_once();
+        assert_eq!(
+            store.append(user("uncertain write")).unwrap_err(),
+            "commit_outcome_unknown_reopen"
+        );
+        assert!(store.write_failed());
+        // The transaction wrote the line before its directory sync failed.
+        assert_ne!(std::fs::read(&store.file).unwrap(), before);
+        assert_eq!(
+            store.append(user("later")).unwrap_err(),
+            "commit_outcome_unknown_reopen"
+        );
+        let mut reopened = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+        reopened.append(user("after reopen")).unwrap();
+        assert_eq!(reopened.all_messages().len(), 3);
     }
 }

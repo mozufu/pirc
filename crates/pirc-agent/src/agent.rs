@@ -270,6 +270,16 @@ type AdmissionReceipt = oneshot::Sender<Result<(), String>>;
 pub(crate) const ADMISSION_OUTCOME_UNKNOWN: &str =
     "Message admission could not be confirmed; inspect the conversation before retrying.";
 
+/// Only a preflight size refusal before the first write is a clean rejection;
+/// after any earlier entry was admitted the outcome is uncertain.
+fn admission_error(error: String, wrote_before: bool) -> String {
+    if wrote_before && crate::state_io::is_record_too_large(&error) {
+        ADMISSION_OUTCOME_UNKNOWN.to_owned()
+    } else {
+        error
+    }
+}
+
 /// What of a run's start is left for the run task.
 enum Start {
     Failed(String),
@@ -1806,6 +1816,9 @@ impl Agent {
         self.begin_prompt(text, images, Some(receipt))?;
         match answer.await {
             Ok(Ok(())) => Ok(()),
+            // A record refused for its size was not written, so it is a clear,
+            // retryable rejection of that message rather than an unknown outcome.
+            Ok(Err(error)) if crate::state_io::is_record_too_large(&error) => Err(error),
             // A panic, cancellation or partial journal write is not proof that
             // nothing was admitted. Preserve the caller's operation identity.
             _ => Err(ADMISSION_OUTCOME_UNKNOWN.to_owned()),
@@ -2244,7 +2257,14 @@ impl Agent {
 
     /// `admit` when no `beforePrompt` hook runs: nothing to wait for.
     fn admit_now(&self, items: Vec<QueueItem>) -> Result<(), String> {
-        items.into_iter().try_for_each(|item| self.admit_item(item))
+        let mut wrote = false;
+        for item in items {
+            if let Err(error) = self.admit_item(item) {
+                return Err(admission_error(error, wrote));
+            }
+            wrote = true;
+        }
+        Ok(())
     }
 
     /// `admit`: a pot's instruction is claimed first, and dropped when the
@@ -2252,12 +2272,15 @@ impl Agent {
     /// before each prompt. How many instructions were dropped.
     async fn admit(&self, items: Vec<QueueItem>) -> Result<usize, String> {
         let mut dropped = 0;
+        let mut wrote = false;
         for item in items {
             if let QueueItem::Custom(message) = &item
                 && item.needs_claim()
                 && let Err(reason) = self.claim_instruction(message).await
             {
-                self.instruction_not_run(message, &reason)?;
+                self.instruction_not_run(message, &reason)
+                    .map_err(|error| admission_error(error, wrote))?;
+                wrote = true;
                 dropped += 1;
                 continue;
             }
@@ -2274,10 +2297,15 @@ impl Agent {
                         display: false,
                         details: None,
                         timestamp: now_ms(),
-                    })?;
+                    })
+                    .map_err(|error| admission_error(error, wrote))?;
+                    wrote = true;
                 }
             }
-            self.admit_item(item)?;
+            if let Err(error) = self.admit_item(item) {
+                return Err(admission_error(error, wrote));
+            }
+            wrote = true;
         }
         Ok(dropped)
     }
@@ -2934,7 +2962,9 @@ impl Agent {
                 tokio::select! {
                     biased;
                     _ = signal.cancelled() => Err("Run interrupted before admission".to_owned()),
-                    result = self.admit(items) => result.map(|dropped| entered == 0 && dropped == own),
+                    result = self.admit(items) => result
+                        .map(|dropped| entered == 0 && dropped == own)
+                        .map_err(|error| admission_error(error, entered > 0)),
                 }
                 .inspect_err(|e| self.start_failed(e))
             }

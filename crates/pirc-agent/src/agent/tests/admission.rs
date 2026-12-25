@@ -113,6 +113,16 @@ async fn admission_failure_on_stale_storage_never_infers_from_old_history() {
         .await;
 }
 
+#[test]
+fn an_oversized_error_after_a_write_is_not_a_clean_rejection() {
+    let refusal = crate::state_io::SESSION_RECORD_TOO_LARGE.to_owned();
+    assert_eq!(
+        admission_error(refusal.clone(), false),
+        crate::state_io::SESSION_RECORD_TOO_LARGE
+    );
+    assert_eq!(admission_error(refusal, true), ADMISSION_OUTCOME_UNKNOWN);
+}
+
 #[tokio::test]
 async fn admission_refused_by_feature_stops_before_inference() {
     tokio::task::LocalSet::new()

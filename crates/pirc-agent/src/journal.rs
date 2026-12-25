@@ -30,6 +30,10 @@ fn identity(file: &File) -> Result<(u64, u64), String> {
 }
 #[cfg(test)]
 thread_local! {static FAIL_DIRECTORY_SYNC:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};}
+#[cfg(test)]
+pub(crate) fn fail_directory_sync_once() {
+    FAIL_DIRECTORY_SYNC.set(true);
+}
 fn sync_dir(parent: &File) -> Result<(), String> {
     #[cfg(test)]
     if FAIL_DIRECTORY_SYNC.replace(false) {
