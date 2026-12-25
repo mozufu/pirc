@@ -26,6 +26,7 @@ Start with the [project README](../README.md) for the security model, requiremen
 
 - **`guides/`** explains current user-facing behavior and configuration. Use **`deploy/`** for host setup, environment variables and operations.
 - **`architecture/`** explains current implementation contracts, trust/storage boundaries and accepted security decisions.
+- **`images/`** holds the pictures these pages and the project README show.
 - **`../plans/`** contains unfinished work, deferred decisions and remaining validation. A plan is not authorization to implement or deploy it.
 - **Git history** preserves completed plans, implementation diaries and original evaluation evidence; the [historical locator](development/historical-records.md) identifies their snapshots and outcomes.
 

@@ -1,5 +1,7 @@
 # pirc
 
+![pirc 0.11.0-alpha.1: the pirc mark beside a row of pots in the snow](docs/images/pirc-0.11.0-alpha.1.webp)
+
 A private, self-hosted workspace for persistent coding-agent sessions and named agents ("pots"). The servers are two native Rust executables, `pirc-gateway` and `pirc-node`. The clients reach the gateway through a forward-authenticated reverse proxy.
 
 > [!WARNING]
@@ -9,7 +11,32 @@ A private, self-hosted workspace for persistent coding-agent sessions and named 
 > - The 0.11.0 cutover does not migrate state from 0.10.x or earlier and does not support old clients. Updates starting from 0.11.0 will keep state.
 > - Parts of this repository still describe or contain the old product. The old parts are deleted milestone by milestone.
 >
-> For a working version, use the last stable release, [`v0.10.0`](CHANGELOG.md#0100---2026-10-25). To try or test the rewrite, use a pre-release tag (such as `v0.11.0-dev.1`) or a named commit rather than the tip of `main`, so that a failure points at one known state. The current state and the next steps are in [Open work](plans/README.md) and the [roadmap status table](plans/roadmap.md#status).
+> For a working version, use the last stable release, [`v0.10.0`](CHANGELOG.md#0100---2026-10-25). To try or test the rewrite, use the pre-release [`v0.11.0-alpha.1`](#pirc-0110-alpha1) rather than the tip of `main`, so that a failure points at one known state. The current state and the next steps are in [Open work](plans/README.md) and the [roadmap status table](plans/roadmap.md#status).
+
+## pirc 0.11.0-alpha.1
+
+The first alpha of 0.11.0 (2026-12-25), for trying the rewrite on your own machines. It has the four tabs, pots and groups, Work sessions, the calendar and updates from the app. New since `0.11.0-dev.2`:
+
+- **Pair a phone or a Mac from the browser.** Scan the QR code under **Settings → Devices**, approve in the signed-in browser and type the 6-digit code.
+- **A Mac app and an Android app that updates itself.**
+- **Opens with what it last showed**, also with a bad connection, and keeps a message that could not be sent as a draft.
+- **Your own Claude Code or Antigravity CLI in Work**, on a node where you installed it and signed in ([Claude Code](docs/guides/claude-code.md) on Linux, [Antigravity](docs/guides/antigravity.md) on Linux and macOS).
+- **OpenAI's official Sign in with ChatGPT**, and a slider for when long conversations are compacted.
+- **A shorter Docker install**: `setup.sh` writes the settings, secrets and proxy example, and Compose can serve the Web app too.
+- **Many fixes** for stopping, retrying, large images and very long conversations. The [changelog](CHANGELOG.md#0110-alpha1---2026-12-25) lists them all.
+
+| To install                                | Use                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Servers with Docker on Linux              | [Docker Compose](docs/deploy/docker.md#install), from a checkout of the tag `v0.11.0-alpha.1`                                  |
+| Servers without Docker                    | [Linux quick start](docs/deploy/quickstart-linux.md), [macOS node](docs/deploy/macos-node.md) or [NixOS](docs/deploy/nixos.md) |
+| Android 10 or later, 64-bit ARM           | `pirc-0.11.0-alpha.1-beta.apk` from the [release](https://github.com/mozufu/pirc/releases/tag/v0.11.0-alpha.1)                 |
+| Mac with Apple silicon, macOS 13 or later | `pirc-app-v0.11.0-alpha.1-macos-arm64.zip` from the same release; read [pirc for macOS](docs/deploy/macos-app.md) first        |
+
+Before you install it:
+
+- It is a pre-release: back up first, and expect to start fresh at 0.11.0, which does not take over the state of a pre-release. From `0.11.0-dev.2`, read the [upgrade notes](CHANGELOG.md#upgrade-notes) first.
+- Antigravity and the new ChatGPT sign-in have not been tried with a real account yet.
+- The Mac app is not signed or notarized by Apple.
 
 ## What pirc 0.11.0 keeps and what it changes
 
