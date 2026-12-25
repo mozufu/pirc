@@ -56,23 +56,30 @@ The Gateway keeps the notice's version with the switch. A changed notice asks ag
 `agy` 1.6.4 on GitHub's Linux and macOS machines, without an account. Conversations
 used an API key placeholder and a local stand-in for the model.
 
-| Fact                                                                                                           | Evidence |
-| -------------------------------------------------------------------------------------------------------------- | -------- |
-| `agy acp` answers `initialize` inside bubblewrap; without a sign-in, `session/new` is refused with -32000      | Measured |
-| A shell command sends `session/request_permission` with `allow` and `deny`, before it runs                     | Measured |
-| "Deny" keeps the command from running; the turn ends                                                           | Measured |
-| Models, thinking levels and modes come with `session/new`                                                      | Measured |
-| Token use comes with each turn (`_meta.antigravity.turnUsage`)                                                 | Measured |
-| A project's `.agents/hooks.json` runs without an approval                                                      | Measured |
-| With another `HOME`, all its files go there                                                                    | Measured |
-| On Linux without a keyring service, the sign-in is read from `.gemini/antigravity-cli/antigravity-oauth-token` | Measured |
-| On macOS with the keychain closed by a sandbox, the sign-in is read from the same file                         | Measured |
-| `agy login --status` contacts `oauth2.googleapis.com` to check a saved sign-in                                 | Measured |
-| `loadSession` and resume are announced                                                                         | Measured |
-| Sessions can be resumed after a restart                                                                        | Read     |
+| Fact                                                                                                                                                                                         | Evidence |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `agy acp` answers `initialize` inside bubblewrap; without a sign-in, `session/new` is refused with -32000                                                                                    | Measured |
+| A shell command sends `session/request_permission` with `allow` and `deny`, before it runs                                                                                                   | Measured |
+| "Deny" keeps the command from running; the turn ends                                                                                                                                         | Measured |
+| Models, thinking levels and modes come with `session/new`                                                                                                                                    | Measured |
+| Token use comes with each turn (`_meta.antigravity.turnUsage`)                                                                                                                               | Measured |
+| A project's `.agents`, `.agent`, `_agents` and `_agent` are read alike: `hooks.json`, `mcp_config.json`, `plugins/`, `plugins.json` and `plugins.txt` there run programs without an approval | Measured |
+| Hooks and MCP servers in a project's `.gemini` or `.vscode` do not run                                                                                                                       | Measured |
+| `run_command`, `write_file`, `edit_file` and `run_workflow` with a script ask first                                                                                                          | Measured |
+| `read_file`, `search_web`, `manage_task`, `update_steps`, `send_message`, `schedule`, the subagent tools, `swarm` and `ask_question` do not ask                                              | Measured |
+| A command of a subagent, a swarm worker or a timer asks, in the session of the conversation                                                                                                  | Measured |
+| `AGENTS.md`, `GEMINI.md`, rules and skills of the project reach the model                                                                                                                    | Measured |
+| It listens on one port of the loopback address while it runs                                                                                                                                 | Measured |
+| A session contacts `daily-cloudcode-pa.googleapis.com`, `www.googleapis.com` and `oauth2.googleapis.com` at its start                                                                        | Measured |
+| With another `HOME`, all its files go there                                                                                                                                                  | Measured |
+| On Linux without a keyring service, the sign-in is read from `.gemini/antigravity-cli/antigravity-oauth-token`                                                                               | Measured |
+| On macOS with the keychain closed by a sandbox, the sign-in is read from the same file                                                                                                       | Measured |
+| `agy login --status` contacts `oauth2.googleapis.com` to check a saved sign-in                                                                                                               | Measured |
+| `loadSession` and resume are announced                                                                                                                                                       | Measured |
+| Sessions can be resumed after a restart                                                                                                                                                      | Read     |
 
 Not tested: anything with a real account, renewing a sign-in, which hosts a run needs,
-its own subagents and background tasks, stopping during a shell command, resuming.
+stopping during a shell command, resuming.
 
 ## Design
 
@@ -96,10 +103,11 @@ from the protocol, so there is no permission server and no socket.
   established from the measured exchange.
 - The adapter lets `run_command`, `write_file`, `edit_file`, `read_file`,
   `search_web`, `manage_task` and `update_steps` be asked about and refuses every
-  other request, so schedules, swarms, workflows, subagents and messages are denied
-  when they ask. Whether each one asks first is not known.
+  other request, such as a workflow script. Subagents, swarms and timers start without
+  a request; what they run or change asks, and the same rules answer it.
 - After each turn, a process the program left running is ended.
-- Project settings in `.agents` and `.agent` of the working folder and its parents:
+- Project settings in `.agents`, `.agent`, `_agents` and `_agent` of the working folder
+  and its parents:
   on macOS the sandbox denies them, whether or not they exist. On Linux an existing
   folder without settings is covered; a mount cannot cover a missing one without
   making it in the user's project, so a conversation does not start where one holds
@@ -140,14 +148,14 @@ last answer is given.
 
 1. Done: protocol, adapter and tests with a stand-in program.
 2. Done: sandbox (the home folder, the covered project settings and the hosts). The
-   macOS sandbox test ran; the Linux one has been type-checked and waits for CI.
+   sandbox tests ran on both platforms.
 3. Done: Gateway (the switch with the accepted notice, admission and a capability).
 4. Done: app (the switch, the notice, node states, the model picker and the
    conversation).
-5. To measure on a CI machine without an account: which tools ask before they act, in
-   particular those pirc refuses; what else of a project the program loads; that `agy`
-   reaches its hosts through the sandbox's proxy, checks certificates on macOS without
-   the system's trust service, and needs no local port.
+5. On a CI machine without an account. Done: which tools ask before they act, and what
+   of a project the program loads. To do: that `agy` reaches its hosts through the
+   sandbox's proxy, checks certificates on macOS without the system's trust service,
+   and works where the sandbox closes its local port.
 6. A trial by the owner with a real account: signing in with the command, a renewed
    sign-in, the hosts a run needs, resuming, stopping during a shell command, and
    what the token counts include.
