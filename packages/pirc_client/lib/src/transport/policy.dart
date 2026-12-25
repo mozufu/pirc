@@ -14,6 +14,7 @@ const clientHeader = 'X-Pirc-Client';
 const requestHeader = 'X-Pirc-Request';
 const accountHeader = 'x-pirc-account';
 const managementHeader = 'x-pirc-management';
+const requestIdHeader = 'X-Pirc-Request-Id';
 
 /// Whether [path] is a route that needs the management grant: the same rule
 /// the Gateway uses (`/api/devices`, `/api/providers`, `/api/provider-auth`,
@@ -47,6 +48,7 @@ Map<String, String> policyHeaders(ApiRequest request, TransportConfig config) {
   return {
     clientHeader: clientHeaderValue(),
     if (request.isStateChanging) requestHeader: '1',
+    requestIdHeader: ?request.requestId,
     if (grant != null && grant.isNotEmpty) managementHeader: grant,
     if (account != null && account.isNotEmpty)
       accountHeader: Uri.encodeComponent(account),
@@ -97,6 +99,7 @@ Uri eventSocketUri(Uri base, Uri target, {bool clientQuery = false}) {
 /// The typed error for a non-2xx [response]; null for 2xx.
 ApiError? errorFor(ApiResponse response) {
   final status = response.status;
+  final id = response.requestId;
   if (status >= 200 && status < 300) return null;
   final body = ErrorBody.fromJson(response.json());
   final code = body?.code ?? '';
@@ -107,18 +110,20 @@ ApiError? errorFor(ApiResponse response) {
       status,
       'redirect_refused',
       'The gateway answered with a redirect; it was not followed.',
+      requestId: id,
     );
   }
   if (status == 426 || code == 'client_upgrade_required') {
-    return ClientUpgradeRequired(message, details: details);
+    return ClientUpgradeRequired(message, details: details, requestId: id);
   }
   if (status == 415 || code == 'request_shape_required') {
-    return RequestShapeRequired(message, details: details);
+    return RequestShapeRequired(message, details: details, requestId: id);
   }
   if (status == 401) {
     return PairingRequired(
       message,
       code: code.isEmpty ? 'unauthenticated' : code,
+      requestId: id,
     );
   }
   if (status == 409) {
@@ -129,21 +134,23 @@ ApiError? errorFor(ApiResponse response) {
           message,
           binding: ExpectedBinding.maybe(binding),
           details: details,
+          requestId: id,
         );
       case 'lost_control':
-        return LostControl(message, details: details);
+        return LostControl(message, details: details, requestId: id);
       case 'account_changed':
-        return AccountChanged(message, details: details);
+        return AccountChanged(message, details: details, requestId: id);
       case 'environment_required':
-        return EnvironmentRequired(message, details: details);
+        return EnvironmentRequired(message, details: details, requestId: id);
       case 'taken_over':
-        return TakenOver(message, details: details);
+        return TakenOver(message, details: details, requestId: id);
       case 'stale_reply':
         final reply = details is Map ? details['reply'] : null;
         return StaleReply(
           message,
           reply: reply is Map ? ThreadReply.fromJson(reply) : null,
           details: details,
+          requestId: id,
         );
       case 'combination_unconfirmed':
         return CombinationUnconfirmed(
@@ -152,9 +159,10 @@ ApiError? errorFor(ApiResponse response) {
             details is Map ? details['combination'] : null,
           ),
           details: details,
+          requestId: id,
         );
       case 'limits_unconfirmed':
-        return LimitsUnconfirmed(message, details: details);
+        return LimitsUnconfirmed(message, details: details, requestId: id);
     }
   }
   return ApiError(
@@ -162,6 +170,7 @@ ApiError? errorFor(ApiResponse response) {
     code.isEmpty ? 'http_$status' : code,
     message,
     details: details,
+    requestId: id,
   );
 }
 

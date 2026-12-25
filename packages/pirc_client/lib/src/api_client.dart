@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import '../pirc_client.dart' show apiVersion;
+import 'commands/ids.dart';
 import 'errors.dart';
+import 'models/api_error.dart';
 import 'models/capabilities.dart';
 import 'models/snapshot.dart';
+import 'observer.dart';
 import 'transport/policy.dart';
 import 'transport/transport.dart';
 
@@ -25,17 +28,45 @@ class ApiClient {
   /// route. The caller still gets the reply (or the thrown error).
   final void Function(PircException error)? onFatal;
 
-  /// Sends [request] and returns the reply whatever its status.
+  /// Sends [request] and returns the reply whatever its status. Each call
+  /// gets its own request ID, which the reply and any error carry.
   Future<ApiResponse> send(ApiRequest request, {Duration? timeout}) async {
     final limit = timeout ?? this.timeout;
-    final response = await transport
-        .send(request)
-        .timeout(
-          limit,
-          onTimeout: () => throw RequestTimeout(
-            '${request.method} ${request.path} took over $limit',
-          ),
+    final id = newRequestId();
+    final watch = Stopwatch()..start();
+    final ApiResponse response;
+    try {
+      final reply = await transport
+          .send(request.withRequestId(id))
+          .timeout(
+            limit,
+            onTimeout: () => throw RequestTimeout(
+              '${request.method} ${request.path} took over $limit',
+              requestId: id,
+            ),
+          );
+      response = reply.withRequestId(id);
+    } on TransportException catch (error, stack) {
+      _report(
+        request,
+        id,
+        watch.elapsed,
+        failure: error is RequestTimeout
+            ? RequestFailure.timeout
+            : RequestFailure.network,
+      );
+      if (error.requestId == null && error.runtimeType == TransportException) {
+        Error.throwWithStackTrace(
+          TransportException(error.message, cause: error.cause, requestId: id),
+          stack,
         );
+      }
+      rethrow;
+    } catch (_) {
+      _report(request, id, watch.elapsed, failure: RequestFailure.other);
+      rethrow;
+    }
+    _report(request, id, watch.elapsed, response: response);
     if (onFatal != null && !response.ok) {
       final error = errorFor(response);
       if (error is PairingRequired || error is ClientUpgradeRequired) {
@@ -43,6 +74,34 @@ class ApiClient {
       }
     }
     return response;
+  }
+
+  void _report(
+    ApiRequest request,
+    String id,
+    Duration duration, {
+    ApiResponse? response,
+    RequestFailure? failure,
+  }) {
+    final observer = transport.config.observer;
+    if (observer == null) return;
+    try {
+      observer.request(
+        RequestReport(
+          method: request.method,
+          path: request.path,
+          requestId: id,
+          duration: duration,
+          status: response?.status,
+          code: response == null || response.ok
+              ? null
+              : ErrorBody.fromJson(response.json())?.code,
+          failure: failure,
+        ),
+      );
+    } on Object {
+      // A record that cannot be written never changes a request.
+    }
   }
 
   /// Sends [request]; throws the typed [ApiError] for a non-2xx reply.

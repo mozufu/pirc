@@ -4,6 +4,7 @@ import '../api_client.dart';
 import '../errors.dart';
 import '../json.dart';
 import '../models/control_lease.dart';
+import '../observer.dart';
 import '../models/preparation.dart';
 import '../transport/transport.dart';
 import 'control.dart';
@@ -182,22 +183,74 @@ class FirstSendClient {
       clientId: clientId,
       clientName: clientName,
     );
+    // The first message is a command of the new session; its receipt is the
+    // submission's, so the operation ID names it.
+    _report(operationId, sessionId);
+    final watch = Stopwatch()..start();
     try {
-      return FirstSendDispatched(await dispatch(operationId, lease), lease);
+      final dispatched = await dispatch(operationId, lease);
+      _report(
+        operationId,
+        sessionId,
+        result: CommandResult.accepted,
+        duration: watch.elapsed,
+      );
+      return FirstSendDispatched(dispatched, lease);
     } on ApiError catch (error) {
       // A proxy's 5xx without a gateway body: the dispatch may have run.
-      if (error.status < 500 || error.code != 'http_${error.status}') rethrow;
+      final ran = error.status >= 500 && error.code == 'http_${error.status}';
+      _report(
+        operationId,
+        sessionId,
+        result: ran ? CommandResult.uncertain : CommandResult.refused,
+        code: error.code,
+        requestId: error.requestId,
+        duration: watch.elapsed,
+      );
+      if (!ran) rethrow;
       return FirstSendUncertain(
         operationId,
         sessionId: sessionId,
         cause: error,
       );
     } on TransportException catch (error) {
+      _report(
+        operationId,
+        sessionId,
+        result: CommandResult.uncertain,
+        requestId: error.requestId,
+        duration: watch.elapsed,
+      );
       return FirstSendUncertain(
         operationId,
         sessionId: sessionId,
         cause: error,
       );
+    }
+  }
+
+  void _report(
+    String operationId,
+    String sessionId, {
+    CommandResult? result,
+    String? code,
+    String? requestId,
+    Duration? duration,
+  }) {
+    try {
+      api.transport.config.observer?.command(
+        CommandReport(
+          commandId: operationId,
+          kind: 'first_send',
+          sessionId: sessionId,
+          result: result,
+          code: code,
+          requestId: requestId,
+          duration: duration,
+        ),
+      );
+    } on Object {
+      // A record that cannot be written never changes a command.
     }
   }
 }

@@ -52,7 +52,9 @@ class FakeEventSocket implements EventSocket {
 /// Records every request and socket target; answers through [onSend] and
 /// [onConnect].
 class FakeTransport implements Transport {
-  FakeTransport({this.onSend, this.onConnect});
+  FakeTransport({this.onSend, this.onConnect, this.observer});
+
+  final ClientObserver? observer;
 
   Future<ApiResponse> Function(ApiRequest request)? onSend;
   Future<EventSocket> Function(Uri target)? onConnect;
@@ -61,8 +63,10 @@ class FakeTransport implements Transport {
   final connects = <Uri>[];
 
   @override
-  TransportConfig get config =>
-      TransportConfig(baseUri: Uri.parse('https://gateway.test'));
+  TransportConfig get config => TransportConfig(
+    baseUri: Uri.parse('https://gateway.test'),
+    observer: observer,
+  );
 
   @override
   Future<ApiResponse> send(ApiRequest request) {

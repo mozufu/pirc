@@ -51,6 +51,7 @@ export 'src/models/preparation.dart';
 export 'src/models/run_checks.dart';
 export 'src/models/session.dart';
 export 'src/models/snapshot.dart';
+export 'src/observer.dart';
 export 'src/release_info/index.dart'
     show
         Advisory,
@@ -82,7 +83,8 @@ export 'src/timeline/reducer.dart';
 export 'src/timeline/snapshot_state.dart';
 export 'src/timeline/types.dart';
 export 'src/transport/create_transport.dart';
-export 'src/transport/policy.dart' show errorFor, checked, isManagementPath;
+export 'src/transport/policy.dart'
+    show errorFor, checked, isManagementPath, requestIdHeader;
 export 'src/transport/transport.dart';
 
 /// The Gateway API version this client speaks (`GET /api/capabilities`).

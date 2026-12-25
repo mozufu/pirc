@@ -4,6 +4,7 @@ import 'dart:math';
 import '../errors.dart';
 import '../models/cursor.dart';
 import '../models/event_message.dart';
+import '../observer.dart';
 import '../transport/transport.dart';
 
 /// What a [SessionEventStream] reports.
@@ -90,6 +91,9 @@ class SessionEventStream {
   int _generation = 0;
   bool _resetSeen = false;
   EventConnectionState _state = EventConnectionState.idle;
+
+  /// Running while the socket is lost, for the report of its return.
+  Stopwatch? _away;
 
   Stream<EventStreamSignal> get signals => _signals.stream;
 
@@ -178,14 +182,17 @@ class SessionEventStream {
       );
     } on EventSocketRefused catch (error) {
       if (generation != _generation) return;
+      _lost(status: error.status, requestId: error.requestId);
       final fatal = _refusal(error.status);
       return fatal != null ? _stop(fatal) : _schedule();
-    } on TransportException {
+    } on TransportException catch (error) {
       if (generation != _generation) return;
+      _lost(requestId: error.requestId);
       return _schedule();
     } catch (_) {
       // A token store or platform failure: keep retrying, never get stuck.
       if (generation != _generation) return;
+      _lost();
       return _schedule();
     }
     if (generation != _generation || _state == EventConnectionState.stopped) {
@@ -193,6 +200,7 @@ class SessionEventStream {
       return;
     }
     _socket = socket;
+    _restored();
     _attempts = 0;
     _resetSeen = false;
     _setState(EventConnectionState.connected);
@@ -217,6 +225,7 @@ class SessionEventStream {
         _emit(EventReceived(event));
       case ResetMessage reset:
         _resetSeen = true;
+        _report(StreamChange.gap, reason: reset.reason);
         if (reset.watermark != null) _cursor = reset.watermark;
         _emit(SnapshotNeeded(reset.reason, reset.watermark));
       case HintMessage hint:
@@ -230,6 +239,7 @@ class SessionEventStream {
     _subscription = null;
     _socket = null;
     if (_state == EventConnectionState.stopped) return;
+    _lost(closeCode: code);
     if (code != null && fatalCloseCodes.contains(code)) {
       return _stop(
         code == 4401
@@ -242,6 +252,7 @@ class SessionEventStream {
       );
     }
     if (code == backpressureCloseCode && !_resetSeen) {
+      _report(StreamChange.gap, reason: 'backpressure');
       _emit(const SnapshotNeeded('backpressure', null));
     }
     _schedule();
@@ -266,7 +277,59 @@ class SessionEventStream {
     _timer = Timer(delay, () => unawaited(_open()));
   }
 
+  /// Reports the first failure of an outage, not every retry of it.
+  void _lost({int? closeCode, int? status, String? requestId}) {
+    if (_away != null) return;
+    _away = Stopwatch()..start();
+    _report(
+      StreamChange.lost,
+      closeCode: closeCode,
+      status: status,
+      requestId: requestId,
+    );
+  }
+
+  void _restored() {
+    final away = _away;
+    if (away == null) return;
+    _away = null;
+    _report(StreamChange.restored, away: away.elapsed, attempts: _attempts);
+  }
+
+  void _report(
+    StreamChange change, {
+    int? closeCode,
+    int? status,
+    String? requestId,
+    Duration? away,
+    int? attempts,
+    String? reason,
+  }) {
+    try {
+      transport.config.observer?.stream(
+        StreamReport(
+          StreamKind.events,
+          change,
+          sessionId: sessionId,
+          closeCode: closeCode,
+          status: status,
+          requestId: requestId,
+          away: away,
+          attempts: attempts,
+          reason: reason,
+        ),
+      );
+    } on Object {
+      // A record that cannot be written never changes the stream.
+    }
+  }
+
   void _stop(PircException error) {
+    _report(
+      StreamChange.stopped,
+      status: error is ApiError ? error.status : null,
+      requestId: error.requestId,
+    );
     _drop();
     _setState(EventConnectionState.stopped);
     _emit(StreamStopped(error));

@@ -11,6 +11,7 @@ import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 
+import '../commands/ids.dart';
 import '../errors.dart';
 import 'policy.dart';
 import 'transport.dart';
@@ -31,6 +32,9 @@ class WebTransport implements Transport {
 
   @override
   Future<ApiResponse> send(ApiRequest request) async {
+    // Same origin, so the header needs no preflight and no allow list.
+    final id = request.requestId ?? newRequestId();
+    if (request.requestId == null) request = request.withRequestId(id);
     final outgoing =
         http.Request(request.method, requestUri(config.baseUri, request))
           // fetch(redirect: 'error'): a redirect fails instead of being followed.
@@ -44,9 +48,14 @@ class WebTransport implements Transport {
     try {
       final reply = await _client.send(outgoing);
       final body = await reply.stream.toBytes();
-      return ApiResponse(reply.statusCode, body, headers: reply.headers);
+      return ApiResponse(
+        reply.statusCode,
+        body,
+        headers: reply.headers,
+        requestId: id,
+      );
     } on http.ClientException catch (error) {
-      throw TransportException(error.message, cause: error);
+      throw TransportException(error.message, cause: error, requestId: id);
     }
   }
 

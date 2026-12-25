@@ -10,6 +10,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../commands/ids.dart';
 import '../errors.dart';
 import 'policy.dart';
 import 'sha1.dart';
@@ -42,6 +43,8 @@ class IoTransport implements Transport {
 
   @override
   Future<ApiResponse> send(ApiRequest request) async {
+    final id = request.requestId ?? newRequestId();
+    if (request.requestId == null) request = request.withRequestId(id);
     final outgoing =
         http.Request(request.method, requestUri(config.baseUri, request))
           // Credentials never cross origins: a redirect comes back as a reply.
@@ -56,23 +59,38 @@ class IoTransport implements Transport {
     try {
       final reply = await _client.send(outgoing);
       final body = await reply.stream.toBytes();
-      return ApiResponse(reply.statusCode, body, headers: reply.headers);
+      return ApiResponse(
+        reply.statusCode,
+        body,
+        headers: reply.headers,
+        requestId: id,
+      );
     } on http.ClientException catch (error) {
-      throw TransportException(error.message, cause: error);
+      throw TransportException(error.message, cause: error, requestId: id);
     } on IOException catch (error) {
-      throw TransportException(error.toString(), cause: error);
+      throw TransportException(error.toString(), cause: error, requestId: id);
     }
   }
 
   @override
   Future<EventSocket> connectEvents(Uri target) async {
     final uri = eventSocketUri(config.baseUri, target);
-    final headers = {...socketHeaders(config), ...await _authorization()};
+    final id = newRequestId();
+    final headers = {
+      ...socketHeaders(config),
+      requestIdHeader: id,
+      ...await _authorization(),
+    };
     try {
       final socket = await _upgrade(uri, headers);
       return _IoEventSocket(socket);
     } on IOException catch (error) {
-      throw TransportException(error.toString(), cause: error);
+      throw TransportException(error.toString(), cause: error, requestId: id);
+    } on EventSocketRefused catch (error, stack) {
+      Error.throwWithStackTrace(
+        EventSocketRefused(error.status, error.message, requestId: id),
+        stack,
+      );
     }
   }
 

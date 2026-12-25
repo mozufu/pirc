@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../errors.dart';
 import '../models/event_message.dart';
+import '../observer.dart';
 import '../transport/transport.dart';
 import 'event_stream.dart';
 
@@ -120,6 +121,9 @@ class HintStream {
   int _generation = 0;
   EventConnectionState _state = EventConnectionState.idle;
 
+  /// Running while the socket is lost, for the report of its return.
+  Stopwatch? _away;
+
   Stream<HintSignal> get signals => _signals.stream;
   EventConnectionState get state => _state;
 
@@ -182,10 +186,16 @@ class HintStream {
       );
     } on EventSocketRefused catch (error) {
       if (generation != _generation) return;
+      _lost(status: error.status, requestId: error.requestId);
       final fatal = _refusal(error.status);
       return fatal != null ? _stop(fatal) : _schedule();
+    } on TransportException catch (error) {
+      if (generation != _generation) return;
+      _lost(requestId: error.requestId);
+      return _schedule();
     } catch (_) {
       if (generation != _generation) return;
+      _lost();
       return _schedule();
     }
     if (generation != _generation || _state == EventConnectionState.stopped) {
@@ -193,6 +203,7 @@ class HintStream {
       return;
     }
     _socket = socket;
+    _restored();
     _openedAt = _now();
     _setState(EventConnectionState.connected);
     _emit(const HintsReadAgain());
@@ -226,6 +237,7 @@ class HintStream {
       _attempts = 0;
     }
     if (_state == EventConnectionState.stopped) return;
+    _lost(closeCode: code);
     if (code == 4401) {
       return _stop(const PairingRequired('Device token revoked or expired'));
     }
@@ -254,7 +266,56 @@ class HintStream {
     _timer = Timer(delay, () => unawaited(_open()));
   }
 
+  /// Reports the first failure of an outage, not every retry of it.
+  void _lost({int? closeCode, int? status, String? requestId}) {
+    if (_away != null) return;
+    _away = Stopwatch()..start();
+    _report(
+      StreamChange.lost,
+      closeCode: closeCode,
+      status: status,
+      requestId: requestId,
+    );
+  }
+
+  void _restored() {
+    final away = _away;
+    if (away == null) return;
+    _away = null;
+    _report(StreamChange.restored, away: away.elapsed, attempts: _attempts);
+  }
+
+  void _report(
+    StreamChange change, {
+    int? closeCode,
+    int? status,
+    String? requestId,
+    Duration? away,
+    int? attempts,
+  }) {
+    try {
+      transport.config.observer?.stream(
+        StreamReport(
+          StreamKind.hints,
+          change,
+          closeCode: closeCode,
+          status: status,
+          requestId: requestId,
+          away: away,
+          attempts: attempts,
+        ),
+      );
+    } on Object {
+      // A record that cannot be written never changes the stream.
+    }
+  }
+
   void _stop(PircException error) {
+    _report(
+      StreamChange.stopped,
+      status: error is ApiError ? error.status : null,
+      requestId: error.requestId,
+    );
     _drop();
     _setState(EventConnectionState.stopped);
     _emit(HintsStopped(error));

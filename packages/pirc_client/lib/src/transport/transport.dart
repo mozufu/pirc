@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../observer.dart';
+
 /// One HTTP request to the gateway. [path] is absolute (`/api/...`) and is
 /// resolved against the transport's base URI.
 @immutable
@@ -14,6 +16,7 @@ class ApiRequest {
     this.json,
     this.bytes,
     this.contentType,
+    this.requestId,
   }) : assert(json == null || bytes == null);
 
   const ApiRequest.get(String path, {Map<String, String> query = const {}})
@@ -43,6 +46,21 @@ class ApiRequest {
   final List<int>? bytes;
   final String? contentType;
 
+  /// The ID this one send carries in `X-Pirc-Request-Id`; set by the client
+  /// when it sends the request, so a retry gets its own.
+  final String? requestId;
+
+  /// This request as it is sent with [id].
+  ApiRequest withRequestId(String id) => ApiRequest(
+    method,
+    path,
+    query: query,
+    json: json,
+    bytes: bytes,
+    contentType: contentType,
+    requestId: id,
+  );
+
   /// Everything except GET is state-changing and carries `X-Pirc-Request: 1`.
   bool get isStateChanging => method.toUpperCase() != 'GET';
 }
@@ -50,9 +68,22 @@ class ApiRequest {
 /// The gateway's reply, whatever its status.
 @immutable
 class ApiResponse {
-  const ApiResponse(this.status, this.body, {this.headers = const {}});
+  const ApiResponse(
+    this.status,
+    this.body, {
+    this.headers = const {},
+    this.requestId,
+  });
 
   final int status;
+
+  /// The ID of the request this answers, as the client sent it. The Gateway
+  /// echoes the header; the client's own value is the one it keeps, so an
+  /// older Gateway that ignores it changes nothing.
+  final String? requestId;
+
+  ApiResponse withRequestId(String id) =>
+      ApiResponse(status, body, headers: headers, requestId: id);
 
   /// Lower-case header names.
   final Map<String, String> headers;
@@ -92,10 +123,23 @@ class TransportConfig {
     required this.baseUri,
     this.account,
     this.managementGrant,
+    this.observer,
   });
 
   /// The gateway origin (`https://pirc.example`); on the web, the page origin.
   final Uri baseUri;
+
+  /// Told what the client sends and what became of it: the facts of a
+  /// diagnostic record, never bodies.
+  final ClientObserver? observer;
+
+  /// This configuration without its [observer], for answers that are replayed
+  /// from storage rather than asked of the Gateway.
+  TransportConfig get unobserved => TransportConfig(
+    baseUri: baseUri,
+    account: account,
+    managementGrant: managementGrant,
+  );
 
   /// The signed-in account, sent as `x-pirc-account` when known.
   final String? Function()? account;

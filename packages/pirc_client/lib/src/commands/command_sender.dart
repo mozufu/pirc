@@ -6,6 +6,7 @@ import '../json.dart';
 import '../models/binding.dart';
 import '../models/command.dart';
 import '../models/control_lease.dart';
+import '../observer.dart';
 import '../transport/policy.dart';
 import '../transport/transport.dart';
 import 'ids.dart';
@@ -117,6 +118,8 @@ class CommandSender {
       if (payload.needsBinding) 'expectedBinding': binding!.toJson(),
       'payload': payload.toJson(),
     };
+    _report(id, payload.type, sessionId);
+    final watch = Stopwatch()..start();
     final ApiResponse response;
     try {
       response = await api.send(
@@ -125,9 +128,73 @@ class CommandSender {
       );
     } on TransportException catch (error) {
       _uncertain.add(id);
+      _report(
+        id,
+        payload.type,
+        sessionId,
+        result: CommandResult.uncertain,
+        requestId: error.requestId,
+        duration: watch.elapsed,
+      );
       return CommandUncertain(sessionId, id, cause: error);
     }
-    return _classify(sessionId, id, response);
+    try {
+      final outcome = _classify(sessionId, id, response);
+      _report(
+        id,
+        payload.type,
+        sessionId,
+        result: _resultOf(outcome),
+        requestId: response.requestId,
+        duration: watch.elapsed,
+      );
+      return outcome;
+    } on ApiError catch (error) {
+      _report(
+        id,
+        payload.type,
+        sessionId,
+        result: CommandResult.refused,
+        code: error.code,
+        requestId: error.requestId,
+        duration: watch.elapsed,
+      );
+      rethrow;
+    }
+  }
+
+  static CommandResult _resultOf(CommandOutcome outcome) => switch (outcome) {
+    CommandAccepted() => CommandResult.accepted,
+    CommandDuplicate() => CommandResult.duplicate,
+    CommandRejected() => CommandResult.rejected,
+    CommandUncertain() => CommandResult.uncertain,
+    CommandNotReceived() => CommandResult.notReceived,
+  };
+
+  void _report(
+    String commandId,
+    String kind,
+    String sessionId, {
+    CommandResult? result,
+    String? code,
+    String? requestId,
+    Duration? duration,
+  }) {
+    try {
+      api.transport.config.observer?.command(
+        CommandReport(
+          commandId: commandId,
+          kind: kind,
+          sessionId: sessionId,
+          result: result,
+          code: code,
+          requestId: requestId,
+          duration: duration,
+        ),
+      );
+    } on Object {
+      // A record that cannot be written never changes a command.
+    }
   }
 
   CommandOutcome _classify(String sessionId, String id, ApiResponse response) {
@@ -180,17 +247,34 @@ class CommandSender {
     }
     if (response.status == 404) {
       _uncertain.remove(commandId);
+      _report(
+        commandId,
+        'receipt',
+        sessionId,
+        result: CommandResult.notReceived,
+        requestId: response.requestId,
+      );
       return CommandNotReceived(commandId);
     }
     final command = Command.fromJson(
       field(checked(response).json(), 'command'),
     );
-    return switch (command.status) {
+    final outcome = switch (command.status) {
       CommandStatus.accepted => _settle(CommandAccepted(command)),
       CommandStatus.rejected => _settle(
         CommandRejected(commandId, command: command),
       ),
       _ => CommandUncertain(sessionId, commandId, cause: command.status),
     };
+    if (outcome is! CommandUncertain) {
+      _report(
+        commandId,
+        'receipt',
+        sessionId,
+        result: _resultOf(outcome),
+        requestId: response.requestId,
+      );
+    }
+    return outcome;
   }
 }
