@@ -8,8 +8,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../claude_code.dart';
 import '../diagnostics/shown_error.dart';
+import '../installed_program.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -182,10 +182,10 @@ class _QuestionList extends ConsumerWidget {
         ) ??
         const <Interaction>[];
     final questions = ref.watch(questionsProvider(sessionId));
-    final claude = ref.watch(
+    final external = ref.watch(
       sessionControllerProvider(
         sessionId,
-      ).select((view) => isClaudeCodeSession(view.state)),
+      ).select((view) => installedProgramOf(view.state) != null),
     );
     final cards = <Widget>[];
     final resolved = <Widget>[];
@@ -197,7 +197,7 @@ class _QuestionList extends ConsumerWidget {
             _ResolvedLine(
               interaction: interaction,
               summary: summary,
-              claudeCode: claude,
+              external: external,
             ),
           );
         } else {
@@ -214,7 +214,7 @@ class _QuestionList extends ConsumerWidget {
           _ResolvedLine(
             interaction: interaction,
             summary: questions.answers[interaction.id],
-            claudeCode: claude,
+            external: external,
           ),
         );
       }
@@ -222,7 +222,7 @@ class _QuestionList extends ConsumerWidget {
     for (final interaction in questions.ended.values) {
       if (!interactions.any((it) => it.id == interaction.id)) {
         resolved.add(
-          _ResolvedLine(interaction: interaction, claudeCode: claude),
+          _ResolvedLine(interaction: interaction, external: external),
         );
       }
     }
@@ -240,11 +240,11 @@ class _ResolvedLine extends ConsumerWidget {
   const _ResolvedLine({
     required this.interaction,
     this.summary,
-    required this.claudeCode,
+    required this.external,
   });
   final Interaction interaction;
   final String? summary;
-  final bool claudeCode;
+  final bool external;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -257,11 +257,7 @@ class _ResolvedLine extends ConsumerWidget {
     final combined =
         summary != null || (mine && interaction.status == 'answered');
     final time = interaction.resolvedAt;
-    final title = questionTitle(
-      l10n,
-      interaction.title,
-      claudeCode: claudeCode,
-    );
+    final title = questionTitle(l10n, interaction.title, external: external);
     final watcher = by == null ? null : ref.read(clockProvider)();
     final String status;
     final IconData icon;
@@ -416,10 +412,10 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     final expired = _expired;
     final enabled = !sending && !expired;
     final error = questions.errors[_q.id];
-    final claude = ref.watch(
+    final external = ref.watch(
       sessionControllerProvider(
         widget.sessionId,
-      ).select((view) => isClaudeCodeSession(view.state)),
+      ).select((view) => installedProgramOf(view.state) != null),
     );
 
     Widget body;
@@ -584,7 +580,7 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          questionTitle(l10n, _q.title, claudeCode: claude),
+                          questionTitle(l10n, _q.title, external: external),
                           style: text.titleMedium,
                         ),
                         if (_q.description?.isNotEmpty ?? false)
@@ -813,12 +809,12 @@ class ApprovalModeButton extends ConsumerStatefulWidget {
     required this.enabled,
     required this.onSelected,
     this.onOpenChanged,
-    this.claudeCode = false,
+    this.external = false,
   });
 
   /// A Claude Code conversation has "Ask" (`read-only`, its default) and full
   /// access only.
-  final bool claudeCode;
+  final bool external;
   final String? mode;
   final bool enabled;
   final ValueChanged<String> onSelected;
@@ -867,10 +863,9 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final mode = widget.mode ?? (widget.claudeCode ? 'read-only' : 'auto');
+    final mode = widget.mode ?? (widget.external ? 'read-only' : 'auto');
     String label(String mode) => switch (mode) {
-      'read-only' =>
-        widget.claudeCode ? l10n.approvalAsk : l10n.approvalReadOnly,
+      'read-only' => widget.external ? l10n.approvalAsk : l10n.approvalReadOnly,
       'full-access' => l10n.approvalFullAccess,
       _ => l10n.approvalAuto,
     };
@@ -892,7 +887,7 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
       items: [
         for (final value in [
           'read-only',
-          if (!widget.claudeCode) 'auto',
+          if (!widget.external) 'auto',
           'full-access',
         ])
           PircSelectOption(value: value, label: label(value)),

@@ -6,7 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../claude_code.dart';
+import '../installed_program.dart';
 import 'composer/composer.dart';
 import '../connection/connection.dart';
 import '../notifications/notification_check.dart';
@@ -93,7 +93,7 @@ class WorkConversation extends ConsumerWidget {
               if (switching) EnvironmentBanner(sessionId: sessionId),
             ],
           ),
-          header: (context, view) => _claudeCodeNotice(context, view.state),
+          header: (context, view) => _programNotice(context, view.state),
           onTitleTap: switching
               ? () => showWorkspaceSheet(context, ref, sessionId)
               : null,
@@ -136,14 +136,20 @@ class WorkConversation extends ConsumerWidget {
   }
 }
 
-/// What a Claude Code conversation is, said once, above its first message.
-Widget? _claudeCodeNotice(BuildContext context, SessionState? state) {
+/// What a conversation that runs an installed program is, said once, above
+/// its first message.
+Widget? _programNotice(BuildContext context, SessionState? state) {
   final node = state?.session.nodeId;
-  if (node == null || !isClaudeCodeSession(state)) return null;
+  final program = installedProgramOf(state);
+  if (node == null || program == null) return null;
+  final l10n = AppLocalizations.of(context);
+  final claude = program == claudeCodeName;
   return Center(
     child: Text(
-      AppLocalizations.of(context).claudeCodeNotice(node),
-      key: const ValueKey('claude-code-notice'),
+      claude
+          ? l10n.claudeCodeNotice(node)
+          : l10n.antigravityConversationNotice(node),
+      key: ValueKey(claude ? 'claude-code-notice' : 'antigravity-notice'),
       textAlign: TextAlign.center,
       style: Theme.of(context).textTheme.bodySmall?.copyWith(
         color: PircColorTokens.of(context)['text.muted'],

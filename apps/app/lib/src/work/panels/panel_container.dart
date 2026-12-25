@@ -4,7 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../claude_code.dart';
+import '../../installed_program.dart';
 import '../session_controller.dart';
 import 'browser_panel.dart';
 import 'checkpoints_panel.dart';
@@ -50,7 +50,7 @@ class PanelContainer extends ConsumerWidget {
   final ValueChanged<PanelSection> onSelect;
   final VoidCallback onClose;
 
-  static const _withoutClaudeCode = {
+  static const _withoutPirc = {
     PanelSection.tasks,
     PanelSection.browser,
     PanelSection.context,
@@ -59,13 +59,14 @@ class PanelContainer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final claude = ref.watch(
+    // An installed program has none of pirc's tasks, browser or context.
+    final external = ref.watch(
       sessionControllerProvider(
         sessionId,
-      ).select((view) => isClaudeCodeSession(view.state)),
+      ).select((view) => installedProgramOf(view.state) != null),
     );
     // A link to a hidden panel opens Files.
-    final shown = claude && _withoutClaudeCode.contains(section)
+    final shown = external && _withoutPirc.contains(section)
         ? PanelSection.files
         : section;
     final checkpoints = PanelTab(
@@ -98,7 +99,7 @@ class PanelContainer extends ConsumerWidget {
                 LucideIcons.squareTerminal,
                 l10n.panelTerminal,
               ),
-              if (claude)
+              if (external)
                 checkpoints
               else ...[
                 PanelTab(
@@ -114,7 +115,7 @@ class PanelContainer extends ConsumerWidget {
               ],
             ],
             more: [
-              if (!claude) ...[
+              if (!external) ...[
                 PanelTab(
                   PanelSection.context,
                   LucideIcons.gauge,

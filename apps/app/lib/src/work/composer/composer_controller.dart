@@ -7,7 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
-import '../../claude_code.dart';
+import '../../installed_program.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
 import '../../diagnostics/shown_error.dart';
@@ -496,11 +496,13 @@ class ComposerController extends Notifier<ComposerState> {
   }) async {
     if (_stopping) return;
     final submittedDraft = state.draft;
-    // Claude Code takes a message sent while it runs after its answer.
+    // An installed program takes a message sent while it runs after its
+    // answer.
     final effectiveWhen =
-        isClaudeCodeSession(
-          ref.read(sessionControllerProvider(sessionId)).state,
-        )
+        installedProgramOf(
+              ref.read(sessionControllerProvider(sessionId)).state,
+            ) !=
+            null
         ? SendWhen.followUp
         : when ?? state.when;
     final text = submittedDraft.trim();

@@ -157,6 +157,18 @@ class Capabilities {
     return claudeCode.supported && version != null && version >= 1;
   }
 
+  /// Work conversations that run the user's own, installed Antigravity CLI:
+  /// the switch (`/api/antigravity`) and each node's state. Without it, the
+  /// app shows nothing of it.
+  Feature get antigravity => features['antigravity'] ?? const Feature();
+
+  /// Whether the Gateway has Antigravity conversations
+  /// (`features.antigravity` version 1 or later), whether switched on or not.
+  bool get supportsAntigravity {
+    final version = antigravity.version;
+    return antigravity.supported && version != null && version >= 1;
+  }
+
   /// The owner's command domains (`/api/pots/settings/command-domains`).
   /// Without it, the app offers no list to edit.
   Feature get potCommandDomains =>

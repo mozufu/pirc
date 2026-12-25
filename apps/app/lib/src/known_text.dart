@@ -8,20 +8,21 @@ import 'format.dart';
 String sessionTitle(AppLocalizations l10n, String name) =>
     name == placeholderSessionName ? l10n.sessionUntitled : name;
 
-/// A question's title for display: the agent's approval titles and Claude
-/// Code's new-session question in the app's words, anything else as sent. In
-/// a Claude Code conversation ([claudeCode]) an approval does not name the
+/// A question's title for display: the agent's approval titles and an
+/// installed program's new-session question in the app's words, anything else
+/// as sent. In such a conversation ([external]) an approval does not name the
 /// pirc modes it has no part in.
 String questionTitle(
   AppLocalizations l10n,
   String title, {
-  bool claudeCode = false,
+  bool external = false,
 }) => switch (title) {
   autoModeApprovalTitle =>
-    claudeCode ? l10n.claudeCodeAllowDangerTitle : l10n.approvalAutoModeTitle,
+    external ? l10n.claudeCodeAllowDangerTitle : l10n.approvalAutoModeTitle,
   readOnlyApprovalTitle =>
-    claudeCode ? l10n.claudeCodeAllowTitle : l10n.approvalReadOnlyTitle,
+    external ? l10n.claudeCodeAllowTitle : l10n.approvalReadOnlyTitle,
   claudeCodeNewSessionTitle => l10n.claudeCodeNewSessionTitle,
+  antigravityNewSessionTitle => l10n.antigravityNewSessionTitle,
   _ => title,
 };
 
@@ -37,14 +38,18 @@ String? inputPlaceholder(AppLocalizations l10n, String? placeholder) =>
 
 /// An approval question's message for display. The agent writes
 /// `<label> (<tool>, in <place>):\n\n<text>\n\nReason: <reason>`; the frame and
-/// Claude Code's fixed reasons are shown in the app's words, the command and
-/// any other reason (the classifier's) as sent. Claude Code's new-session
+/// an installed program's fixed reasons are shown in the app's words, the
+/// command and any other reason (the classifier's) as sent. Its new-session
 /// question has a fixed message. Anything else, or a message under another
 /// title, is shown as sent.
 String questionMessage(AppLocalizations l10n, String title, String message) {
   if (title == claudeCodeNewSessionTitle &&
       message == claudeCodeNewSessionMessage) {
     return l10n.claudeCodeNewSessionMessage;
+  }
+  if (title == antigravityNewSessionTitle &&
+      message == antigravityNewSessionMessage) {
+    return l10n.antigravityNewSessionMessage;
   }
   if (title != autoModeApprovalTitle && title != readOnlyApprovalTitle) {
     return message;
@@ -64,6 +69,9 @@ String questionMessage(AppLocalizations l10n, String title, String message) {
     approvalLabelScript: l10n.approvalLabelScript,
     approvalLabelCommand: l10n.approvalLabelCommand,
     approvalLabelFileRead: l10n.approvalLabelFileRead,
+    approvalLabelWebSearch: l10n.approvalLabelWebSearch,
+    approvalLabelTask: l10n.approvalLabelTask,
+    approvalLabelPlan: l10n.approvalLabelPlan,
   }.entries.where((e) => header.startsWith('${e.key} (')).firstOrNull;
   if (label == null) return message;
   final where = header.substring(label.key.length + 2);
@@ -90,17 +98,58 @@ String _approvalReason(AppLocalizations l10n, String reason) {
       reason.substring(claudeCodeReadReason.length),
     );
   }
-  return reason;
+  if (reason.startsWith(antigravityChangeReason) &&
+      reason != antigravityChangeFileReason) {
+    return l10n.antigravityChangeReason(
+      reason.substring(antigravityChangeReason.length),
+    );
+  }
+  return {
+        antigravityRunReason: l10n.antigravityRunReason,
+        antigravityChangeFileReason: l10n.antigravityChangeFileReason,
+        antigravityReadReason: l10n.antigravityReadReason,
+        antigravitySearchReason: l10n.antigravitySearchReason,
+        antigravityTaskReason: l10n.antigravityTaskReason,
+        antigravityPlanReason: l10n.antigravityPlanReason,
+      }[reason] ??
+      reason;
 }
 
 /// What goes between two of the app's sentences: Chinese takes no space.
 String sentenceGap(AppLocalizations l10n) =>
     l10n.localeName.startsWith('zh') ? '' : ' ';
 
-/// A notice or failure of a Claude Code run for display: the fixed ones in
-/// the app's words, with what varies in them; anything else as sent.
+/// A fixed notice or failure of Antigravity's in the app's words; null for
+/// any other text.
+String? _antigravityText(AppLocalizations l10n, String text) {
+  if (text == antigravityNoNewSessionError) return l10n.antigravityNoNewSession;
+  if (text == antigravityEndedCommandNotice) {
+    return l10n.antigravityEndedCommand;
+  }
+  if (text == antigravityCutOffNotice) return l10n.antigravityCutOff;
+  // The node's command follows.
+  if (text.startsWith(antigravitySignedOutError)) {
+    return l10n.antigravitySignedOut(
+      text.substring(antigravitySignedOutError.length),
+    );
+  }
+  final refused = antigravityRefusedNotice.firstMatch(text);
+  if (refused == null) return null;
+  final why = switch (refused[2]!) {
+    antigravityRefusedSettings => l10n.antigravityRefusedSettings,
+    antigravityRefusedUnoffered => l10n.antigravityRefusedUnoffered,
+    antigravityRefusedMode => l10n.antigravityRefusedMode,
+    final other => other,
+  };
+  return l10n.antigravityRefused(refused[1]!, why);
+}
+
+/// A notice or failure of an installed program's run for display: the fixed
+/// ones in the app's words, with what varies in them; anything else as sent.
 String claudeCodeText(BuildContext context, String text) {
   final l10n = AppLocalizations.of(context);
+  final antigravity = _antigravityText(l10n, text);
+  if (antigravity != null) return antigravity;
   final key = claudeCodeKeyNotice.firstMatch(text);
   if (key != null) return l10n.claudeCodeKeyUsed(key[1]!);
   if (text == claudeCodeNoNewSessionError) return l10n.claudeCodeNoNewSession;

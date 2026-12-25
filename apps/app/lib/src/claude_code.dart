@@ -68,11 +68,6 @@ String? claudeCodeRefusalText(AppLocalizations l10n, String refusal) {
       : claudeCodeStateText(l10n, ClaudeCodeStatus(state));
 }
 
-/// Whether a conversation runs Claude Code, from its recorded model. The
-/// choice is fixed for the conversation.
-bool isClaudeCodeSession(SessionState? state) =>
-    isClaudeCode(state?.selectedModelProvider, state?.selectedModelId);
-
 /// A node's state in the app's words.
 String claudeCodeStateText(AppLocalizations l10n, ClaudeCodeStatus status) =>
     switch (status.state) {

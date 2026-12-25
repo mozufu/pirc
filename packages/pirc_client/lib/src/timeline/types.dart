@@ -186,6 +186,7 @@ class Message {
     this.pot,
     this.potApproval,
     this.claudeUsage,
+    this.antigravityUsage,
   });
 
   final String id;
@@ -209,7 +210,7 @@ class Message {
   final List<InlineImage> images;
 
   /// For system entries: notice, compaction, branch, bash, custom, team,
-  /// background, pot-instruction, claude-code-usage.
+  /// background, pot-instruction, claude-code-usage, antigravity-usage.
   final String? systemKind;
 
   /// For notices and bash runs: info, warning, error.
@@ -230,6 +231,10 @@ class Message {
   /// For `claude-code-usage` entries: what a turn of Claude Code used, from
   /// the message's `details`.
   final ClaudeCodeUsage? claudeUsage;
+
+  /// For `antigravity-usage` entries: what a turn of Antigravity used, from
+  /// the message's `details`.
+  final AntigravityUsage? antigravityUsage;
 
   /// `null` arguments keep the current value.
   Message copyWith({
@@ -261,6 +266,7 @@ class Message {
     pot: pot,
     potApproval: potApproval,
     claudeUsage: claudeUsage,
+    antigravityUsage: antigravityUsage,
   );
 }
 
@@ -286,6 +292,22 @@ class ClaudeCodeUsage {
 
   /// Every input token of the turn.
   int get totalInputTokens => inputTokens + cacheReadTokens + cacheWriteTokens;
+}
+
+/// What Antigravity reports after a turn (`antigravity.usage`). The requests
+/// do not pass through pirc: the tokens are its own figures.
+class AntigravityUsage {
+  const AntigravityUsage({
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+  });
+
+  final int inputTokens;
+  final int outputTokens;
+
+  /// Input tokens it says came from its cache.
+  final int cacheReadTokens;
 }
 
 /// A `pot-approval` message: the Gateway tells a work session how the user

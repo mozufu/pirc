@@ -11845,6 +11845,234 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ID {id}'**
   String requestIdLabel(String id);
+
+  /// No description provided for @antigravityRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Antigravity'**
+  String get antigravityRun;
+
+  /// No description provided for @antigravityRunNote.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc starts the Antigravity CLI you installed and signed in to on a node.'**
+  String get antigravityRunNote;
+
+  /// No description provided for @antigravityTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity Additional Terms'**
+  String get antigravityTerms;
+
+  /// No description provided for @antigravityRiskTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Before you turn this on'**
+  String get antigravityRiskTitle;
+
+  /// No description provided for @antigravityRisk.
+  ///
+  /// In en, this message translates to:
+  /// **'Google’s terms permit this use, but some users report that their Antigravity access was suspended, possibly by mistake. Google’s forum support cannot see the reason or speed up an appeal. Under the terms, a suspension affects Antigravity only, not your Google account.'**
+  String get antigravityRisk;
+
+  /// No description provided for @antigravityAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'I understand and accept this risk'**
+  String get antigravityAccept;
+
+  /// No description provided for @antigravityTurnOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get antigravityTurnOn;
+
+  /// No description provided for @antigravityUpdateApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the app to switch this on.'**
+  String get antigravityUpdateApp;
+
+  /// No description provided for @antigravityNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Install the Antigravity CLI on this node'**
+  String get antigravityNotInstalled;
+
+  /// No description provided for @antigravityTooOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Antigravity CLI on this node'**
+  String get antigravityTooOld;
+
+  /// No description provided for @antigravityNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Not signed in on this node'**
+  String get antigravityNotSignedIn;
+
+  /// No description provided for @antigravityCouldNotCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in could not be checked. Try again later.'**
+  String get antigravityCouldNotCheck;
+
+  /// No description provided for @antigravitySignInOn.
+  ///
+  /// In en, this message translates to:
+  /// **'To sign in, run this in a terminal on {node}. If the node runs in a container, run it inside the container.'**
+  String antigravitySignInOn(String node);
+
+  /// No description provided for @antigravitySignInAs.
+  ///
+  /// In en, this message translates to:
+  /// **'To sign in, run this in a terminal on {node} as the account {account}. If the node runs in a container, run it inside the container.'**
+  String antigravitySignInAs(String node, String account);
+
+  /// No description provided for @antigravitySwitchedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Antigravity is switched off'**
+  String get antigravitySwitchedOff;
+
+  /// No description provided for @antigravityWorkOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity runs Work conversations only'**
+  String get antigravityWorkOnly;
+
+  /// No description provided for @antigravityConversationNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation runs your own Antigravity CLI on {node}. Some pirc tools are not available in it.'**
+  String antigravityConversationNotice(String node);
+
+  /// No description provided for @approvalLabelWebSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Web search'**
+  String get approvalLabelWebSearch;
+
+  /// No description provided for @approvalLabelTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Background task'**
+  String get approvalLabelTask;
+
+  /// No description provided for @approvalLabelPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get approvalLabelPlan;
+
+  /// No description provided for @antigravityRunReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to run a command'**
+  String get antigravityRunReason;
+
+  /// No description provided for @antigravityChangeReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to change {path}'**
+  String antigravityChangeReason(String path);
+
+  /// No description provided for @antigravityChangeFileReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to change a file'**
+  String get antigravityChangeFileReason;
+
+  /// No description provided for @antigravityReadReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to read a file'**
+  String get antigravityReadReason;
+
+  /// No description provided for @antigravitySearchReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to search the web'**
+  String get antigravitySearchReason;
+
+  /// No description provided for @antigravityTaskReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to control a command it started'**
+  String get antigravityTaskReason;
+
+  /// No description provided for @antigravityPlanReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity asks to update its plan'**
+  String get antigravityPlanReason;
+
+  /// No description provided for @antigravityNewSessionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a new Antigravity session?'**
+  String get antigravityNewSessionTitle;
+
+  /// No description provided for @antigravityNewSessionMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity no longer has the transcript of this conversation, so it cannot continue where it left off. The history in pirc stays, but a new session will not remember it.'**
+  String get antigravityNewSessionMessage;
+
+  /// No description provided for @antigravityNoNewSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity no longer has the transcript of this conversation, and no new session was started.'**
+  String get antigravityNoNewSession;
+
+  /// No description provided for @antigravitySignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity is not signed in on this node, or its sign-in expired. Sign in in a terminal on the node: {command}'**
+  String antigravitySignedOut(String command);
+
+  /// No description provided for @antigravityEndedCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc ended a command Antigravity left running: it keeps none between messages.'**
+  String get antigravityEndedCommand;
+
+  /// No description provided for @antigravityCutOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity’s answer was cut off at its limit.'**
+  String get antigravityCutOff;
+
+  /// No description provided for @antigravityRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc refused Antigravity’s {name}: {why}.'**
+  String antigravityRefused(String name, String why);
+
+  /// No description provided for @antigravityRefusedSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'it would change settings Antigravity loads without asking'**
+  String get antigravityRefusedSettings;
+
+  /// No description provided for @antigravityRefusedUnoffered.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity conversations do not offer it'**
+  String get antigravityRefusedUnoffered;
+
+  /// No description provided for @antigravityRefusedMode.
+  ///
+  /// In en, this message translates to:
+  /// **'this workspace’s mode does not allow it'**
+  String get antigravityRefusedMode;
+
+  /// No description provided for @antigravityUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity: {input} input tokens ({cached} from its cache), {output} output tokens.'**
+  String antigravityUsage(String input, String cached, String output);
 }
 
 class _AppLocalizationsDelegate

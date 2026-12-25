@@ -6630,4 +6630,135 @@ class AppLocalizationsZh extends AppLocalizations {
   String requestIdLabel(String id) {
     return '編號 $id';
   }
+
+  @override
+  String get antigravityRun => '執行 Antigravity';
+
+  @override
+  String get antigravityRunNote => 'pirc 會啟動你在主機上安裝並登入的 Antigravity CLI。';
+
+  @override
+  String get antigravityTerms => 'Antigravity 附加條款';
+
+  @override
+  String get antigravityRiskTitle => '開啟之前';
+
+  @override
+  String get antigravityRisk =>
+      'Google 的條款允許這種用法，但仍有使用者回報 Antigravity 被停權，可能是誤判。Google 論壇支援人員無法查詢原因，也無法加速申訴。依條款，停權只影響 Antigravity，不影響你的 Google 帳號。';
+
+  @override
+  String get antigravityAccept => '我了解並接受這個風險';
+
+  @override
+  String get antigravityTurnOn => '開啟';
+
+  @override
+  String get antigravityUpdateApp => '請更新 App 才能開啟。';
+
+  @override
+  String get antigravityNotInstalled => '請在這台主機安裝 Antigravity CLI';
+
+  @override
+  String get antigravityTooOld => '請更新這台主機上的 Antigravity CLI';
+
+  @override
+  String get antigravityNotSignedIn => '這台主機尚未登入';
+
+  @override
+  String get antigravityCouldNotCheck => '無法確認登入狀態，請稍後再試。';
+
+  @override
+  String antigravitySignInOn(String node) {
+    return '要登入，請在 $node 的終端機執行下列指令。如果主機跑在容器裡，請在容器內執行。';
+  }
+
+  @override
+  String antigravitySignInAs(String node, String account) {
+    return '要登入，請在 $node 的終端機以帳號 $account 執行下列指令。如果主機跑在容器裡，請在容器內執行。';
+  }
+
+  @override
+  String get antigravitySwitchedOff => '「執行 Antigravity」已關閉';
+
+  @override
+  String get antigravityWorkOnly => 'Antigravity 只能執行工作對話';
+
+  @override
+  String antigravityConversationNotice(String node) {
+    return '這個對話在 $node 上執行你自己的 Antigravity CLI，部分 pirc 工具無法使用。';
+  }
+
+  @override
+  String get approvalLabelWebSearch => '搜尋網路';
+
+  @override
+  String get approvalLabelTask => '背景工作';
+
+  @override
+  String get approvalLabelPlan => '計畫';
+
+  @override
+  String get antigravityRunReason => 'Antigravity 要求執行指令';
+
+  @override
+  String antigravityChangeReason(String path) {
+    return 'Antigravity 要求修改 $path';
+  }
+
+  @override
+  String get antigravityChangeFileReason => 'Antigravity 要求修改檔案';
+
+  @override
+  String get antigravityReadReason => 'Antigravity 要求讀取檔案';
+
+  @override
+  String get antigravitySearchReason => 'Antigravity 要求搜尋網路';
+
+  @override
+  String get antigravityTaskReason => 'Antigravity 要求控制它啟動的指令';
+
+  @override
+  String get antigravityPlanReason => 'Antigravity 要求更新它的計畫';
+
+  @override
+  String get antigravityNewSessionTitle => '要開始新的 Antigravity 工作階段嗎？';
+
+  @override
+  String get antigravityNewSessionMessage =>
+      'Antigravity 已經沒有這個對話的紀錄，無法從中斷處接續。pirc 裡的歷史紀錄會保留，但新的工作階段不會記得它。';
+
+  @override
+  String get antigravityNoNewSession => 'Antigravity 已經沒有這個對話的紀錄，也沒有開始新的工作階段。';
+
+  @override
+  String antigravitySignedOut(String command) {
+    return '這台主機上的 Antigravity 尚未登入，或登入已過期。請在該主機的終端機登入：$command';
+  }
+
+  @override
+  String get antigravityEndedCommand =>
+      'pirc 結束了 Antigravity 留下的執行中指令：兩則訊息之間不保留任何指令。';
+
+  @override
+  String get antigravityCutOff => 'Antigravity 的回答因達到上限而被截斷。';
+
+  @override
+  String antigravityRefused(String name, String why) {
+    return 'pirc 拒絕了 Antigravity 的 $name：$why。';
+  }
+
+  @override
+  String get antigravityRefusedSettings => '它會修改 Antigravity 不經詢問就載入的設定';
+
+  @override
+  String get antigravityRefusedUnoffered => 'Antigravity 對話不提供這個工具';
+
+  @override
+  String get antigravityRefusedMode => '這個工作區的模式不允許';
+
+  @override
+  String antigravityUsage(String input, String cached, String output) {
+    return 'Antigravity：輸入 $input 個 token（其中 $cached 個來自快取），輸出 $output 個 token。';
+  }
 }

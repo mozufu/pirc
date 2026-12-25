@@ -1354,6 +1354,9 @@ class SystemEvent extends StatelessWidget {
     if (message.claudeUsage case final usage?) {
       return _ClaudeCodeUsageLine(usage: usage);
     }
+    if (message.antigravityUsage case final usage?) {
+      return _AntigravityUsageLine(usage: usage);
+    }
     return Center(
       child: Text(
         [?label, if (content.isNotEmpty) content].join(' · '),
@@ -1396,6 +1399,30 @@ class _ClaudeCodeUsageLine extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What a turn of Antigravity used, in its own figures: these requests do not
+/// pass through pirc.
+class _AntigravityUsageLine extends StatelessWidget {
+  const _AntigravityUsageLine({required this.usage});
+
+  final AntigravityUsage usage;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Text(
+      AppLocalizations.of(context).antigravityUsage(
+        grouped(context, usage.inputTokens),
+        grouped(context, usage.cacheReadTokens),
+        grouped(context, usage.outputTokens),
+      ),
+      key: const ValueKey('antigravity-usage'),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: PircColorTokens.of(context)['text.muted'],
+      ),
+    ),
+  );
 }
 
 /// Images in a message or a tool result: thumbnails up to 240 high; a tap

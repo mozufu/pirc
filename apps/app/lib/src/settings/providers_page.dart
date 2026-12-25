@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import 'add_provider_dialog.dart';
+import 'antigravity_section.dart';
 import 'claude_code_section.dart';
 import 'compaction_percent_group.dart';
 import 'devices_page.dart' show AccessCard;
@@ -228,6 +229,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
           ],
         ),
         const ClaudeCodeSection(),
+        const AntigravitySection(),
       ],
       AsyncValue(:final error?) => [
         SettingsErrorState(

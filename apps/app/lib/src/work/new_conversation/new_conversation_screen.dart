@@ -8,7 +8,9 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../antigravity.dart';
 import '../../claude_code.dart';
+import '../../installed_program.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/composer_input.dart';
 import '../../composer/draft_storage.dart';
@@ -251,7 +253,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     return (provider: provider, id: id, why: why);
   }
 
-  bool get _claudeCode => isClaudeCode(_model?.provider, _model?.id);
+  /// Whether an installed program is chosen in place of a model.
+  bool get _external =>
+      installedProgramName(_model?.provider, _model?.id) != null;
 
   Future<void> _pickModel() async {
     final gone = _goneModel(ref.read(modelCatalogProvider));
@@ -262,7 +266,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         provider: _model?.provider ?? gone?.provider,
         modelId: _model?.id ?? gone?.id,
         thinking: _thinking,
-        claudeCodeNode: _workspace?.nodeId,
+        programNode: _workspace?.nodeId,
         onModel: (model) {
           if (!mounted) return;
           setState(() => _model = model);
@@ -333,8 +337,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           workspaceId: workspace.id,
           message: _text.text.trim(),
           model: _model,
-          // Claude Code chooses how much it thinks.
-          thinking: _claudeCode ? null : _thinking,
+          // An installed program chooses how much it thinks.
+          thinking: _external ? null : _thinking,
           attachments: List.of(_attachments),
         );
   }
@@ -432,9 +436,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ?.displayName;
     final compactHeight = composerAvailableHeight(context) < 320;
     // Asks the chosen folder's node once, so the model sheet knows whether to
-    // offer Claude Code.
+    // offer Claude Code and Antigravity.
     final node = _workspace?.nodeId;
-    if (node != null) ref.watch(claudeCodeOfferedProvider(node));
+    if (node != null) {
+      ref.watch(claudeCodeOfferedProvider(node));
+      ref.watch(antigravityOfferedProvider(node));
+    }
     final goneModel = _goneModel(ref.watch(modelCatalogProvider));
     return Scaffold(
       appBar: PircTopBar.appBar(
@@ -682,7 +689,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                                 _model?.name ??
                                                     l10n.modelDefault,
                                               if (_thinking != null &&
-                                                  !_claudeCode)
+                                                  !_external)
                                                 thinkingLabel(l10n, _thinking),
                                             ].join(' · '),
                                             maxLines: 1,
@@ -786,7 +793,9 @@ class _Status extends ConsumerWidget {
             child: Text(
               state.error == updateDrainingError
                   ? l10n.composerUpdateDraining
-                  : claudeCodeRefusalText(l10n, state.error!) ?? state.error!,
+                  : claudeCodeRefusalText(l10n, state.error!) ??
+                        antigravityRefusalText(l10n, state.error!) ??
+                        state.error!,
               style: text.bodySmall?.copyWith(color: colors['status.danger']),
               textAlign: TextAlign.center,
             ),

@@ -300,6 +300,25 @@ Message? _custom(Map<String, Object?> raw, String id, int createdAt) {
       );
     }
   }
+  // What a turn of Antigravity used; its `content` says the same in English.
+  if (type == 'antigravity.usage') {
+    final details = raw['details'];
+    if (details is Map) {
+      return Message(
+        id: id,
+        role: 'system',
+        systemKind: 'antigravity-usage',
+        label: 'Antigravity',
+        content: contentText(raw['content']),
+        createdAt: createdAt,
+        antigravityUsage: AntigravityUsage(
+          inputTokens: number(details['inputTokens']) ?? 0,
+          outputTokens: number(details['outputTokens']) ?? 0,
+          cacheReadTokens: number(details['cacheReadTokens']) ?? 0,
+        ),
+      );
+    }
+  }
   // Backend-reserved: the Gateway tells this work session the user's answer
   // to one of its calls. Shown as a system card, never as user or pot text.
   if (type == 'pot-approval') {

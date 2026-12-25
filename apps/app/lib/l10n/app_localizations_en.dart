@@ -7046,4 +7046,144 @@ class AppLocalizationsEn extends AppLocalizations {
   String requestIdLabel(String id) {
     return 'ID $id';
   }
+
+  @override
+  String get antigravityRun => 'Run Antigravity';
+
+  @override
+  String get antigravityRunNote =>
+      'pirc starts the Antigravity CLI you installed and signed in to on a node.';
+
+  @override
+  String get antigravityTerms => 'Antigravity Additional Terms';
+
+  @override
+  String get antigravityRiskTitle => 'Before you turn this on';
+
+  @override
+  String get antigravityRisk =>
+      'Google’s terms permit this use, but some users report that their Antigravity access was suspended, possibly by mistake. Google’s forum support cannot see the reason or speed up an appeal. Under the terms, a suspension affects Antigravity only, not your Google account.';
+
+  @override
+  String get antigravityAccept => 'I understand and accept this risk';
+
+  @override
+  String get antigravityTurnOn => 'Turn on';
+
+  @override
+  String get antigravityUpdateApp => 'Update the app to switch this on.';
+
+  @override
+  String get antigravityNotInstalled =>
+      'Install the Antigravity CLI on this node';
+
+  @override
+  String get antigravityTooOld => 'Update the Antigravity CLI on this node';
+
+  @override
+  String get antigravityNotSignedIn => 'Not signed in on this node';
+
+  @override
+  String get antigravityCouldNotCheck =>
+      'The sign-in could not be checked. Try again later.';
+
+  @override
+  String antigravitySignInOn(String node) {
+    return 'To sign in, run this in a terminal on $node. If the node runs in a container, run it inside the container.';
+  }
+
+  @override
+  String antigravitySignInAs(String node, String account) {
+    return 'To sign in, run this in a terminal on $node as the account $account. If the node runs in a container, run it inside the container.';
+  }
+
+  @override
+  String get antigravitySwitchedOff => 'Run Antigravity is switched off';
+
+  @override
+  String get antigravityWorkOnly => 'Antigravity runs Work conversations only';
+
+  @override
+  String antigravityConversationNotice(String node) {
+    return 'This conversation runs your own Antigravity CLI on $node. Some pirc tools are not available in it.';
+  }
+
+  @override
+  String get approvalLabelWebSearch => 'Web search';
+
+  @override
+  String get approvalLabelTask => 'Background task';
+
+  @override
+  String get approvalLabelPlan => 'Plan';
+
+  @override
+  String get antigravityRunReason => 'Antigravity asks to run a command';
+
+  @override
+  String antigravityChangeReason(String path) {
+    return 'Antigravity asks to change $path';
+  }
+
+  @override
+  String get antigravityChangeFileReason => 'Antigravity asks to change a file';
+
+  @override
+  String get antigravityReadReason => 'Antigravity asks to read a file';
+
+  @override
+  String get antigravitySearchReason => 'Antigravity asks to search the web';
+
+  @override
+  String get antigravityTaskReason =>
+      'Antigravity asks to control a command it started';
+
+  @override
+  String get antigravityPlanReason => 'Antigravity asks to update its plan';
+
+  @override
+  String get antigravityNewSessionTitle => 'Start a new Antigravity session?';
+
+  @override
+  String get antigravityNewSessionMessage =>
+      'Antigravity no longer has the transcript of this conversation, so it cannot continue where it left off. The history in pirc stays, but a new session will not remember it.';
+
+  @override
+  String get antigravityNoNewSession =>
+      'Antigravity no longer has the transcript of this conversation, and no new session was started.';
+
+  @override
+  String antigravitySignedOut(String command) {
+    return 'Antigravity is not signed in on this node, or its sign-in expired. Sign in in a terminal on the node: $command';
+  }
+
+  @override
+  String get antigravityEndedCommand =>
+      'pirc ended a command Antigravity left running: it keeps none between messages.';
+
+  @override
+  String get antigravityCutOff =>
+      'Antigravity’s answer was cut off at its limit.';
+
+  @override
+  String antigravityRefused(String name, String why) {
+    return 'pirc refused Antigravity’s $name: $why.';
+  }
+
+  @override
+  String get antigravityRefusedSettings =>
+      'it would change settings Antigravity loads without asking';
+
+  @override
+  String get antigravityRefusedUnoffered =>
+      'Antigravity conversations do not offer it';
+
+  @override
+  String get antigravityRefusedMode =>
+      'this workspace’s mode does not allow it';
+
+  @override
+  String antigravityUsage(String input, String cached, String output) {
+    return 'Antigravity: $input input tokens ($cached from its cache), $output output tokens.';
+  }
 }

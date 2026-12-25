@@ -4456,5 +4456,104 @@
   "diagnosticsSaved": "Saved {name}",
   "@diagnosticsSaved": {"placeholders": {"name": {"type": "String"}}},
   "requestIdLabel": "ID {id}",
-  "@requestIdLabel": {"placeholders": {"id": {"type": "String"}}}
+  "@requestIdLabel": {"placeholders": {"id": {"type": "String"}}},
+  "antigravityRun": "Run Antigravity",
+  "antigravityRunNote": "pirc starts the Antigravity CLI you installed and signed in to on a node.",
+  "antigravityTerms": "Antigravity Additional Terms",
+  "antigravityRiskTitle": "Before you turn this on",
+  "antigravityRisk": "Google’s terms permit this use, but some users report that their Antigravity access was suspended, possibly by mistake. Google’s forum support cannot see the reason or speed up an appeal. Under the terms, a suspension affects Antigravity only, not your Google account.",
+  "antigravityAccept": "I understand and accept this risk",
+  "antigravityTurnOn": "Turn on",
+  "antigravityUpdateApp": "Update the app to switch this on.",
+  "antigravityNotInstalled": "Install the Antigravity CLI on this node",
+  "antigravityTooOld": "Update the Antigravity CLI on this node",
+  "antigravityNotSignedIn": "Not signed in on this node",
+  "antigravityCouldNotCheck": "The sign-in could not be checked. Try again later.",
+  "antigravitySignInOn": "To sign in, run this in a terminal on {node}. If the node runs in a container, run it inside the container.",
+  "@antigravitySignInOn": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "antigravitySignInAs": "To sign in, run this in a terminal on {node} as the account {account}. If the node runs in a container, run it inside the container.",
+  "@antigravitySignInAs": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "antigravitySwitchedOff": "Run Antigravity is switched off",
+  "antigravityWorkOnly": "Antigravity runs Work conversations only",
+  "antigravityConversationNotice": "This conversation runs your own Antigravity CLI on {node}. Some pirc tools are not available in it.",
+  "@antigravityConversationNotice": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "approvalLabelWebSearch": "Web search",
+  "approvalLabelTask": "Background task",
+  "approvalLabelPlan": "Plan",
+  "antigravityRunReason": "Antigravity asks to run a command",
+  "antigravityChangeReason": "Antigravity asks to change {path}",
+  "@antigravityChangeReason": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "antigravityChangeFileReason": "Antigravity asks to change a file",
+  "antigravityReadReason": "Antigravity asks to read a file",
+  "antigravitySearchReason": "Antigravity asks to search the web",
+  "antigravityTaskReason": "Antigravity asks to control a command it started",
+  "antigravityPlanReason": "Antigravity asks to update its plan",
+  "antigravityNewSessionTitle": "Start a new Antigravity session?",
+  "antigravityNewSessionMessage": "Antigravity no longer has the transcript of this conversation, so it cannot continue where it left off. The history in pirc stays, but a new session will not remember it.",
+  "antigravityNoNewSession": "Antigravity no longer has the transcript of this conversation, and no new session was started.",
+  "antigravitySignedOut": "Antigravity is not signed in on this node, or its sign-in expired. Sign in in a terminal on the node: {command}",
+  "@antigravitySignedOut": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "antigravityEndedCommand": "pirc ended a command Antigravity left running: it keeps none between messages.",
+  "antigravityCutOff": "Antigravity’s answer was cut off at its limit.",
+  "antigravityRefused": "pirc refused Antigravity’s {name}: {why}.",
+  "@antigravityRefused": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "why": {
+        "type": "String"
+      }
+    }
+  },
+  "antigravityRefusedSettings": "it would change settings Antigravity loads without asking",
+  "antigravityRefusedUnoffered": "Antigravity conversations do not offer it",
+  "antigravityRefusedMode": "this workspace’s mode does not allow it",
+  "antigravityUsage": "Antigravity: {input} input tokens ({cached} from its cache), {output} output tokens.",
+  "@antigravityUsage": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "cached": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  }
 }

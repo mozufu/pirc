@@ -383,14 +383,16 @@ class FirstSendController extends Notifier<FirstSendState> {
         held: true,
       );
 
-  /// The refusal to show: a drain for an update and Claude Code's two switch
-  /// refusals by their code (the screen says them in the user's language),
+  /// The refusal to show: a drain for an update and the two switch refusals of
+  /// an installed program by their code (the screen says them in the user's language),
   /// anything else as the Gateway said it.
   static String _reason(PircException error) {
     const byCode = {
       updateDrainingError,
       'claude_code_disabled',
       'claude_code_work_only',
+      'antigravity_disabled',
+      'antigravity_work_only',
     };
     return error is ApiError && byCode.contains(error.code)
         ? error.code

@@ -26,7 +26,7 @@ const approvalLabelInput = 'Input';
 const approvalLabelScript = 'Script';
 const approvalLabelCommand = 'Command';
 
-/// A file read, which only Claude Code's approval questions name
+/// A file read, which only the approval questions of installed programs name
 /// (`crates/pirc-agent/src/claude_code/adapter.rs`).
 const approvalLabelFileRead = 'File read';
 
@@ -64,3 +64,50 @@ const claudeCodeRequestFailedError = "Claude Code's request failed.";
 const claudeCodeLimitReachedText = "Claude Code's usage limit is reached.";
 const claudeCodeLimitCloseText = 'Claude Code is close to its usage limit.';
 final claudeCodeResets = RegExp(r'^ It resets at (.+)\.$');
+
+/// The kinds of action only Antigravity's approval questions name
+/// (`crates/pirc-agent/src/antigravity/adapter.rs`).
+const approvalLabelWebSearch = 'Web search';
+const approvalLabelTask = 'Background task';
+const approvalLabelPlan = 'Plan';
+
+/// The reasons of Antigravity's approval questions; the one with a trailing
+/// space is followed by a path.
+const antigravityRunReason = 'Antigravity asks to run a command';
+const antigravityChangeReason = 'Antigravity asks to change ';
+const antigravityChangeFileReason = 'Antigravity asks to change a file';
+const antigravityReadReason = 'Antigravity asks to read a file';
+const antigravitySearchReason = 'Antigravity asks to search the web';
+const antigravityTaskReason =
+    'Antigravity asks to control a command it started';
+const antigravityPlanReason = 'Antigravity asks to update its plan';
+
+/// The question asked before a new session replaces a lost one.
+const antigravityNewSessionTitle = 'Start a new Antigravity session?';
+const antigravityNewSessionMessage =
+    'Antigravity no longer has the transcript of this conversation, so it '
+    'cannot continue where it left off. The history in pirc stays, but a new '
+    'session will not remember it.';
+
+/// Antigravity's notices and failures with fixed words. The sign-in one is
+/// followed by the node's command.
+const antigravityNoNewSessionError =
+    'Antigravity no longer has the transcript of this conversation, and no new '
+    'session was started.';
+const antigravitySignedOutError =
+    'Antigravity is not signed in on this node, or its sign-in expired. Sign '
+    'in in a terminal on the node: ';
+const antigravityEndedCommandNotice =
+    'pirc ended a command Antigravity left running: it keeps none between '
+    'messages.';
+const antigravityCutOffNotice =
+    "Antigravity's answer was cut off at its limit.";
+
+/// "pirc refused Antigravity's {name}: {why}." and its reasons.
+final antigravityRefusedNotice = RegExp(
+  r"^pirc refused Antigravity's (.+?): (.+)\.$",
+);
+const antigravityRefusedSettings =
+    'it would change settings Antigravity loads without asking';
+const antigravityRefusedUnoffered = 'Antigravity conversations do not offer it';
+const antigravityRefusedMode = "this workspace's mode does not allow it";

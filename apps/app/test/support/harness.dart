@@ -60,6 +60,10 @@ Map<String, Object?> capabilitiesJson({
   /// version 1); the switch itself is `GET /api/claude-code`.
   bool claudeCode = false,
 
+  /// The Gateway has Antigravity conversations (`features.antigravity`,
+  /// version 1); the switch itself is `GET /api/antigravity`.
+  bool antigravity = false,
+
   /// The Gateway lists its waiting confirmations
   /// (`features.pendingProposals`, version 1).
   bool pendingProposals = false,
@@ -87,6 +91,8 @@ Map<String, Object?> capabilitiesJson({
       },
     if (claudeCode)
       'claudeCode': {'supported': true, 'enabled': false, 'version': 1},
+    if (antigravity)
+      'antigravity': {'supported': true, 'enabled': false, 'version': 1},
     if (pendingProposals)
       'pendingProposals': {'supported': true, 'enabled': true, 'version': 1},
     'environmentSwitching': {
