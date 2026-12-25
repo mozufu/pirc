@@ -2511,10 +2511,10 @@ async fn partial_output_and_no_retries_never_fall_back() {
         .await;
 }
 
-/// Thinking or a tool call in an error reply is visible output: it is not
-/// retried or replaced by a fallback, and no tool call is executed.
-#[tokio::test]
-async fn error_with_visible_output_is_not_retried_or_replaced() {
+/// A reply that broke off while thinking or in a tool call, before any text,
+/// is retried and then taken over by the fallback; its call never runs.
+#[tokio::test(start_paused = true)]
+async fn a_reply_that_broke_off_before_any_text_is_retried_and_falls_back() {
     for content in [
         vec![AssistantContent::Thinking {
             thinking: "partial".to_owned(),
@@ -2525,12 +2525,18 @@ async fn error_with_visible_output_is_not_retried_or_replaced() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
-        let run = ScriptedRun::scripted(vec![
+        let broken = || {
             ScriptedReply::ErrorWithContent(
-                content,
+                content.clone(),
                 "Model provider request failed (HTTP 503).".to_owned(),
-            ),
-            ScriptedReply::Reply(vec![reply_text("Unused.")], StopReason::Stop),
+            )
+        };
+        let run = ScriptedRun::scripted(vec![
+            broken(),
+            broken(),
+            broken(),
+            broken(),
+            ScriptedReply::Reply(vec![reply_text("Done.")], StopReason::Stop),
         ])
         .with_models(&["main", "backup"]);
         tokio::task::LocalSet::new()
@@ -2538,14 +2544,31 @@ async fn error_with_visible_output_is_not_retried_or_replaced() {
                 let agent = run.agent(dir.path(), config);
                 set_role_models(&agent, &["fake/main", "fake/backup"]);
                 run_prompt(&agent, "Work").await;
-                assert_eq!(*run.stream.model_requests.borrow(), ["fake/main"]);
-                assert!(model_changes(&agent).is_empty());
+                assert_eq!(
+                    *run.stream.model_requests.borrow(),
+                    [
+                        "fake/main",
+                        "fake/main",
+                        "fake/main",
+                        "fake/main",
+                        "fake/backup",
+                    ]
+                );
+                let messages = agent.all_messages();
                 assert!(
-                    !agent
-                        .all_messages()
+                    !messages
                         .iter()
                         .any(|message| matches!(message, Message::ToolResult { .. }))
                 );
+                // Only the answer is kept, not the attempts before it.
+                let replies: Vec<_> = messages
+                    .iter()
+                    .filter_map(|message| match message {
+                        Message::Assistant(reply) => Some(reply.stop_reason),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(replies, [StopReason::Stop]);
             })
             .await;
     }
