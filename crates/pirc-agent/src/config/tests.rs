@@ -896,14 +896,14 @@ fn session_settings_prefer_the_latest_recorded_change() {
 fn the_compaction_percent_is_clamped_to_the_offered_range() {
     let mut config = crate::tools::testing::config("/tmp", json!({}));
     for (sent, used) in [
-        (None, 80),
-        (Some(0), 50),
-        (Some(49), 50),
-        (Some(50), 50),
-        (Some(70), 70),
-        (Some(95), 95),
-        (Some(96), 95),
-        (Some(u64::MAX), 95),
+        (None, None),
+        (Some(0), Some(25)),
+        (Some(24), Some(25)),
+        (Some(25), Some(25)),
+        (Some(80), Some(80)),
+        (Some(95), Some(95)),
+        (Some(96), Some(95)),
+        (Some(u64::MAX), Some(95)),
     ] {
         config.models.compaction_percent = sent;
         assert_eq!(config.compaction_percent(), used, "{sent:?}");

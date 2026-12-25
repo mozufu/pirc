@@ -175,17 +175,21 @@ fn local() -> tokio::task::LocalSet {
 
 #[test]
 fn the_compaction_point_is_the_percentage_capped_by_the_input_limit() {
-    for (window, at_50, at_80, at_95) in [
-        (1_000_000, 500_000, 800_000, 950_000),
-        (272_000, 136_000, 217_600, 255_616),
-        (128_000, 64_000, 102_400, 111_616),
-        (8_192, 4_096, 6_144, 6_144),
+    // Automatic is 80%, and never past 400,000 tokens; a chosen 80% is.
+    for (window, at_25, at_80, at_95, automatic) in [
+        (2_000_000, 500_000, 1_600_000, 1_900_000, 400_000),
+        (1_048_576, 262_144, 838_860, 996_147, 400_000),
+        (1_000_000, 250_000, 800_000, 950_000, 400_000),
+        (500_000, 125_000, 400_000, 475_000, 400_000),
+        (400_000, 100_000, 320_000, 380_000, 320_000),
+        (128_000, 32_000, 102_400, 111_616, 102_400),
+        (8_192, 2_048, 6_144, 6_144, 6_144),
     ] {
         for (percent, expected) in [
-            (Some(50), at_50),
+            (Some(25), at_25),
             (Some(80), at_80),
             (Some(95), at_95),
-            (None, at_80),
+            (None, automatic),
         ] {
             let session = Session::new(window, percent, json!({}));
             assert_eq!(
@@ -197,7 +201,7 @@ fn the_compaction_point_is_the_percentage_capped_by_the_input_limit() {
     }
     // No window is large enough to overflow.
     assert_eq!(
-        crate::compaction::compaction_point(u64::MAX, 95, u64::MAX),
+        crate::compaction::compaction_point(u64::MAX, Some(95), u64::MAX),
         u64::MAX / 100 * 95 + u64::MAX % 100 * 95 / 100
     );
 }
@@ -231,9 +235,11 @@ async fn a_turn_compacts_once_past_the_point_and_not_before() {
             for (window, percent, point) in [
                 (8_192, Some(50), 4_096),
                 (8_192, None, 6_144),
+                (128_000, Some(25), 32_000),
                 (128_000, Some(50), 64_000),
                 (128_000, None, 102_400),
                 (128_000, Some(95), 111_616),
+                (1_000_000, None, 400_000),
             ] {
                 for past in [false, true] {
                     let session = Session::new(window, percent, json!({}));

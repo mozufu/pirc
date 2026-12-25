@@ -267,9 +267,7 @@ impl App {
         let preferences = crate::agent_preferences::read(&self.config.state_dir);
         let language = preferences.question_language;
         models.question_language = (language != Default::default()).then_some(language);
-        let percent = preferences.compaction_percent;
-        models.compaction_percent =
-            (percent != pirc_protocol::COMPACTION_PERCENT_DEFAULT).then_some(percent);
+        models.compaction_percent = preferences.compaction_percent;
         serde_json::to_value(models).unwrap_or_default()
     }
 

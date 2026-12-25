@@ -4,7 +4,10 @@
 
 use std::rc::Rc;
 
-use pirc_protocol::{AssistantMessage, Message, StopReason, ToolChoice};
+use pirc_protocol::{
+    AssistantMessage, COMPACTION_AUTO_PERCENT, COMPACTION_AUTO_TOKENS, Message, StopReason,
+    ToolChoice,
+};
 use serde_json::{Map, Value, json};
 
 use crate::agent::{Agent, StreamOptions};
@@ -322,13 +325,21 @@ pub fn main_budget(
     }
 }
 
-/// Where automatic compaction comes: `percent` of the window, or the largest
-/// request that may still be sent when that is smaller. It only decides when
-/// to compact; [`Budget::input`] alone decides what is refused.
-pub fn compaction_point(window: u64, percent: u64, input_limit: u64) -> u64 {
+/// Where automatic compaction comes: the chosen `percent` of the window, or
+/// without a choice [`COMPACTION_AUTO_PERCENT`] of it and at most
+/// [`COMPACTION_AUTO_TOKENS`]; or the largest request that may still be sent
+/// when that is smaller. It only decides when to compact; [`Budget::input`]
+/// alone decides what is refused. The app shows the same number
+/// (`compactionTokens` in `packages/pirc_client`).
+pub fn compaction_point(window: u64, percent: Option<u64>, input_limit: u64) -> u64 {
     // Divided first, so that no window can overflow.
-    let share = window / 100 * percent + window % 100 * percent / 100;
-    share.min(input_limit)
+    let share = |percent: u64| window / 100 * percent + window % 100 * percent / 100;
+    percent
+        .map_or_else(
+            || share(COMPACTION_AUTO_PERCENT).min(COMPACTION_AUTO_TOKENS),
+            share,
+        )
+        .min(input_limit)
 }
 
 /// Whether the conversation has gained less than a tenth of the window since

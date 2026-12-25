@@ -14,8 +14,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
 use pirc_protocol::{
-    COMPACTION_PERCENT_DEFAULT, COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN,
-    COMPACTION_PERCENT_STEP, QuestionLanguage,
+    COMPACTION_PERCENT_MAX, COMPACTION_PERCENT_MIN, COMPACTION_PERCENT_STEP, QuestionLanguage,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -26,22 +25,14 @@ use crate::error::{ApiError, ApiResult};
 const FILE: &str = "agent-preferences.json";
 
 /// The file, and the answer of both routes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
     pub question_language: QuestionLanguage,
     /// How full a model's context window gets before a conversation is
-    /// compacted, in percent.
-    pub compaction_percent: u64,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            question_language: QuestionLanguage::default(),
-            compaction_percent: COMPACTION_PERCENT_DEFAULT,
-        }
-    }
+    /// compacted, in percent; `None` (`null`) is automatic, a point of its own
+    /// for each model.
+    pub compaction_percent: Option<u64>,
 }
 
 /// Serializes changes, so the last one saved is the last one nodes are told.
@@ -79,10 +70,12 @@ pub fn read(state_dir: &Path) -> Preferences {
             Err(_) => unreadable("questionLanguage"),
         }
     }
-    if let Some(value) = saved.get("compactionPercent") {
-        match value.as_u64().filter(|percent| offered(*percent)) {
-            Some(percent) => preferences.compaction_percent = percent,
-            None => unreadable("compactionPercent"),
+    if let Some(value) = saved.get("compactionPercent")
+        && !value.is_null()
+    {
+        preferences.compaction_percent = value.as_u64().filter(|percent| offered(*percent));
+        if preferences.compaction_percent.is_none() {
+            unreadable("compactionPercent");
         }
     }
     preferences
@@ -121,11 +114,13 @@ async fn show(State(app): State<AppState>) -> axum::Json<serde_json::Value> {
 struct Change {
     #[serde(default, deserialize_with = "sent")]
     question_language: Option<QuestionLanguage>,
+    /// `null` goes back to automatic.
     #[serde(default, deserialize_with = "sent")]
-    compaction_percent: Option<u64>,
+    compaction_percent: Option<Option<u64>>,
 }
 
-/// A field that is in the body holds a value: `null` is refused.
+/// Tells a field that is in the body from one left out. `null` is refused
+/// unless it is a value of `T`.
 fn sent<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
@@ -140,6 +135,7 @@ async fn change(
     if (change.question_language.is_none() && change.compaction_percent.is_none())
         || change
             .compaction_percent
+            .flatten()
             .is_some_and(|percent| !offered(percent))
     {
         return Err(ApiError::invalid_input());
@@ -183,15 +179,15 @@ mod tests {
     async fn the_question_language_is_saved_and_sent_with_the_catalog() {
         let (app, _dir) = app_with_models(json!({}));
         let get = || call(&app, "GET", PATH, Some("alice"), None, None);
-        assert_eq!(get().await, (200, both("conversation", 80)));
+        assert_eq!(get().await, (200, both("conversation", None)));
         // The default is not sent, so a catalog is as before the setting.
         assert!(app.public_models().get("questionLanguage").is_none());
 
         for language in ["zh-Hant", "en"] {
             // What an app that knows the language alone sends.
             let change = json!({ "questionLanguage": language });
-            assert_eq!(put(&app, change).await, (200, both(language, 80)));
-            assert_eq!(get().await, (200, both(language, 80)));
+            assert_eq!(put(&app, change).await, (200, both(language, None)));
+            assert_eq!(get().await, (200, both(language, None)));
             assert_eq!(app.public_models()["questionLanguage"], language);
         }
         for bad in [
@@ -202,7 +198,7 @@ mod tests {
         ] {
             assert_eq!(put(&app, bad.clone()).await.0, 400, "{bad}");
         }
-        assert_eq!(get().await.1, both("en", 80));
+        assert_eq!(get().await.1, both("en", None));
         assert_eq!(
             put(&app, json!({ "questionLanguage": "conversation" }))
                 .await
@@ -212,7 +208,7 @@ mod tests {
         assert!(app.public_models().get("questionLanguage").is_none());
     }
 
-    fn both(language: &str, percent: u64) -> Value {
+    fn both(language: &str, percent: Option<u64>) -> Value {
         json!({ "questionLanguage": language, "compactionPercent": percent })
     }
 
@@ -222,27 +218,31 @@ mod tests {
         assert!(app.public_models().get("compactionPercent").is_none());
         assert_eq!(put(&app, json!({ "questionLanguage": "en" })).await.0, 200);
 
-        for percent in (50..=95).step_by(5) {
+        for percent in (25..=95).step_by(5) {
             let change = json!({ "compactionPercent": percent });
-            assert_eq!(put(&app, change).await, (200, both("en", percent)));
-            assert_eq!(read(&app.config.state_dir).compaction_percent, percent);
+            assert_eq!(put(&app, change).await, (200, both("en", Some(percent))));
+            assert_eq!(
+                read(&app.config.state_dir).compaction_percent,
+                Some(percent)
+            );
             let sent = app.public_models();
             assert_eq!(sent["questionLanguage"], "en");
-            match percent {
-                80 => assert!(sent.get("compactionPercent").is_none()),
-                _ => assert_eq!(sent["compactionPercent"], percent),
-            }
+            // Every choice is sent, 80 too: it is not what automatic does on a
+            // large window.
+            assert_eq!(sent["compactionPercent"], percent);
         }
         // A change of the language keeps the percentage, and both can be sent.
         assert_eq!(
             put(&app, json!({ "questionLanguage": "zh-Hant" })).await,
-            (200, both("zh-Hant", 95))
+            (200, both("zh-Hant", Some(95)))
         );
-        assert_eq!(put(&app, both("en", 60)).await, (200, both("en", 60)));
+        let chosen = both("en", Some(60));
+        assert_eq!(put(&app, chosen.clone()).await, (200, chosen));
         for bad in [
             json!(0),
-            json!(45),
-            json!(49),
+            json!(20),
+            json!(24),
+            json!(26),
             json!(51),
             json!(82),
             json!(96),
@@ -250,15 +250,23 @@ mod tests {
             json!(-80),
             json!(80.5),
             json!("80"),
-            json!(null),
+            json!("auto"),
         ] {
             let change = json!({ "compactionPercent": bad });
             assert_eq!(put(&app, change.clone()).await.0, 400, "{change}");
         }
-        assert_eq!(read(&app.config.state_dir), read_as("en", 60));
+        assert_eq!(read(&app.config.state_dir), read_as("en", Some(60)));
+
+        // Back to automatic, which a node learns from the field's absence.
+        assert_eq!(
+            put(&app, json!({ "compactionPercent": null })).await,
+            (200, both("en", None))
+        );
+        assert_eq!(read(&app.config.state_dir), read_as("en", None));
+        assert!(app.public_models().get("compactionPercent").is_none());
     }
 
-    fn read_as(language: &str, percent: u64) -> Preferences {
+    fn read_as(language: &str, percent: Option<u64>) -> Preferences {
         Preferences {
             question_language: serde_json::from_value(json!(language)).unwrap(),
             compaction_percent: percent,
@@ -277,6 +285,8 @@ mod tests {
             "[]",
             r#"{"questionLanguage":"fr"}"#,
             r#"{"compactionPercent":42}"#,
+            r#"{"compactionPercent":20}"#,
+            r#"{"compactionPercent":null}"#,
             r#"{"compactionPercent":"70"}"#,
         ] {
             fs::write(&file, text).unwrap();
@@ -289,14 +299,14 @@ mod tests {
         // A file saved before the percentage, and one bad value beside a good
         // one.
         for (text, expected) in [
-            (r#"{"questionLanguage":"en"}"#, read_as("en", 80)),
+            (r#"{"questionLanguage":"en"}"#, read_as("en", None)),
             (
                 r#"{"questionLanguage":"en","compactionPercent":99}"#,
-                read_as("en", 80),
+                read_as("en", None),
             ),
             (
                 r#"{"questionLanguage":"fr","compactionPercent":65}"#,
-                read_as("conversation", 65),
+                read_as("conversation", Some(65)),
             ),
         ] {
             fs::write(&file, text).unwrap();

@@ -29,9 +29,10 @@ pub struct Models {
     )]
     pub question_language: Option<QuestionLanguage>,
     /// The owner's choice of how full a model's context window gets before a
-    /// conversation is compacted, in percent. Sent like the language: absent
-    /// for [`COMPACTION_PERCENT_DEFAULT`], and from a gateway without the
-    /// setting. A node clamps it to the allowed range.
+    /// conversation is compacted, in percent. Absent when the owner has chosen
+    /// none, and from a gateway without the setting: each model then has its
+    /// own automatic point ([`COMPACTION_AUTO_PERCENT`], at most
+    /// [`COMPACTION_AUTO_TOKENS`]). A node clamps it to the allowed range.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -41,11 +42,16 @@ pub struct Models {
 }
 
 /// The lowest and highest share of the context window the owner can choose,
-/// the step between two choices, and the share used without a choice.
-pub const COMPACTION_PERCENT_MIN: u64 = 50;
+/// and the step between two choices.
+pub const COMPACTION_PERCENT_MIN: u64 = 25;
 pub const COMPACTION_PERCENT_MAX: u64 = 95;
 pub const COMPACTION_PERCENT_STEP: u64 = 5;
-pub const COMPACTION_PERCENT_DEFAULT: u64 = 80;
+
+/// Without a choice, a conversation is compacted at this share of the window,
+/// or at this many tokens when that is earlier: attention suffers in a very
+/// long context, however large the window is.
+pub const COMPACTION_AUTO_PERCENT: u64 = 80;
+pub const COMPACTION_AUTO_TOKENS: u64 = 400_000;
 
 /// Anything but a whole number reads as absent, not as a broken catalog.
 fn whole_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
