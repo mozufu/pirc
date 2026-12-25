@@ -148,10 +148,12 @@ pub(super) fn refreshed(mut record: Credentials, tokens: &Tokens) -> Credentials
 }
 
 /// `record` without its session: the client stays registered for the next
-/// sign-in.
+/// sign-in, which starts without the ID token, as OpenAI asks after a
+/// sign-out.
 pub(super) fn signed_out(record: &Credentials) -> Credentials {
     let mut kept = unsigned(host_id(record).unwrap_or_default());
-    if let Some(registration) = registration(record) {
+    if let Some(mut registration) = registration(record) {
+        registration.id_token = None;
         keep_registration(&mut kept, &registration);
     }
     kept
@@ -342,7 +344,13 @@ mod tests {
         assert!(!signed_in(&kept) && !ended(&kept));
         assert_eq!(client_id(&kept), Some("oaiapp_1"));
         assert_eq!(host_id(&kept), Some("urn:uuid:x"));
-        assert_eq!(registration(&kept), Some(signed.registration));
+        assert_eq!(
+            registration(&kept),
+            Some(Registration {
+                id_token: None,
+                ..signed.registration
+            })
+        );
         assert_eq!(kept["access"], NO_TOKEN);
         assert!(provider(&kept, "https://api.example/v1").is_none());
         let over = after_end(record);

@@ -82,7 +82,7 @@ The flow is OpenAI's [Sign in with ChatGPT for open-source apps](https://develop
 - Requests are built field by field for `POST /v1/responses`, with `store: false` and `stream: true`, and succeed only on `response.completed`. The route has no retries of its own.
 - Models are those of `GET /v1/models` with `visibility: "list"` that the built-in catalog knows.
 
-**Storage.** The account is `oauth["openai-chatgpt"]` in `settings.json`: tokens, expiry, issued client ID, host identifier, ID token, subject, granted scope, model list and reply detail. Signed out, `access` and `refresh` hold a placeholder, because an earlier Gateway requires both of every account and ignores accounts it does not know. The provider it serves is still `oauth:openai-codex`.
+**Storage.** The account is `oauth["openai-chatgpt"]` in `settings.json`: tokens, expiry, issued client ID, host identifier, ID token, subject, granted scope, model list and reply detail. Signed out, `access` and `refresh` hold a placeholder, because an earlier Gateway requires both of every account and ignores accounts it does not know; the ID token is gone too, so that the next sign-in sends no hint of the account. The provider it serves is still `oauth:openai-codex`.
 
 **Earlier sign-ins.** A record `oauth["openai-codex"]` made before this flow is refreshed and used as before (`crates/pirc-llm/src/codex.rs`, the Codex backend and its account header) until a new sign-in replaces it. That path is separate so that it can be removed.
 
