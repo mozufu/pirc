@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../platform/links.dart';
+import '../diagnostics/diagnostics.dart';
 import 'connection.dart';
 
 /// A Gateway origin: http(s), a host, no user, path, query or fragment.
@@ -217,7 +218,10 @@ class PairingController extends Notifier<PairingState> {
     _submitting = true;
     state = const PairingState(PairingPhase.checking);
     final transport = ref.read(transportFactoryProvider)(
-      TransportConfig(baseUri: link.gateway),
+      TransportConfig(
+        baseUri: link.gateway,
+        observer: ref.read(diagnosticsProvider),
+      ),
       StaticTokenStore(link.token),
     );
     try {

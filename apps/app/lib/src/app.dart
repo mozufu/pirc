@@ -13,6 +13,7 @@ import 'connection/connection_screens.dart';
 import 'connection/hints.dart';
 import 'connection/pairing.dart';
 import 'connection/rotation.dart';
+import 'diagnostics/diagnostics_recorder.dart';
 import 'diagnostics/startup_timings.dart';
 import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
 import 'first_run/first_run.dart';
@@ -57,6 +58,8 @@ class PircApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Records what happens for "Export diagnostics" (Settings → About).
+    ref.watch(diagnosticsRecorderProvider);
     // Keeps the hint socket open while the app runs.
     ref.watch(hintsProvider);
     // Times the first content of each list (Settings → About).

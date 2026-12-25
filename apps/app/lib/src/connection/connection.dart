@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../cache/snapshot_reads.dart';
 import '../cache/snapshot_store.dart';
+import '../diagnostics/diagnostics.dart';
 import '../document_host.dart' if (dart.library.io) '../document_host_io.dart';
 import '../platform/media.dart';
 import '../platform/push.dart';
@@ -199,7 +200,11 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     if (saved == null) return null;
     final (gateway, tokens, _) = saved;
     final transport = ref.read(transportFactoryProvider)(
-      TransportConfig(baseUri: gateway, account: () => null),
+      TransportConfig(
+        baseUri: gateway,
+        account: () => null,
+        observer: ref.read(diagnosticsProvider),
+      ),
       tokens,
     );
     try {
@@ -242,6 +247,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
         baseUri: gateway,
         account: () => _account,
         managementGrant: () => ref.read(managementGrantProvider),
+        observer: ref.read(diagnosticsProvider),
       ),
       tokens,
     );

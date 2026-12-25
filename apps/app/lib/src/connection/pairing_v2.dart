@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import '../format.dart';
 import '../platform/links.dart';
 import '../settings/management_access.dart';
+import '../diagnostics/diagnostics.dart';
 import 'connection.dart';
 import 'pairing.dart';
 
@@ -218,7 +219,10 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     state = PairingV2State(PairingV2Phase.creating, deviceName: name);
     // No token store: these routes refuse an Authorization header.
     final transport = ref.read(transportFactoryProvider)(
-      TransportConfig(baseUri: gateway),
+      TransportConfig(
+        baseUri: gateway,
+        observer: ref.read(diagnosticsProvider),
+      ),
       const StaticTokenStore(null),
     );
     final api = ApiClient(transport);

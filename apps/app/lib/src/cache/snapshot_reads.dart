@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/storage.dart';
+import '../diagnostics/diagnostics.dart';
 import '../format.dart' show clockProvider;
 import '../settings/settings_widgets.dart' show appVersion;
 import 'snapshot_backend.dart';
@@ -135,6 +136,8 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
       if (ref.read(isWebProvider)) {
         purgeStoredDrafts(ref.read(sharedPreferencesProvider));
       }
+      // Another account or Gateway: the diagnostic record goes too.
+      unawaited(ref.read(diagnosticsProvider).clear());
       if (previous.gateway != scope.gateway) {
         unawaited(store.clearGateway(previous.gateway));
       } else {
@@ -152,6 +155,8 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
   /// The sign-in or pairing ended (sign-out, unpair, a refused token): what
   /// was saved for that Gateway goes, and so does the identity.
   Future<void> ended() async {
+    // The diagnostic record goes with the saved content.
+    unawaited(ref.read(diagnosticsProvider).clear());
     final previous = state;
     final prefs = _prefs;
     if (prefs != null && ref.read(isWebProvider)) {
@@ -375,7 +380,8 @@ String readKey(ApiRequest request) {
 /// An [ApiClient] that answers from [saved], for the parsers of the API
 /// classes to read a saved list exactly as they read the Gateway's.
 ApiClient replayApi(Object? saved, TransportConfig config) =>
-    ApiClient(ReplayTransport(saved, config));
+    // What is replayed was never asked of the Gateway: it is not recorded.
+    ApiClient(ReplayTransport(saved, config.unobserved));
 
 /// The saved answer of [key] read through [read], marked as saved; null when
 /// there is none or it does not fit what [read] asks now. [api] is the

@@ -7,6 +7,8 @@ import 'src/app.dart';
 import 'src/build_variant.dart';
 import 'src/cache/snapshot_reads.dart';
 import 'src/connection/storage.dart';
+import 'src/diagnostics/diagnostic_storage.dart';
+import 'src/diagnostics/diagnostics.dart';
 import 'src/diagnostics/startup_timings.dart';
 
 Future<void> main() async {
@@ -14,6 +16,8 @@ Future<void> main() async {
   launchClock.start();
   resolveBuildVariant();
   WidgetsFlutterBinding.ensureInitialized();
+  // Before anything else can fail, so a failing start is in the record.
+  final diagnostics = Diagnostics()..installErrorHooks();
   installRenderer();
   // Android 12+ reports AVIF support (M8 step 7); elsewhere this does nothing.
   await NativeRasterImages.loadCapabilities();
@@ -21,6 +25,7 @@ Future<void> main() async {
   // Where saved answers are kept (files, or IndexedDB on the Web); null
   // keeps them in memory.
   final snapshots = await openSnapshotBackend();
+  final diagnosticStorage = await openDiagnosticStorage();
   runApp(
     ProviderScope(
       // Lists read again on hints and offer "Try again"; no timed retries.
@@ -28,6 +33,8 @@ Future<void> main() async {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
         persistentSnapshotBackendProvider.overrideWithValue(snapshots),
+        diagnosticsInstanceProvider.overrideWithValue(diagnostics),
+        diagnosticStorageProvider.overrideWithValue(diagnosticStorage),
       ],
       child: const PircApp(),
     ),
