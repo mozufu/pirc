@@ -819,7 +819,7 @@ expression: t.into_value()
         "failureReason": null,
         "id": "run_<uuid:3>",
         "startedAt": "<epoch-ms>",
-        "status": "succeeded"
+        "status": "interrupted"
       },
       "runnerState": "ready",
       "sandbox": {
