@@ -149,6 +149,10 @@ linked() { # label
     *)
       fail "$1: the chat node is not linked (${body:-no answer})"
       compose logs --tail 20 gateway chat
+      # Why a container is not up: its state, and what the daemon says.
+      compose ps -aq | xargs -r docker inspect --format \
+        '{{.Name}} {{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} started={{.State.StartedAt}} finished={{.State.FinishedAt}} {{.State.Error}}'
+      sudo -n journalctl -u docker --no-pager --since '-3 min' 2> /dev/null | tail -n 40 || true
       ;;
   esac
 }
@@ -251,6 +255,14 @@ if compose exec -T gateway test ! -e "$chat_log" && compose exec -T chat test ! 
   pass "logs: neither service sees the other's log"
 else
   fail "logs: a service sees the other's log"
+fi
+updater_log=/var/lib/pirc/updater/logs/updater.jsonl
+modes=$(compose exec -T updater stat -c %a "${updater_log%/*}" "$updater_log" || true)
+compose exec -T updater cat "$updater_log" > "$work/fresh.updater.jsonl" || true
+if [ "$modes" = $'700\n600' ] && json_lines "$work/fresh.updater.jsonl"; then
+  pass "logs: updater writes JSON lines to $updater_log (0600, directory 0700)"
+else
+  fail "logs: updater has no log of JSON lines at $updater_log with modes 700 and 600 (${modes:-none})"
 fi
 # The documented copy, from a stopped container too.
 compose stop chat 2>&1 | tail -n 1
@@ -531,6 +543,13 @@ if logs_extend before-killed during-killed && logs_extend during-killed after-ki
   pass "logs: the lines of an update that was put back, and those before it, are still there"
 else
   fail "logs: lines were lost when the interrupted update was put back"
+fi
+compose exec -T updater cat "$updater_log" > "$work/after.updater.jsonl" || true
+if extends "$work/after.updater.jsonl" "$work/fresh.updater.jsonl" &&
+  json_lines "$work/after.updater.jsonl"; then
+  pass "logs: the updater's file has the lines of the runs by hand"
+else
+  fail "logs: the updater's file has no lines of the runs by hand"
 fi
 
 keep_logs before-update || true

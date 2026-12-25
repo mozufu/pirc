@@ -163,6 +163,9 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
     read_only: true
+    environment:
+      # updater.jsonl, besides the journal in the same volume.
+      PIRC_LOG_DIR: /var/lib/pirc/updater/logs
     # SQLite's temporary files while it copies a database for a backup.
     tmpfs: ['/tmp:mode=1777']
     volumes:

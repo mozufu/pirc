@@ -304,14 +304,14 @@ The state is in two named volumes, `pirc_gateway` and `pirc_chat`; the Web servi
 
 pirc's lines are in two places:
 
-| Log                                       | Holds                                              | Size at most                           | Stays when the container is recreated |
-| ----------------------------------------- | -------------------------------------------------- | -------------------------------------- | ------------------------------------- |
-| Container log (`docker compose logs`)     | what a service writes to its output, every service | five files of 10 MB for each container | no                                    |
-| Log files (`gateway.jsonl`, `node.jsonl`) | the Gateway's and the chat node's lines, as JSON   | five files of 10 MiB for each of them  | yes                                   |
+| Log                                                        | Holds                                                           | Size at most                           | Stays when the container is recreated |
+| ---------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |
+| Container log (`docker compose logs`)                      | what a service writes to its output, every service              | five files of 10 MB for each container | no                                    |
+| Log files (`gateway.jsonl`, `node.jsonl`, `updater.jsonl`) | the Gateway's, the chat node's and the updater's lines, as JSON | five files of 10 MiB for each of them  | yes                                   |
 
 A container log goes with its container, and an update, a rollback, an `up` after a changed setting and `docker compose down` all recreate or remove containers. To follow a problem across an update, read the log files. If a service stops as soon as it starts, read its container log too.
 
-The log files are in `logs/` in the service's state volume, which `compose.yaml` names in `PIRC_LOG_DIR`: `/var/lib/pirc/gateway/logs/` in `gateway` and `/var/lib/pirc/chat/logs/` in `chat`. The directory is `0700` and the files are `0600`, owned by the services' user. Each service sees only its own, and the chat node's are inside its state directory, which is closed to agents. The updater's backup does not include them, so a rollback leaves them as they are. `docker compose down -v` deletes them with the state, and a backup or restore of a whole volume ([Backup and recovery](backup-and-recovery.md)) includes them.
+The log files are in `logs/` in the service's state volume, which `compose.yaml` names in `PIRC_LOG_DIR`: `/var/lib/pirc/gateway/logs/` in `gateway`, `/var/lib/pirc/chat/logs/` in `chat` and `/var/lib/pirc/updater/logs/` in `updater`. The directory is `0700` and the files are `0600`, owned by the service's user. Each service sees only its own, and the chat node's are inside its state directory, which is closed to agents. The updater's backup does not include them, so a rollback leaves them as they are. `docker compose down -v` deletes them with the state, and a backup or restore of a whole volume ([Backup and recovery](backup-and-recovery.md)) includes them.
 
 ### Reading and copying them
 
@@ -321,6 +321,7 @@ From the install directory:
 docker compose --env-file pirc-images.env logs --timestamps gateway chat
 docker compose --env-file pirc-images.env exec gateway tail -n 200 /var/lib/pirc/gateway/logs/gateway.jsonl
 docker compose --env-file pirc-images.env exec chat tail -n 200 /var/lib/pirc/chat/logs/node.jsonl
+docker compose --env-file pirc-images.env exec updater tail -n 200 /var/lib/pirc/updater/logs/updater.jsonl
 ```
 
 Older lines are in the other files of the same directory. To copy everything out:
@@ -330,6 +331,7 @@ out="$HOME/pirc-logs-$(date +%Y%m%d-%H%M%S)"
 mkdir -m 0700 "$out"
 docker compose --env-file pirc-images.env cp gateway:/var/lib/pirc/gateway/logs "$out/gateway"
 docker compose --env-file pirc-images.env cp chat:/var/lib/pirc/chat/logs "$out/chat"
+docker compose --env-file pirc-images.env cp updater:/var/lib/pirc/updater/logs "$out/updater"
 docker compose --env-file pirc-images.env cp updater:/var/lib/pirc/updater/journal "$out/updater-journal"
 docker compose --env-file pirc-images.env logs --no-color --timestamps > "$out/containers.log"
 ```
@@ -343,19 +345,18 @@ Do this when pirc is idle, since replies in progress end:
 ```sh
 docker compose --env-file pirc-images.env exec gateway rm -rf /var/lib/pirc/gateway/logs
 docker compose --env-file pirc-images.env exec chat rm -rf /var/lib/pirc/chat/logs
+docker compose --env-file pirc-images.env exec updater rm -rf /var/lib/pirc/updater/logs
 docker compose --env-file pirc-images.env up -d --force-recreate gateway chat web updater
 ```
 
-The first two commands delete the log files. The last one empties the container logs, and the Gateway and the node make their log directories again as they start. Leave out `web` if the install has no Web service.
+The first three commands delete the log files. The last one empties the container logs, and the services make their log directories again. Leave out `web` if the install has no Web service.
 
 ### The updater and the Web app
 
-Neither writes log files; their lines are in their container logs only.
+- **`updater`:** its container log goes when the updater is recreated, which includes [its own update](#the-updater-itself) after a plan; the container that does that update is removed with its log. What stays is in the volume `pirc_updater` (copied out above): `updater.jsonl`, which has the lines of a run by hand and of that update too, and the journal: for each plan, every state with its time and, for a failure, the reason.
+- **`web`:** it writes no log file. nginx keeps no access log (your proxy logs the requests) and writes warnings and errors to its output. An error line about a request names the address it came from and the request line.
 
-- **`updater`:** its container log goes when the updater is recreated, which includes [its own update](#the-updater-itself) after a plan; the container that does that update is removed with its log. What stays is its journal in the volume `pirc_updater` (copied out above): for each plan, every state with its time and, for a failure, the reason. A run by hand prints to your terminal.
-- **`web`:** nginx keeps no access log (your proxy logs the requests) and writes warnings and errors to its output. An error line about a request names the address it came from and the request line.
-
-To keep these lines too, on a host with systemd's journal, give the service this in place of `logging: *logging`:
+To keep the container logs too, on a host with systemd's journal, give the service this in place of `logging: *logging`:
 
 ```yaml
 logging:
@@ -390,6 +391,8 @@ services:
     logging: *logging
   updater:
     logging: *logging
+    environment:
+      PIRC_LOG_DIR: /var/lib/pirc/updater/logs
 ```
 
 Applying them recreates the containers, so save the current logs first:
