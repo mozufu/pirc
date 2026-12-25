@@ -249,7 +249,7 @@ impl Services {
         Self::start_inner(config, env, Some(sandbox)).await
     }
     async fn start_inner(
-        config: NodeConfig,
+        mut config: NodeConfig,
         env: Env,
         sandbox: Option<Arc<dyn Sandbox>>,
     ) -> Result<Node, String> {
@@ -271,9 +271,10 @@ impl Services {
                 &connection.list_workspaces().map_err(failed)?,
                 &config.modes,
             )?;
-            connection
+            let resolved = connection
                 .sync_workspaces(&config.node_id, &config.workspaces)
                 .map_err(failed)?;
+            config.workspaces = resolved;
             if config.chat() && config.modes.iter().any(|mode| mode.as_str() == "pot") {
                 crate::chat::ensure_pots(&config, &connection).map_err(failed)?;
             }

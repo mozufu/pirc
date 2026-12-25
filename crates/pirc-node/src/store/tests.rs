@@ -404,6 +404,7 @@ fn workspaces_and_role_pin() {
         &[pirc_config::ConfigWorkspace {
             mode: ModeId::new("directory").unwrap(),
             id: "a".into(),
+            id_explicit: true,
             path: "/a".into(),
             display_name: "A".into(),
             defaults: serde_json::json!({ "x": 1 }).as_object().unwrap().clone(),
@@ -788,6 +789,374 @@ fn a_database_from_a_newer_node_is_refused_and_left_untouched() {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(version, newer);
+}
+
+fn configured_workspace(id: &str, path: &str) -> pirc_config::ConfigWorkspace {
+    pirc_config::ConfigWorkspace {
+        mode: ModeId::new("directory").unwrap(),
+        id: id.into(),
+        id_explicit: false,
+        path: path.into(),
+        display_name: path.rsplit('/').next().unwrap_or(path).to_owned(),
+        defaults: Map::new(),
+    }
+}
+
+fn explicit_configured_workspace(id: &str, path: &str) -> pirc_config::ConfigWorkspace {
+    pirc_config::ConfigWorkspace {
+        id_explicit: true,
+        ..configured_workspace(id, path)
+    }
+}
+
+fn listed_at(db: &Connection) -> Vec<(String, String)> {
+    let mut listed: Vec<(String, String)> = db
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .map(|workspace| (workspace.canonical_path, workspace.id))
+        .collect();
+    listed.sort();
+    listed
+}
+
+#[test]
+fn configured_workspace_reorder_keeps_ids_and_sessions_in_their_directory() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.sync_workspaces(
+        "node",
+        &[
+            configured_workspace("workspace-1", "/alpha"),
+            configured_workspace("workspace-2", "/beta"),
+        ],
+    )
+    .unwrap();
+    let session = db
+        .create_session("workspace-1", "/sessions/alpha", "user")
+        .unwrap();
+    // As parsed again after gamma was inserted in front: the default ids
+    // differ from the stored ones.
+    let resolved = db
+        .sync_workspaces(
+            "node",
+            &[
+                configured_workspace("workspace-1", "/gamma"),
+                configured_workspace("workspace-2", "/alpha"),
+                configured_workspace("workspace-3", "/beta"),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        resolved
+            .iter()
+            .map(|workspace| (workspace.path.to_str().unwrap(), workspace.id.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("/gamma", "workspace-3"),
+            ("/alpha", "workspace-1"),
+            ("/beta", "workspace-2"),
+        ]
+    );
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-1".to_owned()),
+            ("/beta".to_owned(), "workspace-2".to_owned()),
+            ("/gamma".to_owned(), "workspace-3".to_owned()),
+        ]
+    );
+    let session = db.get_session(&session.id).unwrap();
+    assert_eq!(session.workspace_id, "workspace-1");
+    assert_eq!(
+        db.get_workspace(&session.workspace_id)
+            .unwrap()
+            .canonical_path,
+        "/alpha"
+    );
+}
+
+#[test]
+fn configured_workspace_removal_keeps_old_ids_and_sessions() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.sync_workspaces(
+        "node",
+        &[
+            configured_workspace("workspace-1", "/alpha"),
+            configured_workspace("workspace-2", "/beta"),
+        ],
+    )
+    .unwrap();
+    let session = db
+        .create_session("workspace-1", "/sessions/alpha", "user")
+        .unwrap();
+    // Removing alpha shifts beta to index 0, where parsing gives it
+    // workspace-1 again.
+    db.sync_workspaces("node", &[configured_workspace("workspace-1", "/beta")])
+        .unwrap();
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-1".to_owned()),
+            ("/beta".to_owned(), "workspace-2".to_owned()),
+        ]
+    );
+    let session = db.get_session(&session.id).unwrap();
+    assert_eq!(session.workspace_id, "workspace-1");
+    assert_eq!(
+        db.get_workspace(&session.workspace_id)
+            .unwrap()
+            .canonical_path,
+        "/alpha"
+    );
+}
+
+#[test]
+fn configured_workspace_keeps_a_web_added_id_for_the_same_path() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.add_workspace(
+        "workspace_web",
+        "node",
+        "Web",
+        "/web",
+        ModeId::new("directory").unwrap(),
+    )
+    .unwrap();
+    db.sync_workspaces("node", &[configured_workspace("workspace-1", "/web")])
+        .unwrap();
+    assert_eq!(
+        listed_at(&db),
+        [("/web".to_owned(), "workspace_web".to_owned())]
+    );
+}
+
+#[test]
+fn explicit_id_conflicting_with_a_stored_path_is_rejected_without_redirecting() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.sync_workspaces(
+        "node",
+        &[
+            configured_workspace("workspace-1", "/alpha"),
+            configured_workspace("workspace-2", "/beta"),
+        ],
+    )
+    .unwrap();
+    let session = db
+        .create_session("workspace-1", "/sessions/alpha", "user")
+        .unwrap();
+    let error = db
+        .sync_workspaces(
+            "node",
+            &[explicit_configured_workspace("workspace-1", "/gamma")],
+        )
+        .unwrap_err();
+    assert!(
+        error.message.contains("PIRC_WORKSPACES[0]"),
+        "{}",
+        error.message
+    );
+    assert!(error.message.contains("workspace-1"), "{}", error.message);
+    assert!(error.message.contains("/alpha"), "{}", error.message);
+    assert!(error.message.contains("/gamma"), "{}", error.message);
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-1".to_owned()),
+            ("/beta".to_owned(), "workspace-2".to_owned()),
+        ]
+    );
+    let session = db.get_session(&session.id).unwrap();
+    assert_eq!(session.workspace_id, "workspace-1");
+    assert_eq!(
+        db.get_workspace(&session.workspace_id)
+            .unwrap()
+            .canonical_path,
+        "/alpha"
+    );
+
+    let error = db
+        .sync_workspaces("node", &[explicit_configured_workspace("alpha", "/alpha")])
+        .unwrap_err();
+    assert!(
+        error.message.contains("PIRC_WORKSPACES[0]"),
+        "{}",
+        error.message
+    );
+    assert!(error.message.contains("alpha"), "{}", error.message);
+    assert!(error.message.contains("workspace-1"), "{}", error.message);
+    assert!(error.message.contains("/alpha"), "{}", error.message);
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-1".to_owned()),
+            ("/beta".to_owned(), "workspace-2".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn configured_workspace_sync_is_atomic_when_a_later_entry_conflicts() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.sync_workspaces(
+        "node",
+        &[
+            configured_workspace("workspace-1", "/alpha"),
+            configured_workspace("workspace-2", "/beta"),
+        ],
+    )
+    .unwrap();
+    let error = db
+        .sync_workspaces(
+            "node",
+            &[
+                configured_workspace("workspace-1", "/gamma"),
+                explicit_configured_workspace("workspace-2", "/delta"),
+            ],
+        )
+        .unwrap_err();
+    assert!(
+        error.message.contains("PIRC_WORKSPACES[1]"),
+        "{}",
+        error.message
+    );
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-1".to_owned()),
+            ("/beta".to_owned(), "workspace-2".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn configured_workspace_duplicate_paths_are_rejected_together() {
+    let db = Db::memory();
+    let db = db.lock();
+    let error = db
+        .sync_workspaces(
+            "node",
+            &[
+                configured_workspace("workspace-1", "/alpha"),
+                configured_workspace("workspace-2", "/alpha"),
+            ],
+        )
+        .unwrap_err();
+    assert!(
+        error.message.contains("PIRC_WORKSPACES[1]"),
+        "{}",
+        error.message
+    );
+    assert!(error.message.contains("/alpha"), "{}", error.message);
+    assert!(listed_at(&db).is_empty());
+}
+
+#[test]
+fn generated_ids_from_fresh_installs_avoid_explicit_generated_looking_ids() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.sync_workspaces(
+        "node",
+        &[
+            configured_workspace("workspace-1", "/alpha"),
+            explicit_configured_workspace("workspace-1", "/beta"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-2".to_owned()),
+            ("/beta".to_owned(), "workspace-1".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn fresh_install_keeps_sequential_generated_ids() {
+    let db = Db::memory();
+    let db = db.lock();
+    let resolved = db
+        .sync_workspaces(
+            "node",
+            &[
+                configured_workspace("workspace-1", "/alpha"),
+                configured_workspace("workspace-2", "/beta"),
+                configured_workspace("workspace-3", "/gamma"),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        resolved
+            .iter()
+            .map(|workspace| workspace.id.as_str())
+            .collect::<Vec<_>>(),
+        ["workspace-1", "workspace-2", "workspace-3"]
+    );
+    assert_eq!(
+        listed_at(&db),
+        [
+            ("/alpha".to_owned(), "workspace-1".to_owned()),
+            ("/beta".to_owned(), "workspace-2".to_owned()),
+            ("/gamma".to_owned(), "workspace-3".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn explicit_id_matching_the_stored_path_updates_in_place() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.sync_workspaces("node", &[configured_workspace("workspace-1", "/alpha")])
+        .unwrap();
+    let session = db
+        .create_session("workspace-1", "/sessions/alpha", "user")
+        .unwrap();
+    let mut entry = explicit_configured_workspace("workspace-1", "/alpha");
+    entry.display_name = "Renamed".into();
+    db.sync_workspaces("node", &[entry]).unwrap();
+    assert_eq!(
+        db.get_workspace("workspace-1").unwrap().display_name,
+        "Renamed"
+    );
+    assert_eq!(
+        db.get_session(&session.id).unwrap().workspace_id,
+        "workspace-1"
+    );
+    assert_eq!(
+        listed_at(&db),
+        [("/alpha".to_owned(), "workspace-1".to_owned())]
+    );
+}
+
+#[test]
+fn deleted_workspace_ids_are_not_reused_for_new_paths() {
+    let db = Db::memory();
+    let db = db.lock();
+    db.add_workspace(
+        "workspace-1",
+        "node",
+        "Old",
+        "/old",
+        ModeId::new("directory").unwrap(),
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_deletions VALUES ('workspace-1', 'user', 'deleted', 1)",
+        [],
+    )
+    .unwrap();
+    db.execute("DELETE FROM workspaces WHERE id='workspace-1'", [])
+        .unwrap();
+    db.sync_workspaces("node", &[configured_workspace("workspace-1", "/new")])
+        .unwrap();
+    assert_eq!(
+        listed_at(&db),
+        [("/new".to_owned(), "workspace-2".to_owned())]
+    );
 }
 
 mod fixtures;

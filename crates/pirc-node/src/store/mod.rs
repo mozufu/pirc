@@ -17,6 +17,7 @@
 //! Run and lease changes must be followed by `node.activity.notify_one()`
 //! (TS `onRunsChanged`), by the caller.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -383,12 +384,16 @@ pub trait Store {
     /// `outcome_unknown`, sessions not stopped → `stopped` with
     /// `partial_output_lost`, every lease deleted.
     fn recover_startup(&self) -> ApiResult<Recovery>;
-    /// Upsert the configured workspaces (`PIRC_WORKSPACES`), forcing `directory`.
+    /// Reconcile the configured workspaces (`PIRC_WORKSPACES`) in one
+    /// transaction and return them with their stored ids. Entries without an
+    /// explicit id keep the id already registered at their canonical path and
+    /// new paths get an unused generated id; explicit ids must match the
+    /// stored path or fail before anything changes.
     fn sync_workspaces(
         &self,
         host_id: &str,
         workspaces: &[pirc_config::ConfigWorkspace],
-    ) -> ApiResult<()>;
+    ) -> ApiResult<Vec<pirc_config::ConfigWorkspace>>;
     /// Create or repair a chat workspace the node manages.
     fn ensure_chat_workspace(
         &self,
@@ -799,26 +804,158 @@ impl Store for Connection {
         &self,
         host_id: &str,
         workspaces: &[pirc_config::ConfigWorkspace],
-    ) -> ApiResult<()> {
+    ) -> ApiResult<Vec<pirc_config::ConfigWorkspace>> {
         atomic(self, |db| {
-            let mut insert = db.prepare(
-                "INSERT INTO workspaces (id,host_id,display_name,canonical_path,defaults_json,created_at,kind) \
-                 VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET host_id=excluded.host_id, \
-                 display_name=excluded.display_name, canonical_path=excluded.canonical_path, \
-                 defaults_json=excluded.defaults_json, kind=excluded.kind",
-            )?;
-            for workspace in workspaces {
-                insert.execute(params![
-                    workspace.id,
-                    host_id,
-                    workspace.display_name,
-                    workspace.path.to_string_lossy(),
-                    Value::Object(workspace.defaults.clone()).to_string(),
-                    now_ms(),
-                    workspace.mode.as_str(),
-                ])?;
+            let mut existing_paths = HashMap::<String, String>::new();
+            let mut existing_ids = HashMap::<String, String>::new();
+            {
+                let mut statement = db.prepare("SELECT id, canonical_path FROM workspaces")?;
+                let rows = statement.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in rows {
+                    let (id, path) = row?;
+                    existing_paths.insert(path.clone(), id.clone());
+                    existing_ids.insert(id, path);
+                }
             }
-            Ok(())
+            let mut retired_ids = HashSet::new();
+            {
+                let mut statement = db.prepare("SELECT workspace_id FROM workspace_deletions")?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    retired_ids.insert(row?);
+                }
+            }
+
+            let paths: Vec<String> = workspaces
+                .iter()
+                .map(|workspace| workspace.path.to_string_lossy().into_owned())
+                .collect();
+            let mut seen_paths = HashMap::<String, usize>::new();
+            let mut seen_explicit_ids = HashMap::<String, usize>::new();
+            for (index, workspace) in workspaces.iter().enumerate() {
+                let path = &paths[index];
+                if let Some(first) = seen_paths.insert(path.clone(), index) {
+                    return Err(ApiError::conflict(format!(
+                        "PIRC_WORKSPACES[{index}]: path {path} duplicates PIRC_WORKSPACES[{first}]"
+                    )));
+                }
+                if workspace.id_explicit
+                    && let Some(first) = seen_explicit_ids.insert(workspace.id.clone(), index)
+                {
+                    return Err(ApiError::conflict(format!(
+                        "PIRC_WORKSPACES[{index}]: id {:?} is also used by PIRC_WORKSPACES[{first}]",
+                        workspace.id
+                    )));
+                }
+            }
+
+            let mut reserved: HashSet<String> = existing_ids.keys().cloned().collect();
+            reserved.extend(retired_ids.iter().cloned());
+            reserved.extend(
+                workspaces
+                    .iter()
+                    .filter(|workspace| workspace.id_explicit)
+                    .map(|workspace| workspace.id.clone()),
+            );
+            let mut resolved_ids: Vec<Option<String>> = vec![None; workspaces.len()];
+            for (index, workspace) in workspaces.iter().enumerate() {
+                if !workspace.id_explicit {
+                    continue;
+                }
+                let path = &paths[index];
+                match existing_ids.get(&workspace.id) {
+                    Some(stored_path) if stored_path != path => {
+                        return Err(ApiError::conflict(format!(
+                            "PIRC_WORKSPACES[{index}]: id {:?} is already registered for \
+                             {stored_path}, not {path}",
+                            workspace.id
+                        )));
+                    }
+                    Some(_) => {
+                        resolved_ids[index] = Some(workspace.id.clone());
+                    }
+                    None => {
+                        if let Some(stored_id) = existing_paths.get(path) {
+                            return Err(ApiError::conflict(format!(
+                                "PIRC_WORKSPACES[{index}]: id {:?} conflicts with the stored \
+                                 workspace {stored_id:?} at {path}",
+                                workspace.id
+                            )));
+                        }
+                        if retired_ids.contains(&workspace.id) {
+                            return Err(ApiError::conflict(format!(
+                                "PIRC_WORKSPACES[{index}]: id {:?} belongs to a deleted \
+                                 workspace; choose another id",
+                                workspace.id
+                            )));
+                        }
+                        resolved_ids[index] = Some(workspace.id.clone());
+                    }
+                }
+            }
+            for (index, workspace) in workspaces.iter().enumerate() {
+                if workspace.id_explicit {
+                    continue;
+                }
+                let path = &paths[index];
+                if let Some(stored_id) = existing_paths.get(path) {
+                    resolved_ids[index] = Some(stored_id.clone());
+                    continue;
+                }
+                let mut number = 1u64;
+                let generated = loop {
+                    let candidate = format!("workspace-{number}");
+                    if !reserved.contains(&candidate) {
+                        break candidate;
+                    }
+                    number += 1;
+                };
+                reserved.insert(generated.clone());
+                resolved_ids[index] = Some(generated);
+            }
+
+            let stamp = now_ms();
+            let mut resolved = Vec::with_capacity(workspaces.len());
+            for (index, workspace) in workspaces.iter().enumerate() {
+                let id = resolved_ids[index]
+                    .clone()
+                    .expect("every configured workspace has a resolved id");
+                let path = &paths[index];
+                if existing_ids.get(&id).is_some_and(|stored| stored == path) {
+                    db.execute(
+                        "UPDATE workspaces SET host_id=?1, display_name=?2, defaults_json=?3, \
+                         kind=?4 WHERE id=?5 AND canonical_path=?6",
+                        params![
+                            host_id,
+                            workspace.display_name,
+                            Value::Object(workspace.defaults.clone()).to_string(),
+                            workspace.mode.as_str(),
+                            id,
+                            path
+                        ],
+                    )?;
+                } else {
+                    db.execute(
+                        "INSERT INTO workspaces (id,host_id,display_name,canonical_path,\
+                         defaults_json,created_at,kind) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                        params![
+                            id,
+                            host_id,
+                            workspace.display_name,
+                            path,
+                            Value::Object(workspace.defaults.clone()).to_string(),
+                            stamp,
+                            workspace.mode.as_str()
+                        ],
+                    )?;
+                }
+                let mut item = workspace.clone();
+                item.id = id;
+                resolved.push(item);
+            }
+            Ok(resolved)
         })
     }
 

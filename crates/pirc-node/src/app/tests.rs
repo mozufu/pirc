@@ -507,6 +507,98 @@ async fn chat_role_accepting_only_custom_or_no_modes_does_not_seed_chat() {
     }
 }
 
+async fn start_configured_node(root: &Path, workspaces: &Value) -> Result<Node, String> {
+    use pirc_config::Env;
+    use pirc_protocol::NodeRole;
+    let state = root.join("state").display().to_string();
+    let config_dir = root.join("config").display().to_string();
+    let home = root.display().to_string();
+    let workspaces = workspaces.to_string();
+    let env = Env::new(
+        [
+            ("PIRC_NODE_ID", "test-node"),
+            ("PIRC_NODE_TOKEN", "0123456789abcdef0123456789abcdef"),
+            ("PIRC_DAEMON_URL", "ws://127.0.0.1:8787"),
+            ("PIRC_ALLOWED_USERS", "test-user"),
+            ("PIRC_STATE_DIR", state.as_str()),
+            ("PIRC_CONFIG_DIR", config_dir.as_str()),
+            ("PIRC_WORKSPACES", workspaces.as_str()),
+            ("PIRC_BROWSER", "false"),
+            ("HOME", home.as_str()),
+        ],
+        root,
+    );
+    let config = NodeConfig::load(&env, NodeRole::Node).map_err(|error| error.to_string())?;
+    crate::services::Services::start(config, env).await
+}
+
+#[tokio::test]
+async fn configured_workspace_ids_survive_a_reordered_restart_in_config_and_store() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = |name: &str| {
+        let path = root.join(name);
+        std::fs::create_dir(&path).unwrap();
+        path
+    };
+    let alpha = project("alpha");
+    let beta = project("beta");
+    let gamma = project("gamma");
+    let first = start_configured_node(&root, &json!([{ "path": alpha }, { "path": beta }]))
+        .await
+        .unwrap();
+    let session = first
+        .db
+        .lock()
+        .create_session("workspace-1", "/private/alpha", "test-user")
+        .unwrap();
+    first.close().await;
+    drop(first);
+
+    let second = start_configured_node(
+        &root,
+        &json!([{ "path": gamma }, { "path": alpha }, { "path": beta }]),
+    )
+    .await
+    .unwrap();
+    let runtime: std::collections::HashMap<String, String> = second
+        .config
+        .workspaces
+        .iter()
+        .map(|workspace| (workspace.path.display().to_string(), workspace.id.clone()))
+        .collect();
+    assert_eq!(runtime[&alpha.display().to_string()], "workspace-1");
+    assert_eq!(runtime[&beta.display().to_string()], "workspace-2");
+    assert_eq!(runtime[&gamma.display().to_string()], "workspace-3");
+    let stored: std::collections::HashMap<String, String> = second
+        .db
+        .lock()
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .map(|workspace| (workspace.canonical_path, workspace.id))
+        .collect();
+    assert_eq!(stored[&alpha.display().to_string()], "workspace-1");
+    assert_eq!(stored[&beta.display().to_string()], "workspace-2");
+    assert_eq!(stored[&gamma.display().to_string()], "workspace-3");
+    let kept = second.db.lock().get_session(&session.id).unwrap();
+    assert_eq!(kept.workspace_id, "workspace-1");
+    second.close().await;
+    drop(second);
+
+    let error = start_configured_node(
+        &root,
+        &json!([{ "id": "alpha", "path": alpha }, { "path": beta }]),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(error.contains("PIRC_WORKSPACES[0]"), "{error}");
+    assert!(error.contains("alpha"), "{error}");
+    assert!(error.contains("workspace-1"), "{error}");
+    assert!(error.contains(&alpha.display().to_string()), "{error}");
+}
+
 #[tokio::test]
 async fn custom_modes_create_by_workdir_and_unavailable_sessions_are_read_only() {
     use pirc_config::Env;

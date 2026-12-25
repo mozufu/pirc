@@ -5,7 +5,7 @@
 //! The role is the executable's subcommand (`pirc-node` or `pirc-node chat`),
 //! never the environment: `PIRC_CHAT` is refused, as in TS.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use pirc_protocol::{ModeId, NodeRole};
@@ -27,7 +27,12 @@ const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "[::1]", "localhost"];
 /// from the web client.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConfigWorkspace {
+    /// The configured id, or the `workspace-<n>` placeholder of an entry
+    /// without one; the node resolves placeholders against its store by path.
     pub id: String,
+    /// `true` when `PIRC_WORKSPACES` named this id. An explicitly configured
+    /// `workspace-<n>` is not a placeholder.
+    pub id_explicit: bool,
     /// Gateway-owned mode id; no capability definitions are stored here.
     pub mode: ModeId,
     /// Canonical: absolute, symlinks resolved (`realpathSync`).
@@ -306,6 +311,8 @@ pub fn parse_workspaces(env: &Env) -> Result<Vec<ConfigWorkspace>, ConfigError> 
         return error("PIRC_WORKSPACES must be a JSON array of workspaces");
     };
     let mut workspaces = Vec::with_capacity(items.len());
+    let mut paths = HashMap::<PathBuf, usize>::new();
+    let mut explicit_ids = HashMap::<String, usize>::new();
     for (index, item) in items.iter().enumerate() {
         let invalid = |what: &str| ConfigError(format!("PIRC_WORKSPACES[{index}]: {what}"));
         let Value::Object(item) = item else {
@@ -316,8 +323,8 @@ pub fn parse_workspaces(env: &Env) -> Result<Vec<ConfigWorkspace>, ConfigError> 
             Some(Value::String(text)) if !text.is_empty() => Ok(Some(text.as_str())),
             Some(_) => Err(invalid(&format!("{key} must be a non-empty string"))),
         };
-        let id = optional_string("id")?;
-        if id.is_some_and(|id| !valid_node_id(id)) {
+        let explicit_id = optional_string("id")?.map(str::to_owned);
+        if explicit_id.as_deref().is_some_and(|id| !valid_node_id(id)) {
             return Err(invalid("id must match ^[a-zA-Z0-9_-]{1,100}$"));
         }
         let mode = ModeId::new(optional_string("mode")?.unwrap_or("directory"))
@@ -331,9 +338,25 @@ pub fn parse_workspaces(env: &Env) -> Result<Vec<ConfigWorkspace>, ConfigError> 
         };
         let resolved = std::fs::canonicalize(env.resolve(path))
             .map_err(|error| invalid(&format!("{path}: {error}")))?;
+        if let Some(first) = paths.insert(resolved.clone(), index) {
+            return Err(invalid(&format!(
+                "path {} duplicates PIRC_WORKSPACES[{first}]",
+                resolved.display()
+            )));
+        }
+        if let Some(id) = &explicit_id
+            && let Some(first) = explicit_ids.insert(id.clone(), index)
+        {
+            return Err(invalid(&format!(
+                "id {id:?} is also used by PIRC_WORKSPACES[{first}]"
+            )));
+        }
         workspaces.push(ConfigWorkspace {
             mode,
-            id: id.map_or_else(|| format!("workspace-{}", index + 1), str::to_owned),
+            id: explicit_id
+                .clone()
+                .unwrap_or_else(|| format!("workspace-{}", index + 1)),
+            id_explicit: explicit_id.is_some(),
             display_name: display_name.map_or_else(
                 || {
                     resolved
@@ -678,36 +701,84 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
         let project = dir.path().join("project");
+        let named = dir.path().join("named");
         std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir(&named).unwrap();
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&project, &link).unwrap();
         let value = serde_json::json!([
             { "path": link, "ignored": true },
-            { "id": "named", "path": project, "displayName": "Named", "defaults": { "a": 1 } },
+            { "id": "named", "path": named, "displayName": "Named", "defaults": { "a": 1 } },
         ])
         .to_string();
         let env = node_env(state.to_str().unwrap(), &[("PIRC_WORKSPACES", &value)]);
         let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
         let canonical = std::fs::canonicalize(&project).unwrap();
+        let named = std::fs::canonicalize(&named).unwrap();
         assert_eq!(
             config.workspaces,
             [
                 ConfigWorkspace {
                     id: "workspace-1".into(),
+                    id_explicit: false,
                     mode: ModeId::new("directory").unwrap(),
-                    path: canonical.clone(),
+                    path: canonical,
                     display_name: "project".into(),
                     defaults: Map::new(),
                 },
                 ConfigWorkspace {
                     id: "named".into(),
+                    id_explicit: true,
                     mode: ModeId::new("directory").unwrap(),
-                    path: canonical,
+                    path: named,
                     display_name: "Named".into(),
                     defaults: serde_json::json!({ "a": 1 }).as_object().unwrap().clone(),
                 },
             ]
         );
+    }
+
+    #[test]
+    fn explicit_generated_looking_ids_are_distinct_and_conflicts_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let alpha = dir.path().join("alpha");
+        let beta = dir.path().join("beta");
+        std::fs::create_dir(&alpha).unwrap();
+        std::fs::create_dir(&beta).unwrap();
+        let alpha = std::fs::canonicalize(&alpha).unwrap();
+        let beta = std::fs::canonicalize(&beta).unwrap();
+        let load = |workspaces: serde_json::Value| {
+            let value = workspaces.to_string();
+            let env = node_env(state.to_str().unwrap(), &[("PIRC_WORKSPACES", &value)]);
+            NodeConfig::load(&env, NodeRole::Node)
+        };
+        let config = load(serde_json::json!([
+            { "path": alpha },
+            { "id": "workspace-1", "path": beta },
+        ]))
+        .unwrap();
+        assert!(!config.workspaces[0].id_explicit);
+        assert_eq!(config.workspaces[0].id, "workspace-1");
+        assert!(config.workspaces[1].id_explicit);
+        assert_eq!(config.workspaces[1].id, "workspace-1");
+
+        for (workspaces, expected) in [
+            (
+                serde_json::json!([
+                    { "id": "same", "path": alpha },
+                    { "id": "same", "path": beta },
+                ]),
+                "PIRC_WORKSPACES[1]: id \"same\"",
+            ),
+            (
+                serde_json::json!([{ "path": alpha }, { "path": alpha }]),
+                "PIRC_WORKSPACES[1]: path",
+            ),
+        ] {
+            let error = load(workspaces).unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+        }
     }
 
     #[test]
