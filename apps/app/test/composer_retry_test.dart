@@ -1879,6 +1879,42 @@ void main() {
             .onPressed,
         isNotNull,
       );
+      await tester.enterText(field, 'Occupied again');
+      await tester.pump();
+      expect(find.byKey(ValueKey('restore-blocked-$id')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNotNull,
+      );
+      final notifier = container.read(composerProvider('s2').notifier);
+      notifier.addAttachments(_pick('later-1', 'later.png'));
+      await tester.pump();
+      expect(find.byKey(ValueKey('restore-blocked-$id')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNull,
+      );
+      notifier.removeAttachment('later-1');
+      await tester.pump();
+      expect(find.byKey(ValueKey('restore-blocked-$id')), findsNothing);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNotNull,
+      );
       await tester.tap(find.byKey(ValueKey('restore-not-sent-$id')));
       await tester.pumpAndSettle();
       state = container.read(composerProvider('s2'));

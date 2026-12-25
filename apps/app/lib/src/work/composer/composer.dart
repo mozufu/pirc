@@ -277,26 +277,22 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       attachments,
       sendWhen,
       sending,
-      preparing,
       stopRequested,
       uncertainSends,
       checkingIds,
       error,
       errorId,
-      draftEmpty,
     ) = ref.watch(
       composerProvider(widget.sessionId).select(
         (s) => (
           s.attachments,
           s.when,
           s.sending,
-          s.preparing,
           s.stopRequested,
           s.uncertainSends,
           s.checkingIds,
           s.error,
           s.errorId,
-          s.draft.isEmpty,
         ),
       ),
     );
@@ -385,49 +381,13 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
           PircStatusBannerSlot(
             child: uncertainSends.isEmpty
                 ? null
-                : ConstrainedBox(
-                    key: const ValueKey('composer-pending'),
-                    constraints: BoxConstraints(
-                      maxHeight: _pendingMaxHeight(context),
-                    ),
-                    child: Scrollbar(
-                      controller: _pendingScroll,
-                      thumbVisibility: uncertainSends.length > 1,
-                      child: SingleChildScrollView(
-                        key: const ValueKey('composer-pending-scroll'),
-                        controller: _pendingScroll,
-                        primary: false,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final uncertain in uncertainSends)
-                              _Uncertain(
-                                key: ValueKey(
-                                  'uncertain-${uncertain.commandId}',
-                                ),
-                                send: uncertain,
-                                checking: checkingIds.contains(
-                                  uncertain.commandId,
-                                ),
-                                canRestore:
-                                    draftEmpty &&
-                                    attachments.isEmpty &&
-                                    !sending &&
-                                    !preparing,
-                                actionKey: ValueKey(
-                                  'check-status-${uncertain.commandId}',
-                                ),
-                                onCheck: () =>
-                                    actions.checkStatus(uncertain.commandId),
-                                onRestore: () =>
-                                    actions.restoreNotSent(uncertain.commandId),
-                                onRemove: () =>
-                                    actions.removeNotSent(uncertain.commandId),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
+                : _PendingBanners(
+                    sessionId: widget.sessionId,
+                    uncertainSends: uncertainSends,
+                    checkingIds: checkingIds,
+                    actions: actions,
+                    scrollController: _pendingScroll,
+                    maxHeight: _pendingMaxHeight(context),
                   ),
           ),
           if (errorText != null)
@@ -1798,6 +1758,66 @@ String _attachmentsPreview(List<PendingAttachment> attachments) {
       if (attachment.name.trim().isNotEmpty) attachment.name.trim(),
   ];
   return _compactPreview(names.join(', '));
+}
+
+class _PendingBanners extends ConsumerWidget {
+  const _PendingBanners({
+    required this.sessionId,
+    required this.uncertainSends,
+    required this.checkingIds,
+    required this.actions,
+    required this.scrollController,
+    required this.maxHeight,
+  });
+
+  final String sessionId;
+  final List<UncertainSend> uncertainSends;
+  final Set<String> checkingIds;
+  final ComposerController actions;
+  final ScrollController scrollController;
+  final double maxHeight;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final canRestore = ref.watch(
+      composerProvider(sessionId).select(
+        (s) =>
+            s.draft.isEmpty &&
+            s.attachments.isEmpty &&
+            !s.sending &&
+            !s.preparing,
+      ),
+    );
+    return ConstrainedBox(
+      key: const ValueKey('composer-pending'),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Scrollbar(
+        controller: scrollController,
+        thumbVisibility: uncertainSends.length > 1,
+        child: SingleChildScrollView(
+          key: const ValueKey('composer-pending-scroll'),
+          controller: scrollController,
+          primary: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final uncertain in uncertainSends)
+                _Uncertain(
+                  key: ValueKey('uncertain-${uncertain.commandId}'),
+                  send: uncertain,
+                  checking: checkingIds.contains(uncertain.commandId),
+                  canRestore: canRestore,
+                  actionKey: ValueKey('check-status-${uncertain.commandId}'),
+                  onCheck: () => actions.checkStatus(uncertain.commandId),
+                  onRestore: () => actions.restoreNotSent(uncertain.commandId),
+                  onRemove: () => actions.removeNotSent(uncertain.commandId),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Uncertain extends StatelessWidget {
