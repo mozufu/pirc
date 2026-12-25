@@ -1531,10 +1531,12 @@ impl Agent {
                 &reason,
             );
         }
-        self.ui.notify(
-            &format!("Model {from} failed ({reason}); switching to {provider}/{id}"),
-            NotifyLevel::Warning,
-        );
+        let notice = crate::fallback_notice::FallbackNotice {
+            from,
+            reason: reason.to_string(),
+            to: format!("{provider}/{id}"),
+        };
+        self.ui.notify(&notice.text(), NotifyLevel::Warning);
         Ok(true)
     }
 
