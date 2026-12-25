@@ -209,6 +209,8 @@ pub fn node_private_dirs(config: &NodeConfig, env: &Env) -> Vec<PathBuf> {
     if let Some(dir) = env.get("CREDENTIALS_DIRECTORY").filter(|s| !s.is_empty()) {
         dirs.push(env.resolve(dir));
     }
+    // The log files: an agent neither reads nor writes them.
+    dirs.extend(config.log_dir.clone());
     // Secrets given as files (`PIRC_NODE_TOKEN_FILE`): the file itself, not
     // its directory, which may be the home directory.
     dirs.extend(env.secret_files());
@@ -251,6 +253,7 @@ pub fn register_gateway(config: &GatewayConfig, env: &Env) -> io::Result<()> {
                         .to_path_buf(),
                 ]
                 .into_iter()
+                .chain(config.log_dir.clone())
                 .chain(env.secret_files()),
             )?,
         },
@@ -335,6 +338,21 @@ mod tests {
     }
 
     #[test]
+    fn the_log_directory_is_private_to_the_node() {
+        let (_dir, env, mut node) = fixture();
+        let logs = env.resolve("outside-the-state/logs");
+        assert!(!node_private_dirs(&node, &env).contains(&logs));
+        node.log_dir = Some(logs.clone());
+        assert!(node_private_dirs(&node, &env).contains(&logs));
+        register_node(&node, &env, None).unwrap();
+        assert!(
+            private_dirs(&env)
+                .unwrap()
+                .contains(&logs.display().to_string())
+        );
+    }
+
+    #[test]
     fn registers_overrides_and_gateway_state_without_secrets() {
         let (_dir, env, mut node) = fixture();
         node.sessions_dir = env.resolve("separate-sessions");
@@ -368,6 +386,7 @@ mod tests {
                 "{name}"
             );
         }
+        let gateway_logs = env.resolve("gateway-logs");
         let gateway_env = Env::new(
             [
                 (
@@ -383,6 +402,7 @@ mod tests {
                 ("PIRC_TIMEZONE", "UTC"),
                 ("HOME", env.home().to_str().unwrap()),
                 ("EXA_API_KEY_FILE", "exa-key"),
+                ("PIRC_LOG_DIR", gateway_logs.to_str().unwrap()),
             ],
             env.resolve("."),
         );
@@ -393,6 +413,7 @@ mod tests {
         let snapshot = private_dirs(&env).unwrap();
         assert!(snapshot.contains(&gateway.state_dir.display().to_string()));
         assert!(snapshot.contains(&env.resolve("exa-key").display().to_string()));
+        assert!(snapshot.contains(&gateway_logs.display().to_string()));
         for file in fs::read_dir(root(&env)).unwrap().map(|e| e.unwrap().path()) {
             assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o600);
             if file.extension().is_some_and(|e| e == "json") {

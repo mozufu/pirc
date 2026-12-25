@@ -201,6 +201,15 @@ pub fn valid_node_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// `PIRC_LOG_DIR`: an absolute path, or unset (or empty) for stderr only.
+fn log_dir(env: &Env) -> Result<Option<PathBuf>, ConfigError> {
+    match env.get("PIRC_LOG_DIR").map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(path) if Path::new(path).is_absolute() => Ok(Some(PathBuf::from(path))),
+        Some(_) => error("PIRC_LOG_DIR must be an absolute path"),
+    }
+}
+
 /// `$PIRC_CONFIG_DIR`, default `~/.config/.pirc`.
 pub fn default_config_dir(env: &Env) -> PathBuf {
     env.get("PIRC_CONFIG_DIR")
@@ -296,6 +305,9 @@ pub struct GatewayConfig {
     /// absolute path; M10 step 6a). Unset, the installation has no updater
     /// the Gateway can reach, and updates are manual.
     pub updater_socket: Option<PathBuf>,
+    /// Where the log lines are also written (`PIRC_LOG_DIR`, an absolute
+    /// path). Unset: stderr only.
+    pub log_dir: Option<PathBuf>,
     /// The install serves the Web app through its Compose `web` service:
     /// compose.yaml passes `PIRC_WEB_IMAGE` from `pirc-images.env`, set
     /// exactly where the updater updates that service. A security fix for the
@@ -403,6 +415,7 @@ impl GatewayConfig {
                 .filter(|secs| *secs > 0),
             updates_github_base,
             updater_socket,
+            log_dir: log_dir(env)?,
             web_service: env
                 .get("PIRC_WEB_IMAGE")
                 .is_some_and(|image| !image.trim().is_empty()),
@@ -617,6 +630,23 @@ fn make_private_dir(dir: &Path) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_directory_is_an_absolute_path_or_unset() {
+        let dir = |value: Option<&str>| {
+            log_dir(&Env::new(
+                value.map(|value| ("PIRC_LOG_DIR", value)),
+                "/work",
+            ))
+        };
+        assert_eq!(dir(None).unwrap(), None);
+        assert_eq!(dir(Some("")).unwrap(), None);
+        assert_eq!(
+            dir(Some("/var/log/pirc")).unwrap(),
+            Some(PathBuf::from("/var/log/pirc"))
+        );
+        assert!(dir(Some("logs")).is_err());
+    }
 
     #[test]
     fn the_updater_socket_is_an_absolute_path() {

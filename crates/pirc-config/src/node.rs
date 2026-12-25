@@ -127,6 +127,9 @@ pub struct NodeConfig {
     /// host) talks to this node through (`PIRC_PARTICIPANT_SOCKET`, P48,
     /// P69). Default `<state>/participant.sock`; `off` turns it off.
     pub participant_socket: Option<PathBuf>,
+    /// Where the log lines are also written (`PIRC_LOG_DIR`, an absolute
+    /// path). Unset: stderr only.
+    pub log_dir: Option<PathBuf>,
     pub lease_ttl_ms: u64,
     pub interaction_ttl_ms: u64,
     pub shutdown_grace_ms: u64,
@@ -259,6 +262,7 @@ impl NodeConfig {
                 srt: truthy("PIRC_SANDBOX_SRT").map(str::to_owned),
             },
             participant_socket,
+            log_dir: crate::log_dir(env)?,
             lease_ttl_ms: integer(env.get("PIRC_LEASE_TTL_MS"), 30_000),
             interaction_ttl_ms: integer(env.get("PIRC_INTERACTION_TTL_MS"), 3_600_000),
             shutdown_grace_ms: integer(env.get("PIRC_SHUTDOWN_GRACE_MS"), 5_000),
