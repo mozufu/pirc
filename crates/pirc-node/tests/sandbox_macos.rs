@@ -1785,6 +1785,7 @@ async fn an_antigravity_conversation_has_its_home_and_no_keychain_or_project_set
             format!("echo x > {w}/.agents/mcp_config.json"),
         ),
         ("make project settings", format!("mkdir {w}/.agent")),
+        ("make other settings", format!("mkdir {w}/_agents")),
         ("move project settings", format!("mv {w}/.agents {w}/moved")),
         ("read the node's state", format!("cat {root}/state/secret")),
     ] {

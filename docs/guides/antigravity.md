@@ -101,8 +101,9 @@ apply are not shown. Its panels are Files, Git, Terminal and Checkpoints.
   node's `autoMode.deny` list matches. Either way an allowance is for that one call,
   and the folder's write lease is taken first. "Auto" is not offered.
 - Antigravity can run commands, read and change files and search the web. pirc
-  refuses its other tools when they ask, among them schedules, swarms, workflows,
-  subagents, messages and questions to you.
+  refuses its other tools when they ask, such as workflow scripts. Antigravity starts
+  its own subagents, swarms and timers without asking; the commands they run and the
+  files they change ask like its own.
 - The model and thinking level are Antigravity's own defaults.
 - A message sent during a run is queued and sent after it. Stop asks Antigravity to
   stop, then ends the process if it does not.
@@ -116,15 +117,15 @@ apply are not shown. Its panels are Files, Git, Terminal and Checkpoints.
 
 ### Project settings
 
-Antigravity would load hooks, MCP servers and plugins from `.agents` (or `.agent`)
-of the folder and of its parents without asking. pirc keeps it from doing so:
+Antigravity would load hooks, MCP servers and plugins from `.agents` (or `.agent`,
+`_agents` or `_agent`) of the folder and of its parents without asking. pirc keeps it from doing so:
 
 - on **macOS**, those folders are hidden inside the sandbox;
 - on **Linux**, a folder that exists without such settings is hidden and read-only,
   and nothing is added to your project. A conversation does not start where such a
   folder has hooks, MCP configuration or plugins, and a run stops if they appear.
   Move them away, or use pirc's own agent in that folder;
-- on both, a conversation does not start where `.agents` or `.agent` is a symbolic
+- on both, a conversation does not start where one of those folders is a symbolic
   link.
 
 ### Not available

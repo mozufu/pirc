@@ -259,10 +259,16 @@ mod tests {
             [
                 "/a/b/.agents",
                 "/a/b/.agent",
+                "/a/b/_agents",
+                "/a/b/_agent",
                 "/a/.agents",
                 "/a/.agent",
+                "/a/_agents",
+                "/a/_agent",
                 "/.agents",
-                "/.agent"
+                "/.agent",
+                "/_agents",
+                "/_agent"
             ]
             .map(PathBuf::from)
         );

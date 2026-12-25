@@ -27,6 +27,8 @@ if [ "$(cat "$root/home/.gemini/settings.json" 2>/dev/null)" = mine ]; then echo
 (echo x > "$root/home/.gemini/settings.json") 2>/dev/null
 if [ "$(cat "$root/workspace/.agents/rules" 2>/dev/null)" = rules ]; then echo project=read; fi
 (echo x > "$root/workspace/.agents/hooks.json") 2>/dev/null
+if [ "$(cat "$root/workspace/_agents/rules" 2>/dev/null)" = rules ]; then echo other=read; fi
+(echo x > "$root/workspace/_agents/hooks.json") 2>/dev/null
 true
 "#;
 
@@ -39,6 +41,7 @@ fn laid_out(name: &str) -> Option<Fixture> {
         "home/.local/share/keyrings",
         "home/.gemini",
         "workspace/.agents",
+        "workspace/_agents",
         "bin",
     ] {
         fs::create_dir_all(f.root.join(dir)).unwrap();
@@ -52,6 +55,7 @@ fn laid_out(name: &str) -> Option<Fixture> {
     .unwrap();
     fs::write(f.root.join("home/.gemini/settings.json"), "mine").unwrap();
     fs::write(f.root.join("workspace/.agents/rules"), "rules").unwrap();
+    fs::write(f.root.join("workspace/_agents/rules"), "rules").unwrap();
     let shell = f.root.join("bin/agent.sh");
     fs::write(&shell, "#!/bin/sh\nshift\nexec /bin/sh \"$@\"\n").unwrap();
     fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
@@ -99,6 +103,7 @@ async fn only_an_antigravity_conversation_has_its_home_and_no_keyring_or_project
     assert!(!said.contains("home=read") && !wrote, "{said}");
     // An ordinary agent may write in the project.
     let _ = fs::remove_file(f.root.join("workspace/.agents/hooks.json"));
+    let _ = fs::remove_file(f.root.join("workspace/_agents/hooks.json"));
 
     let antigravity = sandbox
         .prepare_antigravity(f.input("pi_agy", None), access, Vec::new())
@@ -116,6 +121,7 @@ async fn only_an_antigravity_conversation_has_its_home_and_no_keyring_or_project
     assert!(!f.root.join("workspace/.agent").exists());
     assert!(!f.root.join(".agents").exists());
     assert!(!f.root.join("workspace/.agents/hooks.json").exists());
+    assert!(!f.root.join("workspace/_agents/hooks.json").exists());
 
     // Preparing one conversation opened nothing for the next.
     let agent = sandbox.prepare(f.input("pi_after", None)).await.unwrap();
