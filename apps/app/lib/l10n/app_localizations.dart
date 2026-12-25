@@ -752,10 +752,40 @@ abstract class AppLocalizations {
   /// **'{percent}%'**
   String compactionPercentValue(int percent);
 
+  /// No description provided for @compactionPercentAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic · {percent}%'**
+  String compactionPercentAutomatic(int percent);
+
+  /// No description provided for @compactionPercentAutomaticUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get compactionPercentAutomaticUnknown;
+
+  /// No description provided for @compactionPercentUseAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Use automatic'**
+  String get compactionPercentUseAutomatic;
+
+  /// No description provided for @compactionPercentTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Compacts at about {tokens} tokens with {model} ({window} in all).'**
+  String compactionPercentTokens(int tokens, String model, int window);
+
+  /// No description provided for @compactionPercentNoModel.
+  ///
+  /// In en, this message translates to:
+  /// **'The number of tokens depends on each conversation\'s model.'**
+  String get compactionPercentNoModel;
+
   /// No description provided for @compactionPercentNote.
   ///
   /// In en, this message translates to:
-  /// **'Share of the context window. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.'**
+  /// **'Share of the context window, for every model. Automatic is 80%, or 400,000 tokens when that comes first: models lose track of details in a very long context. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.'**
   String get compactionPercentNote;
 
   /// No description provided for @compactionPercentLoading.

@@ -16,6 +16,8 @@ const _group = ValueKey('compaction-percent-group');
 const _slider = ValueKey('compaction-percent');
 const _value = ValueKey('compaction-percent-value');
 const _error = ValueKey('compaction-percent-error');
+const _tokens = ValueKey('compaction-percent-tokens');
+const _automatic = ValueKey('compaction-percent-automatic');
 
 class _Granted extends ManagementAccess {
   @override
@@ -34,6 +36,7 @@ Future<FakeGateway> _page(
   Saved? saved,
   double width = 1000,
   bool granted = true,
+  int? contextWindow = 1000000,
   void Function(FakeGateway g)? routes,
 }) async {
   final preferences =
@@ -45,6 +48,18 @@ Future<FakeGateway> _page(
     'providers': const [],
     'oauthProviders': const [],
     'defaultModel': null,
+  };
+  gateway.json['GET /api/models'] = (_) => {
+    'models': [
+      {'provider': 'p', 'id': 'small', 'name': 'Small', 'contextWindow': 8192},
+      {
+        'provider': 'p',
+        'id': 'main',
+        'name': 'Main model',
+        'contextWindow': contextWindow,
+      },
+    ],
+    'defaultModel': {'provider': 'p', 'id': 'main'},
   };
   gateway.json['GET $_path'] = (_) => {...preferences};
   gateway.json['PUT $_path'] = (request) {
@@ -78,7 +93,7 @@ Offset _at(WidgetTester tester, int percent) {
   // The track is inset by the overlay at both ends.
   const inset = 22.0;
   return Offset(
-    box.left + inset + (box.width - 2 * inset) * (percent - 50) / 45,
+    box.left + inset + (box.width - 2 * inset) * (percent - 25) / 70,
     box.center.dy,
   );
 }
@@ -138,7 +153,7 @@ void main() {
     );
     expect(_shown(tester), '70%');
     expect(_widget(tester).value, 70);
-    expect(_widget(tester).divisions, 9);
+    expect(_widget(tester).divisions, 14);
     expect(find.textContaining('every request costs more'), findsOneWidget);
 
     final gesture = await tester.startGesture(_at(tester, 70));
@@ -355,12 +370,88 @@ void main() {
     semantics.dispose();
   });
 
+  String tokens(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(_tokens)).data!;
+
+  for (final (window, share, stop, at) in [
+    (2000000, 20, 25, '400,000'),
+    (1048576, 38, 40, '400,000'),
+    (1000000, 40, 40, '400,000'),
+    (500000, 80, 80, '400,000'),
+    (128000, 80, 80, '102,400'),
+  ]) {
+    appTest('automatic is $share% of a window of $window', (tester) async {
+      await _page(
+        tester,
+        stored: {'compactionPercent': null},
+        contextWindow: window,
+      );
+      expect(_shown(tester), 'Automatic · $share%');
+      expect(_widget(tester).value, stop);
+      expect(
+        tokens(tester),
+        startsWith('Compacts at about $at tokens with Main model'),
+      );
+      expect(find.byKey(_automatic), findsNothing);
+    });
+  }
+
+  appTest('the tokens follow the slider, and automatic can be had back', (
+    tester,
+  ) async {
+    final g = await _page(tester, stored: {'compactionPercent': null});
+    final gesture = await tester.startGesture(_at(tester, 40));
+    await gesture.moveTo(_at(tester, 25));
+    await tester.pump();
+    expect(_shown(tester), '25%');
+    expect(tokens(tester), contains('about 250,000 tokens'));
+    // Back where it was, it is still automatic.
+    await gesture.moveTo(_at(tester, 40));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(_puts(g), isEmpty);
+    expect(_shown(tester), 'Automatic · 40%');
+
+    await tester.tapAt(_at(tester, 30));
+    await tester.pumpAndSettle();
+    expect(_shown(tester), '30%');
+    expect(tokens(tester), contains('about 300,000 tokens'));
+    // Moved there from elsewhere, that stop is a choice of its own.
+    await tester.tapAt(_at(tester, 40));
+    await tester.pumpAndSettle();
+    expect(_shown(tester), '40%');
+
+    await tester.tap(find.byKey(_automatic));
+    await tester.pumpAndSettle();
+    expect(_shown(tester), 'Automatic · 40%');
+    expect(find.byKey(_automatic), findsNothing);
+    expect(_puts(g), [
+      {'compactionPercent': 30},
+      {'compactionPercent': 40},
+      {'compactionPercent': null},
+    ]);
+  });
+
+  appTest('names no number of tokens without a known default model', (
+    tester,
+  ) async {
+    await _page(
+      tester,
+      stored: {'compactionPercent': null},
+      contextWindow: null,
+    );
+    expect(_shown(tester), 'Automatic');
+    expect(tokens(tester), contains("depends on each conversation's model"));
+    expect(_widget(tester).value, 80);
+  });
+
   appTest('keeps a value a newer Gateway has outside the range', (
     tester,
   ) async {
-    await _page(tester, stored: {'compactionPercent': 40});
-    expect(_shown(tester), '40%');
-    expect(_widget(tester).value, 50);
+    await _page(tester, stored: {'compactionPercent': 20});
+    expect(_shown(tester), '20%');
+    expect(_widget(tester).value, 25);
     expect(tester.takeException(), isNull);
   });
 

@@ -377,8 +377,35 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String compactionPercentAutomatic(int percent) {
+    return 'Automatic · $percent%';
+  }
+
+  @override
+  String get compactionPercentAutomaticUnknown => 'Automatic';
+
+  @override
+  String get compactionPercentUseAutomatic => 'Use automatic';
+
+  @override
+  String compactionPercentTokens(int tokens, String model, int window) {
+    final intl.NumberFormat tokensNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String tokensString = tokensNumberFormat.format(tokens);
+    final intl.NumberFormat windowNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String windowString = windowNumberFormat.format(window);
+
+    return 'Compacts at about $tokensString tokens with $model ($windowString in all).';
+  }
+
+  @override
+  String get compactionPercentNoModel =>
+      'The number of tokens depends on each conversation\'s model.';
+
+  @override
   String get compactionPercentNote =>
-      'Share of the context window. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.';
+      'Share of the context window, for every model. Automatic is 80%, or 400,000 tokens when that comes first: models lose track of details in a very long context. Lower costs less, but compacts more often and forgets details; higher remembers more, but every request costs more. Applies when an agent next starts.';
 
   @override
   String get compactionPercentLoading => 'Loading the setting';

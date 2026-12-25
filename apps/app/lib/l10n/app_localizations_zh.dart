@@ -369,8 +369,34 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String compactionPercentAutomatic(int percent) {
+    return '自動 · $percent%';
+  }
+
+  @override
+  String get compactionPercentAutomaticUnknown => '自動';
+
+  @override
+  String get compactionPercentUseAutomatic => '改回自動';
+
+  @override
+  String compactionPercentTokens(int tokens, String model, int window) {
+    final intl.NumberFormat tokensNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String tokensString = tokensNumberFormat.format(tokens);
+    final intl.NumberFormat windowNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String windowString = windowNumberFormat.format(window);
+
+    return '使用 $model 時，約 $tokensString tokens 就會壓縮（上限 $windowString）。';
+  }
+
+  @override
+  String get compactionPercentNoModel => '實際的 token 數依每個對話的模型而定。';
+
+  @override
   String get compactionPercentNote =>
-      '以模型的上下文長度計算。調低比較省錢，但更常壓縮、容易忘記細節；調高記得比較多，但每次請求都比較貴。agent 下次啟動起套用。';
+      '以模型的上下文長度計算，所有模型共用。「自動」是 80%，但最多 400,000 tokens，因為上下文太長時模型容易顧不到細節。調低比較省錢，但更常壓縮、容易忘記細節；調高記得比較多，但每次請求都比較貴。agent 下次啟動起套用。';
 
   @override
   String get compactionPercentLoading => '正在載入設定';
