@@ -13,8 +13,10 @@
 # cargo, and for the host kill sudo and PIRC_COMPOSE_TEST_DAEMON_RESTART=1).
 #
 # Runs a copy of the install in a temporary directory with disposable
-# secrets, as the guide does (docs/deploy/docker.md), and checks, acting as
-# the reverse proxy through the published port:
+# secrets, made by setup.sh as the guide does (docs/deploy/docker.md), and
+# checks, acting as the reverse proxy through the published port:
+# - setup.sh: plain `docker compose` finds the images, nginx accepts the
+#   configuration it writes, and its --check passes (setup-test.sh has the rest);
 # - the Gateway answers /api/health and the chat node is linked (nodes: 1);
 # - the chat node's agent sandbox is ready;
 # - every service's container log has its size limit; the Gateway and the chat
@@ -107,17 +109,44 @@ logged() { # pattern command...
   grep -q "$pattern" <<< "$log"
 }
 
-cp "$here/compose.yaml" "$here/seccomp-chat.json" "$here/init-secrets.sh" "$work/"
-sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
-  -e 's|^PIRC_ALLOWED_ORIGINS=.*|PIRC_ALLOWED_ORIGINS=https://pirc.test|' \
-  -e 's|^PIRC_ALLOWED_HOSTS=.*|PIRC_ALLOWED_HOSTS=pirc.test|' \
-  -e 's|^PIRC_TIMEZONE=.*|PIRC_TIMEZONE=UTC|' "$here/gateway.env.example" > "$work/gateway.env"
-sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
-  -e 's|^PIRC_BROWSER_BLOCK_HOSTS=.*|PIRC_BROWSER_BLOCK_HOSTS=pirc.test|' \
-  "$here/chat.env.example" > "$work/chat.env"
+# -- The install, made by setup.sh -------------------------------------------
+# The release file names made-up digests; the images under test replace them.
+cp "$here"/{compose.yaml,seccomp-chat.json,init-secrets.sh,setup.sh,apparmor-pirc-bwrap} \
+  "$here"/{gateway.env.example,chat.env.example,pirc.nginx.conf.example} "$work/"
+python3 -I -c '
+import json, sys
+images = [{"name": f"ghcr.io/mozufu/pirc-{name}", "digest": "sha256:" + "0" * 64}
+          for name in ("gateway", "node", "updater", "web")]
+json.dump({"format": 1, "version": "1.0.0", "tag": "v1.0.0", "images": images}, sys.stdout)' \
+  > "$work/release.json"
+setup=(--address https://pirc.test --users test-user --timezone UTC --version 1.0.0
+  --release-file "$work/release.json" --proxy nginx --tls-cert /check/tls.pem --tls-key /check/tls.key)
+# CI has sudo without a password: the script installs the host's profile there.
+if [ "${PIRC_COMPOSE_TEST_DAEMON_RESTART:-}" = 1 ]; then setup+=(--install-apparmor); fi
+"$work/setup.sh" "${setup[@]}" < /dev/null
 printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_WEB_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' \
   "$gateway" "$node" "$web" "$updater" > "$work/pirc-images.env"
-"$work/init-secrets.sh" > /dev/null
+# The link .env: a plain `docker compose` in the directory knows the images.
+found=$(cd "$work" && docker compose config --images 2>&1 || true)
+if grep -qxF "$gateway" <<< "$found" && grep -qxF "$web" <<< "$found"; then
+  pass "setup: docker compose finds the images without --env-file"
+else
+  fail "setup: docker compose does not find the images by itself"
+  echo "$found"
+fi
+# nginx reads the configuration it wrote (the web image's nginx; a
+# certificate of its own).
+mkdir "$work/check"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=pirc.test \
+  -keyout "$work/check/tls.key" -out "$work/check/tls.pem" 2> /dev/null
+printf 'pid /tmp/nginx.pid;\nevents {}\nhttp { include /proxy/pirc.nginx.conf; }\n' > "$work/check/nginx.conf"
+if docker run --rm --user 0 --entrypoint nginx -v "$work/check:/check:ro" -v "$work/proxy:/proxy:ro" \
+  -v "$work/proxy/pirc-proxy-secret.conf:/etc/nginx/pirc-proxy-secret.conf:ro" \
+  "$web" -t -c /check/nginx.conf; then
+  pass "setup: nginx accepts the configuration it wrote"
+else
+  fail "setup: nginx refuses the configuration it wrote"
+fi
 
 compose up -d --quiet-pull 2>&1 | tail -n 3
 
@@ -274,6 +303,11 @@ fi
 compose start chat 2>&1 | tail -n 1
 linked "after the chat node was stopped and started"
 
+if (cd "$work" && COMPOSE_PROJECT_NAME="$project" ./setup.sh --check); then
+  pass "setup: --check passes on the running install"
+else
+  fail "setup: --check fails on the running install"
+fi
 status=$(status_without_secret)
 [ "$status" = 401 ] && pass "a request without the proxy secret is refused (401)" ||
   fail "a request without the proxy secret got ${status:-no answer}, not 401"

@@ -36,9 +36,47 @@ The chat node also gets (P55, measured in [the Docker spike](../../plans/docker-
 - A reverse proxy with forward authentication and TLS, on the same host ([Reverse proxy](reverse-proxy.md)).
 - The address range `10.247.0.0/29` free for the `pirc` network. If it is taken, change the subnet, its gateway and `PIRC_TRUSTED_PROXIES` in `compose.yaml` together.
 
-## Host step: AppArmor
+## Install
 
-On a host with AppArmor (Ubuntu, Debian), load the profile before the chat container starts, and make it load at boot:
+From a checkout of the release tag, or a copy of its `deploy/docker/` (then add `--version <x.y.z>`):
+
+```sh
+cd deploy/docker
+./setup.sh
+```
+
+It asks for the address you will open pirc at, your user name as your login sends it, your time zone, and whether your proxy is nginx. Then it:
+
+- writes `pirc-images.env` with the image digests of the release, read from its `pirc-release.json` on GitHub, and a link `.env` to it, so that `docker compose` finds the images by itself;
+- writes `gateway.env` and `chat.env` with the same users and address ([Settings](#settings-and-models));
+- writes `secrets/` ([Files](#the-files));
+- for nginx, writes `proxy/pirc.nginx.conf`, the [example below](#nginx-authelia-auth_request) with your address, and `proxy/pirc-proxy-secret.conf`, and shows the commands that install them;
+- on a host with AppArmor, shows the two commands of the [host step](#host-step-apparmor) and runs them with `sudo` if you agree. It uses `sudo` for nothing else;
+- offers to start pirc, and then checks it.
+
+A file that is there is kept, never changed, so you can run it again at any time; delete a file to have it made again. In an install you made by hand it adds only what is missing, such as the `.env` link. `./setup.sh --help` lists the options for a run without questions.
+
+If you did not start pirc from the script:
+
+```sh
+docker compose up -d
+./setup.sh --check
+```
+
+`--check` says whether the chat node is linked to the Gateway, whether agents can start, and whether the Web app answers, and names the log to read when one of them does not. It does not check your proxy or your login ([Checking](#checking)).
+
+### The files
+
+- `pirc-images.env` names the four images by digest, never by tag. A release whose `pirc-release.json` lists no `pirc-web` is older than the Web service, and the script refuses it: install it with the `compose.yaml` of its own tag.
+- `.env` is a link to it. If you have a `.env` of your own there, the script keeps it; then add `--env-file pirc-images.env` to every `docker compose` command on this page.
+- `secrets/` holds `node_token`, `node_tokens.json` (the same token as the Gateway's `PIRC_NODE_TOKENS`) and `proxy_secret`, which `init-secrets.sh` writes once. The directory is `0700`; the files are `0644` so that the containers' user can read them, because Compose mounts them as they are. The Gateway and the node read them through `<NAME>_FILE` ([Secrets in files](secrets.md#secrets-in-files)), and the node closes them to agents.
+- `gateway.env`, `chat.env`, `pirc-images.env`, `secrets/` and `proxy/` hold your settings and secrets: keep them out of Git (a checkout ignores them).
+
+By hand, without the script: copy each `.example` file to its name and edit it, run `./init-secrets.sh`, do the host step, and link `.env` with `ln -s pirc-images.env .env`.
+
+### Host step: AppArmor
+
+`setup.sh` offers this step. On a host with AppArmor (Ubuntu, Debian), the profile must be loaded before the chat container starts, and at every boot:
 
 ```sh
 sudo install -m 0644 deploy/docker/apparmor-pirc-bwrap /etc/apparmor.d/pirc-bwrap
@@ -47,32 +85,10 @@ sudo apparmor_parser -r -W /etc/apparmor.d/pirc-bwrap
 
 It is Docker's default profile with `mount`, `pivot_root` and `userns` allowed. On Ubuntu 24.04 as installed, rootful Docker needs it: Ubuntu restricts unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns=1`), and without the profile bubblewrap cannot set up the sandbox. Without the profile loaded, Docker refuses to start the chat container.
 
-## Install
-
-From a checkout of the release tag (or a copy of `deploy/docker/`):
+Check the chat node's sandbox at any time:
 
 ```sh
-cd deploy/docker
-cp gateway.env.example gateway.env       # then edit: users, origin, host, time zone
-cp chat.env.example chat.env             # then edit: the same users, the blocked host
-cp pirc-images.env.example pirc-images.env
-./init-secrets.sh
-```
-
-- In `pirc-images.env`, put the four image digests from the release's `pirc-release.json` (`images`): `ghcr.io/mozufu/pirc-gateway@sha256:…`, `ghcr.io/mozufu/pirc-node@sha256:…`, `ghcr.io/mozufu/pirc-web@sha256:…` and `ghcr.io/mozufu/pirc-updater@sha256:…`. Never a tag. A release whose `pirc-release.json` lists no `pirc-web` is older than the Web service: install it with the `compose.yaml` of its own tag.
-- `init-secrets.sh` writes `secrets/node_token`, `secrets/node_tokens.json` (the same token as the Gateway's `PIRC_NODE_TOKENS`) and `secrets/proxy_secret`, once. The directory is `0700`; the files are `0644` so that the containers' user can read them, because Compose mounts them as they are. The Gateway and the node read them through `<NAME>_FILE` ([Secrets in files](secrets.md#secrets-in-files)), and the node closes them to agents.
-- `gateway.env`, `chat.env`, `pirc-images.env` and `secrets/` hold your settings and secrets: keep them out of Git (a checkout ignores them).
-
-Start it, always with the image file:
-
-```sh
-docker compose --env-file pirc-images.env up -d
-```
-
-`--env-file pirc-images.env` is part of every `docker compose` command for this install: without it Compose does not know the images. Check the chat node:
-
-```sh
-docker compose --env-file pirc-images.env logs chat | grep 'agent sandbox'
+docker compose logs chat | grep 'agent sandbox'
 ```
 
 `agent sandbox ready` means agents can start. `no agent can start` names the missing setting: the AppArmor profile, or a host that refuses user namespaces.
@@ -93,6 +109,8 @@ The `web` service passes nothing on to the Gateway. It sends the Web app's [secu
 So that pairing limits and the approval page know a client's address, also name the header your proxy states it in, in `gateway.env`, once the proxy replaces it ([Client address](reverse-proxy.md#client-address)): `PIRC_CLIENT_ADDRESS_HEADER=x-pirc-client-address` with the nginx example below, `x-real-ip` with Traefik.
 
 ### nginx (Authelia `auth_request`)
+
+`setup.sh` writes this with your address into `proxy/pirc.nginx.conf`. Authelia itself is yours to set up: give it a rule for the host name, and change its address below if it is not on `127.0.0.1:9091`.
 
 ```nginx
 # In http {}: the rate limits of the two pairing routes, per client address.
@@ -287,7 +305,7 @@ There is no Compose health check yet: `/api/health` answers only the proxy.
 
 ## Settings and models
 
-- Gateway settings: `gateway.env` ([Gateway](gateway.md)); chat node settings: `chat.env` ([Node](node.md)). `compose.yaml` sets the node ID (`chat`), the Gateway URL, the trusted proxy and the secret files. Recreate the service after a change: `docker compose --env-file pirc-images.env up -d`.
+- Gateway settings: `gateway.env` ([Gateway](gateway.md)); chat node settings: `chat.env` ([Node](node.md)). `compose.yaml` sets the node ID (`chat`), the Gateway URL, the trusted proxy and the secret files. Recreate the service after a change: `docker compose up -d`.
 - Model backends: add them in **Settings → AI → Model providers and default model**. For a `models.json`, mount it read-only into the Gateway and set `PIRC_MODELS_FILE` (both lines are in `compose.yaml`, commented), and give API keys as files (`apiKeyFile`) or another Compose secret.
 - `EXA_API_KEY` (web search): add a Compose secret for the Gateway and set `EXA_API_KEY_FILE` in `gateway.env`.
 - Browser recordings need ffmpeg, which the node image does not have: a recording fails and says so.
@@ -318,10 +336,10 @@ The log files are in `logs/` in the service's state volume, which `compose.yaml`
 From the install directory:
 
 ```sh
-docker compose --env-file pirc-images.env logs --timestamps gateway chat
-docker compose --env-file pirc-images.env exec gateway tail -n 200 /var/lib/pirc/gateway/logs/gateway.jsonl
-docker compose --env-file pirc-images.env exec chat tail -n 200 /var/lib/pirc/chat/logs/node.jsonl
-docker compose --env-file pirc-images.env exec updater tail -n 200 /var/lib/pirc/updater/logs/updater.jsonl
+docker compose logs --timestamps gateway chat
+docker compose exec gateway tail -n 200 /var/lib/pirc/gateway/logs/gateway.jsonl
+docker compose exec chat tail -n 200 /var/lib/pirc/chat/logs/node.jsonl
+docker compose exec updater tail -n 200 /var/lib/pirc/updater/logs/updater.jsonl
 ```
 
 Older lines are in the other files of the same directory. To copy everything out:
@@ -329,11 +347,11 @@ Older lines are in the other files of the same directory. To copy everything out
 ```sh
 out="$HOME/pirc-logs-$(date +%Y%m%d-%H%M%S)"
 mkdir -m 0700 "$out"
-docker compose --env-file pirc-images.env cp gateway:/var/lib/pirc/gateway/logs "$out/gateway"
-docker compose --env-file pirc-images.env cp chat:/var/lib/pirc/chat/logs "$out/chat"
-docker compose --env-file pirc-images.env cp updater:/var/lib/pirc/updater/logs "$out/updater"
-docker compose --env-file pirc-images.env cp updater:/var/lib/pirc/updater/journal "$out/updater-journal"
-docker compose --env-file pirc-images.env logs --no-color --timestamps > "$out/containers.log"
+docker compose cp gateway:/var/lib/pirc/gateway/logs "$out/gateway"
+docker compose cp chat:/var/lib/pirc/chat/logs "$out/chat"
+docker compose cp updater:/var/lib/pirc/updater/logs "$out/updater"
+docker compose cp updater:/var/lib/pirc/updater/journal "$out/updater-journal"
+docker compose logs --no-color --timestamps > "$out/containers.log"
 ```
 
 `cp` also works on a stopped container, where `exec` does not. Read what you copied before you share it.
@@ -343,10 +361,10 @@ docker compose --env-file pirc-images.env logs --no-color --timestamps > "$out/c
 Do this when pirc is idle, since replies in progress end:
 
 ```sh
-docker compose --env-file pirc-images.env exec gateway rm -rf /var/lib/pirc/gateway/logs
-docker compose --env-file pirc-images.env exec chat rm -rf /var/lib/pirc/chat/logs
-docker compose --env-file pirc-images.env exec updater rm -rf /var/lib/pirc/updater/logs
-docker compose --env-file pirc-images.env up -d --force-recreate gateway chat web updater
+docker compose exec gateway rm -rf /var/lib/pirc/gateway/logs
+docker compose exec chat rm -rf /var/lib/pirc/chat/logs
+docker compose exec updater rm -rf /var/lib/pirc/updater/logs
+docker compose up -d --force-recreate gateway chat web updater
 ```
 
 The first three commands delete the log files. The last one empties the container logs, and the services make their log directories again. Leave out `web` if the install has no Web service.
@@ -398,8 +416,8 @@ services:
 Applying them recreates the containers, so save the current logs first:
 
 ```sh
-docker compose --env-file pirc-images.env logs --no-color --timestamps > "$HOME/pirc-before.log"
-docker compose --env-file pirc-images.env up -d
+docker compose logs --no-color --timestamps > "$HOME/pirc-before.log"
+docker compose up -d
 ```
 
 A version of pirc from before the log files ignores `PIRC_LOG_DIR`; the files appear once the install runs a version that writes them.
@@ -411,8 +429,8 @@ An install made before the updater existed has two lines in `pirc-images.env`. A
 Run the updater from the install directory, as a user who may use Docker:
 
 ```sh
-docker compose --env-file pirc-images.env run --rm updater compose status
-docker compose --env-file pirc-images.env run --rm updater compose update <version>
+docker compose run --rm updater compose status
+docker compose run --rm updater compose update <version>
 ```
 
 Before it changes anything, the updater checks the release on GitHub itself and takes nothing from the Gateway:
@@ -424,7 +442,7 @@ Before it changes anything, the updater checks the release on GitHub itself and 
 - a pre-release needs `--prereleases` (P52);
 - inside the waiting period (48 hours after publishing, 24 for a security fix) it needs `--now` and says how long ago the release was published (P54). A release is a security fix for this install when it fixes an active `security` advisory for the Gateway, the chat node or coding nodes, whether or not one is connected, and, only for an install with the Web service, for the Web app (`app-web`). The App counts the same. A fix for the Android or macOS app alone waits 48 hours.
 
-It then pulls the Gateway, Node and Web images by the digests in that file and checks their version. For an install with the Web service it refuses a release that lists no `pirc-web` image; for one without, it leaves that image alone. It backs up the state of `gateway` and `chat` (below), then writes the new images into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, then `web`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back, stops `gateway` and `chat`, restores their state from the backup, and recreates every service it replaced. `compose rollback` returns to the images in `pirc-images.env.previous`; it backs up first too, but it does not restore an older backup, so what was written since the update is kept.
+It then pulls the Gateway, Node and Web images by the digests in that file and checks their version. For an install with the Web service it refuses a release that lists no `pirc-web` image; for one without, it leaves that image alone. It backs up the state of `gateway` and `chat` (below), then writes the new images into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, then `web`, each alone, the same as `docker compose up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back, stops `gateway` and `chat`, restores their state from the backup, and recreates every service it replaced. `compose rollback` returns to the images in `pirc-images.env.previous`; it backs up first too, but it does not restore an older backup, so what was written since the update is kept.
 
 **The backup.** The updater mounts the volumes `pirc_gateway` and `pirc_chat` at the paths the services use. Before each update or rollback it copies the Gateway's database and state files (`backends/settings.json`, `vapid.json`, `local-node-token`) and the chat node's database and workspace memory, through the SQLite backup API, into a snapshot in the volume `pirc_updater` (`snapshots/<plan ID>/`). The chat node's transcripts and uploads are copied only when the release says its migration rewrites them. It reads the snapshot back and checks every file before it swaps anything; a backup that fails ends the plan with nothing changed. The last three snapshots are kept. A snapshot holds secrets: it stays in that volume, which only the updater mounts. The services must keep their state in their volumes (the default): the updater refuses a `PIRC_DATABASE_PATH` or another state path that is not a name directly in the service's volume, and a link where the state is, since the services own their volumes and the updater runs as root. If a backup cannot be taken, or a rollback cannot restore one, `--no-backup` (for `compose update` and `compose rollback`) skips the backup and, for an unfinished plan the run finds, puts back only the images; a service that migrated its database may then not start on the old images. A run by hand does not drain, so if it rolls back, what the services wrote during the update is lost; an update approved in the App drains first ([In the App](#in-the-app)).
 
@@ -454,7 +472,7 @@ The updater keeps an install without the Web service working: it updates `gatewa
 1. Update the install to a release that lists a `pirc-web` image, and check that the updater is that release's too: `PIRC_UPDATER_IMAGE` in `pirc-images.env` is the `pirc-updater` digest of its `pirc-release.json` (an older updater refuses a file with a Web line).
 2. Take that release's `compose.yaml`, and carry over what you changed in yours. Its `gateway` service passes `PIRC_WEB_IMAGE` on, which is how the Gateway knows the install serves the Web app.
 3. Add `PIRC_WEB_IMAGE=ghcr.io/mozufu/pirc-web@sha256:…` to `pirc-images.env`, with the digest of the release the install runs: the updater refuses to work on a Web app of another version.
-4. `docker compose --env-file pirc-images.env up -d`.
+4. `docker compose up -d`.
 5. Point your proxy's `/` at `127.0.0.1:8788` ([Reverse proxy](#reverse-proxy)) instead of files you served yourself.
 
 Until the next update, `compose rollback` is refused: `pirc-images.env.previous` names no Web image. Add the line to it with the Web image of the release it holds; if that release has none, take the `web` service and its line out of the install first.
@@ -482,9 +500,9 @@ A `ready` plan that is not approved within 20 minutes expires. An approved plan 
 
 Only one plan exists at a time. A run by hand ends a plan that was prepared through the Gateway and has not started; that run then stops and says so, so run it again. If the updater restarts, a plan it was preparing or backing up is aborted, one it was swapping is rolled back, an **Update now** plan starts draining again, and a plan that waits or drains keeps doing so until its deadline.
 
-An install made before the backup existed: take the new `compose.yaml`, which mounts `pirc_gateway` and `pirc_chat` into the updater, and run `docker compose --env-file pirc-images.env up -d updater`. Without those mounts the updater refuses to update and says so.
+An install made before the backup existed: take the new `compose.yaml`, which mounts `pirc_gateway` and `pirc_chat` into the updater, and run `docker compose up -d updater`. Without those mounts the updater refuses to update and says so.
 
-An install made before the control socket existed: the new `compose.yaml` starts the updater with `docker compose --env-file pirc-images.env up -d`. Its `PIRC_UPDATER_IMAGE` must be one with the control socket (the first release that ships images has it); an older updater image exits at once and restarts. Run that from the install directory, as for the updater.
+An install made before the control socket existed: the new `compose.yaml` starts the updater with `docker compose up -d`. Its `PIRC_UPDATER_IMAGE` must be one with the control socket (the first release that ships images has it); an older updater image exits at once and restarts. Run that from the install directory, as for the updater.
 
 ### In the App
 
@@ -504,8 +522,8 @@ The Web app can prepare an update too. It approves one itself, after asking you 
 
 ### The updater itself
 
-A plan never replaces the updater: it keeps `PIRC_UPDATER_IMAGE`. When it prepares a plan, the updater notes the `pirc-updater` image that the release lists, checked on GitHub with the others. Once the plan is done, it pulls that image by digest and starts a one-off container of the `updater` service from it, named `pirc-updater-swap` (`docker compose run --detach --rm`). That container takes the install lock and reads the journal (an updater must read what the previous one wrote). It writes the new `PIRC_UPDATER_IMAGE` into `pirc-images.env` and recreates `updater`. If the new updater does not answer on the control socket within 60 seconds, it writes the previous image back and recreates `updater` again. `pirc-images.env.previous` is not touched. A failed try is not repeated for the same image, and neither is a try whose helper did not start; the updater log (`docker compose --env-file pirc-images.env logs updater`) says what happened. To try again by hand, from the install directory: `docker compose --env-file pirc-images.env run --rm updater compose update-updater --to <image>`, with the image the log names.
+A plan never replaces the updater: it keeps `PIRC_UPDATER_IMAGE`. When it prepares a plan, the updater notes the `pirc-updater` image that the release lists, checked on GitHub with the others. Once the plan is done, it pulls that image by digest and starts a one-off container of the `updater` service from it, named `pirc-updater-swap` (`docker compose run --detach --rm`). That container takes the install lock and reads the journal (an updater must read what the previous one wrote). It writes the new `PIRC_UPDATER_IMAGE` into `pirc-images.env` and recreates `updater`. If the new updater does not answer on the control socket within 60 seconds, it writes the previous image back and recreates `updater` again. `pirc-images.env.previous` is not touched. A failed try is not repeated for the same image, and neither is a try whose helper did not start; the updater log (`docker compose logs updater`) says what happened. To try again by hand, from the install directory: `docker compose run --rm updater compose update-updater --to <image>`, with the image the log names.
 
 ### Updating without the updater
 
-To update without the updater: do what it does. Put the new digests into `pirc-images.env` (keep the old file) and run `docker compose --env-file pirc-images.env up -d`. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)).
+To update without the updater: do what it does. Put the new digests into `pirc-images.env` (keep the old file) and run `docker compose up -d`. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)).

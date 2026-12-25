@@ -1,0 +1,101 @@
+# In http {}: the rate limits of the two pairing routes, per client address.
+limit_req_zone $binary_remote_addr zone=pirc_pairing_create:1m rate=1r/m;
+limit_req_zone $binary_remote_addr zone=pirc_pairing_claim:1m rate=10r/s;
+
+server {
+  listen 443 ssl http2;
+  server_name pirc.example.ts.net;
+  # ssl_certificate …; ssl_certificate_key …;
+
+  location = /_pirc_auth {
+    internal;
+    # Device tokens: no identity, the gateway checks the token.
+    if ($http_authorization ~* "^bearer\s+pirc_dev_") { return 200; }
+    proxy_pass http://127.0.0.1:9091/api/authz/auth-request;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+    proxy_set_header X-Original-Method $request_method;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
+  location /api/ {
+    auth_request /_pirc_auth;
+    auth_request_set $pirc_user $upstream_http_remote_user;   # Authelia's Remote-User
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header x-pirc-user $pirc_user;                  # empty for device tokens
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 1h;
+    client_max_body_size 12m;
+  }
+
+  # Pairing: an app with no token.
+  location = /api/pairing/requests {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_create burst=5 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    proxy_pass http://127.0.0.1:8787/api/pairing/requests;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location ~ "^/api/pairing/requests/(?<pairing_id>[A-Za-z0-9_-]{32})/claim\z" {
+    limit_except POST { deny all; }
+    limit_req zone=pirc_pairing_claim burst=20 nodelay;
+    limit_req_status 429;
+    auth_request off;
+    client_max_body_size 4k;
+    rewrite ^ /api/pairing/requests/$pairing_id/claim? break;
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Management "";
+    proxy_set_header Cookie "";
+    proxy_set_header X-Pirc-Client-Address $remote_addr;      # PIRC_CLIENT_ADDRESS_HEADER
+    include /etc/nginx/pirc-proxy-secret.conf;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  # Nodes on other machines only.
+  location = /node/connect {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header x-pirc-user "";
+    proxy_set_header X-Pirc-Proxy-Secret "";
+    proxy_read_timeout 1h;
+  }
+
+  # The Web app: the web service, which sends the response headers itself.
+  location / {
+    auth_request /_pirc_auth;
+    proxy_pass http://127.0.0.1:8788;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    # It serves files and has no use for your login.
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+  }
+}

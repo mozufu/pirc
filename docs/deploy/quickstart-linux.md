@@ -26,9 +26,9 @@ Releases of pirc 0.11.0 and later ship a Linux archive for each architecture (`p
 | **Docker Compose** ([docker.md](docker.md)) | The release's `pirc-release.json` lists Docker images (`images` is not `[]`), the host runs Docker Engine with the Compose plugin, and you want only the Gateway, the chat node and the Web app on this host. |
 | **Native** (Step 2)                         | The release lists no images, you want coding workspaces on this host, or you want browser recordings (the Compose node image has no ffmpeg). Coding nodes are always native.                                  |
 
-A release lists images only when its Release CI run was started by hand with the `images` option; a tag push builds none. Check `pirc-release.json` on the release page. `v0.11.0-dev.1` lists none.
+Releases list images from `v0.11.0-dev.2` on, and the Web app's image, which the Compose install needs, from the release after it. `pirc-release.json` on the release page says which.
 
-**Compose path.** Do [Requirements](docker.md#requirements), [Host step: AppArmor](docker.md#host-step-apparmor) and [Install](docker.md#install) in docker.md, then set up your proxy as in its [Reverse proxy](docker.md#reverse-proxy) section in place of [Step 4](#4-reverse-proxy-and-the-web-app): Compose serves the Web app itself. Then use the Compose commands marked in [Step 5](#5-checks). The node image has no ffmpeg.
+**Compose path** (the shorter one: a script asks a few questions and writes the settings, the secrets and the nginx configuration). Check [Requirements](docker.md#requirements), then run `./setup.sh` as in [Install](docker.md#install) in docker.md, and set up your proxy as in its [Reverse proxy](docker.md#reverse-proxy) section in place of [Step 4](#4-reverse-proxy-and-the-web-app): Compose serves the Web app itself. Then use the Compose commands marked in [Step 5](#5-checks). The node image has no ffmpeg.
 
 ## 2. Native install
 
@@ -503,7 +503,7 @@ These are the environment checks, in the order you can run them. They cover item
 
 4. **The node is linked.** The chat node's journal has `registered with daemon ws://127.0.0.1:8787; providers: …` (the list is empty until you add a backend). Run the command of check 3 again: the answer now ends in `"nodes":1`. A coding node adds one more.
 
-5. **The sandbox is ready.** `journalctl -u pirc-chat | grep 'agent sandbox'` shows `agent sandbox ready: bubblewrap: /usr/bin/bwrap`. If it says `agent sandbox unavailable, no agent can start: …`, the reason follows; no agent runs until it is fixed ([Troubleshooting](troubleshooting.md#agents)). Compose: `docker compose --env-file pirc-images.env logs chat | grep 'agent sandbox'`.
+5. **The sandbox is ready.** `journalctl -u pirc-chat | grep 'agent sandbox'` shows `agent sandbox ready: bubblewrap: /usr/bin/bwrap`. If it says `agent sandbox unavailable, no agent can start: …`, the reason follows; no agent runs until it is fixed ([Troubleshooting](troubleshooting.md#agents)). Compose: `docker compose logs chat | grep 'agent sandbox'`.
 
 6. **The Gateway refuses a request without the proxy secret** (checklist items 1 and 5). From the host:
 

@@ -1,17 +1,20 @@
 # pirc on Docker Compose, for an always-on Linux host (plans/updates.md step 5c;
-# guide: docs/deploy/docker.md). Run from this directory, always with the image
-# file, so that a manual update and the updater do the same thing (P46):
+# guide: docs/deploy/docker.md). ./setup.sh writes the files this one needs;
+# then, from this directory:
 #
-#   docker compose --env-file pirc-images.env up -d
+#   docker compose up -d
+#
+# The images come from pirc-images.env, which setup.sh links as .env. Without
+# that link, add `--env-file pirc-images.env` to every command (P46).
 #
 # Your reverse proxy sends /api/ and /node/ to 127.0.0.1:8787 (gateway) and
 # everything else to 127.0.0.1:8788 (web).
 #
 # Only the image variables are read from pirc-images.env; your settings are in
-# gateway.env and chat.env, your secrets in secrets/ (./init-secrets.sh).
+# gateway.env and chat.env, your secrets in secrets/.
 # Update with the updater, from this directory:
 #
-#   docker compose --env-file pirc-images.env run --rm updater compose update <version>
+#   docker compose run --rm updater compose update <version>
 #
 # Services:
 # - net: holds the network namespace that gateway and chat share. The chat node
@@ -148,7 +151,7 @@ services:
     logging: *logging
     # Serves the Gateway's plan requests on a Unix socket (step 6a); it has no
     # network listener. Run by hand, it updates as before:
-    # docker compose --env-file pirc-images.env run --rm updater compose update <version>
+    # docker compose run --rm updater compose update <version>
     command: [compose, serve, --socket-owner, '10001:10001']
     init: true
     restart: unless-stopped

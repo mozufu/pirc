@@ -44,6 +44,7 @@ DEPLOY.md
 deploy/docker/gateway.env
 deploy/docker/chat.env
 deploy/docker/pirc-images.env
+deploy/docker/proxy/
 deploy/docker/pirc-images.env.previous
 deploy/docker/.pirc-images.env*.tmp
 deploy/docker/pirc-updater.lock

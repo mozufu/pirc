@@ -595,6 +595,10 @@ function reviewComposeExamples() {
   );
   const doc = files['docs/deploy/docker.md'];
   const problems = [];
+  // What setup.sh fills in is the example of the guide, so every check of that
+  // one holds for it too.
+  if (read('deploy/docker/pirc.nginx.conf.example') !== docLocations(doc).http)
+    problems.push('deploy/docker/pirc.nginx.conf.example is not the nginx example of docker.md');
   for (const { name, body } of docLocations(doc).locations) {
     if (name === '= /_pirc_auth') continue;
     const pass = /proxy_pass (http:\/\/[^/;]+)/.exec(body)?.[1];
