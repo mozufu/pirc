@@ -59,7 +59,7 @@ const CATCH_UP: &str = "participant-catch-up";
 const FAILED: &str = "failed: ";
 
 fn log(message: &str) {
-    eprintln!("pirc-updater: {message}");
+    report!(Info, "pirc-updater: {message}");
 }
 
 /// How the participant exchanges messages with the coordinator.

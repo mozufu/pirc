@@ -209,7 +209,7 @@ impl Install {
             let expected = docker::image(&image.to_string())?.id;
             docker::up(&self.project, service)?;
             self.settle(service, &expected, settle)?;
-            println!("{service} is running {image}");
+            progress!(Info, "{service} is running {image}");
         }
         Ok(())
     }
@@ -310,7 +310,8 @@ fn write_like(path: &Path, text: &str, like: &Path) -> Result<(), String> {
     .map_err(failed)?;
     // The owner keeps editing rights on files the updater rewrites as root.
     if let Err(error) = chown(&temporary, Some(metadata.uid()), Some(metadata.gid())) {
-        eprintln!(
+        report!(
+            Warn,
             "warning: {name} could not keep its owner {}:{} ({error}); give it back with chown",
             metadata.uid(),
             metadata.gid()
@@ -582,7 +583,8 @@ fn put_back(
         .and_then(|text| Images::parse(text).ok());
     install.swap_files(images, keep.as_ref(), "Restored by pirc-updater.")?;
     if entry.backed_up && !restore {
-        eprintln!(
+        report!(
+            Warn,
             "warning: --no-backup: the state from before plan {} is not restored; a service \
              that migrated its database may not start on the old images",
             entry.plan.id
@@ -591,7 +593,8 @@ fn put_back(
     if entry.backed_up && restore {
         docker::stop(&install.project, &["chat", "gateway"])?;
         snapshots.restore(&entry.plan.id, true, entry.snapshot_transcripts)?;
-        println!(
+        progress!(
+            Info,
             "the gateway's and the chat node's state from before plan {} is restored",
             entry.plan.id
         );
@@ -648,10 +651,13 @@ pub fn apply_with(
             entry.record(State::Aborted, &problem)?;
             return Err(problem);
         }
-        println!("the gateway's and the chat node's state is backed up");
+        progress!(Info, "the gateway's and the chat node's state is backed up");
         entry.record_backed_up()?;
     } else {
-        eprintln!("warning: --no-backup: nothing is backed up, and a rollback restores no state");
+        report!(
+            Warn,
+            "warning: --no-backup: nothing is backed up, and a rollback restores no state"
+        );
         entry.record(State::Swapping, "not backed up (--no-backup)")?;
     }
     let outcome = match cross.swap(&id) {
@@ -686,7 +692,7 @@ pub fn apply_with(
             Ok(())
         }
         Err(problem) => {
-            eprintln!("{problem}; returning to {}", entry.plan.from_version);
+            report!(Error, "{problem}; returning to {}", entry.plan.from_version);
             entry.record(State::RollingBack, &problem)?;
             let put_back = put_back(install, entry, current, settle, &snapshots, true);
             cross.end(&id);
@@ -885,7 +891,8 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
         crate::compose_self::record_next(&state_dir(), &checked.plan.to_version, updater)?;
     }
     let plan = &checked.plan;
-    println!(
+    progress!(
+        Info,
         "plan {}: update {} from {} to {} (published {}{})",
         plan.id,
         install.project,
@@ -924,7 +931,7 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
         options.settle,
         options.backup,
     )?;
-    println!("updated to {to_version}");
+    progress!(Info, "updated to {to_version}");
     Ok(())
 }
 
@@ -990,7 +997,8 @@ fn return_to_previous(
         changes: changes(current, &previous),
         created_at: now().to_rfc3339(),
     };
-    println!(
+    progress!(
+        Info,
         "plan {}: return {} to {}",
         plan.id,
         install.project,
@@ -1006,7 +1014,7 @@ fn return_to_previous(
         options.settle,
         options.backup,
     )?;
-    println!("the install runs {}", entry.plan.to_version);
+    progress!(Info, "the install runs {}", entry.plan.to_version);
     Ok(())
 }
 

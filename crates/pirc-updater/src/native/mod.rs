@@ -557,7 +557,8 @@ impl Native {
             return Ok(());
         }
         if entry.backed_up {
-            eprintln!(
+            report!(
+                Warn,
                 "warning: --no-backup: the state from before plan {} is not restored; a service \
                  that migrated its database may not start on the old release",
                 entry.plan.id
@@ -605,10 +606,11 @@ impl Native {
                 entry.record(State::Aborted, &problem)?;
                 return Err(problem);
             }
-            println!("the gateway's and the chat node's state is backed up");
+            progress!(Info, "the gateway's and the chat node's state is backed up");
             entry.record_backed_up()?;
         } else {
-            eprintln!(
+            report!(
+                Warn,
                 "warning: --no-backup: nothing is backed up, and a rollback restores no state"
             );
             entry.record(State::Swapping, "not backed up (--no-backup)")?;
@@ -645,7 +647,7 @@ impl Native {
                 Ok(())
             }
             Err(problem) => {
-                eprintln!("{problem}; returning to {from}");
+                report!(Error, "{problem}; returning to {from}");
                 entry.record(State::RollingBack, &problem)?;
                 // The members learn of the rollback from the journal.
                 let put_back = self.put_back(entry, &from, settle, true);
@@ -892,7 +894,7 @@ pub async fn update(state_dir: &Path, wanted: &Version, options: &Options) -> Re
     }
     entry.record(State::Ready, "downloaded and checked")?;
     native.apply(&mut entry, options.settle, options.backup)?;
-    println!("updated to {}", entry.plan.to_version);
+    progress!(Info, "updated to {}", entry.plan.to_version);
     Ok(())
 }
 
@@ -924,11 +926,11 @@ pub fn rollback(state_dir: &Path, options: &Options) -> Result<(), String> {
         }],
         created_at: now().to_rfc3339(),
     };
-    println!("plan {}: return to {previous}", plan.id);
+    progress!(Info, "plan {}: return to {previous}", plan.id);
     let mut entry = journal.begin(plan, None, None, false)?;
     entry.record(State::Ready, "")?;
     native.apply(&mut entry, options.settle, options.backup)?;
-    println!("the install runs {previous}");
+    progress!(Info, "the install runs {previous}");
     Ok(())
 }
 

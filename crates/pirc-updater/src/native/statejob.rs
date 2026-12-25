@@ -193,7 +193,7 @@ pub fn run(handoff: &Handoff, gateway: &Path, chat: &Path) -> Result<(), String>
         // A result that cannot be written leaves the exit status and the
         // journal to say what happened.
         if let Err(write) = readable_by_group(&handoff.result, &text) {
-            eprintln!("{write}");
+            report!(Error, "{write}");
         }
     }
     done

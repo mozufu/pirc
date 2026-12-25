@@ -2332,6 +2332,7 @@ version = "0.11.0-dev.2"
 dependencies = [
  "flate2",
  "pirc-bundle",
+ "pirc-log",
  "pirc-release-fetch",
  "pirc-release-info",
  "pirc-update-plan",

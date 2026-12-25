@@ -18,6 +18,7 @@ tar = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["rt"] }
 
 pirc-bundle = { path = "../pirc-bundle" }
+pirc-log = { path = "../pirc-log" }
 pirc-release-fetch = { path = "../pirc-release-fetch" }
 pirc-release-info = { path = "../pirc-release-info" }
 pirc-update-plan = { path = "../pirc-update-plan" }

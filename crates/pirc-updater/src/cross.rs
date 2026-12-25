@@ -177,7 +177,7 @@ pub struct Roster {
 }
 
 fn log(message: &str) {
-    eprintln!("pirc-updater: {message}");
+    report!(Info, "pirc-updater: {message}");
 }
 
 fn invalid(message: &str) -> Failure {

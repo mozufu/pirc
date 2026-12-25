@@ -11,6 +11,8 @@ use pirc_release_fetch::Github;
 use pirc_release_info::{Version, github_stand_in};
 use pirc_update_plan::socket::DEFAULT_SOCKET;
 
+#[macro_use]
+mod logfile;
 mod backup;
 mod compose;
 mod compose_self;
@@ -53,6 +55,19 @@ fn main() -> ExitCode {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    // The command and its action only: further arguments can be paths.
+    logfile::record(
+        logfile::Level::Info,
+        &format!(
+            "started: {}",
+            args.iter()
+                .take(2)
+                .take_while(|arg| arg.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+    );
     match args.first().map(String::as_str) {
         Some("install") => return finish(install(&args[1..])),
         Some("uninstall") => return finish(uninstall(&args[1..])),
@@ -73,6 +88,7 @@ fn main() -> ExitCode {
     let command = match Command::parse(&args) {
         Ok(command) => command,
         Err(problem) => {
+            logfile::record(logfile::Level::Error, &problem);
             eprintln!("{problem}\n{USAGE}");
             return ExitCode::from(2);
         }
@@ -84,7 +100,7 @@ fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
-            eprintln!("error: {problem}");
+            report!(Error, "error: {problem}");
             ExitCode::FAILURE
         }
     }

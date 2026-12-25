@@ -152,7 +152,7 @@ impl Drop for Applying {
 }
 
 fn log(message: &str) {
-    eprintln!("pirc-updater: {message}");
+    report!(Info, "pirc-updater: {message}");
 }
 
 fn internal(problem: impl Into<String>) -> Failure {
