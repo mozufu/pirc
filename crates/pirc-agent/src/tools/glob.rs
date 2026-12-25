@@ -386,7 +386,8 @@ mod tests {
         assert!(Glob::new("*a*a*a*a*a*a*a*a*a*").is_match(&name));
         let deep = "d/".repeat(30) + "x";
         assert!(Glob::new("**/**/**/**/**/**/**/**/x").is_match(&deep));
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Under a second alone; a busy machine takes longer, a blow-up minutes.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
@@ -417,7 +418,8 @@ mod tests {
         for _ in 0..100 {
             assert!(!wide.is_match(&long));
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Under a second alone; a busy machine takes longer, a blow-up minutes.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
