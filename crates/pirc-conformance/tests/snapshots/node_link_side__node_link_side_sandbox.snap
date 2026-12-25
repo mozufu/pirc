@@ -110,6 +110,7 @@ expression: t.into_value()
           ],
           "denyRead": [
             "<tmp>/node-state",
+            "<tmp>/node-state/antigravity",
             "<tmp>/node-state/browser",
             "<tmp>/node-state/sessions",
             "<tmp>/node-state/uploads",
