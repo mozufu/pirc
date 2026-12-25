@@ -1748,6 +1748,12 @@ abstract class AppLocalizations {
   /// **'Check status'**
   String get checkStatus;
 
+  /// No description provided for @composerRestoreBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear the draft and attachments to restore this message.'**
+  String get composerRestoreBlocked;
+
   /// No description provided for @pickWorkspace.
   ///
   /// In en, this message translates to:

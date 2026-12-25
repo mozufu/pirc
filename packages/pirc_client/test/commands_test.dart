@@ -258,6 +258,59 @@ void main() {
       );
     });
 
+    test('a duplicate receipt is classified by its stored status', () async {
+      for (final (status, outcomeType) in [
+        ('accepted', CommandDuplicate),
+        ('rejected', CommandRejected),
+        ('outcome_unknown', CommandUncertain),
+        ('received', CommandUncertain),
+        ('dispatched', CommandUncertain),
+      ]) {
+        final id = 'dup-$status';
+        transport.onSend = (_) async =>
+            reply(200, {'command': _command(id, status), 'duplicate': true});
+        final outcome = await sender.send(
+          sessionId: 's1',
+          payload: CommandPayload.prompt('hi'),
+          lease: _lease,
+          binding: binding,
+          commandId: id,
+        );
+        expect(outcome.runtimeType, outcomeType, reason: status);
+        if (outcome is CommandUncertain) {
+          expect(sender.uncertain, contains(id));
+        } else {
+          expect(sender.uncertain, isNot(contains(id)));
+        }
+      }
+    });
+
+    test('an unknown duplicate settles only through its receipt', () async {
+      transport.onSend = (request) async => request.method == 'POST'
+          ? reply(200, {
+              'command': _command('dup-unknown', 'outcome_unknown'),
+              'duplicate': true,
+            })
+          : reply(200, {'command': _command('dup-unknown', 'accepted')});
+      expect(
+        await sender.send(
+          sessionId: 's1',
+          payload: CommandPayload.prompt('hi'),
+          lease: _lease,
+          binding: binding,
+          commandId: 'dup-unknown',
+        ),
+        isA<CommandUncertain>(),
+      );
+      expect(sender.uncertain, {'dup-unknown'});
+      expect(await sender.resolve('s1', 'dup-unknown'), isA<CommandAccepted>());
+      expect(sender.uncertain, isEmpty);
+      expect(
+        transport.requests.where((request) => request.method == 'POST'),
+        hasLength(1),
+      );
+    });
+
     test('503 with a rejected receipt is rejected', () async {
       transport.onSend = (_) async => reply(503, {
         'command': _command('cmd-1', 'rejected'),

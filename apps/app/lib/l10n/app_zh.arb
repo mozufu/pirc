@@ -299,6 +299,7 @@
   "send": "送出",
   "notSureArrived": "不確定是否送達",
   "checkStatus": "確認狀態",
+  "composerRestoreBlocked": "清空草稿和附件後即可還原這則訊息。",
   "pickWorkspace": "選擇專案",
   "firstSending": "送出中…",
   "firstRefused": "第一則訊息被拒絕。",

@@ -112,9 +112,13 @@ Future<ProviderContainer> _open(
   WidgetTester tester,
   _Work work, {
   List overrides = const [],
+  double width = 1300,
+  double height = 900,
 }) => pumpApp(
   tester,
   gateway: work.gateway,
+  width: width,
+  height: height,
   location: '/work?open=s2',
   overrides: overrides,
 );
@@ -472,6 +476,9 @@ void main() {
         if (uncertain) {
           expect(state.uncertain?.commandId, postedId);
           expect(state.uncertain?.text, 'Original prompt');
+          expect(state.uncertain?.attachments.map((a) => a.name), [
+            'submitted.png',
+          ]);
         } else {
           expect(state.uncertain, isNull);
         }
@@ -482,7 +489,11 @@ void main() {
           'Edited after dispatch',
         );
         expect(find.text('later.png'), findsOneWidget);
-        expect(find.text('submitted.png'), findsNothing);
+        expect(
+          find.text('submitted.png'),
+          uncertain ? findsOneWidget : findsNothing,
+          reason: 'an uncertain entry keeps its attachment preview',
+        );
         expect(
           work.gateway.sent('POST', '/api/sessions/s2/commands'),
           hasLength(1),
@@ -912,11 +923,11 @@ void main() {
         'newer edits and later attachments',
         '  Newer edits  ',
         true,
-        '  Newer edits  \n\nMaybe sent',
+        '  Newer edits  ',
       ),
       ('an empty draft', null, false, 'Maybe sent'),
     ]) {
-      appTest('check status $label after retry recovers into $draftLabel', (
+      appTest('check status $label after retry keeps $draftLabel', (
         tester,
       ) async {
         final work = _Work(running: true);
@@ -977,13 +988,29 @@ void main() {
           hasLength(1),
         );
         state = container.read(composerProvider('s2'));
-        expect(state.uncertain, isNull);
         expect(state.checking, isFalse);
         expect(state.draft, expectedDraft);
         expect(
           state.attachments.map((a) => a.id),
           attachLater ? ['pending-1'] : isEmpty,
         );
+        if (edit != null) {
+          expect(state.draft, isNot(contains('Maybe sent')));
+          expect(state.uncertainSends, hasLength(1));
+          expect(state.uncertainSends.single.commandId, id);
+          expect(state.uncertainSends.single.notSent, isTrue);
+          expect(state.uncertainSends.single.text, 'Maybe sent');
+          expect(find.text('Not sent'), findsOneWidget);
+          final restore = tester.widget<TextButton>(
+            find.byKey(ValueKey('restore-not-sent-$id')),
+          );
+          expect(restore.onPressed, isNull);
+          expect(find.byKey(ValueKey('restore-blocked-$id')), findsOneWidget);
+          expect(find.byKey(ValueKey('check-status-$id')), findsNothing);
+        } else {
+          expect(state.uncertain, isNull);
+          expect(find.text('Not sent'), findsNothing);
+        }
         expect(state.error, rejected ? 'rejected' : isNull);
         expect(
           container
@@ -1008,10 +1035,8 @@ void main() {
       await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
       final id = container.read(composerProvider('s2')).uncertain!.commandId;
-      await tester.enterText(field, 'Newer edit');
-      await tester.pump();
       final drafts = container.read(composerDraftsProvider);
-      expect(drafts.text('s2')?.text, 'Newer edit');
+      expect(drafts.text('s2')?.text ?? '', isEmpty);
 
       // The page is gone while "Check status" answers; no composer listener
       // is mounted to copy the recovered state back into the shared drafts.
@@ -1021,24 +1046,21 @@ void main() {
       expect(field, findsNothing);
       work.gateway.json['GET /api/sessions/s2/commands/$id'] = (_) =>
           apiError(404, 'not_found');
-      await container.read(composerProvider('s2').notifier).checkStatus();
+      await container.read(composerProvider('s2').notifier).checkStatus(id);
       await tester.pump();
-      expect(drafts.text('s2')?.text, 'Newer edit\n\nMaybe sent');
+      expect(drafts.text('s2')?.text, 'Maybe sent');
       expect(
         container
             .read(sharedPreferencesProvider)
             .getString('${PrefKeys.draftPrefix}s2'),
-        'Newer edit\n\nMaybe sent',
+        'Maybe sent',
       );
       keep.close();
       await tester.pump();
 
       container.read(routerProvider).go('/work?open=s2');
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(field).controller!.text,
-        'Newer edit\n\nMaybe sent',
-      );
+      expect(tester.widget<TextField>(field).controller!.text, 'Maybe sent');
     },
   );
 
@@ -1062,7 +1084,9 @@ void main() {
     await tester.tap(find.text('Check status'));
     await tester.pumpAndSettle();
     final state = container.read(composerProvider('s2'));
-    expect(state.uncertain, isNull);
+    expect(state.uncertainSends, hasLength(1));
+    expect(state.uncertainSends.single.commandId, id);
+    expect(state.uncertainSends.single.notSent, isTrue);
     expect(state.draft, '  Maybe sent  ');
     expect(
       work.gateway.sent('GET', '/api/sessions/s2/commands/$id'),
@@ -1094,8 +1118,8 @@ void main() {
           request.path == '/api/sessions/s2/commands/$id' ? gate.future : null,
     );
     final notifier = container.read(composerProvider('s2').notifier);
-    final first = notifier.checkStatus();
-    final second = notifier.checkStatus();
+    final first = notifier.checkStatus(id);
+    final second = notifier.checkStatus(id);
     await tester.pump();
     expect(
       work.gateway.sent('GET', '/api/sessions/s2/commands/$id'),
@@ -1177,52 +1201,918 @@ void main() {
     );
   });
 
-  appTest('an account switch clears transient state and ignores an old upload', (
+  appTest(
+    'an unknown delivery keeps its entry while a separate message sends new '
+    'text and attachments only',
+    (tester) async {
+      final work = _Work();
+      final picks = [_pick('old-1', 'old.png'), _pick('new-2', 'new.png')];
+      final container = await _open(
+        tester,
+        work,
+        overrides: [
+          filePickerProvider.overrideWithValue(() async => picks.removeAt(0)),
+        ],
+      );
+      var uploads = 0;
+      work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+        'upload': {'id': 'upload-${++uploads}'},
+      };
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Old message');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(find.text('old.png'), findsOneWidget);
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      var state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends, hasLength(1));
+      final oldId = state.uncertainSends.single.commandId;
+      expect(state.uncertainSends.single.text, 'Old message');
+      expect(state.uncertainSends.single.attachments.map((a) => a.name), [
+        'old.png',
+      ]);
+      expect(state.draft, isEmpty);
+      expect(state.attachments, isEmpty);
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      expect(find.text('Old message'), findsOneWidget);
+      expect(find.text('old.png'), findsOneWidget);
+      expect(find.textContaining(oldId), findsNothing);
+      expect(work.payloads, [
+        {
+          'type': 'prompt',
+          'message': 'Old message',
+          'uploadIds': ['upload-1'],
+        },
+      ]);
+
+      work.commandReply = null;
+      await tester.enterText(field, 'New message');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(find.text('new.png'), findsOneWidget);
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/uploads'),
+        hasLength(2),
+      );
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+      expect(work.payloads.last, {
+        'type': 'prompt',
+        'message': 'New message',
+        'uploadIds': ['upload-2'],
+      });
+      state = container.read(composerProvider('s2'));
+      expect(state.draft, isEmpty);
+      expect(state.attachments, isEmpty);
+      expect(state.uncertainSends.map((send) => send.commandId), [oldId]);
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      expect(find.text('Old message'), findsOneWidget);
+      expect(find.text('old.png'), findsOneWidget);
+      expect(find.textContaining(oldId), findsNothing);
+      expect(find.byKey(ValueKey('check-status-$oldId')), findsOneWidget);
+    },
+  );
+
+  appTest('an attachment-only pending entry previews its file names', (
     tester,
   ) async {
-    final work = _Work(running: true);
+    final work = _Work();
+    work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+      'upload': {'id': 'upload-1'},
+    };
     work.commandReply = (_) => throw const TransportException('dropped');
     final container = await _open(
       tester,
       work,
       overrides: [
-        filePickerProvider.overrideWithValue(() async => _photoPick()),
+        filePickerProvider.overrideWithValue(
+          () async => _pick(
+            'att-1',
+            'a-very-long-attachment-name-that-identifies-the-message.pdf',
+          ),
+        ),
       ],
     );
-    await _stageComposer(tester, container);
-    container.read(composerProvider('s2').notifier).setDraft('');
+    await tester.enterText(find.byKey(const Key('composer-field')), '   \n');
     await tester.pump();
-    final upload = Completer<ApiResponse>();
-    work.gateway.routes.add(
-      (request) =>
-          request.path == '/api/sessions/s2/uploads' ? upload.future : null,
-    );
-    // A new send cannot start yet: uncertain blocks it. Resolve the old
-    // uncertain command first so the upload can begin on the old account.
-    work.gateway.json['GET /api/sessions/s2/commands/'
-            '${container.read(composerProvider('s2')).uncertain!.commandId}'] =
-        (_) => {
-          'command': {
-            'id': container.read(composerProvider('s2')).uncertain!.commandId,
-            'sessionId': 's2',
-            'status': 'accepted',
-          },
-        };
-    await tester.tap(find.text('Check status'));
+    await tester.tap(find.byTooltip('Attach files'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('composer-field')),
-      'Old account upload',
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    final state = container.read(composerProvider('s2'));
+    expect(state.uncertainSends, hasLength(1));
+    final send = state.uncertainSends.single;
+    expect(send.text, '   \n');
+    expect(send.attachments.single.name, contains('identifies-the-message'));
+    expect(work.payloads.single['message'], '');
+    expect(find.text('Not sure it arrived'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('pending-text-${send.commandId}')),
+      findsNothing,
     );
+    final preview = find.byKey(
+      ValueKey('pending-attachments-${send.commandId}'),
+    );
+    expect(preview, findsOneWidget);
+    expect(
+      tester.widget<Text>(preview).data,
+      'a-very-long-attachment-name-that-identifies-the-message.pdf',
+    );
+    expect(tester.widget<Text>(preview).maxLines, 1);
+    expect(tester.widget<Text>(preview).overflow, TextOverflow.ellipsis);
+    expect(find.textContaining(send.commandId), findsNothing);
+  });
+
+  appTest('not received restores the original text and attachment only into an '
+      'empty draft', (tester) async {
+    final work = _Work();
+    work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+      'upload': {'id': 'upload-1'},
+    };
+    work.commandReply = (_) => throw const TransportException('dropped');
+    final container = await _open(
+      tester,
+      work,
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          () async => _pick('old-1', 'report.pdf'),
+        ),
+      ],
+    );
+    final field = find.byKey(const Key('composer-field'));
+    const originalDraft = '\n  Maybe sent with file\n';
+    await tester.enterText(field, originalDraft);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    final id = container.read(composerProvider('s2')).uncertain!.commandId;
+    expect(
+      container.read(composerProvider('s2')).uncertain!.text,
+      originalDraft,
+    );
+    expect(work.payloads.single['message'], 'Maybe sent with file');
+    work.gateway.json['GET /api/sessions/s2/commands/$id'] = (_) =>
+        apiError(404, 'not_found');
+    await tester.tap(find.byKey(ValueKey('check-status-$id')));
+    await tester.pumpAndSettle();
+    final state = container.read(composerProvider('s2'));
+    expect(state.uncertainSends, isEmpty);
+    expect(state.draft, originalDraft);
+    expect(state.attachments.map((a) => a.name), ['report.pdf']);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('Not sure it arrived'), findsNothing);
+    expect(work.payloads, hasLength(1));
+    expect(work.payloads.single['message'], 'Maybe sent with file');
+  });
+
+  appTest(
+    'two unknown sends keep both receipts and check status stays tied to each id',
+    (tester) async {
+      final work = _Work();
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'First unknown');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Second unknown');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final posts = work.gateway
+          .sent('POST', '/api/sessions/s2/commands')
+          .toList();
+      expect(posts, hasLength(2));
+      final firstId = (posts[0].json! as Map)['commandId'] as String;
+      final secondId = (posts[1].json! as Map)['commandId'] as String;
+      var state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [
+        firstId,
+        secondId,
+      ]);
+      expect(state.uncertainSends.map((send) => send.text), [
+        'First unknown',
+        'Second unknown',
+      ]);
+      expect(find.text('Not sure it arrived'), findsNWidgets(2));
+      expect(find.text('Check status'), findsNWidgets(2));
+      await tester.enterText(field, 'Later draft');
+      await tester.pump();
+
+      work.gateway.json['GET /api/sessions/s2/commands/$firstId'] = (_) => {
+        'command': {'id': firstId, 'sessionId': 's2', 'status': 'accepted'},
+      };
+      work.gateway.json['GET /api/sessions/s2/commands/$secondId'] = (_) =>
+          apiError(404, 'not_found');
+      await tester.tap(find.byKey(ValueKey('check-status-$firstId')));
+      await tester.pumpAndSettle();
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$firstId'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$secondId'),
+        isEmpty,
+      );
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [secondId]);
+      expect(state.draft, 'Later draft');
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      expect(find.byKey(ValueKey('check-status-$secondId')), findsOneWidget);
+
+      await tester.tap(find.byKey(ValueKey('check-status-$secondId')));
+      await tester.pumpAndSettle();
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$secondId'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends, hasLength(1));
+      expect(state.uncertainSends.single.commandId, secondId);
+      expect(state.uncertainSends.single.notSent, isTrue);
+      expect(state.draft, 'Later draft');
+      expect(find.text('Not sent'), findsOneWidget);
+      expect(find.text('Not sure it arrived'), findsNothing);
+      expect(find.byKey(ValueKey('check-status-$secondId')), findsNothing);
+      final restore = tester.widget<TextButton>(
+        find.byKey(ValueKey('restore-not-sent-$secondId')),
+      );
+      expect(restore.onPressed, isNull);
+    },
+  );
+
+  appTest('many pending entries scroll inside a bounded area on a narrow short '
+      'screen with the keyboard open', (tester) async {
+    final work = _Work();
+    work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+      'upload': {'id': 'upload-1'},
+    };
+    work.commandReply = (_) => throw const TransportException('dropped');
+    final container = await _open(
+      tester,
+      work,
+      width: 320,
+      height: 640,
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          () async => _pick(
+            'att-9',
+            'a-long-attachment-name-that-needs-truncation-on-a-phone.png',
+          ),
+        ),
+      ],
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final notifier = container.read(composerProvider('s2').notifier);
+    for (var i = 0; i < 6; i++) {
+      if (i == 0) {
+        notifier.addAttachments(
+          _pick(
+            'att-$i',
+            'a-long-attachment-name-that-needs-truncation-$i.png',
+          ),
+        );
+        await tester.pump();
+      }
+      notifier.setDraft(
+        'Pending message $i with enough words to wrap on a narrow screen',
+      );
+      await tester.pump();
+      await notifier.send(runActive: false);
+      await tester.pumpAndSettle();
+    }
+    final state = container.read(composerProvider('s2'));
+    expect(state.uncertainSends, hasLength(6));
+    expect(tester.takeException(), isNull);
+    final pending = find.byKey(const ValueKey('composer-pending'));
+    expect(pending, findsOneWidget);
+    final available = 640.0 - 220.0;
+    expect(
+      tester.getSize(pending).height,
+      lessThanOrEqualTo(available / 3 + 0.5),
+    );
+    final scrollable = find.descendant(
+      of: find.byKey(const ValueKey('composer-pending-scroll')),
+      matching: find.byType(Scrollable),
+    );
+    expect(scrollable, findsOneWidget);
+    expect(
+      tester.state<ScrollableState>(scrollable).position.maxScrollExtent,
+      greaterThan(0),
+    );
+    final field = find.byKey(const Key('composer-field'));
+    expect(field.hitTestable(), findsOneWidget);
+    expect(tester.getRect(field).bottom, lessThanOrEqualTo(available + 0.5));
+    await tester.enterText(field, 'Separate draft');
+    await tester.pump();
+    final send = find
+        .ancestor(of: find.byTooltip('Send'), matching: find.byType(IconButton))
+        .first;
+    expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+    expect(tester.getRect(send).bottom, lessThanOrEqualTo(available + 0.5));
+    expect(
+      find.textContaining(state.uncertainSends.first.commandId),
+      findsNothing,
+    );
+    final preview = find.byKey(
+      ValueKey('pending-text-${state.uncertainSends.first.commandId}'),
+    );
+    expect(tester.widget<Text>(preview).maxLines, 2);
+    expect(tester.widget<Text>(preview).overflow, TextOverflow.ellipsis);
+
+    final firstId = state.uncertainSends.first.commandId;
+    work.gateway.json['GET /api/sessions/s2/commands/$firstId'] = (_) => {
+      'command': {'id': firstId, 'sessionId': 's2', 'status': 'rejected'},
+    };
+    await notifier.checkStatus(firstId);
+    await tester.pumpAndSettle();
+    final failed = container.read(composerProvider('s2'));
+    expect(failed.uncertainSends.first.notSent, isTrue);
+    expect(find.text('Not sent'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$firstId')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(ValueKey('remove-not-sent-$firstId')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(find.byKey(ValueKey('restore-blocked-$firstId')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(pending).height,
+      lessThanOrEqualTo(available / 3 + 0.5),
+    );
+    expect(field.hitTestable(), findsOneWidget);
+    expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+    expect(tester.getRect(send).bottom, lessThanOrEqualTo(available + 0.5));
+  });
+
+  appTest(
+    'pending entries survive leaving and reopening Work and settle by their '
+    'original id',
+    (tester) async {
+      final work = _Work();
+      work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+        'upload': {
+          'id':
+              'upload-${work.gateway.sent('POST', '/api/sessions/s2/uploads').length}',
+        },
+      };
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final picks = [_pick('p1', 'first.pdf'), _pick('p2', 'second.png')];
+      final container = await _open(
+        tester,
+        work,
+        overrides: [
+          filePickerProvider.overrideWithValue(() async => picks.removeAt(0)),
+        ],
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'First pending');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      var state = container.read(composerProvider('s2'));
+      final firstId = state.uncertainSends.single.commandId;
+      expect(state.uncertainSends.single.attachments.map((a) => a.name), [
+        'first.pdf',
+      ]);
+
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      final secondId = state.uncertainSends.last.commandId;
+      expect(state.uncertainSends, hasLength(2));
+      expect(state.uncertainSends.last.text, isEmpty);
+      expect(state.uncertainSends.last.attachments.map((a) => a.name), [
+        'second.png',
+      ]);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(container.read(composerProvider('s2').exists), isFalse);
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [
+        firstId,
+        secondId,
+      ]);
+      expect(find.text('First pending'), findsOneWidget);
+      expect(find.text('first.pdf'), findsOneWidget);
+      expect(find.text('second.png'), findsOneWidget);
+      expect(find.text('Check status'), findsNWidgets(2));
+
+      work.gateway.json['GET /api/sessions/s2/commands/$firstId'] = (_) => {
+        'command': {'id': firstId, 'sessionId': 's2', 'status': 'accepted'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$firstId')));
+      await tester.pumpAndSettle();
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$firstId'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [secondId]);
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [secondId]);
+      expect(find.text('First pending'), findsNothing);
+      expect(find.byKey(ValueKey('check-status-$firstId')), findsNothing);
+
+      work.gateway.json['GET /api/sessions/s2/commands/$secondId'] = (_) => {
+        'command': {'id': secondId, 'sessionId': 's2', 'status': 'accepted'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$secondId')));
+      await tester.pumpAndSettle();
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$secondId'),
+        hasLength(1),
+      );
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends, isEmpty);
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      expect(container.read(composerProvider('s2')).uncertainSends, isEmpty);
+      expect(find.text('Not sure it arrived'), findsNothing);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+    },
+  );
+
+  appTest(
+    'an in-flight dispatched send survives navigating away and back without '
+    'a second POST and saves its unknown entry',
+    (tester) async {
+      final work = _Work();
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Held across navigation');
+      await tester.pump();
+      String? postedId;
+      final post = _delayCommandPost(work, onId: (id) => postedId = id);
+      await tester.tap(find.byTooltip('Send'));
+      await _waitForCommandPost(tester, work);
+      expect(postedId, isNotNull);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(container.read(composerProvider('s2').exists), isTrue);
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      var state = container.read(composerProvider('s2'));
+      expect(state.sending, isTrue);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Held across navigation',
+      );
+      await tester.tap(find.byTooltip('Send'), warnIfMissed: false);
+      await tester.pump();
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      post.completeError(const TransportException('dropped'));
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.sending, isFalse);
+      expect(state.draft, isEmpty);
+      expect(state.uncertainSends.single.commandId, postedId);
+      expect(find.text('Held across navigation'), findsOneWidget);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+
+      work.gateway.json['GET /api/sessions/s2/commands/$postedId'] = (_) => {
+        'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$postedId')));
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends, isEmpty);
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+    },
+  );
+
+  appTest(
+    'an accepted in-flight send completed while away is not resurrected on '
+    'return',
+    (tester) async {
+      final work = _Work();
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Accepted while away');
+      await tester.pump();
+      String? postedId;
+      final post = _delayCommandPost(work, onId: (id) => postedId = id);
+      await tester.tap(find.byTooltip('Send'));
+      await _waitForCommandPost(tester, work);
+      expect(postedId, isNotNull);
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      expect(container.read(composerProvider('s2').exists), isTrue);
+      post.complete(
+        reply(202, {
+          'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+        }),
+      );
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      final state = container.read(composerProvider('s2'));
+      expect(state.draft, isEmpty);
+      expect(state.uncertainSends, isEmpty);
+      expect(state.sending, isFalse);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      expect(find.text('Not sure it arrived'), findsNothing);
+      expect(find.text('Accepted while away'), findsNothing);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+    },
+  );
+
+  appTest(
+    'a failed entry stays not sent for an identical draft and restores its '
+    'text and attachments only by its id',
+    (tester) async {
+      final work = _Work();
+      work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+        'upload': {'id': 'upload-1'},
+      };
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final container = await _open(
+        tester,
+        work,
+        overrides: [
+          filePickerProvider.overrideWithValue(
+            () async => _pick('old-1', 'report.pdf'),
+          ),
+        ],
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Other pending');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final otherId = container
+          .read(composerProvider('s2'))
+          .uncertainSends
+          .single
+          .commandId;
+
+      const originalDraft = '\n  Original text\n';
+      await tester.enterText(field, originalDraft);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(work.payloads, hasLength(2));
+      expect(work.payloads.last['message'], 'Original text');
+      final id = container
+          .read(composerProvider('s2'))
+          .uncertainSends
+          .last
+          .commandId;
+      await tester.enterText(field, originalDraft);
+      await tester.pump();
+
+      work.gateway.json['GET /api/sessions/s2/commands/$id'] = (_) => {
+        'command': {'id': id, 'sessionId': 's2', 'status': 'rejected'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$id')));
+      await tester.pumpAndSettle();
+      var state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [otherId, id]);
+      final failed = state.uncertainSends.last;
+      expect(failed.notSent, isTrue);
+      expect(failed.text, originalDraft);
+      expect(failed.attachments.map((a) => a.name), ['report.pdf']);
+      expect(state.draft, originalDraft);
+      expect(state.attachments, isEmpty);
+      expect(state.error, 'rejected');
+      expect(work.payloads, hasLength(2));
+      expect(work.payloads.last['message'], 'Original text');
+      expect(find.text('Not sent'), findsOneWidget);
+      expect(find.byKey(ValueKey('check-status-$id')), findsNothing);
+      expect(find.byKey(ValueKey('check-status-$otherId')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNull,
+      );
+      expect(find.byKey(ValueKey('restore-blocked-$id')), findsOneWidget);
+
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('restore-blocked-$id')), findsNothing);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.byKey(ValueKey('restore-not-sent-$id')));
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [otherId]);
+      expect(state.draft, originalDraft);
+      expect(state.attachments.map((a) => a.name), ['report.pdf']);
+      expect(state.error, isNull);
+      expect(find.text('Not sent'), findsNothing);
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      expect(work.payloads, hasLength(2));
+      expect(work.payloads.last['message'], 'Original text');
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$id'),
+        hasLength(1),
+      );
+    },
+  );
+
+  appTest(
+    'Remove drops only its failed entry and keeps unknown entries check-only '
+    'across reopening',
+    (tester) async {
+      final work = _Work();
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Keep unknown');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final keepId = container
+          .read(composerProvider('s2'))
+          .uncertainSends
+          .single
+          .commandId;
+      await tester.enterText(field, 'Failed item');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final failedId = container
+          .read(composerProvider('s2'))
+          .uncertainSends
+          .last
+          .commandId;
+      await tester.enterText(field, 'Draft stays');
+      await tester.pump();
+      work.gateway.json['GET /api/sessions/s2/commands/$failedId'] = (_) => {
+        'command': {'id': failedId, 'sessionId': 's2', 'status': 'rejected'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$failedId')));
+      await tester.pumpAndSettle();
+      var state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [
+        keepId,
+        failedId,
+      ]);
+      expect(state.uncertainSends.last.notSent, isTrue);
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      expect(find.text('Not sent'), findsOneWidget);
+      expect(find.byKey(ValueKey('check-status-$keepId')), findsOneWidget);
+      expect(find.byKey(ValueKey('check-status-$failedId')), findsNothing);
+
+      await container
+          .read(composerProvider('s2').notifier)
+          .checkStatus(failedId);
+      await tester.pump();
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$failedId'),
+        hasLength(1),
+      );
+      await tester.tap(find.byKey(ValueKey('remove-not-sent-$failedId')));
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [keepId]);
+      expect(state.draft, 'Draft stays');
+      expect(state.error, isNull);
+      expect(work.payloads, hasLength(2));
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends.map((send) => send.commandId), [keepId]);
+      expect(find.text('Failed item'), findsNothing);
+      expect(find.byKey(ValueKey('check-status-$keepId')), findsOneWidget);
+
+      work.gateway.json['GET /api/sessions/s2/commands/$keepId'] = (_) => {
+        'command': {'id': keepId, 'sessionId': 's2', 'status': 'accepted'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$keepId')));
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertainSends, isEmpty);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+    },
+  );
+
+  appTest(
+    'Restore stays disabled while another send is in progress even after its '
+    'draft is cleared',
+    (tester) async {
+      final work = _Work();
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Original entry');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final id = container.read(composerProvider('s2')).uncertain!.commandId;
+      await tester.enterText(field, 'Occupied draft');
+      await tester.pump();
+      work.gateway.json['GET /api/sessions/s2/commands/$id'] = (_) => {
+        'command': {'id': id, 'sessionId': 's2', 'status': 'rejected'},
+      };
+      await tester.tap(find.byKey(ValueKey('check-status-$id')));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNotNull,
+      );
+
+      await tester.enterText(field, 'New message in flight');
+      await tester.pump();
+      String? postedId;
+      final post = _delayCommandPost(work, onId: (value) => postedId = value);
+      await tester.tap(find.byTooltip('Send'));
+      await _waitForCommandPost(tester, work);
+      expect(postedId, isNotNull);
+      await tester.enterText(field, '');
+      await tester.pump();
+      final notifier = container.read(composerProvider('s2').notifier);
+      expect(container.read(composerProvider('s2')).sending, isTrue);
+      expect(notifier.restoreNotSent(id), isFalse);
+      expect(notifier.canRestoreNotSent(id), isFalse);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(ValueKey('restore-not-sent-$id')))
+            .onPressed,
+        isNull,
+      );
+      expect(find.byKey(ValueKey('restore-blocked-$id')), findsOneWidget);
+      expect(
+        container.read(composerProvider('s2')).uncertainSends,
+        hasLength(1),
+      );
+
+      post.complete(
+        reply(202, {
+          'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+        }),
+      );
+      await tester.pumpAndSettle();
+      final done = container.read(composerProvider('s2'));
+      expect(done.sending, isFalse);
+      expect(done.draft, isEmpty);
+      await tester.tap(find.byKey(ValueKey('restore-not-sent-$id')));
+      await tester.pumpAndSettle();
+      final restored = container.read(composerProvider('s2'));
+      expect(restored.uncertainSends, isEmpty);
+      expect(restored.draft, 'Original entry');
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(2),
+      );
+    },
+  );
+
+  for (final status in ['rejected', 'outcome_unknown']) {
+    appTest('a duplicate $status receipt is classified by its stored status', (
+      tester,
+    ) async {
+      final work = _Work();
+      work.commandReply = (request) {
+        final id = (request.json! as Map)['commandId'] as String;
+        return reply(200, {
+          'command': {'id': id, 'sessionId': 's2', 'status': status},
+          'duplicate': true,
+        });
+      };
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Duplicate message');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final state = container.read(composerProvider('s2'));
+      expect(work.payloads, hasLength(1));
+      if (status == 'outcome_unknown') {
+        expect(state.draft, isEmpty);
+        expect(state.uncertainSends, hasLength(1));
+        expect(state.uncertainSends.single.text, 'Duplicate message');
+        expect(find.text('Not sure it arrived'), findsOneWidget);
+      } else {
+        expect(state.draft, 'Duplicate message');
+        expect(state.uncertainSends, isEmpty);
+        expect(state.error, 'rejected');
+        expect(find.text('The work refused this message.'), findsOneWidget);
+      }
+    });
+  }
+
+  appTest('a check status reply cannot touch a new account or its draft', (
+    tester,
+  ) async {
+    final work = _Work();
+    work.commandReply = (_) => throw const TransportException('dropped');
+    final container = await _open(tester, work);
+    final field = find.byKey(const Key('composer-field'));
+    await tester.enterText(field, 'Old account unknown');
     await tester.pump();
     await tester.tap(find.byTooltip('Send'));
-    await _waitForUpload(tester, work);
+    await tester.pumpAndSettle();
+    final id = container.read(composerProvider('s2')).uncertain!.commandId;
+    final gate = Completer<ApiResponse>();
+    work.gateway.routes.add(
+      (request) =>
+          request.path == '/api/sessions/s2/commands/$id' ? gate.future : null,
+    );
+    await tester.tap(find.byKey(ValueKey('check-status-$id')));
+    await tester.pump();
     expect(
-      work.gateway.sent('POST', '/api/sessions/s2/commands'),
+      work.gateway.sent('GET', '/api/sessions/s2/commands/$id'),
       hasLength(1),
     );
-    container.read(composerProvider('s2').notifier).setDraft('');
-    await tester.pump();
+    expect(container.read(composerProvider('s2')).isChecking(id), isTrue);
 
     work.gateway.capabilities = {
       ...capabilitiesJson(),
@@ -1230,33 +2120,96 @@ void main() {
     };
     await container.read(connectionProvider.notifier).start();
     await tester.pumpAndSettle();
-    expect(container.read(connectionProvider).connection?.account, 'bob');
-    final fresh = container.read(composerProvider('s2'));
-    expect(fresh.attachments, isEmpty);
-    expect(fresh.when, SendWhen.steer);
-    expect(fresh.uncertain, isNull);
-    expect(fresh.draft, isEmpty);
-    expect(fresh.sending, isFalse);
-
-    container
-        .read(composerProvider('s2').notifier)
-        .setDraft('New account draft');
+    await tester.enterText(field, 'New account draft');
     await tester.pump();
-    upload.complete(
+    gate.complete(
       reply(200, {
-        'upload': {'id': 'old-upload-id'},
+        'command': {'id': id, 'sessionId': 's2', 'status': 'accepted'},
       }),
     );
     await tester.pumpAndSettle();
-    final after = container.read(composerProvider('s2'));
-    expect(after.draft, 'New account draft');
-    expect(after.attachments, isEmpty);
-    expect(after.uncertain, isNull);
-    expect(
-      work.gateway.sent('POST', '/api/sessions/s2/commands'),
-      hasLength(1),
-    );
+    final state = container.read(composerProvider('s2'));
+    expect(state.uncertainSends, isEmpty);
+    expect(state.checking, isFalse);
+    expect(state.draft, 'New account draft');
+    expect(work.payloads, hasLength(1));
   });
+
+  appTest(
+    'an account switch clears transient state and ignores an old upload',
+    (tester) async {
+      final work = _Work(running: true);
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final container = await _open(
+        tester,
+        work,
+        overrides: [
+          filePickerProvider.overrideWithValue(() async => _photoPick()),
+        ],
+      );
+      await _stageComposer(tester, container);
+      container.read(composerProvider('s2').notifier).setDraft('');
+      await tester.pump();
+      final upload = Completer<ApiResponse>();
+      work.gateway.routes.add(
+        (request) =>
+            request.path == '/api/sessions/s2/uploads' ? upload.future : null,
+      );
+      // Another message starts while the old receipt is still uncertain; the
+      // account switch drops both the pending receipt and the old upload.
+      await tester.enterText(
+        find.byKey(const Key('composer-field')),
+        'Old account upload',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await _waitForUpload(tester, work);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+      container.read(composerProvider('s2').notifier).setDraft('');
+      await tester.pump();
+
+      work.gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      await container.read(connectionProvider.notifier).start();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      final fresh = container.read(composerProvider('s2'));
+      expect(fresh.attachments, isEmpty);
+      expect(fresh.when, SendWhen.steer);
+      expect(fresh.uncertain, isNull);
+      expect(fresh.uncertainSends, isEmpty);
+      expect(fresh.draft, isEmpty);
+      expect(fresh.sending, isFalse);
+      expect(
+        container.read(composerDraftsProvider).extra('s2', 'uncertainSends'),
+        isNull,
+      );
+
+      container
+          .read(composerProvider('s2').notifier)
+          .setDraft('New account draft');
+      await tester.pump();
+      upload.complete(
+        reply(200, {
+          'upload': {'id': 'old-upload-id'},
+        }),
+      );
+      await tester.pumpAndSettle();
+      final after = container.read(composerProvider('s2'));
+      expect(after.draft, 'New account draft');
+      expect(after.attachments, isEmpty);
+      expect(after.uncertain, isNull);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+    },
+  );
 
   appTest('a gateway change and unpair clear composer transient state', (
     tester,
@@ -1288,8 +2241,13 @@ void main() {
     expect(state.when, SendWhen.steer);
     expect(state.attachments, isEmpty);
     expect(state.uncertain, isNull);
+    expect(state.uncertainSends, isEmpty);
     expect(state.sending, isFalse);
     expect(state.checking, isFalse);
+    expect(
+      container.read(composerDraftsProvider).extra('s2', 'uncertainSends'),
+      isNull,
+    );
 
     container
         .read(composerProvider('s2').notifier)
@@ -1304,8 +2262,13 @@ void main() {
     expect(state.when, SendWhen.steer);
     expect(state.attachments, isEmpty);
     expect(state.uncertain, isNull);
+    expect(state.uncertainSends, isEmpty);
     expect(state.sending, isFalse);
     expect(state.checking, isFalse);
+    expect(
+      container.read(composerDraftsProvider).extra('s2', 'uncertainSends'),
+      isNull,
+    );
     keep.close();
   });
 }

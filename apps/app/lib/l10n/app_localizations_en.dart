@@ -964,6 +964,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkStatus => 'Check status';
 
   @override
+  String get composerRestoreBlocked =>
+      'Clear the draft and attachments to restore this message.';
+
+  @override
   String get pickWorkspace => 'Choose a project';
 
   @override

@@ -26,12 +26,31 @@ enum SendWhen { steer, followUp }
 /// A command whose outcome is not known ("Not sure it arrived").
 @immutable
 class UncertainSend {
-  const UncertainSend(this.commandId, this.text);
+  const UncertainSend(
+    this.commandId,
+    this.text, {
+    this.attachments = const [],
+    this.notSent = false,
+  });
   final String commandId;
 
-  /// The text that may have been sent; it returns to the draft only when
-  /// the Gateway says the command never arrived.
+  /// The exact submitted draft, including whitespace the trimmed outbound
+  /// payload omits. Kept to identify this entry and restore it unchanged.
   final String text;
+
+  /// The attachments sent with [text], kept to identify this pending entry.
+  final List<PendingAttachment> attachments;
+
+  /// A status check proved this command was rejected or not received while
+  /// the draft was occupied, so it stays for manual restore or removal.
+  final bool notSent;
+
+  UncertainSend copyWith({bool? notSent}) => UncertainSend(
+    commandId,
+    text,
+    attachments: attachments,
+    notSent: notSent ?? this.notSent,
+  );
 }
 
 @immutable
@@ -41,9 +60,10 @@ class ComposerState {
     this.when = SendWhen.steer,
     this.attachments = const [],
     this.sending = false,
+    this.preparing = false,
     this.stopRequested = false,
-    this.uncertain,
-    this.checking = false,
+    this.uncertainSends = const [],
+    this.checkingIds = const {},
     this.error,
     this.errorId,
   });
@@ -53,11 +73,26 @@ class ComposerState {
   final List<PendingAttachment> attachments;
   final bool sending;
 
+  /// A send is taking the lease or uploading, before the command leaves.
+  final bool preparing;
+
   /// A stop was accepted or is in flight for the current run: keep waiting
   /// until the host confirms and do not send the stop again.
   final bool stopRequested;
-  final UncertainSend? uncertain;
-  final bool checking;
+
+  /// Commands whose outcome is not known, or proven not sent and retained for
+  /// manual restore, oldest first. Each keeps its own receipt and actions
+  /// while the composer accepts new input.
+  final List<UncertainSend> uncertainSends;
+  final Set<String> checkingIds;
+
+  /// The oldest pending receipt, for single-entry callers.
+  UncertainSend? get uncertain =>
+      uncertainSends.isEmpty ? null : uncertainSends.first;
+
+  bool get checking => checkingIds.isNotEmpty;
+  bool get sendInFlight => sending || preparing;
+  bool isChecking(String commandId) => checkingIds.contains(commandId);
 
   /// The last refusal, shown under the composer.
   final String? error;
@@ -70,10 +105,10 @@ class ComposerState {
     SendWhen? when,
     List<PendingAttachment>? attachments,
     bool? sending,
+    bool? preparing,
     bool? stopRequested,
-    UncertainSend? uncertain,
-    bool clearUncertain = false,
-    bool? checking,
+    List<UncertainSend>? uncertainSends,
+    Set<String>? checkingIds,
     String? error,
     String? errorId,
     bool clearError = false,
@@ -82,9 +117,10 @@ class ComposerState {
     when: when ?? this.when,
     attachments: attachments ?? this.attachments,
     sending: sending ?? this.sending,
+    preparing: preparing ?? this.preparing,
     stopRequested: stopRequested ?? this.stopRequested,
-    uncertain: clearUncertain ? null : uncertain ?? this.uncertain,
-    checking: checking ?? this.checking,
+    uncertainSends: uncertainSends ?? this.uncertainSends,
+    checkingIds: checkingIds ?? this.checkingIds,
     error: clearError ? null : error ?? this.error,
     // The ID goes with the words it came with.
     errorId: clearError
@@ -119,9 +155,28 @@ class ComposerController extends Notifier<ComposerState> {
   int? _dispatchedSend;
   bool _built = false;
 
+  static const _uncertainExtra = 'uncertainSends';
+
   String get _draftKey => '${PrefKeys.draftPrefix}$sessionId';
 
   ComposerDrafts get _drafts => ref.read(composerDraftsProvider);
+
+  List<UncertainSend> _storedUncertain() {
+    final stored = _drafts.extra(sessionId, _uncertainExtra);
+    if (stored is! List) return const [];
+    return [
+      for (final item in stored)
+        if (item is UncertainSend) item,
+    ];
+  }
+
+  void _saveUncertain(List<UncertainSend> sends) {
+    _drafts.setExtra(
+      sessionId,
+      _uncertainExtra,
+      sends.isEmpty ? null : List<UncertainSend>.unmodifiable(sends),
+    );
+  }
 
   ComposerState _draftState() {
     final saved = ref.read(draftStorageProvider).read(_draftKey);
@@ -131,6 +186,7 @@ class ComposerController extends Notifier<ComposerState> {
       draft: stored?.text ?? saved ?? '',
       when: when is SendWhen ? when : SendWhen.steer,
       attachments: _drafts.attachments(sessionId) ?? const [],
+      uncertainSends: _storedUncertain(),
     );
   }
 
@@ -163,7 +219,8 @@ class ComposerController extends Notifier<ComposerState> {
 
   ComposerState _preserve(ComposerState current) => current.copyWith(
     sending: _dispatchedSend != null,
-    checking: false,
+    preparing: false,
+    checkingIds: const <String>{},
     clearError: true,
   );
 
@@ -178,7 +235,34 @@ class ComposerController extends Notifier<ComposerState> {
         if (!submittedAttachmentIds.contains(attachment.id)) attachment,
     ];
     _drafts.setAttachments(sessionId, remaining);
-    state = state.copyWith(attachments: remaining, uncertain: uncertain);
+    final pending = state.uncertainSends;
+    final uncertainSends =
+        uncertain == null ||
+            pending.any((send) => send.commandId == uncertain.commandId)
+        ? pending
+        : [...pending, uncertain];
+    _saveUncertain(uncertainSends);
+    state = state.copyWith(
+      attachments: remaining,
+      uncertainSends: uncertainSends,
+    );
+  }
+
+  UncertainSend? _uncertainById(String commandId) {
+    for (final send in state.uncertainSends) {
+      if (send.commandId == commandId) return send;
+    }
+    return null;
+  }
+
+  void _removeUncertain(String commandId) {
+    final pending = [
+      for (final send in state.uncertainSends)
+        if (send.commandId != commandId) send,
+    ];
+    final checking = {...state.checkingIds}..remove(commandId);
+    _saveUncertain(pending);
+    state = state.copyWith(uncertainSends: pending, checkingIds: checking);
   }
 
   @override
@@ -281,11 +365,56 @@ class ComposerController extends Notifier<ComposerState> {
     _writeDraft(text);
   }
 
-  String _recoverDraft(String current, String returned) {
-    if (returned.isEmpty) return current;
-    if (current.isEmpty) return returned;
-    if (current.trim() == returned.trim()) return current;
-    return '$current\n\n$returned';
+  bool _canRestoreDraft() =>
+      state.draft.isEmpty && state.attachments.isEmpty && !state.sendInFlight;
+
+  bool canRestoreNotSent(String commandId) {
+    final send = _uncertainById(commandId);
+    return send != null && send.notSent && _canRestoreDraft();
+  }
+
+  /// Manual restore for one proven-not-sent entry. Never sends and removes
+  /// only that entry; the caller guards an occupied draft.
+  bool restoreNotSent(String commandId) {
+    final send = _uncertainById(commandId);
+    if (send == null || !send.notSent || !canRestoreNotSent(commandId)) {
+      return false;
+    }
+    final pending = [
+      for (final item in state.uncertainSends)
+        if (item.commandId != commandId) item,
+    ];
+    final checking = {...state.checkingIds}..remove(commandId);
+    final restored = [...send.attachments];
+    _writeDraft(send.text);
+    _drafts.setAttachments(sessionId, restored);
+    _saveUncertain(pending);
+    state = state.copyWith(
+      draft: send.text,
+      attachments: restored,
+      uncertainSends: pending,
+      checkingIds: checking,
+      clearError: true,
+    );
+    return true;
+  }
+
+  /// Remove one proven-not-sent entry without touching the current draft.
+  bool removeNotSent(String commandId) {
+    final send = _uncertainById(commandId);
+    if (send == null || !send.notSent) return false;
+    final pending = [
+      for (final item in state.uncertainSends)
+        if (item.commandId != commandId) item,
+    ];
+    final checking = {...state.checkingIds}..remove(commandId);
+    _saveUncertain(pending);
+    state = state.copyWith(
+      uncertainSends: pending,
+      checkingIds: checking,
+      clearError: true,
+    );
+    return true;
   }
 
   void _returnUncertain(
@@ -293,11 +422,39 @@ class ComposerController extends Notifier<ComposerState> {
     String? error,
     bool clearError = false,
   }) {
-    final next = _recoverDraft(state.draft, uncertain.text);
-    _writeDraft(next);
+    final pending = [
+      for (final send in state.uncertainSends)
+        if (send.commandId != uncertain.commandId) send,
+    ];
+    final checking = {...state.checkingIds}..remove(uncertain.commandId);
+    if (!_canRestoreDraft()) {
+      // A changed or occupied draft stays intact. Retain the exact entry for
+      // manual Restore or Remove instead of dropping, merging or overwriting.
+      final retained = [
+        for (final send in state.uncertainSends)
+          if (send.commandId == uncertain.commandId)
+            send.copyWith(notSent: true)
+          else
+            send,
+      ];
+      _saveUncertain(retained);
+      state = state.copyWith(
+        uncertainSends: retained,
+        checkingIds: checking,
+        error: error,
+        clearError: clearError,
+      );
+      return;
+    }
+    final restored = [...uncertain.attachments];
+    _writeDraft(uncertain.text);
+    _drafts.setAttachments(sessionId, restored);
+    _saveUncertain(pending);
     state = state.copyWith(
-      draft: next,
-      clearUncertain: true,
+      draft: uncertain.text,
+      attachments: restored,
+      uncertainSends: pending,
+      checkingIds: checking,
       error: error,
       clearError: clearError,
     );
@@ -349,8 +506,7 @@ class ComposerController extends Notifier<ComposerState> {
     final text = submittedDraft.trim();
     if ((text.isEmpty && state.attachments.isEmpty) ||
         state.sending ||
-        _preparing ||
-        state.uncertain != null) {
+        _preparing) {
       return;
     }
     final generation = _generation;
@@ -364,7 +520,8 @@ class ComposerController extends Notifier<ComposerState> {
       return;
     }
     _preparing = true;
-    state = state.copyWith(clearError: true);
+    state = state.copyWith(clearError: true, preparing: true);
+    final keepAlive = ref.keepAlive();
     int? dispatched;
     try {
       final lease = await _session.leaseForSend(confirm: confirmTakeover);
@@ -429,7 +586,11 @@ class ComposerController extends Notifier<ComposerState> {
           _settleSent(
             submittedDraft,
             submittedIds,
-            uncertain: UncertainSend(commandId, text),
+            uncertain: UncertainSend(
+              commandId,
+              submittedDraft,
+              attachments: submitted,
+            ),
           );
         case CommandRejected() || CommandNotReceived() || null:
           break;
@@ -440,9 +601,12 @@ class ComposerController extends Notifier<ComposerState> {
         if (owns) _dispatchedSend = null;
         if (owns || _isCurrent(generation, connection)) {
           _preparing = false;
-          if (state.sending) state = state.copyWith(sending: false);
+          if (state.sending || state.preparing) {
+            state = state.copyWith(sending: false, preparing: false);
+          }
         }
       }
+      keepAlive.close();
     }
   }
 
@@ -514,30 +678,34 @@ class ComposerController extends Notifier<ComposerState> {
   Future<CommandOutcome?> setApprovalMode(String mode) =>
       _send(CommandPayload.setApprovalMode(mode));
 
-  /// "Check status" of an uncertain command; never sends it again.
-  Future<void> checkStatus() async {
-    final uncertain = state.uncertain;
+  /// "Check status" of one genuinely uncertain command; never sends it again.
+  Future<void> checkStatus(String commandId) async {
+    final uncertain = _uncertainById(commandId);
     final sender = _sender;
     final connection = _connection;
     if (uncertain == null ||
+        uncertain.notSent ||
         sender == null ||
         connection == null ||
-        state.checking) {
+        state.checkingIds.contains(commandId)) {
       return;
     }
     final generation = _generation;
     if (!_isCurrent(generation, connection)) return;
-    state = state.copyWith(checking: true);
+    state = state.copyWith(checkingIds: {...state.checkingIds, commandId});
+    final keepAlive = ref.keepAlive();
     try {
-      final outcome = await sender.resolve(sessionId, uncertain.commandId);
+      final outcome = await sender.resolve(sessionId, commandId);
       if (!_isCurrent(generation, connection)) return;
+      if (_uncertainById(commandId) == null) return;
       switch (outcome) {
         case CommandAccepted() || CommandDuplicate():
-          state = state.copyWith(clearUncertain: true);
+          _removeUncertain(commandId);
         case CommandRejected():
           _returnUncertain(uncertain, error: _rejected);
         case CommandNotReceived():
-          // It never arrived, so it did not run: the text is the user's again.
+          // It never arrived, so it did not run: the text is the user's again
+          // when the draft is empty; otherwise it stays for manual restore.
           _returnUncertain(uncertain, clearError: true);
         case CommandUncertain():
           break;
@@ -549,9 +717,12 @@ class ComposerController extends Notifier<ComposerState> {
         errorId: shownRequestId(error),
       );
     } finally {
-      if (_isCurrent(generation, connection) && state.checking) {
-        state = state.copyWith(checking: false);
+      if (_isCurrent(generation, connection) &&
+          state.checkingIds.contains(commandId)) {
+        final checking = {...state.checkingIds}..remove(commandId);
+        state = state.copyWith(checkingIds: checking);
       }
+      keepAlive.close();
     }
   }
 

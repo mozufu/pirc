@@ -570,6 +570,7 @@
   "send": "Send",
   "notSureArrived": "Not sure it arrived",
   "checkStatus": "Check status",
+  "composerRestoreBlocked": "Clear the draft and attachments to restore this message.",
   "pickWorkspace": "Choose a project",
   "firstSending": "Sending…",
   "firstRefused": "The first message was refused.",

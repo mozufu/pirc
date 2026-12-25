@@ -921,6 +921,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkStatus => '確認狀態';
 
   @override
+  String get composerRestoreBlocked => '清空草稿和附件後即可還原這則訊息。';
+
+  @override
   String get pickWorkspace => '選擇專案';
 
   @override

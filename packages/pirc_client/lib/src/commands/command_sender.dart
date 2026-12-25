@@ -202,16 +202,17 @@ class CommandSender {
     final raw = field(json, 'command');
     if (raw is Map) {
       final command = Command.fromJson(raw);
-      if (response.status == 200 && field(json, 'duplicate') == true) {
-        return _settle(CommandDuplicate(command));
-      }
-      if (response.ok && command.status == CommandStatus.accepted) {
-        return _settle(CommandAccepted(command));
+      final duplicate =
+          response.status == 200 && field(json, 'duplicate') == true;
+      if (command.status == CommandStatus.accepted) {
+        if (duplicate) return _settle(CommandDuplicate(command));
+        if (response.ok) return _settle(CommandAccepted(command));
       }
       if (command.status == CommandStatus.rejected) {
         return _settle(CommandRejected(id, command: command));
       }
-      // 503 with outcome_unknown, or still received/dispatched.
+      // 503 with outcome_unknown, still received/dispatched, or a duplicate
+      // whose stored receipt is not accepted.
       _uncertain.add(id);
       return CommandUncertain(sessionId, id, cause: command.status);
     }

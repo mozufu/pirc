@@ -96,6 +96,7 @@ class SessionComposer extends ConsumerStatefulWidget {
 class _SessionComposerState extends ConsumerState<SessionComposer> {
   late final ComposerDrafts _drafts;
   late final TextEditingController _text;
+  final ScrollController _pendingScroll = ScrollController();
 
   /// A local picker failure or refused files, shown with the accepted
   /// attachments until the next pick.
@@ -126,6 +127,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   void dispose() {
     _text.removeListener(_rememberText);
     _text.dispose();
+    _pendingScroll.dispose();
     super.dispose();
   }
 
@@ -147,7 +149,6 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         canWrite &&
         !stopping &&
         !state.sending &&
-        state.uncertain == null &&
         (state.draft.trim().isNotEmpty || state.attachments.isNotEmpty);
     if (!canSend) return;
     ref
@@ -276,22 +277,26 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       attachments,
       sendWhen,
       sending,
+      preparing,
       stopRequested,
-      uncertain,
-      checking,
+      uncertainSends,
+      checkingIds,
       error,
       errorId,
+      draftEmpty,
     ) = ref.watch(
       composerProvider(widget.sessionId).select(
         (s) => (
           s.attachments,
           s.when,
           s.sending,
+          s.preparing,
           s.stopRequested,
-          s.uncertain,
-          s.checking,
+          s.uncertainSends,
+          s.checkingIds,
           s.error,
           s.errorId,
+          s.draft.isEmpty,
         ),
       ),
     );
@@ -320,7 +325,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     // for the host to confirm instead of racing the stop.
     final canWrite = online && widget.messagesAllowed;
     final canCommand = canWrite && mine && !stopping;
-    final canSendBase = canWrite && !stopping && !sending && uncertain == null;
+    final canSendBase = canWrite && !stopping && !sending;
     final hint = !widget.messagesAllowed
         ? widget.lockedHint ?? l10n.composerLocked
         : !online
@@ -378,9 +383,52 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
               ),
             ),
           PircStatusBannerSlot(
-            child: uncertain == null
+            child: uncertainSends.isEmpty
                 ? null
-                : _Uncertain(checking: checking, onCheck: actions.checkStatus),
+                : ConstrainedBox(
+                    key: const ValueKey('composer-pending'),
+                    constraints: BoxConstraints(
+                      maxHeight: _pendingMaxHeight(context),
+                    ),
+                    child: Scrollbar(
+                      controller: _pendingScroll,
+                      thumbVisibility: uncertainSends.length > 1,
+                      child: SingleChildScrollView(
+                        key: const ValueKey('composer-pending-scroll'),
+                        controller: _pendingScroll,
+                        primary: false,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final uncertain in uncertainSends)
+                              _Uncertain(
+                                key: ValueKey(
+                                  'uncertain-${uncertain.commandId}',
+                                ),
+                                send: uncertain,
+                                checking: checkingIds.contains(
+                                  uncertain.commandId,
+                                ),
+                                canRestore:
+                                    draftEmpty &&
+                                    attachments.isEmpty &&
+                                    !sending &&
+                                    !preparing,
+                                actionKey: ValueKey(
+                                  'check-status-${uncertain.commandId}',
+                                ),
+                                onCheck: () =>
+                                    actions.checkStatus(uncertain.commandId),
+                                onRestore: () =>
+                                    actions.restoreNotSent(uncertain.commandId),
+                                onRemove: () =>
+                                    actions.removeNotSent(uncertain.commandId),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
           ),
           if (errorText != null)
             Padding(
@@ -1732,14 +1780,125 @@ class _WhenToggle extends StatelessWidget {
   }
 }
 
+double _pendingMaxHeight(BuildContext context) {
+  final available = composerAvailableHeight(context);
+  return math.max(0.0, math.min(available / 3, available - 126));
+}
+
+String _compactPreview(String text, {int max = 120}) {
+  final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final runes = compact.runes;
+  if (runes.length <= max) return compact;
+  return '${String.fromCharCodes(runes.take(max)).trimRight()}...';
+}
+
+String _attachmentsPreview(List<PendingAttachment> attachments) {
+  final names = [
+    for (final attachment in attachments)
+      if (attachment.name.trim().isNotEmpty) attachment.name.trim(),
+  ];
+  return _compactPreview(names.join(', '));
+}
+
 class _Uncertain extends StatelessWidget {
-  const _Uncertain({required this.checking, required this.onCheck});
+  const _Uncertain({
+    super.key,
+    required this.send,
+    required this.checking,
+    required this.canRestore,
+    required this.onCheck,
+    required this.onRestore,
+    required this.onRemove,
+    this.actionKey,
+  });
+  final UncertainSend send;
   final bool checking;
+  final bool canRestore;
   final VoidCallback onCheck;
+  final VoidCallback onRestore;
+  final VoidCallback onRemove;
+  final Key? actionKey;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final text = _compactPreview(send.text);
+    final attachments = _attachmentsPreview(send.attachments);
+    final notSent = send.notSent;
+    final detailColor = colors[notSent ? 'status.danger' : 'text.warning'];
+    final child = text.isEmpty && attachments.isEmpty && !notSent
+        ? null
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (text.isNotEmpty)
+                Text(
+                  text,
+                  key: ValueKey('pending-text-${send.commandId}'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              if (attachments.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: text.isEmpty ? 0 : PircSpacing.stackXs,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        LucideIcons.paperclip,
+                        size: PircSize.iconInline,
+                        color: detailColor,
+                      ),
+                      const SizedBox(width: PircSpacing.stackXs),
+                      Expanded(
+                        child: Text(
+                          attachments,
+                          key: ValueKey(
+                            'pending-attachments-${send.commandId}',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (notSent && !canRestore)
+                Padding(
+                  padding: const EdgeInsets.only(top: PircSpacing.stackXs),
+                  child: Text(
+                    l10n.composerRestoreBlocked,
+                    key: ValueKey('restore-blocked-${send.commandId}'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          );
+    if (notSent) {
+      return PircStatusBanner(
+        kind: PircStatusBannerKind.danger,
+        icon: const Icon(LucideIcons.circleAlert),
+        message: l10n.sendNotSent,
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        actions: [
+          TextButton(
+            key: ValueKey('restore-not-sent-${send.commandId}'),
+            onPressed: canRestore ? onRestore : null,
+            child: Text(l10n.memoryRestore),
+          ),
+          TextButton(
+            key: ValueKey('remove-not-sent-${send.commandId}'),
+            onPressed: onRemove,
+            child: Text(l10n.providersRemove),
+          ),
+        ],
+        child: child,
+      );
+    }
     return PircStatusBanner(
       kind: PircStatusBannerKind.warning,
       icon: const Icon(LucideIcons.circleHelp),
@@ -1747,10 +1906,12 @@ class _Uncertain extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       actions: [
         TextButton(
+          key: actionKey,
           onPressed: checking ? null : onCheck,
           child: Text(l10n.checkStatus),
         ),
       ],
+      child: child,
     );
   }
 }
