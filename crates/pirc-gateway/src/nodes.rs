@@ -8,21 +8,25 @@
 //! registry's lock is never held while they run.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::WebSocket;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use pirc_protocol::{
     AssistantDelta, AssistantMessage, InferenceRequest, Message, NODE_FRAME_MAX_BYTES,
     NODE_PROTOCOL_VERSION, NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole,
-    PROTOCOL_MISMATCH_CLOSE, RegisteredWorkspace, Registration, UpdaterEnvelope, UpdaterSupport,
-    Usage, is_inference_progress, updater::ACCEPTED_ENVELOPE_VERSIONS,
+    PROTOCOL_MISMATCH_CLOSE, RegisteredWorkspace, Registration, SNAPSHOT_CHUNK_BYTES,
+    SNAPSHOT_CHUNK_FIELD, SNAPSHOT_CHUNK_MAX_BYTES, SNAPSHOT_CHUNK_MAX_PARTS,
+    SNAPSHOT_CHUNK_MAX_REASSEMBLY_BYTES, SnapshotChunkPart, UpdaterEnvelope, UpdaterSupport, Usage,
+    is_inference_progress, updater::ACCEPTED_ENVELOPE_VERSIONS,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::app::{App, AppState};
 use crate::error::{ApiError, ApiResult};
@@ -299,7 +303,49 @@ pub struct RefusedNode {
 
 struct Pending {
     node_id: String,
+    link_id: u64,
     reply: oneshot::Sender<ApiResult<NodeHttpResponse>>,
+    /// Present only for the Gateway's opted-in session snapshot request.
+    chunks: Option<ChunkTarget>,
+}
+
+enum ChunkTarget {
+    Empty,
+    Active {
+        parts: mpsc::Sender<SnapshotChunkPart>,
+        count: u32,
+        total_bytes: usize,
+        next: u32,
+        queued_base64: usize,
+        max_base64: usize,
+    },
+}
+
+/// Aggregate reassembly reservation owned by one chunk worker until it exits.
+struct ChunkBudgetGuard {
+    used: Arc<AtomicUsize>,
+    bytes: usize,
+}
+
+impl Drop for ChunkBudgetGuard {
+    fn drop(&mut self) {
+        release_atomic(&self.used, self.bytes);
+    }
+}
+
+struct ChunkProgress {
+    _budget: ChunkBudgetGuard,
+    state: ChunkProgressState,
+}
+
+enum ChunkProgressState {
+    Empty,
+    Receiving {
+        count: u32,
+        total_bytes: usize,
+        next: u32,
+        buffer: Vec<u8>,
+    },
 }
 
 struct Stream {
@@ -369,6 +415,8 @@ struct State {
 pub struct NodeRegistry {
     state: Mutex<State>,
     next_link: AtomicU64,
+    /// Aggregate chunked-snapshot reassembly bytes in use, per node.
+    chunk_budgets: Mutex<HashMap<String, Arc<AtomicUsize>>>,
 }
 
 /// Constant-time comparison of a node's bearer token with its secret.
@@ -438,6 +486,21 @@ impl NodeRegistry {
             .filter(|connection| connection.link.outbox.is_open())
             .map(|connection| connection.link.clone())
             .ok_or_else(node_offline)
+    }
+
+    fn reserve_chunk_bytes(&self, node_id: &str, bytes: usize) -> Option<ChunkBudgetGuard> {
+        let used = self
+            .chunk_budgets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(node_id.to_owned())
+            .or_insert_with(|| Arc::new(AtomicUsize::new(0)))
+            .clone();
+        if add_atomic_bounded(&used, bytes, SNAPSHOT_CHUNK_MAX_REASSEMBLY_BYTES) {
+            Some(ChunkBudgetGuard { used, bytes })
+        } else {
+            None
+        }
     }
 
     pub fn get(&self, node_id: &str) -> Option<ConnectedNode> {
@@ -695,7 +758,8 @@ impl NodeRegistry {
         connection: NodeConnection,
         data: NodeHttpRequest,
     ) -> ApiResult<NodeHttpResponse> {
-        self.request_scoped(node_id, Some(connection), data).await
+        self.request_scoped(node_id, Some(connection), data, false)
+            .await
     }
 
     /// Replay an HTTP request on the node. `Ok` with the node's status and
@@ -706,7 +770,17 @@ impl NodeRegistry {
         node_id: &str,
         data: NodeHttpRequest,
     ) -> ApiResult<NodeHttpResponse> {
-        self.request_scoped(node_id, None, data).await
+        self.request_scoped(node_id, None, data, false).await
+    }
+
+    /// Replay the Gateway's opted-in session snapshot GET, which alone may
+    /// answer in bounded [`SnapshotChunkPart`]s on the same request id.
+    pub(crate) async fn request_chunked(
+        &self,
+        node_id: &str,
+        data: NodeHttpRequest,
+    ) -> ApiResult<NodeHttpResponse> {
+        self.request_scoped(node_id, None, data, true).await
     }
 
     async fn request_scoped(
@@ -714,6 +788,7 @@ impl NodeRegistry {
         node_id: &str,
         connection: Option<NodeConnection>,
         data: NodeHttpRequest,
+        chunked: bool,
     ) -> ApiResult<NodeHttpResponse> {
         #[cfg(test)]
         {
@@ -742,6 +817,7 @@ impl NodeRegistry {
             "request",
             serde_json::to_value(data).map_err(|_| ApiError::internal())?,
             connection,
+            chunked,
         )
         .await
     }
@@ -752,6 +828,7 @@ impl NodeRegistry {
         kind: &str,
         data: Value,
         connection: Option<NodeConnection>,
+        chunked: bool,
     ) -> ApiResult<NodeHttpResponse> {
         let request_id = uuid();
         let (reply, answer) = oneshot::channel();
@@ -793,11 +870,14 @@ impl NodeRegistry {
                 }
                 .unsent());
             }
+            let link_id = link.id;
             state.requests.insert(
                 request_id.clone(),
                 Pending {
                     node_id: node_id.to_owned(),
+                    link_id,
                     reply,
+                    chunks: chunked.then_some(ChunkTarget::Empty),
                 },
             );
         }
@@ -1961,15 +2041,7 @@ impl LinkSession {
                 self.send(json!({ "type": "heartbeat_ack" }));
             }
             NodeMessage::Response { request_id, data } => {
-                let mut state = app.nodes.lock();
-                if state
-                    .requests
-                    .get(&request_id)
-                    .is_some_and(|pending| pending.node_id == node_id)
-                    && let Some(pending) = state.requests.remove(&request_id)
-                {
-                    let _ = pending.reply.send(Ok(data));
-                }
+                receive_response(&app.nodes, node_id, self.link.id, request_id, data);
             }
             NodeMessage::Event { session_id, event } => {
                 app.on_node_event(node_id, &session_id, event);
@@ -2117,6 +2189,426 @@ fn agent_error(status: u16, code: &str, message: &str) -> (u16, Value) {
         status,
         json!({ "error": { "code": code, "message": message } }),
     )
+}
+
+fn invalid_snapshot_chunk() -> ApiError {
+    ApiError::new(502, "node_error", "Node sent an invalid chunked snapshot")
+}
+
+/// A response marked as one part of an opted-in snapshot; presence of the
+/// marker key is enough to require the strict part schema.
+fn has_snapshot_chunk_marker(data: &NodeHttpResponse) -> bool {
+    data.body
+        .as_ref()
+        .and_then(Value::as_object)
+        .is_some_and(|body| body.contains_key(SNAPSHOT_CHUNK_FIELD))
+}
+
+fn parse_snapshot_chunk(data: &mut NodeHttpResponse) -> Result<SnapshotChunkPart, ()> {
+    if data.status != 200 {
+        return Err(());
+    }
+    let body = data
+        .body
+        .as_mut()
+        .and_then(Value::as_object_mut)
+        .ok_or(())?;
+    if body.len() != 1 {
+        return Err(());
+    }
+    let part = body.remove(SNAPSHOT_CHUNK_FIELD).ok_or(())?;
+    serde_json::from_value(part).map_err(|_| ())
+}
+
+fn snapshot_busy_error() -> ApiError {
+    ApiError::new(
+        503,
+        "node_error",
+        "Too many large snapshots in progress; try again",
+    )
+}
+
+fn validate_snapshot_chunk_header(part: &SnapshotChunkPart) -> Result<usize, ()> {
+    let total = usize::try_from(part.total_bytes).map_err(|_| ())?;
+    let count = part.count as usize;
+    if total == 0 || total > SNAPSHOT_CHUNK_MAX_BYTES {
+        return Err(());
+    }
+    if count == 0 || count > SNAPSHOT_CHUNK_MAX_PARTS || count > total {
+        return Err(());
+    }
+    if part.index as usize >= count {
+        return Err(());
+    }
+    if part.data_base64.is_empty() {
+        return Err(());
+    }
+    let max_encoded = SNAPSHOT_CHUNK_BYTES.div_ceil(3) * 4;
+    if part.data_base64.len() > max_encoded {
+        return Err(());
+    }
+    Ok(total)
+}
+
+fn snapshot_base64_limit(total: usize) -> usize {
+    total.div_ceil(3) * 4 + 4 * SNAPSHOT_CHUNK_MAX_PARTS
+}
+
+fn decode_snapshot_chunk(part: &SnapshotChunkPart) -> Result<Vec<u8>, ()> {
+    validate_snapshot_chunk_header(part)?;
+    let decoded = STANDARD
+        .decode(part.data_base64.as_bytes())
+        .map_err(|_| ())?;
+    if decoded.is_empty() || decoded.len() > SNAPSHOT_CHUNK_BYTES {
+        return Err(());
+    }
+    Ok(decoded)
+}
+
+fn append_snapshot_chunk(
+    progress: &mut ChunkProgress,
+    part: &SnapshotChunkPart,
+    decoded: Vec<u8>,
+) -> Result<Option<Vec<u8>>, ()> {
+    let total = usize::try_from(part.total_bytes).map_err(|_| ())?;
+    let count = part.count as usize;
+    match &mut progress.state {
+        ChunkProgressState::Empty => {
+            if part.index != 0 || decoded.len() > total || (count > 1 && decoded.len() == total) {
+                return Err(());
+            }
+            if count == 1 {
+                if decoded.len() != total {
+                    return Err(());
+                }
+                Ok(Some(decoded))
+            } else {
+                progress.state = ChunkProgressState::Receiving {
+                    count: part.count,
+                    total_bytes: total,
+                    next: 1,
+                    buffer: decoded,
+                };
+                Ok(None)
+            }
+        }
+        ChunkProgressState::Receiving {
+            count: expected_count,
+            total_bytes,
+            next,
+            buffer,
+        } => {
+            if part.count != *expected_count || total != *total_bytes || part.index != *next {
+                return Err(());
+            }
+            let end = buffer.len().checked_add(decoded.len()).ok_or(())?;
+            if end > *total_bytes {
+                return Err(());
+            }
+            let last = *next as usize + 1 == count;
+            if last {
+                if end != *total_bytes {
+                    return Err(());
+                }
+                buffer.extend_from_slice(&decoded);
+                Ok(Some(std::mem::take(buffer)))
+            } else {
+                if end == *total_bytes {
+                    return Err(());
+                }
+                buffer.extend_from_slice(&decoded);
+                *next += 1;
+                Ok(None)
+            }
+        }
+    }
+}
+
+fn add_atomic_bounded(counter: &AtomicUsize, add: usize, max: usize) -> bool {
+    let mut current = counter.load(Ordering::Acquire);
+    loop {
+        let Some(next) = current.checked_add(add) else {
+            return false;
+        };
+        if next > max {
+            return false;
+        }
+        match counter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+fn release_atomic(counter: &AtomicUsize, bytes: usize) {
+    let _ = counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+        Some(current.saturating_sub(bytes))
+    });
+}
+
+enum ChunkAction {
+    Done,
+    Failed(ApiError),
+    Started {
+        rx: mpsc::Receiver<SnapshotChunkPart>,
+        budget: ChunkBudgetGuard,
+    },
+}
+
+async fn run_snapshot_chunk_worker(
+    registry: Arc<NodeRegistry>,
+    request_id: String,
+    node_id: String,
+    link_id: u64,
+    budget: ChunkBudgetGuard,
+    mut parts: mpsc::Receiver<SnapshotChunkPart>,
+) {
+    let mut progress = Some(ChunkProgress {
+        _budget: budget,
+        state: ChunkProgressState::Empty,
+    });
+    loop {
+        let Some(part) = parts.recv().await else {
+            break;
+        };
+        let alive = {
+            let state = registry.lock();
+            state.requests.get(&request_id).is_some_and(|pending| {
+                pending.node_id == node_id
+                    && pending.link_id == link_id
+                    && matches!(&pending.chunks, Some(ChunkTarget::Active { .. }))
+            })
+        };
+        if !alive {
+            break;
+        }
+        let current = progress.take().expect("chunk progress");
+        let outcome = tokio::task::spawn_blocking(move || {
+            let mut current = current;
+            let step = decode_snapshot_chunk(&part)
+                .and_then(|decoded| append_snapshot_chunk(&mut current, &part, decoded));
+            match step {
+                Ok(None) => (Some(current), None),
+                Ok(Some(bytes)) => match serde_json::from_slice::<NodeHttpResponse>(&bytes) {
+                    Ok(response) => (Some(current), Some(Ok(response))),
+                    Err(_) => (None, Some(Err(()))),
+                },
+                Err(()) => (None, Some(Err(()))),
+            }
+        })
+        .await;
+        match outcome {
+            Ok((Some(next), None)) => progress = Some(next),
+            Ok((Some(done), Some(Ok(response)))) => {
+                finish_pending(&registry, &request_id, &node_id, link_id, Ok(response));
+                drop(done);
+                return;
+            }
+            _ => {
+                fail_pending(
+                    &registry,
+                    &request_id,
+                    &node_id,
+                    link_id,
+                    invalid_snapshot_chunk(),
+                );
+                return;
+            }
+        }
+    }
+}
+
+fn finish_pending(
+    registry: &NodeRegistry,
+    request_id: &str,
+    node_id: &str,
+    link_id: u64,
+    result: ApiResult<NodeHttpResponse>,
+) {
+    let pending = {
+        let mut state = registry.lock();
+        let matching = state
+            .requests
+            .get(request_id)
+            .is_some_and(|pending| pending.node_id == node_id && pending.link_id == link_id);
+        if matching {
+            state.requests.remove(request_id)
+        } else {
+            None
+        }
+    };
+    if let Some(pending) = pending {
+        let _ = pending.reply.send(result);
+    }
+}
+
+fn fail_pending(
+    registry: &NodeRegistry,
+    request_id: &str,
+    node_id: &str,
+    link_id: u64,
+    error: ApiError,
+) {
+    finish_pending(registry, request_id, node_id, link_id, Err(error));
+}
+
+fn receive_response(
+    registry: &Arc<NodeRegistry>,
+    node_id: &str,
+    link_id: u64,
+    request_id: String,
+    mut data: NodeHttpResponse,
+) {
+    enum Target {
+        Plain,
+        Empty,
+        Active,
+    }
+    let target = {
+        let state = registry.lock();
+        let Some(pending) = state.requests.get(&request_id) else {
+            return;
+        };
+        if pending.node_id != node_id || pending.link_id != link_id {
+            return;
+        }
+        match &pending.chunks {
+            None => Target::Plain,
+            Some(ChunkTarget::Empty) => Target::Empty,
+            Some(ChunkTarget::Active { .. }) => Target::Active,
+        }
+    };
+    if matches!(target, Target::Plain) {
+        finish_pending(registry, &request_id, node_id, link_id, Ok(data));
+        return;
+    }
+    if !has_snapshot_chunk_marker(&data) {
+        // A normal answer (a small snapshot or an error) is valid only before
+        // the first part; after that the multi-part response is malformed.
+        if matches!(target, Target::Empty) {
+            finish_pending(registry, &request_id, node_id, link_id, Ok(data));
+        } else {
+            fail_pending(
+                registry,
+                &request_id,
+                node_id,
+                link_id,
+                invalid_snapshot_chunk(),
+            );
+        }
+        return;
+    }
+    let part = match parse_snapshot_chunk(&mut data) {
+        Ok(part) => part,
+        Err(()) => {
+            fail_pending(
+                registry,
+                &request_id,
+                node_id,
+                link_id,
+                invalid_snapshot_chunk(),
+            );
+            return;
+        }
+    };
+    let total = match validate_snapshot_chunk_header(&part) {
+        Ok(total) => total,
+        Err(()) => {
+            fail_pending(
+                registry,
+                &request_id,
+                node_id,
+                link_id,
+                invalid_snapshot_chunk(),
+            );
+            return;
+        }
+    };
+    let action = (|| {
+        let mut state = registry.lock();
+        let Some(pending) = state.requests.get_mut(&request_id) else {
+            return ChunkAction::Done;
+        };
+        if pending.node_id != node_id || pending.link_id != link_id {
+            return ChunkAction::Done;
+        }
+        let Some(target) = pending.chunks.as_mut() else {
+            return ChunkAction::Done;
+        };
+        match target {
+            ChunkTarget::Empty => {
+                if part.index != 0 {
+                    return ChunkAction::Failed(invalid_snapshot_chunk());
+                }
+                let max_base64 = snapshot_base64_limit(total);
+                if part.data_base64.len() > max_base64 {
+                    return ChunkAction::Failed(invalid_snapshot_chunk());
+                }
+                let Some(budget) = registry.reserve_chunk_bytes(node_id, total) else {
+                    return ChunkAction::Failed(snapshot_busy_error());
+                };
+                let (parts, rx) = mpsc::channel(SNAPSHOT_CHUNK_MAX_PARTS);
+                let queued_base64 = part.data_base64.len();
+                let count = part.count;
+                if parts.try_send(part).is_err() {
+                    return ChunkAction::Failed(invalid_snapshot_chunk());
+                }
+                *target = ChunkTarget::Active {
+                    parts,
+                    count,
+                    total_bytes: total,
+                    next: 1,
+                    queued_base64,
+                    max_base64,
+                };
+                ChunkAction::Started { rx, budget }
+            }
+            ChunkTarget::Active {
+                parts,
+                count,
+                total_bytes,
+                next,
+                queued_base64,
+                max_base64,
+            } => {
+                if part.index != *next
+                    || part.count != *count
+                    || total != *total_bytes
+                    || *next >= *count
+                {
+                    return ChunkAction::Failed(invalid_snapshot_chunk());
+                }
+                let Some(queued) = queued_base64
+                    .checked_add(part.data_base64.len())
+                    .filter(|queued| *queued <= *max_base64)
+                else {
+                    return ChunkAction::Failed(invalid_snapshot_chunk());
+                };
+                if parts.try_send(part).is_err() {
+                    return ChunkAction::Failed(invalid_snapshot_chunk());
+                }
+                *queued_base64 = queued;
+                *next += 1;
+                ChunkAction::Done
+            }
+        }
+    })();
+    match action {
+        ChunkAction::Done => {}
+        ChunkAction::Failed(error) => {
+            fail_pending(registry, &request_id, node_id, link_id, error);
+        }
+        ChunkAction::Started { rx, budget } => {
+            tokio::spawn(run_snapshot_chunk_worker(
+                registry.clone(),
+                request_id,
+                node_id.to_owned(),
+                link_id,
+                budget,
+                rx,
+            ));
+        }
+    }
 }
 
 /// `^[a-z][a-zA-Z0-9]*(?:\.[a-z][a-zA-Z0-9]*)+$`
@@ -3148,7 +3640,9 @@ mod tests {
                 index.to_string(),
                 Pending {
                     node_id: node_id.to_owned(),
+                    link_id: 1,
                     reply,
+                    chunks: None,
                 },
             );
         }
@@ -3673,5 +4167,510 @@ mod tests {
         let stopped: Vec<bool> = stops.iter().map(|(stop, _)| *stop.borrow()).collect();
         assert_eq!(stopped, [true, false, false]);
         assert!(stops.iter().all(|(_, task)| !task.is_finished()));
+    }
+
+    fn pending_chunked_response(
+        registry: &NodeRegistry,
+        request_id: &str,
+        node_id: &str,
+        link_id: u64,
+        chunked: bool,
+    ) -> oneshot::Receiver<ApiResult<NodeHttpResponse>> {
+        let (reply, answer) = oneshot::channel();
+        registry.lock().requests.insert(
+            request_id.to_owned(),
+            Pending {
+                node_id: node_id.to_owned(),
+                link_id,
+                reply,
+                chunks: chunked.then_some(ChunkTarget::Empty),
+            },
+        );
+        answer
+    }
+
+    fn chunk_bytes_used(registry: &NodeRegistry, node_id: &str) -> usize {
+        registry
+            .chunk_budgets
+            .lock()
+            .unwrap()
+            .get(node_id)
+            .map_or(0, |bytes| bytes.load(Ordering::Acquire))
+    }
+
+    fn chunk_part(
+        _request_id: &str,
+        index: u32,
+        count: u32,
+        total_bytes: u64,
+        data: &[u8],
+    ) -> NodeHttpResponse {
+        let part = SnapshotChunkPart {
+            index,
+            count,
+            total_bytes,
+            data_base64: STANDARD.encode(data),
+        };
+        let mut body = serde_json::Map::new();
+        body.insert(
+            SNAPSHOT_CHUNK_FIELD.to_owned(),
+            serde_json::to_value(part).unwrap(),
+        );
+        NodeHttpResponse {
+            status: 200,
+            body: Some(Value::Object(body)),
+        }
+    }
+
+    #[tokio::test]
+    async fn chunked_snapshots_reassemble_and_non_opted_responses_stay_whole() {
+        let registry = Arc::new(NodeRegistry::default());
+        let original = NodeHttpResponse {
+            status: 200,
+            body: Some(json!({
+                "session": {"id": "s"},
+                "history": [{"text": "hello"}, {"text": "world"}],
+            })),
+        };
+        let bytes = serde_json::to_vec(&original).unwrap();
+        let mut answer = pending_chunked_response(&registry, "chunks", "node", 1, true);
+        let half = bytes.len() / 2;
+        let first = chunk_part("chunks", 0, 2, bytes.len() as u64, &bytes[..half]);
+        // Another node and another connection cannot feed this request.
+        receive_response(&registry, "other", 1, "chunks".into(), first.clone());
+        receive_response(&registry, "node", 2, "chunks".into(), first.clone());
+        assert!(answer.try_recv().is_err());
+        receive_response(&registry, "node", 1, "chunks".into(), first);
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "chunks".into(),
+            chunk_part("chunks", 1, 2, bytes.len() as u64, &bytes[half..]),
+        );
+        assert_eq!(answer.await.unwrap().unwrap(), original);
+        assert!(registry.lock().requests.is_empty());
+
+        // A small answer on an opted-in request (or an old Node) is final.
+        let small = NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"ok": true})),
+        };
+        let answer = pending_chunked_response(&registry, "small", "node", 1, true);
+        receive_response(&registry, "node", 1, "small".into(), small.clone());
+        assert_eq!(answer.await.unwrap().unwrap(), small);
+
+        // A non-opted request never interprets the chunk marker.
+        let marked = chunk_part("plain", 0, 1, 1, b"x");
+        let answer = pending_chunked_response(&registry, "plain", "node", 1, false);
+        receive_response(&registry, "node", 1, "plain".into(), marked.clone());
+        assert_eq!(answer.await.unwrap().unwrap(), marked);
+    }
+
+    #[tokio::test]
+    async fn malformed_or_interrupted_chunks_fail_only_their_request() {
+        let registry = Arc::new(NodeRegistry::default());
+        let bytes = serde_json::to_vec(&NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"ok": true})),
+        })
+        .unwrap();
+        let half = bytes.len() / 2;
+
+        let healthy = pending_chunked_response(&registry, "healthy", "node", 1, true);
+        let marked = |marker: Value| {
+            let mut body = serde_json::Map::new();
+            body.insert(SNAPSHOT_CHUNK_FIELD.to_owned(), marker);
+            NodeHttpResponse {
+                status: 200,
+                body: Some(Value::Object(body)),
+            }
+        };
+        let cases: [(&str, NodeHttpResponse); 5] = [
+            ("schema", marked(json!({"index": 0}))),
+            (
+                "bad-base64",
+                marked(json!({
+                    "index": 0, "count": 1, "totalBytes": 4, "dataBase64": "!!!!"
+                })),
+            ),
+            (
+                "too-large",
+                chunk_part("too-large", 0, 1, SNAPSHOT_CHUNK_MAX_BYTES as u64 + 1, b"x"),
+            ),
+            (
+                "out-of-sequence",
+                chunk_part("out-of-sequence", 1, 2, bytes.len() as u64, &bytes[half..]),
+            ),
+            ("invalid-json", chunk_part("invalid-json", 0, 1, 1, b"x")),
+        ];
+        for (id, data) in cases {
+            let answer = pending_chunked_response(&registry, id, "node", 1, true);
+            receive_response(&registry, "node", 1, id.into(), data);
+            let error = answer.await.unwrap().unwrap_err();
+            assert_eq!((error.status, error.code), (502, "node_error"), "{id}");
+        }
+
+        // A normal answer after a partial chunk is malformed, not a fresh final.
+        let answer = pending_chunked_response(&registry, "interleaved", "node", 1, true);
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "interleaved".into(),
+            chunk_part("interleaved", 0, 2, bytes.len() as u64, &bytes[..half]),
+        );
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "interleaved".into(),
+            NodeHttpResponse {
+                status: 200,
+                body: Some(json!({"ok": true})),
+            },
+        );
+        let error = answer.await.unwrap().unwrap_err();
+        assert_eq!((error.status, error.code), (502, "node_error"));
+
+        // The unrelated opted-in request still completes.
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "healthy".into(),
+            chunk_part("healthy", 0, 2, bytes.len() as u64, &bytes[..half]),
+        );
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "healthy".into(),
+            chunk_part("healthy", 1, 2, bytes.len() as u64, &bytes[half..]),
+        );
+        assert_eq!(healthy.await.unwrap().unwrap().status, 200);
+        assert!(registry.lock().requests.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn incomplete_chunked_snapshots_time_out_and_drop_their_buffer() {
+        let (registry, _link, mut outbox) = link_registry(1);
+        let registry = Arc::new(registry);
+        let request = || NodeHttpRequest {
+            method: pirc_protocol::HttpMethod::Get,
+            url: "/api/sessions/s/snapshot?pircChunked=1".into(),
+            user: "alice".into(),
+            payload: None,
+            body_base64: None,
+            content_type: None,
+        };
+        let task = {
+            let registry = registry.clone();
+            tokio::spawn(async move { registry.request_chunked("node", request()).await })
+        };
+        let request_id = loop {
+            if let Ok(crate::ws::Outgoing::Text(text)) = outbox.try_recv() {
+                let frame: Value = serde_json::from_str(&text).unwrap();
+                break frame["requestId"].as_str().unwrap().to_owned();
+            }
+            tokio::task::yield_now().await;
+        };
+        let bytes = serde_json::to_vec(&NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"ok": true})),
+        })
+        .unwrap();
+        receive_response(
+            &registry,
+            "node",
+            1,
+            request_id.clone(),
+            chunk_part(&request_id, 0, 2, bytes.len() as u64, &bytes[..1]),
+        );
+        assert_eq!(registry.lock().requests.len(), 1);
+        tokio::time::advance(REQUEST_TIMEOUT + Duration::from_secs(1)).await;
+        let error = task.await.unwrap().unwrap_err();
+        assert_eq!(error.code, "node_timeout");
+        assert!(registry.lock().requests.is_empty());
+        // A late part after the timeout is ignored.
+        receive_response(
+            &registry,
+            "node",
+            1,
+            request_id,
+            chunk_part("late", 1, 2, bytes.len() as u64, &bytes[1..]),
+        );
+        assert!(registry.lock().requests.is_empty());
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_chunked_snapshot_drops_its_partial_buffer() {
+        let (registry, _link, mut outbox) = link_registry(1);
+        let registry = Arc::new(registry);
+        let task = {
+            let registry = registry.clone();
+            tokio::spawn(async move {
+                registry
+                    .request_chunked(
+                        "node",
+                        NodeHttpRequest {
+                            method: pirc_protocol::HttpMethod::Get,
+                            url: "/api/sessions/s/snapshot?pircChunked=1".into(),
+                            user: "alice".into(),
+                            payload: None,
+                            body_base64: None,
+                            content_type: None,
+                        },
+                    )
+                    .await
+            })
+        };
+        let request_id = loop {
+            if let Ok(crate::ws::Outgoing::Text(text)) = outbox.try_recv() {
+                let frame: Value = serde_json::from_str(&text).unwrap();
+                break frame["requestId"].as_str().unwrap().to_owned();
+            }
+            tokio::task::yield_now().await;
+        };
+        let bytes = serde_json::to_vec(&NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"ok": true})),
+        })
+        .unwrap();
+        receive_response(
+            &registry,
+            "node",
+            1,
+            request_id.clone(),
+            chunk_part(&request_id, 0, 2, bytes.len() as u64, &bytes[..1]),
+        );
+        assert_eq!(registry.lock().requests.len(), 1);
+        // Aborting the future runs the request's Forget guard, which removes
+        // the pending entry and its partial bytes.
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        assert!(registry.lock().requests.is_empty());
+        receive_response(
+            &registry,
+            "node",
+            1,
+            request_id,
+            chunk_part("late", 1, 2, bytes.len() as u64, &bytes[1..]),
+        );
+        assert!(registry.lock().requests.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_replaced_connection_fails_and_drops_a_partial_chunked_snapshot() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let (_first, _) = registered_session(&app, "replace-node", None);
+        let answer = pending_chunked_response(&app.nodes, "cut", "replace-node", 1, true);
+        let bytes = serde_json::to_vec(&NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"ok": true})),
+        })
+        .unwrap();
+        receive_response(
+            &app.nodes,
+            "replace-node",
+            1,
+            "cut".into(),
+            chunk_part("cut", 0, 2, bytes.len() as u64, &bytes[..1]),
+        );
+        let (outbox, receiver) = Outbox::detached();
+        std::mem::forget(receiver);
+        let mut replacement = LinkSession {
+            app: app.clone(),
+            node_id: "replace-node".to_owned(),
+            link: Arc::new(Link { id: 2, outbox }),
+            registered: false,
+            update_only: None,
+            ignored: false,
+            seen: Arc::new(Mutex::new((Instant::now(), false))),
+        };
+        replacement.register(json!({ "type": "register", "role": "node",
+            "protocol": NODE_PROTOCOL_VERSION, "modes": [], "workspaces": [] }));
+        let error = answer.await.unwrap().unwrap_err();
+        assert_eq!(error.code, "node_offline");
+        assert!(app.nodes.lock().requests.is_empty());
+    }
+
+    #[tokio::test]
+    async fn chunk_reassembly_budget_is_aggregate_and_small_requests_still_pass() {
+        let registry = Arc::new(NodeRegistry::default());
+        let max = SNAPSHOT_CHUNK_MAX_BYTES as u64;
+        let first = pending_chunked_response(&registry, "first", "node", 1, true);
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "first".into(),
+            chunk_part("first", 0, 2, max, b"x"),
+        );
+        let mut second = pending_chunked_response(&registry, "second", "node", 1, true);
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "second".into(),
+            chunk_part("second", 0, 2, max, b"x"),
+        );
+        assert_eq!(chunk_bytes_used(&registry, "node"), 2 * max as usize);
+
+        // A third large reassembly is refused for that request only.
+        let third = pending_chunked_response(&registry, "third", "node", 1, true);
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "third".into(),
+            chunk_part("third", 0, 2, max, b"x"),
+        );
+        let error = third.await.unwrap().unwrap_err();
+        assert_eq!((error.status, error.code), (503, "node_error"));
+        assert_eq!(chunk_bytes_used(&registry, "node"), 2 * max as usize);
+
+        // Small normal responses, opted in or not, still complete immediately.
+        for (id, chunked) in [("plain", false), ("small", true)] {
+            let answer = pending_chunked_response(&registry, id, "node", 1, chunked);
+            let response = NodeHttpResponse {
+                status: 200,
+                body: Some(json!({"ok": id})),
+            };
+            receive_response(&registry, "node", 1, id.into(), response.clone());
+            assert_eq!(answer.await.unwrap().unwrap(), response);
+        }
+        assert_eq!(chunk_bytes_used(&registry, "node"), 2 * max as usize);
+
+        // A malformed continuation drops the first reassembly and frees its budget.
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "first".into(),
+            chunk_part("first", 1, 2, max, b"y"),
+        );
+        let error = first.await.unwrap().unwrap_err();
+        assert_eq!((error.status, error.code), (502, "node_error"));
+        assert_eq!(chunk_bytes_used(&registry, "node"), max as usize);
+
+        let mut later = pending_chunked_response(&registry, "later", "node", 1, true);
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "later".into(),
+            chunk_part("later", 0, 2, max, b"z"),
+        );
+        assert!(later.try_recv().is_err());
+        assert_eq!(chunk_bytes_used(&registry, "node"), 2 * max as usize);
+        // The second reassembly is still waiting, not failed by the others.
+        assert!(second.try_recv().is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn chunk_headers_are_checked_before_queueing_without_a_worker() {
+        let registry = Arc::new(NodeRegistry::default());
+        for (id, part) in [
+            ("first-empty", chunk_part("first-empty", 0, 1, 1, b"")),
+            ("first-index", chunk_part("first-index", 1, 2, 4, b"ab")),
+            (
+                "too-many-parts",
+                chunk_part(
+                    "too-many-parts",
+                    0,
+                    SNAPSHOT_CHUNK_MAX_PARTS as u32 + 1,
+                    SNAPSHOT_CHUNK_MAX_PARTS as u64 + 1,
+                    b"x",
+                ),
+            ),
+        ] {
+            let mut answer = pending_chunked_response(&registry, id, "node", 1, true);
+            receive_response(&registry, "node", 1, id.into(), part);
+            let error = answer.try_recv().unwrap().unwrap_err();
+            assert_eq!((error.status, error.code), (502, "node_error"), "{id}");
+            assert_eq!(chunk_bytes_used(&registry, "node"), 0, "{id}");
+        }
+
+        let second_cases: [(&str, NodeHttpResponse, NodeHttpResponse); 5] = [
+            (
+                "empty",
+                chunk_part("empty", 0, 2, 4, b"ab"),
+                chunk_part("empty", 1, 2, 4, b""),
+            ),
+            (
+                "wrong-index",
+                chunk_part("wrong-index", 0, 3, 6, b"ab"),
+                chunk_part("wrong-index", 2, 3, 6, b"cd"),
+            ),
+            (
+                "changed-count",
+                chunk_part("changed-count", 0, 2, 4, b"ab"),
+                chunk_part("changed-count", 1, 3, 6, b"cd"),
+            ),
+            (
+                "changed-total",
+                chunk_part("changed-total", 0, 2, 4, b"ab"),
+                chunk_part("changed-total", 1, 2, 5, b"cd"),
+            ),
+            (
+                "repeated",
+                chunk_part("repeated", 0, 1, 2, b"ab"),
+                chunk_part("repeated", 0, 1, 2, b"x"),
+            ),
+        ];
+        for (id, first_part, bad_part) in second_cases {
+            let mut answer = pending_chunked_response(&registry, id, "node", 1, true);
+            receive_response(&registry, "node", 1, id.into(), first_part);
+            assert!(answer.try_recv().is_err(), "{id}");
+            receive_response(&registry, "node", 1, id.into(), bad_part);
+            let error = answer.try_recv().unwrap().unwrap_err();
+            assert_eq!((error.status, error.code), (502, "node_error"), "{id}");
+            // The scheduled worker has not run; once it does, the budget frees.
+            assert!(chunk_bytes_used(&registry, "node") > 0, "{id}");
+            for _ in 0..4 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(chunk_bytes_used(&registry, "node"), 0, "{id}");
+        }
+
+        // A bounded part queue refuses synchronously when it is already full.
+        let (parts, mut rx) = mpsc::channel(1);
+        let (reply, mut answer) = oneshot::channel();
+        registry.lock().requests.insert(
+            "bounded".into(),
+            Pending {
+                node_id: "node".into(),
+                link_id: 1,
+                reply,
+                chunks: Some(ChunkTarget::Active {
+                    parts,
+                    count: 2,
+                    total_bytes: 4,
+                    next: 0,
+                    queued_base64: 0,
+                    max_base64: snapshot_base64_limit(4),
+                }),
+            },
+        );
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "bounded".into(),
+            chunk_part("bounded", 0, 2, 4, b"ab"),
+        );
+        assert!(answer.try_recv().is_err());
+        receive_response(
+            &registry,
+            "node",
+            1,
+            "bounded".into(),
+            chunk_part("bounded", 1, 2, 4, b"cd"),
+        );
+        let error = answer.try_recv().unwrap().unwrap_err();
+        assert_eq!((error.status, error.code), (502, "node_error"));
+        assert_eq!(rx.try_recv().unwrap().index, 0);
+        assert!(registry.lock().requests.is_empty());
     }
 }

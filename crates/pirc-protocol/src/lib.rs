@@ -38,8 +38,10 @@ pub use inference::{
 };
 pub use link::{
     GatewayMessage, HostReport, HttpMethod, NodeHttpRequest, NodeHttpResponse, NodeMessage,
-    NodeRole, RegisteredWorkspace, Registration, SessionActivity, SessionRun, TerminalKind,
-    WorkspaceRole,
+    NodeRole, RegisteredWorkspace, Registration, SNAPSHOT_CHUNK_BYTES, SNAPSHOT_CHUNK_FIELD,
+    SNAPSHOT_CHUNK_MAX_BYTES, SNAPSHOT_CHUNK_MAX_ENCODED_BYTES, SNAPSHOT_CHUNK_MAX_PARTS,
+    SNAPSHOT_CHUNK_MAX_REASSEMBLY_BYTES, SNAPSHOT_CHUNK_QUERY, SessionActivity, SessionRun,
+    SnapshotChunkPart, TerminalKind, WorkspaceRole,
 };
 pub use mode::{Mode, ModeId};
 pub use models::{

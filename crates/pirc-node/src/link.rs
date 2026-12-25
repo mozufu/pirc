@@ -23,20 +23,25 @@
 //! [`pirc_protocol::GatewayMessage`] is ignored; `registration_error` is
 //! only logged.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use pirc_protocol::reader::{
     DIGEST_ANSWER_MAX_CHARS, DIGEST_FACT_MAX_CHARS, DIGEST_FACTS_MAX, DIGEST_LINKS_MAX,
     DIGEST_TITLE_MAX_CHARS, READER_LINK_MAX_CHARS,
 };
 use pirc_protocol::{
-    GatewayMessage, HostReport, INFERENCE_BUFFER_MAX_BYTES, INVALID_NODE_CREDENTIALS_CLOSE,
-    NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION, NodeMessage, PROTOCOL_MISMATCH_CLOSE,
-    ReaderDigest, ReaderError, RegisteredWorkspace, Registration, SessionActivity, SessionRun,
-    TerminalKind, WorkspaceRole,
+    GatewayMessage, HostReport, HttpMethod, INFERENCE_BUFFER_MAX_BYTES,
+    INVALID_NODE_CREDENTIALS_CLOSE, NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION, NodeHttpRequest,
+    NodeHttpResponse, NodeMessage, PROTOCOL_MISMATCH_CLOSE, ReaderDigest, ReaderError,
+    RegisteredWorkspace, Registration, SNAPSHOT_CHUNK_BYTES, SNAPSHOT_CHUNK_FIELD,
+    SNAPSHOT_CHUNK_MAX_BYTES, SNAPSHOT_CHUNK_MAX_ENCODED_BYTES, SNAPSHOT_CHUNK_MAX_PARTS,
+    SNAPSHOT_CHUNK_QUERY, SessionActivity, SessionRun, SnapshotChunkPart, TerminalKind,
+    WorkspaceRole,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
@@ -49,6 +54,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use url::Url;
 
+use crate::error::ApiError;
 use crate::services::Node;
 use crate::store::{RunStatus, Store};
 
@@ -88,6 +94,13 @@ pub const ACTIVITY_COALESCE_MS: u64 = 100;
 pub const CLOSE_HANDSHAKE_MS: u64 = 1_000;
 /// Browser live-view frames are skipped while this much is queued on the link.
 pub const BROWSER_FRAME_BACKLOG_BYTES: usize = 4 * 1024 * 1024;
+/// The isolated 413 answer to an unanswered oversized response.
+const RESPONSE_TOO_LARGE_MESSAGE: &str = "Response exceeds the 16 MiB node frame limit";
+/// The isolated 413 answer to an opted-in snapshot larger than the chunk bound.
+const SNAPSHOT_TOO_LARGE_MESSAGE: &str = "Response exceeds the 80 MiB snapshot chunk limit";
+const SNAPSHOT_PRESSURE_MESSAGE: &str = "Too many snapshot transfers in progress; try again";
+/// Opted-in snapshot requests handled concurrently by this node.
+const SNAPSHOT_CHUNK_MAX_ACTIVE: usize = 2;
 
 /// Bytes the link may have queued before an update participant's message is
 /// refused as `busy`: a few envelopes, never a backlog behind the node's
@@ -113,30 +126,134 @@ struct LinkState {
     /// protocols differ): the envelope version it answered with.
     update_only: Option<u64>,
     next_id: u64,
+    /// Opted-in snapshot requests in progress, across reconnects.
+    snapshot_requests: usize,
 }
 
 struct Socket {
     id: u64,
-    queue: mpsc::UnboundedSender<String>,
+    frames: mpsc::UnboundedSender<String>,
+    chunks: mpsc::UnboundedSender<String>,
+    /// Ordinary (non-chunk) frame bytes queued and not yet written.
     buffered: Arc<AtomicUsize>,
+    /// Chunk frame bytes queued and not yet written.
+    chunk_queued: Arc<AtomicUsize>,
+    /// Reserved or queued chunk-frame bytes until their frames are written.
+    chunk_inflight: Arc<AtomicUsize>,
 }
 
 /// The frames one socket's writer sends, in order (core's writer task).
 pub struct LinkQueue {
     pub id: u64,
     frames: mpsc::UnboundedReceiver<String>,
+    chunks: mpsc::UnboundedReceiver<String>,
     buffered: Arc<AtomicUsize>,
+    chunk_queued: Arc<AtomicUsize>,
+    chunk_inflight: Arc<AtomicUsize>,
+    current_chunk: AtomicBool,
+    normal_streak: usize,
 }
 
 impl LinkQueue {
     /// The next frame to write; `None` once the socket was replaced or closed.
+    /// Ordinary frames are preferred over waiting chunk frames, with a chunk
+    /// allowed every 16 ordinary frames so a busy link cannot starve them.
     pub async fn recv(&mut self) -> Option<String> {
-        self.frames.recv().await
+        let mut frames_done = false;
+        let mut chunks_done = false;
+        loop {
+            if self.normal_streak >= 16
+                && let Ok(frame) = self.chunks.try_recv()
+            {
+                self.normal_streak = 0;
+                self.current_chunk.store(true, Ordering::Release);
+                return Some(frame);
+            }
+            if !frames_done {
+                match self.frames.try_recv() {
+                    Ok(frame) => {
+                        self.normal_streak = self.normal_streak.saturating_add(1);
+                        self.current_chunk.store(false, Ordering::Release);
+                        return Some(frame);
+                    }
+                    Err(mpsc::error::TryRecvError::Disconnected) => frames_done = true,
+                    Err(mpsc::error::TryRecvError::Empty) => {}
+                }
+            }
+            if !chunks_done {
+                match self.chunks.try_recv() {
+                    Ok(frame) => {
+                        self.normal_streak = 0;
+                        self.current_chunk.store(true, Ordering::Release);
+                        return Some(frame);
+                    }
+                    Err(mpsc::error::TryRecvError::Disconnected) => chunks_done = true,
+                    Err(mpsc::error::TryRecvError::Empty) => {}
+                }
+            }
+            if frames_done && chunks_done {
+                return None;
+            }
+            tokio::select! {
+                biased;
+                frame = self.frames.recv(), if !frames_done => match frame {
+                    Some(frame) => {
+                        self.normal_streak = self.normal_streak.saturating_add(1);
+                        self.current_chunk.store(false, Ordering::Release);
+                        return Some(frame);
+                    }
+                    None => frames_done = true,
+                },
+                frame = self.chunks.recv(), if !chunks_done => match frame {
+                    Some(frame) => {
+                        self.normal_streak = 0;
+                        self.current_chunk.store(true, Ordering::Release);
+                        return Some(frame);
+                    }
+                    None => chunks_done = true,
+                },
+            }
+        }
     }
 
     /// `frame` (from [`LinkQueue::recv`]) has been written to the socket.
     pub fn written(&self, frame: &str) {
-        self.buffered.fetch_sub(frame.len(), Ordering::AcqRel);
+        if self.current_chunk.swap(false, Ordering::AcqRel) {
+            self.chunk_queued.fetch_sub(frame.len(), Ordering::AcqRel);
+            self.chunk_inflight.fetch_sub(frame.len(), Ordering::AcqRel);
+        } else {
+            self.buffered.fetch_sub(frame.len(), Ordering::AcqRel);
+        }
+    }
+}
+
+/// Releases the unsent and over-reserved part of one chunk batch even when
+/// `send_response` is cancelled between parts.
+struct ChunkReservation {
+    link: LinkSender,
+    link_id: u64,
+    reserved: usize,
+    queued: usize,
+}
+
+impl Drop for ChunkReservation {
+    fn drop(&mut self) {
+        let remaining = self.reserved.saturating_sub(self.queued);
+        if remaining > 0 {
+            self.link.release_chunk_reservation(self.link_id, remaining);
+        }
+    }
+}
+
+/// Admission for one opted-in snapshot request until its response finishes.
+pub struct SnapshotRequest {
+    link: LinkSender,
+}
+
+impl Drop for SnapshotRequest {
+    fn drop(&mut self) {
+        let mut state = self.link.lock();
+        state.snapshot_requests = state.snapshot_requests.saturating_sub(1);
     }
 }
 
@@ -156,20 +273,46 @@ impl LinkSender {
     pub fn open(&self) -> LinkQueue {
         let mut state = self.lock();
         state.next_id += 1;
-        let (queue, frames) = mpsc::unbounded_channel();
+        let (frames_tx, frames) = mpsc::unbounded_channel();
+        let (chunks_tx, chunks) = mpsc::unbounded_channel();
         let buffered = Arc::new(AtomicUsize::new(0));
+        let chunk_queued = Arc::new(AtomicUsize::new(0));
+        let chunk_inflight = Arc::new(AtomicUsize::new(0));
         state.socket = Some(Socket {
             id: state.next_id,
-            queue,
+            frames: frames_tx,
+            chunks: chunks_tx,
             buffered: buffered.clone(),
+            chunk_queued: chunk_queued.clone(),
+            chunk_inflight: chunk_inflight.clone(),
         });
         state.registered = false;
         state.update_only = None;
         LinkQueue {
             id: state.next_id,
             frames,
+            chunks,
             buffered,
+            chunk_queued,
+            chunk_inflight,
+            current_chunk: AtomicBool::new(false),
+            normal_streak: 0,
         }
+    }
+
+    /// Reserve one of the limited concurrent snapshot requests on `link_id`.
+    pub fn begin_snapshot_request(&self, link_id: u64) -> Option<SnapshotRequest> {
+        let mut state = self.lock();
+        if !state
+            .socket
+            .as_ref()
+            .is_some_and(|socket| socket.id == link_id)
+            || state.snapshot_requests >= SNAPSHOT_CHUNK_MAX_ACTIVE
+        {
+            return None;
+        }
+        state.snapshot_requests += 1;
+        Some(SnapshotRequest { link: self.clone() })
     }
 
     /// The gateway answered `registered` on socket `id` (core).
@@ -215,31 +358,224 @@ impl LinkSender {
 
     /// Bytes queued on the open socket and not yet written.
     pub fn buffered_amount(&self) -> usize {
+        self.lock().socket.as_ref().map_or(0, |socket| {
+            socket.buffered.load(Ordering::Acquire) + socket.chunk_queued.load(Ordering::Acquire)
+        })
+    }
+
+    /// Chunk-frame bytes reserved or queued on the open socket until written.
+    pub fn chunk_inflight_amount(&self) -> usize {
         self.lock()
             .socket
             .as_ref()
-            .map_or(0, |socket| socket.buffered.load(Ordering::Acquire))
+            .map_or(0, |socket| socket.chunk_inflight.load(Ordering::Acquire))
     }
 
-    fn queue(socket: &Socket, frame: String) -> bool {
-        socket.buffered.fetch_add(frame.len(), Ordering::AcqRel);
+    fn queue_frame(socket: &Socket, frame: String, chunk: bool) -> bool {
         let len = frame.len();
-        if socket.queue.send(frame).is_err() {
-            socket.buffered.fetch_sub(len, Ordering::AcqRel);
-            return false;
+        if chunk {
+            socket.chunk_queued.fetch_add(len, Ordering::AcqRel);
+            if socket.chunks.send(frame).is_err() {
+                socket.chunk_queued.fetch_sub(len, Ordering::AcqRel);
+                return false;
+            }
+        } else {
+            socket.buffered.fetch_add(len, Ordering::AcqRel);
+            if socket.frames.send(frame).is_err() {
+                socket.buffered.fetch_sub(len, Ordering::AcqRel);
+                return false;
+            }
         }
         true
     }
 
+    fn queue(socket: &Socket, frame: String) -> bool {
+        Self::queue_frame(socket, frame, false)
+    }
+
     /// `send`: written if a socket is open, registered or not (`register`,
     /// `heartbeat`, `response`, `event`, terminal frames); dropped
-    /// otherwise. Returns whether it was queued.
+    /// otherwise. Returns whether it was queued. A `response` whose serialized
+    /// frame would exceed [`NODE_FRAME_MAX_BYTES`] is replaced by a small 413
+    /// error for that request, since the Gateway closes the whole link on an
+    /// oversized frame. A request id too large for even that error frame drops
+    /// the response rather than closing the link.
     pub fn send(&self, message: &NodeMessage) -> bool {
         let state = self.lock();
         let Some(socket) = &state.socket else {
             return false;
         };
-        Self::queue(socket, frame(message))
+        let encoded = frame(message);
+        if let NodeMessage::Response { request_id, .. } = message
+            && encoded.len() > NODE_FRAME_MAX_BYTES
+        {
+            let error = frame(&NodeMessage::Response {
+                request_id: request_id.clone(),
+                data: response_too_large(RESPONSE_TOO_LARGE_MESSAGE),
+            });
+            if error.len() > NODE_FRAME_MAX_BYTES {
+                return false;
+            }
+            return Self::queue(socket, error);
+        }
+        Self::queue(socket, encoded)
+    }
+
+    /// Send the answer to one gateway request from `link_id`. A response from
+    /// a disconnected or replaced link is dropped, never sent on its
+    /// replacement. For the opted-in snapshot request an oversized answer is
+    /// split into bounded [`SnapshotChunkPart`] frames on the same request id,
+    /// one part at a time, reserving outbound bytes until written; every other
+    /// oversized answer becomes the isolated 413. Pressure refuses only this
+    /// request.
+    pub async fn send_response(
+        &self,
+        link_id: u64,
+        request_id: &str,
+        data: &NodeHttpResponse,
+        chunked: bool,
+    ) -> bool {
+        if !self.is_current_link(link_id) {
+            return false;
+        }
+        let id_json = serde_json::to_string(request_id).expect("node frames serialize");
+        let data_json = serde_json::to_string(data).expect("node frames serialize");
+        if response_frame_len(&id_json, &data_json) <= NODE_FRAME_MAX_BYTES {
+            let frame = response_frame_from_parts(&id_json, &data_json);
+            return self.queue_on_link(link_id, frame, false);
+        }
+        if !chunked {
+            return self.send_error_on_link(
+                link_id,
+                request_id,
+                413,
+                "payload_too_large",
+                RESPONSE_TOO_LARGE_MESSAGE,
+            );
+        }
+        let Some(count) = snapshot_chunk_count(data_json.len()) else {
+            return self.send_error_on_link(
+                link_id,
+                request_id,
+                413,
+                "payload_too_large",
+                SNAPSHOT_TOO_LARGE_MESSAGE,
+            );
+        };
+        let reserve = snapshot_batch_bytes(&id_json, data_json.len(), count);
+        if reserve > SNAPSHOT_CHUNK_MAX_ENCODED_BYTES {
+            return self.send_error_on_link(
+                link_id,
+                request_id,
+                413,
+                "payload_too_large",
+                RESPONSE_TOO_LARGE_MESSAGE,
+            );
+        }
+        let reserved = {
+            let state = self.lock();
+            let Some(socket) = &state.socket else {
+                return false;
+            };
+            if socket.id != link_id {
+                return false;
+            }
+            atomic_add_bounded(
+                &socket.chunk_inflight,
+                reserve,
+                SNAPSHOT_CHUNK_MAX_ENCODED_BYTES,
+            )
+        };
+        if !reserved {
+            return self.send_error_on_link(
+                link_id,
+                request_id,
+                429,
+                "too_many_requests",
+                SNAPSHOT_PRESSURE_MESSAGE,
+            );
+        }
+        let mut reservation = ChunkReservation {
+            link: self.clone(),
+            link_id,
+            reserved: reserve,
+            queued: 0,
+        };
+        let bytes = data_json.as_bytes();
+        let mut offset = 0usize;
+        let mut index = 0u32;
+        while offset < bytes.len() {
+            if !self.is_current_link(link_id) {
+                return false;
+            }
+            let end = (offset + SNAPSHOT_CHUNK_BYTES).min(bytes.len());
+            let part = SnapshotChunkPart {
+                index,
+                count,
+                total_bytes: data_json.len() as u64,
+                data_base64: STANDARD.encode(&bytes[offset..end]),
+            };
+            let part_json = serde_json::to_string(&snapshot_chunk_response(part))
+                .expect("node frames serialize");
+            let frame = response_frame_from_parts(&id_json, &part_json);
+            let frame_len = frame.len();
+            if frame_len > NODE_FRAME_MAX_BYTES || !self.queue_on_link(link_id, frame, true) {
+                return false;
+            }
+            reservation.queued += frame_len;
+            offset = end;
+            index += 1;
+            tokio::task::yield_now().await;
+        }
+        true
+    }
+
+    fn is_current_link(&self, link_id: u64) -> bool {
+        self.lock()
+            .socket
+            .as_ref()
+            .is_some_and(|socket| socket.id == link_id)
+    }
+
+    fn queue_on_link(&self, link_id: u64, frame: String, chunk: bool) -> bool {
+        let state = self.lock();
+        let Some(socket) = &state.socket else {
+            return false;
+        };
+        if socket.id != link_id {
+            return false;
+        }
+        Self::queue_frame(socket, frame, chunk)
+    }
+
+    fn release_chunk_reservation(&self, link_id: u64, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
+        let state = self.lock();
+        if let Some(socket) = &state.socket
+            && socket.id == link_id
+        {
+            atomic_sub_saturating(&socket.chunk_inflight, bytes);
+        }
+    }
+
+    fn send_error_on_link(
+        &self,
+        link_id: u64,
+        request_id: &str,
+        status: u16,
+        code: &'static str,
+        message: &str,
+    ) -> bool {
+        let data = NodeHttpResponse {
+            status,
+            body: Some(ApiError::new(status, code, message).body()),
+        };
+        let id_json = serde_json::to_string(request_id).expect("node frames serialize");
+        let data_json = serde_json::to_string(&data).expect("node frames serialize");
+        let frame = response_frame_from_parts(&id_json, &data_json);
+        frame.len() <= NODE_FRAME_MAX_BYTES && self.queue_on_link(link_id, frame, false)
     }
 
     /// An update participant's message, on an ordinary link or an
@@ -298,6 +634,108 @@ impl LinkSender {
 
 fn frame(message: &NodeMessage) -> String {
     serde_json::to_string(message).expect("node frames serialize")
+}
+
+/// The existing 413 `payload_too_large` error with a response-specific message.
+fn response_too_large(message: &str) -> NodeHttpResponse {
+    NodeHttpResponse {
+        status: 413,
+        body: Some(ApiError::new(413, "payload_too_large", message).body()),
+    }
+}
+
+const RESPONSE_PREFIX: &str = r#"{"type":"response","requestId":"#;
+const RESPONSE_MIDDLE: &str = r#","data":"#;
+const RESPONSE_SUFFIX: &str = "}";
+
+/// The serialized `NodeMessage::Response` envelope length, with `data_json`
+/// already serialized so an oversized answer need not be copied into a frame.
+fn response_frame_len(id_json: &str, data_json: &str) -> usize {
+    RESPONSE_PREFIX.len() + id_json.len() + RESPONSE_MIDDLE.len() + data_json.len() + 1
+}
+
+fn response_frame_from_parts(id_json: &str, data_json: &str) -> String {
+    let mut frame = String::with_capacity(response_frame_len(id_json, data_json));
+    frame.push_str(RESPONSE_PREFIX);
+    frame.push_str(id_json);
+    frame.push_str(RESPONSE_MIDDLE);
+    frame.push_str(data_json);
+    frame.push_str(RESPONSE_SUFFIX);
+    frame
+}
+
+/// Whether this request is the Gateway's opted-in session snapshot read.
+fn snapshot_chunks_allowed(request: &NodeHttpRequest) -> bool {
+    if request.method != HttpMethod::Get {
+        return false;
+    }
+    let Some((path, query)) = request.url.split_once('?') else {
+        return false;
+    };
+    let Some(rest) = path.strip_prefix("/api/sessions/") else {
+        return false;
+    };
+    let Some(session_id) = rest.strip_suffix("/snapshot") else {
+        return false;
+    };
+    !session_id.is_empty()
+        && !session_id.contains('/')
+        && query.split('&').any(|pair| pair == SNAPSHOT_CHUNK_QUERY)
+}
+
+fn snapshot_chunk_count(total_bytes: usize) -> Option<u32> {
+    if total_bytes == 0 || total_bytes > SNAPSHOT_CHUNK_MAX_BYTES {
+        return None;
+    }
+    let count = total_bytes.div_ceil(SNAPSHOT_CHUNK_BYTES);
+    (count <= SNAPSHOT_CHUNK_MAX_PARTS).then_some(count as u32)
+}
+
+fn snapshot_chunk_response(part: SnapshotChunkPart) -> NodeHttpResponse {
+    let mut body = serde_json::Map::new();
+    body.insert(
+        SNAPSHOT_CHUNK_FIELD.to_owned(),
+        serde_json::to_value(part).expect("snapshot chunk serializes"),
+    );
+    NodeHttpResponse {
+        status: 200,
+        body: Some(Value::Object(body)),
+    }
+}
+
+/// Upper bound on the encoded frames of a chunked response: base64 parts plus
+/// a fixed envelope allowance per part.
+fn snapshot_batch_bytes(id_json: &str, total_bytes: usize, count: u32) -> usize {
+    let mut base64 = 0usize;
+    let mut remaining = total_bytes;
+    for _ in 0..count {
+        let chunk = remaining.min(SNAPSHOT_CHUNK_BYTES);
+        base64 = base64.saturating_add(chunk.div_ceil(3) * 4);
+        remaining -= chunk;
+    }
+    base64.saturating_add((id_json.len() + 512).saturating_mul(count as usize))
+}
+
+fn atomic_add_bounded(counter: &AtomicUsize, add: usize, max: usize) -> bool {
+    let mut current = counter.load(Ordering::Acquire);
+    loop {
+        let Some(next) = current.checked_add(add) else {
+            return false;
+        };
+        if next > max {
+            return false;
+        }
+        match counter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+fn atomic_sub_saturating(counter: &AtomicUsize, sub: usize) {
+    let _ = counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+        Some(current.saturating_sub(sub))
+    });
 }
 
 /// Connect to `config.daemon_url` and keep connected until the node closes
@@ -1040,13 +1478,34 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             client_request,
         } => {
             let node = node.clone();
+            let chunked = snapshot_chunks_allowed(&data);
+            let permit = if chunked {
+                match node.link.begin_snapshot_request(id) {
+                    Some(permit) => Some(permit),
+                    None => {
+                        node.link.send_error_on_link(
+                            id,
+                            &request_id,
+                            429,
+                            "too_many_requests",
+                            SNAPSHOT_PRESSURE_MESSAGE,
+                        );
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
             let client = client_request
                 .filter(|id| crate::log::valid_request_id(id))
                 .map(std::sync::Arc::from);
             tokio::spawn(async move {
+                let _permit = permit;
                 let handled = node.router.handle(&node, data);
                 let data = crate::log::with_request(client, handled).await;
-                node.link.send(&NodeMessage::Response { request_id, data });
+                node.link
+                    .send_response(id, &request_id, &data, chunked)
+                    .await;
             });
         }
         GatewayMessage::TerminalOpen {
@@ -2229,5 +2688,395 @@ mod tests {
         assert!(!link.send_agent_frame(&huge));
         drop(queue);
         assert!(!link.send(&NodeMessage::Heartbeat { host: None }));
+    }
+
+    #[tokio::test]
+    async fn an_answer_over_the_frame_limit_becomes_a_413_and_the_link_continues() {
+        let id = "request-\"quoted\"";
+        let response = |id: &str, status: u16, body: Option<Value>| NodeMessage::Response {
+            request_id: id.to_owned(),
+            data: NodeHttpResponse { status, body },
+        };
+        let parse = |sent: &str| match serde_json::from_str::<NodeMessage>(sent).unwrap() {
+            NodeMessage::Response { request_id, data } => (request_id, data),
+            other => panic!("a response was expected, got {other:?}"),
+        };
+        // The whole frame, with its envelope and request id escaping, must fit.
+        let empty = response(id, 200, Some(Value::String(String::new())));
+        let room = NODE_FRAME_MAX_BYTES - frame(&empty).len();
+        let fits = response(id, 200, Some(Value::String("x".repeat(room))));
+        assert_eq!(frame(&fits).len(), NODE_FRAME_MAX_BYTES);
+
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        assert!(link.send(&fits));
+        let sent = queue.recv().await.unwrap();
+        assert_eq!(sent.len(), NODE_FRAME_MAX_BYTES);
+        let (got, data) = parse(&sent);
+        assert_eq!((got.as_str(), data.status), (id, 200));
+        assert_eq!(
+            data.body.as_ref().and_then(Value::as_str).map(str::len),
+            Some(room)
+        );
+        queue.written(&sent);
+
+        let over = response(id, 200, Some(Value::String("x".repeat(room + 1))));
+        assert_eq!(frame(&over).len(), NODE_FRAME_MAX_BYTES + 1);
+        assert!(link.send(&over));
+        let sent = queue.recv().await.unwrap();
+        assert!(sent.len() < 1024, "{} bytes answer", sent.len());
+        let (got, data) = parse(&sent);
+        assert_eq!((got.as_str(), data.status), (id, 413));
+        assert_eq!(
+            data.body,
+            Some(
+                ApiError::new(
+                    413,
+                    "payload_too_large",
+                    "Response exceeds the 16 MiB node frame limit",
+                )
+                .body()
+            )
+        );
+        queue.written(&sent);
+
+        // A pathological request id cannot make the error frame too large.
+        let huge = response(&"r".repeat(NODE_FRAME_MAX_BYTES), 200, Some(Value::Null));
+        assert!(!link.send(&huge));
+        assert!(link.send(&response("next", 204, None)));
+        let sent = queue.recv().await.unwrap();
+        let (got, data) = parse(&sent);
+        assert_eq!((got.as_str(), data.status, data.body), ("next", 204, None));
+        queue.written(&sent);
+        assert_eq!(link.buffered_amount(), 0);
+    }
+
+    #[test]
+    fn snapshot_chunk_opt_in_is_only_the_gateway_snapshot_read() {
+        let request = |method, url: &str| NodeHttpRequest {
+            method,
+            url: url.to_owned(),
+            user: "u".to_owned(),
+            payload: None,
+            body_base64: None,
+            content_type: None,
+        };
+        assert!(snapshot_chunks_allowed(&request(
+            HttpMethod::Get,
+            "/api/sessions/s/snapshot?pircChunked=1"
+        )));
+        assert!(snapshot_chunks_allowed(&request(
+            HttpMethod::Get,
+            "/api/sessions/s/snapshot?x=1&pircChunked=1"
+        )));
+        for (method, url) in [
+            (HttpMethod::Get, "/api/sessions/s/snapshot"),
+            (HttpMethod::Get, "/api/sessions/s/snapshot?pircChunked=2"),
+            (HttpMethod::Post, "/api/sessions/s/snapshot?pircChunked=1"),
+            (HttpMethod::Get, "/api/sessions/s/messages?pircChunked=1"),
+            (HttpMethod::Get, "/api/sessions//snapshot?pircChunked=1"),
+        ] {
+            assert!(!snapshot_chunks_allowed(&request(method, url)), "{url}");
+        }
+        assert_eq!(snapshot_chunk_count(0), None);
+        assert_eq!(snapshot_chunk_count(NODE_FRAME_MAX_BYTES), Some(2));
+        assert_eq!(snapshot_chunk_count(SNAPSHOT_CHUNK_MAX_BYTES), Some(10));
+        assert_eq!(snapshot_chunk_count(SNAPSHOT_CHUNK_MAX_BYTES + 1), None);
+    }
+
+    #[tokio::test]
+    async fn opted_in_oversized_responses_are_chunked_and_old_callers_get_413() {
+        let oversized = NodeHttpResponse {
+            status: 200,
+            body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
+        };
+        let expected_bytes = serde_json::to_string(&oversized).unwrap().into_bytes();
+        let expected_count = expected_bytes.len().div_ceil(SNAPSHOT_CHUNK_BYTES) as u32;
+        assert!(expected_count > 1);
+
+        let small = NodeHttpResponse {
+            status: 200,
+            body: Some(serde_json::json!({"ok": true})),
+        };
+        let id_json = serde_json::to_string("small").unwrap();
+        let data_json = serde_json::to_string(&small).unwrap();
+        assert_eq!(
+            response_frame_from_parts(&id_json, &data_json),
+            frame(&NodeMessage::Response {
+                request_id: "small".to_owned(),
+                data: small.clone(),
+            })
+        );
+
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+
+        // A normal (non-opted-in) caller gets the isolated 413, not chunks.
+        assert!(
+            link.send_response(queue.id, "legacy", &oversized, false)
+                .await
+        );
+        let sent = queue.recv().await.unwrap();
+        let NodeMessage::Response { request_id, data } = serde_json::from_str(&sent).unwrap()
+        else {
+            panic!("a response was expected");
+        };
+        assert_eq!(request_id, "legacy");
+        assert_eq!(data.status, 413);
+        assert_eq!(
+            data.body,
+            Some(
+                ApiError::new(
+                    413,
+                    "payload_too_large",
+                    "Response exceeds the 16 MiB node frame limit",
+                )
+                .body()
+            )
+        );
+        assert!(sent.len() < 1024);
+        queue.written(&sent);
+
+        // A small opted-in snapshot stays one ordinary response.
+        assert!(link.send_response(queue.id, "small", &small, true).await);
+        let sent = queue.recv().await.unwrap();
+        let NodeMessage::Response { data, .. } = serde_json::from_str(&sent).unwrap() else {
+            panic!("a response was expected");
+        };
+        assert_eq!(data, small);
+        queue.written(&sent);
+
+        // An oversized opted-in snapshot becomes ordered bounded parts.
+        assert!(
+            link.send_response(queue.id, "snapshot", &oversized, true)
+                .await
+        );
+        assert!(link.chunk_inflight_amount() > 0);
+        let mut received = Vec::new();
+        let mut expected_index = 0;
+        while received.len() < expected_bytes.len() {
+            let sent = queue.recv().await.unwrap();
+            assert!(sent.len() <= NODE_FRAME_MAX_BYTES, "{}", sent.len());
+            let NodeMessage::Response { request_id, data } = serde_json::from_str(&sent).unwrap()
+            else {
+                panic!("a response was expected");
+            };
+            assert_eq!(request_id, "snapshot");
+            assert_eq!(data.status, 200);
+            let mut body = data.body.unwrap();
+            let marker = body
+                .as_object_mut()
+                .unwrap()
+                .remove(SNAPSHOT_CHUNK_FIELD)
+                .unwrap();
+            let part: SnapshotChunkPart = serde_json::from_value(marker).unwrap();
+            assert_eq!(part.index, expected_index);
+            assert_eq!(part.count, expected_count);
+            assert_eq!(part.total_bytes, expected_bytes.len() as u64);
+            received.extend(STANDARD.decode(part.data_base64).unwrap());
+            expected_index += 1;
+            queue.written(&sent);
+        }
+        assert_eq!(expected_index, expected_count);
+        assert_eq!(received, expected_bytes);
+        let decoded: NodeHttpResponse = serde_json::from_slice(&received).unwrap();
+        assert_eq!(decoded, oversized);
+        assert_eq!(link.buffered_amount(), 0);
+        assert_eq!(link.chunk_inflight_amount(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_slow_socket_bounds_chunk_batches_per_request() {
+        let oversized = NodeHttpResponse {
+            status: 200,
+            body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
+        };
+        let expected_bytes = serde_json::to_string(&oversized).unwrap().len();
+        let expected_count = expected_bytes.div_ceil(SNAPSHOT_CHUNK_BYTES);
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let mut accepted_batches = 0;
+        loop {
+            let before = link.buffered_amount();
+            assert!(link.send_response(queue.id, "slow", &oversized, true).await);
+            let added = link.buffered_amount().saturating_sub(before);
+            if added < 1024 {
+                assert!(accepted_batches > 0, "pressure on the first batch");
+                break;
+            }
+            accepted_batches += 1;
+            assert!(accepted_batches <= 10, "unbounded chunk batches");
+            assert!(added > NODE_FRAME_MAX_BYTES / 2);
+        }
+        // The pressure refusal is an ordinary frame, so it is written ahead of
+        // the accepted chunk frames; the link stays open for both.
+        let frame = queue.recv().await.unwrap();
+        assert!(frame.len() < 1024);
+        let NodeMessage::Response { request_id, data } = serde_json::from_str(&frame).unwrap()
+        else {
+            panic!("a response was expected");
+        };
+        assert_eq!(request_id, "slow");
+        assert_eq!(data.status, 429);
+        assert_eq!(
+            data.body,
+            Some(ApiError::new(429, "too_many_requests", SNAPSHOT_PRESSURE_MESSAGE).body())
+        );
+        queue.written(&frame);
+        for _ in 0..accepted_batches * expected_count {
+            let frame = queue.recv().await.unwrap();
+            assert!(frame.len() <= NODE_FRAME_MAX_BYTES);
+            queue.written(&frame);
+        }
+        assert_eq!(link.chunk_inflight_amount(), 0);
+        assert_eq!(link.buffered_amount(), 0);
+        assert!(link.is_registered());
+    }
+
+    #[tokio::test]
+    async fn responses_from_a_replaced_link_never_reach_the_new_socket() {
+        let data = NodeHttpResponse {
+            status: 200,
+            body: Some(serde_json::json!({"ok": true})),
+        };
+        let link = LinkSender::new();
+        let first = link.open();
+        let first_id = first.id;
+        let permit = link.begin_snapshot_request(first_id).unwrap();
+        link.close(first_id);
+        let mut second = link.open();
+        let second_id = second.id;
+        assert!(!link.send_response(first_id, "old", &data, true).await);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), second.recv())
+                .await
+                .is_err(),
+            "the old link's answer reached the replacement"
+        );
+        drop(permit);
+        assert!(link.send_response(second_id, "new", &data, false).await);
+        let frame = second.recv().await.unwrap();
+        let NodeMessage::Response { request_id, .. } = serde_json::from_str(&frame).unwrap() else {
+            panic!("a response was expected");
+        };
+        assert_eq!(request_id, "new");
+    }
+
+    #[tokio::test]
+    async fn chunk_backlog_does_not_block_inference_controls() {
+        let oversized = NodeHttpResponse {
+            status: 200,
+            body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
+        };
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        assert!(
+            link.send_response(queue.id, "snapshot", &oversized, true)
+                .await
+        );
+        // One chunked snapshot already exceeds the 16 MiB inference window in
+        // total queued bytes, but ordinary inference admission ignores chunks.
+        assert!(link.chunk_inflight_amount() > INFERENCE_BUFFER_MAX_BYTES);
+        let cancel_message = NodeMessage::ModelCancel {
+            request_id: "cancel".into(),
+        };
+        assert!(link.send_inference(&cancel_message));
+        let start_message: NodeMessage = serde_json::from_value(serde_json::json!({
+            "type": "model_start",
+            "requestId": "start",
+            "session": "s",
+            "request": {
+                "providerName": "fake",
+                "modelId": "m",
+                "systemPrompt": "",
+                "messages": [],
+                "tools": [],
+                "thinking": "off",
+                "sessionId": "s",
+            },
+        }))
+        .unwrap();
+        assert!(link.send_inference(&start_message));
+        // Genuine ordinary congestion still refuses as before.
+        let next_message = NodeMessage::ModelCancel {
+            request_id: "one-more".into(),
+        };
+        let used = frame(&cancel_message).len() + frame(&start_message).len();
+        let next_len = frame(&next_message).len();
+        let overhead = frame(&NodeMessage::ModelCancel {
+            request_id: String::new(),
+        })
+        .len();
+        let big_len = INFERENCE_BUFFER_MAX_BYTES - next_len + 1 - used;
+        let big = NodeMessage::ModelCancel {
+            request_id: "x".repeat(big_len - overhead),
+        };
+        assert!(link.send_inference(&big));
+        assert!(!link.send_inference(&next_message));
+        // Normal controls are prioritized ahead of the queued snapshot parts.
+        let cancel = queue.recv().await.unwrap();
+        assert!(cancel.starts_with(r#"{"type":"model_cancel""#), "{cancel}");
+        assert!(cancel.contains(r#""cancel""#), "{cancel}");
+        let start = queue.recv().await.unwrap();
+        assert!(start.starts_with(r#"{"type":"model_start""#), "{start}");
+        let big = queue.recv().await.unwrap();
+        assert!(
+            big.starts_with(r#"{"type":"model_cancel""#),
+            "{}",
+            &big[..80]
+        );
+        queue.written(&cancel);
+        queue.written(&start);
+        queue.written(&big);
+    }
+
+    #[tokio::test]
+    async fn cancelling_send_response_mid_send_releases_its_reservation() {
+        let oversized = NodeHttpResponse {
+            status: 200,
+            body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
+        };
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let mut send = Box::pin(link.send_response(queue.id, "cancel", &oversized, true));
+        let mut polled = false;
+        std::future::poll_fn(|cx| {
+            assert!(!polled);
+            assert!(std::future::Future::poll(send.as_mut(), cx).is_pending());
+            polled = true;
+            std::task::Poll::Ready(())
+        })
+        .await;
+        // The first part was queued and the future is suspended at its yield.
+        let queued = link.chunk_inflight_amount();
+        assert!(queued > 0);
+        drop(send);
+        let first = queue.recv().await.unwrap();
+        assert!(link.chunk_inflight_amount() > 0);
+        queue.written(&first);
+        assert_eq!(link.chunk_inflight_amount(), 0);
+        assert_eq!(link.buffered_amount(), 0);
+    }
+
+    #[test]
+    fn snapshot_requests_are_bounded_and_tied_to_the_current_link() {
+        let link = LinkSender::new();
+        let first = link.open();
+        let first_id = first.id;
+        let one = link.begin_snapshot_request(first_id).unwrap();
+        let two = link.begin_snapshot_request(first_id).unwrap();
+        assert!(link.begin_snapshot_request(first_id).is_none());
+        drop(one);
+        let three = link.begin_snapshot_request(first_id).unwrap();
+        drop(two);
+        drop(three);
+        let second = link.open();
+        assert!(link.begin_snapshot_request(first_id).is_none());
+        assert!(link.begin_snapshot_request(second.id).is_some());
     }
 }

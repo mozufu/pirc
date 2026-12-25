@@ -95,10 +95,14 @@ fn host() -> Host {
                     Some(status) => reply(status, json!({ "accepted": status == 202 })),
                     None => Err(crate::nodes::node_offline()),
                 },
-                (HttpMethod::Get, "/api/sessions/r1/snapshot") => reply(
-                    200,
-                    json!({ "session": { "runnerState": "stopped" }, "history": [], "run": run }),
-                ),
+                (HttpMethod::Get, url)
+                    if url.split('?').next() == Some("/api/sessions/r1/snapshot") =>
+                {
+                    reply(
+                        200,
+                        json!({ "session": { "runnerState": "stopped" }, "history": [], "run": run }),
+                    )
+                }
                 _ => reply(404, json!({ "error": { "code": "not_found" } })),
             }
         },

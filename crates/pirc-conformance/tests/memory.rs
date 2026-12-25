@@ -191,11 +191,18 @@ fn chat_answer() -> Answer {
                 let name = ["remote-a", "remote-b"][created.fetch_add(1, Ordering::SeqCst).min(1)];
                 json!({ "status": 201, "body": { "session": { "id": name } } })
             }
-            ("GET", url) if url.ends_with("/snapshot") => ok(json!({
-                "session": { "id": "remote-a", "runnerState": "ready" },
-                "history": [], "interactions": [{ "id": "node-interaction" }],
-                "watermark": { "epoch": 0, "sequence": 0 },
-            })),
+            ("GET", url)
+                if url
+                    .split('?')
+                    .next()
+                    .is_some_and(|path| path.ends_with("/snapshot")) =>
+            {
+                ok(json!({
+                    "session": { "id": "remote-a", "runnerState": "ready" },
+                    "history": [], "interactions": [{ "id": "node-interaction" }],
+                    "watermark": { "epoch": 0, "sequence": 0 },
+                }))
+            }
             ("POST", url) if url.ends_with("/control/acquire") => lease(request),
             ("GET", "/api/workspaces/chat/instructions") => ok(json!({ "text": "Be kind." })),
             ("PATCH", "/api/workspaces/chat/instructions") => {

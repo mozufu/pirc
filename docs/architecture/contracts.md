@@ -956,6 +956,70 @@ Gateway never read it. Two kinds go from the participant, one comes back.
 **Source:** `plans/updates.md` step 6 (Participants, the seventeenth progress part);
 `plans/README.md` P38, P48, P66 and P69.
 
+## 21. Chunked session snapshots on the node link
+
+A session snapshot bigger than one node-link frame still reaches the browser as
+the same complete `GET /api/sessions/:id/snapshot` answer. The public API, client
+and `NODE_PROTOCOL_VERSION` do not change; this is an internal opt-in between the
+Gateway and a Node.
+
+- **Opt-in.** The Gateway appends the exact query pair `pircChunked=1` only to its
+  node-side `GET /api/sessions/:id/snapshot` request and marks that pending request
+  chunk-enabled. A client cannot opt in through the public route. A Node splits an
+  oversized answer only for that method, path and exact query pair; every other
+  request, including a normal small snapshot, is answered with one ordinary
+  `response` frame, or with the isolated `413 payload_too_large` frame when it
+  does not fit one 16 MiB frame.
+- **Parts.** When the opted-in response's serialized `NodeHttpResponse` does not
+  fit one frame, the Node sends it on the same request id as ordered status 200
+  `NodeHttpResponse` frames, each with body
+  `{"pircChunkedSnapshot": {"index": 0, "count": n, "totalBytes": m, "dataBase64": "..."}}`.
+  `dataBase64` is standard base64 of that part's contiguous slice of the serialized
+  `NodeHttpResponse`; concatenating the decoded parts `0..count` yields exactly `m`
+  bytes that parse as that response. A part carries at most 8 MiB decoded bytes,
+  `count` is at most 128, and the cumulative response is at most 80 MiB (the
+  64 MiB journal cap plus 16 MiB for snapshot envelope and live state). A larger
+  snapshot is refused by the Node with the same isolated `413 payload_too_large`
+  error for that request, never by splitting further or closing the link.
+- **Node limits and connection identity.** A response is only queued onto the exact
+  link id that supplied its request: after a disconnect or replacement, the old
+  request's answer (chunked, small or error) is dropped and never reaches the new
+  socket. At most two opted-in snapshot requests are active on a node at once, and
+  outbound chunk frames reserve aggregate bytes per node up to 112 MiB until each
+  frame is written/drained or the send is cancelled. The Node sends parts one at a
+  time without holding the send lock across encoding or queueing the batch. Chunk
+  frames use a separate lane from ordinary frames: ordinary control/inference
+  admission counts only the ordinary backlog, and the writer prefers ordinary
+  frames over chunks while letting a chunk through after 16 ordinary frames so
+  neither lane starves. Genuine ordinary backlog limits remain unchanged. A request
+  over either snapshot limit is refused for that request with a small
+  `429 too_many_requests` answer, never by dropping the link; unrelated requests
+  continue.
+- **Gateway reassembly.** A chunk-enabled pending request has its own sequential
+  worker: base64 decoding, bounded assembly and the final JSON parse run off the
+  WebSocket reader and without the registry lock, so other requests, conversations
+  and nodes continue. Reassembly reserves the declared `totalBytes` against an
+  aggregate per-node budget of 160 MiB (two maximum responses); when it is full,
+  only that new chunked snapshot fails with `503 node_error`, while small normal
+  and non-chunked responses still complete. The Gateway accepts parts only for the
+  exact pending request id, node and connection that issued it; before queueing it
+  synchronously checks part schema, maximum part count, expected index, stable
+  `count`/`totalBytes`, non-empty data and bounded base64, then sends into a bounded
+  per-request channel with `try_send`; the worker rechecks sequence, decoded size,
+  total bytes and parsing. It also checks that the total does not exceed 80 MiB
+  and that the reassembled bytes equal `totalBytes`. Before any part, a non-chunked
+  answer (a small old-Node snapshot or a Node error such as 413) completes the
+  request normally. Malformed, duplicated, out-of-order, interleaved or truncated
+  parts fail only that request with `502 node_error` and drop its partial bytes and
+  reservation. The existing pending-request timeout applies to the whole exchange;
+  cancellation removes the pending entry, stops the worker and frees its bytes, an
+  unknown request id is ignored, and a disconnect or replaced connection fails the
+  pending request and frees the partial buffer. Only the complete reassembled
+  response with the original status and body reaches the App.
+
+**Source:** owner decision (internal opt-in chunking for session snapshots, no
+protocol version or client change).
+
 ## Open acceptance gaps
 
 Invariants above that are specified but not yet accepted:

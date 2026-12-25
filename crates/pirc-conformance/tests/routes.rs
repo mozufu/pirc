@@ -61,11 +61,18 @@ fn answer(request: &Value) -> Value {
         ("POST", "/api/sessions") => {
             json!({ "status": 201, "body": { "session": { "id": "remote-1" } } })
         }
-        ("GET", url) if url.ends_with("/snapshot") => ok(json!({
-            "session": { "id": "remote-1", "runnerState": "ready", "name": "node's own" },
-            "history": [], "interactions": [{ "id": "node-interaction" }],
-            "watermark": { "epoch": 7, "sequence": 7 },
-        })),
+        ("GET", url)
+            if url
+                .split('?')
+                .next()
+                .is_some_and(|path| path.ends_with("/snapshot")) =>
+        {
+            ok(json!({
+                "session": { "id": "remote-1", "runnerState": "ready", "name": "node's own" },
+                "history": [], "interactions": [{ "id": "node-interaction" }],
+                "watermark": { "epoch": 7, "sequence": 7 },
+            }))
+        }
         ("POST", url)
             if url.ends_with("/control/acquire") || url.ends_with("/control/heartbeat") =>
         {

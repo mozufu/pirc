@@ -493,6 +493,49 @@ pub struct NodeHttpResponse {
     pub body: Option<Value>,
 }
 
+/// Internal query parameter pair appended by the Gateway to its node-side
+/// `GET /api/sessions/:id/snapshot` request. A Node may return that one
+/// answer in [`SnapshotChunkPart`]s on the same request id; the public API
+/// and the node protocol version are unchanged and other requests never
+/// opt in.
+pub const SNAPSHOT_CHUNK_QUERY: &str = "pircChunked=1";
+/// The single body key of a chunked snapshot response part: a
+/// [`SnapshotChunkPart`] in a status 200 [`NodeHttpResponse`].
+pub const SNAPSHOT_CHUNK_FIELD: &str = "pircChunkedSnapshot";
+/// Maximum serialized response bytes in one part before base64.
+pub const SNAPSHOT_CHUNK_BYTES: usize = 8 * 1024 * 1024;
+/// Maximum cumulative serialized response bytes in one chunked snapshot:
+/// the agent journal's 64 MiB cap plus 16 MiB for snapshot envelope and
+/// live state.
+pub const SNAPSHOT_CHUNK_MAX_BYTES: usize = 80 * 1024 * 1024;
+/// Aggregate reassembly bytes allowed in chunked snapshots per node on the
+/// Gateway (two maximum-size responses).
+pub const SNAPSHOT_CHUNK_MAX_REASSEMBLY_BYTES: usize = 2 * SNAPSHOT_CHUNK_MAX_BYTES;
+/// Maximum encoded chunk-frame bytes (base64 parts plus envelope) reserved
+/// per node on the Node while outbound frames wait to be written (one
+/// maximum-size snapshot plus envelope margin).
+pub const SNAPSHOT_CHUNK_MAX_ENCODED_BYTES: usize = 112 * 1024 * 1024;
+/// Maximum parts in one chunked snapshot.
+pub const SNAPSHOT_CHUNK_MAX_PARTS: usize = 128;
+
+/// One part of a chunked snapshot response inside the body of a
+/// [`NodeMessage::Response`] with status 200: `{"pircChunkedSnapshot": …}`.
+/// Concatenating the standard base64 decoded `data_base64` of parts
+/// `0..count` in order yields the serialized [`NodeHttpResponse`] whose
+/// length is `total_bytes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SnapshotChunkPart {
+    /// Zero-based part number.
+    pub index: u32,
+    /// Total number of parts.
+    pub count: u32,
+    /// Total bytes of the serialized response before base64.
+    pub total_bytes: u64,
+    /// Standard base64 of this part's bytes.
+    pub data_base64: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

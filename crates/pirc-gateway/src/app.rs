@@ -349,6 +349,28 @@ impl App {
             )
             .await
     }
+
+    /// Replay the Gateway's opted-in session snapshot read on the node.
+    pub async fn relay_snapshot(
+        &self,
+        node_id: &str,
+        identity: &Identity,
+        url: String,
+    ) -> ApiResult<NodeHttpResponse> {
+        self.nodes
+            .request_chunked(
+                node_id,
+                NodeHttpRequest {
+                    method: HttpMethod::Get,
+                    url,
+                    user: identity.user.clone(),
+                    payload: None,
+                    body_base64: None,
+                    content_type: None,
+                },
+            )
+            .await
+    }
 }
 
 #[cfg(test)]

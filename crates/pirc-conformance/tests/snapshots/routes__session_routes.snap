@@ -367,7 +367,7 @@ expression: t.into_value()
     "observed": [
       {
         "method": "GET",
-        "url": "/api/sessions/remote-1/snapshot",
+        "url": "/api/sessions/remote-1/snapshot?pircChunked=1",
         "user": "test@example.com"
       }
     ],

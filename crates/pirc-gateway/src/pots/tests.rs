@@ -2504,7 +2504,9 @@ mod runtime {
                 *fake.delivered.lock().unwrap() = request.payload.clone();
                 ok(202, json!({ "delivered": true }))
             }
-            (HttpMethod::Get, "/api/sessions/remote-pot/snapshot") => {
+            (HttpMethod::Get, url)
+                if url.split('?').next() == Some("/api/sessions/remote-pot/snapshot") =>
+            {
                 let mut history = Vec::new();
                 if let Some(message) = fake.delivered.lock().unwrap().clone() {
                     history.push(json!({ "role": "custom", "customType": "pot-wake",
@@ -5490,7 +5492,12 @@ mod work {
                     ok(202, json!({ "delivered": true }))
                 }
             },
-            HttpMethod::Get if url.ends_with("/snapshot") => {
+            HttpMethod::Get
+                if url
+                    .split('?')
+                    .next()
+                    .is_some_and(|path| path.ends_with("/snapshot")) =>
+            {
                 let mut history: Vec<Value> = fake
                     .delivered
                     .lock()

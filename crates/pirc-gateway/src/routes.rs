@@ -11,7 +11,9 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use pirc_protocol::{HttpMethod, NodeHttpRequest, RegisteredWorkspace};
+use pirc_protocol::{
+    HttpMethod, NodeHttpRequest, NodeHttpResponse, RegisteredWorkspace, SNAPSHOT_CHUNK_QUERY,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -77,6 +79,16 @@ pub fn urlencoding_component(text: &str) -> String {
     out
 }
 
+fn expect_ok_body(response: NodeHttpResponse) -> Result<Value, Fail> {
+    if response.status >= 400 {
+        return Err(Fail::Reply(Box::new(forward(response))));
+    }
+    Ok(response
+        .body
+        .filter(|body| !body.is_null())
+        .unwrap_or_else(|| json!({})))
+}
+
 /// Relay and require success; a failure is passed through unchanged.
 async fn expect_ok(
     app: &AppState,
@@ -87,13 +99,19 @@ async fn expect_ok(
     payload: Option<Value>,
 ) -> Result<Value, Fail> {
     let response = app.relay(node_id, identity, method, url, payload).await?;
-    if response.status >= 400 {
-        return Err(Fail::Reply(Box::new(forward(response))));
-    }
-    Ok(response
-        .body
-        .filter(|body| !body.is_null())
-        .unwrap_or_else(|| json!({})))
+    expect_ok_body(response)
+}
+
+/// The same for the Gateway's opted-in session snapshot read, whose answer
+/// may arrive as bounded chunks.
+async fn expect_ok_snapshot(
+    app: &AppState,
+    node_id: &str,
+    identity: &Identity,
+    url: String,
+) -> Result<Value, Fail> {
+    let response = app.relay_snapshot(node_id, identity, url).await?;
+    expect_ok_body(response)
 }
 
 /// `z.string().trim().min(1).max(n)`: the trimmed text.
@@ -782,13 +800,11 @@ pub async fn snapshot(
     Path(session_id): Path<String>,
 ) -> Handled {
     let claimed = app.claim(&identity, &session_id)?;
-    let remote = expect_ok(
+    let remote = expect_ok_snapshot(
         &app,
         &claimed.node_id,
         &identity,
-        HttpMethod::Get,
-        node_url(&claimed, "/snapshot"),
-        None,
+        node_url(&claimed, &format!("/snapshot?{SNAPSHOT_CHUNK_QUERY}")),
     )
     .await?;
     let mut body = match remote {

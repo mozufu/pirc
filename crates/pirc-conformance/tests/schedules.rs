@@ -257,7 +257,12 @@ fn reply(request: &Value, state: &mut NodeState) -> Value {
             }
             ok(json!({ "delivered": true }))
         }
-        "GET" if url.ends_with("/snapshot") => {
+        "GET"
+            if url
+                .split('?')
+                .next()
+                .is_some_and(|path| path.ends_with("/snapshot")) =>
+        {
             let name = state.names.get(&remote).cloned().unwrap_or_default();
             let run = state.runs.get(&remote).cloned().unwrap_or_default();
             let ours = json!({ "role": "custom", "customType": "scheduled-run",
