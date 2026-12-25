@@ -82,4 +82,36 @@ mod tests {
         assert!(!is_retryable(CHATGPT_USAGE_LIMIT_MESSAGE));
         assert!(!is_plan_limit("Model provider rate limit reached."));
     }
+
+    /// The fixed texts of the ChatGPT plan route and of its account
+    /// (`pirc-llm/src/chatgpt_plan.rs`, `pirc-providers/src/backends/chatgpt.rs`).
+    #[test]
+    fn chatgpt_plan_errors_are_retried_only_when_waiting_can_help() {
+        for message in [
+            "ChatGPT could not check your plan usage (HTTP 503). Try again shortly.",
+            "ChatGPT could not read your account right now (HTTP 503). Try again shortly.",
+            "The ChatGPT sign-in could not be renewed (network or service problem). Try again shortly.",
+            "Model provider rate limit reached.",
+            "Model provider request failed (HTTP 500).",
+            "Unable to connect to ChatGPT.",
+            "Request timed out.",
+            "The ChatGPT reply ended early (connection terminated).",
+        ] {
+            assert!(is_retryable(message), "{message}");
+        }
+        for message in [
+            "ChatGPT plan use is not available for this account or workspace.",
+            "ChatGPT plan use does not support part of this request (HTTP 400). Field: tools[0]",
+            "ChatGPT plan use does not allow this kind of request (HTTP 403).",
+            "ChatGPT did not accept this sign-in. Sign in again in Settings, under model providers.",
+            "This ChatGPT sign-in does not permit the request (HTTP 403).",
+            "ChatGPT did not accept the access token (HTTP 401). Sign in again in Settings, under model providers.",
+            "ChatGPT refused the request for this account or region (HTTP 403).",
+            "Your ChatGPT sign-in ended. Sign in again in Settings, under model providers.",
+            "ChatGPT could not complete the reply.",
+        ] {
+            assert!(!is_retryable(message), "{message}");
+            assert!(!is_plan_limit(message), "{message}");
+        }
+    }
 }
