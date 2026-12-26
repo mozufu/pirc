@@ -3,14 +3,19 @@
 
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+use crate::{CLIENT, HOST, browser_headers};
 
 /// The header the Gateway requires on every state-changing request.
 pub const REQUEST_HEADER: &str = "x-pirc-request";
@@ -70,6 +75,14 @@ impl Response {
         }
         self
     }
+}
+
+/// A device paired by [`Api::pair_device`].
+pub struct PairedDevice {
+    pub id: String,
+    pub token: String,
+    /// The reply of the claim, which gave the token.
+    pub claimed: Response,
 }
 
 #[derive(Clone)]
@@ -162,6 +175,55 @@ impl Api {
         let headers = response.headers().clone();
         let bytes = response.bytes().await?;
         Ok(Response::new(status, &headers, &bytes))
+    }
+
+    /// Pair a device as an app does: it asks without identity, the fixture's
+    /// browser user approves, and it claims its token with the code.
+    pub async fn pair_device(&self, name: &str) -> PairedDevice {
+        let app = [("host", HOST.to_owned()), ("x-pirc-client", CLIENT.into())];
+        let mut secret = [0; 32];
+        getrandom::fill(&mut secret).expect("random bytes");
+        let verifier = URL_SAFE_NO_PAD.encode(secret);
+        let created = self
+            .send(
+                "POST",
+                "/api/pairing/requests",
+                &app,
+                Some(json!({
+                    "deviceName": name,
+                    "platform": "android",
+                    "challenge": format!("{:x}", Sha256::digest(&verifier)),
+                })),
+            )
+            .await;
+        assert_eq!(created.status, 201, "{}", created.body);
+        let request = created.body["id"].as_str().expect("a request ID");
+        let approved = self
+            .send(
+                "POST",
+                &format!("/api/pairing/approvals/{request}/approve"),
+                &browser_headers(),
+                None,
+            )
+            .await;
+        assert_eq!(approved.status, 200, "{}", approved.body);
+        let claimed = self
+            .send(
+                "POST",
+                &format!("/api/pairing/requests/{request}/claim"),
+                &app,
+                Some(json!({ "verifier": verifier, "code": approved.body["code"] })),
+            )
+            .await;
+        assert_eq!(claimed.status, 200, "{}", claimed.body);
+        PairedDevice {
+            id: claimed.body["device"]["id"]
+                .as_str()
+                .expect("a device ID")
+                .to_owned(),
+            token: claimed.body["token"].as_str().expect("a token").to_owned(),
+            claimed,
+        }
     }
 
     /// Open a WebSocket at `path` (relative to the base URL).

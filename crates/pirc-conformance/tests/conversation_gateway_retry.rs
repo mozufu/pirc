@@ -1,7 +1,5 @@
 //! Same first message/session/files across known rejection and real host restarts.
-use pirc_conformance::{
-    Cluster, GatewayOptions, HOST, Reply, Response, USER, WORKSPACE_ID, browser_headers,
-};
+use pirc_conformance::{Cluster, GatewayOptions, HOST, Reply, Response, USER, WORKSPACE_ID};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
@@ -44,32 +42,10 @@ async fn paired_retry_reuses_the_same_conversation_and_file_and_survives_both_ho
     else {
         return;
     };
-    let paired = ok(
-        cluster
-            .api()
-            .send(
-                "POST",
-                "/api/devices",
-                &browser_headers(),
-                Some(json!({"name":"retry-device"})),
-            )
-            .await,
-        201,
-    );
-    let device = headers(paired["token"].as_str().unwrap());
-    let other = ok(
-        cluster
-            .api()
-            .send(
-                "POST",
-                "/api/devices",
-                &browser_headers(),
-                Some(json!({"name":"second-device"})),
-            )
-            .await,
-        201,
-    );
-    let other = headers(other["token"].as_str().unwrap());
+    let paired = cluster.api().pair_device("retry-device").await;
+    let device = headers(&paired.token);
+    let other = cluster.api().pair_device("second-device").await;
+    let other = headers(&other.token);
     let bytes = b"Original attachment remains available\n";
     let prepared=ok(cluster.api().send("POST","/api/conversation-submissions/prepare",&device,Some(json!({"operationId":"first","submission":{"workspaceId":WORKSPACE_ID,"message":"Retained first message after known refusal","model":{"provider":"fake","id":"fake-model"},"thinking":"low","attachments":[{"id":"file","name":"retained.txt","mimeType":"text/plain","byteSize":bytes.len(),"sha256":format!("{:x}",Sha256::digest(bytes))}]}}))).await,200);
     let session = prepared["preparation"]["sessionId"]

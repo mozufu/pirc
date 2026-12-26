@@ -11,6 +11,7 @@ expression: t.into_value()
         "id": "dev_<uuid:1>",
         "idleExpiresAt": "<epoch-ms>",
         "lastUsedAt": "<epoch-ms>",
+        "maxAgeMs": 2592000000,
         "name": "Phone"
       },
       "token": "<device-token:1>"
@@ -19,28 +20,13 @@ expression: t.into_value()
       "cache-control": "no-store",
       "content-type": "application/json"
     },
-    "request": "POST /api/devices",
-    "status": 201,
-    "step": "pair a device"
+    "request": "POST /api/pairing/requests/<request>/claim",
+    "status": 200,
+    "step": "claim the paired device"
   },
   {
     "observed": 604800000,
-    "step": "expiresAt - createdAt (ms): 7 days without use"
-  },
-  {
-    "body": {
-      "error": {
-        "code": "invalid_input",
-        "message": "Invalid request"
-      }
-    },
-    "headers": {
-      "cache-control": "no-store",
-      "content-type": "application/json"
-    },
-    "request": "POST /api/devices",
-    "status": 400,
-    "step": "pair with an unknown field"
+    "step": "idleExpiresAt - createdAt (ms): 7 days without use"
   },
   {
     "body": {

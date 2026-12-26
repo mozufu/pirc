@@ -3,7 +3,6 @@
 use pirc_conformance::{
     Api, Cluster, FirstSend, GatewayOptions, HOST, WORKSPACE_ID, browser_headers,
 };
-use serde_json::json;
 
 static NEXT_OPERATION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
@@ -53,22 +52,11 @@ async fn saved_upload_origin_is_shared_across_devices_and_survives_restart() {
     assert_eq!(r["origin"]["workspaceId"], WORKSPACE_ID);
     assert!(r.get("storageName").is_none());
     assert!(r.get("ownerUser").is_none());
-    let pair = api
-        .send(
-            "POST",
-            "/api/devices",
-            &web,
-            Some(json!({"name":"attachment-check"})),
-        )
-        .await;
-    assert_eq!(pair.status, 201, "{}", pair.body);
+    let paired = api.pair_device("attachment-check").await;
     let phone = vec![
         ("host", HOST.into()),
         ("x-pirc-client", pirc_conformance::CLIENT.to_owned()),
-        (
-            "authorization",
-            format!("Bearer {}", pair.body["token"].as_str().unwrap()),
-        ),
+        ("authorization", format!("Bearer {}", paired.token)),
     ];
     let mobile = api.send("GET", &path, &phone, None).await;
     assert_eq!(mobile.status, 200, "{}", mobile.body);

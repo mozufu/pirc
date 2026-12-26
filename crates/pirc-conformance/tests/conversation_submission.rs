@@ -1,6 +1,6 @@
 //! Real Gateway + Node proof for durable acceptance/attachment materialization.
 //! No model is called. Command admission/client adoption remain separate gates.
-use pirc_conformance::{Cluster, GatewayOptions, HOST, Response, WORKSPACE_ID, browser_headers};
+use pirc_conformance::{Cluster, GatewayOptions, HOST, Response, WORKSPACE_ID};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -26,17 +26,7 @@ async fn accepted_intent_and_attachment_survive_both_hosts_restarting_without_ex
         return;
     };
     let api = cluster.api();
-    let paired = ok(
-        api.send(
-            "POST",
-            "/api/devices",
-            &browser_headers(),
-            Some(json!({"name":"native-first-send"})),
-        )
-        .await,
-        201,
-    );
-    let token = paired["token"].as_str().unwrap();
+    let token = api.pair_device("native-first-send").await.token;
     // All further requests use only the paired bearer: no Origin or browser login.
     let headers = vec![
         ("host", HOST.into()),

@@ -40,33 +40,19 @@ async fn device_token_lifecycle() {
         .await
         .id;
 
-    let paired = api
-        .send(
-            "POST",
-            "/api/devices",
-            &browser,
-            Some(json!({ "name": "Phone" })),
-        )
-        .await;
-    t.response("pair a device", "POST /api/devices", &paired);
-    // Timestamps are placeholders in the transcript; the lifetime is not.
-    let device = &paired.body["device"];
-    t.note(
-        "expiresAt - createdAt (ms): 7 days without use",
-        json!(device["expiresAt"].as_u64().unwrap() - device["createdAt"].as_u64().unwrap()),
+    let paired = api.pair_device("Phone").await;
+    t.response(
+        "claim the paired device",
+        "POST /api/pairing/requests/<request>/claim",
+        &paired.claimed,
     );
-    let token = paired.body["token"].as_str().unwrap().to_owned();
-    let device_id = paired.body["device"]["id"].as_str().unwrap().to_owned();
-
-    let invalid = api
-        .send(
-            "POST",
-            "/api/devices",
-            &browser,
-            Some(json!({ "name": "Phone", "extra": true })),
-        )
-        .await;
-    t.response("pair with an unknown field", "POST /api/devices", &invalid);
+    // Timestamps are placeholders in the transcript; the lifetime is not.
+    let device = &paired.claimed.body["device"];
+    t.note(
+        "idleExpiresAt - createdAt (ms): 7 days without use",
+        json!(device["idleExpiresAt"].as_u64().unwrap() - device["createdAt"].as_u64().unwrap()),
+    );
+    let (token, device_id) = (paired.token, paired.id);
 
     let listed = api.send("GET", "/api/devices", &browser, None).await;
     t.response("list devices", "GET /api/devices", &listed);
@@ -170,16 +156,7 @@ async fn a_revocation_stays_pending_until_the_node_answers() {
         .workspace(WORKSPACE_ID)
         .start_idle()
         .await;
-    let paired = api
-        .send(
-            "POST",
-            "/api/devices",
-            &browser,
-            Some(json!({ "name": "Phone" })),
-        )
-        .await;
-    assert_eq!(paired.status, 201, "{}", paired.body);
-    let device_id = paired.body["device"]["id"].as_str().unwrap().to_owned();
+    let device_id = api.pair_device("Phone").await.id;
 
     let mut hints = api.connect("/api/hints?devices=1", &browser).await.open();
     // A pong proves the Gateway is listening before the first revocation.

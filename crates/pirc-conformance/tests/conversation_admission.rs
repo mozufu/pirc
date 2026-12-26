@@ -1,7 +1,7 @@
 //! Dedicated first-send endpoint through real Gateway, Node and Agent processes.
 //! Paired requests need neither a browser connection nor a management grant.
 use pirc_conformance::Reply;
-use pirc_conformance::{Cluster, GatewayOptions, HOST, Response, WORKSPACE_ID, browser_headers};
+use pirc_conformance::{Cluster, GatewayOptions, HOST, Response, WORKSPACE_ID};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
@@ -16,23 +16,11 @@ async fn setup(with_attachment: bool) -> Option<(Cluster, Vec<(&'static str, Str
     })
     .await?;
     let api = cluster.api();
-    let paired = ok(
-        api.send(
-            "POST",
-            "/api/devices",
-            &browser_headers(),
-            Some(json!({"name":"native-admission"})),
-        )
-        .await,
-        201,
-    );
+    let paired = api.pair_device("native-admission").await;
     let headers = vec![
         ("host", HOST.into()),
         ("x-pirc-client", pirc_conformance::CLIENT.into()),
-        (
-            "authorization",
-            format!("Bearer {}", paired["token"].as_str().unwrap()),
-        ),
+        ("authorization", format!("Bearer {}", paired.token)),
     ];
     let content = b"Native attachment sentinel\n";
     let attachments = if with_attachment {

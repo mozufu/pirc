@@ -4,8 +4,8 @@
 //! device token with its verifier and that code.
 //!
 //! Requests live in the management request store, in memory: a restart ends
-//! every open pairing request. The token is the same `pirc_dev_` token as
-//! v1 (`POST /api/devices`), with the same limits.
+//! every open pairing request. The token is a `pirc_dev_` device token
+//! (`devices.rs`), with its limits.
 //!
 //! The open requests are shared fairly between the sources they come from,
 //! as the proxy states them (`PIRC_CLIENT_ADDRESS_HEADER`); see
@@ -629,8 +629,6 @@ async fn create(
     ReqBody(body): ReqBody,
 ) -> ApiResult<Response> {
     let body: CreateBody = body.parse()?;
-    // The length rule of `POST /api/devices`, and no control or format
-    // characters.
     let name = checked_device_name(&body.device_name).ok_or_else(ApiError::invalid_input)?;
     let created = app
         .management

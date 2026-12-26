@@ -55,10 +55,6 @@ pub enum ManagementCapability {
     /// Revoke a paired device.
     #[serde(rename = "devices:revoke")]
     DevicesRevoke,
-    /// Pair a new long-lived device; the approval screen says so and shows the
-    /// lifetime in [`ManagementRequestView::pairing`].
-    #[serde(rename = "devices:pair")]
-    DevicesPair,
     /// Apply one prepared update plan. Only a bound grant
     /// ([`BindingKind::UpdatePlan`]) carries it.
     #[serde(rename = "updates:apply")]
@@ -99,16 +95,13 @@ pub struct ManagementRequestView {
     pub server_now: i64,
     pub device_name: String,
     pub capabilities: Vec<ManagementCapability>,
-    /// Lifetime of a device this grant could pair; present with `devices:pair`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pairing: Option<PairingTerms>,
     /// What a bound grant approves: the object's kind and digest and the
     /// summary the Gateway wrote from it. Absent for an ordinary grant.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binding: Option<BindingView>,
 }
 
-/// What approving `devices:pair` allows: each new device lives this long.
+/// What approving a pairing request allows: the new device lives this long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingTerms {
@@ -178,7 +171,7 @@ struct ManagementRequest {
 }
 
 impl ManagementRequest {
-    fn view(&self, stamp: i64, terms: PairingTerms) -> ManagementRequestView {
+    fn view(&self, stamp: i64) -> ManagementRequestView {
         ManagementRequestView {
             id: self.id.clone(),
             status: self.status,
@@ -186,10 +179,6 @@ impl ManagementRequest {
             server_now: stamp,
             device_name: self.device_name.clone(),
             capabilities: self.capabilities.clone(),
-            pairing: self
-                .capabilities
-                .contains(&ManagementCapability::DevicesPair)
-                .then_some(terms),
             binding: self.binding.as_ref().map(Binding::view),
         }
     }
@@ -511,7 +500,7 @@ impl NativeManagementGrants {
             grant_token_hash: None,
             cleanup_at: request_expires_at.saturating_add(TERMINAL_RETENTION_MS),
         };
-        let view = request.view(stamp, self.devices.pairing_terms());
+        let view = request.view(stamp);
         state.requests.insert(id.clone(), request);
         Ok(ManagementRequestCreated {
             request: view,
@@ -528,7 +517,7 @@ impl NativeManagementGrants {
         let stamp = self.stamp();
         let mut state = self.lock();
         let request = self.owned_request(&mut state, owner, device_id, id, stamp)?;
-        Ok(request.view(stamp, self.devices.pairing_terms()))
+        Ok(request.view(stamp))
     }
 
     pub fn decide(
@@ -563,7 +552,7 @@ impl NativeManagementGrants {
             request.cleanup_at = stamp.saturating_add(TERMINAL_RETENTION_MS);
             ManagementRequestStatus::Denied
         };
-        Ok(request.view(stamp, self.devices.pairing_terms()))
+        Ok(request.view(stamp))
     }
 
     pub fn claim(
@@ -648,7 +637,7 @@ impl NativeManagementGrants {
             Self::finish(&mut state, id, ManagementRequestStatus::Revoked, stamp);
         }
         let request = state.requests.get(id).ok_or_else(request_not_found)?;
-        Ok(request.view(stamp, self.devices.pairing_terms()))
+        Ok(request.view(stamp))
     }
 }
 
@@ -745,7 +734,6 @@ fn capability_for_route(method: &str, pathname: &str) -> Option<ManagementCapabi
     }
     match method.as_str() {
         "GET" if pathname == "/api/devices" => Some(ManagementCapability::DevicesRead),
-        "POST" if pathname == "/api/devices" => Some(ManagementCapability::DevicesPair),
         "DELETE" if one_segment_after(pathname, "/api/devices/") => {
             Some(ManagementCapability::DevicesRevoke)
         }
@@ -1233,27 +1221,26 @@ mod tests {
     }
 
     #[test]
-    fn device_capabilities_are_separate_and_pairing_shows_its_lifetime() {
+    fn device_capabilities_are_separate() {
         assert_eq!(
             capability_for_route("GET", "/api/devices"),
             Some(ManagementCapability::DevicesRead)
         );
         assert_eq!(
-            capability_for_route("POST", "/api/devices"),
-            Some(ManagementCapability::DevicesPair)
-        );
-        assert_eq!(
             serde_json::to_value([
                 ManagementCapability::DevicesRead,
                 ManagementCapability::DevicesRevoke,
-                ManagementCapability::DevicesPair,
             ])
             .unwrap(),
-            serde_json::json!(["devices:read", "devices:revoke", "devices:pair"])
+            serde_json::json!(["devices:read", "devices:revoke"])
         );
-        assert!(
-            serde_json::from_value::<ManagementCapability>(serde_json::json!("devices")).is_err()
-        );
+        // A new device pairs through the pairing requests only.
+        for unknown in ["devices", "devices:pair"] {
+            assert!(
+                serde_json::from_value::<ManagementCapability>(serde_json::json!(unknown)).is_err(),
+                "{unknown}"
+            );
+        }
 
         let (devices, management, _) = setup();
         let (phone, _) = devices.create("owner", "Pixel").unwrap();
@@ -1265,7 +1252,6 @@ mod tests {
             &secret,
             vec![ManagementCapability::DevicesRead],
         );
-        assert_eq!(read_only.request.pairing, None);
         let token = grant(
             &management,
             "owner",
@@ -1277,24 +1263,6 @@ mod tests {
         assert!(management.authorize("owner", &phone.id, &token, "GET", "/api/devices"));
         assert!(!management.authorize("owner", &phone.id, &token, "POST", "/api/devices"));
         assert!(!management.authorize("owner", &phone.id, &token, "DELETE", "/api/devices/x"));
-
-        let secret = verifier();
-        let pairing = management
-            .create(
-                "owner",
-                &phone.id,
-                &digest(&secret),
-                vec![ManagementCapability::DevicesPair],
-                true,
-            )
-            .unwrap();
-        assert_eq!(
-            pairing.request.pairing,
-            Some(PairingTerms {
-                idle_days: 7,
-                max_days: 30
-            })
-        );
     }
 
     #[test]
@@ -1366,6 +1334,7 @@ mod tests {
         for (method, path) in [
             ("HEAD", "/api/providers"),
             ("GET", "/api/providers/"),
+            ("POST", "/api/devices"),
             ("POST", "/api/devices/x"),
             ("GET", "/api/devices/x"),
             ("GET", "/api/providers/x/child"),

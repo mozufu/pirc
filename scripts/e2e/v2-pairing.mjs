@@ -185,7 +185,7 @@ async function exchange({ app, browser, careless }) {
     ['DELETE', claim],
     ['GET', '/api/sessions'],
     ['GET', '/api/device'],
-    ['POST', '/api/devices', { name: 'x' }],
+    ['DELETE', '/api/devices/x'],
   ]) {
     await expect(
       `without identity, ${method} ${route.replace(id, '<id>')} is refused`,

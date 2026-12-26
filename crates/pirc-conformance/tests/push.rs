@@ -279,16 +279,8 @@ async fn push_notifications() {
     );
 
     // A phone subscribes with its device token; the subscription goes with it.
-    let paired = api
-        .send(
-            "POST",
-            "/api/devices",
-            &browser,
-            Some(json!({ "name": "Phone" })),
-        )
-        .await;
-    let token = paired.body["token"].as_str().unwrap().to_owned();
-    let device_id = paired.body["device"]["id"].as_str().unwrap().to_owned();
+    let paired = api.pair_device("Phone").await;
+    let (token, device_id) = (paired.token, paired.id);
     let phone = vec![
         ("host", HOST.to_owned()),
         ("x-pirc-client", pirc_conformance::CLIENT.to_owned()),

@@ -11,28 +11,14 @@ fn ok(r: Response, status: u16) -> Value {
     r.body
 }
 async fn device(cluster: &Cluster, name: &str) -> (Vec<(&'static str, String)>, String) {
-    let paired = ok(
-        cluster
-            .api()
-            .send(
-                "POST",
-                "/api/devices",
-                &browser_headers(),
-                Some(json!({"name":name})),
-            )
-            .await,
-        201,
-    );
+    let paired = cluster.api().pair_device(name).await;
     (
         vec![
             ("host", HOST.into()),
             ("x-pirc-client", pirc_conformance::CLIENT.into()),
-            (
-                "authorization",
-                format!("Bearer {}", paired["token"].as_str().unwrap()),
-            ),
+            ("authorization", format!("Bearer {}", paired.token)),
         ],
-        paired["device"]["id"].as_str().unwrap().to_owned(),
+        paired.id,
     )
 }
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]

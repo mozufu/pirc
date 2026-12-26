@@ -330,23 +330,11 @@ async fn native_recovery_preserves_dirty_git_and_continues_once_across_devices_a
         200,
     );
     assert_eq!(recorded["text"], "user staged baseline\r\n");
-    let paired = ok(
-        api.send(
-            "POST",
-            "/api/devices",
-            &web,
-            Some(json!({"name":"Checkpoint phone"})),
-        )
-        .await,
-        201,
-    );
+    let paired = api.pair_device("Checkpoint phone").await;
     let phone = vec![
         ("host", HOST.into()),
         ("x-pirc-client", pirc_conformance::CLIENT.to_owned()),
-        (
-            "authorization",
-            format!("Bearer {}", paired["token"].as_str().unwrap()),
-        ),
+        ("authorization", format!("Bearer {}", paired.token)),
     ];
     let mut web_events = events(&api, &web, &id).await;
     let mut phone_events = events(&api, &phone, &id).await;

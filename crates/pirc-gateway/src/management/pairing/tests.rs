@@ -520,6 +520,17 @@ async fn identity_less_routes_still_need_the_proxy_and_an_allowed_host() {
         .await;
         assert_eq!(status, 401, "{method} {path}");
     }
+    // A browser lists the devices and revokes them; it makes no token itself.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/devices",
+        Some("alice"),
+        None,
+        Some(json!({ "name": "Pixel" })),
+    )
+    .await;
+    assert_eq!(status, 404);
     assert!(is_anonymous_route(
         &axum::http::Method::POST,
         "/api/pairing/requests/abc/claim"

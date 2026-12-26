@@ -1,7 +1,8 @@
 //! Device tokens (`apps/gateway/src/daemon/devices.ts`): per-device bearer
 //! credentials for native clients (the Android app) that cannot complete the
-//! forward-auth login. A browser holding forward auth pairs a device and sees
-//! its token exactly once; the gateway stores only the token's SHA-256 hash.
+//! forward-auth login. A browser holding forward auth approves the app's
+//! pairing request (`management/pairing.rs`) and the app gets its token exactly
+//! once; the gateway stores only the token's SHA-256 hash.
 //!
 //! Tokens die aggressively: after `idle_ms` without use, `max_age_ms` after
 //! pairing, or on revocation. Open WebSockets of a dead token are closed.

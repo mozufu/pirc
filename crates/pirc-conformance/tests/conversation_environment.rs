@@ -111,21 +111,11 @@ async fn browser_and_paired_device_keep_intent_across_policy_changes() {
         .await;
     assert_eq!(stopped.status, 202, "{}", stopped.body);
 
-    let pair = api
-        .send(
-            "POST",
-            "/api/devices",
-            &web,
-            Some(json!({"name":"environment-check"})),
-        )
-        .await;
+    let paired = api.pair_device("environment-check").await;
     let phone = vec![
         ("host", HOST.into()),
         ("x-pirc-client", pirc_conformance::CLIENT.to_owned()),
-        (
-            "authorization",
-            format!("Bearer {}", pair.body["token"].as_str().unwrap()),
-        ),
+        ("authorization", format!("Bearer {}", paired.token)),
     ];
     let lease = api
         .send(

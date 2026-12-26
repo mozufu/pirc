@@ -449,8 +449,8 @@ async fn identity_checks_run_before_the_shape_check() {
     let (status, body) = send(
         &app,
         &who[1],
-        "POST",
-        "/api/devices",
+        "DELETE",
+        "/api/devices/x",
         &probe("marked", &[("x-pirc-request", "1")], ""),
     )
     .await;

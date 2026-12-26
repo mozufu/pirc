@@ -340,7 +340,6 @@ fn a_bound_grant_opens_no_management_route_and_an_unbound_one_cannot_be_redeemed
         ("GET", "/api/providers"),
         ("POST", "/api/providers"),
         ("GET", "/api/devices"),
-        ("POST", "/api/devices"),
         ("DELETE", "/api/devices/x"),
         ("POST", "/api/provider-auth/sessions"),
     ] {
@@ -506,7 +505,6 @@ fn digests_follow_the_canonical_form_and_the_kind_picks_the_capability() {
         ManagementCapability::Providers,
         ManagementCapability::DevicesRead,
         ManagementCapability::DevicesRevoke,
-        ManagementCapability::DevicesPair,
     ] {
         assert!(!capability.requires_binding());
     }

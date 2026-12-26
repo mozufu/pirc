@@ -1,4 +1,4 @@
-//! The gateway's features around sessions: device pairing here, and the
+//! The gateway's features around sessions: the paired devices here, and the
 //! hooks the core calls into the assistant's memory, schedules and push
 //! notifications (their own modules).
 
@@ -9,18 +9,17 @@ use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::{delete, get};
 use rusqlite::Connection;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::app::{App, AppState, ReqBody};
+use crate::app::{App, AppState};
 use crate::auth::Identity;
-use crate::error::{ApiError, ApiResult, json_response};
+use crate::error::{ApiError, ApiResult};
 use crate::http::{no_content, ok};
 use crate::routes::Handled;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/devices", get(list_devices).post(pair_device))
+        .route("/api/devices", get(list_devices))
         .route("/api/devices/{id}", delete(revoke_device))
         .merge(crate::memory::routes())
         .merge(crate::schedules::routes())
@@ -59,7 +58,7 @@ fn no_store_route(method: &Method, path: &str) -> bool {
         // deny caching for authentication/stale/invalid responses as well.
         (_, ["api", "sessions", id, "checkpoints", ..]) => one(id),
         ("GET", ["api", "sessions", id, "environment"]) => one(id),
-        ("GET" | "POST", ["api", "devices"]) => true,
+        ("GET", ["api", "devices"]) => true,
         (_, ["api", "updates", ..]) => true,
         // A rotated device token is shown once.
         ("POST", ["api", "device", "rotate"]) => true,
@@ -116,30 +115,6 @@ async fn list_devices(
     let pending = crate::device_revocations::pending(&app, &identity.user)?;
     Ok(ok(
         json!({ "devices": devices, "pendingRevocations": pending }),
-    ))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PairBody {
-    name: String,
-}
-
-async fn pair_device(
-    State(app): State<AppState>,
-    Extension(identity): Extension<Identity>,
-    ReqBody(body): ReqBody,
-) -> Handled {
-    let user = owner(&identity)?;
-    let PairBody { name } = body.parse()?;
-    let name = name.trim_matches(pirc_config::text::is_space);
-    if !(1..=100).contains(&name.encode_utf16().count()) {
-        return Err(ApiError::invalid_input().into());
-    }
-    let (device, token) = app.devices.create(user, name)?;
-    Ok(json_response(
-        201,
-        &json!({ "device": device, "token": token }),
     ))
 }
 
