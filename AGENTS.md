@@ -76,6 +76,15 @@ These changes always need the owner first:
 - a database schema change, because it affects updates and rollback;
 - a binary size budget in `crates/size-budget.json`.
 
+## Tickets and domain documents
+
+- **Tickets:** Markdown files under `plans/<effort>/`, never GitHub Issues. See
+  [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
+- **Triage labels:** five roles on a ticket's `Status:` line. See
+  [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md).
+- **Domain documents:** one context, `GLOSSARY.md`, and the owner's decisions in
+  `plans/README.md`. See [`docs/agents/domain.md`](docs/agents/domain.md).
+
 ## Checks
 
 Run fast checks for what you changed, and report what ran, what you skipped and what
