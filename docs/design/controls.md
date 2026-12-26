@@ -80,14 +80,13 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   the host-switch preview. Cancel, close, Escape, Back and the scrim resolve
   non-true and write nothing; the confirm action resolves once.
 - **Kept dialogs by purpose:**
-  - **Forms:** device pairing name, provider API key, add provider, memory
+  - **Forms:** provider API key, add provider, memory
     note editor, work rename, environment add-folder and the existing
     `PircFormDialog` event/task/new-project/calendar forms stay dialogs or
     full-screen forms because they collect input with validation, not a
     yes/no confirmation. Moving a single-field form to a sheet would not
     improve its keyboard or field error behavior.
-  - **Information and necessary interruptions:** the device pairing result
-    (QR code, one-time link and its expiry), released-address copy fallback,
+  - **Information and necessary interruptions:** released-address copy fallback,
     provider sign-in progress/prompts and the conversation image viewer stay
     dialogs because they display selectable information or hold an ongoing
     system/browser flow that is not a confirmation.

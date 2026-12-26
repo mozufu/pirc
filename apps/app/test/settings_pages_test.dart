@@ -231,7 +231,7 @@ void main() {
         g.json['GET /api/devices'] = (_) => fail
             ? apiError(500, 'internal')
             : {'devices': <Object?>[], 'pendingRevocations': <Object?>[]};
-      }, granted: ['devices:read', 'devices:revoke', 'devices:pair']);
+      }, granted: ['devices:read', 'devices:revoke']);
       expect(find.text('The list could not be loaded.'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
       fail = false;

@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
-import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
@@ -20,17 +19,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
-
-const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
-
-Future<void> _pairWith(WidgetTester tester, String link) async {
-  if (find.byKey(const Key('pairing-link')).evaluate().isEmpty) {
-    await openPairingLink(tester);
-  }
-  await tester.enterText(find.byKey(const Key('pairing-link')), link);
-  await tester.tap(find.text('Pair'));
-  await tester.pumpAndSettle();
-}
 
 const _workBinding = {
   'version': 1,
@@ -198,116 +186,27 @@ double _bannerOpacity(WidgetTester tester) => tester
     .opacity;
 
 void main() {
-  group('pairing links', () {
-    test('a v1 link gives the origin and the token', () {
-      final link = PairingLink.parse(_link)!;
-      expect(link.gateway, Uri.parse('https://gateway.test/'));
-      expect(link.token, 'new-token');
-    });
-
-    test('anything else is refused', () {
-      for (final text in [
-        '',
-        'https://gateway.test',
-        'pirc://pair?url=https%3A%2F%2Fgateway.test',
-        'pirc://pair?token=t',
-        'pirc://other?url=https%3A%2F%2Fgateway.test&token=t',
-        'pirc://pair?url=ftp%3A%2F%2Fgateway.test&token=t',
-        'pirc://pair?url=https%3A%2F%2Fgateway.test%2Fapi&token=t',
-        'pirc://pair?url=https%3A%2F%2Fu%3Ap%40gateway.test&token=t',
-      ]) {
-        expect(PairingLink.parse(text), isNull, reason: text);
-      }
-    });
-  });
-
   testWidgets('an unpaired device opens the pairing page', (tester) async {
     await pumpApp(tester, gateway: FakeGateway(), saved: Saved.unpaired());
     expect(find.text('Pair this device'), findsOneWidget);
   });
 
-  testWidgets('a valid link is checked, then saved, then connects', (
+  testWidgets('pairing saves the token and the address, then connects', (
     tester,
   ) async {
     final gateway = FakeGateway();
     final saved = Saved.unpaired();
     final container = await pumpApp(tester, gateway: gateway, saved: saved);
-    await _pairWith(tester, _link);
+    await pairDevice(tester, gateway);
+    await tester.pumpAndSettle();
     expect(saved.secrets.values[deviceTokenKey], 'new-token');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(PrefKeys.gatewayUrl), 'https://gateway.test/');
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
     expect(find.text('Pair this device'), findsNothing);
-    // The token was checked with connect() before it was saved.
-    expect(gateway.configs.first.baseUri, Uri.parse('https://gateway.test/'));
-    expect(await gateway.tokens.first!.read(), 'new-token');
-  });
-
-  testWidgets('a failed save keeps the link for retry', (tester) async {
-    final gateway = FakeGateway();
-    final secrets = _FlakySecrets();
-    final container = await pumpApp(
-      tester,
-      gateway: gateway,
-      saved: Saved.unpaired(),
-      platformSecrets: true,
-      overrides: [secretStoreProvider.overrideWithValue(secrets)],
-    );
-    await _pairWith(tester, _link);
-    expect(secrets.writes, 1);
-    expect(find.text('Pairing failed.'), findsOneWidget);
-    expect(find.byKey(const Key('pairing-link')), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('pairing-link')))
-          .controller!
-          .text,
-      _link,
-    );
-    final submit = find.byKey(const Key('pairing-submit'));
-    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
-    expect(find.text('Paired'), findsNothing);
-    expect(container.read(connectionProvider).phase, ConnectionPhase.unpaired);
-    expect(await secrets.read(deviceTokenKey), isNull);
-
-    secrets.failWrites = false;
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-    expect(secrets.writes, 2);
-    expect(await secrets.read(deviceTokenKey), 'new-token');
-    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(PrefKeys.gatewayUrl), 'https://gateway.test/');
-  });
-
-  testWidgets('Pair ignores a second attempt while checking', (tester) async {
-    final gateway = _HoldGateway();
-    final saved = Saved.unpaired();
-    final container = await pumpApp(tester, gateway: gateway, saved: saved);
-    await openPairingLink(tester);
-    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-    final hold = Completer<void>();
-    gateway.holdCapabilities = hold;
-    final submit = find.byKey(const Key('pairing-submit'));
-    await tester.tap(submit);
-    await tester.tap(submit);
-    await tester.pump();
-    expect(find.text('Checking…'), findsOneWidget);
-    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    expect(gateway.sent('GET', '/api/capabilities'), hasLength(1));
-    expect(find.text('Paired'), findsNothing);
-    expect(find.text('Paired and connected'), findsNothing);
-
-    unawaited(container.read(pairingProvider.notifier).submit(_link));
-    await tester.pump();
-    expect(gateway.sent('GET', '/api/capabilities'), hasLength(1));
-
-    gateway.holdCapabilities = null;
-    hold.complete();
-    await tester.pumpAndSettle();
-    expect(gateway.sent('GET', '/api/capabilities'), hasLength(2));
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    // It connected to that address with the token.
+    expect(gateway.configs.last.baseUri, Uri.parse('https://gateway.test/'));
+    expect(await gateway.tokens.last!.read(), 'new-token');
   });
 
   testWidgets('a saved pairing stays on Pair while connecting', (tester) async {
@@ -315,17 +214,15 @@ void main() {
     final saved = Saved.unpaired();
     final hold = Completer<void>();
     gateway
-      ..holdCapabilityCall = 2
+      ..holdCapabilityCall = 1
       ..holdAtCapability = hold;
     final container = await pumpApp(tester, gateway: gateway, saved: saved);
-    await openPairingLink(tester);
-    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-    await tester.tap(find.byKey(const Key('pairing-submit')));
-    for (var i = 0; i < 20 && gateway.capabilitiesCalls < 2; i++) {
+    await pairDevice(tester, gateway);
+    for (var i = 0; i < 20 && gateway.capabilitiesCalls < 1; i++) {
       await tester.pump(const Duration(milliseconds: 10));
     }
     await tester.pump();
-    expect(gateway.capabilitiesCalls, 2);
+    expect(gateway.capabilitiesCalls, 1);
     expect(
       container.read(connectionProvider).phase,
       ConnectionPhase.connecting,
@@ -340,11 +237,8 @@ void main() {
       PotMood.thinking,
     );
     expect(find.byType(PircProgress), findsNothing);
-    expect(find.byKey(const Key('pairing-submit')), findsNothing);
-    expect(
-      find.byKey(const Key('pairing-link'), skipOffstage: false),
-      findsNothing,
-    );
+    expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
+    expect(find.byKey(const Key('pairing-v2-code')), findsNothing);
     expect(find.text('Paired'), findsNothing);
     expect(find.text('Paired and connected'), findsNothing);
     expect(saved.secrets.values[deviceTokenKey], 'new-token');
@@ -354,145 +248,6 @@ void main() {
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
     expect(container.read(routerProvider).state.uri.path, '/chat');
     expect(saved.secrets.values[deviceTokenKey], 'new-token');
-  });
-
-  testWidgets('a saved pairing that fails while connecting keeps its offline '
-      'retry', (tester) async {
-    final hold = Completer<void>();
-    final gateway = _PairingRouteGateway()
-      ..holdCapabilityCall = 2
-      ..holdAtCapability = hold
-      ..failCapabilities = true
-      ..failFromCapability = 2;
-    final saved = Saved.unpaired();
-    final container = await pumpApp(tester, gateway: gateway, saved: saved);
-    await openPairingLink(tester);
-    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-    await tester.tap(find.byKey(const Key('pairing-submit')));
-    for (var i = 0; i < 20 && gateway.capabilitiesCalls < 2; i++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    await tester.pump();
-    expect(gateway.capabilitiesCalls, 2);
-    expect(
-      container.read(connectionProvider).phase,
-      ConnectionPhase.connecting,
-    );
-    expect(find.byType(LoadingOverlay), findsOneWidget);
-    expect(container.read(routerProvider).state.uri.path, '/pair');
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-
-    hold.complete();
-    await tester.pumpAndSettle();
-    expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
-    expect(container.read(routerProvider).state.uri.path, '/pair');
-    expect(find.byKey(const Key('pairing-status')), findsOneWidget);
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
-    final retry = find.byKey(const Key('pairing-retry'));
-    expect(retry, findsOneWidget);
-    expect(tester.widget(retry), isA<FilledButton>());
-    expect(find.byKey(const Key('pairing-submit')), findsNothing);
-    expect(
-      find.byKey(const Key('pairing-link'), skipOffstage: false),
-      findsNothing,
-    );
-    expect(find.text('Paired'), findsNothing);
-    expect(find.text('Paired and connected'), findsNothing);
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-    expect(gateway.capabilitiesCalls, 2);
-
-    gateway.failCapabilities = false;
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(gateway.capabilitiesCalls, 3);
-    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    expect(container.read(routerProvider).state.uri.path, '/chat');
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-  });
-
-  testWidgets('an offline saved pairing retries the connection only', (
-    tester,
-  ) async {
-    final gateway = _PairingRouteGateway()
-      ..failCapabilities = true
-      ..failFromCapability = 2;
-    final saved = Saved.unpaired();
-    final container = await pumpApp(tester, gateway: gateway, saved: saved);
-    await openPairingLink(tester);
-    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-    await tester.tap(find.byKey(const Key('pairing-submit')));
-    for (var i = 0; i < 20; i++) {
-      if (container.read(connectionProvider).phase == ConnectionPhase.offline) {
-        break;
-      }
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    await tester.pump();
-    expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
-    expect(container.read(routerProvider).state.uri.path, '/pair');
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
-    final retry = find.byKey(const Key('pairing-retry'));
-    expect(retry, findsOneWidget);
-    expect(tester.widget(retry), isA<FilledButton>());
-    expect(find.byKey(const Key('pairing-submit')), findsNothing);
-    expect(
-      find.byKey(const Key('pairing-link'), skipOffstage: false),
-      findsNothing,
-    );
-    expect(find.text('Paired'), findsNothing);
-    expect(find.text('Paired and connected'), findsNothing);
-    expect(gateway.capabilitiesCalls, 2);
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-
-    gateway.failCapabilities = false;
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(gateway.capabilitiesCalls, 3);
-    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    expect(container.read(routerProvider).state.uri.path, '/chat');
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-  });
-
-  testWidgets('a wrong link says so and saves nothing', (tester) async {
-    final saved = Saved.unpaired();
-    final gateway = FakeGateway();
-    await pumpApp(tester, gateway: gateway, saved: saved);
-    await _pairWith(tester, 'https://gateway.test/pair');
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
-    expect(saved.secrets.values, isEmpty);
-    expect(gateway.requests, isEmpty);
-  });
-
-  testWidgets('a refused token (401) is not saved', (tester) async {
-    final saved = Saved.unpaired();
-    await pumpApp(
-      tester,
-      gateway: _Refusing(401, 'unauthenticated'),
-      saved: saved,
-    );
-    await _pairWith(tester, _link);
-    expect(
-      find.text('The Gateway did not accept this link. Create a new one.'),
-      findsOneWidget,
-    );
-    expect(saved.secrets.values, isEmpty);
-  });
-
-  testWidgets('a Gateway that refuses this build (426) says to update', (
-    tester,
-  ) async {
-    final saved = Saved.unpaired();
-    await pumpApp(
-      tester,
-      gateway: _Refusing(426, 'client_upgrade_required'),
-      saved: saved,
-    );
-    await _pairWith(tester, _link);
-    expect(
-      find.text('This app is too old for the Gateway. Update the app.'),
-      findsOneWidget,
-    );
-    expect(saved.secrets.values, isEmpty);
   });
 
   testWidgets('close code 4401 on the hint socket removes the token', (
@@ -1645,24 +1400,4 @@ class _PairingRouteGateway extends FakeGateway {
     }
     return super.answer(request);
   }
-}
-
-/// A secret store whose writes fail until [failWrites] is cleared.
-class _FlakySecrets implements SecretStore {
-  final _inner = MemorySecretStore();
-  bool failWrites = true;
-  int writes = 0;
-
-  @override
-  Future<String?> read(String key) => _inner.read(key);
-
-  @override
-  Future<void> write(String key, String value) async {
-    writes++;
-    if (failWrites) throw PlatformException(code: 'CREDENTIALS');
-    await _inner.write(key, value);
-  }
-
-  @override
-  Future<void> delete(String key) => _inner.delete(key);
 }

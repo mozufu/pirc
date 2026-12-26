@@ -290,12 +290,56 @@ Future<void> disposeApp(WidgetTester tester) async {
   await tester.pump();
 }
 
-/// From the pairing page's first screen (pairing v2) to the pairing link of
-/// pairing v1.
-Future<void> openPairingLink(WidgetTester tester) async {
-  await tester.ensureVisible(find.byKey(const Key('pairing-mode-toggle')));
-  await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
-  await tester.pumpAndSettle();
+/// Serves pairing on [gateway]: a request the browser has approved, whose
+/// code is `123456` and whose claim gives [token].
+void servePairing(FakeGateway gateway, {String token = 'new-token'}) {
+  final now = DateTime.now();
+  final expiresAt = now.add(const Duration(minutes: 10)).millisecondsSinceEpoch;
+  final serverNow = now.millisecondsSinceEpoch;
+  gateway.json['POST /api/pairing/requests'] = (_) => reply(201, {
+    'id': 'p1',
+    'expiresAt': expiresAt,
+    'serverNow': serverNow,
+    'approvePath': '/?pair=p1',
+  });
+  gateway.json['POST /api/pairing/requests/p1/claim'] = (request) =>
+      (request.json! as Map)['code'] == '123456'
+      ? reply(200, {
+          'device': {'id': 'd1', 'name': 'Phone'},
+          'token': token,
+        })
+      : reply(202, {
+          'status': 'approved',
+          'expiresAt': expiresAt,
+          'serverNow': serverNow,
+        });
+}
+
+/// From the pairing page's first screen, without a scanner, to the press of
+/// Pair with the code. The caller pumps from there: the token is saved and
+/// the app connects with it.
+Future<void> pairDevice(
+  WidgetTester tester,
+  FakeGateway gateway, {
+  String token = 'new-token',
+}) async {
+  servePairing(gateway, token: token);
+  await tester.enterText(
+    find.byKey(const Key('pairing-v2-address')),
+    'https://gateway.test',
+  );
+  await tester.ensureVisible(find.byKey(const Key('pairing-v2-start')));
+  await tester.tap(find.byKey(const Key('pairing-v2-start')));
+  // Bounded: the avatar of a waiting request keeps moving with full motion.
+  final code = find.byKey(const Key('pairing-v2-code'));
+  for (var i = 0; i < 40 && code.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 10));
+  }
+  await tester.ensureVisible(code);
+  await tester.enterText(code, '123456');
+  await tester.ensureVisible(find.byKey(const Key('pairing-v2-claim')));
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('pairing-v2-claim')));
 }
 
 /// A widget test that disposes the app at its end ([disposeApp]).

@@ -18,8 +18,8 @@ class BarcodeScanFlowTest {
 
         assertEquals(0, modules.installCalls)
         assertEquals(1, scanner.startCalls)
-        scanner.success("pirc://pair?token=sample")
-        assertEquals(BarcodeScanOutcome.Success("pirc://pair?token=sample"), outcomes.single())
+        scanner.success("https://gateway.test")
+        assertEquals(BarcodeScanOutcome.Success("https://gateway.test"), outcomes.single())
     }
 
     @Test

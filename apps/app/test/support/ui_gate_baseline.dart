@@ -6,7 +6,6 @@ const Map<String, Map<String, int>> uiGateBaseline = {
   'apps/app/lib/src/calendar/calendar_detail.dart': {'overlay': 2},
   'apps/app/lib/src/calendar/calendar_screen.dart': {'overlay': 2},
   'apps/app/lib/src/chat/pot_profile_screen.dart': {'overlay': 1},
-  'apps/app/lib/src/settings/devices_page.dart': {'overlay': 2},
   'apps/app/lib/src/settings/providers_page.dart': {'overlay': 3},
   'apps/app/lib/src/updates/about_page.dart': {'overlay': 1},
   'apps/app/lib/src/updates/updates.dart': {'overlay': 1},

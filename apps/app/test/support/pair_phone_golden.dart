@@ -21,10 +21,6 @@ enum PairPhoneImage {
 
   /// Just after the address was copied.
   copied,
-
-  /// The one-time link's two dialogs, opened from the row under the panel.
-  name,
-  link,
 }
 
 FakeGateway _gateway() => FakeGateway()
@@ -42,18 +38,9 @@ FakeGateway _gateway() => FakeGateway()
       ],
       'pendingRevocations': <Object>[],
     };
-  }
-  ..json['POST /api/devices'] = (request) => reply(201, {
-    'device': {
-      'id': 'd2',
-      'name': (request.json! as Map)['name'],
-      'expiresAt': DateTime(2027, 1, 21, 9).millisecondsSinceEpoch,
-    },
-    'token': 'pirc_dev_golden',
-  });
+  };
 
-/// The day the images are made on: the list shows the phone as used yesterday
-/// and the link of a new device expires in the next year.
+/// The day the images are made on: the list shows the phone as used yesterday.
 final _now = DateTime(2026, 12, 23, 11);
 
 /// The panel that pairs a phone, on its page. There is no design mock: it is a
@@ -97,9 +84,6 @@ void pairPhoneGolden(
     );
     container.read(themeModeProvider.notifier).select(mode);
     await tester.pumpAndSettle();
-    final labels = language == 'en'
-        ? (row: 'Pair a new device', pair: 'Pair')
-        : (row: '配對新裝置', pair: '配對');
     switch (image) {
       case PairPhoneImage.copied:
         // A clipboard that answers, so the notice follows.
@@ -117,15 +101,6 @@ void pairPhoneGolden(
         await tester.tap(copy);
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('pirc-toast')), findsOneWidget);
-      case PairPhoneImage.name || PairPhoneImage.link:
-        await tester.ensureVisible(find.text(labels.row));
-        await tester.tap(find.text(labels.row));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byKey(const Key('device-name')), 'iPad');
-        if (image == PairPhoneImage.link) {
-          await tester.tap(find.widgetWithText(FilledButton, labels.pair));
-        }
-        await tester.pumpAndSettle();
       case PairPhoneImage.ready ||
           PairPhoneImage.localhost ||
           PairPhoneImage.http:

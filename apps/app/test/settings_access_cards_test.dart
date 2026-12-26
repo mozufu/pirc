@@ -19,8 +19,8 @@ Saved _chinese() => Saved(
 
 void main() {
   appTest(
-    'devices access cards use grouped surfaces, trailing CTAs and distinct '
-    'existing purpose labels without changing requests',
+    'the devices access card uses a grouped surface, a trailing CTA and its '
+    'own purpose label',
     (tester) async {
       final gateway = FakeGateway();
       gateway.json['POST /api/native-management/requests'] = (request) {
@@ -52,14 +52,11 @@ void main() {
 
       expect(find.byType(Card), findsNothing);
       final cards = find.byType(AccessCard);
-      expect(cards, findsNWidgets(2));
-      final access = tester.widgetList<AccessCard>(cards).toList();
-      expect(access[0].capabilities, ['devices:read', 'devices:revoke']);
-      expect(access[1].capabilities, ['devices:pair', 'devices:read']);
-      expect(access[0].title, '查看已配對的裝置');
-      expect(access[1].title, '配對可以使用這個 Gateway 的新裝置');
+      expect(cards, findsOneWidget);
+      final access = tester.widget<AccessCard>(cards);
+      expect(access.capabilities, ['devices:read', 'devices:revoke']);
+      expect(access.title, '查看已配對的裝置');
       expect(find.text('查看已配對的裝置'), findsOneWidget);
-      expect(find.text('配對可以使用這個 Gateway 的新裝置'), findsOneWidget);
       expect(find.text('需要核准'), findsNothing);
 
       final light = PircTheme.colors(Brightness.light);
@@ -68,19 +65,17 @@ void main() {
       );
       expect(
         materials.where((m) => m.color == light['surface.layer']),
-        hasLength(2),
+        hasLength(1),
       );
 
       final ask = find.widgetWithText(FilledButton, '請求存取');
-      expect(ask, findsNWidgets(2));
-      for (final index in [0, 1]) {
-        final rect = tester.getRect(ask.at(index));
-        expect(rect.left, greaterThanOrEqualTo(16));
-        expect(rect.right, lessThanOrEqualTo(288));
-        expect(rect.right, greaterThan(270), reason: 'trailing CTA $index');
-      }
+      expect(ask, findsOneWidget);
+      final rect = tester.getRect(ask);
+      expect(rect.left, greaterThanOrEqualTo(16));
+      expect(rect.right, lessThanOrEqualTo(288));
+      expect(rect.right, greaterThan(270));
 
-      await tester.tap(ask.first);
+      await tester.tap(ask);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('access-address')), findsOneWidget);

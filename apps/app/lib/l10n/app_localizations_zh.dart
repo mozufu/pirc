@@ -447,34 +447,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairTitle => '配對這台裝置';
 
   @override
-  String get pairBody => '貼上 Gateway 網頁上顯示的配對連結。';
-
-  @override
-  String get pairLinkLabel => '配對連結';
-
-  @override
-  String get pairAction => '配對';
-
-  @override
   String get pairChecking => '檢查中…';
 
   @override
   String get pairPaired => '已配對';
 
   @override
-  String get pairNotALink => '這不是配對連結。';
-
-  @override
-  String get pairTokenRefused => 'Gateway 不接受這個連結，請重新產生一個。';
-
-  @override
   String get pairAppTooOld => '這個 App 版本對 Gateway 來說太舊了，請更新 App。';
 
   @override
   String get pairUnreachable => '連不到 Gateway。';
-
-  @override
-  String get pairFailed => '配對失敗。';
 
   @override
   String get offlineBanner => '離線 · 顯示的可能不是最新狀態';
@@ -1194,12 +1176,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deviceRevokeNeedsAccess => '移除裝置需要移除裝置的存取權。';
 
   @override
-  String get devicePair => '配對新裝置';
-
-  @override
-  String get accessPairReason => '配對新裝置需要先在瀏覽器短暫核准。';
-
-  @override
   String deviceRevokeTitle(String name) {
     return '移除 $name？';
   }
@@ -1208,26 +1184,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deviceRevokeBody => '重新配對前，它無法再連到這個 Gateway。';
 
   @override
-  String devicePaired(String name) {
-    return '$name 已就緒';
-  }
-
-  @override
-  String get devicePairOnce => '這個連結和條碼只顯示一次。在新裝置開啟連結或掃描條碼。';
-
-  @override
-  String deviceExpires(String time) {
-    return '新裝置在 $time 前可用，除非更新。';
-  }
-
-  @override
   String get done => '完成';
 
   @override
   String get deviceName => '裝置名稱';
-
-  @override
-  String get devicePairAction => '配對';
 
   @override
   String get capabilityProviders => '變更模型供應商與憑證';
@@ -1237,9 +1197,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get capabilityDevicesRevoke => '移除已配對的裝置';
-
-  @override
-  String get capabilityDevicesPair => '配對可以使用這個 Gateway 的新裝置';
 
   @override
   String get capabilityUpdatesApply => '套用下方說明的更新';
@@ -4684,12 +4641,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairScanUnsupported => '這台裝置無法掃描 QR 碼，請改為手動輸入。';
 
   @override
-  String get pairNotACodeV2 => '這個 QR 碼不是配對連結，也不是 Gateway 網址。';
-
-  @override
-  String pairLinkOpened(String gateway) {
-    return '已開啟 $gateway 的配對連結。點「配對」即可使用。';
-  }
+  String get pairNotACodeV2 => '這個 QR 碼不是 Gateway 網址。';
 
   @override
   String get pairExpired => '配對已過期；你的設定都保留著。';
@@ -4858,11 +4810,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String pairingEndsWarning(String date) {
     return '配對將於 $date 結束。請在那之前在這支手機開啟 pirc，或重新配對。';
-  }
-
-  @override
-  String pairLinkScanned(String gateway) {
-    return '已掃描 $gateway 的配對連結。點「配對」即可使用。';
   }
 
   @override
@@ -5736,15 +5683,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairingHelpQuickstart => '快速開始：配對與第一個 pot';
 
   @override
-  String get pairingManual => '手動輸入連結';
-
-  @override
-  String get pairingUseBrowser => '用瀏覽器配對';
-
-  @override
-  String get pairingUseLink => '用配對連結';
-
-  @override
   String get pairingAddressManual => '手動輸入網址';
 
   @override
@@ -6115,12 +6053,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deviceRevokeUnknown => '不確定裝置是否已移除。已重新讀取目前的裝置清單。';
 
   @override
-  String get devicePairFailed => '無法配對新裝置。請再試一次。';
-
-  @override
-  String get devicePairUnknown => '不確定新裝置是否已配對。請先確認裝置清單再試。';
-
-  @override
   String get updatesActionFailed => '更新動作沒有完成。請檢查更新狀態後再試。';
 
   @override
@@ -6432,12 +6364,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get devicePhoneNotHttps =>
       '手機 App 需要 HTTPS，而這個頁面是 HTTP 網址。請改用 Gateway 的 HTTPS 網址開啟，再掃描。';
-
-  @override
-  String get devicePhoneLinkHint => '另一種方式：產生一次性的配對連結，讓新裝置開啟或掃描。';
-
-  @override
-  String get pairLinkQr => '一次性配對連結的 QR 碼';
 
   @override
   String get claudeCodeRun => '執行 Claude Code';

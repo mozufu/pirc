@@ -508,19 +508,15 @@ void main() {
     });
 
     appTest('pairing again starts from Pair, not Paired', (tester) async {
+      final gateway = FakeGateway();
       final container = await pumpApp(
         tester,
-        gateway: FakeGateway(),
+        gateway: gateway,
         saved: Saved.unpaired(),
       );
-      await openPairingLink(tester);
-      await tester.enterText(
-        find.byKey(const Key('pairing-link')),
-        'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token',
-      );
-      await tester.tap(find.text('Pair'));
+      await pairDevice(tester, gateway);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       await container.read(connectionProvider.notifier).unpair();
       await tester.pumpAndSettle();
       // A fresh first screen, not the wait of the pairing before.

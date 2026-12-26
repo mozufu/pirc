@@ -85,18 +85,14 @@ void main() {
   ) async {
     final calls = _mockChannel();
 
+    final gateway = FakeGateway();
     await pumpApp(
       tester,
-      gateway: FakeGateway(),
+      gateway: gateway,
       saved: Saved.unpaired(),
       platformSecrets: true,
     );
-    await openPairingLink(tester);
-    await tester.enterText(
-      find.byKey(const Key('pairing-link')),
-      'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token',
-    );
-    await tester.tap(find.text('Pair'));
+    await pairDevice(tester, gateway);
     await tester.pumpAndSettle();
 
     final save = calls.singleWhere((call) => call.method == 'save');

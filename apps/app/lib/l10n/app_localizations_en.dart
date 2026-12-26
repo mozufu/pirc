@@ -459,27 +459,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairTitle => 'Pair this device';
 
   @override
-  String get pairBody =>
-      'Paste the pairing link that the Gateway\'s web page shows.';
-
-  @override
-  String get pairLinkLabel => 'Pairing link';
-
-  @override
-  String get pairAction => 'Pair';
-
-  @override
   String get pairChecking => 'Checking…';
 
   @override
   String get pairPaired => 'Paired';
-
-  @override
-  String get pairNotALink => 'This is not a pairing link.';
-
-  @override
-  String get pairTokenRefused =>
-      'The Gateway did not accept this link. Create a new one.';
 
   @override
   String get pairAppTooOld =>
@@ -487,9 +470,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairUnreachable => 'The Gateway could not be reached.';
-
-  @override
-  String get pairFailed => 'Pairing failed.';
 
   @override
   String get offlineBanner => 'Offline. What you see may be out of date.';
@@ -1247,13 +1227,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Removing a device needs access to remove devices.';
 
   @override
-  String get devicePair => 'Pair a new device';
-
-  @override
-  String get accessPairReason =>
-      'Pairing a new device needs a short approval from a browser.';
-
-  @override
   String deviceRevokeTitle(String name) {
     return 'Remove $name?';
   }
@@ -1263,27 +1236,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'It can no longer reach this Gateway until it is paired again.';
 
   @override
-  String devicePaired(String name) {
-    return '$name is ready';
-  }
-
-  @override
-  String get devicePairOnce =>
-      'This link and code are shown only once. Open the link on the new device or scan the code.';
-
-  @override
-  String deviceExpires(String time) {
-    return 'The new device works until $time unless it is renewed.';
-  }
-
-  @override
   String get done => 'Done';
 
   @override
   String get deviceName => 'Device name';
-
-  @override
-  String get devicePairAction => 'Pair';
 
   @override
   String get capabilityProviders =>
@@ -1294,10 +1250,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get capabilityDevicesRevoke => 'Remove paired devices';
-
-  @override
-  String get capabilityDevicesPair =>
-      'Pair new devices that can use this Gateway';
 
   @override
   String get capabilityUpdatesApply => 'Apply the update described below';
@@ -4937,13 +4889,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This device cannot scan QR codes. Type it in instead.';
 
   @override
-  String get pairNotACodeV2 =>
-      'This QR code is not a pairing link or a Gateway address.';
-
-  @override
-  String pairLinkOpened(String gateway) {
-    return 'A pairing link for $gateway was opened. Tap Pair to use it.';
-  }
+  String get pairNotACodeV2 => 'This QR code is not a Gateway address.';
 
   @override
   String get pairExpired => 'Pairing expired; your settings are kept.';
@@ -5127,11 +5073,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String pairingEndsWarning(String date) {
     return 'Pairing ends on $date. Open pirc on this phone before then, or pair again.';
-  }
-
-  @override
-  String pairLinkScanned(String gateway) {
-    return 'A pairing link for $gateway was scanned. Tap Pair to use it.';
   }
 
   @override
@@ -6067,15 +6008,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairingHelpQuickstart => 'Quick start: pairing and first pot';
 
   @override
-  String get pairingManual => 'Enter a link manually';
-
-  @override
-  String get pairingUseBrowser => 'Pair with a browser';
-
-  @override
-  String get pairingUseLink => 'Use a pairing link';
-
-  @override
   String get pairingAddressManual => 'Enter the address manually';
 
   @override
@@ -6474,14 +6406,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not sure the device was removed. The current devices were read again.';
 
   @override
-  String get devicePairFailed =>
-      'The new device could not be paired. Try again.';
-
-  @override
-  String get devicePairUnknown =>
-      'Not sure the new device was paired. Check the device list before trying again.';
-
-  @override
   String get updatesActionFailed =>
       'The update action did not go through. Check the update state and try again.';
 
@@ -6836,13 +6760,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get devicePhoneNotHttps =>
       'The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.';
-
-  @override
-  String get devicePhoneLinkHint =>
-      'Another way: a one-time link for the new device to open or scan.';
-
-  @override
-  String get pairLinkQr => 'QR code of the one-time pairing link';
 
   @override
   String get claudeCodeRun => 'Run Claude Code';

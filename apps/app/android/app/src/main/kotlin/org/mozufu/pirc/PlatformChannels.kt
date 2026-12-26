@@ -111,7 +111,7 @@ class PlatformChannels(private val features: List<PlatformFeature>) {
             ImagesChannel(),
             FontsChannel(),
             ScannerChannel.create(activity),
-            LinksChannel.create(activity, restored),
+            LinksChannel.create(activity),
             PushChannel.create(activity),
             NotificationsChannel.create(activity, restored),
             FilesChannel.create(activity),

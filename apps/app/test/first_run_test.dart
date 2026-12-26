@@ -9,7 +9,6 @@ import 'package:pirc_app/src/first_run/first_run.dart';
 import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
 import 'package:pirc_app/src/first_run/welcome_screen.dart';
 import 'package:pirc_app/src/format.dart';
-import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/platform/push.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -22,7 +21,6 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 
 import 'support/harness.dart';
 
-const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 final _now = DateTime(2026, 11, 27, 9);
 
 String _path(ProviderContainer container) {
@@ -38,25 +36,6 @@ Map<String, Object> _prefsSnapshot(SharedPreferences prefs) => {
   for (final key in prefs.getKeys()) key: prefs.get(key)!,
 };
 
-/// Links whose initial link arrives only when the test completes it.
-class _DeferredLinks implements AppLinks {
-  final _initial = Completer<String?>();
-  final _links = StreamController<String>.broadcast();
-
-  void completeInitial(String? link) => _initial.complete(link);
-
-  void push(String link) => _links.add(link);
-
-  @override
-  Future<String?> initialLink() => _initial.future;
-
-  @override
-  Stream<String> get links => _links.stream;
-
-  @override
-  Future<void> openBrowser(Uri address) async {}
-}
-
 Future<void> _pumpUntil(
   WidgetTester tester,
   bool Function() condition, {
@@ -67,9 +46,9 @@ Future<void> _pumpUntil(
   }
 }
 
-/// A Gateway whose capabilities request fails from the second call on, so a
-/// pairing's validation succeeds and its real connection goes offline.
-class _FailSecondCapabilitiesGateway extends FakeGateway {
+/// A Gateway whose capabilities request fails, so a pairing is saved and its
+/// connection goes offline.
+class _FailCapabilitiesGateway extends FakeGateway {
   int calls = 0;
   bool failConnection = true;
 
@@ -77,7 +56,7 @@ class _FailSecondCapabilitiesGateway extends FakeGateway {
   Future<ApiResponse> answer(ApiRequest request) async {
     if (request.method == 'GET' && request.path == '/api/capabilities') {
       calls++;
-      if (failConnection && calls >= 2) {
+      if (failConnection) {
         requests.add(request);
         throw const TransportException('down');
       }
@@ -156,13 +135,6 @@ class _HoldGateway extends FakeGateway {
   }
 }
 
-bool _visibleTextHas(String needle) =>
-    find.byType(Text).evaluate().where((element) {
-      final widget = element.widget as Text;
-      return (widget.data ?? '').contains(needle) ||
-          (widget.textSpan?.toPlainText() ?? '').contains(needle);
-    }).isNotEmpty;
-
 void main() {
   group('native first run', () {
     appTest('a fresh install shows welcome once and Get started pairs', (
@@ -186,7 +158,7 @@ void main() {
       expect(gateway.requests, isEmpty);
       final prefs = await SharedPreferences.getInstance();
       // Seeing welcome writes the durable marker for a later launch, while
-      // this session stays on welcome until Get started or a pairing link.
+      // this session stays on welcome until Get started.
       expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
       expect(container.read(firstRunSeenProvider), isFalse);
 
@@ -194,9 +166,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(WelcomeScreen), findsNothing);
       expect(find.text('Pair this device'), findsOneWidget);
-      // Pairing v2 comes first.
       expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
-      expect(find.byKey(const Key('pairing-submit')), findsNothing);
       expect(_path(container), '/pair');
       expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
       expect(container.read(firstRunSeenProvider), isTrue);
@@ -393,249 +363,6 @@ void main() {
     });
   });
 
-  group('deep links', () {
-    appTest('an initial link bypasses welcome even on first launch', (
-      tester,
-    ) async {
-      final gateway = FakeGateway();
-      final saved = Saved.fresh();
-      final container = await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: FakeAppLinks(initial: _link),
-        reduceMotion: true,
-      );
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.text('Pair this device'), findsOneWidget);
-      expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
-      expect(_path(container), '/pair');
-      expect(
-        find.text(
-          'A pairing link for gateway.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
-      expect(_visibleTextHas('new-token'), isFalse);
-
-      await tester.tap(find.byKey(const Key('pairing-submit')));
-      await tester.pumpAndSettle();
-      expect(saved.secrets.values[deviceTokenKey], 'new-token');
-      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-      expect(_path(container), '/chat');
-    });
-
-    appTest('a runtime link skips welcome and waits for Pair', (tester) async {
-      final links = FakeAppLinks();
-      final gateway = FakeGateway();
-      final saved = Saved.fresh();
-      final container = await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: links,
-        reduceMotion: true,
-      );
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      links.push(_link);
-      await tester.pumpAndSettle();
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.text('Pair this device'), findsOneWidget);
-      expect(
-        find.text(
-          'A pairing link for gateway.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-      expect(_path(container), '/pair');
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
-    });
-
-    appTest('a delayed initial link never flashes welcome and bypasses it', (
-      tester,
-    ) async {
-      final links = _DeferredLinks();
-      final gateway = FakeGateway();
-      final saved = Saved.fresh();
-      final container = await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: links,
-        settle: false,
-        reduceMotion: true,
-      );
-      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.byType(PircProgress), findsOneWidget);
-      expect(find.text('Pair this device'), findsNothing);
-      expect(find.text('Welcome to pirc'), findsNothing);
-      expect(_path(container), welcomeLocation);
-      expect(gateway.requests, isEmpty);
-
-      links.completeInitial(_link);
-      await tester.pumpAndSettle();
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.text('Pair this device'), findsOneWidget);
-      expect(
-        find.text(
-          'A pairing link for gateway.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-      expect(_path(container), '/pair');
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
-    });
-
-    appTest('a delayed initial check with no link then shows welcome', (
-      tester,
-    ) async {
-      final links = _DeferredLinks();
-      final container = await pumpApp(
-        tester,
-        gateway: FakeGateway(),
-        saved: Saved.fresh(),
-        links: links,
-        settle: false,
-      );
-      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.byType(PircProgress), findsOneWidget);
-      links.completeInitial(null);
-      await tester.pumpAndSettle();
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.text('Welcome to pirc'), findsOneWidget);
-    });
-
-    appTest('a hanging initial check times out and a late link is accepted', (
-      tester,
-    ) async {
-      final links = _DeferredLinks();
-      final gateway = FakeGateway();
-      final saved = Saved.fresh();
-      final container = await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: links,
-        settle: false,
-        reduceMotion: true,
-      );
-      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.byType(PircProgress), findsOneWidget);
-      expect(find.text('Welcome to pirc'), findsNothing);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(PrefKeys.firstRunSeen), isNull);
-
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pumpAndSettle();
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.text('Welcome to pirc'), findsOneWidget);
-      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
-
-      links.completeInitial(_link);
-      await tester.pumpAndSettle();
-      expect(find.byType(WelcomeScreen), findsNothing);
-      expect(find.text('Pair this device'), findsOneWidget);
-      expect(
-        find.text(
-          'A pairing link for gateway.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(_path(container), '/pair');
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-    });
-
-    appTest('a newer runtime link wins over a stale initial link', (
-      tester,
-    ) async {
-      const runtime =
-          'pirc://pair?url=https%3A%2F%2Fnew.test&token=runtime-token';
-      const stale = 'pirc://pair?url=https%3A%2F%2Fold.test&token=stale-token';
-      final links = _DeferredLinks();
-      final gateway = FakeGateway();
-      final saved = Saved.fresh();
-      final container = await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: links,
-        settle: false,
-        reduceMotion: true,
-      );
-      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
-      links.push(runtime);
-      await tester.pump();
-      await tester.pumpAndSettle();
-      expect(_path(container), '/pair');
-      expect(
-        find.text(
-          'A pairing link for new.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('old.test'), findsNothing);
-
-      links.completeInitial(stale);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'A pairing link for new.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('old.test'), findsNothing);
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-
-      await tester.tap(find.byKey(const Key('pairing-submit')));
-      await tester.pumpAndSettle();
-      expect(saved.secrets.values[deviceTokenKey], 'runtime-token');
-      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    });
-
-    appTest('a refused deep link keeps input and error without the token', (
-      tester,
-    ) async {
-      final gateway = _RefusingGateway();
-      final saved = Saved.fresh();
-      await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: FakeAppLinks(initial: _link),
-        reduceMotion: true,
-      );
-      await tester.tap(find.byKey(const Key('pairing-submit')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('The Gateway did not accept this link. Create a new one.'),
-        findsOneWidget,
-      );
-      expect(saved.secrets.values, isEmpty);
-      expect(_visibleTextHas('new-token'), isFalse);
-      final semantics = tester.ensureSemantics();
-      try {
-        expect(find.semantics.byLabel(RegExp('new-token')), findsNothing);
-      } finally {
-        semantics.dispose();
-      }
-    });
-  });
-
   group('pairing success and data', () {
     appTest('success waits for real online and honors the start tab', (
       tester,
@@ -652,12 +379,10 @@ void main() {
         secrets: {},
       );
       final hold = Completer<void>();
-      gateway.holds[2] = hold;
+      gateway.holds[1] = hold;
       final container = await pumpApp(tester, gateway: gateway, saved: saved);
       expect(_path(container), '/pair');
-      await openPairingLink(tester);
-      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       for (var i = 0; i < 20; i++) {
         if (container.read(connectionProvider).phase ==
             ConnectionPhase.connecting) {
@@ -701,7 +426,7 @@ void main() {
 
       // An ordinary start/retry is not a pairing success.
       final again = Completer<void>();
-      gateway.holds[3] = again;
+      gateway.holds[2] = again;
       final restarting = container.read(connectionProvider.notifier).start();
       for (var i = 0; i < 20; i++) {
         if (container.read(connectionProvider).phase ==
@@ -743,9 +468,7 @@ void main() {
           saved: saved,
           width: 375,
         );
-        await openPairingLink(tester);
-        await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-        await tester.tap(find.byKey(const Key('pairing-submit')));
+        await pairDevice(tester, gateway);
         await tester.pumpAndSettle();
         expect(
           container.read(connectionProvider).phase,
@@ -810,16 +533,15 @@ void main() {
         'wide layouts reserve no tabs', (tester) async {
       tester.view.padding = const FakeViewPadding(bottom: 34);
       addTearDown(tester.view.resetPadding);
+      final gateway = FakeGateway();
       await pumpApp(
         tester,
-        gateway: FakeGateway(),
+        gateway: gateway,
         saved: Saved.unpaired(),
         width: 375,
         height: 812,
       );
-      await openPairingLink(tester);
-      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       await tester.pumpAndSettle();
       final nav = find.byType(NavigationBar);
       expect(nav, findsOneWidget);
@@ -858,14 +580,12 @@ void main() {
       tester.view.padding = const FakeViewPadding(bottom: 24);
       await pumpApp(
         tester,
-        gateway: FakeGateway(),
+        gateway: gateway,
         saved: Saved.unpaired(),
         width: 1300,
         height: 812,
       );
-      await openPairingLink(tester);
-      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
       final wideToast = tester.getRect(
@@ -1019,9 +739,7 @@ void main() {
       final container = await pumpApp(tester, gateway: gateway, saved: saved);
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
-      await openPairingLink(tester);
-      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       await tester.pumpAndSettle();
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       expect(saved.secrets.values[deviceTokenKey], 'new-token');
@@ -1075,9 +793,7 @@ void main() {
       expect(notifications.overlayPages, 0);
       expect(notifications.settingsOpened, 0);
 
-      await openPairingLink(tester);
-      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       await tester.pumpAndSettle();
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       expect(_path(container), '/chat');
@@ -1119,7 +835,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(_path(container), '/calendar');
-      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
     });
 
     appTest('Web is never parked on pairing while offline', (tester) async {
@@ -1139,20 +855,18 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(_path(container), '/chat');
-      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
       expect(find.byType(WelcomeScreen), findsNothing);
     });
 
     appTest('a new pairing that goes offline keeps its controls and retries', (
       tester,
     ) async {
-      final gateway = _FailSecondCapabilitiesGateway();
+      final gateway = _FailCapabilitiesGateway();
       final saved = Saved.unpaired();
       final container = await pumpApp(tester, gateway: gateway, saved: saved);
       expect(_path(container), '/pair');
-      await openPairingLink(tester);
-      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       await _pumpUntil(
         tester,
         () =>
@@ -1160,25 +874,21 @@ void main() {
       );
       expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
       expect(_path(container), '/pair');
-      expect(find.byKey(const Key('pairing-status')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-v2-status')), findsOneWidget);
       expect(find.text('The Gateway could not be reached.'), findsOneWidget);
-      final retry = find.byKey(const Key('pairing-retry'));
+      final retry = find.byKey(const Key('pairing-v2-retry'));
       expect(retry, findsOneWidget);
       expect(tester.widget(retry), isA<FilledButton>());
-      expect(find.byKey(const Key('pairing-submit')), findsNothing);
-      expect(
-        find.byKey(const Key('pairing-link'), skipOffstage: false),
-        findsNothing,
-      );
+      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
       expect(container.read(pairingSuccessProvider), isFalse);
       expect(find.byKey(const Key('pairing-success')), findsNothing);
       expect(saved.secrets.values[deviceTokenKey], 'new-token');
-      expect(gateway.calls, 2);
+      expect(gateway.calls, 1);
 
       gateway.failConnection = false;
       await tester.tap(retry);
       await tester.pumpAndSettle();
-      expect(gateway.calls, 3);
+      expect(gateway.calls, 2);
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       expect(container.read(pairingSuccessProvider), isTrue);
       expect(_path(container), '/chat');

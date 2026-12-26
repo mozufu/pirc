@@ -16,7 +16,6 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 
-const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 final _now = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
 
@@ -60,7 +59,7 @@ void _expectPairingSuccessToast(WidgetTester tester) {
   expect(toast.diameter, 24);
 }
 
-/// One Gateway covering the v1 capability states and the v2 request states.
+/// One Gateway covering the capability and the pairing request states.
 class _Gateway extends FakeGateway {
   _Gateway() {
     json['POST /api/pairing/requests'] = (request) {
@@ -286,18 +285,11 @@ void main() {
     );
     final before = tester.element(_avatar);
 
-    await openPairingLink(tester);
-    await tester.enterText(find.byKey(const Key('pairing-link')), 'not-a-link');
-    await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
+    await tester.enterText(_v2Address, 'not-an-address');
+    await _tapVisible(tester, _v2Start);
     await tester.pumpAndSettle();
     expect(_mood(tester), OnboardingMood.failed);
     expect(find.byType(OnboardingAvatar), findsOneWidget);
-    expect(identical(before, tester.element(_avatar)), isTrue);
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
-
-    await _tapVisible(tester, find.byKey(const Key('pairing-mode-toggle')));
-    await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.idle);
     expect(identical(before, tester.element(_avatar)), isTrue);
     expect(tester.getRect(_avatar).size, const Size(64, 64));
     expect(
@@ -348,32 +340,6 @@ void main() {
     expect(submitRect.right, lessThanOrEqualTo(375));
   });
 
-  appTest('v1 maps idle, invalid and unreachable to failed with input '
-      'preserved', (tester) async {
-    final gateway = _Gateway();
-    await _pumpPairing(tester, gateway);
-    expect(_mood(tester), OnboardingMood.idle);
-
-    await openPairingLink(tester);
-    expect(_mood(tester), OnboardingMood.idle);
-    final field = find.byKey(const Key('pairing-link'));
-    await tester.enterText(field, 'https://gateway.test/pair');
-    await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
-    await tester.pumpAndSettle();
-    _expectFailed(tester, 'This is not a pairing link.');
-    expect(
-      tester.widget<TextField>(field).controller!.text,
-      'https://gateway.test/pair',
-    );
-
-    gateway.sendError = const TransportException('down');
-    await tester.enterText(field, _link);
-    await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
-    await tester.pumpAndSettle();
-    _expectFailed(tester, 'The Gateway could not be reached.');
-    expect(tester.widget<TextField>(field).controller!.text, _link);
-  });
-
   appTest('an invalid scan or scan failure maps to failed and a cancelled '
       'scan returns to idle', (tester) async {
     final gateway = _Gateway();
@@ -387,19 +353,13 @@ void main() {
     final scan = find.byKey(const Key('pairing-scan'));
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
-    _expectFailed(
-      tester,
-      'This QR code is not a pairing link or a Gateway address.',
-    );
+    _expectFailed(tester, 'This QR code is not a Gateway address.');
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
     expect(scanner.scans, 2);
     expect(_mood(tester), OnboardingMood.idle);
-    expect(
-      find.text('This QR code is not a pairing link or a Gateway address.'),
-      findsNothing,
-    );
+    expect(find.text('This QR code is not a Gateway address.'), findsNothing);
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
@@ -410,50 +370,9 @@ void main() {
     expect(gateway.requests, isEmpty);
   });
 
-  appTest('deep link confirmation awaits, checking is thinking, and success '
-      'waits for online and uses the existing toast', (tester) async {
-    final hold = Completer<void>();
-    final gateway = _Gateway()..holds[1] = hold;
-    final saved = Saved.unpaired();
-    final handle = tester.ensureSemantics();
-    final container = await _pumpPairing(
-      tester,
-      gateway,
-      saved: saved,
-      links: FakeAppLinks(initial: _link),
-    );
-    expect(_mood(tester), OnboardingMood.awaiting);
-    expect(
-      find.text(
-        'A pairing link for gateway.test was opened. Tap Pair to use it.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.textContaining('new-token'), findsNothing);
-    expect(find.bySemanticsLabel(RegExp('new-token')), findsNothing);
-    expect(gateway.requests, isEmpty);
-    expect(saved.secrets.values, isEmpty);
-    final before = tester.element(_avatar);
-
-    await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
-    await _pumpUntil(tester, () => gateway.capabilitiesCalls == 1);
-    await tester.pump();
-    expect(_mood(tester), OnboardingMood.thinking);
-    expect(identical(before, tester.element(_avatar)), isTrue);
-    expect(find.text('Checking…'), findsOneWidget);
-    expect(find.byKey(const Key('pairing-success')), findsNothing);
-    expect(saved.secrets.values, isEmpty);
-
-    hold.complete();
-    await tester.pumpAndSettle();
-    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
-    _expectPairingSuccessToast(tester);
-    handle.dispose();
-  });
-
-  appTest('an expired pairing maps to failed and keeps its notice, while a '
-      'pending deep-link confirmation is awaiting', (tester) async {
+  appTest('an expired pairing maps to failed and keeps its notice', (
+    tester,
+  ) async {
     await _pumpPairing(
       tester,
       _Gateway()..refuseCapabilities = true,
@@ -461,25 +380,6 @@ void main() {
     );
     _expectFailed(tester, 'Pairing expired; your settings are kept.');
     expect(find.byKey(const Key('pairing-expired')), findsOneWidget);
-    await disposeApp(tester);
-
-    final gateway = _Gateway()..refuseCapabilities = true;
-    final links = FakeAppLinks();
-    await _pumpPairing(tester, gateway, saved: Saved(), links: links);
-    expect(_mood(tester), OnboardingMood.failed);
-    links.push(_link);
-    await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.awaiting);
-    expect(
-      find.text('Pairing expired; your settings are kept.'),
-      findsOneWidget,
-    );
-    expect(
-      find.text(
-        'A pairing link for gateway.test was opened. Tap Pair to use it.',
-      ),
-      findsOneWidget,
-    );
   });
 
   appTest('v2 address maps scan and validation errors to failed and recovers '
@@ -495,10 +395,7 @@ void main() {
     final scan = find.byKey(const Key('pairing-scan'));
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
-    _expectFailed(
-      tester,
-      'This QR code is not a pairing link or a Gateway address.',
-    );
+    _expectFailed(tester, 'This QR code is not a Gateway address.');
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
@@ -507,10 +404,7 @@ void main() {
       tester.widget<TextField>(_v2Address).controller!.text,
       'https://other.test',
     );
-    expect(
-      find.text('This QR code is not a pairing link or a Gateway address.'),
-      findsNothing,
-    );
+    expect(find.text('This QR code is not a Gateway address.'), findsNothing);
 
     await tester.enterText(_v2Name, '');
     await tester.enterText(_v2Address, 'https://gateway.test');
@@ -731,40 +625,16 @@ void main() {
     _expectPairingSuccessToast(tester);
   });
 
-  appTest('saved v1 credentials map offline to failed with retry and success '
-      'only after online', (tester) async {
-    final gateway = _Gateway()
-      ..failCapabilities = true
-      ..failFrom = 2;
-    await _pumpPairing(tester, gateway);
-    await openPairingLink(tester);
-    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
-    await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
-    await tester.pumpAndSettle();
-    expect(gateway.capabilitiesCalls, 2);
-    _expectFailed(tester, 'The Gateway could not be reached.');
-    final retry = find.byKey(const Key('pairing-retry'));
-    expect(tester.widget(retry), isA<FilledButton>());
-    expect(find.byKey(const Key('pairing-success')), findsNothing);
-
-    gateway.failCapabilities = false;
-    await _tapVisible(tester, retry);
-    await tester.pumpAndSettle();
-    expect(gateway.capabilitiesCalls, 3);
-    _expectPairingSuccessToast(tester);
-  });
-
   appTest('default full motion renders awaiting and thinking with bounded '
       'pumps and never reports premature success', (tester) async {
     final hold = Completer<void>();
-    final gateway = _Gateway()..holds[1] = hold;
-    final links = FakeAppLinks();
+    final gateway = _Gateway();
     final saved = Saved.unpaired();
     final container = await _pumpPairing(
       tester,
       gateway,
       saved: saved,
-      links: links,
+      v2: true,
       reduceMotion: false,
       settle: false,
     );
@@ -779,16 +649,8 @@ void main() {
     );
     final before = tester.element(_avatar);
 
-    links.push(_link);
-    await _pumpUntil(
-      tester,
-      () => find
-          .text(
-            'A pairing link for gateway.test was opened. Tap Pair to use it.',
-          )
-          .evaluate()
-          .isNotEmpty,
-    );
+    await _startV2(tester);
+    await _pumpUntil(tester, () => _v2Code.evaluate().isNotEmpty);
     expect(_mood(tester), OnboardingMood.awaiting);
     expect(identical(before, tester.element(_avatar)), isTrue);
     for (var i = 0; i < 4; i++) {
@@ -798,9 +660,10 @@ void main() {
     expect(_mood(tester), OnboardingMood.awaiting);
     expect(find.byKey(const Key('pairing-success')), findsNothing);
 
-    await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
-    await _pumpUntil(tester, () => gateway.capabilitiesCalls == 1);
-    await tester.pump();
+    gateway
+      ..status = 'approved'
+      ..holdClaim = hold;
+    await _sendCode(tester, '123456', settle: false);
     expect(_mood(tester), OnboardingMood.thinking);
     expect(identical(before, tester.element(_avatar)), isTrue);
     expect(find.text('Checking…'), findsOneWidget);
@@ -821,7 +684,7 @@ void main() {
       tester,
       () => find.byKey(const Key('pairing-success')).evaluate().isNotEmpty,
     );
-    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+    expect(saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
     _expectPairingSuccessToast(tester);
     expect(tester.takeException(), isNull);
   });

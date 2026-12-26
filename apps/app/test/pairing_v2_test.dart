@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
-import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
@@ -20,8 +19,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 
-const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
-const _otherLink = 'pirc://pair?url=https%3A%2F%2Fother.test&token=other-token';
 final _start = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
 
@@ -223,8 +220,6 @@ void main() {
         _android ? findsNothing : findsOneWidget,
       );
       expect(find.byType(FilledButton), findsOneWidget);
-      expect(find.byKey(const Key('pairing-link')), findsNothing);
-      expect(find.text('Use a pairing link'), findsOneWidget);
       // With a scanner it is the primary action and the fields wait for it
       // or for manual entry; without one they are shown.
       final address = find.byKey(const Key('pairing-v2-address'));
@@ -310,39 +305,6 @@ void main() {
       );
       expect(tester.widget<TextField>(name).controller!.text, 'My phone');
     });
-
-    appTest('the pairing link is a second path, and back', (tester) async {
-      await pumpApp(
-        tester,
-        gateway: FakeGateway(),
-        saved: Saved.unpaired(),
-        width: 420,
-        scanner: _android ? FakeScanner() : null,
-      );
-      final toggle = find.byKey(const Key('pairing-mode-toggle'));
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      // The link field is there at once, with Pair as the primary action.
-      final link = find.byKey(const Key('pairing-link'));
-      expect(link, findsOneWidget);
-      expect(
-        tester.widget(find.byKey(const Key('pairing-submit'))),
-        isA<FilledButton>(),
-      );
-      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
-      expect(
-        find.descendant(of: toggle, matching: find.text('Pair with a browser')),
-        findsOneWidget,
-      );
-      await tester.enterText(link, 'typed link');
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(link, findsNothing);
-      expect(find.text('Use a pairing link'), findsOneWidget);
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(find.text('typed link'), findsOneWidget);
-    }, variant: _hosts);
 
     appTest('waits, is approved, and pairs with the code', (tester) async {
       final p = _Pairing();
@@ -637,9 +599,7 @@ void main() {
       expect(p.claims.length, claimsBefore);
     }, variant: _hosts);
 
-    appTest('a runtime link during claiming keeps the current request', (
-      tester,
-    ) async {
+    appTest('a second press of Pair sends the code once', (tester) async {
       final p = _Pairing();
       final container = await p.pump(tester);
       await p.begin(tester);
@@ -654,13 +614,15 @@ void main() {
       expect(container.read(pairingV2Provider).phase, PairingV2Phase.claiming);
       expect(find.text('Checking…'), findsWidgets);
 
-      p.links.push(_otherLink);
-      await tester.pump();
+      Iterable<ApiRequest> withCode() =>
+          p.claims.where((r) => (r.json! as Map).containsKey('code'));
+      final claim = find.byKey(const Key('pairing-v2-claim'));
+      expect(tester.widget<FilledButton>(claim).onPressed, isNull);
+      await tester.tap(claim);
+      unawaited(container.read(pairingV2Provider.notifier).claim('123456'));
       await tester.pump();
       expect(container.read(pairingV2Provider).phase, PairingV2Phase.claiming);
-      expect(find.textContaining('other.test'), findsNothing);
-      expect(container.read(pairLinkInboxProvider), isNull);
-      expect(p.created, hasLength(1));
+      expect(withCode(), hasLength(1));
 
       p.hold!.complete();
       await tester.pumpAndSettle();
@@ -670,23 +632,6 @@ void main() {
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       expect(container.read(routerProvider).state.uri.path, '/chat');
       expect(p.created, hasLength(1));
-    }, variant: _hosts);
-
-    appTest('an invalid runtime link does not reset an active request', (
-      tester,
-    ) async {
-      final p = _Pairing();
-      final container = await p.pump(tester);
-      await p.begin(tester);
-      expect(container.read(pairingV2Provider).phase, PairingV2Phase.waiting);
-      p.links.push('not-a-link');
-      await tester.pump();
-      await tester.pump();
-      expect(container.read(pairingV2Provider).phase, PairingV2Phase.waiting);
-      expect(find.byKey(const Key('pairing-v2-waiting')), findsOneWidget);
-      expect(find.byKey(const Key('pairing-v2-address')), findsNothing);
-      expect(p.created, hasLength(1));
-      expect(container.read(pairLinkInboxProvider), isNull);
     }, variant: _hosts);
 
     appTest('a browser that cannot open leaves the address to open', (
@@ -848,6 +793,23 @@ void main() {
       }, variant: _hosts);
     }
 
+    test('a Gateway address is an origin and nothing more', () {
+      for (final text in ['https://gateway.test', ' https://gateway.test/ ']) {
+        expect(gatewayOrigin(text), Uri.parse('https://gateway.test/'));
+      }
+      for (final text in [
+        '',
+        'gateway.test',
+        'ftp://gateway.test',
+        'https://gateway.test/api',
+        'https://gateway.test/?a=b',
+        'https://gateway.test/#a',
+        'https://u:p@gateway.test',
+      ]) {
+        expect(gatewayOrigin(text), isNull, reason: text);
+      }
+    });
+
     test('approval addresses stay on the Gateway', () {
       final gateway = Uri.parse('https://gateway.test/');
       expect(
@@ -968,42 +930,6 @@ void main() {
   });
 
   group('scanner', () {
-    appTest('a scanned v1 link waits for Pair, as an opened one', (
-      tester,
-    ) async {
-      final handle = tester.ensureSemantics();
-      final gateway = FakeGateway();
-      final saved = Saved.unpaired();
-      final scanner = FakeScanner([_link]);
-      await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        scanner: scanner,
-        reduceMotion: true,
-      );
-      await tester.tap(find.byKey(const Key('pairing-scan')));
-      await tester.pumpAndSettle();
-      expect(scanner.scans, 1);
-      // It shows only the Gateway host; nothing is sent or shown as a token.
-      expect(find.text(_link), findsNothing);
-      expect(find.textContaining('new-token'), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('new-token')), findsNothing);
-      expect(
-        find.text(
-          'A pairing link for gateway.test was scanned. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
-      await tester.pumpAndSettle();
-      expect(saved.secrets.values[deviceTokenKey], 'new-token');
-      expect(find.text('Pair this device'), findsNothing);
-      handle.dispose();
-    });
-
     appTest('a scanned address fills the pairing v2 address', (tester) async {
       final p = _Pairing();
       await p.pump(tester, scanner: FakeScanner(['https://other.test']));
@@ -1022,27 +948,13 @@ void main() {
       expect(p.saved.secrets.values, isEmpty);
     });
 
-    appTest('an address scanned over a link drops the link', (tester) async {
-      final p = _Pairing();
-      await p.pump(tester, scanner: FakeScanner([_link, 'https://other.test']));
-      await tester.tap(find.byKey(const Key('pairing-scan')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('pairing-scan')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('was scanned'), findsNothing);
-      expect(find.byKey(const Key('pairing-link')), findsOneWidget);
-    });
-
     appTest('other codes, a closed scanner and failures', (tester) async {
       final gateway = FakeGateway();
       final saved = Saved.unpaired();
       final scanner = FakeScanner([
         'hello',
         'https://gateway.test/api',
+        'pirc://other?url=https%3A%2F%2Fgateway.test&token=secret',
         null,
         const ScanFailure('SCAN_UNSUPPORTED'),
         const ScanFailure('SCAN_DOWNLOADING'),
@@ -1054,11 +966,14 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      const other = 'This QR code is not a pairing link or a Gateway address.';
+      const other = 'This QR code is not a Gateway address.';
       await scan();
       expect(find.text(other), findsOneWidget);
       await scan();
       expect(find.text(other), findsOneWidget);
+      await scan();
+      expect(find.text(other), findsOneWidget);
+      expect(find.textContaining('secret'), findsNothing);
       await scan();
       expect(find.text(other), findsNothing);
       await scan();
@@ -1087,75 +1002,6 @@ void main() {
     appTest('there is no scan button without the scanner', (tester) async {
       await pumpApp(tester, gateway: FakeGateway(), saved: Saved.unpaired());
       expect(find.byKey(const Key('pairing-scan')), findsNothing);
-    });
-  });
-
-  group('pirc://pair links', () {
-    appTest('the link that opened the app fills the page; Pair uses it', (
-      tester,
-    ) async {
-      final gateway = FakeGateway();
-      final saved = Saved.unpaired();
-      await pumpApp(
-        tester,
-        gateway: gateway,
-        saved: saved,
-        links: FakeAppLinks(initial: _link),
-        reduceMotion: true,
-      );
-      expect(find.text(_link), findsNothing);
-      expect(find.textContaining('new-token'), findsNothing);
-      expect(
-        find.text(
-          'A pairing link for gateway.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      // Nothing is sent before the user taps Pair.
-      expect(gateway.requests, isEmpty);
-      expect(saved.secrets.values, isEmpty);
-      await tester.tap(find.byKey(const Key('pairing-submit')));
-      await tester.pumpAndSettle();
-      expect(saved.secrets.values[deviceTokenKey], 'new-token');
-    });
-
-    appTest('a link while the app runs fills the page', (tester) async {
-      final links = FakeAppLinks();
-      final container = await pumpApp(
-        tester,
-        gateway: FakeGateway(),
-        saved: Saved.unpaired(),
-        links: links,
-        reduceMotion: true,
-      );
-      links.push(_link);
-      await tester.pumpAndSettle();
-      expect(find.text(_link), findsNothing);
-      expect(find.textContaining('new-token'), findsNothing);
-      expect(
-        find.text(
-          'A pairing link for gateway.test was opened. Tap Pair to use it.',
-        ),
-        findsOneWidget,
-      );
-      expect(container.read(pairLinkInboxProvider), isNull);
-    });
-
-    appTest('a paired app ignores a link', (tester) async {
-      final links = FakeAppLinks();
-      final saved = Saved();
-      final container = await pumpApp(
-        tester,
-        gateway: FakeGateway(),
-        saved: saved,
-        links: links,
-      );
-      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-      links.push(_link);
-      await tester.pumpAndSettle();
-      expect(container.read(pairLinkInboxProvider), isNull);
-      expect(find.text('Pair this device'), findsNothing);
-      expect(saved.secrets.values[deviceTokenKey], 'device-token');
     });
   });
 }

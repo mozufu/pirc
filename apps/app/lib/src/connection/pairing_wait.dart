@@ -11,7 +11,7 @@ import 'pairing_widgets.dart';
 /// is still connecting or offline. The router keeps `/pair` up until the
 /// connection is really online, so this shows meaningful feedback and, when
 /// offline, retries the saved credentials through the connection controller.
-/// It never starts a second pairing request or asks for the link again.
+/// It never starts a second pairing request.
 class PairingSavedConnection extends ConsumerWidget {
   const PairingSavedConnection({
     super.key,

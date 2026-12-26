@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
-import 'connection/pairing.dart';
 import 'first_run/first_run.dart';
 import 'me/me_screen.dart';
 import 'notifications/notification_check.dart';
@@ -115,8 +114,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     (_, _) => bumped(),
   );
   ref.listen(firstRunSeenProvider, (_, _) => bumped());
-  ref.listen(pairLinkInboxProvider, (_, _) => bumped());
-  ref.listen(pairLinkCheckedProvider, (_, _) => bumped());
   final branchObservers = <int, NavigatorObserver>{
     for (final tab in AppTab.values)
       tab.index: _BranchBackObserver(tab.index, (index, canPop) {
@@ -156,11 +153,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final web = ref.read(isWebProvider);
       final status = ref.read(connectionProvider);
       final phase = status.phase;
-      final pendingLink = ref.read(pairLinkInboxProvider) != null;
       if (firstRunNeedsWelcome(
         isWeb: web,
         seen: ref.read(firstRunSeenProvider),
-        pendingPairLink: pendingLink,
         status: status,
       )) {
         return here == welcomeLocation ? null : welcomeLocation;

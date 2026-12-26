@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
@@ -162,14 +161,10 @@ class AccessCard extends ConsumerWidget {
   }
 }
 
-/// Settings → Devices: list (`devices:read`), revoke (`devices:revoke`) and
-/// "Pair a new device" (`devices:pair`), which shows the link and its QR
-/// code one time, with the new device's lifetime. On Web the browser is the
-/// owner's session ([AccessState.browser]): no grant is asked for, and the
-/// link is made for the origin the page is served from. The link holds the
-/// device token: it lives only in the dialog that shows it and is never
-/// stored or logged. The Web page also shows how a phone pairs with a browser
-/// ([PairPhonePanel]).
+/// Settings → Devices: list (`devices:read`) and revoke (`devices:revoke`).
+/// On Web the browser is the owner's session ([AccessState.browser]): no
+/// grant is asked for, and the page also shows how a phone pairs with a
+/// browser ([PairPhonePanel]).
 class DevicesPage extends ConsumerStatefulWidget {
   const DevicesPage({super.key});
 
@@ -321,38 +316,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
           children.add(const SettingsLoading());
       }
     }
-    // On Web a phone pairs from the panel (v2). The one-time link below it
-    // (v1) stays until M11 removes it, and says how it differs.
-    final web = ref.watch(isWebProvider);
-    if (web) children.add(const PairPhonePanel());
-    if (access.covers('devices:pair')) {
-      gap();
-      children.add(
-        GroupedList(
-          children: [
-            GroupedRow(
-              leading: SettingsLeadingIcon(
-                web ? LucideIcons.link : LucideIcons.qrCode,
-              ),
-              title: l10n.devicePair,
-              wrapTitle: true,
-              subtitle: web ? l10n.devicePhoneLinkHint : null,
-              wrapSubtitle: true,
-              onTap: _blocked ? null : _pair,
-            ),
-          ],
-        ),
-      );
-    } else {
-      children.add(
-        AccessCard(
-          capabilities: const ['devices:pair', 'devices:read'],
-          reason: l10n.accessPairReason,
-          title: l10n.capabilityDevicesPair,
-          icon: LucideIcons.qrCode,
-        ),
-      );
-    }
+    if (ref.watch(isWebProvider)) children.add(const PairPhonePanel());
     return SettingsPage(title: l10n.settingsDevices, children: children);
   }
 
@@ -410,142 +374,6 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
-
-  Future<void> _pair() async {
-    if (!mounted || _blocked) return;
-    setState(() => _busy = true);
-    try {
-      final l10n = AppLocalizations.of(context);
-      final name = await showDialog<String>(
-        context: context,
-        builder: (context) => _NameDialog(title: l10n.devicePair),
-      );
-      if (name == null || name.isEmpty || !mounted) return;
-      _clearFailure();
-      final (device, token) = await DevicesApi(
-        ref.read(apiProvider)!,
-      ).pair(name);
-      if (!mounted) return;
-      // The Gateway's origin: the app's own on Web (the page's address can
-      // carry a path, a query or a fragment), the paired one on a native app.
-      final gateway = ref.read(connectionProvider).connection!.gateway;
-      final link = Uri(
-        scheme: 'pirc',
-        host: 'pair',
-        queryParameters: {'url': gateway.origin, 'token': token},
-      ).toString();
-      ref.invalidate(devicesProvider);
-      if (!mounted) return;
-      final expiresAt = device.expiresAt;
-      final expires = expiresAt > 0
-          ? l10n.deviceExpires(
-              clockTime(context, expiresAt, now: ref.read(clockProvider)()),
-            )
-          : null;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.devicePaired(device.name)),
-          content: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(l10n.devicePairOnce),
-                const SizedBox(height: 12),
-                ColoredBox(
-                  color: Colors.white,
-                  child: QrImageView(
-                    data: link,
-                    size: 220,
-                    semanticsLabel: l10n.pairLinkQr,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // Flutter Web gives a screen reader nothing of a selectable
-                // text until it is pressed, so the link is named here.
-                Semantics(
-                  container: true,
-                  label: link,
-                  excludeSemantics: true,
-                  child: SelectableText(link, key: const Key('pair-link')),
-                ),
-                if (expires != null) Text(expires),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Clipboard.setData(ClipboardData(text: link)),
-              child: Text(l10n.copy),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(l10n.done),
-            ),
-          ],
-        ),
-      );
-    } on PircException catch (error) {
-      if (!mounted) return;
-      if (ref.read(connectionProvider.notifier).report(error)) return;
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
-      final unknown = error is TransportException;
-      _fail(
-        unknown ? l10n.devicePairUnknown : l10n.devicePairFailed,
-        unknown: unknown,
-        retry: unknown ? null : _pair,
-      );
-      ref.invalidate(devicesProvider);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title});
-  final String title;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  final _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        key: const Key('device-name'),
-        controller: _name,
-        autofocus: true,
-        maxLength: 100,
-        decoration: InputDecoration(labelText: l10n.deviceName),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _name.text.trim()),
-          child: Text(l10n.devicePairAction),
-        ),
-      ],
-    );
-  }
 }
 
 /// The capabilities that exist only as part of a bound grant: a request for
@@ -553,10 +381,9 @@ class _NameDialogState extends State<_NameDialog> {
 const _boundCapabilities = {'updates:apply', 'exports:create'};
 
 /// The Web build's approval screen (`/?nativeManagement=<id>`): the device,
-/// each capability in its own words, the pairing lifetime for
-/// `devices:pair`, for a bound grant the object it is for (its kind, the
-/// summary the Gateway wrote and a short fingerprint, all as plain text), and
-/// Approve or Deny. The Gateway accepts these two calls only from a browser
+/// each capability in its own words, for a bound grant the object it is for
+/// (its kind, the summary the Gateway wrote and a short fingerprint, all as
+/// plain text), and Approve or Deny. The Gateway accepts these two calls only from a browser
 /// identity.
 class ManagementApprovalScreen extends ConsumerStatefulWidget {
   const ManagementApprovalScreen({super.key, required this.requestId});
@@ -602,7 +429,6 @@ class _ManagementApprovalScreenState
       'providers' => l10n.capabilityProviders,
       'devices:read' => l10n.capabilityDevicesRead,
       'devices:revoke' => l10n.capabilityDevicesRevoke,
-      'devices:pair' => l10n.capabilityDevicesPair,
       'updates:apply' => l10n.capabilityUpdatesApply,
       'exports:create' => l10n.capabilityExportsCreate,
       _ => c,
@@ -634,14 +460,6 @@ class _ManagementApprovalScreenState
                 ListTile(
                   leading: const Icon(LucideIcons.keyRound),
                   title: Text(capability(c)),
-                  subtitle: c == 'devices:pair' && value.pairingMaxDays != null
-                      ? Text(
-                          l10n.approvalPairingLifetime(
-                            value.pairingIdleDays ?? 0,
-                            value.pairingMaxDays!,
-                          ),
-                        )
-                      : null,
                 ),
               if (binding != null && !unreadable) ...[
                 const SizedBox(height: 12),

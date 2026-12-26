@@ -51,7 +51,7 @@ object NotificationChannels {
 
 /**
  * Signs what a notification opens, so the app follows only taps on its own notifications
- * ([MainActivity] is exported for the launcher and `pirc://pair`). The key is random per
+ * ([MainActivity] is exported for the launcher). The key is random per
  * install and never leaves this app's storage.
  */
 class TapSigner(private val prefs: SharedPreferences) {

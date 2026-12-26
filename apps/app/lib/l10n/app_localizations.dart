@@ -884,24 +884,6 @@ abstract class AppLocalizations {
   /// **'Pair this device'**
   String get pairTitle;
 
-  /// No description provided for @pairBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste the pairing link that the Gateway\'s web page shows.'**
-  String get pairBody;
-
-  /// No description provided for @pairLinkLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Pairing link'**
-  String get pairLinkLabel;
-
-  /// No description provided for @pairAction.
-  ///
-  /// In en, this message translates to:
-  /// **'Pair'**
-  String get pairAction;
-
   /// No description provided for @pairChecking.
   ///
   /// In en, this message translates to:
@@ -914,18 +896,6 @@ abstract class AppLocalizations {
   /// **'Paired'**
   String get pairPaired;
 
-  /// No description provided for @pairNotALink.
-  ///
-  /// In en, this message translates to:
-  /// **'This is not a pairing link.'**
-  String get pairNotALink;
-
-  /// No description provided for @pairTokenRefused.
-  ///
-  /// In en, this message translates to:
-  /// **'The Gateway did not accept this link. Create a new one.'**
-  String get pairTokenRefused;
-
   /// No description provided for @pairAppTooOld.
   ///
   /// In en, this message translates to:
@@ -937,12 +907,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The Gateway could not be reached.'**
   String get pairUnreachable;
-
-  /// No description provided for @pairFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Pairing failed.'**
-  String get pairFailed;
 
   /// No description provided for @offlineBanner.
   ///
@@ -2216,18 +2180,6 @@ abstract class AppLocalizations {
   /// **'Removing a device needs access to remove devices.'**
   String get deviceRevokeNeedsAccess;
 
-  /// No description provided for @devicePair.
-  ///
-  /// In en, this message translates to:
-  /// **'Pair a new device'**
-  String get devicePair;
-
-  /// No description provided for @accessPairReason.
-  ///
-  /// In en, this message translates to:
-  /// **'Pairing a new device needs a short approval from a browser.'**
-  String get accessPairReason;
-
   /// No description provided for @deviceRevokeTitle.
   ///
   /// In en, this message translates to:
@@ -2240,24 +2192,6 @@ abstract class AppLocalizations {
   /// **'It can no longer reach this Gateway until it is paired again.'**
   String get deviceRevokeBody;
 
-  /// No description provided for @devicePaired.
-  ///
-  /// In en, this message translates to:
-  /// **'{name} is ready'**
-  String devicePaired(String name);
-
-  /// No description provided for @devicePairOnce.
-  ///
-  /// In en, this message translates to:
-  /// **'This link and code are shown only once. Open the link on the new device or scan the code.'**
-  String get devicePairOnce;
-
-  /// No description provided for @deviceExpires.
-  ///
-  /// In en, this message translates to:
-  /// **'The new device works until {time} unless it is renewed.'**
-  String deviceExpires(String time);
-
   /// No description provided for @done.
   ///
   /// In en, this message translates to:
@@ -2269,12 +2203,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Device name'**
   String get deviceName;
-
-  /// No description provided for @devicePairAction.
-  ///
-  /// In en, this message translates to:
-  /// **'Pair'**
-  String get devicePairAction;
 
   /// No description provided for @capabilityProviders.
   ///
@@ -2293,12 +2221,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove paired devices'**
   String get capabilityDevicesRevoke;
-
-  /// No description provided for @capabilityDevicesPair.
-  ///
-  /// In en, this message translates to:
-  /// **'Pair new devices that can use this Gateway'**
-  String get capabilityDevicesPair;
 
   /// No description provided for @capabilityUpdatesApply.
   ///
@@ -8495,14 +8417,8 @@ abstract class AppLocalizations {
   /// No description provided for @pairNotACodeV2.
   ///
   /// In en, this message translates to:
-  /// **'This QR code is not a pairing link or a Gateway address.'**
+  /// **'This QR code is not a Gateway address.'**
   String get pairNotACodeV2;
-
-  /// No description provided for @pairLinkOpened.
-  ///
-  /// In en, this message translates to:
-  /// **'A pairing link for {gateway} was opened. Tap Pair to use it.'**
-  String pairLinkOpened(String gateway);
 
   /// No description provided for @pairExpired.
   ///
@@ -8779,12 +8695,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pairing ends on {date}. Open pirc on this phone before then, or pair again.'**
   String pairingEndsWarning(String date);
-
-  /// No description provided for @pairLinkScanned.
-  ///
-  /// In en, this message translates to:
-  /// **'A pairing link for {gateway} was scanned. Tap Pair to use it.'**
-  String pairLinkScanned(String gateway);
 
   /// No description provided for @filePickerFailed.
   ///
@@ -10220,24 +10130,6 @@ abstract class AppLocalizations {
   /// **'Quick start: pairing and first pot'**
   String get pairingHelpQuickstart;
 
-  /// No description provided for @pairingManual.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a link manually'**
-  String get pairingManual;
-
-  /// No description provided for @pairingUseBrowser.
-  ///
-  /// In en, this message translates to:
-  /// **'Pair with a browser'**
-  String get pairingUseBrowser;
-
-  /// No description provided for @pairingUseLink.
-  ///
-  /// In en, this message translates to:
-  /// **'Use a pairing link'**
-  String get pairingUseLink;
-
   /// No description provided for @pairingAddressManual.
   ///
   /// In en, this message translates to:
@@ -10958,18 +10850,6 @@ abstract class AppLocalizations {
   /// **'Not sure the device was removed. The current devices were read again.'**
   String get deviceRevokeUnknown;
 
-  /// No description provided for @devicePairFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'The new device could not be paired. Try again.'**
-  String get devicePairFailed;
-
-  /// No description provided for @devicePairUnknown.
-  ///
-  /// In en, this message translates to:
-  /// **'Not sure the new device was paired. Check the device list before trying again.'**
-  String get devicePairUnknown;
-
   /// No description provided for @updatesActionFailed.
   ///
   /// In en, this message translates to:
@@ -11509,18 +11389,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.'**
   String get devicePhoneNotHttps;
-
-  /// No description provided for @devicePhoneLinkHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Another way: a one-time link for the new device to open or scan.'**
-  String get devicePhoneLinkHint;
-
-  /// No description provided for @pairLinkQr.
-  ///
-  /// In en, this message translates to:
-  /// **'QR code of the one-time pairing link'**
-  String get pairLinkQr;
 
   /// No description provided for @claudeCodeRun.
   ///

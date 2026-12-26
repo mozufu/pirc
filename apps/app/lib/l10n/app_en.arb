@@ -280,16 +280,10 @@
   "appIconDark": "Dark",
   "appIconLight": "Light",
   "pairTitle": "Pair this device",
-  "pairBody": "Paste the pairing link that the Gateway's web page shows.",
-  "pairLinkLabel": "Pairing link",
-  "pairAction": "Pair",
   "pairChecking": "Checking…",
   "pairPaired": "Paired",
-  "pairNotALink": "This is not a pairing link.",
-  "pairTokenRefused": "The Gateway did not accept this link. Create a new one.",
   "pairAppTooOld": "This app is too old for the Gateway. Update the app.",
   "pairUnreachable": "The Gateway could not be reached.",
-  "pairFailed": "Pairing failed.",
   "offlineBanner": "Offline. What you see may be out of date.",
   "reconnecting": "Reconnecting…",
   "connNoInternet": "No internet connection",
@@ -783,8 +777,6 @@
   "devicePendingRevocationHint": "The Gateway keeps asking until the node answers. The device itself is already refused.",
   "deviceRevoke": "Remove",
   "deviceRevokeNeedsAccess": "Removing a device needs access to remove devices.",
-  "devicePair": "Pair a new device",
-  "accessPairReason": "Pairing a new device needs a short approval from a browser.",
   "deviceRevokeTitle": "Remove {name}?",
   "@deviceRevokeTitle": {
     "placeholders": {
@@ -794,30 +786,11 @@
     }
   },
   "deviceRevokeBody": "It can no longer reach this Gateway until it is paired again.",
-  "devicePaired": "{name} is ready",
-  "@devicePaired": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "devicePairOnce": "This link and code are shown only once. Open the link on the new device or scan the code.",
-  "deviceExpires": "The new device works until {time} unless it is renewed.",
-  "@deviceExpires": {
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "done": "Done",
   "deviceName": "Device name",
-  "devicePairAction": "Pair",
   "capabilityProviders": "Change model providers and their credentials",
   "capabilityDevicesRead": "See the list of paired devices",
   "capabilityDevicesRevoke": "Remove paired devices",
-  "capabilityDevicesPair": "Pair new devices that can use this Gateway",
   "capabilityUpdatesApply": "Apply the update described below",
   "capabilityExportsCreate": "Create the export described below",
   "approvalBoundUpdatePlan": "One update plan",
@@ -3052,15 +3025,7 @@
   "pairScanFailed": "The scanner could not be opened. Try again, or type it in instead.",
   "pairScanDownloading": "The scanner is still being installed. Try again in a moment.",
   "pairScanUnsupported": "This device cannot scan QR codes. Type it in instead.",
-  "pairNotACodeV2": "This QR code is not a pairing link or a Gateway address.",
-  "pairLinkOpened": "A pairing link for {gateway} was opened. Tap Pair to use it.",
-  "@pairLinkOpened": {
-    "placeholders": {
-      "gateway": {
-        "type": "String"
-      }
-    }
-  },
+  "pairNotACodeV2": "This QR code is not a Gateway address.",
   "pairExpired": "Pairing expired; your settings are kept.",
   "pairV2Body": "Give the Gateway address, typed or from a QR code. You approve this device in a browser that is signed in to the Gateway.",
   "pairV2AddressLabel": "Gateway address",
@@ -3173,14 +3138,6 @@
   "@pairingEndsWarning": {
     "placeholders": {
       "date": {
-        "type": "String"
-      }
-    }
-  },
-  "pairLinkScanned": "A pairing link for {gateway} was scanned. Tap Pair to use it.",
-  "@pairLinkScanned": {
-    "placeholders": {
-      "gateway": {
         "type": "String"
       }
     }
@@ -3945,9 +3902,6 @@
   "pairingHelpDeviceTokens": "Device tokens and the reverse proxy",
   "pairingHelpTroubleshooting": "Troubleshooting",
   "pairingHelpQuickstart": "Quick start: pairing and first pot",
-  "pairingManual": "Enter a link manually",
-  "pairingUseBrowser": "Pair with a browser",
-  "pairingUseLink": "Use a pairing link",
   "pairingAddressManual": "Enter the address manually",
   "pairingSuccess": "Paired and connected",
   "firstPotTitle": "Your first pot",
@@ -4098,8 +4052,6 @@
   "pushTargetRemoveUnknown": "Not sure the notification target was removed. The current targets were read again.",
   "deviceRevokeFailed": "The device could not be removed. The current devices are shown.",
   "deviceRevokeUnknown": "Not sure the device was removed. The current devices were read again.",
-  "devicePairFailed": "The new device could not be paired. Try again.",
-  "devicePairUnknown": "Not sure the new device was paired. Check the device list before trying again.",
   "updatesActionFailed": "The update action did not go through. Check the update state and try again.",
   "updatesOutcomeUnknown": "Not sure this reached the Gateway. The update state was read again.",
   "takeOverUnknown": "Not sure the take-over reached the Gateway. Check the work's current state; it was not taken over again.",
@@ -4331,8 +4283,6 @@
     }
   },
   "devicePhoneNotHttps": "The phone app needs HTTPS, and this page’s address is HTTP. Open the Gateway at its HTTPS address, then scan.",
-  "devicePhoneLinkHint": "Another way: a one-time link for the new device to open or scan.",
-  "pairLinkQr": "QR code of the one-time pairing link",
   "claudeCodeRun": "Run Claude Code",
   "claudeCodeRunNote": "pirc starts the Claude Code you installed and signed in to on a node.",
   "claudeCodeTerms": "Anthropic Commercial Terms",

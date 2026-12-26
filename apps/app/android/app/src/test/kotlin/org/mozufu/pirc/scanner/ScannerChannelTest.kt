@@ -59,8 +59,8 @@ class ScannerChannelTest {
         assertEquals("scanner", channel.name)
         val answer = channel.call("scan")
         assertFalse(answer.answered)
-        screen.success!!("pirc://pair?url=https%3A%2F%2Fgateway.test&token=t")
-        assertEquals("pirc://pair?url=https%3A%2F%2Fgateway.test&token=t", answer.value)
+        screen.success!!("https://gateway.test")
+        assertEquals("https://gateway.test", answer.value)
         assertEquals(1, timer.cancelled)
     }
 

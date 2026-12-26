@@ -44,8 +44,6 @@ class ManagementRequest {
     required this.serverNow,
     required this.deviceName,
     required this.capabilities,
-    this.pairingIdleDays,
-    this.pairingMaxDays,
     this.binding,
     this.verificationPath,
   });
@@ -60,8 +58,6 @@ class ManagementRequest {
       for (final c in array(field(json, 'capabilities')) ?? const [])
         if (c is String) c,
     ],
-    pairingIdleDays: number(field(field(json, 'pairing'), 'idleDays')),
-    pairingMaxDays: number(field(field(json, 'pairing'), 'maxDays')),
     binding: ManagementBinding.fromJson(field(json, 'binding')),
     verificationPath: str(field(json, 'verificationPath')),
   );
@@ -74,16 +70,12 @@ class ManagementRequest {
   final int serverNow;
   final String deviceName;
 
-  /// `providers`, `devices:read`, `devices:revoke`, `devices:pair`, and for a
-  /// bound grant `updates:apply` or `exports:create`.
+  /// `providers`, `devices:read`, `devices:revoke`, and for a bound grant
+  /// `updates:apply` or `exports:create`.
   final List<String> capabilities;
 
   /// The object a bound grant is for; null for an ordinary grant.
   final ManagementBinding? binding;
-
-  /// The lifetime of a device this grant could pair (`devices:pair`).
-  final int? pairingIdleDays;
-  final int? pairingMaxDays;
 
   /// Where a browser approves it (`/?nativeManagement=<id>`); only in the
   /// create reply.
@@ -283,15 +275,6 @@ class DevicesApi {
       DevicesOverview.fromJson(await api.get('/api/devices'));
 
   Future<List<DeviceSummary>> list() async => (await overview()).devices;
-
-  /// Pairs a new device; the token is shown once.
-  Future<(DeviceSummary, String)> pair(String name) async {
-    final reply = await api.post('/api/devices', {'name': name});
-    return (
-      DeviceSummary.fromJson(field(reply, 'device')),
-      str(field(reply, 'token')) ?? '',
-    );
-  }
 
   Future<void> revoke(String id) =>
       api.delete('/api/devices/${Uri.encodeComponent(id)}');

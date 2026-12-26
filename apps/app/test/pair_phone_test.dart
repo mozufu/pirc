@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirc_app/src/connection/pairing.dart';
+import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/platform/scanner.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/settings/pair_phone_panel.dart';
@@ -95,9 +95,8 @@ void main() {
       appTest('the code holds $address, which the app reads', (tester) async {
         await _open(tester, origin: origin);
         await _expectCode(tester, address);
-        // The app's own parser: an address, not a pairing link.
+        // The app's own parser takes it.
         expect(gatewayOrigin(address), Uri.parse('$address/'));
-        expect(PairingLink.parse(address), isNull);
         expect(
           tester
               .widget<SelectableText>(
@@ -259,15 +258,10 @@ void main() {
       );
     });
 
-    appTest('the one-time link stays, and says how it differs', (tester) async {
+    appTest('the panel is the one way to pair on the page', (tester) async {
       await _open(tester);
-      expect(find.text('Pair a new device'), findsOneWidget);
-      expect(
-        find.text(
-          'Another way: a one-time link for the new device to open or scan.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Pair a phone'), findsOneWidget);
+      expect(find.text('Pair a new device'), findsNothing);
       // The panel holds no secret and asks the Gateway for nothing of its own.
       expect(find.byType(QrImageView), findsOneWidget);
     });

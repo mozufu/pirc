@@ -2,12 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
-import '../connection/pairing.dart';
 import '../connection/storage.dart';
 import 'welcome_screen.dart';
 
@@ -15,8 +12,7 @@ import 'welcome_screen.dart';
 const welcomeLocation = '/welcome';
 
 /// Whether this session's native first-run gate is done: the user tapped Get
-/// started, an incoming pairing link skipped it, or this install already had
-/// data. This is separate from the durable [PrefKeys.firstRunSeen] marker,
+/// started, or this install already had data. This is separate from the durable [PrefKeys.firstRunSeen] marker,
 /// which is written when welcome is shown so an interrupted first launch
 /// skips it next time without leaving the current welcome screen. Web has no
 /// native gate and is always done.
@@ -45,11 +41,6 @@ class FirstRunMarker extends Notifier<bool> {
   }
 
   void _listen() {
-    // A pairing link that opens the app skips the intro even on first
-    // launch; the token still waits for an explicit Pair.
-    ref.listen(pairLinkInboxProvider, (_, link) {
-      if (link != null) completeWelcome();
-    });
     // A saved pairing that connects belongs to an existing install too.
     ref.listen(connectionProvider.select((status) => status.phase), (_, next) {
       if (next != ConnectionPhase.starting &&
@@ -61,7 +52,7 @@ class FirstRunMarker extends Notifier<bool> {
 
   /// The welcome was actually rendered. Persist the durable marker now so a
   /// force quit skips the intro next launch, while this session stays on the
-  /// welcome until Get started or a pairing link.
+  /// welcome until Get started.
   void markWelcomeShown() {
     if (_welcomeShown) return;
     _welcomeShown = true;
@@ -91,10 +82,7 @@ Future<void> persistFirstRunSeen(SharedPreferences prefs) async {
   }
 }
 
-/// The welcome route as the native gate shows it. While the platform is
-/// still offering its initial pairing link, it shows the shared progress
-/// state instead of the intro; the check is bounded and a late initial link
-/// still bypasses welcome when it arrives.
+/// The welcome route as the native gate shows it.
 class FirstRunWelcome extends ConsumerStatefulWidget {
   const FirstRunWelcome({super.key});
 
@@ -105,11 +93,6 @@ class FirstRunWelcome extends ConsumerStatefulWidget {
 class _FirstRunWelcomeState extends ConsumerState<FirstRunWelcome> {
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final checked = ref.watch(pairLinkCheckedProvider);
-    if (!checked) {
-      return LoadingOverlay(title: l10n.loadingTitle);
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(firstRunSeenProvider.notifier).markWelcomeShown();
@@ -126,11 +109,9 @@ class _FirstRunWelcomeState extends ConsumerState<FirstRunWelcome> {
 bool firstRunNeedsWelcome({
   required bool isWeb,
   required bool seen,
-  required bool pendingPairLink,
   required ConnectionStatus status,
 }) =>
     !isWeb &&
     !seen &&
-    !pendingPairLink &&
     status.phase == ConnectionPhase.unpaired &&
     !status.pairingExpired;

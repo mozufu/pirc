@@ -35,21 +35,14 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <!-- Links reach Dart through the links channel, not the Flutter router:
-                 a pairing link holds a token. -->
+            <!-- The app registers no link, and data in an intent never reaches the
+                 Flutter router. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
-            <!-- Pairing v1 links (pirc://pair?url=…&token=…); the only link the app registers. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="pirc" android:host="pair" />
-            </intent-filter>
         </activity>
         <!-- The launcher entries: one alias per icon, both for .MainActivity, which holds no
              LAUNCHER filter of its own. Dark is enabled and light is not; the app swaps them
              at run time (appicon channel) and never turns both off. Everything that opens
-             the app from inside (notifications, links) names .MainActivity, not an alias. -->
+             the app from inside (notifications) names .MainActivity, not an alias. -->
         <activity-alias
             android:name=".IconDark"
             android:targetActivity=".MainActivity"

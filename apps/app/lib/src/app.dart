@@ -11,7 +11,6 @@ import 'composer/draft_storage.dart';
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
 import 'connection/hints.dart';
-import 'connection/pairing.dart';
 import 'connection/rotation.dart';
 import 'diagnostics/diagnostics_recorder.dart';
 import 'diagnostics/startup_timings.dart';
@@ -67,11 +66,9 @@ class PircApp extends ConsumerWidget {
     // Remembers which machine each node ran on, so the drawer can still name
     // one that has gone offline, for a Gateway that does not list them (P77).
     ref.listen(seenNodesProvider, (_, _) {});
-    // Keeps the native first-run marker and its deep-link bypass active.
+    // Keeps the native first-run marker active.
     ref.watch(firstRunSeenProvider);
-    // Takes pairing links (Android) and rotates the device token when the
-    // app comes to the foreground.
-    ref.listen(pairLinkInboxProvider, (_, _) {});
+    // Rotates the device token when the app comes to the foreground.
     ref.listen(deviceLifetimeProvider, (_, _) {});
     // Follows notification taps, and tells the Kotlin background client
     // where the Gateway is (Android).

@@ -4,12 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
-import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 import 'package:pirc_client/pirc_client.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 
@@ -51,20 +48,9 @@ class _Management {
       'pendingRevocations': pending,
     };
     gateway.json['DELETE /api/devices/d1'] = (_) => reply(204);
-    gateway.json['POST /api/devices'] = (request) => reply(201, {
-      'device': {
-        'id': 'd2',
-        'name': (request.json! as Map)['name'],
-        'expiresAt': _ms(newDeviceLasts),
-      },
-      'token': 'pirc_dev_new',
-    });
   }
 
   final gateway = FakeGateway();
-
-  /// How long a device paired here works without being renewed.
-  Duration newDeviceLasts = const Duration(days: 30);
 
   /// `pendingRevocations` in the devices list.
   List<Map<String, Object?>> pending = [];
@@ -82,8 +68,6 @@ class _Management {
     'serverNow': _ms(Duration.zero),
     'deviceName': 'Pixel',
     'capabilities': capabilities,
-    if (capabilities.contains('devices:pair'))
-      'pairing': {'idleDays': 30, 'maxDays': 90},
     if (binding != null) 'binding': binding,
   };
 }
@@ -224,28 +208,6 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await tester.pumpAndSettle();
     expect(m.gateway.sent('DELETE', '/api/devices/d1'), hasLength(1));
-  });
-
-  appTest('pairing a device without devices:pair asks for it; with it, the '
-      'link and QR code show once', (tester) async {
-    final m = await _devices(tester);
-    expect(find.text('Pair a new device'), findsNothing);
-    await tester.tap(find.text('Ask for access').last);
-    await tester.pumpAndSettle();
-    expect(m.created!['capabilities'], ['devices:pair', 'devices:read']);
-    await _approve(tester, m);
-    await tester.tap(find.text('Pair a new device'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
-    await tester.tap(find.text('Pair'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tablet is ready'), findsOneWidget);
-    final link = tester
-        .widget<SelectableText>(find.byKey(const Key('pair-link')))
-        .data!;
-    final parsed = Uri.parse(link);
-    expect(parsed.queryParameters['token'], 'pirc_dev_new');
-    expect(parsed.queryParameters['url'], 'https://gateway.test');
   });
 
   appTest('an unknown device revoke only reads devices and never deletes twice', (
@@ -406,72 +368,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(m.gateway.sent('DELETE', '/api/devices/d1'), hasLength(1));
     });
-
-    appTest('a device pairing disposed while pending ignores the '
-        '${fails ? 'failure' : 'success'} safely', (tester) async {
-      final m = await _devices(tester);
-      await tester.tap(find.text('Ask for access').last);
-      await tester.pumpAndSettle();
-      await _approve(tester, m);
-      final pending = Completer<ApiResponse?>();
-      m.gateway.json.remove('POST /api/devices');
-      m.gateway.routes.insert(0, (request) {
-        if (request.method == 'POST' && request.path == '/api/devices') {
-          return pending.future;
-        }
-        return null;
-      });
-      await tester.tap(find.text('Pair a new device'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
-      await tester.tap(find.text('Pair'));
-      await tester.pump();
-      expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
-      await disposeApp(tester);
-      if (fails) {
-        pending.completeError(const TransportException('response lost'));
-      } else {
-        pending.complete(
-          reply(201, {
-            'device': {
-              'id': 'd2',
-              'name': 'Tablet',
-              'expiresAt': _ms(const Duration(days: 30)),
-            },
-            'token': 'pirc_dev_new',
-          }),
-        );
-      }
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
-    });
   }
-
-  appTest('a refused device pairing stays on the page without raw errors', (
-    tester,
-  ) async {
-    final m = await _devices(tester);
-    await tester.tap(find.text('Ask for access').last);
-    await tester.pumpAndSettle();
-    await _approve(tester, m);
-    m.gateway.json['POST /api/devices'] = (_) =>
-        apiError(400, 'invalid', 'secret raw');
-    await tester.tap(find.text('Pair a new device'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
-    await tester.tap(find.text('Pair'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('devices-error')), findsOneWidget);
-    expect(
-      find.text('The new device could not be paired. Try again.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('secret raw'), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
-    expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
-    expect(find.text('Try again'), findsOneWidget);
-  });
 
   group('the Web build', () {
     Future<_Management> openWeb(WidgetTester tester, {Saved? saved}) async {
@@ -498,10 +395,10 @@ void main() {
       expect(find.text('Ask for access'), findsNothing);
       expect(find.text('Old phone'), findsOneWidget);
       expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Pair a new device'), findsOneWidget);
+      expect(find.text('Pair a phone'), findsOneWidget);
       final access = _container.read(managementAccessProvider);
       expect(access.browser, isTrue);
-      for (final c in ['devices:read', 'devices:pair', 'devices:revoke']) {
+      for (final c in ['devices:read', 'devices:revoke']) {
         expect(access.covers(c), isTrue, reason: c);
       }
       expect(
@@ -510,74 +407,6 @@ void main() {
       );
       expect(m.gateway.configs.last.managementGrant?.call(), isNull);
     });
-
-    appTest('pairing shows the link for the page origin and its QR code '
-        'once, and keeps the token nowhere', (tester) async {
-      final saved = Saved.unpaired();
-      final m = await openWeb(tester, saved: saved);
-      await tester.tap(find.text('Pair a new device'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
-      await tester.tap(find.text('Pair'));
-      await tester.pumpAndSettle();
-      expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
-      expect(find.text('Tablet is ready'), findsOneWidget);
-      // The page has a code of its own: the address a phone scans.
-      final linkCode = find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(QrImageView),
-      );
-      expect(linkCode, findsOneWidget);
-      expect(find.textContaining('shown only once'), findsOneWidget);
-      expect(find.textContaining('works until'), findsOneWidget);
-      final link = tester
-          .widget<SelectableText>(find.byKey(const Key('pair-link')))
-          .data!;
-      final parsed = Uri.parse(link);
-      expect(parsed.scheme, 'pirc');
-      expect(parsed.host, 'pair');
-      expect(parsed.queryParameters['url'], 'https://gateway.test');
-      expect(parsed.queryParameters['token'], 'pirc_dev_new');
-      // A screen reader gets the link without a press.
-      expect(find.bySemanticsLabel(link), findsOneWidget);
-
-      // Closing the dialog drops the link; the token was never stored.
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pair-link')), findsNothing);
-      expect(linkCode, findsNothing);
-      final prefs = await SharedPreferences.getInstance();
-      for (final key in prefs.getKeys()) {
-        expect(
-          '${prefs.get(key)}',
-          isNot(contains('pirc_dev_new')),
-          reason: key,
-        );
-      }
-      expect(await saved.secrets.read(deviceTokenKey), isNull);
-    });
-
-    // The dialog's expiry lies ahead, so it is a date unless it is today.
-    for (final (day, lasts, shown) in [
-      ('today', const Duration(hours: 6), '17:00'),
-      ('on another day', const Duration(days: 30), 'Dec 25 11:00'),
-      ('in another year', const Duration(days: 60), 'Jan 24, 2027 11:00'),
-    ]) {
-      appTest('the new device works until a time $day', (tester) async {
-        final m = await openWeb(tester);
-        m.newDeviceLasts = lasts;
-        await tester.ensureVisible(find.text('Pair a new device'));
-        await tester.tap(find.text('Pair a new device'));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
-        await tester.tap(find.text('Pair'));
-        await tester.pumpAndSettle();
-        expect(
-          find.text('The new device works until $shown unless it is renewed.'),
-          findsOneWidget,
-        );
-      });
-    }
 
     appTest('a device is removed from the browser after asking', (
       tester,
@@ -592,13 +421,12 @@ void main() {
     });
   });
 
-  appTest('the native app still asks for a grant before listing or pairing', (
+  appTest('the native app still asks for a grant before listing', (
     tester,
   ) async {
     await _devices(tester);
-    expect(find.text('Ask for access'), findsWidgets);
+    expect(find.text('Ask for access'), findsOneWidget);
     expect(find.text('Old phone'), findsNothing);
-    expect(find.text('Pair a new device'), findsNothing);
     expect(_container.read(managementAccessProvider).browser, isFalse);
   });
 
@@ -630,7 +458,6 @@ void main() {
     for (final capabilities in [
       ['providers'],
       ['devices:read', 'devices:revoke'],
-      ['devices:pair'],
     ]) {
       appTest('shows ${capabilities.join(' and ')} and approves', (
         tester,
@@ -650,17 +477,10 @@ void main() {
           'providers': 'Change model providers and their credentials',
           'devices:read': 'See the list of paired devices',
           'devices:revoke': 'Remove paired devices',
-          'devices:pair': 'Pair new devices that can use this Gateway',
         };
         for (final c in capabilities) {
           expect(find.text(words[c]!), findsOneWidget);
         }
-        expect(
-          find.text(
-            'Each new device works for 30 days without use and at most 90 days.',
-          ),
-          capabilities.contains('devices:pair') ? findsOneWidget : findsNothing,
-        );
         await tester.tap(find.text('Approve'));
         await tester.pumpAndSettle();
         expect(find.text('Approved. Go back to the app.'), findsOneWidget);

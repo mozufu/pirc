@@ -40,14 +40,14 @@ const _pairingHelpIntro =
 const _pairingHelpDeviceTokens = 'Device tokens and the reverse proxy';
 const _pairingHelpTroubleshooting = 'Troubleshooting';
 const _pairingHelpQuickstart = 'Quick start: pairing and first pot';
-const _pairingErrorInvalid = 'This is not a pairing link.';
+const _pairingErrorInvalid =
+    'This is not a Gateway address, such as https://pirc.example.';
 const _pairingErrorScan =
     'The scanner could not be opened. Try again, or type it in instead.';
 const _firstPotTitle = 'Your first pot';
 const _firstPotCreate = 'Create first pot';
 
-const _pairLink = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
-const _wrongLink = 'https://gateway.test/pair';
+const _wrongAddress = 'https://gateway.test/pair';
 const _address = 'https://gateway.test';
 
 /// Optional external directory for the full size/theme matrix. When set, all
@@ -76,26 +76,11 @@ const _permanentGoldens = <String>{
   'pairing_scanner_375_dark.png',
   'pairing_scanned_address_375_light.png',
   'pairing_scanned_address_375_dark.png',
-  'pairing_link_375_light.png',
-  'pairing_link_375_dark.png',
   'pairing_keyboard_large_375_light.png',
   'pairing_keyboard_large_375_dark.png',
   'pairing_success_375_light.png',
   'pairing_success_375_dark.png',
 };
-
-class _RefusingGateway extends FakeGateway {
-  _RefusingGateway(this.status, this.code);
-
-  final int status;
-  final String code;
-
-  @override
-  Future<ApiResponse> answer(ApiRequest request) async {
-    requests.add(request);
-    return apiError(status, code);
-  }
-}
 
 /// Holds the capabilities read after the pairing token is saved, so the
 /// screen can be checked before the connection is actually online.
@@ -108,7 +93,7 @@ class _HoldConnectGateway extends FakeGateway {
     if (request.method == 'GET' && request.path == '/api/capabilities') {
       requests.add(request);
       capabilityReads++;
-      if (capabilityReads >= 2) await _release.future;
+      await _release.future;
       return reply(200, capabilities);
     }
     return super.answer(request);
@@ -392,22 +377,6 @@ void main() {
     await _capture(tester, 'pairing_manual', width, mode);
   });
 
-  _goldens('pairing_link', (tester, width, mode) async {
-    await _pump(
-      tester,
-      saved: Saved.unpaired(),
-      width: width,
-      mode: mode,
-      scanner: FakeScanner(),
-      links: FakeAppLinks(),
-    );
-    await openPairingLink(tester);
-    expect(find.byKey(const Key('pairing-link')).hitTestable(), findsOneWidget);
-    expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await _capture(tester, 'pairing_link', width, mode);
-  });
-
   _goldens('pairing_scanned_address', (tester, width, mode) async {
     final gateway = FakeGateway();
     await _pump(
@@ -487,42 +456,16 @@ void main() {
       mode: mode,
       links: FakeAppLinks(),
     );
-    await openPairingLink(tester);
-    final field = find.byKey(const Key('pairing-link'));
-    await tester.enterText(field, _wrongLink);
+    final field = find.byKey(const Key('pairing-v2-address'));
+    await tester.enterText(field, _wrongAddress);
     await tester.pump();
-    await tester.tap(find.byKey(const Key('pairing-submit')));
+    await tester.tap(find.byKey(const Key('pairing-v2-start')));
     await tester.pumpAndSettle();
     expect(find.text(_pairingErrorInvalid), findsOneWidget);
-    expect(tester.widget<TextField>(field).controller!.text, _wrongLink);
+    expect(tester.widget<TextField>(field).controller!.text, _wrongAddress);
     expect(saved.secrets.values, isEmpty);
     expect(gateway.requests, isEmpty);
     await _capture(tester, 'pairing_error_invalid', width, mode);
-  }, widths: [375]);
-
-  _goldens('pairing_error_refused', (tester, width, mode) async {
-    final saved = Saved.unpaired();
-    await _pump(
-      tester,
-      gateway: _RefusingGateway(401, 'unauthenticated'),
-      saved: saved,
-      width: width,
-      mode: mode,
-      links: FakeAppLinks(),
-    );
-    await openPairingLink(tester);
-    final field = find.byKey(const Key('pairing-link'));
-    await tester.enterText(field, _pairLink);
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('pairing-submit')));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('The Gateway did not accept this link. Create a new one.'),
-      findsOneWidget,
-    );
-    expect(tester.widget<TextField>(field).controller!.text, _pairLink);
-    expect(saved.secrets.values, isEmpty);
-    await _capture(tester, 'pairing_error_refused', width, mode);
   }, widths: [375]);
 
   _goldens('pairing_error_scan', (tester, width, mode) async {
@@ -550,31 +493,6 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     await _capture(tester, 'pairing_error_scan', width, mode);
-  }, widths: [375]);
-
-  _goldens('pairing_scanned', (tester, width, mode) async {
-    final gateway = FakeGateway();
-    final saved = Saved.unpaired();
-    final scanner = FakeScanner([_pairLink]);
-    await _pump(
-      tester,
-      gateway: gateway,
-      saved: saved,
-      width: width,
-      mode: mode,
-      scanner: scanner,
-      links: FakeAppLinks(),
-    );
-    await tester.tap(find.byKey(const Key('pairing-scan')));
-    await tester.pumpAndSettle();
-    expect(scanner.scans, 1);
-    expect(find.textContaining('was scanned'), findsOneWidget);
-    expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
-    expect(find.byKey(const Key('pairing-link')).hitTestable(), findsNothing);
-    expect(saved.secrets.values, isEmpty);
-    expect(gateway.requests, isEmpty);
-    expect(tester.takeException(), isNull);
-    await _capture(tester, 'pairing_scanned', width, mode);
   }, widths: [375]);
 
   _goldens('pairing_keyboard_large', (tester, width, mode) async {
@@ -677,11 +595,7 @@ void main() {
       container.read(startTabProvider.notifier).select('/work');
       await tester.pumpAndSettle();
 
-      await openPairingLink(tester);
-      final field = find.byKey(const Key('pairing-link'));
-      await tester.enterText(field, _pairLink);
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await pairDevice(tester, gateway);
       for (var i = 0; i < 20; i++) {
         if (container.read(connectionProvider).phase ==
             ConnectionPhase.connecting) {

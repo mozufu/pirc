@@ -23,9 +23,6 @@ void main() {
     (PairPhoneImage.ready, 1300.0, ThemeMode.dark),
     (PairPhoneImage.http, 375.0, ThemeMode.light),
     (PairPhoneImage.copied, 375.0, ThemeMode.light),
-    (PairPhoneImage.name, 375.0, ThemeMode.light),
-    (PairPhoneImage.link, 375.0, ThemeMode.light),
-    (PairPhoneImage.link, 1300.0, ThemeMode.dark),
   ]) {
     pairPhoneGolden(image, width: width, mode: mode, language: 'en');
   }

@@ -53,8 +53,8 @@ internal fun interface ScanTimer {
  * needs no camera permission; its module is installed first when it is missing.
  *
  * Errors: `SCAN_BUSY` (a scan is already open), `SCAN_TIMEOUT` (preparing took over 30
- * seconds), `SCAN_DOWNLOADING`, `SCAN_UNSUPPORTED` and `SCAN`. A scanned pairing link
- * holds a token, so the text is never logged or put in an error.
+ * seconds), `SCAN_DOWNLOADING`, `SCAN_UNSUPPORTED` and `SCAN`. Any code can be
+ * scanned, also one that holds a secret, so the text is never logged or put in an error.
  */
 class ScannerChannel internal constructor(
     private val newFlow: (onComplete: (BarcodeScanOutcome) -> Unit) -> BarcodeScanFlow,

@@ -104,7 +104,7 @@ UI-gate reference, not an acceptance record or device result; see
   **Copy** action that changes to **Copied**; if the platform refuses the
   clipboard the address stays selectable and **Copy** stays available for a
   retry. Back closes the fallback sheet first and then help. The sheet never
-  shows pairing links, tokens or secrets and has no Settings replay or
+  shows tokens or secrets and has no Settings replay or
   permission prompt.
 - **States/tests:** light/dark surface, grouped rows with external-link icons
   and docs paths, one sheet at a time above the host, narrow width, 130% text

@@ -9,7 +9,22 @@ import '../platform/links.dart';
 import '../settings/management_access.dart';
 import '../diagnostics/diagnostics.dart';
 import 'connection.dart';
-import 'pairing.dart';
+
+/// A Gateway origin: http(s), a host, no user, path, query or fragment.
+/// Null for anything else.
+Uri? gatewayOrigin(String text) {
+  final url = Uri.tryParse(text.trim());
+  if (url == null ||
+      !(url.scheme == 'https' || url.scheme == 'http') ||
+      url.host.isEmpty ||
+      url.hasQuery ||
+      url.hasFragment ||
+      url.userInfo.isNotEmpty ||
+      !(url.path.isEmpty || url.path == '/')) {
+    return null;
+  }
+  return url.replace(path: '/');
+}
 
 enum PairingV2Phase {
   /// The user types the Gateway address and the device name.

@@ -21,7 +21,6 @@ void main() {
   for (final (image, width, mode) in [
     (PairPhoneImage.ready, 375.0, ThemeMode.light),
     (PairPhoneImage.http, 375.0, ThemeMode.dark),
-    (PairPhoneImage.link, 375.0, ThemeMode.dark),
   ]) {
     pairPhoneGolden(image, width: width, mode: mode, language: 'zh-TW');
   }

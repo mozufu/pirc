@@ -15,7 +15,7 @@ const String _docsBase =
 /// Opens the styled pairing help sheet with concise prerequisites and three
 /// public GitHub deployment documents. Links open in the platform browser or
 /// Web tab; when no browser is available the sheet shows the address with a
-/// copy action. The sheet never shows pairing links, tokens or secrets.
+/// copy action. The sheet never shows tokens or secrets.
 Future<void> showPairingHelp(BuildContext context) => showPircSheet<void>(
   context,
   useRootNavigator: true,
