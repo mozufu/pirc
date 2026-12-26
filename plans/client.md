@@ -363,7 +363,7 @@ nginx and Authelia), on the official Tailscale service.
 
 The packaging part of this section was done ahead of the M11 cutover (2026-12), so
 that the release archives and the Nix package ship a Web bundle the Gateway accepts.
-Marked **done** below; the rest stays for M11.
+M11 did the rest and was closed on 2026-12-26.
 
 - **Done.** CanvasKit and fonts are self-hosted (`--no-web-resources-cdn`, font
   fallback base URL `fonts/`). The app bundles no fonts of its own, so the engine's
@@ -433,8 +433,7 @@ Marked **done** below; the rest stays for M11.
 - Web-only features: the management approval screen (`/?nativeManagement=<id>`) and
   the pairing v2 approval screen (`/?pair=<id>`), both query parameters of the page
   address; on Settings → Devices, "Pair a phone" (the QR of the Gateway address for
-  pairing v2) and "Pair a new device" (pairing v1, on the Web build since 2026-12-15
-  and removed with v1 in M11); PWA install, held to no orientation; the update
+  pairing v2, the only way to pair since M11 step 17); PWA install, held to no orientation; the update
   prompt. Links from notifications and inside the app are `#/` router locations
   (`open=`, `side=`, …); the old Web client's query keys (`/?session=`) are not
   kept, and `/` with an unknown query opens the start tab.

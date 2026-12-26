@@ -684,7 +684,8 @@ cutover and stage 3/G2 F avatar availability are dependencies, not open decision
   browser failure, retry/start again, and the Web approval page pending/approved/denied/expired; restart
   clears stale requests without duplicates. Keep existing widget keys or update tests in the same
   commit.
-- **Deep links, re-pair and success.** Initial and runtime `pirc://pair` links bypass welcome even on
+- **Deep links, re-pair and success.** (The links were removed with pairing v1 on 2026-12-26, M11
+  step 17; the rest of this item still applies.) Initial and runtime `pirc://pair` links bypass welcome even on
   first launch, show only the host confirmation and require explicit Pair; never auto-pair, send a
   request or save a token before confirmation. Keep the token confined to the pairing input/controller
   and never show it in notices, errors, semantics or logs. Keep re-pair and expired notices and distinct

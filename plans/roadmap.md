@@ -9,23 +9,23 @@ acceptance, activation.
 
 ## Status
 
-| Milestone                                                             | Design   | Code        | Acceptance | Notes                                                                                                                                                                                                        |
-| --------------------------------------------------------------------- | -------- | ----------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [M0 Unify the working tree](#m0-unify-the-working-tree)               | complete | complete    | n/a        | `e1a08db9`, `162c113b`                                                                                                                                                                                       |
-| [M1 Plans reset](#m1-plans-reset)                                     | complete | in progress |            | steps 1–3 done (`287f1152`, `a165ee7a`, retirement)                                                                                                                                                          |
-| [M2 Backend baseline](#m2-backend-baseline)                           | complete | complete    |            | 6 moved to M4; 88 conformance tests set aside until M4.11                                                                                                                                                    |
-| [M3 Usage ledger](#m3-usage-ledger)                                   | complete | complete    |            | P20; steps 1–4 done, step 5 is built with pot budgets in M4                                                                                                                                                  |
-| [M4 Pots backend](#m4-pots-backend)                                   | complete | complete    |            | steps 0–13 done; 232 conformance tests on Linux                                                                                                                                                              |
-| [M5 Client foundation](#m5-client-foundation)                         | complete | complete    |            | `f81ba7fd`…`f2fed4aa`; CI green at `02f1ad55`                                                                                                                                                                |
-| [M6 Work and settings screens](#m6-work-and-settings-screens)         | complete | complete    |            | finished after review; 12 rewritten; Memory panel removed                                                                                                                                                    |
-| [M7 Pots screens](#m7-pots-screens)                                   | complete | complete    |            | steps 0–14 done; goldens of every E screen at four widths                                                                                                                                                    |
-| [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed.                                                                                      |
-| [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                                                                                 |
-| [M10 Versions and updates](#m10-versions-and-updates)                 | complete | complete    | passed     | [updates.md](updates.md); M10A dry run passed with `v0.11.0-dev.2`; Compose and native updates tested on CI; owner passed 2026-12-18; P66/P69/P70 shipped before 0.11.0, device checks of dev.3/dev.4 in M11 |
-| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | complete |             |            | P34, P74, P75; detailed steps written 2026-12-18; owner answered the 13 questions                                                                                                                            |
-| [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                                                                                                              |
-| [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                                                                                                       |
-| [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                                                                                              |
+| Milestone                                                             | Design   | Code        | Acceptance | Notes                                                                                                                                                                                                            |
+| --------------------------------------------------------------------- | -------- | ----------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [M0 Unify the working tree](#m0-unify-the-working-tree)               | complete | complete    | n/a        | `e1a08db9`, `162c113b`                                                                                                                                                                                           |
+| [M1 Plans reset](#m1-plans-reset)                                     | complete | in progress |            | steps 1–3 done (`287f1152`, `a165ee7a`, retirement)                                                                                                                                                              |
+| [M2 Backend baseline](#m2-backend-baseline)                           | complete | complete    |            | 6 moved to M4; 88 conformance tests set aside until M4.11                                                                                                                                                        |
+| [M3 Usage ledger](#m3-usage-ledger)                                   | complete | complete    |            | P20; steps 1–4 done, step 5 is built with pot budgets in M4                                                                                                                                                      |
+| [M4 Pots backend](#m4-pots-backend)                                   | complete | complete    |            | steps 0–13 done; 232 conformance tests on Linux                                                                                                                                                                  |
+| [M5 Client foundation](#m5-client-foundation)                         | complete | complete    |            | `f81ba7fd`…`f2fed4aa`; CI green at `02f1ad55`                                                                                                                                                                    |
+| [M6 Work and settings screens](#m6-work-and-settings-screens)         | complete | complete    |            | finished after review; 12 rewritten; Memory panel removed                                                                                                                                                        |
+| [M7 Pots screens](#m7-pots-screens)                                   | complete | complete    |            | steps 0–14 done; goldens of every E screen at four widths                                                                                                                                                        |
+| [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed.                                                                                          |
+| [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                                                                                     |
+| [M10 Versions and updates](#m10-versions-and-updates)                 | complete | complete    | passed     | [updates.md](updates.md); M10A dry run passed with `v0.11.0-dev.2`; Compose and native updates tested on CI; owner passed 2026-12-18; P66/P69/P70 shipped before 0.11.0, device checks of dev.3/dev.4 in M11     |
+| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | complete | complete    | closed     | P34, P74, P75; `v0.11.0-alpha.1` published 2026-12-26; the owner accepted pairing v2 on their phone and closed M11 the same day; device checks without a record are in [Carried-over items](#carried-over-items) |
+| [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                                                                                                                  |
+| [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                                                                                                           |
+| [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                                                                                                  |
 
 **Renumbered on 2026-11-28 (P21).** M9, M10 and M13 were inserted; the former M9
 (Web and macOS cutover) is now M11, the former M10 (Embedded Tailscale) M12 and the
@@ -1574,6 +1574,12 @@ Android APK update); P74 (the owner's M11 calls); [updates.md](updates.md) (Comp
 [reverse-proxy.md](../docs/deploy/reverse-proxy.md) and
 [docker.md](../docs/deploy/docker.md).
 
+**Closed on 2026-12-26 (the owner).** The owner paired their phone with
+`0.11.0-alpha.1` through pairing v2, accepted it, and closed the milestone; step 17
+removed v1. The steps below keep the text they were planned with. The device checks of
+steps 15 and 16 that have no record are not passed: they are listed in
+[Carried-over items](#carried-over-items).
+
 **Started on 2026-12-22.** The owner accepted the M13 UI pass (gate G4), which P74
 put before M11. UI work from [app-ui-f.md](app-ui-f.md) and [polish.md](polish.md)
 may still touch the same files: the pairing screen
@@ -1624,13 +1630,13 @@ styled components, open menus and sheets in tests, both ARB files.
 | Relative URLs and remote media in messages         | done                  | Step 4; the rules are in [client.md](client.md#rendering). Tests in `pirc_render`, `web_content_test.dart` and `scripts/e2e/web-bundle.mjs`                                                                                                                                                                                                                                                                                                                                              |
 | Links in messages                                  | done                  | inert on every platform (`apps/app/test/message_links_forms_test.dart`)                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Web-only screens                                   | done (step 6)         | management approval `/?nativeManagement=` (`ManagementApprovalScreen` in `settings/devices_page.dart`) and pairing v2 approval `/?pair=` (`settings/pairing_approval.dart`), opened from the address by `router.dart`; the QR of the Gateway address on the Web Devices page (`settings/pair_phone_panel.dart`); the manifest locks no orientation and Chrome finds the page installable; Web update consent (`285e7fba`). Checked by `scripts/e2e/web-pairing.mjs` and `web-bundle.mjs` |
-| Pairing v2                                         | done (step 8)         | Gateway routes always on (`crates/pirc-gateway/src/management/pairing.rs`); the app shows v2 first (`connection/connection_screens.dart`) and v1 as a second path until step 17; macOS opens the approval page through the `links` channel of `macos/Runner`. Checked by `apps/app/test/pairing_v2_test.dart`                                                                                                                                                                            |
+| Pairing v2                                         | done (step 8)         | Gateway routes always on (`crates/pirc-gateway/src/management/pairing.rs`); the app pairs with v2 only (`connection/connection_screens.dart`; v1 removed in step 17); macOS opens the approval page through the `links` channel of `macos/Runner`. Checked by `apps/app/test/pairing_v2_test.dart`                                                                                                                                                                                       |
 | Proxy rule for the two routes without identity     | done (step 7)         | `nix/module.nix` (`exposePairingRoutes`) and `docs/deploy/reverse-proxy.md` ("Pairing routes"), reviewed by `scripts/e2e/v2-proxy-config.mjs`                                                                                                                                                                                                                                                                                                                                            |
 | `/api/hints` takes the Web client's `client=`      | done                  | `open_hints` in `crates/pirc-gateway/src/sockets.rs`, test in `crates/pirc-gateway/src/pots/tests.rs`; checked in a browser by `scripts/e2e/web-bundle.mjs`                                                                                                                                                                                                                                                                                                                              |
 | Compose with a Web service                         | done (step 9)         | `deploy/docker/compose.yaml` runs `web` on `127.0.0.1:8788` with the `pirc-web` image; `PIRC_WEB_IMAGE` in `crates/pirc-updater/src/images.rs`; accepted in CI with the updates at step 10 (2026-12-24)                                                                                                                                                                                                                                                                                  |
 | Bound `updates:apply` approval in a real browser   | built, not accepted   | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                                                                                                                                                              |
 | macOS target                                       | built in CI (step 11) | `apps/app/macos`: bundle ID `org.mozufu.pirc`, arm64, ad-hoc signing, device token in the login keychain, Dock icon and links channels. The `macos` job of `client.yml` tests, builds and uploads it. Notifications channel (step 12); no files, scanner or media channel                                                                                                                                                                                                                |
-| macOS release asset                                | built, not released   | `scripts/package-macos-app.ts`, run by `release.yml` and `client.yml`; `docs/deploy/macos-app.md` (step 13). A tagged run and check M1 are open                                                                                                                                                                                                                                                                                                                                          |
+| macOS release asset                                | released              | `scripts/package-macos-app.ts`, run by `release.yml` and `client.yml`; `docs/deploy/macos-app.md` (step 13). Published with `v0.11.0-alpha.1` (2026-12-26). Check M1 is open                                                                                                                                                                                                                                                                                                             |
 | macOS note for script-bearing HTML                 | done (step 11)        | `apps/app/lib/src/scripts_note.dart`, on every platform; `apps/app/test/scripts_note_test.dart`                                                                                                                                                                                                                                                                                                                                                                                          |
 | Notifications while macOS runs                     | done (step 12)        | `apps/app/lib/src/notifications/local_notifications.dart`, `settings/local_notifications_group.dart` and `NotificationsChannel` in `macos/Runner`; tests in `apps/app/test/local_notifications*_test.dart`. The owner's check M3 is open                                                                                                                                                                                                                                                 |
 
@@ -2291,6 +2297,14 @@ styled components, open menus and sheets in tests, both ARB files.
     choose, and step 17 follows. D1, D2, D4 and D5 need a second release: the app
     updates itself only from `0.11.0-alpha.1` on, so they wait for the pre-release after
     it and do not hold step 17. The plan before that decision follows.
+    **Done (2026-12-26).** `v0.11.0-alpha.1` is published as a pre-release (tag on
+    `abed46b1a`) and is in the release index (`2c159a18d`). D1, D2, D4 and D5 are in
+    [Carried-over items](#carried-over-items). D3,
+    read on 2026-12-26: an update is caught up 10 and 13 days after the commit
+    (`a_node_that_was_away_is_caught_up_for_fourteen_days_after_the_commit_and_then_lapsed`)
+    and has lapsed after 15
+    (`a_node_away_for_more_than_fourteen_days_is_refused_without_a_new_approval`). What
+    is left of it is in the same list.
     Moved here from M10 (2026-12-18). The owner publishes them with
     [releasing.md](../docs/development/releasing.md); an agent prepares the version
     bump and changelog commits when asked and never tags. dev.3 carries steps 1 to 14,
@@ -2344,6 +2358,11 @@ styled components, open menus and sheets in tests, both ARB files.
     (moved to `plans/archive/` when step 17 closes the milestone, as M8's was). The
     owner runs each item and writes pass, fail or not run, with the device and
     version.
+
+    **Result (2026-12-26).** The owner paired their phone with `0.11.0-alpha.1`
+    through the browser (W1, the normal path) and accepted it; no record sheet was
+    written. The other items have no record: they were not reported as failed, and
+    they are in [Carried-over items](#carried-over-items).
 
     _Web_
     - **W1 Web pairing from the phone.** A fresh Android install of dev.3 or later:
@@ -2400,6 +2419,10 @@ styled components, open menus and sheets in tests, both ARB files.
 17. **Delete pairing v1 and close.** Last, after W1, W2, M2 and C2 are recorded as
     passed on a build with steps 7 and 8 (v2 accepted on Web and on the phone,
     P74). Until then v1 keeps working.
+    **Done (2026-12-26).** The owner accepted pairing v2 on their phone and asked for
+    v1 to go; W2, M2 and C2 had no record at that time. No `API_VERSION`,
+    `NODE_PROTOCOL_VERSION` or schema change. The fresh pairing on a build without v1
+    comes with the next pre-release.
     - Gateway: remove `POST /api/devices` (`pair_device` in
       `crates/pirc-gateway/src/features.rs`) and `ManagementCapability::DevicesPair`
       (`management.rs` and its route mapping; the pairing terms of the grant view
@@ -2560,7 +2583,7 @@ that commit.
 
 - **M8 (closed)** Required physical Android acceptance A–F is recorded in the
   [checklist](archive/m8-step8-acceptance.md). Optional public-relay test G1 is not
-  recorded as passed. Cross-device Web/Android acceptance remains in M11.
+  recorded as passed. For cross-device Web/Android acceptance see the next item.
 - **M8** Pairing credential lifetime: rotation before the 30-day expiry versus
   re-pairing, with a near-expiry warning (A7); decided by pairing v2. (old README
   § Existing work 3; mobile.md § Distribution decisions)
@@ -2570,11 +2593,22 @@ that commit.
   validation warnings, which today are only logged (M6 step 14). (modes.md § Phase 3)
   Still open: the page lists the modes, but the Gateway reports no source file or
   warnings yet.
-- **M11** Answering the same question on Web and on the phone at the same time, once
-  the Flutter Web build is served (moved from M8).
-- **M11** Browser acceptance of the approval-mode picker and warning, and of project
-  deletion including recovery after a real Node disconnect; installed-PWA Web Push on
-  a real iPhone; iOS Safari keyboard and safe areas. (old README § Manual validation)
+- **M11 (closed 2026-12-26)** Device checks without a record. The text of each is in
+  [M11](#m11-web-and-macos-cutover), steps 15 and 16; none blocks a pre-release.
+  - With the pre-release after `0.11.0-alpha.1`: one fresh phone pairing on a build
+    without v1; D1 (the Android in-app update), D2 (participants on two hosts), D4
+    (the node host's updater updates itself) and D5 (Compose between real releases).
+  - D3: a test at exactly 14 days, and that the next approved plan takes a lapsed node
+    along.
+  - Web: the refusals of W1 (deny, expiry, five wrong codes), W2 (management approval),
+    W3 (Web Push delivery), W4 (the same question on Web and on the phone at once,
+    moved from M8), W5 (the approval-mode picker and its warning, and deletion while a
+    Node disconnects) and W7 (best effort on a real iPhone: installed-PWA Web Push,
+    Safari keyboard and safe areas).
+  - Compose: C1 (a fresh install by the guide), C2 (pairing through the owner's proxy)
+    and C3 (browser approval of a bound `updates:apply` grant, P48).
+  - macOS: M1 to M5 (opening the unsigned app, pairing and the keychain after a
+    restart, notifications, the Dock icon, a long conversation).
 - **M14** Linux/NixOS: a full agent session with browser on a non-container x86_64
   host at native speed, boot-time tmpfiles, bubblewrap and `/proc` privacy cases (run
   only in Linux CI) and Nix build validation (previously waived). (old README § Manual

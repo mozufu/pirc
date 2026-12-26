@@ -4,6 +4,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+### Removed
+
+- The one-time pairing link. A device pairs through a signed-in browser only: scan the QR code under **Settings → Devices → Pair a phone** or type the Gateway address, approve in the browser, then type the 6-digit code. **Pair a new device** and **Use a pairing link** are gone, and a `pirc://pair` link or its QR code from an older build no longer pairs. Devices that are already paired stay paired. For clients of the API: `POST /api/devices` and the `devices:pair` capability of a management grant no longer exist; an older app loses only **Pair a new device**.
+
 ## [0.11.0-alpha.1] - 2026-12-25
 
 ### Added
