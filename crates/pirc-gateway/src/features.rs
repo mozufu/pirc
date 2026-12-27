@@ -150,6 +150,75 @@ pub fn answer_gateway_interaction(
     session_id: &str,
     interaction_id: &str,
     user: &str,
+    client_id: &str,
+    answer: Option<Value>,
+) -> ApiResult<Option<Value>> {
+    let confirmed =
+        answer.as_ref().and_then(|answer| answer.get("confirmed")) == Some(&Value::Bool(true));
+    // Answered already by another client, or the other way: the card says so.
+    let answered_elsewhere = || -> ApiResult<()> {
+        let earlier = crate::interaction_answers::find(&app.db.lock(), session_id, interaction_id)?;
+        match earlier {
+            Some(earlier)
+                if earlier["answeredBy"] != client_id || earlier["confirmed"] != confirmed =>
+            {
+                Err(ApiError::new(
+                    409,
+                    "stale_interaction",
+                    "The question was answered already",
+                ))
+            }
+            _ => Ok(()),
+        }
+    };
+    answered_elsewhere()?;
+    let waiting = app
+        .pending_gateway_interactions(session_id, user)
+        .into_iter()
+        .find(|row| row["id"] == interaction_id);
+    let answered = answer_proposal(app, session_id, interaction_id, user, answer);
+    let Ok(Some(_)) = &answered else {
+        // Another answer may have got there while this one was on its way.
+        answered_elsewhere()?;
+        return answered;
+    };
+    if let Some(waiting) = waiting {
+        use crate::db::Store as _;
+        let conn = app.db.lock();
+        let title = waiting["request"]["title"].as_str().unwrap_or_default();
+        crate::interaction_answers::record(
+            &conn,
+            session_id,
+            interaction_id,
+            title,
+            client_id,
+            confirmed,
+        )?;
+        let session = conn.get_session(session_id)?;
+        if let Some(row) = crate::interaction_answers::find(&conn, session_id, interaction_id)? {
+            app.events.publish(
+                session_id,
+                session.runner_epoch,
+                "interaction_answered",
+                json!({
+                    "interactionId": interaction_id,
+                    "interactionEpoch": 0,
+                    "status": "answered",
+                    "answeredBy": row["answeredBy"],
+                    "resolvedAt": row["resolvedAt"],
+                    "confirmed": row["confirmed"],
+                }),
+            );
+        }
+    }
+    answered
+}
+
+fn answer_proposal(
+    app: &AppState,
+    session_id: &str,
+    interaction_id: &str,
+    user: &str,
     answer: Option<Value>,
 ) -> ApiResult<Option<Value>> {
     if let Some(answered) =

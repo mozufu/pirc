@@ -1030,6 +1030,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String approvedOn(String name) {
+    return '已在 $name 核准';
+  }
+
+  @override
+  String declinedOn(String name) {
+    return '已在 $name 拒絕';
+  }
+
+  @override
   String get questionAnswered => '已回答';
 
   @override

@@ -874,6 +874,10 @@ pub async fn snapshot(
         _ => Vec::new(),
     };
     interactions.extend(app.pending_gateway_interactions(&claimed.session.id, &identity.user));
+    interactions.extend(crate::interaction_answers::recent(
+        &app.db.lock(),
+        &claimed.session.id,
+    )?);
     body.insert("interactions".into(), Value::Array(interactions));
     body.insert("watermark".into(), json!(watermark));
     Ok(ok(Value::Object(body)))
@@ -1661,6 +1665,7 @@ pub async fn answer(
         session_id,
         &interaction_id,
         &identity.user,
+        &client_id,
         given,
     )? {
         return Ok(ok(answer));
@@ -1694,11 +1699,15 @@ pub async fn interaction_state(
 ) -> Handled {
     length_within(&interaction_id, 1, 200)?;
     let claimed = app.claim(&identity, &session_id)?;
-    // The Gateway's own confirmations are known here only while they wait.
-    let gateway = app
+    // The Gateway's own confirmations, waiting or answered.
+    let mut gateway = app
         .pending_gateway_interactions(&claimed.session.id, &identity.user)
         .into_iter()
         .find(|row| row["id"] == interaction_id.as_str());
+    if gateway.is_none() {
+        gateway =
+            crate::interaction_answers::find(&app.db.lock(), &claimed.session.id, &interaction_id)?;
+    }
     let row = match gateway {
         Some(row) => row,
         None => {

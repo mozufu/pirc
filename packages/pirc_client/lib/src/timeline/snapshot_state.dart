@@ -75,6 +75,9 @@ Interaction _interaction(Object? raw) {
     expiresAt: expiresAt,
     status: status,
     statusKnown: rawStatus != null,
+    confirmed: field(raw, 'confirmed') is bool
+        ? field(raw, 'confirmed') as bool
+        : null,
     answeredBy: answeredBy,
     resolvedAt: resolvedAt,
     relayed: relayed,

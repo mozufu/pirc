@@ -258,21 +258,23 @@ class ControlledSession {
   void restartGateway() => mirror = null;
 
   /// Tells the screen, unless its connection is down.
-  void _publish(String? clientId) {
+  void push(String type, Map<String, Object?> data) {
     final socket = gateway.socket('/api/events');
     if (socket == null || socket.closeCode != null) return;
     socket.push(<String, Object?>{
       'sessionId': 's2',
       'epoch': 1,
       'sequence': ++_sequence,
-      'type': 'control_changed',
+      'type': type,
       'timestamp': now,
-      'data': {
-        'clientId': clientId,
-        'holder': clientId == null ? null : _holder(clientId),
-      },
+      'data': data,
     });
   }
+
+  void _publish(String? clientId) => push('control_changed', {
+    'clientId': clientId,
+    'holder': clientId == null ? null : _holder(clientId),
+  });
 
   Future<void> open({double width = 1300, List overrides = const []}) async {
     container = await pumpApp(

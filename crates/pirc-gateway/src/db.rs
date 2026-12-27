@@ -668,7 +668,7 @@ fn finish_deletion(conn: &Connection, session_id: &str) -> ApiResult<()> {
         crate::log::error("session deletion must be fenced first");
         return Err(ApiError::internal());
     }
-    for table in ["commands", "leases"] {
+    for table in ["commands", "leases", "gateway_interaction_answers"] {
         conn.execute(
             &format!("DELETE FROM {table} WHERE session_id=?"),
             [session_id],

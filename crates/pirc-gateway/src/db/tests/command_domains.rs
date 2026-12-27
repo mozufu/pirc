@@ -32,7 +32,7 @@ fn open_1140() -> (tempfile::TempDir, Db) {
 }
 
 #[test]
-fn keeps_every_row_and_adds_only_the_one_table() {
+fn keeps_every_row_and_adds_only_the_new_tables() {
     let (_dir, db) = open_1140();
     let conn = db.lock();
     let version: i64 = conn
@@ -50,7 +50,11 @@ fn keeps_every_row_and_adds_only_the_one_table() {
         .filter(|(_, name, _)| !name.starts_with("sqlite_autoindex"))
         .map(|(_, name, _)| name)
         .collect();
-    assert_eq!(added, ["pot_command_domains"]);
+    // The later step adds its own table.
+    assert_eq!(
+        added,
+        ["gateway_interaction_answers", "pot_command_domains"]
+    );
     let kept: (i64, i64, i64, i64) = conn
         .query_row(
             "SELECT (SELECT count(*) FROM workspaces),(SELECT count(*) FROM sessions),

@@ -1083,6 +1083,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String approvedOn(String name) {
+    return 'Approved on $name';
+  }
+
+  @override
+  String declinedOn(String name) {
+    return 'Declined on $name';
+  }
+
+  @override
   String get questionAnswered => 'Answered';
 
   @override

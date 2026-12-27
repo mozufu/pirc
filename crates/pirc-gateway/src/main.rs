@@ -28,6 +28,7 @@ mod features;
 mod hints;
 mod http;
 mod images;
+mod interaction_answers;
 mod log;
 mod management;
 mod me;

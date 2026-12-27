@@ -138,6 +138,7 @@ fn answer(app: &AppState, chat: &OpContext, entry: &Value, confirmed: bool) {
         &chat.session.id,
         entry["interactionId"].as_str().unwrap(),
         &chat.user,
+        "web",
         Some(json!({ "confirmed": confirmed })),
     )
     .unwrap()
@@ -304,4 +305,56 @@ async fn the_list_is_bounded_and_newest_first() {
         listed[0]["sessionName"].as_str().unwrap().chars().count(),
         200
     );
+}
+
+#[tokio::test]
+async fn a_confirmation_answered_on_one_device_says_so_on_the_others() {
+    let (app, _dir) = app();
+    let chat = chat(&app, "alice", "c1");
+    propose_schedule(&app, &chat).await;
+    let [card] = &app.pending_gateway_interactions(&chat.session.id, "alice")[..] else {
+        panic!("one card in the chat")
+    };
+    let id = card["id"].as_str().unwrap().to_owned();
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let _listening = app.events.subscribe_all(Arc::new(move |event| {
+        sink.lock()
+            .unwrap()
+            .push(event.data.clone().unwrap_or_default());
+    }));
+    let answer_as = |client: &str, confirmed: bool| {
+        crate::features::answer_gateway_interaction(
+            &app,
+            &chat.session.id,
+            &id,
+            "alice",
+            client,
+            Some(json!({ "confirmed": confirmed })),
+        )
+    };
+
+    answer_as("phone", false).unwrap().unwrap();
+
+    let told = events.lock().unwrap().last().unwrap().clone();
+    assert_eq!(told["interactionId"], id.as_str());
+    assert_eq!(told["answeredBy"], "phone");
+    assert_eq!(told["confirmed"], false);
+    // A press on the other device is refused with a reason.
+    let refused = answer_as("desktop", true).unwrap_err();
+    assert_eq!((refused.status, refused.code), (409, "stale_interaction"));
+    let (status, body) = call(
+        &app,
+        "GET",
+        &format!("/api/sessions/{}/interactions/{id}", chat.session.id),
+        Some("alice"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let shown = crate::interaction_answers::recent(&app.db.lock(), &chat.session.id).unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["status"], "answered");
+    assert_eq!(shown[0]["request"]["title"], card["request"]["title"]);
 }

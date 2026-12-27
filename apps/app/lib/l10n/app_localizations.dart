@@ -1934,6 +1934,18 @@ abstract class AppLocalizations {
   /// **'Answered on {name}'**
   String answeredOnName(String name);
 
+  /// No description provided for @approvedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved on {name}'**
+  String approvedOn(String name);
+
+  /// No description provided for @declinedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Declined on {name}'**
+  String declinedOn(String name);
+
   /// No description provided for @questionAnswered.
   ///
   /// In en, this message translates to:

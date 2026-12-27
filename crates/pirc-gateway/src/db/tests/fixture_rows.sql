@@ -33,3 +33,5 @@ INSERT INTO pot_handovers (id,owner_user,from_pot_id,to_kind,proposed_by,created
 VALUES ('h','alice','p','user','pot',9,'t','m1');
 INSERT INTO pot_command_domains (owner_user,domains_json,revision,updated_at)
 VALUES ('alice','["docs.example.com"]',2,9);
+INSERT INTO gateway_interaction_answers (session_id,interaction_id,title,client_id,confirmed,answered_at)
+VALUES ('s','memory-proposal:x','Save USER memory?','web',1,9);

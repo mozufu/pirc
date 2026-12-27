@@ -330,6 +330,8 @@
   "handledElsewhere": "{title} · 已在另一台裝置處理",
   "answeredOn": "由 {name} 於 {time} 回答",
   "answeredOnName": "由 {name} 回答",
+  "approvedOn": "已在 {name} 核准",
+  "declinedOn": "已在 {name} 拒絕",
   "questionAnswered": "已回答",
   "questionOther": "其他（自行輸入答案）",
   "sessionUntitled": "新對話",

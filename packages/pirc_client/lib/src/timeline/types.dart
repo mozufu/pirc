@@ -481,6 +481,7 @@ class Interaction {
     this.statusKnown = true,
     this.answeredBy,
     this.resolvedAt,
+    this.confirmed,
     this.options = const [],
     this.multiple = false,
     this.placeholder,
@@ -518,6 +519,9 @@ class Interaction {
 
   /// When the question ended (answered, cancelled, stale or expiry).
   final int? resolvedAt;
+
+  /// Whether a confirmation was approved, where the Gateway says.
+  final bool? confirmed;
   final List<InteractionOption> options;
   final bool multiple;
   final String? placeholder;
@@ -539,6 +543,7 @@ class Interaction {
     bool? statusKnown,
     String? answeredBy,
     int? resolvedAt,
+    bool? confirmed,
   }) => Interaction(
     id: id,
     runnerEpoch: runnerEpoch,
@@ -551,6 +556,7 @@ class Interaction {
     statusKnown: statusKnown ?? this.statusKnown,
     answeredBy: answeredBy ?? this.answeredBy,
     resolvedAt: resolvedAt ?? this.resolvedAt,
+    confirmed: confirmed ?? this.confirmed,
     options: options,
     multiple: multiple,
     placeholder: placeholder,

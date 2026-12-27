@@ -274,9 +274,15 @@ class _ResolvedLine extends ConsumerWidget {
           color = colors['status.success'];
         case 'answered':
           final who = name == null || name.isEmpty ? l10n.anotherDevice : name;
-          status = time != null && time > 0
-              ? l10n.answeredOn(who, clockTime(context, time, now: watcher))
-              : l10n.answeredOnName(who);
+          status = switch (interaction.confirmed) {
+            true => l10n.approvedOn(who),
+            false => l10n.declinedOn(who),
+            null when time != null && time > 0 => l10n.answeredOn(
+              who,
+              clockTime(context, time, now: watcher),
+            ),
+            null => l10n.answeredOnName(who),
+          };
           icon = LucideIcons.monitorSmartphone;
           color = colors['text.muted'];
         case 'cancelled':

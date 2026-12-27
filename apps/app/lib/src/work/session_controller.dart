@@ -622,6 +622,9 @@ class SessionController extends Notifier<SessionView> {
               statusKnown: true,
               answeredBy: answeredBy,
               resolvedAt: resolvedAt,
+              confirmed: raw['confirmed'] is bool
+                  ? raw['confirmed'] as bool
+                  : null,
             );
           }()
         else

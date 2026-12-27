@@ -661,6 +661,22 @@
       }
     }
   },
+  "approvedOn": "Approved on {name}",
+  "@approvedOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "declinedOn": "Declined on {name}",
+  "@declinedOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "questionAnswered": "Answered",
   "questionOther": "Other (type your own answer)",
   "sessionUntitled": "New session",
