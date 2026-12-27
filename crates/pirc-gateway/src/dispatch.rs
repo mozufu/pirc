@@ -301,11 +301,21 @@ pub async fn read_progress(
             Progress::Queued
         });
     };
-    if let Some(dialogs) = snapshot["interactions"]
+    // The snapshot also lists questions that ended lately: only a pending one
+    // (or one from a Node that says no status) still waits.
+    let dialogs: Vec<Value> = snapshot["interactions"]
         .as_array()
-        .filter(|items| !items.is_empty())
-    {
-        return Ok(Progress::Waiting(dialogs.clone()));
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            item["status"]
+                .as_str()
+                .is_none_or(|status| status == "pending")
+        })
+        .cloned()
+        .collect();
+    if !dialogs.is_empty() {
+        return Ok(Progress::Waiting(dialogs));
     }
     if !over {
         return Ok(Progress::Working);
