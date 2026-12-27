@@ -3139,6 +3139,23 @@ mod runtime {
         .id
     }
 
+    fn delete(db: &crate::db::Db, pot: &str) {
+        let revision = crate::pots::store::read(&db.lock(), "alice", pot)
+            .unwrap()
+            .revision;
+        super::super::retire::retire(
+            &mut db.lock(),
+            "alice",
+            pot,
+            super::super::retire::Retire {
+                mode: super::super::retire::Mode::Delete,
+                revision,
+                targets: Vec::new(),
+            },
+        )
+        .unwrap();
+    }
+
     /// A refused delivery of a message the user stopped, or whose pot was
     /// archived meanwhile, is never sent again.
     #[tokio::test]
@@ -3186,6 +3203,54 @@ mod runtime {
                 .count();
             assert_eq!(sends, 1);
         }
+    }
+
+    /// The host of a group goes while a member's message still waits: the
+    /// member gets it.
+    #[tokio::test]
+    async fn a_waiting_member_answers_after_the_host_is_deleted() {
+        let (app, _dir, fake, host) = setup();
+        let mut input = super::input("Member");
+        input.permissions.work_locations.clear();
+        input.models.work_models.clear();
+        input.permissions.reach = super::Reach::Observe;
+        let member = super::create(&mut app.db.lock(), "alice", input)
+            .unwrap()
+            .id;
+        let group = crate::pots::threads::create_group(
+            &app.db.lock(),
+            "alice",
+            serde_json::from_value(json!({
+                "name": "Team", "hostPotId": host, "memberPotIds": [member],
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+        .id;
+        app.db
+            .lock()
+            .execute("UPDATE pots SET state='paused' WHERE id=?1", [&member])
+            .unwrap();
+        say_to_thread(&app, &group, true);
+        delete(&app.db, &host);
+        app.db
+            .lock()
+            .execute("UPDATE pots SET state='active' WHERE id=?1", [&member])
+            .unwrap();
+        runtime::check(&app, "alice", &member).await.unwrap();
+        assert!(fake.delivered.lock().unwrap().is_some());
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        runtime::check(&app, "alice", &member).await.unwrap();
+        let answered: i64 = app
+            .db
+            .lock()
+            .query_row(
+                "SELECT count(*) FROM messages WHERE author_id=?1 AND thread_id=?2",
+                rusqlite::params![member, group],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(answered, 1);
     }
 
     #[tokio::test]

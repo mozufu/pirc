@@ -345,6 +345,20 @@ pub fn retire(
             // The history keeps its look (a picture as the default creature)
             // beside its name; the pictures go with the pot.
             super::appearance::retain(&tx, owner, pot_id)?;
+            // Other pots still waiting under a root this pot started keep it:
+            // it passes to one of them instead of going with the pot.
+            tx.execute(
+                "UPDATE causal_roots SET initiator_pot=(
+                     SELECT w.pot_id FROM pot_wakes w
+                     WHERE w.causal_root=causal_roots.id AND w.pot_id<>?1
+                       AND w.state IN ('queued','delivering','delivered')
+                     ORDER BY w.created_at, w.rowid LIMIT 1)
+                 WHERE initiator_pot=?1 AND EXISTS(
+                     SELECT 1 FROM pot_wakes w
+                     WHERE w.causal_root=causal_roots.id AND w.pot_id<>?1
+                       AND w.state IN ('queued','delivering','delivered'))",
+                [pot_id],
+            )?;
             tx.execute(
                 "DELETE FROM pots WHERE id=?1 AND owner_user=?2",
                 params![pot_id, owner],
