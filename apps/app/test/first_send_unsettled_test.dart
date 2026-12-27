@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/first_send.dart';
 import 'support/harness.dart';
@@ -103,4 +104,31 @@ void main() {
       isEmpty,
     );
   });
+
+  for (final edited in ['Second', '']) {
+    appTest('after "Not sent" a restart shows what was typed last: "$edited"', (
+      tester,
+    ) async {
+      final (gateway, submissions) = _gateway();
+      submissions.faults['accept'] = (_) =>
+          apiError(409, 'update_draining', 'draining');
+      await _open(tester, gateway, Saved());
+      await pickWorkspace(tester);
+      await sendDraft(tester, 'First');
+      await tester.enterText(newConversationField, edited);
+      await tester.pumpAndSettle();
+
+      final prefs = await SharedPreferences.getInstance();
+      final saved = Saved(
+        prefs: {for (final key in prefs.getKeys()) key: prefs.get(key)!},
+      );
+      await disposeApp(tester);
+      await _open(tester, gateway, saved);
+
+      expect(
+        tester.widget<TextField>(newConversationField).controller!.text,
+        edited,
+      );
+    });
+  }
 }

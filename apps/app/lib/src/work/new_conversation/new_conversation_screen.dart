@@ -114,18 +114,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (stored != null) {
       initial = stored;
     } else {
-      final first = ref.read(firstSendProvider);
-      // The saved draft is the newer one: it may have been changed since the
-      // message the journal holds.
-      // A message still on its way shows where it was typed, also on a shared
-      // computer, which stores no draft.
-      final locked =
-          first.phase == FirstSendPhase.sending ||
-          first.phase == FirstSendPhase.uncertain ||
-          first.phase == FirstSendPhase.refused;
+      // Only what was typed: never the text of an earlier attempt, which the
+      // typed one may have replaced.
       final text =
-          ref.read(draftStorageProvider).read(newConversationDraftKey) ??
-          (locked ? first.message : '');
+          ref.read(draftStorageProvider).read(newConversationDraftKey) ?? '';
       initial = TextEditingValue(
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
