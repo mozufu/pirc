@@ -3901,10 +3901,12 @@ impl Agent {
         if signal.aborted() {
             return cancelled();
         }
-        let gate = self.hooks.before_tool(&name, raw_args.clone()).await;
-        if signal.aborted() {
-            return cancelled();
-        }
+        // Stop ends a running hook: dropping it kills its processes.
+        let gate = tokio::select! {
+            biased;
+            () = signal.cancelled() => return cancelled(),
+            gate = self.hooks.before_tool(&name, raw_args.clone()) => gate,
+        };
         let args = match gate {
             Ok(args) => args,
             Err(reason) => {
@@ -4005,10 +4007,13 @@ impl Agent {
             data.insert("args".to_owned(), Value::Object(args));
             data.insert("isError".to_owned(), json!(result.is_error));
             data.insert("output".to_owned(), json!(output));
-            let printed: Vec<String> = self
-                .hooks
-                .run(HookName::AfterTool, data, Some(&name))
-                .await
+            // The call has happened; a stop only ends the hook.
+            let ran = tokio::select! {
+                biased;
+                () = signal.cancelled() => Vec::new(),
+                ran = self.hooks.run(HookName::AfterTool, data, Some(&name)) => ran,
+            };
+            let printed: Vec<String> = ran
                 .into_iter()
                 .filter(|item| item.succeeded() && !js_trim(&item.stdout).is_empty())
                 .map(|item| js_trim(&item.stdout).to_owned())

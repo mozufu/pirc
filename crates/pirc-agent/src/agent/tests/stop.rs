@@ -435,3 +435,41 @@ async fn a_stop_before_the_agent_takes_the_message_cancels_it() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_stop_ends_a_running_tool_hook_at_once() {
+    for after_tool in [false, true] {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let workspace = dir.path().join("workspace");
+                std::fs::create_dir_all(&workspace).unwrap();
+                let mut config =
+                    crate::tools::testing::config(&workspace.display().to_string(), json!({}));
+                let slow = crate::config::HookConfig {
+                    command: "touch started; sleep 60".to_owned(),
+                    matcher: None,
+                    timeout_ms: 90_000,
+                };
+                if after_tool {
+                    config.hooks.after_tool.push(slow);
+                } else {
+                    config.hooks.before_tool.push(slow);
+                }
+                let mut run = ScriptedRun::new(vec![(vec![probe("c1")], StopReason::ToolUse)]);
+                let tool = Rc::new(BoundaryProbe::default());
+                run.tools = vec![tool.clone()];
+                let agent = run.agent(dir.path(), config);
+                *tool.agent.borrow_mut() = Rc::downgrade(&agent);
+                agent.prompt("Run it".to_owned(), Vec::new()).unwrap();
+                let started = workspace.join("started");
+                until("the hook", || started.exists()).await;
+                let stopped = std::time::Instant::now();
+                agent.abort();
+                agent.idle().await;
+                assert!(stopped.elapsed() < Duration::from_secs(1), "{after_tool}");
+                assert_eq!(tool.ran.borrow().len(), usize::from(after_tool));
+            })
+            .await;
+    }
+}
