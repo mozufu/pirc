@@ -1,6 +1,6 @@
 # 02 Queued messages are never lost
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 01
 
@@ -80,3 +80,29 @@ planned for 0.11.1.
 
 **Done when.** Widget tests for the three actions on phone and wide layouts, a golden of
 the queue in both languages, and the guides describe the buttons that exist.
+
+## Comments
+
+1. The Node stores a steer or follow-up before the agent hears of it (Node schema
+   2105, table `queued_messages`) and removes the row when the message is in the
+   conversation, cleared or refused. The snapshot lists what a gone runner still
+   held as `notSent`, and the event `not_sent_update` follows it. A new command,
+   `remove_queued`, takes one message back; `queueActions` in
+   `GET /api/capabilities` announces it. `API_VERSION` and
+   `NODE_PROTOCOL_VERSION` are unchanged. The conformance test `queued_messages`
+   covers SIGTERM and SIGKILL.
+2. The change for 01 already kept a message in the stop's `cleared` list while it
+   is admitted; a test with a held `beforePrompt` hook now covers it.
+3. The app puts back the `cleared` list of the stop's result. After a repeated or
+   unconfirmed Stop it puts back nothing.
+4. A message sent while nothing runs now follows the ones still queued. After a
+   Stop they keep waiting.
+5. Send now, Remove and Clear queue are in the dock above the composer, with the
+   list of messages that were not sent. Claude Code and Antigravity have no Send
+   now. The guides describe the buttons.
+
+The Node matches its rows to the agent's messages by their text, oldest first,
+because the agent has no id for a queued message.
+
+For the owner to check on a device: the icon buttons of the queue on a phone, and
+taking back a message that had an image after a Node restart.
