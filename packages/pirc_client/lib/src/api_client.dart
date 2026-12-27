@@ -36,15 +36,7 @@ class ApiClient {
     final watch = Stopwatch()..start();
     final ApiResponse response;
     try {
-      final reply = await transport
-          .send(request.withRequestId(id))
-          .timeout(
-            limit,
-            onTimeout: () => throw RequestTimeout(
-              '${request.method} ${request.path} took over $limit',
-              requestId: id,
-            ),
-          );
+      final reply = await _limited(request.withRequestId(id), limit);
       response = reply.withRequestId(id);
     } on TransportException catch (error, stack) {
       _report(
@@ -74,6 +66,45 @@ class ApiClient {
       }
     }
     return response;
+  }
+
+  /// [request]'s reply within [limit]. An upload may take as long as it
+  /// keeps moving: its [limit] counts from the last bytes that left.
+  Future<ApiResponse> _limited(ApiRequest request, Duration limit) {
+    RequestTimeout late() => RequestTimeout(
+      '${request.method} ${request.path} took over $limit',
+      requestId: request.requestId,
+    );
+    if (request.bytes == null) {
+      return transport
+          .send(request)
+          .timeout(limit, onTimeout: () => throw late());
+    }
+    final result = Completer<ApiResponse>();
+    Timer? idle;
+    void arm() {
+      idle?.cancel();
+      if (result.isCompleted) return;
+      idle = Timer(limit, () => result.completeError(late()));
+    }
+
+    final watched = request.withProgress((sent, total) {
+      arm();
+      if (!result.isCompleted) request.onProgress?.call(sent, total);
+    });
+    arm();
+    transport
+        .send(watched)
+        .then(
+          (reply) {
+            if (!result.isCompleted) result.complete(reply);
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!result.isCompleted) result.completeError(error, stack);
+          },
+        )
+        .whenComplete(() => idle?.cancel());
+    return result.future.whenComplete(() => idle?.cancel());
   }
 
   void _report(

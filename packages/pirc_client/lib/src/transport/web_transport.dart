@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
@@ -35,6 +36,10 @@ class WebTransport implements Transport {
     // Same origin, so the header needs no preflight and no allow list.
     final id = request.requestId ?? newRequestId();
     if (request.requestId == null) request = request.withRequestId(id);
+    // fetch reports no upload progress; XMLHttpRequest does.
+    if (request.bytes != null && request.onProgress != null) {
+      return _upload(request, id);
+    }
     final outgoing =
         http.Request(request.method, requestUri(config.baseUri, request))
           // fetch(redirect: 'error'): a redirect fails instead of being followed.
@@ -57,6 +62,54 @@ class WebTransport implements Transport {
     } on http.ClientException catch (error) {
       throw TransportException(error.message, cause: error, requestId: id);
     }
+  }
+
+  Future<ApiResponse> _upload(ApiRequest request, String id) {
+    final done = Completer<ApiResponse>();
+    final url = requestUri(config.baseUri, request).toString();
+    final xhr = web.XMLHttpRequest()
+      ..open(request.method, url)
+      ..withCredentials = true
+      ..responseType = 'arraybuffer';
+    policyHeaders(request, config).forEach(xhr.setRequestHeader);
+    final total = request.bytes!.length;
+    void fail(String reason) {
+      if (!done.isCompleted) {
+        done.completeError(TransportException(reason, requestId: id));
+      }
+    }
+
+    xhr.upload.onprogress = ((web.ProgressEvent event) {
+      request.onProgress!(event.loaded, total);
+    }).toJS;
+    xhr.onerror = ((web.Event _) => fail('upload failed')).toJS;
+    xhr.onabort = ((web.Event _) => fail('upload aborted')).toJS;
+    xhr.onload = ((web.Event _) {
+      // A redirect fails, as with fetch(redirect: 'error') above.
+      if (xhr.responseURL != url) return fail('upload was redirected');
+      final headers = <String, String>{};
+      for (final line in xhr.getAllResponseHeaders().split('\r\n')) {
+        final colon = line.indexOf(':');
+        if (colon > 0) {
+          headers[line.substring(0, colon).toLowerCase()] = line
+              .substring(colon + 1)
+              .trim();
+        }
+      }
+      final response = xhr.response;
+      done.complete(
+        ApiResponse(
+          xhr.status,
+          response == null
+              ? const []
+              : (response as JSArrayBuffer).toDart.asUint8List(),
+          headers: headers,
+          requestId: id,
+        ),
+      );
+    }).toJS;
+    xhr.send(Uint8List.fromList(request.bytes!).toJS);
+    return done.future;
   }
 
   @override

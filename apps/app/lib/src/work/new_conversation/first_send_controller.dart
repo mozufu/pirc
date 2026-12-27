@@ -53,6 +53,7 @@ class FirstSendState {
     this.acceptRequested = false,
     this.draftKept = false,
     this.held = false,
+    this.upload,
   });
 
   final FirstSendPhase phase;
@@ -83,6 +84,9 @@ class FirstSendState {
   /// The changed draft was not sent, because the earlier message could not be
   /// discarded.
   final bool held;
+
+  /// The file on its way to the Gateway, and how far it is.
+  final ({String name, int percent})? upload;
 
   Map<String, Object?> toJson() => {
     'operationId': operationId,
@@ -337,6 +341,14 @@ class FirstSendController extends Notifier<FirstSendState> {
             : null,
         submission: submission,
         attachments: {for (final a in attachments) a.id: a.bytes},
+        onProgress: (id, sent, total) {
+          if (!_isCurrent(epoch)) return;
+          final name = attachments.firstWhere((a) => a.id == id).name;
+          final upload = (name: name, percent: sent * 100 ~/ total);
+          if (state.upload != upload) {
+            state = _copy(state.phase, upload: upload);
+          }
+        },
         onSession: (sessionId) {
           if (!_isCurrent(epoch)) return;
           _journal(_copy(FirstSendPhase.sending, sessionId: sessionId));
@@ -602,7 +614,9 @@ class FirstSendController extends Notifier<FirstSendState> {
     String? sessionId,
     String? error,
     String? errorId,
+    ({String name, int percent})? upload,
   }) => FirstSendState(
+    upload: upload,
     phase: phase,
     operationId: state.operationId,
     sessionId: sessionId ?? state.sessionId,

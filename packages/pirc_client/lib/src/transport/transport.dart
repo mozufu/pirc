@@ -5,6 +5,9 @@ import 'package:meta/meta.dart';
 
 import '../observer.dart';
 
+/// [sent] of [total] bytes of a request body have left this app.
+typedef UploadProgress = void Function(int sent, int total);
+
 /// One HTTP request to the gateway. [path] is absolute (`/api/...`) and is
 /// resolved against the transport's base URI.
 @immutable
@@ -17,6 +20,7 @@ class ApiRequest {
     this.bytes,
     this.contentType,
     this.requestId,
+    this.onProgress,
   }) : assert(json == null || bytes == null);
 
   const ApiRequest.get(String path, {Map<String, String> query = const {}})
@@ -33,7 +37,14 @@ class ApiRequest {
     String path,
     List<int> bytes, {
     String contentType = 'application/octet-stream',
-  }) : this('PUT', path, bytes: bytes, contentType: contentType);
+    UploadProgress? onProgress,
+  }) : this(
+         'PUT',
+         path,
+         bytes: bytes,
+         contentType: contentType,
+         onProgress: onProgress,
+       );
 
   final String method;
   final String path;
@@ -50,6 +61,10 @@ class ApiRequest {
   /// when it sends the request, so a retry gets its own.
   final String? requestId;
 
+  /// Told how much of [bytes] has left, as it leaves. A request with a body
+  /// of bytes is limited by the time since it last moved, not by its length.
+  final UploadProgress? onProgress;
+
   /// This request as it is sent with [id].
   ApiRequest withRequestId(String id) => ApiRequest(
     method,
@@ -59,6 +74,19 @@ class ApiRequest {
     bytes: bytes,
     contentType: contentType,
     requestId: id,
+    onProgress: onProgress,
+  );
+
+  /// This request reporting to [progress].
+  ApiRequest withProgress(UploadProgress progress) => ApiRequest(
+    method,
+    path,
+    query: query,
+    json: json,
+    bytes: bytes,
+    contentType: contentType,
+    requestId: requestId,
+    onProgress: progress,
   );
 
   /// Everything except GET is state-changing and carries `X-Pirc-Request: 1`.

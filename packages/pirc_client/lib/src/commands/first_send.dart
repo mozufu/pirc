@@ -71,12 +71,14 @@ class FirstSendClient {
   Future<void> uploadAttachment(
     String operationId,
     String attachmentId,
-    List<int> bytes,
-  ) => api.json(
+    List<int> bytes, {
+    UploadProgress? onProgress,
+  }) => api.json(
     ApiRequest.putBytes(
       _path(operationId, 'attachments/${Uri.encodeComponent(attachmentId)}'),
       bytes,
       contentType: 'application/octet-stream',
+      onProgress: onProgress,
     ),
   );
 
@@ -147,6 +149,7 @@ class FirstSendClient {
     String? clientName,
     void Function()? onAccept,
     void Function(String sessionId)? onSession,
+    void Function(String attachmentId, int sent, int total)? onProgress,
   }) async {
     final prepared = await prepare(
       operationId: operationId,
@@ -164,13 +167,21 @@ class FirstSendClient {
       onAccept?.call();
     } else {
       for (final attachment in submission.attachments) {
+        // Stored by an earlier attempt of this operation.
+        if (prepared.stagedAttachmentIds.contains(attachment.id)) continue;
         final bytes = attachments[attachment.id];
         if (bytes == null) {
           throw ArgumentError('No bytes for attachment ${attachment.id}');
         }
         // Staging always takes raw bytes; the prepared manifest owns the MIME
         // type, and the Gateway refuses any other content type.
-        await uploadAttachment(operationId, attachment.id, bytes);
+        await uploadAttachment(
+          operationId,
+          attachment.id,
+          bytes,
+          onProgress: (sent, total) =>
+              onProgress?.call(attachment.id, sent, total),
+        );
       }
       onAccept?.call();
       await accept(operationId);

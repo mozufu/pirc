@@ -69,6 +69,7 @@ class ComposerState {
     this.error,
     this.errorId,
     this.refused = false,
+    this.upload,
   });
 
   final String draft;
@@ -103,6 +104,9 @@ class ComposerState {
   /// The ID of the request behind [error], when it helps.
   final String? errorId;
 
+  /// The file on its way to the Gateway, and how far it is.
+  final ({String name, int percent})? upload;
+
   /// [error] is why the work refused a message (see `refusal.dart`).
   final bool refused;
 
@@ -118,8 +122,11 @@ class ComposerState {
     String? error,
     String? errorId,
     bool? refused,
+    ({String name, int percent})? upload,
+    bool clearUpload = false,
     bool clearError = false,
   }) => ComposerState(
+    upload: clearUpload ? null : upload ?? this.upload,
     draft: draft ?? this.draft,
     when: when ?? this.when,
     attachments: attachments ?? this.attachments,
@@ -557,15 +564,31 @@ class ComposerController extends Notifier<ComposerState> {
       try {
         for (final attachment in submitted) {
           uploading = attachment;
-          final id = await SessionsApi(connection.api).upload(
-            sessionId,
-            attachment.bytes,
-            filename: attachment.name,
-            contentType: attachment.mimeType,
-          );
+          // Stored by an earlier attempt: not sent again.
+          var id = _storedUploads()[attachment.id];
+          if (id == null) {
+            id = await SessionsApi(connection.api).upload(
+              sessionId,
+              attachment.bytes,
+              filename: attachment.name,
+              contentType: attachment.mimeType,
+              onProgress: (sent, total) {
+                if (_isCurrent(generation, connection)) {
+                  _showUpload(attachment.name, sent * 100 ~/ total);
+                }
+              },
+            );
+            if (ref.mounted && _identity == identity) {
+              _drafts.setExtra(sessionId, _uploadsExtra, {
+                ..._storedUploads(),
+                attachment.id: id,
+              });
+            }
+          }
           if (!_isCurrent(generation, connection) || _stopping) return;
           uploads.add(id);
         }
+        if (state.upload != null) state = state.copyWith(clearUpload: true);
       } on PircException catch (error) {
         if (!_isCurrent(generation, connection)) return;
         // Nothing was sent: the draft and the attachments stay.
@@ -600,6 +623,9 @@ class ComposerController extends Notifier<ComposerState> {
         stillCurrent: () => _isDispatched(token, identity),
       );
       if (!_isDispatched(token, identity)) return;
+      // Settled or refused: a later send uploads anew, so that an upload the
+      // host no longer has cannot block the draft.
+      if (outcome != null) _drafts.setExtra(sessionId, _uploadsExtra, null);
       switch (outcome) {
         case CommandAccepted() || CommandDuplicate():
           left = true;
@@ -642,13 +668,30 @@ class ComposerController extends Notifier<ComposerState> {
         }
         if (owns || _isCurrent(generation, connection)) {
           _preparing = false;
-          if (state.sending || state.preparing) {
-            state = state.copyWith(sending: false, preparing: false);
+          if (state.sending || state.preparing || state.upload != null) {
+            state = state.copyWith(
+              sending: false,
+              preparing: false,
+              clearUpload: true,
+            );
           }
         }
       }
       keepAlive.close();
     }
+  }
+
+  static const _uploadsExtra = 'uploads';
+
+  /// Upload IDs of this draft's attachments the Gateway already stored.
+  Map<String, String> _storedUploads() {
+    final stored = _drafts.extra(sessionId, _uploadsExtra);
+    return stored is Map<String, String> ? stored : const {};
+  }
+
+  void _showUpload(String name, int percent) {
+    if (state.upload?.name == name && state.upload?.percent == percent) return;
+    state = state.copyWith(upload: (name: name, percent: percent));
   }
 
   /// "Stop this work". The queue Pi clears returns to the draft.

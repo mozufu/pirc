@@ -45,17 +45,24 @@ class IoTransport implements Transport {
   Future<ApiResponse> send(ApiRequest request) async {
     final id = request.requestId ?? newRequestId();
     if (request.requestId == null) request = request.withRequestId(id);
-    final outgoing =
-        http.Request(request.method, requestUri(config.baseUri, request))
-          // Credentials never cross origins: a redirect comes back as a reply.
-          ..followRedirects = false
-          ..headers.addAll(policyHeaders(request, config))
-          ..headers.addAll(await _authorization());
-    if (request.json != null) {
-      outgoing.body = jsonEncode(request.json);
-    } else if (request.bytes != null) {
-      outgoing.bodyBytes = request.bytes!;
+    final uri = requestUri(config.baseUri, request);
+    final http.BaseRequest outgoing;
+    if (request.bytes != null && request.onProgress != null) {
+      outgoing = _Upload(request.method, uri, request);
+    } else {
+      final plain = http.Request(request.method, uri);
+      if (request.json != null) {
+        plain.body = jsonEncode(request.json);
+      } else if (request.bytes != null) {
+        plain.bodyBytes = request.bytes!;
+      }
+      outgoing = plain;
     }
+    outgoing
+      // Credentials never cross origins: a redirect comes back as a reply.
+      ..followRedirects = false
+      ..headers.addAll(policyHeaders(request, config))
+      ..headers.addAll(await _authorization());
     try {
       final reply = await _client.send(outgoing);
       final body = await reply.stream.toBytes();
@@ -141,6 +148,33 @@ class IoTransport implements Transport {
 
   @override
   void close() => _client.close();
+}
+
+/// A body handed over piece by piece, as the socket takes it, so that its
+/// progress shows.
+class _Upload extends http.BaseRequest {
+  _Upload(super.method, super.url, this.request) {
+    contentLength = request.bytes!.length;
+  }
+
+  static const _piece = 16 * 1024;
+  final ApiRequest request;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_pieces());
+  }
+
+  Stream<List<int>> _pieces() async* {
+    final bytes = request.bytes!;
+    for (var start = 0; start < bytes.length; start += _piece) {
+      final end = start + _piece < bytes.length ? start + _piece : bytes.length;
+      yield bytes.sublist(start, end);
+      // Reached once the piece before it was taken.
+      request.onProgress!(end, bytes.length);
+    }
+  }
 }
 
 class _IoEventSocket implements EventSocket {

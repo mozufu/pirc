@@ -1814,6 +1814,12 @@ abstract class AppLocalizations {
   /// **'Not sent.'**
   String get firstNotSent;
 
+  /// No description provided for @uploadingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploading {name}: {percent}%'**
+  String uploadingProgress(String name, int percent);
+
   /// No description provided for @rowNotSent.
   ///
   /// In en, this message translates to:

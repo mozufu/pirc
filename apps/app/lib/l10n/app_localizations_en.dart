@@ -1005,6 +1005,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get firstNotSent => 'Not sent.';
 
   @override
+  String uploadingProgress(String name, int percent) {
+    return 'Uploading $name: $percent%';
+  }
+
+  @override
   String get rowNotSent => 'Not sent';
 
   @override

@@ -42,6 +42,7 @@ class SessionsApi {
     List<int> bytes, {
     required String filename,
     String contentType = 'application/octet-stream',
+    UploadProgress? onProgress,
   }) async {
     final reply = await api.json(
       ApiRequest(
@@ -50,6 +51,7 @@ class SessionsApi {
         query: {'filename': filename},
         bytes: bytes,
         contentType: contentType,
+        onProgress: onProgress,
       ),
     );
     return text(field(field(reply, 'upload'), 'id')) ?? '';

@@ -876,6 +876,16 @@ class _Status extends ConsumerWidget {
               textAlign: TextAlign.center,
             ),
           ),
+        if (state.upload case final upload?
+            when state.phase == FirstSendPhase.sending)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              l10n.uploadingProgress(upload.name, upload.percent),
+              style: text.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ),
         if (state.held)
           Padding(
             padding: const EdgeInsets.only(top: 8),

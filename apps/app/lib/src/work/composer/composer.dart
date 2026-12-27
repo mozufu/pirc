@@ -293,6 +293,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       error,
       errorId,
       refused,
+      upload,
     ) = ref.watch(
       composerProvider(widget.sessionId).select(
         (s) => (
@@ -305,6 +306,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
           s.error,
           s.errorId,
           s.refused,
+          s.upload,
         ),
       ),
     );
@@ -405,6 +407,17 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                     maxHeight: _pendingMaxHeight(context),
                   ),
           ),
+          if (upload != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: PircSpacing.stackXs,
+              ),
+              child: Text(
+                l10n.uploadingProgress(upload.name, upload.percent),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           if (errorText != null)
             Padding(
               padding: const EdgeInsets.symmetric(
