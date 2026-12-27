@@ -307,6 +307,8 @@ struct Pending {
     reply: oneshot::Sender<ApiResult<NodeHttpResponse>>,
     /// Present only for the Gateway's opted-in session snapshot request.
     chunks: Option<ChunkTarget>,
+    /// When the request was sent, or its last part arrived.
+    heard: tokio::time::Instant,
 }
 
 enum ChunkTarget {
@@ -878,6 +880,7 @@ impl NodeRegistry {
                     link_id,
                     reply,
                     chunks: chunked.then_some(ChunkTarget::Empty),
+                    heard: tokio::time::Instant::now(),
                 },
             );
         }
@@ -889,7 +892,22 @@ impl NodeRegistry {
             }
         }
         let _forget = Forget(self, &request_id);
-        let outcome = tokio::time::timeout(REQUEST_TIMEOUT, answer).await;
+        // A large answer comes in parts over a slow link: the limit is on the
+        // time without one, not on the whole of it.
+        let mut answer = answer;
+        let mut deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
+        let outcome = loop {
+            match tokio::time::timeout_at(deadline, &mut answer).await {
+                Ok(outcome) => break Ok(outcome),
+                Err(elapsed) => {
+                    let heard = self.lock().requests.get(&request_id).map(|p| p.heard);
+                    match heard.map(|heard| heard + REQUEST_TIMEOUT) {
+                        Some(later) if later > deadline => deadline = later,
+                        _ => break Err(elapsed),
+                    }
+                }
+            }
+        };
         match outcome {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(ApiError::new(
@@ -1594,6 +1612,8 @@ impl LinkSession {
         if !self.registered {
             return self.register(message);
         }
+        // Not only heartbeats: a large answer on a slow link holds them up.
+        self.touch(true);
         if self.update_only.is_some() {
             return self.handle_update_only(message);
         }
@@ -2098,7 +2118,6 @@ impl LinkSession {
                 app.nodes.cancel_inference(node_id, &request_id);
             }
             NodeMessage::Heartbeat { host } => {
-                self.touch(true);
                 let changed = {
                     let mut state = app.nodes.lock();
                     let changed = state
@@ -2614,6 +2633,9 @@ fn receive_response(
         };
         if pending.node_id != node_id || pending.link_id != link_id {
             return ChunkAction::Done;
+        }
+        if pending.chunks.is_some() {
+            pending.heard = tokio::time::Instant::now();
         }
         let Some(target) = pending.chunks.as_mut() else {
             return ChunkAction::Done;
@@ -3726,6 +3748,7 @@ mod tests {
                     link_id: 1,
                     reply,
                     chunks: None,
+                    heard: tokio::time::Instant::now(),
                 },
             );
         }
@@ -4267,6 +4290,7 @@ mod tests {
                 link_id,
                 reply,
                 chunks: chunked.then_some(ChunkTarget::Empty),
+                heard: tokio::time::Instant::now(),
             },
         );
         answer
@@ -4484,6 +4508,67 @@ mod tests {
             chunk_part("late", 1, 2, bytes.len() as u64, &bytes[1..]),
         );
         assert!(registry.lock().requests.is_empty());
+    }
+
+    /// 5 MB at 1 Mbit/s takes 40 s: longer than the limit on an answer, which
+    /// counts from the last part.
+    #[tokio::test(start_paused = true)]
+    async fn a_large_snapshot_over_a_slow_link_is_not_timed_out() {
+        const BYTES: usize = 5 * 1024 * 1024;
+        const PART: usize = 128 * 1024;
+        let (registry, _link, mut outbox) = link_registry(1);
+        let registry = Arc::new(registry);
+        let task = {
+            let registry = registry.clone();
+            tokio::spawn(async move {
+                registry
+                    .request_chunked(
+                        "node",
+                        NodeHttpRequest {
+                            method: pirc_protocol::HttpMethod::Get,
+                            url: "/api/sessions/s/snapshot?pircChunked=1".into(),
+                            user: "alice".into(),
+                            payload: None,
+                            body_base64: None,
+                            content_type: None,
+                        },
+                    )
+                    .await
+            })
+        };
+        let request_id = loop {
+            if let Ok(crate::ws::Outgoing::Text(text)) = outbox.try_recv() {
+                let frame: Value = serde_json::from_str(&text).unwrap();
+                break frame["requestId"].as_str().unwrap().to_owned();
+            }
+            tokio::task::yield_now().await;
+        };
+        let original = NodeHttpResponse {
+            status: 200,
+            body: Some(json!({ "history": "x".repeat(BYTES) })),
+        };
+        let bytes = serde_json::to_vec(&original).unwrap();
+        let count = bytes.len().div_ceil(PART);
+        let started = tokio::time::Instant::now();
+        for (index, part) in bytes.chunks(PART).enumerate() {
+            // What a part takes at 125,000 bytes a second.
+            tokio::time::sleep(Duration::from_secs_f64(part.len() as f64 / 125_000.0)).await;
+            receive_response(
+                &registry,
+                "node",
+                1,
+                request_id.clone(),
+                chunk_part(
+                    &request_id,
+                    index as u32,
+                    count as u32,
+                    bytes.len() as u64,
+                    part,
+                ),
+            );
+        }
+        assert!(started.elapsed() > REQUEST_TIMEOUT);
+        assert_eq!(task.await.unwrap().unwrap(), original);
     }
 
     #[tokio::test]
@@ -4734,6 +4819,7 @@ mod tests {
                     queued_base64: 0,
                     max_base64: snapshot_base64_limit(4),
                 }),
+                heard: tokio::time::Instant::now(),
             },
         );
         receive_response(

@@ -102,6 +102,8 @@ const SNAPSHOT_TOO_LARGE_MESSAGE: &str = "Response exceeds the 80 MiB snapshot c
 const SNAPSHOT_PRESSURE_MESSAGE: &str = "Too many snapshot transfers in progress; try again";
 /// Opted-in snapshot requests handled concurrently by this node.
 const SNAPSHOT_CHUNK_MAX_ACTIVE: usize = 2;
+/// Snapshot bytes in one part, unless the parts would be too many.
+const SNAPSHOT_PART_BYTES: usize = 128 * 1024;
 
 /// A node registers at most this many workspaces (the gateway refuses more).
 pub const MAX_WORKSPACES: usize = 100;
@@ -522,7 +524,10 @@ impl LinkSender {
         }
         let id_json = serde_json::to_string(request_id).expect("node frames serialize");
         let data_json = serde_json::to_string(data).expect("node frames serialize");
-        if response_frame_len(&id_json, &data_json) <= NODE_FRAME_MAX_BYTES {
+        // A large snapshot goes in small parts: on a slow link each passes in
+        // about a second, and heartbeats go between them.
+        let whole = !chunked || data_json.len() <= SNAPSHOT_PART_BYTES;
+        if whole && response_frame_len(&id_json, &data_json) <= NODE_FRAME_MAX_BYTES {
             let frame = response_frame_from_parts(&id_json, &data_json);
             return self.queue_on_link(link_id, frame, false);
         }
@@ -590,7 +595,7 @@ impl LinkSender {
             if !self.is_current_link(link_id) {
                 return false;
             }
-            let end = (offset + SNAPSHOT_CHUNK_BYTES).min(bytes.len());
+            let end = (offset + snapshot_part_bytes(bytes.len())).min(bytes.len());
             let part = SnapshotChunkPart {
                 index,
                 count,
@@ -769,8 +774,15 @@ fn snapshot_chunk_count(total_bytes: usize) -> Option<u32> {
     if total_bytes == 0 || total_bytes > SNAPSHOT_CHUNK_MAX_BYTES {
         return None;
     }
-    let count = total_bytes.div_ceil(SNAPSHOT_CHUNK_BYTES);
+    let count = total_bytes.div_ceil(snapshot_part_bytes(total_bytes));
     (count <= SNAPSHOT_CHUNK_MAX_PARTS).then_some(count as u32)
+}
+
+/// The bytes of each part of a chunked snapshot of `total_bytes`.
+fn snapshot_part_bytes(total_bytes: usize) -> usize {
+    total_bytes
+        .div_ceil(SNAPSHOT_CHUNK_MAX_PARTS)
+        .clamp(SNAPSHOT_PART_BYTES, SNAPSHOT_CHUNK_BYTES)
 }
 
 fn snapshot_chunk_response(part: SnapshotChunkPart) -> NodeHttpResponse {
@@ -791,7 +803,7 @@ fn snapshot_batch_bytes(id_json: &str, total_bytes: usize, count: u32) -> usize 
     let mut base64 = 0usize;
     let mut remaining = total_bytes;
     for _ in 0..count {
-        let chunk = remaining.min(SNAPSHOT_CHUNK_BYTES);
+        let chunk = remaining.min(snapshot_part_bytes(total_bytes));
         base64 = base64.saturating_add(chunk.div_ceil(3) * 4);
         remaining -= chunk;
     }
@@ -3041,8 +3053,9 @@ mod tests {
             assert!(!snapshot_chunks_allowed(&request(method, url)), "{url}");
         }
         assert_eq!(snapshot_chunk_count(0), None);
-        assert_eq!(snapshot_chunk_count(NODE_FRAME_MAX_BYTES), Some(2));
-        assert_eq!(snapshot_chunk_count(SNAPSHOT_CHUNK_MAX_BYTES), Some(10));
+        assert_eq!(snapshot_chunk_count(5 * 1024 * 1024), Some(40));
+        assert_eq!(snapshot_chunk_count(NODE_FRAME_MAX_BYTES), Some(128));
+        assert_eq!(snapshot_chunk_count(SNAPSHOT_CHUNK_MAX_BYTES), Some(128));
         assert_eq!(snapshot_chunk_count(SNAPSHOT_CHUNK_MAX_BYTES + 1), None);
     }
 
@@ -3053,7 +3066,10 @@ mod tests {
             body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
         };
         let expected_bytes = serde_json::to_string(&oversized).unwrap().into_bytes();
-        let expected_count = expected_bytes.len().div_ceil(SNAPSHOT_CHUNK_BYTES) as u32;
+        let expected_count = expected_bytes
+            .len()
+            .div_ceil(snapshot_part_bytes(expected_bytes.len()))
+            as u32;
         assert!(expected_count > 1);
 
         let small = NodeHttpResponse {
@@ -3148,6 +3164,28 @@ mod tests {
         assert_eq!(link.chunk_inflight_amount(), 0);
     }
 
+    /// At 1 Mbit/s each part of a 5 MB snapshot passes in little over a
+    /// second, so a heartbeat is never held up for long.
+    #[tokio::test]
+    async fn a_large_snapshot_goes_in_parts_a_slow_link_passes_quickly() {
+        let snapshot = NodeHttpResponse {
+            status: 200,
+            body: Some(Value::String("x".repeat(5 * 1024 * 1024))),
+        };
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        assert!(link.send_response(queue.id, "s", &snapshot, true).await);
+        let mut parts = 0;
+        while link.chunk_inflight_amount() > 0 {
+            let sent = queue.recv().await.unwrap();
+            assert!(sent.len() < 200_000, "{}", sent.len());
+            queue.written(&sent);
+            parts += 1;
+        }
+        assert_eq!(parts, 41);
+    }
+
     #[tokio::test]
     async fn a_slow_socket_bounds_chunk_batches_per_request() {
         let oversized = NodeHttpResponse {
@@ -3155,7 +3193,7 @@ mod tests {
             body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
         };
         let expected_bytes = serde_json::to_string(&oversized).unwrap().len();
-        let expected_count = expected_bytes.div_ceil(SNAPSHOT_CHUNK_BYTES);
+        let expected_count = expected_bytes.div_ceil(snapshot_part_bytes(expected_bytes));
         let link = LinkSender::new();
         let mut queue = link.open();
         link.set_registered(queue.id);

@@ -183,15 +183,13 @@ impl App {
         self.directory_changed();
         // `/api/updates` lists the nodes and the versions they reported.
         self.updates_changed();
+        // One write for all of them: the node's next answer is read after it.
         let sessions = self
             .db
             .lock()
-            .remote_session_ids(&node.id)
+            .increment_node_epochs(&node.id)
             .unwrap_or_default();
-        for session_id in sessions {
-            let Ok(epoch) = self.db.lock().increment_epoch(&session_id) else {
-                continue;
-            };
+        for (session_id, epoch) in sessions {
             self.events.publish(
                 &session_id,
                 epoch,
@@ -493,7 +491,62 @@ mod tests {
     use serde_json::json;
 
     use crate::db::{ModeId, Store as _};
+    use crate::nodes::ConnectedNode;
     use crate::test_support::app_with_env;
+    use pirc_protocol::NodeRole;
+
+    #[tokio::test]
+    async fn a_registration_writes_once_however_many_conversations_the_node_has() {
+        let (app, _dir) = app_with_env(json!({ "providers": {} }), &[]);
+        {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    ModeId::new("assistant").unwrap(),
+                )],
+            )
+            .unwrap();
+            for n in 0..500 {
+                let remote = format!("r{n}");
+                let path = format!("node://node/{remote}");
+                conn.create_session("node:repo", &path, "node", &remote, "alice")
+                    .unwrap();
+            }
+        }
+        let register = || {
+            app.on_node_register(&ConnectedNode {
+                updater: None,
+                host: None,
+                id: "node".into(),
+                role: NodeRole::Node,
+                modes: Vec::new(),
+                workspaces: Vec::new(),
+                connected_at: 1,
+                last_seen_at: 1,
+                added: Default::default(),
+            });
+        };
+        let commits = Arc::new(AtomicUsize::new(0));
+        let counted = commits.clone();
+        app.db
+            .lock()
+            .commit_hook(Some(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                false
+            }))
+            .unwrap();
+        register();
+        // As many writes as a registration of a node without any.
+        let with_conversations = commits.swap(0, Ordering::SeqCst);
+        app.db.lock().execute("DELETE FROM sessions", []).unwrap();
+        commits.store(0, Ordering::SeqCst);
+        register();
+        assert_eq!(with_conversations, commits.load(Ordering::SeqCst));
+        assert!(with_conversations < 5, "{with_conversations}");
+    }
 
     #[tokio::test]
     async fn a_question_in_a_session_that_already_waits_is_hinted() {
