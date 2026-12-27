@@ -173,7 +173,38 @@ ProviderContainer _containerFor(WidgetTester tester) =>
 ComposerController _composerFor(WidgetTester tester) =>
     _containerFor(tester).read(composerProvider('s2').notifier);
 
+/// An accepted command whose agent answered with [data].
+Object? Function(ApiRequest) _accepted(Object? data) =>
+    (request) => reply(202, {
+      'command': {
+        'id': (request.json! as Map)['commandId'],
+        'sessionId': 's2',
+        'status': 'accepted',
+        'result': {'type': 'response', 'success': true, 'data': data},
+      },
+    });
+
 void main() {
+  group('waiting messages', () {
+    appTest('a stop puts back what it cleared, not what was last seen', (
+      tester,
+    ) async {
+      // The queue events are behind: one listed message already ran, one
+      // that waits is not listed.
+      final c = await _open(tester, running: true, queue: ['already ran']);
+      c.commandReply = _accepted({
+        'cleared': {
+          'steering': <String>[],
+          'followUp': ['still waiting'],
+        },
+      });
+      await _type(tester, 'typing');
+      await tester.tap(find.byTooltip('Stop this work'));
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester), 'typing\n\nstill waiting');
+    });
+  });
+
   group('commands', () {
     appTest('an idle session gets a prompt with the binding', (tester) async {
       final c = await _open(tester);
@@ -750,7 +781,13 @@ void main() {
     });
 
     appTest('stop returns the cleared queue text to the draft', (tester) async {
-      await _open(tester, running: true, queue: ['first', 'second']);
+      final c = await _open(tester, running: true, queue: ['first', 'second']);
+      c.commandReply = _accepted({
+        'cleared': {
+          'steering': ['first', 'second'],
+          'followUp': <String>[],
+        },
+      });
       await _type(tester, 'draft');
       await tester.tap(find.byTooltip('Stop this work'));
       await tester.pumpAndSettle();

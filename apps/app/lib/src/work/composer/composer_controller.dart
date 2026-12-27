@@ -759,15 +759,10 @@ class ComposerController extends Notifier<ComposerState> {
     state = state.copyWith(upload: (name: name, percent: percent));
   }
 
-  /// "Stop this work". The queue Pi clears returns to the draft.
+  /// "Stop this work". What the stop cleared from the queue returns to the
+  /// draft.
   Future<void> stop() async {
     if (_stopping) return;
-    final queued = [
-      for (final item
-          in ref.read(sessionControllerProvider(sessionId)).state?.queue ??
-              const <QueueItem>[])
-        item.content,
-    ];
     final generation = _generation;
     final connection = _connection;
     final sender = _sender;
@@ -794,11 +789,8 @@ class ComposerController extends Notifier<ComposerState> {
     );
     if (!_isCurrent(generation, connection)) return;
     if (outcome is CommandAccepted || outcome is CommandDuplicate) {
-      if (outcome is CommandAccepted &&
-          queued.isNotEmpty &&
-          _isCurrent(generation, connection)) {
-        final draft = state.draft.trim();
-        setDraft([if (draft.isNotEmpty) draft, ...queued].join('\n\n'));
+      if (outcome case CommandAccepted(:final command)) {
+        _returnToDraft(_clearedTexts(command.result));
       }
       return;
     }
@@ -807,6 +799,25 @@ class ComposerController extends Notifier<ComposerState> {
     if (ref.mounted && state.stopRequested) {
       state = state.copyWith(stopRequested: false);
     }
+  }
+
+  /// The texts a stop or "Clear queue" took out of the queue, from the
+  /// command's result.
+  static List<String> _clearedTexts(Object? result) {
+    Object? read(Object? value, String key) => value is Map ? value[key] : null;
+    final data = read(result, 'data');
+    final cleared = read(data, 'cleared') ?? data;
+    return [
+      for (final queue in const ['steering', 'followUp'])
+        if (read(cleared, queue) case final List<Object?> texts)
+          ...texts.whereType<String>(),
+    ];
+  }
+
+  void _returnToDraft(List<String> texts) {
+    if (texts.isEmpty) return;
+    final draft = state.draft.trim();
+    setDraft([if (draft.isNotEmpty) draft, ...texts].join('\n\n'));
   }
 
   Future<CommandOutcome?> setModel(ModelInfo model) =>
