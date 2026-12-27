@@ -159,7 +159,12 @@ class ThreadController extends Notifier<ThreadView> {
   Future<void> _showSaved() async {
     if (state.loaded) return;
     final saved = await readSaved(ref, _snapshotKey, _readNewest);
-    if (saved == null || !ref.mounted || state.loaded) return;
+    if (saved == null || !ref.mounted) return;
+    if (state.loaded) {
+      // The Gateway answered first: nothing saved is on screen.
+      ref.read(snapshotMarksProvider.notifier).fresh(_snapshotKey);
+      return;
+    }
     state = state.copyWith(
       thread: saved.thread,
       messages: saved.page,
@@ -193,7 +198,6 @@ class ThreadController extends Notifier<ThreadView> {
     final api = ref.read(apiProvider);
     if (api == null) return;
     _reading = true;
-    final wasSaved = ref.read(snapshotStaleProvider(_snapshotKey));
     try {
       final (:thread, :page) = await readAndSave(
         ref,
@@ -203,6 +207,7 @@ class ThreadController extends Notifier<ThreadView> {
         keep: savedThreadCount,
       );
       if (!ref.mounted) return;
+      final wasSaved = state.saved;
       final had = state.messages;
       final List<ThreadMessage> messages;
       final bool hasOlder;
