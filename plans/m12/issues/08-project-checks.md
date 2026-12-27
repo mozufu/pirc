@@ -1,6 +1,6 @@
 # 08 Check results belong to the run they are shown on
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -91,3 +91,25 @@ running checks as work.
 **Want.** Stop also ends running checks; a waiting update waits for them.
 
 **Done when.** A widget test for the button and an updater test for the wait.
+
+## Comments
+
+1. Fixed. A stopped round is not started after the wait for the command lock.
+2. Fixed. A refused second round leaves the first reason; an edit stops the round
+   before it restarts the agent.
+3. A check is over when its command exits (2 seconds more for what it left). The
+   case of a detached process outlasting the time limit was already bounded; a test
+   now covers it for checks.
+4. Fixed. A piped runner (`tee` excepted) and a `cargo test` binary without its
+   summary give no counts.
+5. Fixed for another conversation's `edit` and `write` (they take the write lease).
+   Changes made by another conversation's shell commands are not seen.
+6. A run too short for activity reports is checked from its `agent_settled` event; a
+   run without a round says `not_checked` and offers to check; a lost acceptance
+   takes the later report; a run with a round gets no automatic one; the Node sends
+   each session's last report again when it registers.
+7. Stop is offered and ends the round; an update waits for rounds under way, and
+   Check again is refused while it drains.
+
+For the owner: try Stop during a long check on a real host, and a short network cut
+while a check runs.
