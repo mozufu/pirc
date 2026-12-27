@@ -2778,6 +2778,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eventNotes => 'Notes';
 
   @override
+  String eventZone(String zone) {
+    return 'Time zone of this event: $zone';
+  }
+
+  @override
+  String eventTimesInZone(String zone) {
+    return 'The times are in $zone.';
+  }
+
+  @override
+  String eventSavedInCalendarZone(String zone, String time) {
+    return 'Saved time in your calendar ($zone): $time';
+  }
+
+  @override
   String get eventReminder => 'Reminder';
 
   @override

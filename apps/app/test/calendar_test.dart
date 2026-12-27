@@ -381,6 +381,49 @@ void main() {
     expect(g.sent('GET', '/api/calendar'), isNotEmpty);
   });
 
+  appTest('an event of another zone says which zone the form is in', (
+    tester,
+  ) async {
+    final item = _event();
+    final g = await _calendar(
+      tester,
+      items: [
+        {
+          ...item,
+          'start': '2026-11-25T01:00',
+          'end': '2026-11-25T02:00',
+          'event': {
+            ...item['event']! as Map<String, Object?>,
+            'timezone': 'America/New_York',
+          },
+        },
+      ],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    g.json['GET /api/calendar/events/e1'] = (_) => {
+      'event': {
+        ...item['event']! as Map<String, Object?>,
+        'timezone': 'America/New_York',
+        'revision': 3,
+      },
+    };
+    expect(
+      find.text('Time zone of this event: America/New_York'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Edit'));
+    expect(_field(tester, 'event-start-time'), '01:00');
+    final note = tester
+        .widget<Text>(find.byKey(const ValueKey('event-zone')))
+        .data!;
+    final zone = zoneOffset(_now);
+    expect(
+      note,
+      'The times are in America/New_York.\n'
+      'Saved time in your calendar (UTC$zone): Wed, Nov 25 14:00 – 15:00',
+    );
+  });
+
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {
     final day = DateTime(2026, 11, 25);
     final (mFrom, mTo) = viewRange(CalendarPosition(CalendarView.month, day));

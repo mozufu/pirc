@@ -178,11 +178,14 @@ class _EventDetail extends ConsumerWidget {
     var conflicted = false;
     var sent = <String, Object?>{};
     CalendarActionFailure? unknown;
+    final zone = ref.read(calendarZoneProvider);
+    final zoneNote = _zoneNote(context, zone);
     onFailure(null);
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => EventForm(
+        zoneNote: zoneNote,
         timezone: '${event['timezone'] ?? ref.read(calendarZoneProvider).name}',
         initial: {...occurrence, 'recurrence': event['recurrence']},
         onSubmit: (form, change) async {
@@ -232,6 +235,21 @@ class _EventDetail extends ConsumerWidget {
     if (!context.mounted) return;
     ref.invalidate(calendarItemsProvider);
     onFailure(saved == true ? null : unknown);
+  }
+
+  /// Says, for an event of another zone, which zone the form's times are in
+  /// and when the calendar shows the saved one.
+  String? _zoneNote(BuildContext context, CalendarZone zone) {
+    final own = foreignZone(item, zone);
+    if (own == null) return null;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    String at(DateTime t) => DateFormat.MMMEd(locale).add_Hm().format(t);
+    final time = item.severalDays
+        ? itemTimeText(l10n, locale, item)
+        : '${at(item.start)} – ${DateFormat.Hm(locale).format(item.end)}';
+    return '${l10n.eventTimesInZone(zoneLabel(own))}\n'
+        '${l10n.eventSavedInCalendarZone(zoneLabel(zone.name), time)}';
   }
 
   /// Whether the series [event] already has the content of [sent].
@@ -323,7 +341,17 @@ class _EventDetail extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ListTile(leading: const Icon(LucideIcons.clock), title: Text(time)),
+        ListTile(
+          leading: const Icon(LucideIcons.clock),
+          title: Text(time),
+          subtitle: switch (foreignZone(
+            item,
+            ref.watch(calendarZoneProvider),
+          )) {
+            final own? => Text(l10n.eventZone(zoneLabel(own))),
+            null => null,
+          },
+        ),
         if (item.recurring)
           ListTile(
             leading: const Icon(LucideIcons.repeat),

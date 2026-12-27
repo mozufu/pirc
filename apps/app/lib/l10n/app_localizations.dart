@@ -4856,6 +4856,24 @@ abstract class AppLocalizations {
   /// **'Notes'**
   String get eventNotes;
 
+  /// No description provided for @eventZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Time zone of this event: {zone}'**
+  String eventZone(String zone);
+
+  /// No description provided for @eventTimesInZone.
+  ///
+  /// In en, this message translates to:
+  /// **'The times are in {zone}.'**
+  String eventTimesInZone(String zone);
+
+  /// No description provided for @eventSavedInCalendarZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved time in your calendar ({zone}): {time}'**
+  String eventSavedInCalendarZone(String zone, String time);
+
   /// No description provided for @eventReminder.
   ///
   /// In en, this message translates to:

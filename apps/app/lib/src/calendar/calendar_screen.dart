@@ -198,7 +198,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         leading: const DrawerButton(),
         centerTitle: true,
         title: l10n.tabCalendar,
-        subtitle: 'UTC${zone.name}',
+        subtitle: zoneLabel(zone.name),
         actions: [
           PircActionMenu<String>(
             tooltip: l10n.calendarNew,

@@ -64,7 +64,11 @@ class EventForm extends StatefulWidget {
     required this.initial,
     required this.timezone,
     required this.onSubmit,
+    this.zoneNote,
   });
+
+  /// Which time zone the fields are in, where it is not the calendar's.
+  final String? zoneNote;
 
   /// A spec as the Gateway takes it; an all-day `end` is exclusive.
   final Map<String, Object?> initial;
@@ -273,6 +277,12 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
               controller: _title,
               decoration: InputDecoration(labelText: l10n.eventTitle),
             ),
+            if (widget.zoneNote case final note? when !_allDay)
+              Text(
+                note,
+                key: const ValueKey('event-zone'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             GroupedSwitchRow(
               key: const ValueKey('event-all-day'),
               title: l10n.eventAllDay,

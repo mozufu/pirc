@@ -239,6 +239,15 @@ class CalendarItem {
   }
 }
 
+/// A time zone name as it is shown: `UTC+08:00`, `America/New_York`.
+String zoneLabel(String name) => parseOffset(name) == null ? name : 'UTC$name';
+
+/// The time zone of a timed event where it is not the calendar's own.
+String? foreignZone(CalendarItem item, CalendarZone zone) {
+  final own = item.event?['timezone'] as String?;
+  return item.allDay || own == null || own == zone.name ? null : own;
+}
+
 /// When [item] happens, with both dates when it lasts several days.
 String itemTimeText(AppLocalizations l10n, String locale, CalendarItem item) {
   final date = DateFormat.MMMEd(locale);

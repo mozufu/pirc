@@ -2633,6 +2633,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eventNotes => '備註';
 
   @override
+  String eventZone(String zone) {
+    return '此活動的時區：$zone';
+  }
+
+  @override
+  String eventTimesInZone(String zone) {
+    return '表單中的時間使用 $zone。';
+  }
+
+  @override
+  String eventSavedInCalendarZone(String zone, String time) {
+    return '目前儲存的時間在你的行事曆（$zone）是 $time';
+  }
+
+  @override
   String get eventReminder => '提醒';
 
   @override
