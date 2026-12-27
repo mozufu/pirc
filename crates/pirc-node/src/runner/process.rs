@@ -624,6 +624,7 @@ impl Runner {
                     | "clear_queue"
                     | "get_state"
                     | "get_panel_state"
+                    | "get_at_work"
             )
         ) {
             self.send_request(command)?
@@ -699,7 +700,7 @@ impl Runner {
         // Looking at a conversation is not using it.
         if !matches!(
             command.get("type").and_then(Value::as_str),
-            Some("get_state" | "get_panel_state")
+            Some("get_state" | "get_panel_state" | "get_at_work")
         ) {
             inner.last_active = Some(tokio::time::Instant::now());
         }

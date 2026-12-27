@@ -2814,6 +2814,11 @@ async fn reaped_after_thirty_minutes(
                     &asked,
                     json!({"success": true, "data": state.clone()}),
                 ),
+                Some("get_at_work") => answer(
+                    &runner,
+                    &asked,
+                    json!({"success": true, "data": {"atWork": state["atWork"].clone()}}),
+                ),
                 Some("abort") => {
                     answer(&runner, &asked, json!({"success": true}));
                     runner.exit(Some(0), None);

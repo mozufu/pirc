@@ -41,6 +41,7 @@ void main() {
       expect(socket.target.queryParameters, {
         'sessionId': session.id,
         'cursor': '${watermark['epoch']}:${watermark['sequence']}',
+        'outputAppends': '1',
       });
       // The client's reducer (checked against the web client in
       // pirc_client) up to the first event that needs a new snapshot.

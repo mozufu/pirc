@@ -477,6 +477,9 @@ pub(crate) trait Commands: 'static {
     fn set_name(&self, name: &str, source: NameSource) -> Result<(), String>;
     fn last_context(&self) -> Option<Value>;
     fn panel_state(self: &Rc<Self>) -> Value;
+    fn at_work(&self) -> Value {
+        json!({ "atWork": false })
+    }
     fn deliver(
         self: &Rc<Self>,
         delivery: Delivery,
@@ -594,6 +597,9 @@ impl Commands for Agent {
     fn panel_state(self: &Rc<Self>) -> Value {
         Agent::panel_state(self)
     }
+    fn at_work(&self) -> Value {
+        Agent::at_work(self)
+    }
     fn deliver(
         self: &Rc<Self>,
         delivery: Delivery,
@@ -708,6 +714,8 @@ pub(crate) async fn dispatch<A: Commands>(
         }
         Some("clear_queue") => Ok(Some(agent.clear_queue())),
         Some("get_state") => Ok(Some(agent.state())),
+        // For the node's idle limit.
+        Some("get_at_work") => Ok(Some(agent.at_work())),
         Some("get_messages") => Ok(Some(json!({ "messages": agent.all_messages() }))),
         Some("compact") => {
             let instructions = command

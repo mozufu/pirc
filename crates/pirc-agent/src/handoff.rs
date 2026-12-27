@@ -236,7 +236,7 @@ pub fn valid_snapshots<E: std::borrow::Borrow<SessionEntry>>(branch: &[E]) -> Ve
             r.session_id != *session
                 || positions
                     .get(r.entry_id.as_str())
-                    .is_none_or(|i| *i >= cut || !public(&branch[*i]))
+                    .is_none_or(|i| *i >= cut || !public(branch[*i]))
         }) {
             continue;
         }

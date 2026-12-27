@@ -38,7 +38,7 @@ pub fn result(partial: ToolResult, sent: &Cell<usize>) -> Value {
     };
     let new = written.saturating_sub(sent.get()).min(APPEND_UNITS);
     let appended = js::tail16(output, new);
-    let from = written - js::len16(&appended);
+    let from = written - js::len16(appended);
     sent.set(written);
     let mut shortened = ToolResult::text(js::tail16(output, TAIL_UNITS));
     shortened.details = partial.details;

@@ -658,16 +658,24 @@ impl RunnerManager {
         {
             return false;
         }
-        let mut command = Map::new();
-        command.insert("type".into(), json!("get_state"));
-        let Ok(Ok(state)) =
-            tokio::time::timeout(Duration::from_secs(10), runner.request(command)).await
-        else {
+        let ask = |kind: &str| {
+            let mut command = Map::new();
+            command.insert("type".into(), json!(kind));
+            let answer = runner.request(command);
+            async move {
+                let answer = tokio::time::timeout(Duration::from_secs(10), answer).await;
+                answer.ok()?.ok()?.get("data").cloned()
+            }
+        };
+        let Some(state) = ask("get_state").await else {
             return false;
         };
-        state.get("data").is_some_and(|data| {
-            !branch_state_busy(data) && data.get("atWork") == Some(&Value::Bool(false))
-        })
+        if branch_state_busy(&state) {
+            return false;
+        }
+        ask("get_at_work")
+            .await
+            .is_some_and(|data| data.get("atWork") == Some(&Value::Bool(false)))
     }
 
     /// Look for idle agents for as long as the node runs.

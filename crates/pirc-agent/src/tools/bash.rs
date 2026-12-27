@@ -116,6 +116,9 @@ pub struct ShellResult {
     pub truncated: bool,
 }
 
+/// The output kept so far, and how long all of it has been.
+pub type OnOutput<'a> = &'a dyn Fn(&str, usize);
+
 /// `runShell`'s options.
 pub struct ShellOptions<'a> {
     pub cwd: &'a str,
@@ -132,7 +135,7 @@ pub struct ShellOptions<'a> {
     /// long as the output is held, up to the time limit.
     pub ends_with_shell: bool,
     pub signal: &'a AbortSignal,
-    pub on_output: Option<&'a dyn Fn(&str, usize)>,
+    pub on_output: Option<OnOutput<'a>>,
 }
 
 /// `TextDecoder` with `{stream: true}`: holds an incomplete sequence back,

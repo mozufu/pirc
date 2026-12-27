@@ -614,8 +614,9 @@ pub trait Store {
     fn interrupt_remote_session(&self, session_id: &str, lost_at: i64) -> ApiResult<()>;
     fn remote_session_ids(&self, node_id: &str) -> ApiResult<Vec<String>>;
     fn set_runner_state(&self, session_id: &str, state: &str) -> ApiResult<()>;
+    #[cfg(test)]
     fn increment_epoch(&self, session_id: &str) -> ApiResult<i64>;
-    /// [`Self::increment_epoch`] for every conversation on a node, in one
+    /// Move a conversation on to a new epoch, for every conversation on a node, in one
     /// write: each id with its new epoch.
     fn increment_node_epochs(&self, node_id: &str) -> ApiResult<Vec<(String, i64)>>;
 
@@ -1390,6 +1391,7 @@ impl Store for Connection {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    #[cfg(test)]
     fn increment_epoch(&self, session_id: &str) -> ApiResult<i64> {
         self.execute(
             "UPDATE sessions SET runner_epoch=runner_epoch+1, partial_output_lost=0 WHERE id=?",
