@@ -1,10 +1,10 @@
 //! `redactSecrets` (`agent/features/memory/redact.ts`): best-effort removal
 //! of credentials from text that outlives its session (recap reports,
 //! memory). Covers well-known token formats plus the literal values of this
-//! process's secret-looking environment variables; arbitrary secrets in
-//! other formats are not detected. Shared by `recap` and, later, memory.
+//! process's secret-looking environment variables and of those in the agent
+//! settings' `env`; arbitrary secrets in other formats are not detected. Shared by `recap` and, later, memory.
 
-use std::sync::LazyLock;
+use std::sync::{LazyLock, RwLock};
 
 use regex_lite::Regex;
 
@@ -56,11 +56,39 @@ static SECRET_NAME: LazyLock<Regex> = LazyLock::new(|| {
 
 const MIN_SECRET_LENGTH: usize = 16;
 
-/// `redactSecrets(text)` with this process's environment.
+/// The agent settings' `env`: commands get it, this process does not.
+static SETTINGS_ENV: RwLock<Vec<(String, String)>> = RwLock::new(Vec::new());
+
+/// Takes the agent settings' `env` into account from now on. A value that was
+/// replaced stays known: text from before may still hold it.
+pub fn know_settings_env(env: &[(String, String)]) {
+    let mut known = SETTINGS_ENV
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for entry in env {
+        if is_secret(&entry.0, &entry.1) && !known.contains(entry) {
+            known.push(entry.clone());
+        }
+    }
+}
+
+fn is_secret(name: &str, value: &str) -> bool {
+    js::len16(value) >= MIN_SECRET_LENGTH && SECRET_NAME.is_match(name)
+}
+
+/// `redactSecrets(text)` with this process's environment and the agent
+/// settings'.
 pub fn redact_secrets(text: &str) -> String {
-    let env: Vec<(String, String)> = std::env::vars_os()
+    let mut env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .collect();
+    env.extend(
+        SETTINGS_ENV
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned(),
+    );
     redact_with(text, &env)
 }
 
@@ -68,7 +96,7 @@ pub fn redact_secrets(text: &str) -> String {
 pub fn redact_with(text: &str, env: &[(String, String)]) -> String {
     let mut values: Vec<&(String, String)> = env
         .iter()
-        .filter(|(name, value)| js::len16(value) >= MIN_SECRET_LENGTH && SECRET_NAME.is_match(name))
+        .filter(|(name, value)| is_secret(name, value))
         .collect();
     // Longest first, so a secret containing another is replaced whole.
     values.sort_by_key(|(_, value)| std::cmp::Reverse(js::len16(value)));
@@ -87,6 +115,17 @@ pub fn redact_with(text: &str, env: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_credentials_in_the_settings_env() {
+        let entry = |value: &str| vec![("SETTINGS_TEST_TOKEN".to_owned(), value.to_owned())];
+        know_settings_env(&entry("first-value-of-the-setting"));
+        know_settings_env(&entry("second-value-of-the-setting"));
+        assert_eq!(
+            redact_secrets("a first-value-of-the-setting b second-value-of-the-setting c"),
+            "a [REDACTED SETTINGS_TEST_TOKEN] b [REDACTED SETTINGS_TEST_TOKEN] c"
+        );
+    }
 
     #[test]
     fn redacts_token_formats_and_secret_variables() {

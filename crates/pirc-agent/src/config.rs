@@ -563,6 +563,7 @@ fn truthy_env(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String
 pub fn load_global(env: &dyn Fn(&str) -> Option<String>) -> Result<NodeSettings, String> {
     let file = js::path_join(&[&default_config_dir(env), "config.json"]);
     let mut global = parse_global(&read_json(&file)?)?;
+    crate::redact::know_settings_env(&global.env);
     features::settle(&mut global.features);
     Ok(NodeSettings {
         env: global.env,
@@ -697,6 +698,8 @@ pub fn load_agent_config(
         env("PIRC_RPC_MAX_LINE_BYTES").as_deref(),
         pirc_config::DEFAULT_RPC_MAX_LINE_BYTES as u64,
     ) as usize;
+    let commands_env = merge_env(&global.env, &project.env);
+    crate::redact::know_settings_env(&commands_env);
     Ok(AgentConfig {
         role_dirs: crate::roles::role_dirs(&config_dir, &project_root),
         config_dir,
@@ -709,7 +712,7 @@ pub fn load_agent_config(
         warnings,
         path_policy,
         sandboxed,
-        env: merge_env(&global.env, &project.env),
+        env: commands_env,
         hooks,
         limits,
         features,

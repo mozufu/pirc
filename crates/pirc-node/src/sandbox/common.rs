@@ -427,6 +427,13 @@ pub fn session(
 ) -> ApiResult<Session> {
     let home = text(&env.home());
     let agent_config = read_agent_config(&text(&config.config_dir), &home);
+    // What this session's memory may not keep includes the credentials its
+    // commands get from the settings. Unreadable settings stop the agent.
+    let config_dir = text(&config.config_dir);
+    let _ = pirc_agent::config::load_global(&|name| match name {
+        "PIRC_CONFIG_DIR" => Some(config_dir.clone()),
+        _ => env.get(name).map(str::to_owned),
+    });
     // The session's own temporary directory: TMPDIR inside the sandbox,
     // and the only temp dir it may write besides /tmp. Kept short: srt may
     // put Unix sockets there, and macOS caps their paths at 104 bytes.
