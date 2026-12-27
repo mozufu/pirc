@@ -803,4 +803,100 @@ mod control_tests {
         assert_eq!(events[0]["clientId"], "web-1");
         assert_eq!(events[0]["holder"]["name"], "Office iMac");
     }
+
+    #[tokio::test]
+    async fn a_late_control_answer_does_not_undo_a_later_one() {
+        let (app, _dir) = app_with_models(json!({}));
+        let session = {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap()
+                .id
+        };
+        let node = crate::nodes::ConnectedNode {
+            updater: None,
+            host: None,
+            id: "node".into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: vec![pirc_protocol::ModeId::new("directory").unwrap()],
+            workspaces: vec![pirc_protocol::RegisteredWorkspace {
+                checkpoint_private: false,
+                id: "repo".into(),
+                display_name: "Repo".into(),
+                mode: pirc_protocol::ModeId::new("directory").unwrap(),
+                roles: None,
+                repo: None,
+                ledger_key: None,
+            }],
+            connected_at: now_ms(),
+            last_seen_at: now_ms(),
+            added: Default::default(),
+        };
+        let other = app.clone();
+        let id = session.clone();
+        app.nodes.set_test_node(node, move |request| {
+            let client = request.payload.as_ref().unwrap()["clientId"].clone();
+            let lease = |generation: i64| {
+                json!({ "lease": { "clientId": client, "generation": generation,
+                    "expiresAt": now_ms() + 60_000 } })
+            };
+            let body = match client.as_str().unwrap() {
+                // The second client's answer overtakes the first one's.
+                "first" => {
+                    let later = crate::db::Lease {
+                        client_id: "second".into(),
+                        generation: 3,
+                        expires_at: now_ms() + 60_000,
+                    };
+                    other
+                        .db
+                        .lock()
+                        .mirror_lease(&id, &later, "alice", true)
+                        .unwrap();
+                    lease(2)
+                }
+                _ => lease(1),
+            };
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(body),
+            })
+        });
+        let acquire = async |client: &str| {
+            call(
+                &app,
+                "POST",
+                &format!("/api/sessions/{session}/control/acquire"),
+                Some("alice"),
+                None,
+                Some(json!({ "clientId": client, "force": true })),
+            )
+            .await
+        };
+
+        let (status, body) = acquire("first").await;
+        assert_eq!(status, 409, "{body}");
+        let held = app.db.lock().get_lease(&session).unwrap();
+        assert_eq!(held["clientId"], "second");
+        assert_eq!(held["generation"], 3);
+
+        // The Node started again and counts from one: asked for after the copy
+        // was written, its answer is the newer one.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let (status, body) = acquire("third").await;
+        assert_eq!(status, 200, "{body}");
+        let conn = app.db.lock();
+        assert_eq!(conn.get_lease(&session).unwrap()["clientId"], "third");
+        assert!(!conn.clear_released_lease(&session, "second", 3).unwrap());
+        assert!(conn.clear_released_lease(&session, "third", 1).unwrap());
+    }
 }

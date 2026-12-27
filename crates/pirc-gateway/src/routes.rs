@@ -1470,6 +1470,23 @@ fn remote_lease(remote: &Value) -> Result<Lease, ApiError> {
         .map_err(|_| ApiError::new(502, "node_error", "Node answered an invalid lease"))
 }
 
+/// Refuses a Node's answer that arrives after a later one.
+fn current_lease(
+    conn: &rusqlite::Connection,
+    session_id: &str,
+    lease: &Lease,
+    requested_at: i64,
+) -> Result<(), ApiError> {
+    if conn.lease_superseded(session_id, lease, requested_at)? {
+        return Err(ApiError::new(
+            409,
+            "lost_control",
+            "Control lease is missing, expired, or superseded",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn acquire(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
@@ -1484,6 +1501,7 @@ pub async fn acquire(
     app.db
         .lock()
         .check_lease_user(&claimed.session.id, &identity.user, force)?;
+    let requested_at = now_ms();
     let remote = expect_ok(
         &app,
         &claimed.node_id,
@@ -1495,12 +1513,9 @@ pub async fn acquire(
     .await?;
     {
         let conn = app.db.lock();
-        conn.mirror_lease(
-            &claimed.session.id,
-            &remote_lease(&remote)?,
-            &identity.user,
-            force,
-        )?;
+        let taken = remote_lease(&remote)?;
+        current_lease(&conn, &claimed.session.id, &taken, requested_at)?;
+        conn.mirror_lease(&claimed.session.id, &taken, &identity.user, force)?;
         crate::device_revocations::set_lease_device(
             &conn,
             &claimed.session.id,
@@ -1515,13 +1530,18 @@ pub async fn acquire(
         )?;
         let held = json!({ "clientId": lease.client_id });
         let holder = crate::clients::holder(&conn, &identity.user, &claimed.session.id, &held)?;
-        drop(conn);
         // Every device of the session learns at once who controls it now.
+        // Published under the lock, so that events come in the order the copy
+        // changed.
         app.events.publish(
             &claimed.session.id,
             claimed.session.runner_epoch,
             "control_changed",
-            json!({ "clientId": lease.client_id, "holder": holder }),
+            json!({
+                "clientId": lease.client_id,
+                "generation": taken.generation,
+                "holder": holder,
+            }),
         );
     }
     Ok(ok(remote))
@@ -1541,6 +1561,7 @@ pub async fn heartbeat(
         conn.validate_lease_user(&claimed.session.id, &identity.user)?;
         conn.validate_lease(&claimed.session.id, &lease.client_id, lease.generation())?;
     }
+    let requested_at = now_ms();
     let remote = expect_ok(
         &app,
         &claimed.node_id,
@@ -1552,12 +1573,9 @@ pub async fn heartbeat(
     .await?;
     {
         let conn = app.db.lock();
-        conn.mirror_lease(
-            &claimed.session.id,
-            &remote_lease(&remote)?,
-            &identity.user,
-            false,
-        )?;
+        let kept = remote_lease(&remote)?;
+        current_lease(&conn, &claimed.session.id, &kept, requested_at)?;
+        conn.mirror_lease(&claimed.session.id, &kept, &identity.user, false)?;
         crate::device_revocations::set_lease_device(
             &conn,
             &claimed.session.id,
@@ -1596,13 +1614,18 @@ pub async fn release(
         Some(json!(lease)),
     )
     .await?;
-    app.db.lock().clear_remote_lease(&claimed.session.id)?;
-    app.events.publish(
-        &claimed.session.id,
-        claimed.session.runner_epoch,
-        "control_changed",
-        json!({ "clientId": null, "holder": null }),
-    );
+    {
+        let conn = app.db.lock();
+        // Control may have been taken again while the Node released it.
+        if conn.clear_released_lease(&claimed.session.id, &lease.client_id, lease.generation())? {
+            app.events.publish(
+                &claimed.session.id,
+                claimed.session.runner_epoch,
+                "control_changed",
+                json!({ "clientId": null, "holder": null }),
+            );
+        }
+    }
     Ok(no_content())
 }
 

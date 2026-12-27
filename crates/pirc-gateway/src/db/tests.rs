@@ -1421,7 +1421,10 @@ fn commands_and_leases() {
     assert!(conn.mirror_lease(&session.id, &lease, "v", false).is_err());
     conn.mirror_lease(&session.id, &lease, "v", true).unwrap();
     assert_eq!(conn.get_lease(&session.id).unwrap()["expired"], false);
-    conn.clear_remote_lease(&session.id).unwrap();
+    assert!(
+        conn.clear_released_lease(&session.id, &lease.client_id, lease.generation)
+            .unwrap()
+    );
     assert_eq!(conn.get_lease(&session.id).unwrap(), Value::Null);
 }
 

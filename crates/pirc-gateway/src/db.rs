@@ -641,7 +641,23 @@ pub trait Store {
         user: &str,
         force: bool,
     ) -> ApiResult<()>;
-    fn clear_remote_lease(&self, session_id: &str) -> ApiResult<()>;
+    /// Whether the copy already holds a later answer of the Node than
+    /// `lease`, which was asked for at `requested_at`. Answers can arrive out
+    /// of order. A copy written before the request never counts: the Node's
+    /// generations start again after a release or a restart.
+    fn lease_superseded(
+        &self,
+        session_id: &str,
+        lease: &Lease,
+        requested_at: i64,
+    ) -> ApiResult<bool>;
+    /// Drops the copy if it still is the released lease; whether it did.
+    fn clear_released_lease(
+        &self,
+        session_id: &str,
+        client_id: &str,
+        generation: i64,
+    ) -> ApiResult<bool>;
     fn validate_lease_user(&self, session_id: &str, user: &str) -> ApiResult<()>;
     fn get_lease(&self, session_id: &str) -> ApiResult<Value>;
     fn validate_lease(&self, session_id: &str, client_id: &str, generation: i64) -> ApiResult<()>;
@@ -1488,9 +1504,36 @@ impl Store for Connection {
         Ok(())
     }
 
-    fn clear_remote_lease(&self, session_id: &str) -> ApiResult<()> {
-        self.execute("DELETE FROM leases WHERE session_id=?", [session_id])?;
-        Ok(())
+    fn lease_superseded(
+        &self,
+        session_id: &str,
+        lease: &Lease,
+        requested_at: i64,
+    ) -> ApiResult<bool> {
+        let held: Option<(String, i64, i64)> = self
+            .query_row(
+                "SELECT client_id, generation, updated_at FROM leases WHERE session_id=?",
+                [session_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        Ok(held.is_some_and(|(client, generation, written_at)| {
+            written_at >= requested_at
+                && generation >= lease.generation
+                && !(generation == lease.generation && client == lease.client_id)
+        }))
+    }
+
+    fn clear_released_lease(
+        &self,
+        session_id: &str,
+        client_id: &str,
+        generation: i64,
+    ) -> ApiResult<bool> {
+        Ok(self.execute(
+            "DELETE FROM leases WHERE session_id=? AND client_id=? AND generation=?",
+            params![session_id, client_id, generation],
+        )? > 0)
     }
 
     fn validate_lease_user(&self, session_id: &str, user: &str) -> ApiResult<()> {
