@@ -311,7 +311,7 @@ class SessionController extends Notifier<SessionView> {
       }
       final handled = ref.read(connectionProvider.notifier).report(error);
       if (error is ApiError && error.status == 404) {
-        state = _view.copyWith(deleted: true);
+        _gone();
       } else if (_view.state != null) {
         _readAgainLater();
       } else if (!handled) {
@@ -319,6 +319,16 @@ class SessionController extends Notifier<SessionView> {
       }
       return null;
     }
+  }
+
+  /// The conversation was deleted: nothing more is asked about it.
+  void _gone() {
+    _retry?.cancel();
+    _retry = null;
+    _heartbeat?.stop();
+    _heartbeat = null;
+    _detachStream();
+    state = _view.copyWith(deleted: true, clearLease: true);
   }
 
   /// A shown page is now behind: says so and reads again, backing off.
@@ -456,7 +466,7 @@ class SessionController extends Notifier<SessionView> {
         final envelope = normalizeEvent(event.raw);
         switch (envelope.event) {
           case SessionDeleted():
-            state = state.copyWith(deleted: true);
+            _gone();
             return;
           case PanelChanged(:final sections):
             _bumpPanels([...sections, anyPanelChange]);
@@ -488,6 +498,7 @@ class SessionController extends Notifier<SessionView> {
       case HintReceived():
         break;
       case StreamStopped(:final error):
+        if (error is ApiError && error.status == 404) return _gone();
         ref.read(connectionProvider.notifier).report(error);
     }
   }

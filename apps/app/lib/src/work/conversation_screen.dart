@@ -85,7 +85,13 @@ class ConversationScreen extends ConsumerWidget {
         : parts.footer?.call(context, view) ?? const <Widget>[];
     final Widget body;
     if (view.deleted) {
-      body = _Note(text: l10n.sessionDeleted);
+      body = _Note(
+        text: l10n.sessionDeleted,
+        action: OutlinedButton(
+          onPressed: () => context.go(workBackLocation(context)),
+          child: Text(l10n.back),
+        ),
+      );
     } else if (state == null) {
       body = view.error == null
           ? const Center(child: PircProgress(size: PircProgressSize.block))
@@ -108,7 +114,9 @@ class ConversationScreen extends ConsumerWidget {
         messageBuilder: parts.messageBuilder,
       );
     }
-    final banner = state == null ? null : parts.banner?.call(context, view);
+    final banner = state == null || view.deleted
+        ? null
+        : parts.banner?.call(context, view);
     final back = IconButton(
       tooltip: l10n.back,
       icon: const Icon(LucideIcons.chevronLeft),
@@ -121,10 +129,10 @@ class ConversationScreen extends ConsumerWidget {
             ? null
             : InkWell(
                 key: const Key('environment-line'),
-                onTap: parts.onTitleTap,
+                onTap: view.deleted ? null : parts.onTitleTap,
                 child: _Title(session: session),
               ),
-        actions: state == null
+        actions: state == null || view.deleted
             ? const []
             : [
                 ConversationSearchButton(onPressed: search.open),
