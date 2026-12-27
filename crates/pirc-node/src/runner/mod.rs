@@ -455,21 +455,37 @@ impl RunnerManager {
     /// command) and wait until it answers, which can take as long as the
     /// checks do. The agent is started if it is not running: its sandbox is
     /// the one the checks must run in. The command lock is held only to
-    /// reach the runner, never while the checks run.
+    /// reach the runner and queue the command, never while the checks run.
+    /// A round that was stopped while it waited for the lock is not started.
     pub(crate) async fn run_checks(
         &self,
         session_id: &str,
         command: Map<String, Value>,
     ) -> ApiResult<Map<String, Value>> {
-        let runner = {
+        let stopped = || ApiError::conflict("The round of checks was stopped");
+        let answer = {
             let lock = self.command_lock(session_id);
             let _command = lock.lock().await;
+            if self.checks_cancelled(session_id).is_some() {
+                return Err(stopped());
+            }
             let node = self.node()?;
             let runner = self.ensure(session_id).await?;
             node.db.lock().require_session_available(session_id)?;
-            runner
+            if self.checks_cancelled(session_id).is_some() {
+                return Err(stopped());
+            }
+            let answer = runner.send_admitted(command)?;
+            // A run that began on its own does not take the command lock: its
+            // request to cancel may have been written ahead of the round.
+            if let Some(why) = self.checks_cancelled(session_id) {
+                self.cancel_checks_now(session_id, why);
+            }
+            answer
         };
-        runner.request(command).await
+        answer
+            .await
+            .unwrap_or_else(|_| Err(ApiError::runner_unavailable("Runner exited")))
     }
 
     /// `runners.get(id)`: the session's runner until it exits.

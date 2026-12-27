@@ -574,12 +574,18 @@ impl Runner {
         ) {
             self.send_request(command)?
         } else {
-            let node = self.node().ok_or_else(runner_unavailable)?;
-            let (mut inner, db) = self.locks_for_admission(&node);
-            crate::execution_fences::require_open(&db, &self.session_id)?;
-            self.send_request_locked(&mut inner, command)?
+            self.send_admitted(command)?
         };
         answer.await.unwrap_or_else(|_| Err(runner_unavailable()))
+    }
+
+    /// Queue a command that starts work, when the session's execution fence
+    /// is open. The line is written when this returns.
+    pub(super) fn send_admitted(&self, command: Map<String, Value>) -> ApiResult<RpcAnswer> {
+        let node = self.node().ok_or_else(runner_unavailable)?;
+        let (mut inner, db) = self.locks_for_admission(&node);
+        crate::execution_fences::require_open(&db, &self.session_id)?;
+        self.send_request_locked(&mut inner, command)
     }
 
     /// The lifecycle and store locks for admission. The fast path waits for the

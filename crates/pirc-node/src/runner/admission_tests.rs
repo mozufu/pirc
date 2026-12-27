@@ -1386,6 +1386,37 @@ async fn a_prompt_stops_a_round_of_checks_before_the_agent_gets_it() {
 }
 
 #[tokio::test]
+async fn a_round_stopped_while_it_waits_for_the_command_lock_is_not_started() {
+    use pirc_protocol::run_checks::Cancelled;
+    for why in [Cancelled::Superseded, Cancelled::Stopped] {
+        let f = Fixture::new().await;
+        let (runner, mut lines) = register(&f);
+        let _round = f.node.runners.begin_checks(&f.current).unwrap();
+        let lock = f.node.runners.command_lock(&f.current);
+        let held = lock.lock().await;
+        let mut command = Map::new();
+        command.insert("type".into(), json!("run_checks"));
+        let round = {
+            let node = f.node.clone();
+            let session = f.current.clone();
+            tokio::spawn(async move { node.runners.run_checks(&session, command).await })
+        };
+        tokio::task::yield_now().await;
+        f.node.runners.cancel_checks_now(&f.current, why);
+        assert_eq!(next(&mut lines).await["type"], "cancel_checks");
+        drop(held);
+        let ended = tokio::time::timeout(Duration::from_secs(5), round)
+            .await
+            .expect("no command was sent, so nothing waits for an answer")
+            .unwrap();
+        assert!(ended.is_err());
+        assert!(lines.try_recv().is_err(), "no command starts");
+        runner.exit(Some(0), None);
+        f.node.close().await;
+    }
+}
+
+#[tokio::test]
 async fn a_stop_ends_a_round_of_checks_first_and_says_it_was_a_stop() {
     use pirc_protocol::run_checks::Cancelled;
     let f = Fixture::new().await;
