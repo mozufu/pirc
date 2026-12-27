@@ -172,6 +172,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 2,
             },
+            // Version 1: a snapshot can say `transcriptMissing`, and
+            // `POST /api/sessions/{id}/transcript` goes on without it. A node
+            // before the feature never says it, so nothing is offered there.
+            "transcriptRecovery": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

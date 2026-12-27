@@ -68,6 +68,10 @@ Map<String, Object?> capabilitiesJson({
   /// (`features.pendingProposals`, version 1).
   bool pendingProposals = false,
 
+  /// The Gateway can go on without a missing transcript
+  /// (`features.transcriptRecovery`, version 1).
+  bool transcriptRecovery = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -95,6 +99,8 @@ Map<String, Object?> capabilitiesJson({
       'antigravity': {'supported': true, 'enabled': false, 'version': 1},
     if (pendingProposals)
       'pendingProposals': {'supported': true, 'enabled': true, 'version': 1},
+    if (transcriptRecovery)
+      'transcriptRecovery': {'supported': true, 'enabled': true, 'version': 1},
     'environmentSwitching': {
       'supported': true,
       'enabled': environmentSwitching,

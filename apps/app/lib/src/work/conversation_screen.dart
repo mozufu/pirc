@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../conversation_search.dart';
 import '../diagnostics/shown_error.dart';
 import '../known_text.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../message_search.dart';
 import 'session_controller.dart';
@@ -304,6 +305,12 @@ class _TranscriptMissingNotice extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
+    final recovers = ref.watch(
+      connectionProvider.select(
+        (status) =>
+            status.connection?.capabilities.recoversTranscripts ?? false,
+      ),
+    );
     return Material(
       color: colors['surface.subtle'],
       child: Padding(
@@ -318,18 +325,20 @@ class _TranscriptMissingNotice extends ConsumerWidget {
               l10n.transcriptMissing(path),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: PircSpacing.stackSm),
-            OutlinedButton(
-              onPressed: () async {
-                final done = await ref
-                    .read(sessionControllerProvider(sessionId).notifier)
-                    .continueWithoutTranscript();
-                if (!done && context.mounted) {
-                  showPircToast(context, l10n.transcriptContinueFailed);
-                }
-              },
-              child: Text(l10n.transcriptContinue),
-            ),
+            if (recovers) ...[
+              const SizedBox(height: PircSpacing.stackSm),
+              OutlinedButton(
+                onPressed: () async {
+                  final done = await ref
+                      .read(sessionControllerProvider(sessionId).notifier)
+                      .continueWithoutTranscript();
+                  if (!done && context.mounted) {
+                    showPircToast(context, l10n.transcriptContinueFailed);
+                  }
+                },
+                child: Text(l10n.transcriptContinue),
+              ),
+            ],
           ],
         ),
       ),

@@ -10,6 +10,7 @@ void main() {
     final session = FixtureSession('joined-mid-stream.json');
     session.snapshot['transcriptMissing'] = '/node/sessions/a/session.jsonl';
     final gateway = session.install();
+    gateway.capabilities = capabilitiesJson(transcriptRecovery: true);
     final path = '/api/sessions/${session.id}/transcript';
     gateway.json['POST $path'] = (_) {
       session.snapshot.remove('transcriptMissing');
@@ -31,5 +32,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(gateway.sent('POST', path), hasLength(1));
     expect(notice, findsNothing);
+  });
+
+  appTest('a Gateway without the request still names the missing transcript', (
+    tester,
+  ) async {
+    final session = FixtureSession('joined-mid-stream.json');
+    session.snapshot['transcriptMissing'] = '/node/sessions/a/session.jsonl';
+    await pumpApp(
+      tester,
+      gateway: session.install(),
+      width: 420,
+      height: 900,
+      location: '/work?open=${session.id}',
+    );
+
+    expect(
+      find.textContaining('/node/sessions/a/session.jsonl'),
+      findsOneWidget,
+    );
+    expect(find.text('Continue without the history'), findsNothing);
   });
 }

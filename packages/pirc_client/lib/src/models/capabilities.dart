@@ -112,6 +112,19 @@ class Capabilities {
     return runChecks.usable && version != null && version >= 1;
   }
 
+  /// Going on in a conversation whose transcript is missing
+  /// (`POST /api/sessions/{id}/transcript`).
+  Feature get transcriptRecovery =>
+      features['transcriptRecovery'] ?? const Feature();
+
+  /// Whether the Gateway has that request (`features.transcriptRecovery`
+  /// version 1 or later). A missing, below 1 or malformed version counts as
+  /// no.
+  bool get recoversTranscripts {
+    final version = transcriptRecovery.version;
+    return transcriptRecovery.usable && version != null && version >= 1;
+  }
+
   /// A message of `GET /api/threads/{id}/messages` carries `handovers`, the
   /// confirmed handovers made from it. Without it, no message shows a handoff
   /// label.
