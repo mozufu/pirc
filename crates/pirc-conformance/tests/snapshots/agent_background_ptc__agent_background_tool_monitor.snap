@@ -3591,6 +3591,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             ]
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -3704,6 +3705,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             ]
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

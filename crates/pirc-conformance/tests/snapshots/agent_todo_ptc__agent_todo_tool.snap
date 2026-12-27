@@ -4316,6 +4316,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] test it",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -4326,6 +4327,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] test it",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -12312,7 +12314,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:2>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -12320,18 +12322,18 @@ expression: r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:3>",
         "message": {
           "content": "plan",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:4>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -12358,7 +12360,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -12386,8 +12388,8 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:4>",
-        "parentId": "<entry:3>",
+        "id": "<entry:5>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12447,13 +12449,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:2>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:5>",
-        "parentId": "<entry:4>",
+        "id": "<entry:6>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:6>",
+        "id": "<entry:7>",
         "message": {
           "content": [
             {
@@ -12542,12 +12544,12 @@ expression: r.into_value()
           "toolCallId": "t1",
           "toolName": "ptc"
         },
-        "parentId": "<entry:5>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:7>",
+        "id": "<entry:8>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -12574,7 +12576,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:6>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -12602,8 +12604,8 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:8>",
-        "parentId": "<entry:7>",
+        "id": "<entry:9>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12652,13 +12654,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:4>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:9>",
-        "parentId": "<entry:8>",
+        "id": "<entry:10>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:11>",
         "message": {
           "content": [
             {
@@ -12747,12 +12749,12 @@ expression: r.into_value()
           "toolCallId": "t2",
           "toolName": "ptc"
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:11>",
+        "id": "<entry:12>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -12779,7 +12781,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -12803,13 +12805,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:6>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:12>",
-        "parentId": "<entry:11>",
+        "id": "<entry:13>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:13>",
+        "id": "<entry:14>",
         "message": {
           "content": [
             {
@@ -12900,12 +12902,12 @@ expression: r.into_value()
           "toolCallId": "t3",
           "toolName": "ptc"
         },
-        "parentId": "<entry:12>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:14>",
+        "id": "<entry:15>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -12932,7 +12934,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:13>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -12960,8 +12962,8 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:15>",
-        "parentId": "<entry:14>",
+        "id": "<entry:16>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13010,13 +13012,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:7>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:16>",
-        "parentId": "<entry:15>",
+        "id": "<entry:17>",
+        "parentId": "<entry:16>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:17>",
+        "id": "<entry:18>",
         "message": {
           "content": [
             {
@@ -13105,12 +13107,12 @@ expression: r.into_value()
           "toolCallId": "t4",
           "toolName": "ptc"
         },
-        "parentId": "<entry:16>",
+        "parentId": "<entry:17>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:18>",
+        "id": "<entry:19>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13137,7 +13139,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:17>",
+        "parentId": "<entry:18>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13184,13 +13186,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:9>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:19>",
-        "parentId": "<entry:18>",
+        "id": "<entry:20>",
+        "parentId": "<entry:19>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:20>",
+        "id": "<entry:21>",
         "message": {
           "content": [
             {
@@ -13279,12 +13281,12 @@ expression: r.into_value()
           "toolCallId": "t5",
           "toolName": "ptc"
         },
-        "parentId": "<entry:19>",
+        "parentId": "<entry:20>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:21>",
+        "id": "<entry:22>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13311,7 +13313,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:20>",
+        "parentId": "<entry:21>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13337,13 +13339,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:10>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:22>",
-        "parentId": "<entry:21>",
+        "id": "<entry:23>",
+        "parentId": "<entry:22>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:23>",
+        "id": "<entry:24>",
         "message": {
           "content": [
             {
@@ -13434,12 +13436,12 @@ expression: r.into_value()
           "toolCallId": "t6",
           "toolName": "ptc"
         },
-        "parentId": "<entry:22>",
+        "parentId": "<entry:23>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:24>",
+        "id": "<entry:25>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13466,7 +13468,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:23>",
+        "parentId": "<entry:24>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13489,13 +13491,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:11>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:25>",
-        "parentId": "<entry:24>",
+        "id": "<entry:26>",
+        "parentId": "<entry:25>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:26>",
+        "id": "<entry:27>",
         "message": {
           "content": [
             {
@@ -13586,12 +13588,12 @@ expression: r.into_value()
           "toolCallId": "t7",
           "toolName": "ptc"
         },
-        "parentId": "<entry:25>",
+        "parentId": "<entry:26>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:27>",
+        "id": "<entry:28>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13618,7 +13620,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:26>",
+        "parentId": "<entry:27>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13646,13 +13648,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:12>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:28>",
-        "parentId": "<entry:27>",
+        "id": "<entry:29>",
+        "parentId": "<entry:28>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:29>",
+        "id": "<entry:30>",
         "message": {
           "content": [
             {
@@ -13743,12 +13745,12 @@ expression: r.into_value()
           "toolCallId": "t8",
           "toolName": "ptc"
         },
-        "parentId": "<entry:28>",
+        "parentId": "<entry:29>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:30>",
+        "id": "<entry:31>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13775,7 +13777,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:29>",
+        "parentId": "<entry:30>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13802,8 +13804,8 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:31>",
-        "parentId": "<entry:30>",
+        "id": "<entry:32>",
+        "parentId": "<entry:31>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13851,13 +13853,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:13>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:32>",
-        "parentId": "<entry:31>",
+        "id": "<entry:33>",
+        "parentId": "<entry:32>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:33>",
+        "id": "<entry:34>",
         "message": {
           "content": [
             {
@@ -13946,12 +13948,12 @@ expression: r.into_value()
           "toolCallId": "t9",
           "toolName": "ptc"
         },
-        "parentId": "<entry:32>",
+        "parentId": "<entry:33>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:34>",
+        "id": "<entry:35>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13978,7 +13980,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:33>",
+        "parentId": "<entry:34>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13996,8 +13998,8 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:35>",
-        "parentId": "<entry:34>",
+        "id": "<entry:36>",
+        "parentId": "<entry:35>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14034,13 +14036,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:15>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:36>",
-        "parentId": "<entry:35>",
+        "id": "<entry:37>",
+        "parentId": "<entry:36>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:37>",
+        "id": "<entry:38>",
         "message": {
           "content": [
             {
@@ -14129,12 +14131,12 @@ expression: r.into_value()
           "toolCallId": "t10",
           "toolName": "ptc"
         },
-        "parentId": "<entry:36>",
+        "parentId": "<entry:37>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:38>",
+        "id": "<entry:39>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -14157,12 +14159,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:37>",
+        "parentId": "<entry:38>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:39>",
+        "id": "<entry:1>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] test it",
           "customType": "local-todo-reminder",
@@ -14170,7 +14172,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:38>",
+        "parentId": "<entry:39>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -14198,7 +14200,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:39>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }

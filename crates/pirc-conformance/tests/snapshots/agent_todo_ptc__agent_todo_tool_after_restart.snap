@@ -1622,6 +1622,7 @@ expression: r.into_value()
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1632,6 +1633,7 @@ expression: r.into_value()
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

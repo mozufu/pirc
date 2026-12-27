@@ -272,6 +272,7 @@ expression: r.into_value()
             "taskId": "t1"
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -285,6 +286,7 @@ expression: r.into_value()
             "taskId": "t1"
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

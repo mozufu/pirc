@@ -408,12 +408,19 @@ expression: r.into_value()
         },
         "parentToolCallId": "reads",
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "hi\n"
+          },
           "content": [
             {
               "text": "hi\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 3
+          }
         },
         "toolCallId": "<uuid:2>:op1",
         "toolName": "bash",

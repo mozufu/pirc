@@ -216,8 +216,8 @@ async fn agent_loop_persistence_before_message_end() {
     r.note("session afterwards", session_outline(&agent));
     agent.take_requests();
 
-    // The store refuses further writes until it is reopened: the run ends
-    // without asking the model for a turn it could not record.
+    // The next prompt opens the record again before it writes, so it is
+    // recorded and answered. The reply that was not recorded stays out.
     agent
         .command(json!({ "type": "prompt", "message": "Again" }))
         .await;

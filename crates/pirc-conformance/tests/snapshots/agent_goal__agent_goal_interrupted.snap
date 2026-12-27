@@ -65,6 +65,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -80,6 +81,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -489,6 +491,7 @@ expression: r.into_value()
             "round": 2
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -504,6 +507,7 @@ expression: r.into_value()
             "round": 2
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -597,7 +601,7 @@ expression: r.into_value()
             "model": "fake-model",
             "provider": "fake",
             "role": "assistant",
-            "stopReason": "aborted",
+            "stopReason": "stop",
             "timestamp": "<epoch-ms>",
             "usage": {
               "cacheRead": 0,
@@ -606,6 +610,13 @@ expression: r.into_value()
               "output": 0,
               "totalTokens": 0
             }
+          },
+          {
+            "content": "[The user stopped your previous answer part way through.]",
+            "customType": "stopped-reply",
+            "display": false,
+            "role": "custom",
+            "timestamp": "<epoch-ms>"
           },
           {
             "content": "Goal continuation round 2 (goal <hex12:1>, revision 5).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
@@ -709,6 +720,7 @@ expression: r.into_value()
             "round": 3
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -724,6 +736,7 @@ expression: r.into_value()
             "round": 3
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -846,6 +859,7 @@ expression: r.into_value()
           "content": "[Your previous response was interrupted by the user.] Partial output:\n\nWorking",
           "customType": "interrupted",
           "display": false,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -856,6 +870,7 @@ expression: r.into_value()
           "content": "[Your previous response was interrupted by the user.] Partial output:\n\nWorking",
           "customType": "interrupted",
           "display": false,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -997,6 +1012,7 @@ expression: r.into_value()
             "round": 4
           },
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1012,6 +1028,7 @@ expression: r.into_value()
             "round": 4
           },
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1162,7 +1179,7 @@ expression: r.into_value()
             "model": "fake-model",
             "provider": "fake",
             "role": "assistant",
-            "stopReason": "aborted",
+            "stopReason": "stop",
             "timestamp": "<epoch-ms>",
             "usage": {
               "cacheRead": 0,
@@ -1171,6 +1188,13 @@ expression: r.into_value()
               "output": 0,
               "totalTokens": 0
             }
+          },
+          {
+            "content": "[The user stopped your previous answer part way through.]",
+            "customType": "stopped-reply",
+            "display": false,
+            "role": "custom",
+            "timestamp": "<epoch-ms>"
           },
           {
             "content": "Goal continuation round 2 (goal <hex12:1>, revision 5).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
@@ -1249,7 +1273,7 @@ expression: r.into_value()
             "model": "fake-model",
             "provider": "fake",
             "role": "assistant",
-            "stopReason": "aborted",
+            "stopReason": "stop",
             "timestamp": "<epoch-ms>",
             "usage": {
               "cacheRead": 0,
@@ -1258,6 +1282,13 @@ expression: r.into_value()
               "output": 0,
               "totalTokens": 0
             }
+          },
+          {
+            "content": "[The user stopped your previous answer part way through.]",
+            "customType": "stopped-reply",
+            "display": false,
+            "role": "custom",
+            "timestamp": "<epoch-ms>"
           },
           {
             "content": "Goal continuation round 2 (goal <hex12:1>, revision 5).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
@@ -1371,7 +1402,7 @@ expression: r.into_value()
             "model": "fake-model",
             "provider": "fake",
             "role": "assistant",
-            "stopReason": "aborted",
+            "stopReason": "stop",
             "timestamp": "<epoch-ms>",
             "usage": {
               "cacheRead": 0,
@@ -1380,6 +1411,13 @@ expression: r.into_value()
               "output": 0,
               "totalTokens": 0
             }
+          },
+          {
+            "content": "[The user stopped your previous answer part way through.]",
+            "customType": "stopped-reply",
+            "display": false,
+            "role": "custom",
+            "timestamp": "<epoch-ms>"
           },
           {
             "content": "Goal continuation round 2 (goal <hex12:1>, revision 5).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
@@ -1507,7 +1545,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:6>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -1525,8 +1563,8 @@ expression: r.into_value()
           "rounds": 0,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:2>",
-        "parentId": "<entry:1>",
+        "id": "<entry:7>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1541,13 +1579,13 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:3>",
-        "parentId": "<entry:2>",
+        "id": "<entry:8>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:4>",
+        "id": "<entry:1>",
         "message": {
           "content": "Goal continuation round 1 (goal <hex12:1>, revision 2).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -1560,12 +1598,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:3>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:5>",
+        "id": "<entry:9>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1589,7 +1627,7 @@ expression: r.into_value()
             "totalTokens": 0
           }
         },
-        "parentId": "<entry:4>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1605,8 +1643,8 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:6>",
-        "parentId": "<entry:5>",
+        "id": "<entry:10>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1621,8 +1659,8 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:7>",
-        "parentId": "<entry:6>",
+        "id": "<entry:11>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1637,13 +1675,13 @@ expression: r.into_value()
           "rounds": 2,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:8>",
-        "parentId": "<entry:7>",
+        "id": "<entry:12>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:9>",
+        "id": "<entry:2>",
         "message": {
           "content": "Goal continuation round 2 (goal <hex12:1>, revision 5).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -1656,12 +1694,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:8>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:13>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1680,7 +1718,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1696,8 +1734,8 @@ expression: r.into_value()
           "rounds": 2,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:11>",
-        "parentId": "<entry:10>",
+        "id": "<entry:14>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1712,8 +1750,8 @@ expression: r.into_value()
           "rounds": 2,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:12>",
-        "parentId": "<entry:11>",
+        "id": "<entry:15>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1728,13 +1766,13 @@ expression: r.into_value()
           "rounds": 3,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:13>",
-        "parentId": "<entry:12>",
+        "id": "<entry:16>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:14>",
+        "id": "<entry:3>",
         "message": {
           "content": "Goal continuation round 3 (goal <hex12:1>, revision 8).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -1747,12 +1785,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:13>",
+        "parentId": "<entry:16>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:15>",
+        "id": "<entry:17>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1776,12 +1814,12 @@ expression: r.into_value()
             "totalTokens": 0
           }
         },
-        "parentId": "<entry:14>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:16>",
+        "id": "<entry:4>",
         "message": {
           "content": "[Your previous response was interrupted by the user.] Partial output:\n\nWorking",
           "customType": "interrupted",
@@ -1789,23 +1827,23 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:15>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:17>",
-        "message": {
-          "content": "change course",
-          "role": "user",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:16>",
+        "parentId": "<entry:17>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
         "id": "<entry:18>",
+        "message": {
+          "content": "change course",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:4>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:19>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1828,7 +1866,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:17>",
+        "parentId": "<entry:18>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1843,13 +1881,13 @@ expression: r.into_value()
           "rounds": 4,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:19>",
-        "parentId": "<entry:18>",
+        "id": "<entry:20>",
+        "parentId": "<entry:19>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:20>",
+        "id": "<entry:5>",
         "message": {
           "content": "Goal continuation round 4 (goal <hex12:1>, revision 9).\nObjective: Long job\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -1862,7 +1900,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:19>",
+        "parentId": "<entry:20>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1891,7 +1929,7 @@ expression: r.into_value()
             "totalTokens": 0
           }
         },
-        "parentId": "<entry:20>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },

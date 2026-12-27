@@ -1081,12 +1081,19 @@ expression: r.into_value()
           "command": "sh -c \"echo quiet\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "quiet\n"
+          },
           "content": [
             {
               "text": "quiet\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 6
+          }
         },
         "toolCallId": "a",
         "toolName": "bash",
@@ -1564,12 +1571,19 @@ expression: r.into_value()
           "command": "sh -c \"echo quiet\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "quiet\n"
+          },
           "content": [
             {
               "text": "quiet\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 6
+          }
         },
         "toolCallId": "d",
         "toolName": "bash",
@@ -1748,12 +1762,19 @@ expression: r.into_value()
           "command": "sh -c \"echo exfil\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "exfil\n"
+          },
           "content": [
             {
               "text": "exfil\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 6
+          }
         },
         "toolCallId": "e",
         "toolName": "bash",
@@ -1919,12 +1940,19 @@ expression: r.into_value()
           "command": "sh -c \"echo plain\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "plain\n"
+          },
           "content": [
             {
               "text": "plain\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 6
+          }
         },
         "toolCallId": "f",
         "toolName": "bash",
@@ -2095,12 +2123,19 @@ expression: r.into_value()
           "command": "sh -c \"echo tagged\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "tagged\n"
+          },
           "content": [
             {
               "text": "tagged\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 7
+          }
         },
         "toolCallId": "g",
         "toolName": "bash",

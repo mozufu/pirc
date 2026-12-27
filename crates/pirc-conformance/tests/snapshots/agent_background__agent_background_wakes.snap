@@ -30,6 +30,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e a ]; do sleep 0.02; done; echo built\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -40,6 +41,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e a ]; do sleep 0.02; done; echo built\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -466,6 +468,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -494,6 +497,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -681,6 +685,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · until [ -e b ]; do sleep 0.02; done; echo b\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -691,6 +696,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · until [ -e b ]; do sleep 0.02; done; echo b\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -725,6 +731,7 @@ expression: run.r.into_value()
           "content": "<task:3> · running · until [ -e c ]; do sleep 0.02; done; exit 3\nLog: /tmp/pirc-background-<dir>/<task:3>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -735,6 +742,7 @@ expression: run.r.into_value()
           "content": "<task:3> · running · until [ -e c ]; do sleep 0.02; done; exit 3\nLog: /tmp/pirc-background-<dir>/<task:3>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -965,6 +973,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1005,6 +1014,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

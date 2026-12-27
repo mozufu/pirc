@@ -151,6 +151,7 @@ expression: r.into_value()
           "content": "## Recap scope\n\n- Workspace: `workspace-1`\n- Window: 7 days, <time> – <time>\n- Coverage: 2 sessions included; 3 skipped; 1,234,567 bytes scanned.\n- Truncated: yes. Sampling: Most recent 20 eligible sessions; bounded sample.\n- Sources: `session-source`, `session- two   b ` (truncated)\n- Skips: recap_marked_session (2), too_large (1)\n\nLimitations: bounded sampling, not a complete audit. Only eligible same-workspace session evidence is considered; tool payloads, thinking and excluded sessions are omitted. Current AGENTS.md is the loaded snapshot (may be stale); skills/roles are summaries only. Current context is capped at 20,000 characters and individual sections may be truncated. Redaction is best effort. Recommendations require human review; nothing was changed or saved to memory.\n\nRecommendation [session-source / entry-source]. sk-[REDACTED] and [REDACTED RECAP_TEST_TOKEN]",
           "customType": "recap.report",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -161,6 +162,7 @@ expression: r.into_value()
           "content": "## Recap scope\n\n- Workspace: `workspace-1`\n- Window: 7 days, <time> – <time>\n- Coverage: 2 sessions included; 3 skipped; 1,234,567 bytes scanned.\n- Truncated: yes. Sampling: Most recent 20 eligible sessions; bounded sample.\n- Sources: `session-source`, `session- two   b ` (truncated)\n- Skips: recap_marked_session (2), too_large (1)\n\nLimitations: bounded sampling, not a complete audit. Only eligible same-workspace session evidence is considered; tool payloads, thinking and excluded sessions are omitted. Current AGENTS.md is the loaded snapshot (may be stale); skills/roles are summaries only. Current context is capped at 20,000 characters and individual sections may be truncated. Redaction is best effort. Recommendations require human review; nothing was changed or saved to memory.\n\nRecommendation [session-source / entry-source]. sk-[REDACTED] and [REDACTED RECAP_TEST_TOKEN]",
           "customType": "recap.report",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -444,6 +446,7 @@ expression: r.into_value()
           "content": "## Recap scope\n\n- Workspace: `workspace-1`\n- Window: 7 days, <time> – <time>\n- Coverage: 0 sessions included; 3 skipped; 1,234,567 bytes scanned.\n- Truncated: no. Sampling: Most recent 20 eligible sessions; bounded sample.\n- Sources: none\n- Skips: recap_marked_session (2), too_large (1)\n\nLimitations: bounded sampling, not a complete audit. Only eligible same-workspace session evidence is considered; tool payloads, thinking and excluded sessions are omitted. Current AGENTS.md is the loaded snapshot (may be stale); skills/roles are summaries only. Current context is capped at 20,000 characters and individual sections may be truncated. Redaction is best effort. Recommendations require human review; nothing was changed or saved to memory.\n\nNo eligible history was found; no model request was made.",
           "customType": "recap.report",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -454,6 +457,7 @@ expression: r.into_value()
           "content": "## Recap scope\n\n- Workspace: `workspace-1`\n- Window: 7 days, <time> – <time>\n- Coverage: 0 sessions included; 3 skipped; 1,234,567 bytes scanned.\n- Truncated: no. Sampling: Most recent 20 eligible sessions; bounded sample.\n- Sources: none\n- Skips: recap_marked_session (2), too_large (1)\n\nLimitations: bounded sampling, not a complete audit. Only eligible same-workspace session evidence is considered; tool payloads, thinking and excluded sessions are omitted. Current AGENTS.md is the loaded snapshot (may be stale); skills/roles are summaries only. Current context is capped at 20,000 characters and individual sections may be truncated. Redaction is best effort. Recommendations require human review; nothing was changed or saved to memory.\n\nNo eligible history was found; no model request was made.",
           "customType": "recap.report",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -618,7 +622,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:3>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -630,13 +634,13 @@ expression: r.into_value()
         "data": {
           "days": 7
         },
-        "id": "<entry:2>",
-        "parentId": "<entry:1>",
+        "id": "<entry:4>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:1>",
         "message": {
           "content": "## Recap scope\n\n- Workspace: `workspace-1`\n- Window: 7 days, <time> – <time>\n- Coverage: 2 sessions included; 3 skipped; 1,234,567 bytes scanned.\n- Truncated: yes. Sampling: Most recent 20 eligible sessions; bounded sample.\n- Sources: `session-source`, `session- two   b ` (truncated)\n- Skips: recap_marked_session (2), too_large (1)\n\nLimitations: bounded sampling, not a complete audit. Only eligible same-workspace session evidence is considered; tool payloads, thinking and excluded sessions are omitted. Current AGENTS.md is the loaded snapshot (may be stale); skills/roles are summaries only. Current context is capped at 20,000 characters and individual sections may be truncated. Redaction is best effort. Recommendations require human review; nothing was changed or saved to memory.\n\nRecommendation [session-source / entry-source]. sk-[REDACTED] and [REDACTED RECAP_TEST_TOKEN]",
           "customType": "recap.report",
@@ -644,7 +648,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -653,8 +657,8 @@ expression: r.into_value()
         "data": {
           "days": 14
         },
-        "id": "<entry:4>",
-        "parentId": "<entry:3>",
+        "id": "<entry:5>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -662,16 +666,6 @@ expression: r.into_value()
         "customType": "recap.run",
         "data": {
           "days": 3
-        },
-        "id": "<entry:5>",
-        "parentId": "<entry:4>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "customType": "recap.run",
-        "data": {
-          "days": 14
         },
         "id": "<entry:6>",
         "parentId": "<entry:5>",
@@ -681,7 +675,7 @@ expression: r.into_value()
       {
         "customType": "recap.run",
         "data": {
-          "days": 2
+          "days": 14
         },
         "id": "<entry:7>",
         "parentId": "<entry:6>",
@@ -689,7 +683,17 @@ expression: r.into_value()
         "type": "custom"
       },
       {
+        "customType": "recap.run",
+        "data": {
+          "days": 2
+        },
         "id": "<entry:8>",
+        "parentId": "<entry:7>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:2>",
         "message": {
           "content": "## Recap scope\n\n- Workspace: `workspace-1`\n- Window: 7 days, <time> – <time>\n- Coverage: 0 sessions included; 3 skipped; 1,234,567 bytes scanned.\n- Truncated: no. Sampling: Most recent 20 eligible sessions; bounded sample.\n- Sources: none\n- Skips: recap_marked_session (2), too_large (1)\n\nLimitations: bounded sampling, not a complete audit. Only eligible same-workspace session evidence is considered; tool payloads, thinking and excluded sessions are omitted. Current AGENTS.md is the loaded snapshot (may be stale); skills/roles are summaries only. Current context is capped at 20,000 characters and individual sections may be truncated. Redaction is best effort. Recommendations require human review; nothing was changed or saved to memory.\n\nNo eligible history was found; no model request was made.",
           "customType": "recap.report",
@@ -697,7 +701,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:7>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -707,7 +711,7 @@ expression: r.into_value()
           "days": 14
         },
         "id": "<entry:9>",
-        "parentId": "<entry:8>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },

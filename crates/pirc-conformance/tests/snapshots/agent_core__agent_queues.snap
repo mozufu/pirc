@@ -1143,6 +1143,7 @@ expression: r.into_value()
           "content": "[Your previous response was interrupted by the user.] Partial output:\n\nThinking about",
           "customType": "interrupted",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1153,6 +1154,7 @@ expression: r.into_value()
           "content": "[Your previous response was interrupted by the user.] Partial output:\n\nThinking about",
           "customType": "interrupted",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2434,7 +2436,7 @@ expression: r.into_value()
             "model": "fake-model",
             "provider": "fake",
             "role": "assistant",
-            "stopReason": "aborted",
+            "stopReason": "stop",
             "timestamp": "<epoch-ms>",
             "usage": {
               "cacheRead": 0,
@@ -2443,6 +2445,13 @@ expression: r.into_value()
               "output": 0,
               "totalTokens": 0
             }
+          },
+          {
+            "content": "[The user stopped your previous answer part way through.]",
+            "customType": "stopped-reply",
+            "display": false,
+            "role": "custom",
+            "timestamp": "<epoch-ms>"
           },
           {
             "content": "Go on",
@@ -2464,7 +2473,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:2>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -2472,18 +2481,18 @@ expression: r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:3>",
         "message": {
           "content": "Wait a second",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:4>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2510,12 +2519,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:4>",
+        "id": "<entry:5>",
         "message": {
           "content": [
             {
@@ -2533,23 +2542,23 @@ expression: r.into_value()
           "toolCallId": "q1",
           "toolName": "bash"
         },
-        "parentId": "<entry:3>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:5>",
-        "message": {
-          "content": "Also check the tests",
-          "role": "user",
-          "timestamp": "<epoch-ms>"
-        },
         "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
         "id": "<entry:6>",
+        "message": {
+          "content": "Also check the tests",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:5>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:7>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2572,23 +2581,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:5>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:7>",
-        "message": {
-          "content": "Then summarize",
-          "role": "user",
-          "timestamp": "<epoch-ms>"
-        },
         "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
         "id": "<entry:8>",
+        "message": {
+          "content": "Then summarize",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:7>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:9>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2611,23 +2620,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:7>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:9>",
-        "message": {
-          "content": "Long work",
-          "role": "user",
-          "timestamp": "<epoch-ms>"
-        },
         "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
         "id": "<entry:10>",
+        "message": {
+          "content": "Long work",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:9>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:11>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2654,12 +2663,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:11>",
+        "id": "<entry:12>",
         "message": {
           "content": [
             {
@@ -2677,12 +2686,12 @@ expression: r.into_value()
           "toolCallId": "q2",
           "toolName": "bash"
         },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:12>",
+        "id": "<entry:13>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2706,12 +2715,12 @@ expression: r.into_value()
             "totalTokens": 0
           }
         },
-        "parentId": "<entry:11>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:13>",
+        "id": "<entry:1>",
         "message": {
           "content": "[Your previous response was interrupted by the user.] Partial output:\n\nThinking about",
           "customType": "interrupted",
@@ -2719,7 +2728,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:12>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -2730,7 +2739,7 @@ expression: r.into_value()
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:13>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },

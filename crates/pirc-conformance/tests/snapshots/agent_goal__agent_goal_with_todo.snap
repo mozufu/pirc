@@ -35,6 +35,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] step",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -45,6 +46,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] step",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -121,6 +123,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -136,6 +139,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -261,6 +265,7 @@ expression: r.into_value()
             "round": 2
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -276,6 +281,7 @@ expression: r.into_value()
             "round": 2
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -375,6 +381,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] step",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -385,6 +392,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] step",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

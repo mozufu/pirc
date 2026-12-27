@@ -737,6 +737,7 @@ expression: r.into_value()
             }
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -757,6 +758,7 @@ expression: r.into_value()
             }
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

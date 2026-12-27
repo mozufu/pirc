@@ -46,6 +46,7 @@ expression: run.r.into_value()
           "content": "No background tasks.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -56,6 +57,7 @@ expression: run.r.into_value()
           "content": "No background tasks.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -89,6 +91,7 @@ expression: run.r.into_value()
           "content": "/bg or /bg list — List tasks\n/bg start <shell command> — Run in the background\n/bg tty <shell command> — Run on a pseudo-terminal (accepts input)\n/bg write <id> <text> — Send a line of input to a tty task\n/bg output <id> [lines] — Show recent output (default: 200 lines)\n/bg stop <id> — Stop the process group\n/bg stop-all — Stop all tasks\nAborting a run does not stop background tasks; closing the session does.\nTasks run with the current user's permissions, not in a sandbox.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -99,6 +102,7 @@ expression: run.r.into_value()
           "content": "/bg or /bg list — List tasks\n/bg start <shell command> — Run in the background\n/bg tty <shell command> — Run on a pseudo-terminal (accepts input)\n/bg write <id> <text> — Send a line of input to a tty task\n/bg output <id> [lines] — Show recent output (default: 200 lines)\n/bg stop <id> — Stop the process group\n/bg stop-all — Stop all tasks\nAborting a run does not stop background tasks; closing the session does.\nTasks run with the current user's permissions, not in a sandbox.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -132,6 +136,7 @@ expression: run.r.into_value()
           "content": "/bg or /bg list — List tasks\n/bg start <shell command> — Run in the background\n/bg tty <shell command> — Run on a pseudo-terminal (accepts input)\n/bg write <id> <text> — Send a line of input to a tty task\n/bg output <id> [lines] — Show recent output (default: 200 lines)\n/bg stop <id> — Stop the process group\n/bg stop-all — Stop all tasks\nAborting a run does not stop background tasks; closing the session does.\nTasks run with the current user's permissions, not in a sandbox.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -142,6 +147,7 @@ expression: run.r.into_value()
           "content": "/bg or /bg list — List tasks\n/bg start <shell command> — Run in the background\n/bg tty <shell command> — Run on a pseudo-terminal (accepts input)\n/bg write <id> <text> — Send a line of input to a tty task\n/bg output <id> [lines] — Show recent output (default: 200 lines)\n/bg stop <id> — Stop the process group\n/bg stop-all — Stop all tasks\nAborting a run does not stop background tasks; closing the session does.\nTasks run with the current user's permissions, not in a sandbox.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -338,6 +344,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -348,6 +355,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -382,6 +390,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -392,6 +401,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -426,6 +436,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\n",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -436,6 +447,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\n",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -470,6 +482,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\n",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -480,6 +493,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\n",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -637,6 +651,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:8>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -665,6 +680,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:8>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1077,6 +1093,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\none\ntwo\nred\nlast\nthree",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:9>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1087,6 +1104,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\none\ntwo\nred\nlast\nthree",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:9>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1120,6 +1138,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nlast\nthree",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:10>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1130,6 +1149,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nlast\nthree",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:10>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1169,6 +1189,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:11>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1179,6 +1200,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:11>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1224,6 +1246,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:12>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1234,6 +1257,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:12>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1268,6 +1292,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · exit 3\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:13>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1278,6 +1303,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · exit 3\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:13>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1345,6 +1371,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:14>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1373,6 +1400,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:14>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1656,6 +1684,7 @@ expression: run.r.into_value()
           "content": "<task:2> · failed (exit 3) · exit 3\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\n",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:15>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1666,6 +1695,7 @@ expression: run.r.into_value()
           "content": "<task:2> · failed (exit 3) · exit 3\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\n",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:15>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1690,7 +1720,7 @@ expression: run.r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:16>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -1698,9 +1728,22 @@ expression: run.r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:1>",
         "message": {
           "content": "No background tasks.",
+          "customType": "background-task-command",
+          "display": true,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:16>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:2>",
+        "message": {
+          "content": "/bg or /bg list — List tasks\n/bg start <shell command> — Run in the background\n/bg tty <shell command> — Run on a pseudo-terminal (accepts input)\n/bg write <id> <text> — Send a line of input to a tty task\n/bg output <id> [lines] — Show recent output (default: 200 lines)\n/bg stop <id> — Stop the process group\n/bg stop-all — Stop all tasks\nAborting a run does not stop background tasks; closing the session does.\nTasks run with the current user's permissions, not in a sandbox.",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1726,7 +1769,7 @@ expression: run.r.into_value()
       {
         "id": "<entry:4>",
         "message": {
-          "content": "/bg or /bg list — List tasks\n/bg start <shell command> — Run in the background\n/bg tty <shell command> — Run on a pseudo-terminal (accepts input)\n/bg write <id> <text> — Send a line of input to a tty task\n/bg output <id> [lines] — Show recent output (default: 200 lines)\n/bg stop <id> — Stop the process group\n/bg stop-all — Stop all tasks\nAborting a run does not stop background tasks; closing the session does.\nTasks run with the current user's permissions, not in a sandbox.",
+          "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1739,7 +1782,7 @@ expression: run.r.into_value()
       {
         "id": "<entry:5>",
         "message": {
-          "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
+          "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1752,7 +1795,7 @@ expression: run.r.into_value()
       {
         "id": "<entry:6>",
         "message": {
-          "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
+          "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\n",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1778,19 +1821,6 @@ expression: run.r.into_value()
       {
         "id": "<entry:8>",
         "message": {
-          "content": "<task:1> · running · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\n",
-          "customType": "background-task-command",
-          "display": true,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:7>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:9>",
-        "message": {
           "content": "1 background task finished:\n<task:1> · completed (exit 0)\nUse background_task list/output to inspect results.",
           "customType": "background-task-finished",
           "details": {
@@ -1815,12 +1845,12 @@ expression: run.r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:8>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:17>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1843,6 +1873,32 @@ expression: run.r.into_value()
             "totalTokens": 150
           }
         },
+        "parentId": "<entry:8>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:9>",
+        "message": {
+          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\none\ntwo\nred\nlast\nthree",
+          "customType": "background-task-command",
+          "display": true,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:17>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:10>",
+        "message": {
+          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nlast\nthree",
+          "customType": "background-task-command",
+          "display": true,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
         "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "message"
@@ -1850,7 +1906,7 @@ expression: run.r.into_value()
       {
         "id": "<entry:11>",
         "message": {
-          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\none\ntwo\nred\nlast\nthree",
+          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1863,7 +1919,7 @@ expression: run.r.into_value()
       {
         "id": "<entry:12>",
         "message": {
-          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nlast\nthree",
+          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1876,7 +1932,7 @@ expression: run.r.into_value()
       {
         "id": "<entry:13>",
         "message": {
-          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
+          "content": "<task:2> · running · exit 3\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
           "role": "custom",
@@ -1888,32 +1944,6 @@ expression: run.r.into_value()
       },
       {
         "id": "<entry:14>",
-        "message": {
-          "content": "<task:1> · completed (exit 0) · until [ -e go ]; do sleep 0.02; done; printf 'one\\ntwo\\n'; printf '\\033[31mred\\033[0m\\n'; echo last; sleep 0.1; echo three >&2",
-          "customType": "background-task-command",
-          "display": true,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:13>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:15>",
-        "message": {
-          "content": "<task:2> · running · exit 3\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
-          "customType": "background-task-command",
-          "display": true,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:14>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:16>",
         "message": {
           "content": "1 background task finished:\n<task:2> · failed (exit 3)\nUse background_task list/output to inspect results.",
           "customType": "background-task-finished",
@@ -1939,12 +1969,12 @@ expression: run.r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:15>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:17>",
+        "id": "<entry:18>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1967,12 +1997,12 @@ expression: run.r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:16>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:18>",
+        "id": "<entry:15>",
         "message": {
           "content": "<task:2> · failed (exit 3) · exit 3\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\n",
           "customType": "background-task-command",
@@ -1980,7 +2010,7 @@ expression: run.r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:17>",
+        "parentId": "<entry:18>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }

@@ -11619,6 +11619,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             ]
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -11648,6 +11649,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             ]
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -11755,7 +11757,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:2>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -11763,18 +11765,18 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:3>",
         "message": {
           "content": "Use background tasks",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:4>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -11801,7 +11803,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -11826,8 +11828,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op1",
           "toolName": "background_task"
         },
-        "id": "<entry:4>",
-        "parentId": "<entry:3>",
+        "id": "<entry:5>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -11864,8 +11866,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op2",
           "toolName": "background_task"
         },
-        "id": "<entry:5>",
-        "parentId": "<entry:4>",
+        "id": "<entry:6>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -11900,8 +11902,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op3",
           "toolName": "background_task"
         },
-        "id": "<entry:6>",
-        "parentId": "<entry:5>",
+        "id": "<entry:7>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -11955,8 +11957,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op4",
           "toolName": "background_task"
         },
-        "id": "<entry:7>",
-        "parentId": "<entry:6>",
+        "id": "<entry:8>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -11995,8 +11997,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op5",
           "toolName": "background_task"
         },
-        "id": "<entry:8>",
-        "parentId": "<entry:7>",
+        "id": "<entry:9>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12036,8 +12038,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op6",
           "toolName": "background_task"
         },
-        "id": "<entry:9>",
-        "parentId": "<entry:8>",
+        "id": "<entry:10>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12076,8 +12078,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op7",
           "toolName": "background_task"
         },
-        "id": "<entry:10>",
-        "parentId": "<entry:9>",
+        "id": "<entry:11>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12101,8 +12103,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op8",
           "toolName": "background_task"
         },
-        "id": "<entry:11>",
-        "parentId": "<entry:10>",
+        "id": "<entry:12>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12126,13 +12128,13 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:2>:op9",
           "toolName": "background_task"
         },
-        "id": "<entry:12>",
-        "parentId": "<entry:11>",
+        "id": "<entry:13>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:13>",
+        "id": "<entry:14>",
         "message": {
           "content": [
             {
@@ -12473,12 +12475,12 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "t1",
           "toolName": "ptc"
         },
-        "parentId": "<entry:12>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:14>",
+        "id": "<entry:15>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -12505,7 +12507,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:13>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -12554,8 +12556,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:13>:op1",
           "toolName": "background_task"
         },
-        "id": "<entry:15>",
-        "parentId": "<entry:14>",
+        "id": "<entry:16>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12621,8 +12623,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:13>:op2",
           "toolName": "background_task"
         },
-        "id": "<entry:16>",
-        "parentId": "<entry:15>",
+        "id": "<entry:17>",
+        "parentId": "<entry:16>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12682,8 +12684,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:13>:op3",
           "toolName": "background_task"
         },
-        "id": "<entry:17>",
-        "parentId": "<entry:16>",
+        "id": "<entry:18>",
+        "parentId": "<entry:17>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -12742,13 +12744,13 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:13>:op4",
           "toolName": "background_task"
         },
-        "id": "<entry:18>",
-        "parentId": "<entry:17>",
+        "id": "<entry:19>",
+        "parentId": "<entry:18>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:19>",
+        "id": "<entry:20>",
         "message": {
           "content": [
             {
@@ -12930,12 +12932,12 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "t2",
           "toolName": "ptc"
         },
-        "parentId": "<entry:18>",
+        "parentId": "<entry:19>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:20>",
+        "id": "<entry:21>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -12962,7 +12964,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:19>",
+        "parentId": "<entry:20>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13031,8 +13033,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:20>:op1",
           "toolName": "background_task"
         },
-        "id": "<entry:21>",
-        "parentId": "<entry:20>",
+        "id": "<entry:22>",
+        "parentId": "<entry:21>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13114,8 +13116,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:20>:op2",
           "toolName": "background_task"
         },
-        "id": "<entry:22>",
-        "parentId": "<entry:21>",
+        "id": "<entry:23>",
+        "parentId": "<entry:22>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13187,8 +13189,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:20>:op3",
           "toolName": "background_task"
         },
-        "id": "<entry:23>",
-        "parentId": "<entry:22>",
+        "id": "<entry:24>",
+        "parentId": "<entry:23>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13258,8 +13260,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:20>:op4",
           "toolName": "background_task"
         },
-        "id": "<entry:24>",
-        "parentId": "<entry:23>",
+        "id": "<entry:25>",
+        "parentId": "<entry:24>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13281,80 +13283,6 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "parentToolCallId": "t3",
           "timestamp": "<epoch-ms>",
           "toolCallId": "<uuid:20>:op5",
-          "toolName": "background_task"
-        },
-        "id": "<entry:25>",
-        "parentId": "<entry:24>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "customType": "ptc.operation",
-        "data": {
-          "args": {
-            "action": "stop",
-            "id": "<task:4>"
-          },
-          "content": [
-            {
-              "text": "<task:4> · stopped · echo started; sleep 30",
-              "type": "text"
-            }
-          ],
-          "details": {
-            "tasks": [
-              {
-                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
-                "cwd": "<tmp>/workspace/sub",
-                "endedAt": "<time>",
-                "exitCode": 0,
-                "id": "<task:1>",
-                "logPath": "/tmp/pirc-background-<dir>/<task:1>.log",
-                "pid": "<pid>",
-                "signal": null,
-                "startedAt": "<time>",
-                "status": "completed"
-              },
-              {
-                "command": "sleep 30",
-                "cwd": "<tmp>/workspace",
-                "endedAt": "<time>",
-                "exitCode": null,
-                "id": "<task:2>",
-                "logPath": "/tmp/pirc-background-<dir>/<task:2>.log",
-                "pid": "<pid>",
-                "signal": "SIGTERM",
-                "startedAt": "<time>",
-                "status": "timed_out"
-              },
-              {
-                "command": "sleep 30; echo never",
-                "cwd": "<tmp>/workspace",
-                "id": "<task:3>",
-                "logPath": "/tmp/pirc-background-<dir>/<task:3>.log",
-                "pid": "<pid>",
-                "startedAt": "<time>",
-                "status": "running"
-              },
-              {
-                "command": "echo started; sleep 30",
-                "cwd": "<tmp>/workspace",
-                "endedAt": "<time>",
-                "exitCode": null,
-                "id": "<task:4>",
-                "logPath": "/tmp/pirc-background-<dir>/<task:4>.log",
-                "matches": 0,
-                "pid": "<pid>",
-                "signal": "SIGTERM",
-                "startedAt": "<time>",
-                "status": "stopped"
-              }
-            ]
-          },
-          "isError": false,
-          "parentToolCallId": "t3",
-          "timestamp": "<epoch-ms>",
-          "toolCallId": "<uuid:20>:op6",
           "toolName": "background_task"
         },
         "id": "<entry:26>",
@@ -13428,7 +13356,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "isError": false,
           "parentToolCallId": "t3",
           "timestamp": "<epoch-ms>",
-          "toolCallId": "<uuid:20>:op7",
+          "toolCallId": "<uuid:20>:op6",
           "toolName": "background_task"
         },
         "id": "<entry:27>",
@@ -13437,7 +13365,81 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
         "type": "custom"
       },
       {
+        "customType": "ptc.operation",
+        "data": {
+          "args": {
+            "action": "stop",
+            "id": "<task:4>"
+          },
+          "content": [
+            {
+              "text": "<task:4> · stopped · echo started; sleep 30",
+              "type": "text"
+            }
+          ],
+          "details": {
+            "tasks": [
+              {
+                "command": "sleep 3.0; echo hello; pwd; sleep 0.1; echo err >&2",
+                "cwd": "<tmp>/workspace/sub",
+                "endedAt": "<time>",
+                "exitCode": 0,
+                "id": "<task:1>",
+                "logPath": "/tmp/pirc-background-<dir>/<task:1>.log",
+                "pid": "<pid>",
+                "signal": null,
+                "startedAt": "<time>",
+                "status": "completed"
+              },
+              {
+                "command": "sleep 30",
+                "cwd": "<tmp>/workspace",
+                "endedAt": "<time>",
+                "exitCode": null,
+                "id": "<task:2>",
+                "logPath": "/tmp/pirc-background-<dir>/<task:2>.log",
+                "pid": "<pid>",
+                "signal": "SIGTERM",
+                "startedAt": "<time>",
+                "status": "timed_out"
+              },
+              {
+                "command": "sleep 30; echo never",
+                "cwd": "<tmp>/workspace",
+                "id": "<task:3>",
+                "logPath": "/tmp/pirc-background-<dir>/<task:3>.log",
+                "pid": "<pid>",
+                "startedAt": "<time>",
+                "status": "running"
+              },
+              {
+                "command": "echo started; sleep 30",
+                "cwd": "<tmp>/workspace",
+                "endedAt": "<time>",
+                "exitCode": null,
+                "id": "<task:4>",
+                "logPath": "/tmp/pirc-background-<dir>/<task:4>.log",
+                "matches": 0,
+                "pid": "<pid>",
+                "signal": "SIGTERM",
+                "startedAt": "<time>",
+                "status": "stopped"
+              }
+            ]
+          },
+          "isError": false,
+          "parentToolCallId": "t3",
+          "timestamp": "<epoch-ms>",
+          "toolCallId": "<uuid:20>:op7",
+          "toolName": "background_task"
+        },
         "id": "<entry:28>",
+        "parentId": "<entry:27>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:29>",
         "message": {
           "content": [
             {
@@ -13714,12 +13716,12 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "t3",
           "toolName": "ptc"
         },
-        "parentId": "<entry:27>",
+        "parentId": "<entry:28>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:29>",
+        "id": "<entry:30>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -13746,7 +13748,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:28>",
+        "parentId": "<entry:29>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -13768,8 +13770,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op1",
           "toolName": "background_task"
         },
-        "id": "<entry:30>",
-        "parentId": "<entry:29>",
+        "id": "<entry:31>",
+        "parentId": "<entry:30>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13792,8 +13794,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op2",
           "toolName": "background_task"
         },
-        "id": "<entry:31>",
-        "parentId": "<entry:30>",
+        "id": "<entry:32>",
+        "parentId": "<entry:31>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13817,8 +13819,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op3",
           "toolName": "background_task"
         },
-        "id": "<entry:32>",
-        "parentId": "<entry:31>",
+        "id": "<entry:33>",
+        "parentId": "<entry:32>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13842,8 +13844,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op4",
           "toolName": "background_task"
         },
-        "id": "<entry:33>",
-        "parentId": "<entry:32>",
+        "id": "<entry:34>",
+        "parentId": "<entry:33>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13867,8 +13869,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op5",
           "toolName": "background_task"
         },
-        "id": "<entry:34>",
-        "parentId": "<entry:33>",
+        "id": "<entry:35>",
+        "parentId": "<entry:34>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13892,8 +13894,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op6",
           "toolName": "background_task"
         },
-        "id": "<entry:35>",
-        "parentId": "<entry:34>",
+        "id": "<entry:36>",
+        "parentId": "<entry:35>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13916,8 +13918,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op7",
           "toolName": "background_task"
         },
-        "id": "<entry:36>",
-        "parentId": "<entry:35>",
+        "id": "<entry:37>",
+        "parentId": "<entry:36>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13939,8 +13941,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op8",
           "toolName": "background_task"
         },
-        "id": "<entry:37>",
-        "parentId": "<entry:36>",
+        "id": "<entry:38>",
+        "parentId": "<entry:37>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13963,8 +13965,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op9",
           "toolName": "background_task"
         },
-        "id": "<entry:38>",
-        "parentId": "<entry:37>",
+        "id": "<entry:39>",
+        "parentId": "<entry:38>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -13987,8 +13989,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op10",
           "toolName": "background_task"
         },
-        "id": "<entry:39>",
-        "parentId": "<entry:38>",
+        "id": "<entry:40>",
+        "parentId": "<entry:39>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14011,8 +14013,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op11",
           "toolName": "background_task"
         },
-        "id": "<entry:40>",
-        "parentId": "<entry:39>",
+        "id": "<entry:41>",
+        "parentId": "<entry:40>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14036,8 +14038,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op12",
           "toolName": "background_task"
         },
-        "id": "<entry:41>",
-        "parentId": "<entry:40>",
+        "id": "<entry:42>",
+        "parentId": "<entry:41>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14060,8 +14062,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op13",
           "toolName": "background_task"
         },
-        "id": "<entry:42>",
-        "parentId": "<entry:41>",
+        "id": "<entry:43>",
+        "parentId": "<entry:42>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14084,8 +14086,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op14",
           "toolName": "background_task"
         },
-        "id": "<entry:43>",
-        "parentId": "<entry:42>",
+        "id": "<entry:44>",
+        "parentId": "<entry:43>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14107,8 +14109,8 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op15",
           "toolName": "background_task"
         },
-        "id": "<entry:44>",
-        "parentId": "<entry:43>",
+        "id": "<entry:45>",
+        "parentId": "<entry:44>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -14131,13 +14133,13 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "<uuid:29>:op16",
           "toolName": "background_task"
         },
-        "id": "<entry:45>",
-        "parentId": "<entry:44>",
+        "id": "<entry:46>",
+        "parentId": "<entry:45>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:46>",
+        "id": "<entry:47>",
         "message": {
           "content": [
             {
@@ -14723,12 +14725,12 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "toolCallId": "t4",
           "toolName": "ptc"
         },
-        "parentId": "<entry:45>",
+        "parentId": "<entry:46>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:47>",
+        "id": "<entry:48>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -14751,12 +14753,12 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:46>",
+        "parentId": "<entry:47>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:48>",
+        "id": "<entry:1>",
         "message": {
           "content": "1 background task finished:\n<task:4> · stopped\nUse background_task list/output to inspect results.",
           "customType": "background-task-finished",
@@ -14783,7 +14785,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:47>",
+        "parentId": "<entry:48>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -14811,7 +14813,7 @@ expression: "feature_support::without_ptc_progress(run.r.into_value())"
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:48>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }

@@ -8,6 +8,7 @@ expression: t.into_value()
       {
         "data": {
           "clientId": "browser",
+          "generation": 1,
           "holder": {
             "kind": "browser",
             "lastActionAt": null,
@@ -265,6 +266,7 @@ expression: t.into_value()
       {
         "data": {
           "clientId": "browser",
+          "generation": 1,
           "holder": {
             "kind": "browser",
             "lastActionAt": null,

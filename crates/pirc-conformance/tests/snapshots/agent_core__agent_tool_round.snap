@@ -870,12 +870,19 @@ expression: r.into_value()
           "command": "printf 'from bash\\n'"
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "from bash\n"
+          },
           "content": [
             {
               "text": "from bash\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 10
+          }
         },
         "toolCallId": "c8",
         "toolName": "bash",

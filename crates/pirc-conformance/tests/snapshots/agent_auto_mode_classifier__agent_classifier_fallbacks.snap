@@ -144,12 +144,19 @@ expression: r.into_value()
           "command": "sh -c \"echo one\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "one\n"
+          },
           "content": [
             {
               "text": "one\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 4
+          }
         },
         "toolCallId": "a",
         "toolName": "bash",
@@ -320,12 +327,19 @@ expression: r.into_value()
           "command": "sh -c \"echo two\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "two\n"
+          },
           "content": [
             {
               "text": "two\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 4
+          }
         },
         "toolCallId": "b",
         "toolName": "bash",
@@ -491,12 +505,19 @@ expression: r.into_value()
           "command": "sh -c \"echo three\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "three\n"
+          },
           "content": [
             {
               "text": "three\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 6
+          }
         },
         "toolCallId": "c",
         "toolName": "bash",
@@ -674,12 +695,19 @@ expression: r.into_value()
           "command": "sh -c \"echo four\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "four\n"
+          },
           "content": [
             {
               "text": "four\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 5
+          }
         },
         "toolCallId": "d",
         "toolName": "bash",

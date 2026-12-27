@@ -652,12 +652,19 @@ expression: r.into_value()
           "command": "mkdir -p build/out && ls build"
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "out\n"
+          },
           "content": [
             {
               "text": "out\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 4
+          }
         },
         "toolCallId": "a5",
         "toolName": "bash",
@@ -734,12 +741,19 @@ expression: r.into_value()
           "command": "cat README.md | wc -l"
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "1\n"
+          },
           "content": [
             {
               "text": "1\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 2
+          }
         },
         "toolCallId": "a6",
         "toolName": "bash",
@@ -821,12 +835,19 @@ expression: r.into_value()
           "command": "python3 -c 1 || true"
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "/bin/bash: line 1: python3: command not found\n"
+          },
           "content": [
             {
               "text": "/bin/bash: line 1: python3: command not found\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 46
+          }
         },
         "toolCallId": "a7",
         "toolName": "bash",

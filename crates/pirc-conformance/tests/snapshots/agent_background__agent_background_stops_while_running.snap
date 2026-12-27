@@ -30,6 +30,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · sleep 60\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -40,6 +41,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · sleep 60\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -74,6 +76,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · sleep 61; echo never\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -84,6 +87,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · sleep 61; echo never\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -311,6 +315,7 @@ expression: run.r.into_value()
           "content": "<task:1> · stopped · sleep 60",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -321,6 +326,7 @@ expression: run.r.into_value()
           "content": "<task:1> · stopped · sleep 60",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -331,6 +337,7 @@ expression: run.r.into_value()
           "content": "All background tasks stopped.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -341,6 +348,7 @@ expression: run.r.into_value()
           "content": "All background tasks stopped.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -480,6 +488,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -520,6 +529,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1066,6 +1076,7 @@ expression: run.r.into_value()
           "content": "All background tasks stopped.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1076,6 +1087,7 @@ expression: run.r.into_value()
           "content": "All background tasks stopped.",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1109,6 +1121,7 @@ expression: run.r.into_value()
           "content": "<task:1> · stopped · sleep 60\n<task:2> · stopped · sleep 61; echo never",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1119,6 +1132,7 @@ expression: run.r.into_value()
           "content": "<task:1> · stopped · sleep 60\n<task:2> · stopped · sleep 61; echo never",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

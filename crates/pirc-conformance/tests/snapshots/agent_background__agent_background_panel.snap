@@ -42,6 +42,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · echo panel-output; printf 'a\\033[1mb\\033[0m\\x01c\\n'; sleep 60\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -52,6 +53,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · echo panel-output; printf 'a\\033[1mb\\033[0m\\x01c\\n'; sleep 60\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -334,6 +336,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -362,6 +365,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

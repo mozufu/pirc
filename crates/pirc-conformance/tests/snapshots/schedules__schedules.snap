@@ -351,6 +351,7 @@ expression: s.t.into_value()
       {
         "data": {
           "clientId": "browser",
+          "generation": 1,
           "holder": {
             "kind": "browser",
             "lastActionAt": null,
@@ -2196,6 +2197,7 @@ expression: s.t.into_value()
       {
         "data": {
           "clientId": "browser",
+          "generation": 1,
           "holder": {
             "kind": "browser",
             "lastActionAt": "<epoch-ms>",
@@ -2223,9 +2225,24 @@ expression: s.t.into_value()
         "type": "interaction_answered"
       },
       {
-        "data": "approved",
+        "data": {
+          "answeredBy": "browser",
+          "confirmed": true,
+          "interactionEpoch": 0,
+          "interactionId": "<proposal:1>",
+          "resolvedAt": "<epoch-ms>",
+          "status": "answered"
+        },
         "epoch": 1,
         "sequence": 7,
+        "sessionId": "session_<uuid:1>",
+        "timestamp": "<epoch-ms>",
+        "type": "interaction_answered"
+      },
+      {
+        "data": "approved",
+        "epoch": 1,
+        "sequence": 8,
         "sessionId": "session_<uuid:1>",
         "timestamp": "<epoch-ms>",
         "type": "marker"
@@ -2337,7 +2354,7 @@ expression: s.t.into_value()
           "status": "pending"
         },
         "epoch": 1,
-        "sequence": 8,
+        "sequence": 9,
         "sessionId": "session_<uuid:1>",
         "timestamp": "<epoch-ms>",
         "type": "interaction_created"
@@ -2348,7 +2365,22 @@ expression: s.t.into_value()
           "interactionId": "<proposal:2>"
         },
         "epoch": 1,
-        "sequence": 9,
+        "sequence": 10,
+        "sessionId": "session_<uuid:1>",
+        "timestamp": "<epoch-ms>",
+        "type": "interaction_answered"
+      },
+      {
+        "data": {
+          "answeredBy": "browser",
+          "confirmed": false,
+          "interactionEpoch": 0,
+          "interactionId": "<proposal:2>",
+          "resolvedAt": "<epoch-ms>",
+          "status": "answered"
+        },
+        "epoch": 1,
+        "sequence": 11,
         "sessionId": "session_<uuid:1>",
         "timestamp": "<epoch-ms>",
         "type": "interaction_answered"
@@ -2356,7 +2388,7 @@ expression: s.t.into_value()
       {
         "data": "declined",
         "epoch": 1,
-        "sequence": 10,
+        "sequence": 12,
         "sessionId": "session_<uuid:1>",
         "timestamp": "<epoch-ms>",
         "type": "marker"
@@ -2541,7 +2573,7 @@ expression: s.t.into_value()
       {
         "data": "managed",
         "epoch": 1,
-        "sequence": 11,
+        "sequence": 13,
         "sessionId": "session_<uuid:1>",
         "timestamp": "<epoch-ms>",
         "type": "marker"

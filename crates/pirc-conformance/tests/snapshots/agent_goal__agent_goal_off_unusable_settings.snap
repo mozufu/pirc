@@ -640,6 +640,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -655,6 +656,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -776,7 +778,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:2>",
         "parentId": null,
         "sessionId": "<hex16:2>",
         "timestamp": "<epoch-ms>",
@@ -784,18 +786,18 @@ expression: r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:3>",
         "message": {
           "content": "Hello",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:4>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -824,12 +826,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:4>",
+        "id": "<entry:5>",
         "message": {
           "content": [
             {
@@ -843,12 +845,12 @@ expression: r.into_value()
           "toolCallId": "d1",
           "toolName": "ptc_docs"
         },
-        "parentId": "<entry:3>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:5>",
+        "id": "<entry:6>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -871,7 +873,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:4>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -886,8 +888,8 @@ expression: r.into_value()
           "rounds": 0,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:6>",
-        "parentId": "<entry:5>",
+        "id": "<entry:7>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -902,13 +904,13 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:7>",
-        "parentId": "<entry:6>",
+        "id": "<entry:8>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:8>",
+        "id": "<entry:1>",
         "message": {
           "content": "Goal continuation round 1 (goal <hex12:1>, revision 2).\nObjective: Something\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -921,7 +923,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:7>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -950,7 +952,7 @@ expression: r.into_value()
             "totalTokens": 0
           }
         },
-        "parentId": "<entry:8>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },

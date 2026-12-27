@@ -151,6 +151,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -166,6 +167,7 @@ expression: r.into_value()
             "round": 1
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -607,6 +609,7 @@ expression: r.into_value()
             "round": 2
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -622,6 +625,7 @@ expression: r.into_value()
             "round": 2
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1025,6 +1029,7 @@ expression: r.into_value()
           "content": "Goal state (replaces earlier goal state):\nNo goal.",
           "customType": "goal-context",
           "display": false,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1035,6 +1040,7 @@ expression: r.into_value()
           "content": "Goal state (replaces earlier goal state):\nNo goal.",
           "customType": "goal-context",
           "display": false,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1557,7 +1563,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:4>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -1576,8 +1582,8 @@ expression: r.into_value()
           "rounds": 0,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:2>",
-        "parentId": "<entry:1>",
+        "id": "<entry:5>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1593,13 +1599,13 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:3>",
-        "parentId": "<entry:2>",
+        "id": "<entry:6>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:4>",
+        "id": "<entry:1>",
         "message": {
           "content": "Goal continuation round 1 of 1 (goal <hex12:1>, revision 2).\nObjective: Write the docs\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -1612,12 +1618,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:3>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:5>",
+        "id": "<entry:7>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1640,7 +1646,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:4>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1657,8 +1663,8 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:6>",
-        "parentId": "<entry:5>",
+        "id": "<entry:8>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1675,8 +1681,8 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:7>",
-        "parentId": "<entry:6>",
+        "id": "<entry:9>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1692,8 +1698,8 @@ expression: r.into_value()
           "rounds": 1,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:8>",
-        "parentId": "<entry:7>",
+        "id": "<entry:10>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1709,13 +1715,13 @@ expression: r.into_value()
           "rounds": 2,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:9>",
-        "parentId": "<entry:8>",
+        "id": "<entry:11>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:2>",
         "message": {
           "content": "Goal continuation round 2 of 2 (goal <hex12:1>, revision 6).\nObjective: Write the docs\n\nKeep working toward the objective: check what is already done, then make concrete progress. Do not redo finished work.\nWhen the objective is fully achieved and verified, call update_goal with action \"complete\".\nIf the same concrete blocker has persisted for at least 3 rounds, call update_goal with action \"blocked\" and a blocked_reason. Difficulty, uncertainty or remaining work is not a blocker.",
           "customType": "goal-continuation",
@@ -1728,12 +1734,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:11>",
+        "id": "<entry:12>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1756,7 +1762,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1773,8 +1779,8 @@ expression: r.into_value()
           "rounds": 2,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:12>",
-        "parentId": "<entry:11>",
+        "id": "<entry:13>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -1791,32 +1797,32 @@ expression: r.into_value()
           "rounds": 2,
           "updatedAt": "<epoch-ms>"
         },
-        "id": "<entry:13>",
-        "parentId": "<entry:12>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "customType": "goal-state-v1",
-        "data": null,
         "id": "<entry:14>",
         "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
+        "customType": "goal-state-v1",
+        "data": null,
         "id": "<entry:15>",
+        "parentId": "<entry:14>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:16>",
         "message": {
           "content": "What is the goal?",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:14>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:16>",
+        "id": "<entry:3>",
         "message": {
           "content": "Goal state (replaces earlier goal state):\nNo goal.",
           "customType": "goal-context",
@@ -1824,7 +1830,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:15>",
+        "parentId": "<entry:16>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1860,7 +1866,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:16>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },

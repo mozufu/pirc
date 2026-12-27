@@ -29,6 +29,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · tty · read -p \"name? \" n; echo \"hi $n\"; [ -t 0 ] && echo tty-ok; echo \"TERM=$TERM\"\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -39,6 +40,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · tty · read -p \"name? \" n; echo \"hi $n\"; [ -t 0 ] && echo tty-ok; echo \"TERM=$TERM\"\nLog: /tmp/pirc-background-<dir>/<task:1>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -73,6 +75,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · tty · read -p \"name? \" n; echo \"hi $n\"; [ -t 0 ] && echo tty-ok; echo \"TERM=$TERM\"",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -83,6 +86,7 @@ expression: run.r.into_value()
           "content": "<task:1> · running · tty · read -p \"name? \" n; echo \"hi $n\"; [ -t 0 ] && echo tty-ok; echo \"TERM=$TERM\"",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -151,6 +155,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -180,6 +185,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -558,6 +564,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · tty · read -p \"name? \" n; echo \"hi $n\"; [ -t 0 ] && echo tty-ok; echo \"TERM=$TERM\"\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nname? bob\nhi bob\ntty-ok\nTERM=xterm-256color",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -568,6 +575,7 @@ expression: run.r.into_value()
           "content": "<task:1> · completed (exit 0) · tty · read -p \"name? \" n; echo \"hi $n\"; [ -t 0 ] && echo tty-ok; echo \"TERM=$TERM\"\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:1>.log\nname? bob\nhi bob\ntty-ok\nTERM=xterm-256color",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -638,6 +646,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · tty · stty -echo; echo ready; read -r a; printf '[%s]\\n' \"$a\" | od -c | head -2\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -648,6 +657,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · tty · stty -echo; echo ready; read -r a; printf '[%s]\\n' \"$a\" | od -c | head -2\nLog: /tmp/pirc-background-<dir>/<task:2>.log",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -682,6 +692,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · tty · stty -echo; echo ready; read -r a; printf '[%s]\\n' \"$a\" | od -c | head -2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -692,6 +703,7 @@ expression: run.r.into_value()
           "content": "<task:2> · running · tty · stty -echo; echo ready; read -r a; printf '[%s]\\n' \"$a\" | od -c | head -2",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -760,6 +772,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -789,6 +802,7 @@ expression: run.r.into_value()
             ]
           },
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1025,6 +1039,7 @@ expression: run.r.into_value()
           "content": "<task:2> · completed (exit 0) · tty · stty -echo; echo ready; read -r a; printf '[%s]\\n' \"$a\" | od -c | head -2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\nready\n0000000   [   a  \\t   b   A   B   \\   n 033   \\   q   ]  \\n\n0000015",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:8>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1035,6 +1050,7 @@ expression: run.r.into_value()
           "content": "<task:2> · completed (exit 0) · tty · stty -echo; echo ready; read -r a; printf '[%s]\\n' \"$a\" | od -c | head -2\ncwd: <tmp>/workspace\nLog (capped at 10 MiB): /tmp/pirc-background-<dir>/<task:2>.log\nready\n0000000   [   a  \\t   b   A   B   \\   n 033   \\   q   ]  \\n\n0000015",
           "customType": "background-task-command",
           "display": true,
+          "entryId": "<entry:8>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },

@@ -893,12 +893,19 @@ expression: r.into_value()
           "command": "printf 'failing\\n'; exit 3"
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "failing\n"
+          },
           "content": [
             {
               "text": "failing\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 8
+          }
         },
         "toolCallId": "e8",
         "toolName": "bash",

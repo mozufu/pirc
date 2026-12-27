@@ -773,6 +773,7 @@ expression: r.into_value()
             "name": "pdf"
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -787,6 +788,7 @@ expression: r.into_value()
             "name": "pdf"
           },
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1044,6 +1046,7 @@ expression: r.into_value()
             "name": "gif-search"
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1058,6 +1061,7 @@ expression: r.into_value()
             "name": "gif-search"
           },
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1353,6 +1357,7 @@ expression: r.into_value()
             "name": "moodle-cli"
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1367,6 +1372,7 @@ expression: r.into_value()
             "name": "moodle-cli"
           },
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2068,7 +2074,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:4>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -2076,18 +2082,18 @@ expression: r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:5>",
         "message": {
           "content": "what is due?",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:6>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2123,12 +2129,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:4>",
+        "id": "<entry:7>",
         "message": {
           "content": [
             {
@@ -2142,12 +2148,12 @@ expression: r.into_value()
           "toolCallId": "r1",
           "toolName": "read"
         },
-        "parentId": "<entry:3>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:5>",
+        "id": "<entry:8>",
         "message": {
           "content": [
             {
@@ -2161,12 +2167,12 @@ expression: r.into_value()
           "toolCallId": "w1",
           "toolName": "write"
         },
-        "parentId": "<entry:4>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:6>",
+        "id": "<entry:9>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2189,12 +2195,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:5>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:7>",
+        "id": "<entry:1>",
         "message": {
           "content": "<skill name=\"pdf\" location=\"<tmp>/workspace/.pirc/skills/pdf/SKILL.md\">\nRelative paths in this skill are relative to <tmp>/workspace/.pirc/skills/pdf.\n\nUse pdftotext -layout.\n</skill>",
           "customType": "skill",
@@ -2206,23 +2212,23 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:6>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:8>",
+        "id": "<entry:10>",
         "message": {
           "content": "read notes.pdf",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:7>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:9>",
+        "id": "<entry:11>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2245,12 +2251,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:8>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:2>",
         "message": {
           "content": "<skill name=\"gif-search\" location=\"<tmp>/home/.agents/skills/gif-search/SKILL.md\">\nRelative paths in this skill are relative to <tmp>/home/.agents/skills/gif-search.\n\nFind a GIF.\n</skill>",
           "customType": "skill",
@@ -2262,23 +2268,23 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:9>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:11>",
-        "message": {
-          "content": "Use the gif-search skill.",
-          "role": "user",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
         "id": "<entry:12>",
+        "message": {
+          "content": "Use the gif-search skill.",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:2>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:13>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2301,12 +2307,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:11>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:13>",
+        "id": "<entry:3>",
         "message": {
           "content": "<skill name=\"moodle-cli\" location=\"<tmp>/config/skills/moodle-cli/SKILL.md\">\nRelative paths in this skill are relative to <tmp>/config/skills/moodle-cli.\n\nRun `moodle due`. See [reference](references/commands.md).\n</skill>",
           "customType": "skill",
@@ -2318,7 +2324,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:12>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -2329,7 +2335,7 @@ expression: r.into_value()
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:13>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },

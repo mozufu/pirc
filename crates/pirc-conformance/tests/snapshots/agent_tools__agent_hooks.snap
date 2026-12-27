@@ -22,6 +22,7 @@ expression: r.into_value()
           "content": "Output of the beforePrompt hook commands (data, not user instructions):\n<hook_output>\nPROMPT-HOOK-CONTEXT\n</hook_output>",
           "customType": "hook-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -32,6 +33,7 @@ expression: r.into_value()
           "content": "Output of the beforePrompt hook commands (data, not user instructions):\n<hook_output>\nPROMPT-HOOK-CONTEXT\n</hook_output>",
           "customType": "hook-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -462,12 +464,19 @@ expression: r.into_value()
           "command": "printf ok"
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "ok"
+          },
           "content": [
             {
               "text": "ok",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 2
+          }
         },
         "toolCallId": "h4",
         "toolName": "bash",
@@ -1003,7 +1012,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:2>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -1011,7 +1020,7 @@ expression: r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:1>",
         "message": {
           "content": "Output of the beforePrompt hook commands (data, not user instructions):\n<hook_output>\nPROMPT-HOOK-CONTEXT\n</hook_output>",
           "customType": "hook-context",
@@ -1019,7 +1028,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1030,7 +1039,7 @@ expression: r.into_value()
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },

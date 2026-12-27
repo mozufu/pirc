@@ -28,6 +28,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] persist me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -38,6 +39,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] persist me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -78,6 +80,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] and me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -88,6 +91,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] and me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -128,6 +132,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] persist me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -138,6 +143,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] persist me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -222,6 +228,7 @@ expression: r.into_value()
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me\n#2 [In progress] and me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -232,6 +239,7 @@ expression: r.into_value()
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me\n#2 [In progress] and me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -377,6 +385,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [In progress] and me",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -387,6 +396,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [In progress] and me",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -896,6 +906,7 @@ expression: r.into_value()
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me\n#2 [In progress] and me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -906,6 +917,7 @@ expression: r.into_value()
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me\n#2 [In progress] and me",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1005,6 +1017,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [In progress] and me",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1015,6 +1028,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [In progress] and me",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1364,7 +1378,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:8>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -1385,13 +1399,13 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:2>",
-        "parentId": "<entry:1>",
+        "id": "<entry:9>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:1>",
         "message": {
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] persist me",
           "customType": "local-todo-context",
@@ -1399,7 +1413,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1423,13 +1437,13 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:4>",
-        "parentId": "<entry:3>",
+        "id": "<entry:10>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:5>",
+        "id": "<entry:2>",
         "message": {
           "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] and me",
           "customType": "local-todo-context",
@@ -1437,7 +1451,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:4>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1461,13 +1475,13 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:6>",
-        "parentId": "<entry:5>",
+        "id": "<entry:11>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:7>",
+        "id": "<entry:3>",
         "message": {
           "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] persist me",
           "customType": "local-todo-context",
@@ -1475,7 +1489,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:6>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1499,13 +1513,13 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:8>",
-        "parentId": "<entry:7>",
+        "id": "<entry:12>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:9>",
+        "id": "<entry:4>",
         "message": {
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me\n#2 [In progress] and me",
           "customType": "local-todo-context",
@@ -1513,23 +1527,23 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:8>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:13>",
         "message": {
           "content": "continue",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:11>",
+        "id": "<entry:14>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1552,12 +1566,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:12>",
+        "id": "<entry:5>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [In progress] and me",
           "customType": "local-todo-reminder",
@@ -1565,12 +1579,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:11>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:13>",
+        "id": "<entry:15>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1593,23 +1607,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:12>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:14>",
+        "id": "<entry:16>",
         "message": {
           "content": "continue",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:13>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:15>",
+        "id": "<entry:6>",
         "message": {
           "content": "Todo snapshot (task data; replaces earlier todo state):\n#1 [Completed] persist me\n#2 [In progress] and me",
           "customType": "local-todo-context",
@@ -1617,12 +1631,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:14>",
+        "parentId": "<entry:16>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:16>",
+        "id": "<entry:17>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1645,12 +1659,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:15>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:17>",
+        "id": "<entry:7>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [In progress] and me",
           "customType": "local-todo-reminder",
@@ -1658,7 +1672,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:16>",
+        "parentId": "<entry:17>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -1686,7 +1700,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:17>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }

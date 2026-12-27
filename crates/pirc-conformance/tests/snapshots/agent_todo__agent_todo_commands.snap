@@ -82,6 +82,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] Buy milk",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -92,6 +93,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] Buy milk",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -132,6 +134,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -142,6 +145,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -182,6 +186,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -192,6 +197,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -232,6 +238,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] [Category: dev work] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -242,6 +249,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] [Category: dev work] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:4>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -282,6 +290,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#1 [Pending] Buy oat milk",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -292,6 +301,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/2 completed\n#1 [Pending] Buy oat milk",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:5>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -332,6 +342,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] Buy oat milk",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -342,6 +353,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] Buy oat milk",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:6>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -400,6 +412,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#2 [In progress] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -410,6 +423,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#2 [In progress] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:7>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -450,6 +464,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#2 [Pending] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:8>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -460,6 +475,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n1/2 completed\n#2 [Pending] Write the tests",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:8>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -643,6 +659,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\nRemoved: #1",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:9>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -653,6 +670,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/1 completed\nRemoved: #1",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:9>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -816,6 +834,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:10>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -826,6 +845,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:10>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1450,6 +1470,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:11>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -1460,6 +1481,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:11>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2021,6 +2043,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:12>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2031,6 +2054,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:12>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2571,6 +2595,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/0 completed\nRemoved: #2",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:13>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2581,6 +2606,7 @@ expression: r.into_value()
           "content": "Todo update (manual):\n0/0 completed\nRemoved: #2",
           "customType": "local-todo-context",
           "display": false,
+          "entryId": "<entry:13>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2600,7 +2626,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:14>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -2621,13 +2647,13 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:2>",
-        "parentId": "<entry:1>",
+        "id": "<entry:15>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:1>",
         "message": {
           "content": "Todo update (manual):\n0/1 completed\n#1 [Pending] Buy milk",
           "customType": "local-todo-context",
@@ -2635,7 +2661,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -2649,237 +2675,6 @@ expression: r.into_value()
               "id": 1,
               "status": "pending",
               "text": "Buy milk"
-            },
-            {
-              "blockedBy": [],
-              "id": 2,
-              "status": "pending",
-              "text": "Write the tests"
-            }
-          ],
-          "version": 1
-        },
-        "id": "<entry:4>",
-        "parentId": "<entry:3>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "id": "<entry:5>",
-        "message": {
-          "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] Write the tests",
-          "customType": "local-todo-context",
-          "display": false,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:4>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "customType": "local-todo-state-v1",
-        "data": {
-          "nextId": 3,
-          "todos": [
-            {
-              "blockedBy": [],
-              "id": 1,
-              "status": "pending",
-              "text": "Buy milk"
-            },
-            {
-              "blockedBy": [],
-              "id": 2,
-              "status": "in_progress",
-              "text": "Write the tests"
-            }
-          ],
-          "version": 1
-        },
-        "id": "<entry:6>",
-        "parentId": "<entry:5>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "id": "<entry:7>",
-        "message": {
-          "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] Write the tests",
-          "customType": "local-todo-context",
-          "display": false,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:6>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "customType": "local-todo-state-v1",
-        "data": {
-          "nextId": 3,
-          "todos": [
-            {
-              "blockedBy": [],
-              "id": 1,
-              "status": "pending",
-              "text": "Buy milk"
-            },
-            {
-              "blockedBy": [],
-              "category": "dev work",
-              "id": 2,
-              "status": "in_progress",
-              "text": "Write the tests"
-            }
-          ],
-          "version": 1
-        },
-        "id": "<entry:8>",
-        "parentId": "<entry:7>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "id": "<entry:9>",
-        "message": {
-          "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] [Category: dev work] Write the tests",
-          "customType": "local-todo-context",
-          "display": false,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:8>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "customType": "local-todo-state-v1",
-        "data": {
-          "nextId": 3,
-          "todos": [
-            {
-              "blockedBy": [],
-              "id": 1,
-              "status": "pending",
-              "text": "Buy oat milk"
-            },
-            {
-              "blockedBy": [],
-              "category": "dev work",
-              "id": 2,
-              "status": "in_progress",
-              "text": "Write the tests"
-            }
-          ],
-          "version": 1
-        },
-        "id": "<entry:10>",
-        "parentId": "<entry:9>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "id": "<entry:11>",
-        "message": {
-          "content": "Todo update (manual):\n0/2 completed\n#1 [Pending] Buy oat milk",
-          "customType": "local-todo-context",
-          "display": false,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:10>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "customType": "local-todo-state-v1",
-        "data": {
-          "nextId": 3,
-          "todos": [
-            {
-              "blockedBy": [],
-              "id": 1,
-              "status": "completed",
-              "text": "Buy oat milk"
-            },
-            {
-              "blockedBy": [],
-              "category": "dev work",
-              "id": 2,
-              "status": "in_progress",
-              "text": "Write the tests"
-            }
-          ],
-          "version": 1
-        },
-        "id": "<entry:12>",
-        "parentId": "<entry:11>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "id": "<entry:13>",
-        "message": {
-          "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] Buy oat milk",
-          "customType": "local-todo-context",
-          "display": false,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:12>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "customType": "local-todo-state-v1",
-        "data": {
-          "nextId": 3,
-          "todos": [
-            {
-              "blockedBy": [],
-              "id": 1,
-              "status": "completed",
-              "text": "Buy oat milk"
-            },
-            {
-              "blockedBy": [],
-              "id": 2,
-              "status": "in_progress",
-              "text": "Write the tests"
-            }
-          ],
-          "version": 1
-        },
-        "id": "<entry:14>",
-        "parentId": "<entry:13>",
-        "timestamp": "<epoch-ms>",
-        "type": "custom"
-      },
-      {
-        "id": "<entry:15>",
-        "message": {
-          "content": "Todo update (manual):\n1/2 completed\n#2 [In progress] Write the tests",
-          "customType": "local-todo-context",
-          "display": false,
-          "role": "custom",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:14>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "customType": "local-todo-state-v1",
-        "data": {
-          "nextId": 3,
-          "todos": [
-            {
-              "blockedBy": [],
-              "id": 1,
-              "status": "completed",
-              "text": "Buy oat milk"
             },
             {
               "blockedBy": [],
@@ -2891,14 +2686,14 @@ expression: r.into_value()
           "version": 1
         },
         "id": "<entry:16>",
-        "parentId": "<entry:15>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:17>",
+        "id": "<entry:2>",
         "message": {
-          "content": "Todo update (manual):\n1/2 completed\n#2 [Pending] Write the tests",
+          "content": "Todo update (manual):\n0/2 completed\n#2 [Pending] Write the tests",
           "customType": "local-todo-context",
           "display": false,
           "role": "custom",
@@ -2915,22 +2710,67 @@ expression: r.into_value()
           "todos": [
             {
               "blockedBy": [],
-              "id": 2,
+              "id": 1,
               "status": "pending",
+              "text": "Buy milk"
+            },
+            {
+              "blockedBy": [],
+              "id": 2,
+              "status": "in_progress",
+              "text": "Write the tests"
+            }
+          ],
+          "version": 1
+        },
+        "id": "<entry:17>",
+        "parentId": "<entry:2>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:3>",
+        "message": {
+          "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] Write the tests",
+          "customType": "local-todo-context",
+          "display": false,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:17>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "customType": "local-todo-state-v1",
+        "data": {
+          "nextId": 3,
+          "todos": [
+            {
+              "blockedBy": [],
+              "id": 1,
+              "status": "pending",
+              "text": "Buy milk"
+            },
+            {
+              "blockedBy": [],
+              "category": "dev work",
+              "id": 2,
+              "status": "in_progress",
               "text": "Write the tests"
             }
           ],
           "version": 1
         },
         "id": "<entry:18>",
-        "parentId": "<entry:17>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:19>",
+        "id": "<entry:4>",
         "message": {
-          "content": "Todo update (manual):\n0/1 completed\nRemoved: #1",
+          "content": "Todo update (manual):\n0/2 completed\n#2 [In progress] [Category: dev work] Write the tests",
           "customType": "local-todo-context",
           "display": false,
           "role": "custom",
@@ -2941,10 +2781,38 @@ expression: r.into_value()
         "type": "message"
       },
       {
-        "id": "<entry:20>",
+        "customType": "local-todo-state-v1",
+        "data": {
+          "nextId": 3,
+          "todos": [
+            {
+              "blockedBy": [],
+              "id": 1,
+              "status": "pending",
+              "text": "Buy oat milk"
+            },
+            {
+              "blockedBy": [],
+              "category": "dev work",
+              "id": 2,
+              "status": "in_progress",
+              "text": "Write the tests"
+            }
+          ],
+          "version": 1
+        },
+        "id": "<entry:19>",
+        "parentId": "<entry:4>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:5>",
         "message": {
-          "content": "what now",
-          "role": "user",
+          "content": "Todo update (manual):\n0/2 completed\n#1 [Pending] Buy oat milk",
+          "customType": "local-todo-context",
+          "display": false,
+          "role": "custom",
           "timestamp": "<epoch-ms>"
         },
         "parentId": "<entry:19>",
@@ -2952,7 +2820,165 @@ expression: r.into_value()
         "type": "message"
       },
       {
+        "customType": "local-todo-state-v1",
+        "data": {
+          "nextId": 3,
+          "todos": [
+            {
+              "blockedBy": [],
+              "id": 1,
+              "status": "completed",
+              "text": "Buy oat milk"
+            },
+            {
+              "blockedBy": [],
+              "category": "dev work",
+              "id": 2,
+              "status": "in_progress",
+              "text": "Write the tests"
+            }
+          ],
+          "version": 1
+        },
+        "id": "<entry:20>",
+        "parentId": "<entry:5>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:6>",
+        "message": {
+          "content": "Todo update (manual):\n1/2 completed\n#1 [Completed] Buy oat milk",
+          "customType": "local-todo-context",
+          "display": false,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:20>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "customType": "local-todo-state-v1",
+        "data": {
+          "nextId": 3,
+          "todos": [
+            {
+              "blockedBy": [],
+              "id": 1,
+              "status": "completed",
+              "text": "Buy oat milk"
+            },
+            {
+              "blockedBy": [],
+              "id": 2,
+              "status": "in_progress",
+              "text": "Write the tests"
+            }
+          ],
+          "version": 1
+        },
         "id": "<entry:21>",
+        "parentId": "<entry:6>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:7>",
+        "message": {
+          "content": "Todo update (manual):\n1/2 completed\n#2 [In progress] Write the tests",
+          "customType": "local-todo-context",
+          "display": false,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:21>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "customType": "local-todo-state-v1",
+        "data": {
+          "nextId": 3,
+          "todos": [
+            {
+              "blockedBy": [],
+              "id": 1,
+              "status": "completed",
+              "text": "Buy oat milk"
+            },
+            {
+              "blockedBy": [],
+              "id": 2,
+              "status": "pending",
+              "text": "Write the tests"
+            }
+          ],
+          "version": 1
+        },
+        "id": "<entry:22>",
+        "parentId": "<entry:7>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:8>",
+        "message": {
+          "content": "Todo update (manual):\n1/2 completed\n#2 [Pending] Write the tests",
+          "customType": "local-todo-context",
+          "display": false,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:22>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "customType": "local-todo-state-v1",
+        "data": {
+          "nextId": 3,
+          "todos": [
+            {
+              "blockedBy": [],
+              "id": 2,
+              "status": "pending",
+              "text": "Write the tests"
+            }
+          ],
+          "version": 1
+        },
+        "id": "<entry:23>",
+        "parentId": "<entry:8>",
+        "timestamp": "<epoch-ms>",
+        "type": "custom"
+      },
+      {
+        "id": "<entry:9>",
+        "message": {
+          "content": "Todo update (manual):\n0/1 completed\nRemoved: #1",
+          "customType": "local-todo-context",
+          "display": false,
+          "role": "custom",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:23>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:24>",
+        "message": {
+          "content": "what now",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:9>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:25>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -2975,12 +3001,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:20>",
+        "parentId": "<entry:24>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:22>",
+        "id": "<entry:10>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
@@ -2988,12 +3014,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:21>",
+        "parentId": "<entry:25>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:23>",
+        "id": "<entry:26>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -3016,23 +3042,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:22>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:24>",
+        "id": "<entry:27>",
         "message": {
           "content": "and now",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:23>",
+        "parentId": "<entry:26>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:25>",
+        "id": "<entry:28>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -3055,12 +3081,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:24>",
+        "parentId": "<entry:27>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:26>",
+        "id": "<entry:11>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
@@ -3068,12 +3094,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:25>",
+        "parentId": "<entry:28>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:27>",
+        "id": "<entry:29>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -3096,23 +3122,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:26>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:28>",
+        "id": "<entry:30>",
         "message": {
           "content": "work",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:27>",
+        "parentId": "<entry:29>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:29>",
+        "id": "<entry:31>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -3135,12 +3161,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:28>",
+        "parentId": "<entry:30>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:30>",
+        "id": "<entry:12>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#2 [Pending] Write the tests",
           "customType": "local-todo-reminder",
@@ -3148,12 +3174,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:29>",
+        "parentId": "<entry:31>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:31>",
+        "id": "<entry:32>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -3176,7 +3202,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:30>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -3187,13 +3213,13 @@ expression: r.into_value()
           "todos": [],
           "version": 1
         },
-        "id": "<entry:32>",
-        "parentId": "<entry:31>",
+        "id": "<entry:33>",
+        "parentId": "<entry:32>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:33>",
+        "id": "<entry:13>",
         "message": {
           "content": "Todo update (manual):\n0/0 completed\nRemoved: #2",
           "customType": "local-todo-context",
@@ -3201,7 +3227,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:32>",
+        "parentId": "<entry:33>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }

@@ -1011,6 +1011,14 @@ expression: t.into_value()
           "role": "user"
         },
         {
+          "content": "Second ",
+          "role": "assistant"
+        },
+        {
+          "content": "<pirc-context-<hex16:1>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"stopped-reply\",\"text\":\"[The user stopped your previous answer part way through.]\"}\n</pirc-context-<hex16:1>>",
+          "role": "user"
+        },
+        {
           "content": "p3",
           "role": "user"
         }
@@ -1030,6 +1038,14 @@ expression: t.into_value()
         },
         {
           "content": "s2",
+          "role": "user"
+        },
+        {
+          "content": "Second ",
+          "role": "assistant"
+        },
+        {
+          "content": "<pirc-context-<hex16:1>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"stopped-reply\",\"text\":\"[The user stopped your previous answer part way through.]\"}\n</pirc-context-<hex16:1>>",
           "role": "user"
         },
         {
@@ -1060,6 +1076,14 @@ expression: t.into_value()
         },
         {
           "content": "s2",
+          "role": "user"
+        },
+        {
+          "content": "Second ",
+          "role": "assistant"
+        },
+        {
+          "content": "<pirc-context-<hex16:1>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"stopped-reply\",\"text\":\"[The user stopped your previous answer part way through.]\"}\n</pirc-context-<hex16:1>>",
           "role": "user"
         },
         {
@@ -1718,6 +1742,14 @@ expression: t.into_value()
       },
       {
         "content": "s2",
+        "role": "user"
+      },
+      {
+        "content": "Second ",
+        "role": "assistant"
+      },
+      {
+        "content": "<pirc-context-<hex16:1>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"stopped-reply\",\"text\":\"[The user stopped your previous answer part way through.]\"}\n</pirc-context-<hex16:1>>",
         "role": "user"
       },
       {

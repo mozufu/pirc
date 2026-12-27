@@ -565,6 +565,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -575,6 +576,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:1>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2095,6 +2097,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -2105,6 +2108,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:2>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -3487,6 +3491,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -3497,6 +3502,7 @@ expression: r.into_value()
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
           "display": true,
+          "entryId": "<entry:3>",
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
@@ -5074,7 +5080,7 @@ expression: r.into_value()
     "observed": [
       {
         "cwd": "<tmp>/workspace",
-        "id": "<entry:1>",
+        "id": "<entry:4>",
         "parentId": null,
         "sessionId": "<hex16:1>",
         "timestamp": "<epoch-ms>",
@@ -5082,18 +5088,18 @@ expression: r.into_value()
         "version": 1
       },
       {
-        "id": "<entry:2>",
+        "id": "<entry:5>",
         "message": {
           "content": "run typed todo results",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:1>",
+        "parentId": "<entry:4>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:3>",
+        "id": "<entry:6>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5120,7 +5126,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:2>",
+        "parentId": "<entry:5>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -5138,8 +5144,8 @@ expression: r.into_value()
           ],
           "version": 1
         },
-        "id": "<entry:4>",
-        "parentId": "<entry:3>",
+        "id": "<entry:7>",
+        "parentId": "<entry:6>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -5177,13 +5183,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:3>:op1",
           "toolName": "todo"
         },
-        "id": "<entry:5>",
-        "parentId": "<entry:4>",
+        "id": "<entry:8>",
+        "parentId": "<entry:7>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:6>",
+        "id": "<entry:9>",
         "message": {
           "content": [
             {
@@ -5272,12 +5278,12 @@ expression: r.into_value()
           "toolCallId": "t1",
           "toolName": "ptc"
         },
-        "parentId": "<entry:5>",
+        "parentId": "<entry:8>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:7>",
+        "id": "<entry:10>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5300,12 +5306,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:6>",
+        "parentId": "<entry:9>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:8>",
+        "id": "<entry:1>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
@@ -5313,12 +5319,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:7>",
+        "parentId": "<entry:10>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:9>",
+        "id": "<entry:11>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5341,23 +5347,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:8>",
+        "parentId": "<entry:1>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:10>",
+        "id": "<entry:12>",
         "message": {
           "content": "run after a refusal",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:11>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:11>",
+        "id": "<entry:13>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5384,7 +5390,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:12>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -5406,8 +5412,8 @@ expression: r.into_value()
           "toolCallId": "<uuid:5>:op1",
           "toolName": "bash"
         },
-        "id": "<entry:12>",
-        "parentId": "<entry:11>",
+        "id": "<entry:14>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -5430,8 +5436,8 @@ expression: r.into_value()
           "toolCallId": "<uuid:5>:op2",
           "toolName": "todo"
         },
-        "id": "<entry:13>",
-        "parentId": "<entry:12>",
+        "id": "<entry:15>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -5468,8 +5474,8 @@ expression: r.into_value()
           "toolCallId": "<uuid:5>:op3",
           "toolName": "todo"
         },
-        "id": "<entry:14>",
-        "parentId": "<entry:13>",
+        "id": "<entry:16>",
+        "parentId": "<entry:15>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
@@ -5491,13 +5497,13 @@ expression: r.into_value()
           "toolCallId": "<uuid:5>:op4",
           "toolName": "read"
         },
-        "id": "<entry:15>",
-        "parentId": "<entry:14>",
+        "id": "<entry:17>",
+        "parentId": "<entry:16>",
         "timestamp": "<epoch-ms>",
         "type": "custom"
       },
       {
-        "id": "<entry:16>",
+        "id": "<entry:18>",
         "message": {
           "content": [
             {
@@ -5685,12 +5691,12 @@ expression: r.into_value()
           "toolCallId": "t2",
           "toolName": "ptc"
         },
-        "parentId": "<entry:15>",
+        "parentId": "<entry:17>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:17>",
+        "id": "<entry:19>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5713,12 +5719,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:16>",
+        "parentId": "<entry:18>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:18>",
+        "id": "<entry:2>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
@@ -5726,12 +5732,12 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:17>",
+        "parentId": "<entry:19>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:19>",
+        "id": "<entry:20>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5754,23 +5760,23 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:18>",
-        "timestamp": "<epoch-ms>",
-        "type": "message"
-      },
-      {
-        "id": "<entry:20>",
-        "message": {
-          "content": "go",
-          "role": "user",
-          "timestamp": "<epoch-ms>"
-        },
-        "parentId": "<entry:19>",
+        "parentId": "<entry:2>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
         "id": "<entry:21>",
+        "message": {
+          "content": "go",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:20>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:22>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5797,12 +5803,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:20>",
+        "parentId": "<entry:21>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:22>",
+        "id": "<entry:23>",
         "message": {
           "content": [
             {
@@ -5816,12 +5822,12 @@ expression: r.into_value()
           "toolCallId": "t3",
           "toolName": "background_task"
         },
-        "parentId": "<entry:21>",
+        "parentId": "<entry:22>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:23>",
+        "id": "<entry:24>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -5844,12 +5850,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:22>",
+        "parentId": "<entry:23>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:24>",
+        "id": "<entry:3>",
         "message": {
           "content": "1 unfinished todos. Finish and verify, or report blockers and stop. Respect pause/authorization; never fake completion or clear tasks to silence this reminder.\n#1 [Pending] x",
           "customType": "local-todo-reminder",
@@ -5857,7 +5863,7 @@ expression: r.into_value()
           "role": "custom",
           "timestamp": "<epoch-ms>"
         },
-        "parentId": "<entry:23>",
+        "parentId": "<entry:24>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
@@ -5885,7 +5891,7 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:24>",
+        "parentId": "<entry:3>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }

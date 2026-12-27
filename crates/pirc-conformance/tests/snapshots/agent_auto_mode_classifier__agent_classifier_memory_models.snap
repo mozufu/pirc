@@ -151,12 +151,19 @@ expression: r.into_value()
           "command": "sh -c \"echo one\""
         },
         "partialResult": {
+          "appended": {
+            "from": 0,
+            "text": "one\n"
+          },
           "content": [
             {
               "text": "one\n",
               "type": "text"
             }
-          ]
+          ],
+          "details": {
+            "outputUnits": 4
+          }
         },
         "toolCallId": "a",
         "toolName": "bash",
