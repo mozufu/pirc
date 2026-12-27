@@ -200,6 +200,8 @@ impl App {
     }
 
     pub fn on_node_disconnect(&self, node_id: &str) {
+        // A node that is back already may hand out control while this goes on.
+        let lost_at = crate::util::now_ms();
         // The tool events of runs in flight may be lost with the link: their
         // pot contexts and pot work fail closed (plans/security.md, Step 3).
         let running: Vec<String> = {
@@ -227,7 +229,7 @@ impl App {
         for session_id in sessions {
             let epoch = {
                 let conn = self.db.lock();
-                let _ = conn.interrupt_remote_session(&session_id);
+                let _ = conn.interrupt_remote_session(&session_id, lost_at);
                 let _ = conn.set_runner_state(&session_id, "failed");
                 conn.get_session(&session_id)
                     .map(|session| session.runner_epoch)

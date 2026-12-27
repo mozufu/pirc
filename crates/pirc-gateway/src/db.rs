@@ -609,7 +609,9 @@ pub trait Store {
     fn begin_session_deletion(&self, session_id: &str, user: &str) -> ApiResult<()>;
     fn finish_session_deletion(&self, session_id: &str) -> ApiResult<()>;
     fn resolve_remote_session(&self, node_id: &str, remote_id: &str) -> ApiResult<Option<String>>;
-    fn interrupt_remote_session(&self, session_id: &str) -> ApiResult<()>;
+    /// What a lost Node link ends. A lease copied after `lost_at` was taken
+    /// through a newer link and stays.
+    fn interrupt_remote_session(&self, session_id: &str, lost_at: i64) -> ApiResult<()>;
     fn remote_session_ids(&self, node_id: &str) -> ApiResult<Vec<String>>;
     fn set_runner_state(&self, session_id: &str, state: &str) -> ApiResult<()>;
     fn increment_epoch(&self, session_id: &str) -> ApiResult<i64>;
@@ -1353,12 +1355,15 @@ impl Store for Connection {
             .optional()?)
     }
 
-    fn interrupt_remote_session(&self, session_id: &str) -> ApiResult<()> {
+    fn interrupt_remote_session(&self, session_id: &str, lost_at: i64) -> ApiResult<()> {
         self.execute(
             "UPDATE commands SET status='outcome_unknown', error_text='node disconnected', updated_at=? WHERE session_id=? AND status='dispatched'",
             params![now_ms(), session_id],
         )?;
-        self.execute("DELETE FROM leases WHERE session_id=?", [session_id])?;
+        self.execute(
+            "DELETE FROM leases WHERE session_id=? AND updated_at<=?",
+            params![session_id, lost_at],
+        )?;
         Ok(())
     }
 

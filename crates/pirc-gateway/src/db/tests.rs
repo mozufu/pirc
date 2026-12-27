@@ -1585,7 +1585,7 @@ fn runner_bookkeeping_keeps_the_session_last_activity() {
 
     conn.recover_startup().unwrap();
     conn.set_runner_state(&older.id, "failed").unwrap();
-    conn.interrupt_remote_session(&older.id).unwrap();
+    conn.interrupt_remote_session(&older.id, now_ms()).unwrap();
     let epoch = conn.increment_epoch(&older.id).unwrap();
 
     let session = conn.get_session(&older.id).unwrap();
@@ -1659,3 +1659,34 @@ mod fixtures;
 mod message_handovers;
 mod replies;
 mod run_checks;
+
+#[test]
+fn a_lost_link_leaves_control_taken_after_it() {
+    let db = Db::memory();
+    let conn = db.lock();
+    conn.sync_remote_workspaces(
+        "node",
+        &[(
+            "repo".into(),
+            "Repo".into(),
+            ModeId::new("directory").unwrap(),
+        )],
+    )
+    .unwrap();
+    let session = conn
+        .create_session("node:repo", "node://node/r1", "node", "r1", "u")
+        .unwrap()
+        .id;
+    let lease = Lease {
+        client_id: "c".into(),
+        generation: 1,
+        expires_at: now_ms() + 60_000,
+    };
+    conn.mirror_lease(&session, &lease, "u", false).unwrap();
+
+    conn.interrupt_remote_session(&session, now_ms() - 1_000)
+        .unwrap();
+    assert!(!conn.get_lease(&session).unwrap().is_null());
+    conn.interrupt_remote_session(&session, now_ms()).unwrap();
+    assert!(conn.get_lease(&session).unwrap().is_null());
+}
