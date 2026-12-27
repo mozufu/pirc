@@ -104,6 +104,68 @@ fn project(extra: &str) -> Value {
 }
 
 #[test]
+fn settings_that_are_there_but_cannot_be_read_stop_the_start() {
+    let setup = workspace_with(json!({}));
+    let config_dir = text(&setup.config_dir);
+    let mode = mode_json();
+    let vars = [
+        ("PIRC_CONFIG_DIR", config_dir.as_str()),
+        ("PIRC_MODE", mode.as_str()),
+    ];
+    let start = || load_agent_config(&text(&setup.workspace), models(), &env_of(&vars));
+    assert!(start().is_ok(), "no file means no settings");
+    // What the sandbox puts where a project has no `.pirc`.
+    fs::remove_dir_all(setup.workspace.join(".pirc")).unwrap();
+    fs::write(setup.workspace.join(".pirc"), "").unwrap();
+    assert!(
+        start().is_ok(),
+        "a file in place of .pirc holds no settings"
+    );
+    let file = setup.config_dir.join("config.json");
+    std::os::unix::fs::symlink("nowhere.json", &file).unwrap();
+    let Err(error) = start() else {
+        panic!("a link to nothing is not a missing file");
+    };
+    assert!(error.contains(&text(&file)), "{error}");
+}
+
+#[test]
+fn a_feature_switch_reads_the_same_everywhere() {
+    let setup = workspace_with(json!({}));
+    fs::write(
+        setup.config_dir.join("config.json"),
+        json!({ "features": {
+            "skills": false,
+            "sessionTitle": { "enabled": false, "maxAttempts": "many" },
+            "webSearch": "off",
+            "websearch": {},
+            "autoMode": { "mode": "read-only", "timeoutMs": 0 },
+        } })
+        .to_string(),
+    )
+    .unwrap();
+    let config = load(&setup, &setup.workspace, &[]);
+    for name in ["skills", "sessionTitle", "webSearch"] {
+        assert_eq!(config.features[name]["enabled"], json!(false), "{name}");
+    }
+    assert_eq!(
+        crate::auto_mode::default_approval_mode(&config.features),
+        crate::auto_mode::ApprovalMode::ReadOnly
+    );
+    for part in [
+        "features.webSearch ",
+        "features.websearch ",
+        "features.autoMode.timeoutMs ",
+    ] {
+        assert!(
+            config.warnings.iter().any(|warning| warning.contains(part)),
+            "{part}: {:?}",
+            config.warnings
+        );
+    }
+}
+
+#[test]
 fn reads_the_rpc_line_limit_and_keeps_the_default() {
     let setup = workspace_with(json!({}));
     assert_eq!(

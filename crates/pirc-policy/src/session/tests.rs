@@ -793,6 +793,11 @@ fn drops_the_removed_sandbox_enabled_switch_and_says_so_when_it_was_off() {
     fs::write(&file, "{nope").unwrap();
     let malformed = read_agent_config(&config_dir, "/home/u");
     assert!(malformed.problem.unwrap().starts_with(&format!("{file}: ")));
+    fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink("nowhere", &file).unwrap();
+    let dangling = read_agent_config(&config_dir, "/home/u");
+    assert!(dangling.problem.unwrap().starts_with(&format!("{file}: ")));
+    fs::remove_file(&file).unwrap();
     fs::write(&file, "[1]").unwrap();
     assert_eq!(read_agent_config(&config_dir, "/home/u").problem, None);
 }

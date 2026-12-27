@@ -776,7 +776,8 @@ pub fn read_agent_config(config_dir: &str, home: &str) -> AgentConfigView {
         problem,
     };
     let mut raw = serde_json::Map::new();
-    if Path::new(&file).exists() {
+    // A link to nothing is a problem to report, not a missing file.
+    if std::fs::symlink_metadata(&file).is_ok() {
         let parsed = std::fs::read_to_string(&file)
             .map_err(|error| error.to_string())
             .and_then(|text| {

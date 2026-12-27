@@ -612,6 +612,15 @@ mod tests {
 
     /// Recorded from the TS `parseRole` (Bun 1.4.2).
     #[test]
+    fn the_settings_of_a_role_never_turn_into_its_text() {
+        let role = parse_role("reader", "\u{feff}\n--- \ntools: [read]\n---\nRead.").unwrap();
+        assert_eq!(role.tools, Some(vec!["read".to_owned()]));
+        assert_eq!(role.instructions.as_deref(), Some("Read."));
+        let error = parse_role("reader", "---\ntools: [read]\nRead.").unwrap_err();
+        assert!(error.contains("has no end"), "{error}");
+    }
+
+    #[test]
     fn parses_like_the_ts_agent() {
         let parsed = |text: &str| parse_role("a", text);
         assert_eq!(
