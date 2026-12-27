@@ -180,6 +180,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `/api/events` takes `outputAppends=1` and then sends a
+            // running command's update with `partialResult.appended`
+            // (`{from, text}`) in place of its `content` (sockets.rs).
+            "outputAppends": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

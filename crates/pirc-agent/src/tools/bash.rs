@@ -13,6 +13,7 @@ use tokio::io::AsyncReadExt;
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::js::{self, fs_error};
+use super::progress;
 use super::result_schema::{bool_, fields, int, nullable, str_};
 use super::{ToolContext, ToolResult, ToolSpec, optional_number, require_string, spec_tool, typed};
 use crate::signal::AbortSignal;
@@ -131,7 +132,7 @@ pub struct ShellOptions<'a> {
     /// long as the output is held, up to the time limit.
     pub ends_with_shell: bool,
     pub signal: &'a AbortSignal,
-    pub on_output: Option<&'a dyn Fn(&str)>,
+    pub on_output: Option<&'a dyn Fn(&str, usize)>,
 }
 
 /// `TextDecoder` with `{stream: true}`: holds an incomplete sequence back,
@@ -213,6 +214,8 @@ pub async fn run_shell(
     let mut output = String::new();
     let mut units = 0usize;
     let mut captured = 0usize;
+    // Everything read, in UTF-16 units, however much of it is kept.
+    let mut written = 0usize;
     let cap = options.max_bytes * 4;
     let mut timed_out = false;
     let mut aborted = false;
@@ -297,7 +300,9 @@ pub async fn run_shell(
                 (&err_buffer[..n], &mut decoders.1)
             };
             let piece = decoder.decode(bytes);
-            units += js::len16(&piece);
+            let added = js::len16(&piece);
+            units += added;
+            written += added;
             output.push_str(&piece);
             captured += n;
             // Keep a bounded head+tail window; the final cut trims to max_bytes.
@@ -310,7 +315,7 @@ pub async fn run_shell(
                 units = js::len16(&output);
             }
             if let Some(on_output) = options.on_output {
-                on_output(&fit(&output, output.len(), options.max_escaped_bytes).0);
+                on_output(&output, written);
             }
         }
     }
@@ -416,7 +421,11 @@ impl BashTool {
             _ => ctx.config.limits.bash_timeout_ms,
         };
         let update = ctx.update.clone();
-        let on_output = move |output: &str| update(ToolResult::text(output));
+        let on_output = move |output: &str, written: usize| {
+            let mut partial = ToolResult::text(output);
+            partial.details = Some(json!({ (progress::OUTPUT_UNITS): written }));
+            update(partial);
+        };
         let result = run_shell(
             &self.shell,
             command,
@@ -425,8 +434,8 @@ impl BashTool {
                 env: &ctx.env,
                 timeout_ms,
                 max_bytes: ctx.config.limits.tool_output_bytes as usize,
-                // A line may carry the output twice, and more beside it.
                 ends_with_shell: false,
+                // A line may carry the output twice, and more beside it.
                 max_escaped_bytes: ctx.config.limits.rpc_max_line_bytes / 8,
                 signal: &ctx.signal,
                 on_output: Some(&on_output),

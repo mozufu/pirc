@@ -6,6 +6,7 @@ mod checkpoints;
 pub mod files;
 mod glob;
 pub mod js;
+pub mod progress;
 pub mod prompts;
 pub mod result_schema;
 #[cfg(test)]

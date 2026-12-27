@@ -148,6 +148,8 @@ class SessionEventStream {
     queryParameters: {
       'sessionId': sessionId,
       if (_cursor != null) 'cursor': _cursor.toString(),
+      // A running command's updates carry only what is new.
+      'outputAppends': '1',
       for (final hint in hints) hint: '1',
     },
   );

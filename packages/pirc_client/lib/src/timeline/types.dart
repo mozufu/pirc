@@ -23,6 +23,7 @@ class ToolCall {
     this.status = 'running',
     this.input,
     this.output,
+    this.outputUnits,
     this.diff,
     this.images = const [],
     this.startedAt,
@@ -41,6 +42,10 @@ class ToolCall {
   /// Decoded JSON arguments.
   final Object? input;
   final String? output;
+
+  /// How far into a running command's output [output] reaches, in UTF-16
+  /// units, while updates append to it.
+  final int? outputUnits;
 
   /// Unified diff reported by edit-style tools.
   final String? diff;
@@ -62,6 +67,7 @@ class ToolCall {
     String? status,
     Object? input,
     String? output,
+    int? outputUnits,
     String? diff,
     List<InlineImage>? images,
     int? startedAt,
@@ -75,6 +81,7 @@ class ToolCall {
     status: status ?? this.status,
     input: input ?? this.input,
     output: output ?? this.output,
+    outputUnits: outputUnits ?? this.outputUnits,
     diff: diff ?? this.diff,
     images: images ?? this.images,
     startedAt: startedAt ?? this.startedAt,
@@ -99,6 +106,8 @@ class ToolUpdate {
     this.endedAt,
     this.recording,
     this.parentId,
+    this.appended,
+    this.appendedFrom = 0,
   });
 
   final String id;
@@ -115,6 +124,10 @@ class ToolUpdate {
 
   /// A `ptc` operation: the `ptc` call it ran in, to nest it there.
   final String? parentId;
+
+  /// New output of a running command, and where in all of it it starts.
+  final String? appended;
+  final int appendedFrom;
 
   /// `null` arguments keep the current value.
   ToolUpdate copyWith({
@@ -137,6 +150,8 @@ class ToolUpdate {
     endedAt: endedAt ?? this.endedAt,
     recording: recording,
     parentId: parentId ?? this.parentId,
+    appended: appended,
+    appendedFrom: appendedFrom,
   );
 
   /// The same update without [parentId].
@@ -152,6 +167,8 @@ class ToolUpdate {
     startedAt: startedAt,
     endedAt: endedAt,
     recording: recording,
+    appended: appended,
+    appendedFrom: appendedFrom,
   );
 }
 

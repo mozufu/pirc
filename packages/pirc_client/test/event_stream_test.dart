@@ -84,6 +84,7 @@ void main() {
       expect(h.transport.connects.single.queryParameters, {
         'sessionId': 's1',
         'cursor': '2:10',
+        'outputAppends': '1',
       });
 
       h.socket
@@ -301,6 +302,7 @@ void main() {
       expect(h.transport.connects.single.queryParameters, {
         'sessionId': 's1',
         'cursor': '2:1',
+        'outputAppends': '1',
         'memory': '1',
         'sessions': '1',
       });

@@ -143,9 +143,32 @@ fn send_frame(outbox: &Outbox, max_buffered: usize, frame: String, watermark: Cu
     outbox.send(frame);
 }
 
-fn event_frame(event: &GatewayEvent) -> (String, Cursor) {
+/// The `data` of a running command's update as one device takes it: what is
+/// new, for a device that appends, or the end of the output. `None` for
+/// anything else, which every device gets as it is.
+fn output_form(event: &GatewayEvent, appends: bool) -> Option<Value> {
+    let data = event.data.as_ref()?;
+    if event.kind != "pi_event" || data["type"] != "tool_execution_update" {
+        return None;
+    }
+    data["partialResult"]["appended"].as_object()?;
+    let mut data = data.clone();
+    data["partialResult"]
+        .as_object_mut()?
+        .remove(if appends { "content" } else { "appended" });
+    Some(data)
+}
+
+fn event_frame(event: &GatewayEvent, appends: bool) -> (String, Cursor) {
+    let frame = match output_form(event, appends) {
+        Some(data) => serde_json::to_string(&GatewayEvent {
+            data: Some(data),
+            ..event.clone()
+        }),
+        None => serde_json::to_string(event),
+    };
     (
-        serde_json::to_string(event).unwrap_or_default(),
+        frame.unwrap_or_default(),
         Cursor {
             epoch: event.epoch,
             sequence: event.sequence,
@@ -167,6 +190,7 @@ fn open_events(
         .ok_or_else(ApiError::invalid_input)?;
     let cursor = single(&query, "cursor")?;
     let flags = hint_flags(&query)?;
+    let appends = single(&query, "outputAppends")? == Some("1");
     let session = app.claim(&identity, session_id)?.session;
     let cursor = cursor_from(cursor)?;
     let max = app.config.websocket_max_buffered_bytes;
@@ -174,7 +198,7 @@ fn open_events(
     let listener = {
         let outbox = outbox.clone();
         Arc::new(move |event: &GatewayEvent| {
-            let (frame, watermark) = event_frame(event);
+            let (frame, watermark) = event_frame(event, appends);
             send_frame(&outbox, max, frame, watermark);
         })
     };
@@ -197,7 +221,8 @@ fn open_events(
                 );
             } else {
                 for event in &replay.events {
-                    send_frame(outbox, max, event_frame(event).0, replay.watermark);
+                    let frame = event_frame(event, appends).0;
+                    send_frame(outbox, max, frame, replay.watermark);
                 }
             }
         },
@@ -796,6 +821,40 @@ mod tests {
         for bad in ["abc", "1:", ":1", "1:2:3", "-1:2", "1.0:2"] {
             assert!(cursor_from(Some(bad)).is_err(), "{bad}");
         }
+    }
+
+    /// Ten seconds of a command that writes 20 KB each 100 ms, as the agent
+    /// announces it: a device is sent less than twice the output, whether it
+    /// appends or shows the end.
+    #[test]
+    fn a_running_commands_update_goes_to_a_device_in_the_form_it_takes() {
+        let (mut written, mut appending, mut showing) = (0, 0, 0);
+        for index in 0..100 {
+            let new = "x".repeat(20_000);
+            let tail = "x".repeat(8_192);
+            let event = GatewayEvent {
+                session_id: "s".into(),
+                epoch: 1,
+                sequence: index,
+                kind: "pi_event".into(),
+                data: Some(json!({ "type": "tool_execution_update", "toolCallId": "t",
+                    "partialResult": {
+                        "content": [{ "type": "text", "text": tail }],
+                        "appended": { "from": written, "text": new },
+                    } })),
+                timestamp: 1,
+                origin: None,
+            };
+            written += new.len();
+            let appends = event_frame(&event, true).0;
+            assert!(appends.contains("\"appended\"") && !appends.contains("\"content\""));
+            let shows = event_frame(&event, false).0;
+            assert!(shows.contains("\"content\"") && !shows.contains("\"appended\""));
+            appending += appends.len();
+            showing += shows.len();
+        }
+        assert!(appending < 2 * written, "{appending} for {written}");
+        assert!(showing < 2 * written, "{showing} for {written}");
     }
 
     #[test]

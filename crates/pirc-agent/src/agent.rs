@@ -36,6 +36,7 @@ use crate::run_loop::{CallEnd, Reply, RunLoop};
 use crate::session_store::{EntryData, OPERATION_ENTRY, SessionEntry, SessionStore};
 use crate::signal::{AbortController, AbortSignal};
 use crate::stream::{StreamFn, StreamRequest};
+use crate::tools::progress;
 use crate::tools::{AcquireWrite, HumanWait, Tool, ToolContext, ToolResult};
 use crate::ui::{Choice, DialogOptions, NotifyLevel, Ui};
 use crate::{LocalBoxFuture, now_ms};
@@ -3532,6 +3533,7 @@ impl Agent {
             shown.clone(),
             parent_tool_call_id.to_owned(),
         );
+        let sent = Cell::new(0);
         let on_update: Rc<dyn Fn(ToolResult)> = Rc::new(move |partial: ToolResult| {
             let now = now_ms();
             if now.saturating_sub(last_update.get()) < 100 {
@@ -3542,7 +3544,8 @@ impl Agent {
                 agent.emit(
                     json!({ "type": "tool_execution_update", "toolCallId": call_id,
                     "toolName": tool_name, "args": update_args,
-                    "partialResult": partial.observed().to_json(), "parentToolCallId": parent }),
+                    "partialResult": progress::result(partial.observed(), &sent),
+                    "parentToolCallId": parent }),
                 );
             }
         });
@@ -3951,6 +3954,7 @@ impl Agent {
         let last_update = Rc::new(Cell::new(0u64));
         let weak = self.weak.clone();
         let (call_id, tool_name, shown_args) = (id.to_owned(), name.to_owned(), arguments.clone());
+        let sent = Cell::new(0);
         let on_update: Rc<dyn Fn(ToolResult)> = Rc::new(move |partial: ToolResult| {
             let now = now_ms();
             if now.saturating_sub(last_update.get()) < 100 {
@@ -3961,7 +3965,7 @@ impl Agent {
                 agent.emit(
                     json!({ "type": "tool_execution_update", "toolCallId": call_id,
                     "toolName": tool_name, "args": shown_args,
-                    "partialResult": partial.to_json() }),
+                    "partialResult": progress::result(partial, &sent) }),
                 );
             }
         });

@@ -92,8 +92,12 @@ ToolUpdate toolResultFields(Object? result, String id) {
           _recordingPath.hasMatch(path)
       ? path
       : null;
+  final appended = field(result, 'appended');
+  final from = field(appended, 'from');
   return ToolUpdate(
     id,
+    appended: str(field(appended, 'text')),
+    appendedFrom: from is num ? from.toInt() : 0,
     output: _nonEmpty(contentText(field(result, 'content'))),
     diff: _nonEmpty(str(field(details, 'diff'))),
     images: found.isEmpty ? null : found,

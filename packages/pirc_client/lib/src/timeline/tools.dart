@@ -21,12 +21,39 @@ ToolCall mergeTool(ToolCall? existing, ToolUpdate update) {
     endedAt: update.endedAt,
     recording: update.recording,
   );
+  final appended = update.appended;
+  final shown = appended == null
+      ? merged
+      : _append(merged, appended, update.appendedFrom);
   // A finished tool never regresses to running because of a stale re-send.
   return existing != null &&
           existing.status != 'running' &&
           update.status == 'running'
-      ? merged.copyWith(status: existing.status)
-      : merged;
+      ? shown.copyWith(status: existing.status)
+      : shown;
+}
+
+/// The most of a running command's output that is kept.
+const _outputLimit = 204800;
+
+/// [tool] with [text], which starts [from] units into the command's output.
+/// Text already there is not added again; text that was missed shows as a
+/// gap.
+ToolCall _append(ToolCall tool, String text, int from) {
+  final have = tool.outputUnits;
+  final end = from + text.length;
+  var output = text;
+  if (have != null) {
+    if (end <= have) return tool;
+    final before = tool.output ?? '';
+    output = from > have
+        ? '$before\n\u2026\n$text'
+        : before + text.substring(have - from);
+  }
+  if (output.length > _outputLimit) {
+    output = output.substring(output.length - _outputLimit);
+  }
+  return tool.copyWith(output: output, outputUnits: end);
 }
 
 ToolUpdate asUpdate(ToolCall tool) => ToolUpdate(
