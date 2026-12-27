@@ -172,7 +172,7 @@ async fn admission_wait_can_be_stopped_without_releasing_the_startup_gate() {
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(task.await.unwrap().unwrap_err(), ADMISSION_OUTCOME_UNKNOWN);
+            assert_eq!(task.await.unwrap().unwrap_err(), STOPPED_BEFORE_SENT);
             assert!(agent.all_messages().is_empty());
             assert!(run.stream.requests.borrow().is_empty());
         })
@@ -303,7 +303,7 @@ async fn admission_cancel_kills_the_before_prompt_hook_and_its_child() {
             assert!(!task.is_finished());
             agent.abort();
             idle(&agent).await;
-            assert_eq!(task.await.unwrap().unwrap_err(), ADMISSION_OUTCOME_UNKNOWN);
+            assert_eq!(task.await.unwrap().unwrap_err(), STOPPED_BEFORE_SENT);
             assert!(agent.all_messages().is_empty());
             assert!(run.stream.requests.borrow().is_empty());
             tokio::time::timeout(Duration::from_secs(2), async {

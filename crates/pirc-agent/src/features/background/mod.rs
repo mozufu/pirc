@@ -436,7 +436,8 @@ impl Background {
                 display: true,
                 details: Some(details),
             },
-            true,
+            // After a stop it waits in the conversation for the user.
+            !agent.is_held(),
             false,
         );
     }

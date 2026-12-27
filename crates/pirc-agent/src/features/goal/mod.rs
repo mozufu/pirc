@@ -39,7 +39,7 @@ use crate::{LocalBoxFuture, now_ms};
 pub const GOAL_ENTRY: &str = "goal-state-v1";
 pub const GOAL_WIDGET: &str = "goal";
 const CONTEXT: &str = "goal-context";
-const CONTINUATION: &str = "goal-continuation";
+pub(crate) const CONTINUATION: &str = "goal-continuation";
 const COMPACTION_RETRY_MS: u64 = 250;
 
 const HELP: &str = "/goal: Show the goal

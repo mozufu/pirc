@@ -447,6 +447,12 @@ pub(crate) trait Commands: 'static {
     fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String>;
     fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String>;
     fn abort(self: &Rc<Self>);
+    /// How many times the work was stopped.
+    fn stop_count(&self) -> u64 {
+        0
+    }
+    /// A stop overtook a message before it began a run.
+    fn report_unstarted(&self) {}
     /// Stop once the running tool call ends: an update's drain limit.
     fn abort_at_tool_boundary(self: &Rc<Self>) {
         self.abort();
@@ -524,6 +530,12 @@ impl Commands for Agent {
     }
     fn abort(self: &Rc<Self>) {
         Agent::abort(self);
+    }
+    fn stop_count(&self) -> u64 {
+        Agent::stop_count(self)
+    }
+    fn report_unstarted(&self) {
+        Agent::report_unstarted(self);
     }
     fn abort_at_tool_boundary(self: &Rc<Self>) {
         Agent::abort_at_tool_boundary(self);
@@ -616,11 +628,17 @@ pub(crate) async fn dispatch<A: Commands>(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
+    let stops = agent.stop_count();
     if matches!(
         kind,
         Some("prompt" | "set_model" | "get_available_models" | "compact")
     ) {
         agent.refresh_models().await;
+    }
+    // A stop that arrived while the message was on its way cancels it.
+    if matches!(kind, Some("prompt")) && agent.stop_count() != stops && !agent.is_running() {
+        agent.report_unstarted();
+        return Err(crate::agent::STOPPED_BEFORE_SENT.to_owned());
     }
     match kind {
         Some("resume_branch") => {

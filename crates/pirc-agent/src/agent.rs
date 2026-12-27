@@ -5,7 +5,7 @@
 //! called them (`crate::feature`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -48,6 +48,8 @@ use pirc_agent_loop::{
 const ROLE_ENTRY: &str = "agent.role";
 const RETRY_DELAYS: [u64; 3] = [2_000, 5_000, 15_000];
 const INTERRUPTED_PARTIAL_CHARS: usize = 2000;
+/// A start a stop cut short.
+const INTERRUPTED_ADMISSION: &str = "Run interrupted before admission";
 
 /// `AgentOptions`.
 pub struct AgentOptions {
@@ -109,6 +111,9 @@ enum QueueItem {
     User {
         text: String,
         images: Vec<UserBlock>,
+        /// It waited in a queue: a stop gives it back rather than
+        /// refusing the command that sent it.
+        queued: bool,
     },
     Custom(Box<Message>),
 }
@@ -119,6 +124,16 @@ impl QueueItem {
     fn needs_claim(&self) -> bool {
         matches!(self, Self::Custom(message) if is_pot_instruction(message))
     }
+}
+
+/// Whether a message a stop overtook is still worth recording: a goal's own
+/// next round and nudges to go on are not.
+fn keeps_after_stop(message: &Message) -> bool {
+    !matches!(message, Message::Custom { custom_type, .. }
+        if custom_type == crate::features::goal::CONTINUATION
+            || custom_type == "local-todo-reminder"
+            || custom_type == "completion-timeout"
+            || custom_type == crate::effect_gate::POT_INSTRUCTION)
 }
 
 fn is_pot_instruction(message: &Message) -> bool {
@@ -194,6 +209,17 @@ pub struct Agent {
     write_lease: Option<AcquireWrite>,
     steering: RefCell<Vec<QueueItem>>,
     follow_ups: RefCell<Vec<QueueItem>>,
+    /// The items of the run's admission not yet written to the session,
+    /// each with a number telling it from the ones before it.
+    admitting: RefCell<VecDeque<(u64, QueueItem)>>,
+    next_admitting: Cell<u64>,
+    /// How many times the work was stopped.
+    stops: Cell<u64>,
+    /// Stopped, and nothing has asked for work since: nothing starts a run
+    /// by itself.
+    held: Cell<bool>,
+    /// The agent is shutting down, which is not the user stopping work.
+    shutting_down: Cell<bool>,
     running: Cell<bool>,
     /// A run task is alive (`runPromise`).
     run_active: Cell<bool>,
@@ -283,13 +309,17 @@ fn admission_error(error: String, wrote_before: bool) -> String {
     }
 }
 
+/// The answer to a message a stop overtook before the run that would have
+/// carried it began.
+pub(crate) const STOPPED_BEFORE_SENT: &str = "Stopped before the message was sent";
+
 /// What of a run's start is left for the run task.
 enum Start {
     Failed(String),
     /// No features: the queued items still to admit when `beforePrompt`
     /// hooks made admitting wait, or a pot's instruction has to be claimed
-    /// first, and how many items of the run's start were admitted already.
-    Admit(Option<(Vec<QueueItem>, usize)>),
+    /// first: how many items of the run's start were admitted already.
+    Admit(Option<usize>),
     /// The features' start, under way.
     Starting(LocalBoxFuture<'static, StartResult>),
 }
@@ -785,6 +815,11 @@ impl Agent {
                 write_lease: options.acquire_write,
                 steering: RefCell::new(Vec::new()),
                 follow_ups: RefCell::new(Vec::new()),
+                admitting: RefCell::new(VecDeque::new()),
+                next_admitting: Cell::new(0),
+                stops: Cell::new(0),
+                held: Cell::new(false),
+                shutting_down: Cell::new(false),
                 running: Cell::new(false),
                 run_active: Cell::new(false),
                 run_done: Notify::new(),
@@ -1705,25 +1740,41 @@ impl Agent {
         self.emit(json!({ "type": "queue_update", "steering": steering, "followUp": follow_up }));
     }
 
-    /// `clearQueue`: `{steering, followUp}` texts.
+    /// `clearQueue`: `{steering, followUp}` texts. Results of background
+    /// work are not the user's messages and stay.
     pub fn clear_queue(self: &Rc<Self>) -> Value {
+        // Messages taken from the queue and not yet written count as queued.
+        let mut taken = Vec::new();
+        self.admitting.borrow_mut().retain(|(_, item)| match item {
+            QueueItem::User {
+                text, queued: true, ..
+            } => {
+                taken.push(text.clone());
+                false
+            }
+            _ => true,
+        });
+        taken.extend(Self::queue_texts(&self.follow_ups.borrow()));
         let cleared = json!({ "steering": Self::queue_texts(&self.steering.borrow()),
-            "followUp": Self::queue_texts(&self.follow_ups.borrow()) });
-        let notifications: Vec<Message> = self
-            .steering
-            .borrow()
-            .iter()
-            .chain(self.follow_ups.borrow().iter())
-            .filter_map(|item| match item {
-                QueueItem::Custom(message) => Some((**message).clone()),
-                QueueItem::User { .. } => None,
-            })
-            .collect();
+            "followUp": taken });
+        let background = |message: &Message| {
+            matches!(message, Message::Custom { custom_type, .. }
+                if custom_type.starts_with("background-task-"))
+        };
+        let mut notifications = Vec::new();
+        for queue in [&self.steering, &self.follow_ups] {
+            queue.borrow_mut().retain(|item| match item {
+                QueueItem::Custom(message) if background(message) => true,
+                QueueItem::Custom(message) => {
+                    notifications.push((**message).clone());
+                    false
+                }
+                QueueItem::User { .. } => false,
+            });
+        }
         for feature in &self.features {
             feature.notifications_cleared(self, &notifications);
         }
-        self.steering.borrow_mut().clear();
-        self.follow_ups.borrow_mut().clear();
         self.emit_queue();
         cleared
     }
@@ -1831,8 +1882,12 @@ impl Agent {
         }
     }
 
-    fn user_item(text: String, images: Vec<UserBlock>) -> QueueItem {
-        QueueItem::User { text, images }
+    fn user_item(text: String, images: Vec<UserBlock>, queued: bool) -> QueueItem {
+        QueueItem::User {
+            text,
+            images,
+            queued,
+        }
     }
 
     /// Regenerate from an already persisted user-message branch.
@@ -1888,6 +1943,7 @@ impl Agent {
         self.begin_prompt(text, images, Some(receipt), prompt_id)?;
         match answer.await {
             Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) if error == STOPPED_BEFORE_SENT => Err(error),
             // A record refused for its size was not written, so it is a clear,
             // retryable rejection of that message rather than an unknown outcome.
             Ok(Err(error)) if crate::state_io::is_record_too_large(&error) => Err(error),
@@ -1947,7 +2003,7 @@ impl Agent {
         }
         self.check_user_message(&text, &images, false, false)?;
         self.user_input(&text);
-        self.start_run_receipted(vec![Self::user_item(text, images)], receipt);
+        self.start_run_receipted(vec![Self::user_item(text, images, false)], receipt);
         Ok(())
     }
 
@@ -1966,7 +2022,7 @@ impl Agent {
         }
         self.check_user_message(&text, &images, true, remote)?;
         self.user_input(&text);
-        let item = Self::user_item(text, images);
+        let item = Self::user_item(text, images, self.running.get());
         if !self.running.get() {
             self.start_run(vec![item]);
             return Ok(());
@@ -1992,7 +2048,7 @@ impl Agent {
         }
         self.check_user_message(&text, &images, true, remote)?;
         self.user_input(&text);
-        let item = Self::user_item(text, images);
+        let item = Self::user_item(text, images, self.running.get());
         if !self.running.get() {
             self.start_run(vec![item]);
             return Ok(());
@@ -2098,7 +2154,17 @@ impl Agent {
         Ok(())
     }
 
+    /// Stop the work: the run ends, and nothing starts by itself until
+    /// more is asked for.
     pub fn abort(self: &Rc<Self>) {
+        self.stops.set(self.stops.get() + 1);
+        self.held.set(true);
+        self.interrupt();
+    }
+
+    /// End the running work. Without [`Agent::abort`] this is not the
+    /// user's stop: what is queued runs next.
+    fn interrupt(self: &Rc<Self>) {
         for feature in &self.features {
             feature.abort(self);
         }
@@ -2113,6 +2179,27 @@ impl Agent {
         }
     }
 
+    /// Whether work was stopped and nothing has asked for more since.
+    pub fn is_held(&self) -> bool {
+        self.held.get()
+    }
+
+    pub(crate) fn is_shutting_down(&self) -> bool {
+        self.shutting_down.get()
+    }
+
+    pub(crate) fn stop_count(&self) -> u64 {
+        self.stops.get()
+    }
+
+    /// A stop overtook a message before its run began: tell the client that
+    /// the run which never was is over.
+    pub(crate) fn report_unstarted(&self) {
+        self.emit(json!({ "type": "agent_start" }));
+        self.emit(json!({ "type": "agent_end", "willRetry": false }));
+        self.emit(json!({ "type": "agent_settled" }));
+    }
+
     /// Stops the run at the next tool boundary: a running tool call
     /// ends first, and the calls after it are recorded as not run.
     /// Without a running call the run is aborted at once; without a run
@@ -2124,13 +2211,13 @@ impl Agent {
         if self.in_call.get() {
             self.stop_at_boundary.set(true);
         } else {
-            self.abort();
+            self.interrupt();
         }
     }
 
     fn stop_if_asked(self: &Rc<Self>) {
         if self.stop_at_boundary.replace(false) {
-            self.abort();
+            self.interrupt();
         }
     }
 
@@ -2174,6 +2261,7 @@ impl Agent {
     ) {
         self.running.set(true);
         self.run_active.set(true);
+        self.held.set(false);
         self.stop_at_boundary.set(false);
         *self.run_model.borrow_mut() = None;
         self.run_fallback.set(false);
@@ -2206,10 +2294,17 @@ impl Agent {
         };
         let entered = now.len();
         let admitted = self.admit_now(now);
+        // Held here rather than by the start's future, which a stop drops:
+        // what was not written then is not lost with it.
+        self.admitting.borrow_mut().clear();
+        if admitted.is_ok() {
+            self.enqueue_admission(later);
+        }
+        let waiting = !self.admitting.borrow().is_empty();
         // Keep synchronous admission/response ordering when no feature or hook
         // deferred it. On failure the spawned task only settles; it cannot infer
         // from old history after failing to append the new user's message.
-        if (admitted.is_err() || (!with_features && later.is_empty()))
+        if (admitted.is_err() || (!with_features && !waiting))
             && let Some(receipt) = receipt.take()
         {
             let _ = receipt.send(admitted.clone());
@@ -2223,11 +2318,11 @@ impl Agent {
                 let agent = self.clone();
                 Start::Starting(Box::pin(async move {
                     let mut extra_prompt = Vec::new();
-                    let result = agent.start_features(later, &mut extra_prompt).await;
+                    let result = agent.start_features(&mut extra_prompt).await;
                     (result, extra_prompt)
                 }))
             }
-            Ok(()) => Start::Admit((!later.is_empty()).then_some((later, entered))),
+            Ok(()) => Start::Admit(waiting.then_some(entered)),
         };
         let agent = self.clone();
         tokio::task::spawn_local(async move {
@@ -2264,13 +2359,10 @@ impl Agent {
     /// (system prompt sections into `extra_prompt`, hidden messages after
     /// the run's first item), then admission. A failing feature skips the
     /// admission, as the TS agent's `try` did.
-    async fn start_features(
-        self: &Rc<Self>,
-        mut items: Vec<QueueItem>,
-        extra_prompt: &mut Vec<PromptSection>,
-    ) -> Admission {
-        let own = items.len();
-        let mut hidden = Vec::new();
+    async fn start_features(self: &Rc<Self>, extra_prompt: &mut Vec<PromptSection>) -> Admission {
+        let own = self.admitting.borrow().len();
+        // Hidden messages go after the run's first item, in feature order.
+        let mut after = usize::from(own > 0);
         let signal = self
             .controller
             .borrow()
@@ -2298,7 +2390,13 @@ impl Agent {
                     Some(PromptAddition::Sections(found)) => sections = found,
                     _ => {}
                 }
-                hidden.extend(messages);
+                // Listed at once: a stop during a later feature keeps them.
+                for message in messages {
+                    let item = QueueItem::Custom(Box::new(message));
+                    let id = self.admitting_id();
+                    self.admitting.borrow_mut().insert(after, (id, item));
+                    after += 1;
+                }
             }
             if !signal.aborted() && !self.dirty_prompts.borrow().contains(feature.name()) {
                 extra_prompt.extend(sections.clone());
@@ -2307,18 +2405,7 @@ impl Agent {
                     .insert(feature.name().into(), sections);
             }
         }
-        let rest = if items.is_empty() {
-            Vec::new()
-        } else {
-            items.split_off(1)
-        };
-        items.extend(
-            hidden
-                .into_iter()
-                .map(|message| QueueItem::Custom(Box::new(message))),
-        );
-        items.extend(rest);
-        let dropped = self.admit(items).await?;
+        let dropped = self.admit_waiting().await?;
         Ok(own > 0 && dropped >= own)
     }
 
@@ -2348,7 +2435,11 @@ impl Agent {
             }
         }
         // A feature (e.g. background completion) may have queued work while settling.
-        if !self.running.get() && self.pending_count() > 0 {
+        if !self.running.get() && self.held.get() {
+            // Stopped: nothing runs by itself. Results that arrived are kept
+            // in the conversation; messages the user queued stay queued.
+            self.keep_queued_results();
+        } else if !self.running.get() && self.pending_count() > 0 {
             let mut next = std::mem::take(&mut *self.steering.borrow_mut());
             next.append(&mut self.follow_ups.borrow_mut());
             self.emit_queue();
@@ -2373,7 +2464,7 @@ impl Agent {
                 self.append_message((*message).clone())?;
                 self.admitted(&message);
             }
-            QueueItem::User { text, images } => {
+            QueueItem::User { text, images, .. } => {
                 let content = if images.is_empty() {
                     UserContent::Text(text)
                 } else {
@@ -2402,17 +2493,46 @@ impl Agent {
         Ok(())
     }
 
+    fn admitting_id(&self) -> u64 {
+        let id = self.next_admitting.get();
+        self.next_admitting.set(id + 1);
+        id
+    }
+
+    fn enqueue_admission(&self, items: Vec<QueueItem>) {
+        for item in items {
+            let id = self.admitting_id();
+            self.admitting.borrow_mut().push_back((id, item));
+        }
+    }
+
     /// `admit`: a pot's instruction is claimed first, and dropped when the
     /// Gateway does not confirm it; `beforePrompt` hooks add hidden context
     /// before each prompt. How many instructions were dropped.
     async fn admit(&self, items: Vec<QueueItem>) -> Result<usize, String> {
+        self.enqueue_admission(items);
+        self.admit_waiting().await
+    }
+
+    /// An item leaves the list only as it is written, so it is never in
+    /// neither place while this waits.
+    async fn admit_waiting(&self) -> Result<usize, String> {
         let mut dropped = 0;
         let mut wrote = false;
-        for item in items {
+        loop {
+            let Some((id, item)) = self.admitting.borrow().front().cloned() else {
+                return Ok(dropped);
+            };
+            // Taken meanwhile by a stop that cleared the queue.
+            let taken = || self.admitting.borrow().front().map(|(front, _)| *front) != Some(id);
             if let QueueItem::Custom(message) = &item
                 && item.needs_claim()
                 && let Err(reason) = self.claim_instruction(message).await
             {
+                if taken() {
+                    continue;
+                }
+                self.admitting.borrow_mut().pop_front();
                 self.instruction_not_run(message, &reason)
                     .map_err(|error| admission_error(error, wrote))?;
                 wrote = true;
@@ -2425,6 +2545,9 @@ impl Agent {
                 let mut data = Map::new();
                 data.insert("prompt".to_owned(), json!(text));
                 let extra = self.hooks.collect(HookName::BeforePrompt, data).await;
+                if taken() {
+                    continue;
+                }
                 if !extra.is_empty() {
                     self.append_message(Message::Custom {
                         custom_type: "hook-context".to_owned(),
@@ -2437,12 +2560,70 @@ impl Agent {
                     wrote = true;
                 }
             }
+            if taken() {
+                continue;
+            }
+            self.admitting.borrow_mut().pop_front();
             if let Err(error) = self.admit_item(item) {
                 return Err(admission_error(error, wrote));
             }
             wrote = true;
         }
-        Ok(dropped)
+    }
+
+    /// A stop ended an admission. What arrived from outside is written down
+    /// without a run; a message that was queued goes back to the queue.
+    /// Whether a message of a command still waiting for its answer was left
+    /// out.
+    fn abandon_admission(&self) -> Result<bool, String> {
+        let items: Vec<QueueItem> = self
+            .admitting
+            .borrow_mut()
+            .drain(..)
+            .map(|(_, item)| item)
+            .collect();
+        let mut refused = false;
+        let mut back = Vec::new();
+        for item in items {
+            match item {
+                QueueItem::User { queued: true, .. } => back.push(item),
+                QueueItem::User { queued: false, .. } => refused = true,
+                QueueItem::Custom(message) if keeps_after_stop(&message) => {
+                    self.admit_item(QueueItem::Custom(message))?;
+                }
+                QueueItem::Custom(_) => {}
+            }
+        }
+        if !back.is_empty() {
+            self.follow_ups.borrow_mut().splice(0..0, back);
+            self.emit_queue();
+        }
+        Ok(refused)
+    }
+
+    /// Move what arrived from outside from the queues into the conversation,
+    /// without a run.
+    fn keep_queued_results(&self) {
+        let mut kept = Vec::new();
+        for queue in [&self.steering, &self.follow_ups] {
+            queue.borrow_mut().retain(|item| match item {
+                QueueItem::Custom(message) if !item.needs_claim() => {
+                    if keeps_after_stop(message) {
+                        kept.push(message.clone());
+                    }
+                    false
+                }
+                _ => true,
+            });
+        }
+        for message in kept {
+            if let Err(error) = self.admit_item(QueueItem::Custom(message)) {
+                self.ui.notify(
+                    &format!("A background result could not be recorded: {error}"),
+                    NotifyLevel::Warning,
+                );
+            }
+        }
     }
 
     /// The signal of the run in progress, else one that never fires.
@@ -3117,27 +3298,44 @@ impl Agent {
         start: Start,
         receipt: Option<AdmissionReceipt>,
     ) -> Result<(), String> {
+        let started_failed = matches!(start, Start::Failed(_));
         let initial: Admission = match start {
             Start::Failed(error) => Err(error),
             Start::Admit(None) => Ok(false),
-            Start::Admit(Some((items, entered))) => {
-                let own = items.len();
+            Start::Admit(Some(entered)) => {
+                let own = self.admitting.borrow().len();
                 tokio::select! {
                     biased;
-                    _ = signal.cancelled() => Err("Run interrupted before admission".to_owned()),
-                    result = self.admit(items) => result
+                    _ = signal.cancelled() => Err(INTERRUPTED_ADMISSION.to_owned()),
+                    result = self.admit_waiting() => result
                         .map(|dropped| entered == 0 && dropped == own)
                         .map_err(|error| admission_error(error, entered > 0)),
                 }
-                .inspect_err(|e| self.start_failed(e))
             }
             Start::Starting(started) => tokio::select! {
                 biased;
-                _ = signal.cancelled() => Err("Run interrupted before admission".to_owned()),
+                _ = signal.cancelled() => Err(INTERRUPTED_ADMISSION.to_owned()),
                 (result, _) = started => result,
-            }
-            .inspect_err(|e| self.start_failed(e)),
+            },
         };
+        let initial = match initial {
+            Err(error) if error == INTERRUPTED_ADMISSION && !self.store.borrow().write_failed() => {
+                if self.abandon_admission()? {
+                    Err(STOPPED_BEFORE_SENT.to_owned())
+                } else {
+                    Err(error)
+                }
+            }
+            initial => {
+                if let Err(error) = &initial
+                    && !started_failed
+                {
+                    self.start_failed(error);
+                }
+                initial
+            }
+        };
+        self.admitting.borrow_mut().clear();
         if let Some(receipt) = receipt {
             let _ = receipt.send(initial.clone().map(|_| ()));
         }
@@ -4024,6 +4222,7 @@ impl Agent {
     }
 
     pub async fn shutdown(self: &Rc<Self>) {
+        self.shutting_down.set(true);
         self.abort();
         self.idle().await;
         for feature in self.features.clone() {
