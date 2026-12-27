@@ -1,6 +1,6 @@
 # 05 The first message of a conversation arrives once, or says why not
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -132,3 +132,30 @@ see the [list](../repro/README.md). Linux only; the test needs `unshare`.
 **Want.** The folder is made when it is first needed.
 
 **Done when.** The linked test passes on Linux CI.
+
+## Comments
+
+1. An accepted first message clears the New conversation draft whatever page is open,
+   unless other text was typed meanwhile. An undecided send is shown as being sent.
+2. A send goes on after its page is left. A failed one is marked "Not sent" on the row
+   of the Work list and the composer says so. The mark is kept in memory only: after an
+   app restart the draft of the conversation is all that is left.
+3. An upload is limited by the time since its last progress, stored uploads are not
+   sent again, and progress is shown. The web build uploads with `XMLHttpRequest`,
+   which reports progress; no test runs that code path.
+4. A refused or stopped first message has "Edit message" and "Discard", and "Send
+   again" where it has a command ID.
+5. The app asks for an open submission by itself, and again while unsure; "Start
+   another conversation" leaves it behind. A large photo was not reproduced apart from
+   the general unclear and refused cases.
+6. The draft that was typed last is shown after a restart.
+7. One retry keeps one ID until it is answered.
+8. Known reasons are shown in the app's language, others as the Node gave them.
+9. An empty conversation with an unsent first message shows it, with "Send again",
+   "Discard" and, while unsure, "Check status".
+10. The Node makes `.pirc` in the session root before it sets up an agent's or a
+    terminal's sandbox. It is left in the workspace, empty, when no file was attached.
+    A sandbox started on a workspace some other way still behaves as before.
+
+Owner checks: an upload with progress in a real browser; a large attachment on a slow
+connection from a phone; on Linux CI the two tests of `later_attachment.rs`.
