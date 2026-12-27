@@ -97,7 +97,15 @@ jobs:
         working-directory: ${{ matrix.member }}
         run: flutter test --no-pub --platform chrome test/browser/web_document_frame_test.dart
 
-      # The runner's zone is UTC, where the line is right either way.
+      # Days counted around a clock change need a zone that has one; the
+      # runner's is UTC.
+      - name: Day counting in New York and London
+        if: matrix.member == 'apps/app'
+        working-directory: ${{ matrix.member }}
+        run: |
+          TZ=America/New_York flutter test --no-pub test/calendar_days_test.dart
+          TZ=Europe/London flutter test --no-pub test/calendar_days_test.dart
+
       - name: Gantt today line in Taipei
         if: matrix.member == 'packages/pirc_render'
         working-directory: ${{ matrix.member }}

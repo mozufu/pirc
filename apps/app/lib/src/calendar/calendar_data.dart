@@ -76,9 +76,9 @@ class CalendarPositionNotifier extends Notifier<CalendarPosition> {
     final sign = back ? -1 : 1;
     final next = switch (state.view) {
       CalendarView.month => DateTime(a.year, a.month + sign, 1),
-      CalendarView.week => a.add(Duration(days: 7 * sign)),
-      CalendarView.day => a.add(Duration(days: sign)),
-      CalendarView.list => a.add(Duration(days: 30 * sign)),
+      CalendarView.week => addDays(a, 7 * sign),
+      CalendarView.day => addDays(a, sign),
+      CalendarView.list => addDays(a, 30 * sign),
     };
     state = CalendarPosition(state.view, DateUtils.dateOnly(next));
   }
@@ -89,18 +89,18 @@ int _daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 /// The first and last+1 day a view shows. Weeks start on Sunday.
 (DateTime, DateTime) viewRange(CalendarPosition position) {
   final a = position.anchor;
-  DateTime weekStart(DateTime d) => d.subtract(Duration(days: d.weekday % 7));
+  DateTime weekStart(DateTime d) => addDays(d, -(d.weekday % 7));
   return switch (position.view) {
     CalendarView.month => (
       weekStart(DateTime(a.year, a.month, 1)),
-      weekStart(DateTime(a.year, a.month, 1)).add(const Duration(days: 42)),
+      addDays(weekStart(DateTime(a.year, a.month, 1)), 42),
     ),
     CalendarView.week => (
       weekStart(a),
-      weekStart(a).add(const Duration(days: 7)),
+      addDays(weekStart(a), 7),
     ),
-    CalendarView.day => (a, a.add(const Duration(days: 1))),
-    CalendarView.list => (a, a.add(const Duration(days: 30))),
+    CalendarView.day => (a, addDays(a, 1)),
+    CalendarView.list => (a, addDays(a, 30)),
   };
 }
 

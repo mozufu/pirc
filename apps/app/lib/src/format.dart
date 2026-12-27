@@ -7,6 +7,18 @@ import '../l10n/app_localizations.dart';
 /// The current time; tests fix it.
 final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
+/// Calendar days from [from] to [to]. A day that a clock change makes 23 or
+/// 25 hours long counts as one day.
+int daysBetween(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
+/// The start of the day [days] calendar days after [day].
+DateTime addDays(DateTime day, int days) =>
+    DateTime(day.year, day.month, day.day + days);
+
 /// List time, for something that has happened: the time today, "Yesterday",
 /// the weekday within a week, else the date. A time that lies ahead would
 /// show as a clock time alone: use [clockTime] for those.

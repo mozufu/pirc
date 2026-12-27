@@ -13,6 +13,7 @@ import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../shell/app_drawer.dart';
+import '../format.dart';
 import 'calendar_data.dart';
 import 'calendar_forms.dart';
 import 'calendar_month_chooser.dart';
@@ -503,7 +504,7 @@ class _Month extends ConsumerWidget {
               Expanded(
                 child: Center(
                   child: Text(
-                    DateFormat.E(locale).format(from.add(Duration(days: i))),
+                    DateFormat.E(locale).format(addDays(from, i)),
                     style: text.labelSmall,
                   ),
                 ),
@@ -518,7 +519,7 @@ class _Month extends ConsumerWidget {
                   child: Builder(
                     builder: (context) {
                       final day = DateUtils.dateOnly(
-                        from.add(Duration(days: week * 7 + d)),
+                        addDays(from, week * 7 + d),
                       );
                       final dayItems = items.where((i) => i.on(day)).toList();
                       final inMonth = day.month == position.anchor.month;
@@ -904,7 +905,7 @@ class _CalendarBodyState extends State<_CalendarBody> {
   List<DateTime> _daysOf(CalendarPosition position) {
     final (from, to) = viewRange(position);
     return [
-      for (var d = from; d.isBefore(to); d = d.add(const Duration(days: 1)))
+      for (var d = from; d.isBefore(to); d = addDays(d, 1))
         DateUtils.dateOnly(d),
     ];
   }
