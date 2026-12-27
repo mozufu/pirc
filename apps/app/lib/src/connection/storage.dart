@@ -78,18 +78,59 @@ abstract final class PrefKeys {
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';
+
+  /// Whose drafts and journal these are: a hash of the Gateway and account.
+  static const draftsOwner = 'draftsOwner';
+
+  /// Drafts and journals of another account than the present one, put aside
+  /// as `heldDrafts.<owner>.<key>` until that account is back.
+  static const heldDraftsPrefix = 'heldDrafts.';
+
+  /// The sign-in or pairing ended and the saved answers are still to be
+  /// deleted. Set before the deletion starts and removed after it.
+  static const eraseSnapshots = 'eraseSnapshots';
 }
 
 /// Whether [key] is a saved Work draft or the first-send journal.
 bool isStoredDraftKey(String key) =>
     key == PrefKeys.firstSendJournal || key.startsWith(PrefKeys.draftPrefix);
 
-/// Removes every saved Work draft and the first-send journal from [prefs].
-/// Unrelated preferences are kept.
+/// Removes every saved Work draft and the first-send journal from [prefs],
+/// those put aside for another account included. Unrelated preferences are
+/// kept.
 void purgeStoredDrafts(SharedPreferences prefs) {
   for (final key in prefs.getKeys().toList()) {
-    if (isStoredDraftKey(key)) unawaited(prefs.remove(key));
+    if (isStoredDraftKey(key) ||
+        key == PrefKeys.draftsOwner ||
+        key.startsWith(PrefKeys.heldDraftsPrefix)) {
+      unawaited(prefs.remove(key));
+    }
   }
+}
+
+/// Makes [owner] the one whose drafts [prefs] holds. What another owner left
+/// is put aside, and what [owner] left earlier comes back. Drafts without an
+/// owner (written by an earlier version) become [owner]'s.
+void switchStoredDrafts(SharedPreferences prefs, String owner) {
+  final previous = prefs.getString(PrefKeys.draftsOwner);
+  if (previous == owner) return;
+  void move(String from, String to) {
+    final value = prefs.getString(from);
+    if (value != null) unawaited(prefs.setString(to, value));
+    unawaited(prefs.remove(from));
+  }
+
+  final keys = prefs.getKeys().toList();
+  if (previous != null) {
+    for (final key in keys.where(isStoredDraftKey)) {
+      move(key, '${PrefKeys.heldDraftsPrefix}$previous.$key');
+    }
+    final held = '${PrefKeys.heldDraftsPrefix}$owner.';
+    for (final key in keys.where((key) => key.startsWith(held))) {
+      move(key, key.substring(held.length));
+    }
+  }
+  unawaited(prefs.setString(PrefKeys.draftsOwner, owner));
 }
 
 /// Secrets: the device token. Android keeps it in the Keystore through the

@@ -61,7 +61,20 @@ class SharedComputerNotifier extends Notifier<bool> {
     state = value;
     prefs.setBool(PrefKeys.sharedComputer, value);
   }
+
+  /// Takes over what another tab chose.
+  void follow() {
+    if (!ref.read(isWebProvider)) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    final shared = prefs.getBool(PrefKeys.sharedComputer) == true;
+    if (shared) purgeStoredDrafts(prefs);
+    state = shared;
+  }
 }
+
+/// The last store that used a persistent backend. The next user of the backend
+/// waits for it, so a deletion comes after everything it wrote.
+final _lastStore = Expando<SnapshotStore>('snapshot store');
 
 /// The store of saved answers. On a shared computer it lives in memory only,
 /// and what an earlier visit left on the device is deleted.
@@ -73,14 +86,40 @@ final snapshotStoreProvider = Provider<SnapshotStore>((ref) {
   if (shared || persistent == null) {
     store = SnapshotStore.memory(appVersion: appVersion, clock: clock);
     if (shared && persistent != null) {
-      unawaited(persistent.clear().catchError((Object _) {}));
+      final written = _lastStore[persistent]?.close() ?? Future<void>.value();
+      unawaited(
+        written
+            .then((_) => persistent.clear())
+            .then((_) => _erased(ref))
+            .catchError((Object _) {}),
+      );
     }
   } else {
     store = SnapshotStore(persistent, appVersion: appVersion, clock: clock);
+    _lastStore[persistent] = store;
+    if (_prefsOf(ref)?.getBool(PrefKeys.eraseSnapshots) == true) {
+      // The app stopped while it deleted the answers of a sign-in that ended.
+      unawaited(store.clearAll().then((_) => _erased(ref)));
+    }
   }
   ref.onDispose(store.close);
   return store;
 });
+
+void _erased(Ref ref) {
+  if (ref.mounted) _prefsOf(ref)?.remove(PrefKeys.eraseSnapshots);
+}
+
+/// The preferences, or none in a container that has not loaded them (a unit
+/// test of a provider): nothing is remembered then.
+SharedPreferences? _prefsOf(Ref ref) {
+  try {
+    return ref.read(sharedPreferencesProvider);
+  } catch (_) {
+    // Riverpod wraps the provider's own UnimplementedError.
+    return null;
+  }
+}
 
 /// The Gateway and account the app last connected to: what a saved answer is
 /// filed under. Restored from the preferences at start; set by every
@@ -89,27 +128,34 @@ final snapshotIdentityProvider =
     NotifierProvider<SnapshotIdentity, SnapshotScope?>(SnapshotIdentity.new);
 
 class SnapshotIdentity extends Notifier<SnapshotScope?> {
-  /// The preferences, or none in a container that has not loaded them (a
-  /// unit test of a provider): nothing is remembered then.
-  SharedPreferences? get _prefs {
-    try {
-      return ref.read(sharedPreferencesProvider);
-    } catch (_) {
-      // Riverpod wraps the provider's own UnimplementedError.
-      return null;
-    }
-  }
+  SharedPreferences? get _prefs => _prefsOf(ref);
 
   @override
   SnapshotScope? build() {
     // A shared computer keeps nothing on the device, not even whose lists
     // these were.
     ref.listen(sharedComputerProvider, (_, shared) {
+      final scope = state;
       if (shared) {
         _prefs?.remove(snapshotIdentityKey);
+      } else if (scope != null) {
+        // Kept again from now on: the end of the sign-in has to know whose
+        // answers to delete, also after the page was loaded again.
+        unawaited(_remember(scope));
       }
     });
     if (ref.read(sharedComputerProvider)) return null;
+    return _saved();
+  }
+
+  Future<void> _remember(SnapshotScope scope) async {
+    await _prefs?.setString(
+      snapshotIdentityKey,
+      jsonEncode({'gateway': scope.gateway, 'account': scope.account}),
+    );
+  }
+
+  SnapshotScope? _saved() {
     final saved = _prefs?.getString(snapshotIdentityKey);
     if (saved == null) return null;
     try {
@@ -126,8 +172,8 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
     return null;
   }
 
-  /// A connection to [scope] was made. What the previous identity had saved
-  /// is dropped when it is another account or Gateway.
+  /// A connection to [scope] was made. What any other account or Gateway had
+  /// saved is dropped; its drafts are put aside.
   Future<void> connected(SnapshotScope scope) async {
     final previous = state;
     if (previous == scope) return;
@@ -138,18 +184,33 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
       }
       // Another account or Gateway: the diagnostic record goes too.
       unawaited(ref.read(diagnosticsProvider).clear());
-      if (previous.gateway != scope.gateway) {
-        unawaited(store.clearGateway(previous.gateway));
-      } else {
-        unawaited(store.clearScope(previous));
-      }
     }
+    final prefs = _prefs;
+    final shared = ref.read(sharedComputerProvider);
+    if (prefs != null && !shared) {
+      switchStoredDrafts(prefs, SnapshotStore.owner(scope));
+    }
+    unawaited(store.keepOnly(scope));
     state = scope;
-    if (ref.read(sharedComputerProvider)) return;
-    await _prefs?.setString(
-      snapshotIdentityKey,
-      jsonEncode({'gateway': scope.gateway, 'account': scope.account}),
-    );
+    if (!shared) await _remember(scope);
+  }
+
+  /// Another tab of this browser signed out, or signed in as someone else:
+  /// this tab stops keeping the previous account's answers.
+  Future<void> follow() async {
+    final previous = state;
+    if (previous == null) return;
+    final now = _saved();
+    if (now == previous) return;
+    final store = ref.read(snapshotStoreProvider);
+    state = null;
+    if (now == null) {
+      final prefs = _prefs;
+      if (prefs != null) purgeStoredDrafts(prefs);
+      await store.clearGateway(previous.gateway);
+    } else {
+      await store.clearScope(previous);
+    }
   }
 
   /// The sign-in or pairing ended (sign-out, unpair, a refused token): what
@@ -163,10 +224,16 @@ class SnapshotIdentity extends Notifier<SnapshotScope?> {
       purgeStoredDrafts(prefs);
     }
     state = null;
-    await prefs?.remove(snapshotIdentityKey);
-    if (previous != null) {
-      await ref.read(snapshotStoreProvider).clearGateway(previous.gateway);
+    if (previous == null) {
+      await prefs?.remove(snapshotIdentityKey);
+      return;
     }
+    final store = ref.read(snapshotStoreProvider);
+    // Noted first, so that a start after an interrupted deletion finishes it.
+    await prefs?.setBool(PrefKeys.eraseSnapshots, true);
+    await prefs?.remove(snapshotIdentityKey);
+    await store.clearGateway(previous.gateway);
+    await prefs?.remove(PrefKeys.eraseSnapshots);
   }
 }
 

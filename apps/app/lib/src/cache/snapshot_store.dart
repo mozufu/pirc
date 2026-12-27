@@ -239,6 +239,10 @@ class SnapshotStore {
   static String _prefix(SnapshotScope scope) =>
       '${_hash(scope.gateway)}/${_hash(scope.account)}';
 
+  /// [scope] as one short text that names neither the Gateway nor the account.
+  static String owner(SnapshotScope scope) =>
+      _hash('${scope.gateway}\n${scope.account}');
+
   static String _hash(String text) =>
       sha256.convert(utf8.encode(text)).toString().substring(0, 16);
 
@@ -391,6 +395,15 @@ class SnapshotStore {
     ]);
   });
 
+  /// Forgets every account but [scope].
+  Future<void> keepOnly(SnapshotScope scope) => _run<void>(() async {
+    final prefix = '${_prefix(scope)}/';
+    await _delete([
+      for (final id in _index.keys)
+        if (!id.startsWith(prefix)) id,
+    ]);
+  });
+
   /// Forgets everything.
   Future<void> clearAll() => _run<void>(() async {
     _index.clear();
@@ -398,6 +411,10 @@ class SnapshotStore {
     await _backend.writeMarker(_marker);
   });
 
-  /// Stops the store; later calls do nothing.
-  void close() => _closed = true;
+  /// Stops the store; later calls do nothing. Completes when an operation that
+  /// had already begun is over, so nothing is written after that.
+  Future<void> close() {
+    _closed = true;
+    return _turn;
+  }
 }

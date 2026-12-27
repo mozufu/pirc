@@ -87,68 +87,73 @@ bool _sentWrite(_IdentityGateway gateway) => gateway.requests.any(
 );
 
 void main() {
-  appTest('an account change drops old transient UI and keeps stored drafts', (
-    tester,
-  ) async {
-    final work = _IdentityWork();
-    final container = await pumpApp(
-      tester,
-      gateway: work.gateway,
-      location: '/work?open=s2',
-    );
-    final field = find.byKey(const Key('composer-field'));
-    await tester.tap(field);
-    await tester.enterText(field, 'Old account draft');
-    await tester.pump();
-    final prefs = await SharedPreferences.getInstance();
-    const journal =
-        '{"operationId":"op-keep","workspaceId":"ws","message":"unsent"}';
-    await prefs.setString('${PrefKeys.draftPrefix}other', 'other draft bytes');
-    await prefs.setString(PrefKeys.firstSendJournal, journal);
-    expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Old account draft');
+  appTest(
+    'an account change drops old transient UI and puts stored drafts aside',
+    (tester) async {
+      final work = _IdentityWork();
+      final container = await pumpApp(
+        tester,
+        gateway: work.gateway,
+        location: '/work?open=s2',
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Old account draft');
+      await tester.pump();
+      final prefs = await SharedPreferences.getInstance();
+      const journal =
+          '{"operationId":"op-keep","workspaceId":"ws","message":"unsent"}';
+      await prefs.setString(
+        '${PrefKeys.draftPrefix}other',
+        'other draft bytes',
+      );
+      await prefs.setString(PrefKeys.firstSendJournal, journal);
+      expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Old account draft');
 
-    await tester.tap(find.byKey(const Key('model-button')));
-    await tester.pumpAndSettle();
-    expect(find.text('Thinking'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('model-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thinking'), findsOneWidget);
 
-    work.gateway.capabilities = {
-      ...capabilitiesJson(),
-      'account': {'user': 'bob'},
-    };
-    final newSnapshot = Completer<ApiResponse>();
-    final secondSnapshot = Completer<ApiResponse>();
-    work.gateway.nextSnapshotReplies.addAll([newSnapshot, secondSnapshot]);
-    await container.read(connectionProvider.notifier).start();
-    await tester.pump();
-    await tester.pump();
-    await tester.pump();
+      work.gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      final newSnapshot = Completer<ApiResponse>();
+      final secondSnapshot = Completer<ApiResponse>();
+      work.gateway.nextSnapshotReplies.addAll([newSnapshot, secondSnapshot]);
+      await container.read(connectionProvider.notifier).start();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
 
-    expect(container.read(connectionProvider).connection?.account, 'bob');
-    expect(find.text('Thinking'), findsNothing, reason: 'old sheet closes');
-    expect(find.byKey(const Key('composer-field')), findsNothing);
-    expect(find.byType(WorkTimeline), findsNothing);
-    expect(container.read(sessionControllerProvider('s2')).state, isNull);
-    expect(_focusInComposer(), isFalse);
-    expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Old account draft');
-    expect(
-      prefs.getString('${PrefKeys.draftPrefix}other'),
-      'other draft bytes',
-    );
-    expect(prefs.getString(PrefKeys.firstSendJournal), journal);
-    expect(_sentWrite(work.gateway), isFalse);
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      expect(find.text('Thinking'), findsNothing, reason: 'old sheet closes');
+      expect(find.byKey(const Key('composer-field')), findsNothing);
+      expect(find.byType(WorkTimeline), findsNothing);
+      expect(container.read(sessionControllerProvider('s2')).state, isNull);
+      expect(_focusInComposer(), isFalse);
+      expect(prefs.getKeys().where(isStoredDraftKey), isEmpty);
+      expect(_sentWrite(work.gateway), isFalse);
 
-    newSnapshot.complete(reply(200, work.session.snapshot));
-    secondSnapshot.complete(reply(200, work.session.snapshot));
-    await tester.pumpAndSettle();
-    expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Old account draft');
-    expect(
-      prefs.getString('${PrefKeys.draftPrefix}other'),
-      'other draft bytes',
-    );
-    expect(prefs.getString(PrefKeys.firstSendJournal), journal);
-    expect(_focusInComposer(), isFalse);
-    expect(_sentWrite(work.gateway), isFalse);
-  });
+      newSnapshot.complete(reply(200, work.session.snapshot));
+      secondSnapshot.complete(reply(200, work.session.snapshot));
+      await tester.pumpAndSettle();
+      expect(prefs.getKeys().where(isStoredDraftKey), isEmpty);
+      expect(_focusInComposer(), isFalse);
+      expect(_sentWrite(work.gateway), isFalse);
+
+      // The first account comes back and finds its text.
+      work.gateway.capabilities = capabilitiesJson();
+      await container.read(connectionProvider.notifier).start();
+      await tester.pumpAndSettle();
+      expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Old account draft');
+      expect(
+        prefs.getString('${PrefKeys.draftPrefix}other'),
+        'other draft bytes',
+      );
+      expect(prefs.getString(PrefKeys.firstSendJournal), journal);
+    },
+  );
 
   appTest(
     'a same-connection retry leaves stored drafts and journal untouched',
@@ -276,7 +281,7 @@ void main() {
     expect(_sentWrite(work.gateway), isFalse);
   });
 
-  appTest('a changed saved gateway keeps stored drafts and starts fresh', (
+  appTest('a changed saved gateway puts stored drafts aside and starts fresh', (
     tester,
   ) async {
     final work = _IdentityWork();
@@ -321,12 +326,7 @@ void main() {
     await connecting;
     await tester.pumpAndSettle();
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Gateway draft');
-    expect(
-      prefs.getString('${PrefKeys.draftPrefix}other'),
-      'other draft bytes',
-    );
-    expect(prefs.getString(PrefKeys.firstSendJournal), journal);
+    expect(prefs.getKeys().where(isStoredDraftKey), isEmpty);
     expect(_sentWrite(work.gateway), isFalse);
   });
 }

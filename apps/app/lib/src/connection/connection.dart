@@ -530,13 +530,8 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     await _closeMedia();
     await ref.read(snapshotIdentityProvider.notifier).ended();
     final prefs = ref.read(sharedPreferencesProvider);
-    for (final key in prefs.getKeys().toList()) {
-      if (key == PrefKeys.gatewayUrl ||
-          key == PrefKeys.firstSendJournal ||
-          key.startsWith(PrefKeys.draftPrefix)) {
-        await prefs.remove(key);
-      }
-    }
+    purgeStoredDrafts(prefs);
+    await prefs.remove(PrefKeys.gatewayUrl);
     _set(ConnectionPhase.unpaired, const PairingRequired('Unpaired'));
   }
 }
