@@ -298,6 +298,11 @@ impl App {
             {
                 crate::run_checks::run_ended(self, &session_id);
             }
+            let asked = data
+                .as_ref()
+                .and_then(|data| data.get("id"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             // An absent `data` stays absent, as `undefined` did.
             self.events
                 .publish_at(&session_id, session.runner_epoch, kind, data, origin);
@@ -306,6 +311,17 @@ impl App {
             // waiting sessions reads them again.
             if matches!(kind, "interaction_created" | "interaction_answered") {
                 self.sessions_changed(session.owner_user.as_deref());
+            }
+            // A further question of a session that waits already, too.
+            if kind == "interaction_created"
+                && let Some(id) = asked.as_deref()
+            {
+                crate::pots::observe::on_session(
+                    self,
+                    &session_id,
+                    crate::pots::observe::SessionCondition::WaitingInput,
+                    id,
+                );
             }
         }
     }
@@ -475,12 +491,16 @@ impl App {
         }
         let occurrence = crate::util::now_ms().to_string();
         for (session_id, finished) in observed {
-            let condition = if finished {
-                crate::pots::observe::SessionCondition::RunFinished
+            if finished {
+                crate::pots::observe::on_session(
+                    self,
+                    &session_id,
+                    crate::pots::observe::SessionCondition::RunFinished,
+                    &occurrence,
+                );
             } else {
-                crate::pots::observe::SessionCondition::WaitingInput
-            };
-            crate::pots::observe::on_session(self, &session_id, condition, &occurrence);
+                crate::pots::observe::on_waiting(self, &session_id);
+            }
         }
     }
 }

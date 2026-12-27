@@ -359,12 +359,21 @@ pub fn poll(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(String, S
 /// Hands woken pots to the runtime from code that holds only `&App`.
 struct Runtime {
     kicks: mpsc::UnboundedSender<(String, String)>,
+    /// Sessions that started waiting, whose questions are still to be read.
+    waiting: mpsc::UnboundedSender<String>,
 }
 
 /// Start delivering the wakes observations queue.
 pub fn start(app: &crate::app::AppState) {
     let (kicks, mut pending) = mpsc::unbounded_channel::<(String, String)>();
-    app.slots.set(Arc::new(Runtime { kicks }));
+    let (waiting, mut asking) = mpsc::unbounded_channel::<String>();
+    app.slots.set(Arc::new(Runtime { kicks, waiting }));
+    let reader = app.clone();
+    tokio::spawn(async move {
+        while let Some(session_id) = asking.recv().await {
+            read_questions(&reader, &session_id).await;
+        }
+    });
     let kicker = app.clone();
     tokio::spawn(async move {
         while let Some((owner, pot)) = pending.recv().await {
@@ -391,6 +400,58 @@ pub fn start(app: &crate::app::AppState) {
             }
         }
     });
+}
+
+/// A report says `session_id` waits for the user. That report repeats after
+/// every reconnect and Gateway restart, so what is observed is each question,
+/// by its own ID: they are read from the node.
+pub fn on_waiting(app: &App, session_id: &str) {
+    if let Some(runtime) = app.slots.get::<Runtime>() {
+        let _ = runtime.waiting.send(session_id.to_owned());
+    }
+}
+
+async fn read_questions(app: &crate::app::AppState, session_id: &str) {
+    let found = {
+        let conn = app.db.lock();
+        conn.get_session(session_id).ok().filter(|session| {
+            session.owner_user.as_deref().is_some_and(|owner| {
+                session_targets(&conn, owner, session_id).is_ok_and(|targets| !targets.is_empty())
+            })
+        })
+    };
+    let Some(session) = found else {
+        return;
+    };
+    let (Some(node_id), Some(remote), Some(owner)) = (
+        &session.node_id,
+        &session.pi_session_id,
+        &session.owner_user,
+    ) else {
+        return;
+    };
+    let snapshot = node_request(
+        app,
+        node_id,
+        owner,
+        pirc_protocol::HttpMethod::Get,
+        format!("/api/sessions/{}/snapshot", urlencoding_component(remote)),
+        None,
+    )
+    .await;
+    let Ok(snapshot) = snapshot else {
+        return;
+    };
+    for question in snapshot["interactions"].as_array().into_iter().flatten() {
+        let pending = question["status"]
+            .as_str()
+            .is_none_or(|status| status == "pending");
+        if let Some(id) = question["id"].as_str()
+            && pending
+        {
+            on_session(app, session_id, SessionCondition::WaitingInput, id);
+        }
+    }
 }
 
 /// A session's live activity changed (`node_events.rs`).

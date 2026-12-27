@@ -6579,6 +6579,88 @@ mod observe {
         assert!(!event_of(&conn, &lead).is_empty());
     }
 
+    #[tokio::test]
+    async fn an_open_question_wakes_an_observer_once_across_reconnects() {
+        use pirc_protocol::{HttpMethod, NodeHttpResponse, SessionActivity, SessionRun};
+
+        let (app, _dir) = crate::test_support::app_with_env(json!({}), &[]);
+        let (pot, session) = {
+            let mut conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            let pot = create(&mut conn, "alice", input("Tester")).unwrap().id;
+            conn.execute("DELETE FROM pot_observe_scopes", []).unwrap();
+            conn.execute(
+                "INSERT INTO pot_observe_scopes(pot_id,kind,ref,lead) VALUES(?1,'workspace','node:repo',1)",
+                [&pot],
+            )
+            .unwrap();
+            let session = conn
+                .create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap()
+                .id;
+            (pot, session)
+        };
+        let connected = crate::nodes::ConnectedNode {
+            updater: None,
+            host: None,
+            id: "node".into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: vec![pirc_protocol::ModeId::new("directory").unwrap()],
+            workspaces: vec![],
+            connected_at: crate::util::now_ms(),
+            last_seen_at: crate::util::now_ms(),
+            added: Default::default(),
+        };
+        app.nodes.set_test_node(connected, move |request| {
+            assert_eq!(request.method, HttpMethod::Get);
+            Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(
+                    json!({ "interactions": [{ "id": "interaction_q1", "status": "pending" }] }),
+                ),
+            })
+        });
+        observe::start(&app);
+        let waits = || {
+            app.on_node_activity(
+                "node",
+                &[SessionActivity {
+                    id: "r1".into(),
+                    run: Some(SessionRun::WaitingInput),
+                    write_lease: None,
+                }],
+            );
+        };
+        for _ in 0..3 {
+            // The link drops and the node reports the same question again.
+            waits();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            app.on_node_disconnect("node");
+        }
+        let conn = app.db.lock();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            count("SELECT count(*) FROM obs_events WHERE condition_key='waiting_input'"),
+            1
+        );
+        let wakes: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pot_wakes WHERE pot_id=?1 AND source='event'",
+                [&pot],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(wakes, 1, "one wake for {session}");
+    }
+
     #[test]
     fn an_observed_fact_is_recorded_once_and_wakes_each_observer() {
         let (db, lead, other, session) = setup();
