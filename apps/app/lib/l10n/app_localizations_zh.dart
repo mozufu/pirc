@@ -4888,6 +4888,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityNoticeSeen => '已讀';
 
   @override
+  String activityNoteBy(String pot, String note) {
+    return '$pot：$note';
+  }
+
+  @override
+  String get activityNotesAll => '顯示完整附註';
+
+  @override
+  String get activityNotesLess => '收合附註';
+
+  @override
   String activityNoticedMerged(int count) {
     return '$count 位 pots';
   }

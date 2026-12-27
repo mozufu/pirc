@@ -3183,6 +3183,10 @@
   "activityMarkRead": "Mark read",
   "activityNoticeOpen": "New",
   "activityNoticeSeen": "Seen",
+  "activityNoteBy": "{pot}: {note}",
+  "@activityNoteBy": {"placeholders": {"pot": {"type": "String"}, "note": {"type": "String"}}},
+  "activityNotesAll": "Show full note",
+  "activityNotesLess": "Show less",
   "activityNoticedMerged": "{count} pots",
   "@activityNoticedMerged": {
     "placeholders": {

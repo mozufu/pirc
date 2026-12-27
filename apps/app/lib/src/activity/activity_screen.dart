@@ -749,12 +749,20 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
     final who = n.issuerPotId == null && n.observations.length > 1
         ? l10n.activityNoticedMerged(n.observations.length)
         : issuer?.name ?? face?.name ?? first?.potName ?? '';
-    final note = [
+    // The telling pot's note first, then the others in the order written.
+    final noted = [
       for (final o in n.observations)
-        if (o.potId == n.issuerPotId && o.note.isNotEmpty) o.note,
+        if (o.potId == n.issuerPotId && o.note.isNotEmpty) o,
       for (final o in n.observations)
-        if (o.note.isNotEmpty) o.note,
-    ].firstOrNull;
+        if (o.potId != n.issuerPotId && o.note.isNotEmpty) o,
+    ];
+    final several = noted.length > 1;
+    final note = several ? null : noted.firstOrNull;
+    final noteStyle = TextStyle(
+      fontSize: PircType.meta.size,
+      height: 20 / PircType.meta.size,
+      color: colors['text.secondary'],
+    );
     final source = switch (n.sourceKind) {
       'session' when n.sourceRef.isNotEmpty => workLocation(n.sourceRef),
       // A scheduled run opens its conversation; without one, the schedules.
@@ -852,20 +860,22 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
                           ),
                           if (note != null)
                             Expanded(
-                              child: Text(
-                                note,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: PircType.meta.size,
-                                  height: 20 / PircType.meta.size,
-                                  color: colors['text.secondary'],
-                                ),
+                              child: _FoldedNote(
+                                key: ValueKey('note-${n.id}-${note.potId}'),
+                                text: note.note,
+                                style: noteStyle,
                               ),
                             ),
                         ],
                       ),
                     ),
+                    if (several)
+                      for (final o in noted)
+                        _FoldedNote(
+                          key: ValueKey('note-${n.id}-${o.potId}'),
+                          text: l10n.activityNoteBy(o.potName, o.note),
+                          style: noteStyle,
+                        ),
                     if (n.open)
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
@@ -934,6 +944,66 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
     );
     final anchor = widget.anchorKey;
     return anchor == null ? row : KeyedSubtree(key: anchor, child: row);
+  }
+}
+
+/// A pot's note on a notification: two lines, and all of it on request.
+class _FoldedNote extends StatefulWidget {
+  const _FoldedNote({super.key, required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_FoldedNote> createState() => _FoldedNoteState();
+}
+
+class _FoldedNoteState extends State<_FoldedNote> {
+  bool _whole = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: widget.text,
+            style: DefaultTextStyle.of(context).style.merge(widget.style),
+          ),
+          maxLines: 2,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final folds = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.text,
+              maxLines: _whole ? null : 2,
+              overflow: _whole ? null : TextOverflow.ellipsis,
+              style: widget.style,
+            ),
+            if (folds)
+              // The row under it opens the event's source.
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: () {},
+                child: TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () => setState(() => _whole = !_whole),
+                  child: Text(
+                    _whole ? l10n.activityNotesLess : l10n.activityNotesAll,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }
 

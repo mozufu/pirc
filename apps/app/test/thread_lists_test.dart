@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/activity/activity_data.dart';
 import 'package:pirc_app/src/chat/thread_data.dart';
-import 'package:pirc_client/pirc_client.dart';
 
 import 'support/activity_fixtures.dart';
 import 'support/chat_fixtures.dart';
@@ -192,5 +191,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(older, 2);
     expect(find.byKey(const ValueKey('activity-x0')), findsOneWidget);
+  });
+
+  appTest('a shared notification lists every note', (tester) async {
+    final fixture = ActivityFixture();
+    final long = 'The third one is long. ' * 8;
+    fixture.notifications = [
+      {
+        'id': 'n9',
+        'eventId': 'ev9',
+        'sourceKind': 'session',
+        'sourceRef': 's-nightly',
+        'condition': 'run_failed',
+        'observations': [
+          for (final (pot, name, note) in [
+            ('p-butler', 'Butler', 'The nightly failed'),
+            ('p-tester', 'Tester', 'Three timeouts'),
+            ('p-research', 'Researcher', long),
+          ])
+            {'potId': pot, 'potName': name, 'note': note, 'createdAt': at(9)},
+        ],
+        'state': 'open',
+        'createdAt': at(9),
+        'updatedAt': at(9),
+      },
+    ];
+    await pumpApp(
+      tester,
+      gateway: fixture.install(),
+      height: 1600,
+      location: '/activity',
+      reduceMotion: true,
+    );
+    expect(find.text('Butler: The nightly failed'), findsOneWidget);
+    expect(find.text('Tester: Three timeouts'), findsOneWidget);
+    // Only the note that does not fit offers to show all of it.
+    expect(find.text('Show full note'), findsOneWidget);
+    final third = find.byKey(const ValueKey('note-n9-p-research'));
+    final folded = tester.getSize(third).height;
+    await tester.tap(find.text('Show full note'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(third).height, greaterThan(folded));
+    expect(find.text('Show less'), findsOneWidget);
   });
 }

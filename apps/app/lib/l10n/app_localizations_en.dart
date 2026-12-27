@@ -5167,6 +5167,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityNoticeSeen => 'Seen';
 
   @override
+  String activityNoteBy(String pot, String note) {
+    return '$pot: $note';
+  }
+
+  @override
+  String get activityNotesAll => 'Show full note';
+
+  @override
+  String get activityNotesLess => 'Show less';
+
+  @override
   String activityNoticedMerged(int count) {
     return '$count pots';
   }

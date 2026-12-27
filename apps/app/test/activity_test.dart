@@ -656,8 +656,6 @@ void main() {
           }
           return null;
         });
-        await tester.ensureVisible(find.byKey(const ValueKey('mark-read-n1')));
-        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('mark-read-n1')));
         await tester.pump();
         expect(

@@ -6851,6 +6851,66 @@ mod observe {
     }
 
     #[test]
+    fn a_long_answer_is_given_in_parts_that_say_where_to_read_on() {
+        let part = |length: usize, from| observe::answer_part(&"長".repeat(length), from);
+        let (whole, next) = part(4000, 0);
+        assert_eq!((whole.chars().count(), next), (4000, None));
+        let (first, next) = part(4001, 0);
+        assert_eq!((first.chars().count(), next), (4000, Some(4000)));
+        let (rest, next) = part(4001, 4000);
+        assert_eq!((rest.as_str(), next), ("長", None));
+    }
+
+    #[test]
+    fn a_shared_notification_holds_the_notes_written_before_and_after_it() {
+        let (db, lead, other, session) = setup();
+        let conn = db.lock();
+        observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC").unwrap();
+        let event = event_of(&conn, &lead);
+        let third = {
+            let id = "late";
+            conn.execute(
+                "INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+                 VALUES (?1,'alice','Third',1,1)",
+                [id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO obs_targets(event_id,pot_id) VALUES(?1,?2)",
+                params![event, id],
+            )
+            .unwrap();
+            id.to_owned()
+        };
+        let note = |pot: &str, text: &str, notify| {
+            observe::note(
+                &conn,
+                "alice",
+                pot,
+                Note {
+                    event_id: event.clone(),
+                    note: text.into(),
+                    evidence: vec![],
+                    notify,
+                },
+            )
+            .unwrap()
+        };
+        note(&other, "Before the lead", false);
+        assert!(note(&lead, "The lead tells", true).notified);
+        note(&third, "After the lead", false);
+        let shown = observe::notifications(&conn, "alice", None).unwrap();
+        assert_eq!(
+            shown[0]
+                .observations
+                .iter()
+                .map(|o| o.note.as_str())
+                .collect::<Vec<_>>(),
+            ["Before the lead", "The lead tells", "After the lead"]
+        );
+    }
+
+    #[test]
     fn an_observed_fact_is_recorded_once_and_wakes_each_observer() {
         let (db, lead, other, session) = setup();
         let conn = db.lock();
@@ -7155,7 +7215,8 @@ mod observe {
         let shown = observe::notifications(&conn, "alice", Some("open")).unwrap();
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].issuer_pot_id.as_deref(), Some(lead.as_str()));
-        assert_eq!(shown[0].observations.len(), 1);
+        // The note written before the lead told is in it too.
+        assert_eq!(shown[0].observations.len(), 2);
         drop(conn);
         // A later note from a third observer is attached to the same notification.
         let mut conn = db.lock();
@@ -7177,7 +7238,7 @@ mod observe {
                 .iter()
                 .map(|o| o.pot_name.as_str())
                 .collect::<Vec<_>>(),
-            ["Tester", "Third"]
+            ["Helper", "Tester", "Third"]
         );
         // Read, and gone from the open list; another owner sees nothing.
         observe::mark_read(&conn, "alice", &shown[0].id).unwrap();

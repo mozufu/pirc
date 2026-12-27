@@ -8828,6 +8828,24 @@ abstract class AppLocalizations {
   /// **'Seen'**
   String get activityNoticeSeen;
 
+  /// No description provided for @activityNoteBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot}: {note}'**
+  String activityNoteBy(String pot, String note);
+
+  /// No description provided for @activityNotesAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show full note'**
+  String get activityNotesAll;
+
+  /// No description provided for @activityNotesLess.
+  ///
+  /// In en, this message translates to:
+  /// **'Show less'**
+  String get activityNotesLess;
+
   /// No description provided for @activityNoticedMerged.
   ///
   /// In en, this message translates to:

@@ -632,6 +632,22 @@ fn attach(
     Ok(id)
 }
 
+/// Attach the notes written before the event had a notification, oldest
+/// first.
+fn attach_earlier(conn: &Connection, owner: &str, event_id: &str) -> ApiResult<()> {
+    let earlier: Vec<String> = conn
+        .prepare(
+            "SELECT o.id FROM obs_observations o JOIN pots p ON p.id=o.pot_id
+             WHERE o.event_id=?1 AND p.owner_user=?2 ORDER BY o.created_at, o.rowid",
+        )?
+        .query_map(params![event_id, owner], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for observation in earlier {
+        attach(conn, owner, event_id, &observation)?;
+    }
+    Ok(())
+}
+
 /// The pot's L1 note on an event that reached it (one per pot and event),
 /// attached to the event's notification; with `notify`, the notification is
 /// created by the lead pot, or merged when the event reached no lead.
@@ -662,6 +678,9 @@ pub fn note(conn: &Connection, owner: &str, pot_id: &str, input: Note) -> ApiRes
                 params![new_id("notif"), owner, event_id, issuer, stamp],
             )? == 1;
         }
+    }
+    if notified {
+        attach_earlier(conn, owner, &event_id)?;
     }
     let notification_id = attach(conn, owner, &event_id, &observation.id)?;
     if notified {
