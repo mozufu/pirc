@@ -574,6 +574,15 @@ async fn an_undispatched_acceptance_that_cannot_be_sent_asks_for_review() {
     assert_eq!(result["progress"]["safeActions"], json!(["cancel"]));
     assert!(result["progress"]["waitReason"].is_string());
     assert!(node.lock().unwrap().calls.is_empty());
+    // Asking again records, and so announces, nothing new.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let again = advance(&app, &identity(), &id, "move-1", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        again["progress"]["observedAt"],
+        result["progress"]["observedAt"]
+    );
     let cancelled = cancel(&app, &identity(), &id, "move-1", ("tablet".into(), 2))
         .await
         .unwrap();

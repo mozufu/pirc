@@ -258,12 +258,16 @@ fn review_required(
     }
     let progress = json!({"stage":"review_required","waitReason":error.code,"safeActions":["cancel"],
         "revocationConfirmed":false,"targetInstalled":false});
-    db.execute(
-        "INSERT INTO conversation_transition_progress VALUES(?1,?2,?3,?4,?5) ON CONFLICT(owner_user,operation_id) DO UPDATE SET receipt_json=excluded.receipt_json,updated_at=excluded.updated_at",
+    let changed = db.execute(
+        "INSERT INTO conversation_transition_progress VALUES(?1,?2,?3,?4,?5) ON CONFLICT(owner_user,operation_id) DO UPDATE SET receipt_json=excluded.receipt_json,updated_at=excluded.updated_at WHERE receipt_json!=excluded.receipt_json",
         params![identity.user, op, id, progress.to_string(), now_ms()],
     )?;
     drop(db);
-    app.sessions_changed(Some(&identity.user));
+    // Announced once: a client that reads again on the hint must not cause
+    // the next one.
+    if changed == 1 {
+        app.sessions_changed(Some(&identity.user));
+    }
     Ok(())
 }
 fn describe(app: &AppState, identity: &Identity, id: &str, op: &str) -> ApiResult<Value> {
