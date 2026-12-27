@@ -5,12 +5,47 @@
 #[path = "question_support/mod.rs"]
 mod support;
 
+use std::time::Duration;
+
 use pirc_conformance::WORKSPACE_ID;
-use serde_json::json;
+use serde_json::{Value, json};
 use support::{
-    Session, World, answer, ask, eventually, get, one_open_question, send, settled, world,
+    Session, Step, World, answer, ask, asked, eventually, frames_for, get, one_open_question,
+    run_status, send, settled, status_of, ttl, world,
 };
-use support::Step;
+
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_question_is_recorded_and_the_run_goes_on_without_consent() {
+    let Some(w) = world(ttl(5_000)).await else {
+        return;
+    };
+    let api = w.cluster.api();
+    let (mut s, _) = Session::create(&api).await;
+    assert_eq!(s.acquire().await.status, 200);
+    let mut events = s.events().await;
+    w.llm
+        .push([ask("q1", "Restart the runner?"), Step::text("Done.")]);
+    s.command(json!({ "type": "prompt", "message": "ask me" }))
+        .await;
+    let id = one_open_question(&s).await;
+
+    let snapshot = settled(&s).await;
+    assert_eq!(run_status(&snapshot), "succeeded");
+    assert_eq!(status_of(&snapshot, &id), "expired");
+    let told = w.llm.requests()[1].to_string();
+    assert!(told.contains("unanswered"), "{told}");
+
+    let late = answer(&s, "browser", &id, "yes").await;
+    assert_eq!(late.status, 409, "{}", late.body);
+    let ended: Vec<Value> = frames_for(&mut events, Duration::from_secs(1))
+        .await
+        .iter()
+        .filter(|frame| frame["type"] == "interaction_answered")
+        .map(|frame| frame["data"]["status"].clone())
+        .collect();
+    assert_eq!(ended, [json!("expired")]);
+}
 
 /// The status of the newest run of `schedule`.
 async fn run_of(w: &World, schedule: &str) -> String {
@@ -92,4 +127,17 @@ async fn a_scheduled_run_is_over_once_its_question_was_stopped() {
         (run_of(&w, &schedule).await == "failed").then_some(())
     })
     .await;
+}
+
+/// A new session's question, answered in time, for comparison with the expiry.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn control_a_question_answered_in_time_is_answered() {
+    let Some(w) = world(ttl(60_000)).await else {
+        return;
+    };
+    let (s, id) = asked(&w, "Continue?").await;
+    let answered = answer(&s, "browser", &id, "yes").await;
+    assert_eq!(answered.status, 200, "{}", answered.body);
+    assert_eq!(status_of(&settled(&s).await, &id), "answered");
 }

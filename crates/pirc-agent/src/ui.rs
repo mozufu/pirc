@@ -12,6 +12,9 @@ pub struct DialogOptions {
     pub timeout_ms: Option<u64>,
     /// The `ptc` operation this dialog belongs to.
     pub tool_call_id: Option<String>,
+    /// Set when the dialog ended because nobody answered in time, which the
+    /// asker hears as a refusal like any other.
+    pub timed_out: Option<std::rc::Rc<std::cell::Cell<bool>>>,
 }
 
 /// One option of a rich choice dialog.

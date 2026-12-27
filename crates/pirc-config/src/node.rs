@@ -140,6 +140,9 @@ pub struct NodeConfig {
     pub log_dir: Option<PathBuf>,
     pub lease_ttl_ms: u64,
     pub interaction_ttl_ms: u64,
+    /// How long a pot's question waits for its answer (P85): a day, unless
+    /// `PIRC_INTERACTION_TTL_MS` sets the lifetime of every question.
+    pub pot_interaction_ttl_ms: u64,
     pub shutdown_grace_ms: u64,
 }
 
@@ -276,6 +279,7 @@ impl NodeConfig {
             log_dir: crate::log_dir(env)?,
             lease_ttl_ms: integer(env.get("PIRC_LEASE_TTL_MS"), 30_000),
             interaction_ttl_ms: integer(env.get("PIRC_INTERACTION_TTL_MS"), 3_600_000),
+            pot_interaction_ttl_ms: integer(env.get("PIRC_INTERACTION_TTL_MS"), 86_400_000),
             shutdown_grace_ms: integer(env.get("PIRC_SHUTDOWN_GRACE_MS"), 5_000),
         })
     }
@@ -612,6 +616,7 @@ mod tests {
         assert!(config.terminals_enabled);
         assert_eq!(config.lease_ttl_ms, 30_000);
         assert_eq!(config.interaction_ttl_ms, 3_600_000);
+        assert_eq!(config.pot_interaction_ttl_ms, 86_400_000);
         assert_eq!(config.shutdown_grace_ms, 5_000);
         assert_eq!(config.sandbox, SandboxSettings::default());
         assert!(!config.browser.enabled);

@@ -163,6 +163,7 @@ impl RpcUi {
             signal,
             timeout_ms,
             tool_call_id,
+            timed_out,
         } = opts;
         if signal.as_ref().is_some_and(|signal| signal.aborted()) {
             return cancelled();
@@ -215,6 +216,11 @@ impl RpcUi {
             }
         };
         drop(open);
+        if let Some(flag) = timed_out
+            && truthy(response.get("timedOut"))
+        {
+            flag.set(true);
+        }
         response
     }
 

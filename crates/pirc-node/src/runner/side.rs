@@ -712,7 +712,7 @@ impl Runner {
         if let Some(tool_call_id) = tool_call_id {
             dialog.insert("toolCallId".into(), json!(tool_call_id));
         }
-        let ttl = node.config.interaction_ttl_ms;
+        let ttl = self.interaction_ttl_ms(&node);
         let interaction_id;
         {
             // Created and announced as one step for snapshots, like an
@@ -777,6 +777,8 @@ impl Runner {
             // Withdrawn (the dialog's sender went with it).
             Ok(Err(_)) => Ok(None),
             Err(_) => {
+                self.expire(&interaction_id, &rpc_id);
+                // The wall clock may disagree with the wait by a step.
                 self.withdraw(&rpc_id);
                 Ok(None)
             }

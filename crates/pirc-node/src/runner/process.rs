@@ -32,6 +32,8 @@ use crate::util::{head16, now_ms, prefix_uuid, uuid};
 
 type RpcAnswer = oneshot::Receiver<ApiResult<Map<String, Value>>>;
 
+/// The longest single sleep while waiting for a question's time.
+const EXPIRY_STEP_MS: u64 = 30_000;
 /// Interactions the node asks itself (sandbox approvals) carry rpc ids
 /// with this prefix. Answers to them never reach the agent, and the agent
 /// can neither open nor cancel one: its word is not the human's.
@@ -853,9 +855,66 @@ impl Runner {
         }
     }
 
-    /// A node dialog is withdrawn (unanswered in time, cancelled by the
-    /// agent, or the runner stopped): the interaction is cancelled and the
-    /// asker hears no.
+    /// How long a question of this session waits: a pot's may wait a day.
+    pub(super) fn interaction_ttl_ms(&self, node: &Node) -> u64 {
+        if self.mode.pot {
+            node.config.pot_interaction_ttl_ms
+        } else {
+            node.config.interaction_ttl_ms
+        }
+    }
+
+    /// Expire an agent's question at its time unless it ended before. The
+    /// wait is on the wall clock, in steps, so a sleeping host is noticed.
+    fn arm_expiry(self: &Arc<Self>, interaction_id: String, rpc_id: String, expires_at: i64) {
+        let runner = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                let left = expires_at.saturating_sub(now_ms());
+                if left <= 0 {
+                    break;
+                }
+                let step = u64::try_from(left).unwrap_or(0).min(EXPIRY_STEP_MS);
+                tokio::time::sleep(Duration::from_millis(step)).await;
+                if runner.strong_count() == 0 {
+                    return;
+                }
+            }
+            if let Some(runner) = runner.upgrade() {
+                runner.expire(&interaction_id, &rpc_id);
+            }
+        });
+    }
+
+    /// Nobody answered in time: record `expired`, say so to every client and
+    /// answer the asker with a refusal that says nobody answered, so its run
+    /// goes on. Silence is never consent.
+    pub(super) fn expire(&self, interaction_id: &str, rpc_id: &str) {
+        let Some(node) = self.node() else {
+            return;
+        };
+        let expired = node.db.lock().expire_interaction(interaction_id);
+        if !matches!(expired, Ok(true)) {
+            return;
+        }
+        self.publish(
+            "interaction_answered",
+            json!({ "interactionId": interaction_id, "interactionEpoch": self.epoch, "status": "expired", "resolvedAt": now_ms() }),
+        );
+        let dialog = self.lock().node_dialogs.remove(rpc_id);
+        match dialog {
+            Some(dialog) => {
+                let _ = dialog.send(false);
+            }
+            None => {
+                self.write(&json!({ "type": "extension_ui_response", "id": rpc_id, "cancelled": true, "timedOut": true }));
+            }
+        }
+        let _ = self.update_current_run(RunStatus::Running);
+    }
+
+    /// A node dialog is withdrawn (cancelled by the agent, or the runner
+    /// stopped): the interaction is cancelled and the asker hears no.
     pub(super) fn withdraw(&self, rpc_id: &str) {
         let Some(dialog) = self.lock().node_dialogs.remove(rpc_id) else {
             return;
@@ -1088,7 +1147,7 @@ impl Runner {
                 // too (TS added floats; a huge timeout never expires).
                 let timeout = match message.get("timeout").and_then(Value::as_f64) {
                     Some(timeout) if timeout > 0.0 => timeout as i64,
-                    _ => i64::try_from(node.config.interaction_ttl_ms).unwrap_or(i64::MAX),
+                    _ => i64::try_from(self.interaction_ttl_ms(&node)).unwrap_or(i64::MAX),
                 };
                 let interaction = node
                     .db
@@ -1108,6 +1167,7 @@ impl Runner {
                 );
                 self.update_current_run(RunStatus::WaitingInput)
                     .map_err(thrown)?;
+                self.arm_expiry(interaction.id, id, interaction.expires_at);
             } else if method == "cancel"
                 && let Some(Value::String(target)) = message.get("targetId")
             {

@@ -50,6 +50,8 @@ pub enum QuestionStatus {
     Answered,
     Cancelled,
     Unavailable,
+    /// Nobody answered in time. Never consent.
+    Unanswered,
 }
 
 /// `QuestionResult`.
@@ -73,6 +75,7 @@ impl QuestionResult {
             QuestionStatus::Answered => "answered",
             QuestionStatus::Cancelled => "cancelled",
             QuestionStatus::Unavailable => "unavailable",
+            QuestionStatus::Unanswered => "unanswered",
         };
         let answers: Vec<Value> = self
             .answers
@@ -187,15 +190,21 @@ pub fn validate_questions(params: &Map<String, Value>) -> Result<Vec<Question>, 
     Ok(out)
 }
 
-fn dialog(signal: &AbortSignal) -> DialogOptions {
+fn dialog(signal: &AbortSignal, timed_out: &Rc<Cell<bool>>) -> DialogOptions {
     DialogOptions {
         signal: Some(signal.clone()),
+        timed_out: Some(timed_out.clone()),
         ..DialogOptions::default()
     }
 }
 
-/// `askOne`: `None` when the human cancelled.
-async fn ask_one(ui: &dyn Ui, q: &Question, signal: &AbortSignal) -> Option<QuestionAnswer> {
+/// `askOne`: `None` when the human cancelled or nobody answered in time.
+async fn ask_one(
+    ui: &dyn Ui,
+    q: &Question,
+    signal: &AbortSignal,
+    timed_out: &Rc<Cell<bool>>,
+) -> Option<QuestionAnswer> {
     let title = match q.header.as_deref() {
         Some(header) if !header.is_empty() => format!("{header}: {}", q.question),
         _ => q.question.clone(),
@@ -205,7 +214,7 @@ async fn ask_one(ui: &dyn Ui, q: &Question, signal: &AbortSignal) -> Option<Ques
         while !signal.aborted() {
             let text = ui
                 // Clients show their own words for it (`pirc_client` `askInputPlaceholder`).
-                .input(&title, Some("Enter your answer"), dialog(signal))
+                .input(&title, Some("Enter your answer"), dialog(signal, timed_out))
                 .await?;
             let trimmed = js::trim(&text);
             if !trimmed.is_empty() && js::len16(&text) <= 4000 {
@@ -229,7 +238,7 @@ async fn ask_one(ui: &dyn Ui, q: &Question, signal: &AbortSignal) -> Option<Ques
         description: None,
     });
     let picked = ui
-        .choose(&title, &choices, q.multi_select, dialog(signal))
+        .choose(&title, &choices, q.multi_select, dialog(signal, timed_out))
         .await
         .filter(|picked| !picked.is_empty())?;
     if signal.aborted() {
@@ -269,9 +278,13 @@ pub async fn ask_questions(
         return QuestionResult::empty(QuestionStatus::Unavailable);
     }
     let mut answers = Vec::new();
+    let timed_out = Rc::new(Cell::new(false));
     for q in questions {
-        match ask_one(ui, q, signal).await {
+        match ask_one(ui, q, signal, &timed_out).await {
             Some(answer) if !signal.aborted() => answers.push(answer),
+            _ if timed_out.get() && !signal.aborted() => {
+                return QuestionResult::empty(QuestionStatus::Unanswered);
+            }
             _ => return QuestionResult::empty(QuestionStatus::Cancelled),
         }
     }
@@ -288,7 +301,10 @@ pub fn question_result_schema() -> Value {
         vec![
             (
                 "status",
-                one_of_strings(&["answered", "cancelled", "unavailable"], None),
+                one_of_strings(
+                    &["answered", "cancelled", "unavailable", "unanswered"],
+                    None,
+                ),
             ),
             (
                 "answers",
@@ -394,7 +410,11 @@ impl AskQuestionTool {
         let result = ask_questions(&*ctx.ui, true, &questions, &controller.signal()).await;
         let value = result.to_value();
         let text = js::stringify(&value);
-        let text = if js::len16(&text) > 48_000 {
+        let text = if result.status == QuestionStatus::Unanswered {
+            format!(
+                "{text}\nNobody answered in time. This is not consent: go on with what you can without the answer."
+            )
+        } else if js::len16(&text) > 48_000 {
             format!(
                 "{}\n[truncated; full answers in details]",
                 js::head16(&text, 10_000)

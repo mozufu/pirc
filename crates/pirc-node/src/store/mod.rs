@@ -534,6 +534,9 @@ pub trait Store {
         rpc_id: &str,
     ) -> ApiResult<Option<String>>;
     fn stale_epoch_interactions(&self, session_id: &str, epoch: i64) -> ApiResult<()>;
+    /// Record a pending question past its time as `expired`; `false` when it
+    /// already ended or still has time.
+    fn expire_interaction(&self, interaction_id: &str) -> ApiResult<bool>;
     fn get_lease(&self, session_id: &str) -> ApiResult<Option<LeaseView>>;
     /// 409 `lost_control` "Another client holds control".
     fn acquire_lease(
@@ -1625,6 +1628,14 @@ impl Store for Connection {
             )?;
         }
         Ok(found)
+    }
+
+    fn expire_interaction(&self, interaction_id: &str) -> ApiResult<bool> {
+        Ok(self.execute(
+            "UPDATE interactions SET status='expired', resolved_at=expires_at \
+             WHERE id=?1 AND status='pending' AND expires_at<=?2",
+            params![interaction_id, now_ms()],
+        )? == 1)
     }
 
     fn stale_epoch_interactions(&self, session_id: &str, epoch: i64) -> ApiResult<()> {
