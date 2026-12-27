@@ -1,6 +1,6 @@
 # 11 Messages to a pot are delivered once and never dropped
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -126,3 +126,30 @@ Gateway knows the result is unclear.
 the node is back.
 
 **Done when.** A widget test for the state, and the reconnect test above.
+
+## Comments
+
+All nine problems are fixed. Conformance: `crates/pirc-conformance/tests/pot_delivery.rs`
+(a chat node behind a relay that loses or cuts one frame). Gateway tests:
+`crates/pirc-gateway/src/pots/tests.rs`.
+
+1. A wake in flight is checked with the Node (`GET
+/api/sessions/{id}/deliveries/{wake}`, new Node route). The session is made under
+   a key (`?key=` on the internal creation route), so asking again finds it.
+2. An absent chat node is not an attempt. A queued reply carries `waiting`
+   (`paused`, `host_away`) and the message can be taken back
+   (`POST /api/threads/{id}/messages/{message}/take-back`, feature
+   `messageTakeBack`). Reminders more than 24 hours late are recorded as missed. The
+   test leaves the node out and ages the wakes by ten minutes.
+3. A session the Node does not know is replaced, and the pot's chat says so.
+4. The message with its wakes, a fact with its wakes, and a round's end with its
+   message are each one transaction.
+5. A stop is recorded before it is sent; a run that ends cancelled after it posts no
+   partial text.
+6. A root started by a deleted pot passes to a pot that still waits under it.
+7. Covered by the handling of a refused delivery, with a test for each case.
+8. The session made for a deleted pot is deleted.
+9. An unconfirmed delivery carries `checking`; the conversation says so.
+
+Not checked on a device: the look of the waiting and checking lines under a message.
+The pot guide (`docs/guides/pots.md`) is still a stub and was not extended.
