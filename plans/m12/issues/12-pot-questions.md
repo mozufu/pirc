@@ -1,6 +1,6 @@
 # 12 A pot's question reaches the user and always ends
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 11
 
@@ -97,3 +97,25 @@ call asks again.
 clock.
 
 **Done when.** A test with a clock one hour ahead can answer.
+
+## Comments
+
+1. A pot's question is a card in its chat (thread card kind `question`), answered
+   there with the Work question card; a notification of it opens the chat. The pot
+   counts in "Needs you".
+2. The Node records `expired`, tells the app and tells the agent that nobody
+   answered and that this is not consent. An expired approval is a refusal. A pot's
+   question waits a day; `PIRC_INTERACTION_TTL_MS`, when set, is used for both.
+3. Only a pending question counts as waiting.
+4. A wake of an observer is keyed by the question's ID.
+5. A proposed schedule or calendar change counts in "Needs you" (row and badge).
+   The Gateway count was already covered by
+   `closed_proposals_leave_the_list_and_every_change_is_hinted`.
+6. Not done. An approval on handed-over work is bound to the gate's card of the old
+   owner; closing it and asking again is a change of the gate, left for its own
+   ticket.
+7. The Gateway sends `expiresInMs`, and the app counts from it.
+
+Owner checks: answering a pot's question from a notification on a real phone and
+on macOS. The Android quick reply opens the chat for a pot's question with more
+choices than it shows; it does not preselect a choice there.
