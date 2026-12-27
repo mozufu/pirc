@@ -2192,6 +2192,15 @@ impl Agent {
         self.stops.get()
     }
 
+    /// The user asked for work again without a message (a resumed goal):
+    /// whatever a stop held back may go on.
+    pub fn lift_stop(self: &Rc<Self>) {
+        self.held.set(false);
+        for feature in &self.features {
+            feature.stop_lifted(self);
+        }
+    }
+
     /// A stop overtook a message before its run began: tell the client that
     /// the run which never was is over.
     pub(crate) fn report_unstarted(&self) {

@@ -1052,19 +1052,41 @@ fn with_child(
     child_mode: Option<ChildMode>,
     command: Vec<String>,
 ) -> Rc<dyn Feature> {
-    Rc::new(TeamFeature(Rc::new_cyclic(|weak| State {
-        weak: weak.clone(),
-        child_name,
-        child_mode,
-        team: RefCell::new(None),
-        lifetime: RefCell::new(AbortController::new()),
-        suspended: Cell::new(false),
-        delivered: RefCell::new(HashSet::new()),
-        deferred: RefCell::new(IndexMap::new()),
-        inbox_reads: RefCell::new(IndexMap::new()),
-        flush_queued: Cell::new(false),
-        command,
-    })))
+    Rc::new(TeamFeature::new(child_name, child_mode, command))
+}
+
+impl TeamFeature {
+    fn new(
+        child_name: Option<String>,
+        child_mode: Option<ChildMode>,
+        command: Vec<String>,
+    ) -> Self {
+        Self(Rc::new_cyclic(|weak| State {
+            weak: weak.clone(),
+            child_name,
+            child_mode,
+            team: RefCell::new(None),
+            lifetime: RefCell::new(AbortController::new()),
+            suspended: Cell::new(false),
+            delivered: RefCell::new(HashSet::new()),
+            deferred: RefCell::new(IndexMap::new()),
+            inbox_reads: RefCell::new(IndexMap::new()),
+            flush_queued: Cell::new(false),
+            command,
+        }))
+    }
+}
+
+/// The parent's feature and what hands it a member's report, without members.
+#[cfg(test)]
+pub(crate) fn reporting_feature() -> (Rc<dyn Feature>, impl Fn(&Rc<Agent>, Value)) {
+    let TeamFeature(state) = TeamFeature::new(None, None, Vec::new());
+    let feature = Rc::new(TeamFeature(state.clone()));
+    (feature, move |agent: &Rc<Agent>, report: Value| {
+        state
+            .deliver(agent, report.as_object().expect("a report").clone())
+            .expect("the report is taken");
+    })
 }
 
 /// A team tool's description; a question to the user is written in
@@ -1257,6 +1279,11 @@ impl Feature for TeamFeature {
     }
 
     fn user_input(&self, _agent: &Rc<Agent>, _text: &str) {
+        self.0.suspended.set(false);
+    }
+
+    // Their reports are flushed by the next run, like after a user message.
+    fn stop_lifted(&self, _agent: &Rc<Agent>) {
         self.0.suspended.set(false);
     }
 

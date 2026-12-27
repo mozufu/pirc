@@ -196,6 +196,9 @@ pub trait Feature {
     /// restart the run.
     fn abort(&self, _agent: &Rc<Agent>) {}
 
+    /// The user asked for stopped work to go on without sending a message.
+    fn stop_lifted(&self, _agent: &Rc<Agent>) {}
+
     /// The run loop is about to stop (no follow-up queued); may queue
     /// follow-ups to continue it. `Err` crashes the run.
     fn agent_end<'a>(

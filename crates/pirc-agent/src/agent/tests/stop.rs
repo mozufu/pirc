@@ -313,6 +313,48 @@ async fn a_stop_after_a_round_ended_pauses_the_goal() {
         .await;
 }
 
+#[tokio::test]
+async fn resuming_a_goal_delivers_the_reports_a_stop_held_back() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let dir = tempfile::tempdir().unwrap();
+            let held = Rc::new(HeldStart::default());
+            held.hold.set(true);
+            let (team, report) = crate::features::team::reporting_feature();
+            let (run, agent) = setup(
+                dir.path(),
+                2,
+                vec![team, crate::features::goal::feature(), held.clone()],
+            );
+            // Two rounds are left after the stopped one.
+            agent.init().await.unwrap();
+            agent
+                .prompt("/goal set Ship it".to_owned(), Vec::new())
+                .unwrap();
+            tokio::task::yield_now().await;
+            until("the round's start", || held.entered.get()).await;
+            agent
+                .prompt("/goal rounds 3".to_owned(), Vec::new())
+                .unwrap();
+            agent.abort();
+            agent.idle().await;
+            report(
+                &agent,
+                json!({ "id": "e1", "kind": "result", "from": "scout", "body": "found it" }),
+            );
+            stays_idle(&agent, &run, 0).await;
+            agent.prompt("/goal resume".to_owned(), Vec::new()).unwrap();
+            until("the resumed round", || {
+                !run.stream.requests.borrow().is_empty()
+            })
+            .await;
+            assert!(run.stream.requests.borrow()[0].contains("found it"));
+            agent.abort();
+            agent.idle().await;
+        })
+        .await;
+}
+
 /// The node's model catalog, answered only once released.
 fn held_catalog(path: &std::path::Path) -> (Rc<Cell<bool>>, Rc<tokio::sync::Notify>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

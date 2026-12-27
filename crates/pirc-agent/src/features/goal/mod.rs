@@ -545,6 +545,10 @@ impl State {
         };
         self.needs_snapshot.set(true);
         ui.notify(&message, NotifyLevel::Info);
+        // Asking the goal to work again is asking for what a stop held back.
+        if matches!(command, "set" | "edit" | "resume") && self.active_and_armed() {
+            agent.lift_stop();
+        }
         // Idle: start working now. Running: the current run settles first.
         if !agent.is_running() {
             self.schedule(agent);
