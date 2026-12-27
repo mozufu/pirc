@@ -340,19 +340,38 @@ fn reads_the_settings_like_zod() {
         mode(json!({ "autoMode": { "enabled": false, "mode": "auto" } })),
         ApprovalMode::Auto
     );
-    // Any invalid setting restores every default, a misspelt mode included.
-    assert_eq!(
-        mode(json!({ "autoMode": { "mode": "full-acess" } })),
-        ApprovalMode::Auto
-    );
-    assert_eq!(
-        mode(json!({ "autoMode": { "enabled": false, "timeoutMs": "soon" } })),
-        ApprovalMode::Auto
-    );
-    assert_eq!(
-        mode(json!({ "autoMode": { "enabled": false, "model": { "provider": "p" } } })),
-        ApprovalMode::Auto
-    );
+    // A mode that cannot be read is the strictest one.
+    for broken in [
+        json!({ "mode": "full-acess" }),
+        json!({ "mode": null, "enabled": false }),
+        json!("full-access"),
+        json!(false),
+        json!(null),
+    ] {
+        assert_eq!(
+            mode(json!({ "autoMode": broken })),
+            ApprovalMode::ReadOnly,
+            "{broken}"
+        );
+    }
+    // Another setting that cannot be read does not change it.
+    for (broken, expected) in [
+        (
+            json!({ "mode": "read-only", "timeoutMs": "soon" }),
+            ApprovalMode::ReadOnly,
+        ),
+        (
+            json!({ "mode": "read-only", "model": { "provider": "p" } }),
+            ApprovalMode::ReadOnly,
+        ),
+        (
+            json!({ "enabled": false, "useModel": 1 }),
+            ApprovalMode::FullAccess,
+        ),
+        (json!({ "enabled": "no" }), ApprovalMode::Auto),
+    ] {
+        assert_eq!(mode(json!({ "autoMode": broken })), expected, "{broken}");
+    }
     assert_eq!(
         mode(json!({ "autoMode": {
             "mode": "full-access",
@@ -835,7 +854,8 @@ fn reads_classifier_settings_and_choices() {
         }
     );
     // `timeoutMs` above 120 s, a thinking level that does not exist or a
-    // null model restores every default.
+    // null model leaves that setting at its default and is said; the others
+    // keep what was written.
     for broken in [
         json!({ "timeoutMs": 120_001, "useModel": false }),
         json!({ "timeoutMs": 1.5, "useModel": false }),
@@ -843,15 +863,22 @@ fn reads_classifier_settings_and_choices() {
         json!({ "model": null, "useModel": false }),
         json!({ "fallbackModels": [{ "provider": "", "id": "m" }], "useModel": false }),
     ] {
+        let raw = features(json!({ "autoMode": broken }));
         assert_eq!(
-            auto_mode_settings(&features(json!({ "autoMode": broken }))),
-            AutoModeSettings::default()
+            auto_mode_settings(&raw),
+            AutoModeSettings {
+                use_model: false,
+                ..AutoModeSettings::default()
+            }
         );
+        assert_eq!(auto_mode_warnings(&raw).len(), 1);
     }
-    assert_eq!(
-        auto_mode_settings(&features(json!({ "autoMode": null }))),
-        AutoModeSettings::default()
-    );
+    let flags = features(json!({ "autoMode": {
+        "useModel": "no", "useMemory": 0, "deny": ["a", 1], "Mode": "auto"
+    } }));
+    let settings = auto_mode_settings(&flags);
+    assert!(!settings.use_model && !settings.use_memory);
+    assert_eq!(auto_mode_warnings(&flags).len(), 4);
 
     // Only auto mode's own models; the session model is appended later.
     let ids = |value: Value| -> Vec<String> {

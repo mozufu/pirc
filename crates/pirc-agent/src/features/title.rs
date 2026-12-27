@@ -245,7 +245,7 @@ pub fn title_settings(agent: &Agent) -> TitleSettings {
     let config = agent.config();
     let mut settings =
         TitleSettings::parse(config.features.get("sessionTitle")).unwrap_or_default();
-    settings.enabled &= !config.feature_disabled_by_mode("sessionTitle");
+    settings.enabled &= !config.feature_disabled("sessionTitle");
     settings
 }
 

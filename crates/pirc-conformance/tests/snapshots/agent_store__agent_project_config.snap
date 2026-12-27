@@ -13,6 +13,13 @@ expression: r.into_value()
         "type": "extension_ui_request"
       },
       {
+        "id": "<uuid:2>",
+        "message": "features.observationalMemory is not a feature and is ignored.",
+        "method": "notify",
+        "notifyType": "warning",
+        "type": "extension_ui_request"
+      },
+      {
         "command": "get_state",
         "data": {
           "approvalMode": "auto",
@@ -467,7 +474,7 @@ expression: r.into_value()
             "uiLabel": "Bash"
           }
         ],
-        "id": "<uuid:2>",
+        "id": "<uuid:3>",
         "model": {
           "contextWindow": 100000,
           "id": "fake-model",

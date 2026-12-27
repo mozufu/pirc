@@ -15,6 +15,13 @@ expression: r.into_value()
   {
     "observed": [
       {
+        "id": "<uuid:1>",
+        "message": "features.observationalMemory is not a feature and is ignored.",
+        "method": "notify",
+        "notifyType": "warning",
+        "type": "extension_ui_request"
+      },
+      {
         "type": "agent_start"
       },
       {
@@ -128,14 +135,14 @@ expression: r.into_value()
         "type": "tool_execution_start"
       },
       {
-        "id": "<uuid:1>",
+        "id": "<uuid:2>",
         "message": "Auto mode: classifier unavailable (fake/fake-model: HTTP 500 boom); treating unclear shell actions as writes",
         "method": "notify",
         "notifyType": "warning",
         "type": "extension_ui_request"
       },
       {
-        "id": "<uuid:2>",
+        "id": "<uuid:3>",
         "path": "<tmp>/workspace",
         "type": "write_lease_request"
       },

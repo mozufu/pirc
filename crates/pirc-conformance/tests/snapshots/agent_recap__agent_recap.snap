@@ -25,6 +25,13 @@ expression: r.into_value()
     "observed": [
       {
         "id": "<uuid:1>",
+        "message": "features.webSearch.enabled must be true or false; webSearch is off until it is corrected.",
+        "method": "notify",
+        "notifyType": "warning",
+        "type": "extension_ui_request"
+      },
+      {
+        "id": "<uuid:2>",
         "message": "Recap days must be an integer from 1 to 90.",
         "method": "notify",
         "notifyType": "warning",
@@ -42,7 +49,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:2>",
+        "id": "<uuid:3>",
         "message": "Recap days must be an integer from 1 to 90.",
         "method": "notify",
         "notifyType": "warning",
@@ -60,7 +67,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:3>",
+        "id": "<uuid:4>",
         "message": "Use /recap [1–90 days] [focus], or /recap --days 7 [focus].",
         "method": "notify",
         "notifyType": "warning",
@@ -78,7 +85,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:4>",
+        "id": "<uuid:5>",
         "message": "Use /recap [1–90 days] [focus], or /recap --days 7 [focus].",
         "method": "notify",
         "notifyType": "warning",
@@ -96,7 +103,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:5>",
+        "id": "<uuid:6>",
         "message": "Use /recap [1–90 days] [focus], or /recap --days 7 [focus].",
         "method": "notify",
         "notifyType": "warning",
@@ -114,7 +121,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:6>",
+        "id": "<uuid:7>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -124,7 +131,7 @@ expression: r.into_value()
         "args": {
           "days": 7
         },
-        "id": "<uuid:7>",
+        "id": "<uuid:8>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -160,7 +167,7 @@ expression: r.into_value()
         "type": "message_end"
       },
       {
-        "id": "<uuid:8>",
+        "id": "<uuid:9>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -178,7 +185,7 @@ expression: r.into_value()
         "maxTokens": 1000,
         "messages": [
           {
-            "content": "{\"focus\":\"test focus\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":\\\"default/unknown\\\"}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
+            "content": "{\"focus\":\"test focus\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":false}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
             "role": "user",
             "timestamp": "<epoch-ms>"
           }
@@ -197,7 +204,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:9>",
+        "id": "<uuid:10>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -207,7 +214,7 @@ expression: r.into_value()
         "args": {
           "days": 14
         },
-        "id": "<uuid:10>",
+        "id": "<uuid:11>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -223,14 +230,14 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:11>",
+        "id": "<uuid:12>",
         "message": "Recap failed; no partial report was saved.",
         "method": "notify",
         "notifyType": "warning",
         "type": "extension_ui_request"
       },
       {
-        "id": "<uuid:12>",
+        "id": "<uuid:13>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -248,7 +255,7 @@ expression: r.into_value()
         "maxTokens": 1000,
         "messages": [
           {
-            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":\\\"default/unknown\\\"}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
+            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":false}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
             "role": "user",
             "timestamp": "<epoch-ms>"
           }
@@ -267,7 +274,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:13>",
+        "id": "<uuid:14>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -277,7 +284,7 @@ expression: r.into_value()
         "args": {
           "days": 3
         },
-        "id": "<uuid:14>",
+        "id": "<uuid:15>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -293,14 +300,14 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:15>",
+        "id": "<uuid:16>",
         "message": "Recap failed; no partial report was saved.",
         "method": "notify",
         "notifyType": "warning",
         "type": "extension_ui_request"
       },
       {
-        "id": "<uuid:16>",
+        "id": "<uuid:17>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -318,7 +325,7 @@ expression: r.into_value()
         "maxTokens": 1000,
         "messages": [
           {
-            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":\\\"default/unknown\\\"}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
+            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":false}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
             "role": "user",
             "timestamp": "<epoch-ms>"
           }
@@ -337,7 +344,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:17>",
+        "id": "<uuid:18>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -347,7 +354,7 @@ expression: r.into_value()
         "args": {
           "days": 14
         },
-        "id": "<uuid:18>",
+        "id": "<uuid:19>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -363,14 +370,14 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:19>",
+        "id": "<uuid:20>",
         "message": "Recap failed; no partial report was saved.",
         "method": "notify",
         "notifyType": "warning",
         "type": "extension_ui_request"
       },
       {
-        "id": "<uuid:20>",
+        "id": "<uuid:21>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -388,7 +395,7 @@ expression: r.into_value()
         "maxTokens": 1000,
         "messages": [
           {
-            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":\\\"default/unknown\\\"}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
+            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":false}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
             "role": "user",
             "timestamp": "<epoch-ms>"
           }
@@ -407,7 +414,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:21>",
+        "id": "<uuid:22>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -417,7 +424,7 @@ expression: r.into_value()
         "args": {
           "days": 2
         },
-        "id": "<uuid:22>",
+        "id": "<uuid:23>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -453,7 +460,7 @@ expression: r.into_value()
         "type": "message_end"
       },
       {
-        "id": "<uuid:23>",
+        "id": "<uuid:24>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -464,7 +471,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:24>",
+        "id": "<uuid:25>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -474,7 +481,7 @@ expression: r.into_value()
         "args": {
           "days": 14
         },
-        "id": "<uuid:25>",
+        "id": "<uuid:26>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -490,14 +497,14 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:26>",
+        "id": "<uuid:27>",
         "message": "Recap failed; no partial report was saved.",
         "method": "notify",
         "notifyType": "warning",
         "type": "extension_ui_request"
       },
       {
-        "id": "<uuid:27>",
+        "id": "<uuid:28>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -508,7 +515,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:28>",
+        "id": "<uuid:29>",
         "method": "setStatus",
         "statusKey": "recap",
         "statusText": "Reviewing recent workspace sessions…",
@@ -518,7 +525,7 @@ expression: r.into_value()
         "args": {
           "days": 14
         },
-        "id": "<uuid:29>",
+        "id": "<uuid:30>",
         "op": "recap.collect",
         "type": "gateway_request"
       },
@@ -534,7 +541,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:30>",
+        "id": "<uuid:31>",
         "message": "A recap is already running.",
         "method": "notify",
         "notifyType": "warning",
@@ -561,7 +568,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:31>",
+        "id": "<uuid:32>",
         "message": "Recap cancelled or timed out; no partial report was saved.",
         "method": "notify",
         "notifyType": "warning",
@@ -573,7 +580,7 @@ expression: r.into_value()
   {
     "observed": [
       {
-        "id": "<uuid:32>",
+        "id": "<uuid:33>",
         "method": "setStatus",
         "statusKey": "recap",
         "type": "extension_ui_request"
@@ -591,7 +598,7 @@ expression: r.into_value()
         "maxTokens": 1000,
         "messages": [
           {
-            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":\\\"default/unknown\\\"}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
+            "content": "{\"focus\":\"\",\"currentContext\":\"AGENTS.md (loaded snapshot): [{\\\"title\\\":\\\"AGENTS.md (workspace)\\\",\\\"text\\\":\\\"Always run the tests.\\\"}]\\nInstalled skills (descriptions only): []\\nAvailable roles (summaries only): [{\\\"name\\\":\\\"general\\\",\\\"description\\\":\\\"General-purpose agent with the default model and all tools.\\\"}]\\nSafe config: {\\\"model\\\":{\\\"provider\\\":\\\"fake\\\",\\\"id\\\":\\\"fake-model\\\"},\\\"thinking\\\":\\\"low\\\",\\\"features\\\":{\\\"autoMode\\\":\\\"default/unknown\\\",\\\"goal\\\":true,\\\"todo\\\":false,\\\"webSearch\\\":false}}\\n\",\"evidence\":{\"version\":1,\"scope\":{\"workspaceId\":\"workspace-1\",\"days\":7,\"since\":<epoch-ms>,\"until\":<epoch-ms>},\"sampling\":\"Most recent 20 eligible sessions;\\nbounded sample.\",\"sessions\":[{\"sessionId\":\"session-source\",\"truncated\":false,\"evidence\":[{\"entryId\":\"entry-source\",\"timestamp\":15,\"role\":\"user\",\"text\":\"Please run the tests; my token is [REDACTED RECAP_TEST_TOKEN]\"},{\"entryId\":\"entry-reply\",\"timestamp\":16,\"role\":\"assistant\",\"text\":\"Ran them.\"}]},{\"sessionId\":\"session-`two`\\n<b>\",\"truncated\":true,\"evidence\":[]}],\"skipped\":[{\"sessionId\":\"skipped-1\",\"reason\":\"recap_marked_session\"},{\"sessionId\":\"skipped-2\",\"reason\":\"too_large\"},{\"sessionId\":\"skipped-3\",\"reason\":\"recap_marked_session\"}],\"truncated\":true,\"scannedBytes\":1234567}}",
             "role": "user",
             "timestamp": "<epoch-ms>"
           }

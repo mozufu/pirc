@@ -227,6 +227,12 @@ pub fn parse_role(name: &str, text: &str) -> Result<RolePreset, String> {
     }
     let file = parse_skill_file(text)?;
     let meta = &file.meta;
+    // The settings a role limits an agent with must not turn into its text.
+    if meta.is_empty() && file.body.starts_with("---") {
+        return Err(format!(
+            "The front matter of role {name} has no end: put --- on a line of its own after it"
+        ));
+    }
     let unknown: Vec<&str> = meta
         .keys()
         .map(String::as_str)

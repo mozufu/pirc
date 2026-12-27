@@ -35,8 +35,12 @@ pub fn parse_strict(text: &str) -> Result<MarkdownFile, String> {
 fn parse_file(text: &str, strict: bool) -> Result<MarkdownFile, String> {
     static FRONT_MATTER: std::sync::OnceLock<regex_lite::Regex> = std::sync::OnceLock::new();
     let pattern = FRONT_MATTER.get_or_init(|| {
-        regex_lite::Regex::new(r"^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)")
-            .expect("front matter pattern")
+        // An editor's byte order mark, blank lines before the first `---` and
+        // blanks after it are allowed: the file means the same without them.
+        regex_lite::Regex::new(
+            r"^\x{feff}?(?:[ \t]*\r?\n)*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)",
+        )
+        .expect("front matter pattern")
     });
     let Some(found) = pattern.captures(text) else {
         if strict {
@@ -128,6 +132,22 @@ mod tests {
         }
         let text = "---\na: &a {b: 1}\nc: {<<: *a, b: 2}\n---\nbody";
         assert_eq!(parse_strict(text).unwrap(), parse(text).unwrap());
+    }
+
+    #[test]
+    fn a_byte_order_mark_and_blanks_around_the_first_line_change_nothing() {
+        for start in [
+            "\u{feff}---\n",
+            "\n \r\n---\n",
+            "--- \t\n",
+            "\u{feff}\n---  \r\n",
+        ] {
+            let text = format!("{start}tools: [read]\n---\nbody");
+            let file = parse(&text).unwrap();
+            assert!(file.meta.contains_key("tools"), "{text:?}");
+            assert_eq!(file.body, "body");
+            assert_eq!(parse_strict(&text).unwrap(), file);
+        }
     }
 
     #[test]

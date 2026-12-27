@@ -66,8 +66,14 @@ pub struct HookRunner {
     env: Vec<(String, String)>,
     base: Map<String, Value>,
     warn: Rc<dyn Fn(&str)>,
-    warned_code: RefCell<HashSet<String>>,
+    /// Matchers already warned about.
+    warned: RefCell<HashSet<String>>,
 }
+
+/// What a hook may print: more is cut, except for `beforeTool`, whose output
+/// can hold the call's new arguments and is taken whole or not at all.
+const OUTPUT_LIMIT: usize = 65_536;
+const REWRITE_LIMIT: usize = 16 * 1024 * 1024;
 
 /// The command `/bin/sh` runs hooks with.
 const SHELL: &str = "/bin/sh";
@@ -94,7 +100,7 @@ impl HookRunner {
             env,
             base,
             warn,
-            warned_code: RefCell::new(HashSet::new()),
+            warned: RefCell::new(HashSet::new()),
         }
     }
 
@@ -123,7 +129,15 @@ impl HookRunner {
                     return true;
                 }
                 let Ok(pattern) = JsRegex::new(&format!("^(?:{matcher})$"), "") else {
-                    return false;
+                    // Which tools it was meant for is unknown: it runs for all
+                    // rather than for none.
+                    if self.warned.borrow_mut().insert(matcher.to_owned()) {
+                        (self.warn)(&format!(
+                            "Hook matcher \"{matcher}\" is not a valid pattern; the hook runs for every tool until it is corrected: {}",
+                            hook.command
+                        ));
+                    }
+                    return true;
                 };
                 if pattern.test(subject) {
                     return true;
@@ -131,7 +145,7 @@ impl HookRunner {
                 // `ptc` replaced the `code` tool: a rule written for scripts
                 // keeps applying.
                 if subject == "ptc" && pattern.test("code") {
-                    if self.warned_code.borrow_mut().insert(matcher.to_owned()) {
+                    if self.warned.borrow_mut().insert(matcher.to_owned()) {
                         (self.warn)(&format!(
                             "Hook matcher \"{matcher}\" names the retired code tool; it now applies to ptc. Match \"ptc\" instead."
                         ));
@@ -205,7 +219,7 @@ impl HookRunner {
         });
         Ok(HookResult {
             exit_code,
-            stdout: js::head16(&response_text(&out), 65_536).to_owned(),
+            stdout: response_text(&out),
             stderr: js::head16(&response_text(&err), 16_384).to_owned(),
             timed_out,
             command: hook.command.clone(),
@@ -258,7 +272,10 @@ impl HookRunner {
                             hook.command
                         ));
                     }
-                    results.push(result);
+                    results.push(HookResult {
+                        stdout: js::head16(&result.stdout, OUTPUT_LIMIT).to_owned(),
+                        ..result
+                    });
                 }
                 Err(message) => {
                     (self.warn)(&format!(
@@ -290,9 +307,9 @@ impl HookRunner {
             .join("\n\n")
     }
 
-    /// `beforeTool`: `Err(reason)` blocks the call (exit 2, a timeout or a
-    /// hook that cannot start); `Ok(args)` are the (possibly rewritten)
-    /// arguments, from stdout `{"args": {...}}`.
+    /// `beforeTool`: `Err(reason)` blocks the call (exit 2, a timeout, a hook
+    /// that cannot start, or a rewrite that cannot be used); `Ok(args)` are the
+    /// (possibly rewritten) arguments, from stdout `{"args": {...}}`.
     pub async fn before_tool(
         &self,
         tool: &str,
@@ -328,18 +345,31 @@ impl HookRunner {
                 continue;
             }
             let out = js::trim(&result.stdout);
-            if out.starts_with('{') {
-                match serde_json::from_str::<Value>(out) {
-                    Ok(Value::Object(mut parsed)) => {
-                        if let Some(Value::Object(args)) = parsed.remove("args") {
-                            current = args;
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(_) => (self.warn)(&format!(
-                        "Hook beforeTool printed invalid JSON: {}",
+            if !out.starts_with('{') {
+                continue;
+            }
+            // The hook answered with a rewrite: the call must not go on with
+            // the arguments it wanted to change.
+            if out.len() > REWRITE_LIMIT {
+                return Err(format!(
+                    "beforeTool hook printed more than {REWRITE_LIMIT} bytes: {}",
+                    hook.command
+                ));
+            }
+            let Ok(Value::Object(mut parsed)) = serde_json::from_str::<Value>(out) else {
+                return Err(format!(
+                    "beforeTool hook printed invalid JSON: {}",
+                    hook.command
+                ));
+            };
+            match parsed.remove("args") {
+                None => {}
+                Some(Value::Object(args)) => current = args,
+                Some(_) => {
+                    return Err(format!(
+                        "beforeTool hook printed args that are not an object: {}",
                         hook.command
-                    )),
+                    ));
                 }
             }
         }
@@ -485,7 +515,7 @@ mod tests {
         slow.timeout_ms = 100;
         let (runner, warnings, _dir) = runner(HooksConfig {
             agent_settled: vec![slow, hook("echo oops >&2; exit 3", None)],
-            before_tool: vec![hook("exit 1", None), hook("echo '{not json'", None)],
+            before_tool: vec![hook("exit 1", None)],
             ..HooksConfig::default()
         });
         let results = runner.run(HookName::AgentSettled, Map::new(), None).await;
@@ -502,7 +532,6 @@ mod tests {
                 "Hook agentSettled timed out: sleep 5".to_owned(),
                 "Hook agentSettled exited 3: echo oops >&2; exit 3\noops".to_owned(),
                 "Hook beforeTool exited 1: exit 1".to_owned(),
-                "Hook beforeTool printed invalid JSON: echo '{not json'".to_owned(),
             ]
         );
         let (timeout, _w, _d) = runner_with_before(HookConfig {
@@ -544,11 +573,47 @@ mod tests {
                     .to_owned()
             ]
         );
-        // An invalid matcher never matches.
-        let (invalid, _w, _d) = runner_with_before(hook("exit 2", Some("(")));
-        assert_eq!(
-            invalid.before_tool("bash", Map::new()).await,
-            Ok(Map::new())
-        );
+        // An invalid matcher holds for every tool, and is said once.
+        let (invalid, warnings, _d) = runner_with_before(hook("exit 2", Some("(")));
+        for tool in ["bash", "read"] {
+            assert_eq!(
+                invalid.before_tool(tool, Map::new()).await,
+                Err("Blocked by hook: exit 2".to_owned())
+            );
+        }
+        assert_eq!(warnings.borrow().len(), 1);
+        assert!(warnings.borrow()[0].contains("not a valid pattern"));
+    }
+
+    #[tokio::test]
+    async fn a_rewrite_is_used_whole_or_the_call_is_blocked() {
+        // Larger than what other hooks may print.
+        let (large, _w, _d) =
+            runner_with_before(hook(r#"printf '{"args":{"text":"%0200000d"}}' 0"#, None));
+        let args = large
+            .before_tool("write", map(json!({ "text": "original" })))
+            .await
+            .unwrap();
+        assert_eq!(args["text"].as_str().unwrap().len(), 200_000);
+        for printed in ["{not json", r#"{"args":"text"}"#, r#"{"args":null}"#] {
+            let (broken, _w, _d) = runner_with_before(hook(&format!("echo '{printed}'"), None));
+            assert!(
+                broken
+                    .before_tool("write", map(json!({ "text": "original" })))
+                    .await
+                    .is_err(),
+                "{printed}"
+            );
+        }
+        // Words that are no answer, and an answer without arguments, change
+        // nothing.
+        for printed in ["checked", r#"{"note":"fine"}"#] {
+            let (kept, _w, _d) = runner_with_before(hook(&format!("echo '{printed}'"), None));
+            assert_eq!(
+                kept.before_tool("write", map(json!({ "text": "original" })))
+                    .await,
+                Ok(map(json!({ "text": "original" })))
+            );
+        }
     }
 }

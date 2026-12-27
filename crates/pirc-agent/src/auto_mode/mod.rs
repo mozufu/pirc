@@ -140,15 +140,33 @@ fn model_choices(value: &Value) -> Option<Vec<ModelChoice>> {
     value.as_array()?.iter().map(model_choice).collect()
 }
 
-/// `autoModeSettings(features)`: all-or-nothing, so a broken setting
-/// elsewhere restores the defaults.
+/// `features.autoMode`, each setting on its own: one that cannot be read never
+/// changes the others. A `mode` that cannot be read is `read-only`, and a flag
+/// is off, so a mistake never lets the agent do more than was asked for.
 pub fn auto_mode_settings(features: &Map<String, Value>) -> AutoModeSettings {
-    let defaults = AutoModeSettings::default();
+    read_settings(features).0
+}
+
+/// What [`auto_mode_settings`] could not read, for the user.
+pub fn auto_mode_warnings(features: &Map<String, Value>) -> Vec<String> {
+    read_settings(features).1
+}
+
+fn read_settings(features: &Map<String, Value>) -> (AutoModeSettings, Vec<String>) {
+    let mut parsed = AutoModeSettings::default();
+    let mut warnings = Vec::new();
     let settings = match features.get("autoMode") {
+        None => return (parsed, warnings),
         Some(Value::Object(settings)) => settings,
-        _ => return defaults,
+        Some(_) => {
+            parsed.mode = ApprovalMode::ReadOnly;
+            warnings.push(
+                "features.autoMode must be an object; until it is corrected the approval mode is read-only."
+                    .to_owned(),
+            );
+            return (parsed, warnings);
+        }
     };
-    let mut parsed = defaults.clone();
     let mut legacy = None;
     let mut mode = None;
     for (key, value) in settings {
@@ -175,14 +193,41 @@ pub fn auto_mode_settings(features: &Map<String, Value>) -> AutoModeSettings {
                 .as_f64()
                 .filter(|ms| ms.fract() == 0.0 && *ms > 0.0 && *ms <= 120_000.0)
                 .map(|ms| parsed.timeout_ms = ms as u64),
-            _ => Some(()),
+            "deny" => match value {
+                Value::String(_) => Some(()),
+                Value::Array(items) if items.iter().all(Value::is_string) => Some(()),
+                _ => None,
+            },
+            _ => {
+                warnings.push(format!(
+                    "features.autoMode.{key} is not a setting and is ignored."
+                ));
+                continue;
+            }
         };
-        if valid.is_none() {
-            return defaults;
+        if valid.is_some() {
+            continue;
         }
+        let used = match key.as_str() {
+            "mode" => {
+                mode = Some(ApprovalMode::ReadOnly);
+                "read-only is used"
+            }
+            "useModel" => {
+                parsed.use_model = false;
+                "false is used"
+            }
+            "useMemory" => {
+                parsed.use_memory = false;
+                "false is used"
+            }
+            "deny" => "entries that are not text are ignored",
+            _ => "the default is used",
+        };
+        warnings.push(format!("features.autoMode.{key} is not valid; {used}."));
     }
     parsed.mode = mode.or(legacy).unwrap_or_default();
-    parsed
+    (parsed, warnings)
 }
 
 /// Session entry recording the approval mode the user chose for a session.

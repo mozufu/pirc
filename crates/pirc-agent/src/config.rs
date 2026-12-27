@@ -2,6 +2,7 @@
 //! the workspace's `.pirc/config.json` (trust-gated), the system prompt's
 //! files, path policy and limits. Providers come from the gateway.
 
+mod features;
 pub mod schema;
 mod workspace_memory;
 
@@ -178,10 +179,23 @@ pub fn expand_home(value: &str) -> String {
 /// `readJson(file)`: `{}` when missing.
 fn read_json(file: &str) -> Result<Value, String> {
     let path = Path::new(file);
-    if !path.exists() {
-        return Ok(Value::Object(Map::new()));
+    // Only a file that is not there means "no settings". A link to nothing or a
+    // folder that cannot be searched is a mistake, and going on without the
+    // settings would drop the limits in them. Where a project has no `.pirc`,
+    // the sandbox puts an empty file in its place.
+    match std::fs::symlink_metadata(path) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(Value::Object(Map::new()));
+        }
+        Err(error) => return Err(format!("Cannot read {file}: {error}")),
+        Ok(_) => {}
     }
-    let text = js::read_text(path)?;
+    let text = js::read_text(path).map_err(|error| format!("Cannot read {file}: {error}"))?;
     serde_json::from_str(&text).map_err(|error| format!("Invalid JSON in {file}: {error}"))
 }
 
@@ -548,7 +562,8 @@ fn truthy_env(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String
 /// The node's own `env` entries and `features`, without any project's.
 pub fn load_global(env: &dyn Fn(&str) -> Option<String>) -> Result<NodeSettings, String> {
     let file = js::path_join(&[&default_config_dir(env), "config.json"]);
-    let global = parse_global(&read_json(&file)?)?;
+    let mut global = parse_global(&read_json(&file)?)?;
+    features::settle(&mut global.features);
     Ok(NodeSettings {
         env: global.env,
         features: global.features,
@@ -574,7 +589,8 @@ pub fn load_agent_config(
     )
     .map_err(|error| format!("Invalid PIRC_MODE: {error}"))?;
     let config_dir = default_config_dir(env);
-    let global = parse_global(&read_json(&js::path_join(&[&config_dir, "config.json"]))?)?;
+    let mut global = parse_global(&read_json(&js::path_join(&[&config_dir, "config.json"]))?)?;
+    let feature_warnings = features::settle(&mut global.features);
     // Project config comes from the session's workspace only: a team child
     // in another directory keeps its parent's (H4).
     let child = truthy_env(env, "PIRC_TEAM_AGENT").is_some();
@@ -605,6 +621,9 @@ pub fn load_agent_config(
     }
     if let Some(warning) = workspace_memory_config_warning(&global.features) {
         warnings.push(warning);
+    }
+    if !child {
+        warnings.extend(feature_warnings);
     }
     if !child && crate::auto_mode::uses_retired_enabled(&global.features) {
         warnings.push(RETIRED_AUTO_MODE_SWITCH.to_owned());
