@@ -101,11 +101,14 @@ WorkRunResultPlan resolveWorkRunResultPlan(
         round: round,
         showDetails: hasResults,
       ),
+      // With a reason, checks ran and prove nothing: they can be run again.
       CheckOutcome.unverified => WorkRunResultPlan(
         kind: WorkRunResultKind.unverified,
         indicator: ResultStatus.partial,
         outcome: outcome,
         round: round,
+        canCheckAgain: round?.reason != null,
+        showDetails: hasResults,
       ),
       CheckOutcome.unknown => WorkRunResultPlan(
         kind: WorkRunResultKind.checksUnknown,
@@ -151,6 +154,7 @@ String? runCheckReasonLabel(AppLocalizations l10n, CheckReason? reason) =>
       CheckReason.noAnswer => l10n.runChecksReasonNoAnswer,
       CheckReason.superseded => l10n.runChecksReasonSuperseded,
       CheckReason.stopped => l10n.runChecksReasonStopped,
+      CheckReason.workspaceChanged => l10n.runChecksReasonWorkspaceChanged,
       CheckReason.other => l10n.runChecksReasonOther,
     };
 
@@ -721,9 +725,10 @@ class _WorkRunResultState extends ConsumerState<WorkRunResult> {
           return null;
         }
         return runCheckReasonLabel(l10n, reason);
+      case WorkRunResultKind.unverified:
+        return runCheckReasonLabel(l10n, plan.round?.reason);
       case WorkRunResultKind.verified:
       case WorkRunResultKind.checksFailed:
-      case WorkRunResultKind.unverified:
       case WorkRunResultKind.checking:
       case WorkRunResultKind.cancelled:
       case WorkRunResultKind.interrupted:

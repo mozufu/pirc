@@ -333,6 +333,28 @@ void main() {
     );
   });
 
+  appTest('checks over a changed workspace say why and can be run again', (
+    tester,
+  ) async {
+    await _pumpWork(
+      tester,
+      snapshot: _snapshot(
+        _run(
+          verification: _round(
+            outcome: 'unverified',
+            reason: 'workspace_changed',
+          ),
+        ),
+      ),
+    );
+    expect(_inPanel(find.text('Run finished')), findsOneWidget);
+    expect(
+      _inPanel(find.text('Files in the workspace changed while checking.')),
+      findsOneWidget,
+    );
+    expect(_inPanel(find.byKey(_againKey())), findsOneWidget);
+  });
+
   appTest(
     'a succeeded run without checks stays neutral, and live runs show no result row',
     (tester) async {

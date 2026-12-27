@@ -3441,6 +3441,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatChecksReasonStopped => 'Stopped with the session';
 
   @override
+  String get chatChecksReasonWorkspaceChanged =>
+      'Files changed while the checks ran';
+
+  @override
   String get chatChecksReasonOther => 'The check result could not be confirmed';
 
   @override
@@ -3568,6 +3572,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get runChecksReasonStopped => 'Stopped with the session.';
+
+  @override
+  String get runChecksReasonWorkspaceChanged =>
+      'Files in the workspace changed while checking.';
 
   @override
   String get runChecksReasonOther => 'The check result is unknown.';

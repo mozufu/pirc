@@ -198,6 +198,10 @@ pub struct Report {
     /// that was stopped has no results.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<Cancelled>,
+    /// Another conversation wrote in the workspace while the checks ran, so
+    /// the results do not describe the run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace_changed: bool,
 }
 
 #[cfg(test)]
@@ -266,6 +270,7 @@ mod tests {
             }],
             error: None,
             cancelled: None,
+            workspace_changed: false,
         };
         let value = serde_json::to_value(&report).unwrap();
         assert_eq!(value["results"][0]["exitCode"], 101);
@@ -281,6 +286,7 @@ mod tests {
             results: Vec::new(),
             error: None,
             cancelled: Some(Cancelled::Superseded),
+            workspace_changed: false,
         };
         let value = serde_json::to_value(&stopped).unwrap();
         assert_eq!(value["cancelled"], "superseded");

@@ -118,7 +118,10 @@ async fn run(node: &Node, session_id: &str, start: Start, checks: Vec<CheckSpec>
     command.insert("timeoutSeconds".into(), json!(start.timeout_seconds));
     let answer = node.runners.run_checks(session_id, command).await;
     let cancelled = node.runners.checks_cancelled(session_id);
-    report_of(&start, &checks, answer, cancelled)
+    Report {
+        workspace_changed: node.runners.checks_saw_changes(session_id),
+        ..report_of(&start, &checks, answer, cancelled)
+    }
 }
 
 /// The report for what came back. A round that was stopped has no result,
@@ -135,6 +138,7 @@ fn report_of(
         results,
         error: error.map(|text| text.chars().take(ERROR_MAX_CHARS).collect()),
         cancelled: None,
+        workspace_changed: false,
     };
     let stopped_agent = |response: &Map<String, Value>| {
         response.get("data").and_then(|data| data.get("cancelled")) == Some(&Value::Bool(true))

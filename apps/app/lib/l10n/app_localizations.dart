@@ -6086,6 +6086,12 @@ abstract class AppLocalizations {
   /// **'Stopped with the session'**
   String get chatChecksReasonStopped;
 
+  /// No description provided for @chatChecksReasonWorkspaceChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Files changed while the checks ran'**
+  String get chatChecksReasonWorkspaceChanged;
+
   /// No description provided for @chatChecksReasonOther.
   ///
   /// In en, this message translates to:
@@ -6301,6 +6307,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stopped with the session.'**
   String get runChecksReasonStopped;
+
+  /// No description provided for @runChecksReasonWorkspaceChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Files in the workspace changed while checking.'**
+  String get runChecksReasonWorkspaceChanged;
 
   /// No description provided for @runChecksReasonOther.
   ///

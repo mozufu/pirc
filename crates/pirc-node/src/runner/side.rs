@@ -134,6 +134,7 @@ impl Runner {
                     .acquire_for(&self.session_id, self.epoch, &canonical)
                 {
                     WriteGrant::Granted => {
+                        node.runners.note_write(&self.session_id, &canonical);
                         response.insert("granted".into(), json!(true));
                     }
                     WriteGrant::Blocked { code, message } => {

@@ -260,12 +260,20 @@ struct Managed {
     /// session.
     starting: HashMap<String, Starting>,
     /// Sessions with a round of verification checks under way: one at a
-    /// time for each (P79). The value is why the round was stopped, once it
-    /// was.
-    checking: HashMap<String, Option<pirc_protocol::run_checks::Cancelled>>,
+    /// time for each (P79).
+    checking: HashMap<String, Checking>,
     /// Exact `(session id, run id)` pairs of queued slash-command prompts,
     /// not agent work: activity omits them and they settle without checks.
     command_runs: HashSet<(String, String)>,
+}
+
+/// What happened around a round of checks while it ran.
+#[derive(Default)]
+struct Checking {
+    /// Why the round was stopped, once it was.
+    stopped: Option<pirc_protocol::run_checks::Cancelled>,
+    /// Another conversation was let write in the workspace.
+    workspace_changed: bool,
 }
 
 /// A session's round of checks, held while it runs; dropping it lets the
@@ -389,7 +397,7 @@ impl RunnerManager {
         match self.lock().checking.entry(session_id.to_owned()) {
             std::collections::hash_map::Entry::Occupied(_) => None,
             std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(None);
+                slot.insert(Checking::default());
                 Some(ChecksGuard {
                     node: self.node.clone(),
                     session_id: session_id.to_owned(),
@@ -403,7 +411,58 @@ impl RunnerManager {
         &self,
         session_id: &str,
     ) -> Option<pirc_protocol::run_checks::Cancelled> {
-        self.lock().checking.get(session_id).copied().flatten()
+        self.lock()
+            .checking
+            .get(session_id)
+            .and_then(|round| round.stopped)
+    }
+
+    /// Whether another conversation wrote in the workspace of the session's
+    /// round of checks.
+    pub(crate) fn checks_saw_changes(&self, session_id: &str) -> bool {
+        self.lock()
+            .checking
+            .get(session_id)
+            .is_some_and(|round| round.workspace_changed)
+    }
+
+    /// `writer` was let write under `root`: the rounds of other sessions whose
+    /// workspace that reaches no longer describe their runs.
+    pub(crate) fn note_write(&self, writer: &str, root: &std::path::Path) {
+        let others: Vec<String> = self
+            .lock()
+            .checking
+            .keys()
+            .filter(|session| *session != writer)
+            .cloned()
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        let Ok(node) = self.node() else {
+            return;
+        };
+        let reached: Vec<String> = {
+            let db = node.db.lock();
+            others
+                .into_iter()
+                .filter(|session| {
+                    db.get_session(session)
+                        .and_then(|row| db.get_workspace(&row.workspace_id))
+                        .is_ok_and(|workspace| {
+                            let workspace = std::fs::canonicalize(&workspace.canonical_path)
+                                .unwrap_or_else(|_| (&workspace.canonical_path).into());
+                            crate::write_broker::paths_overlap(&workspace, root)
+                        })
+                })
+                .collect()
+        };
+        let mut state = self.lock();
+        for session in reached {
+            if let Some(round) = state.checking.get_mut(&session) {
+                round.workspace_changed = true;
+            }
+        }
     }
 
     /// Mark the session's round of checks as stopped for `why` and tell its
@@ -414,8 +473,8 @@ impl RunnerManager {
         why: pirc_protocol::run_checks::Cancelled,
     ) -> Option<Arc<Runner>> {
         let mut state = self.lock();
-        let reason = state.checking.get_mut(session_id)?;
-        reason.get_or_insert(why);
+        let round = state.checking.get_mut(session_id)?;
+        round.stopped.get_or_insert(why);
         state.runners.get(session_id).cloned()
     }
 

@@ -520,6 +520,17 @@ pub fn on_report(app: &App, session: &Session, data: Option<Value>) {
         },
         _ => Ending::unknown(reason::NOT_RUN),
     };
+    // What ran against another conversation's changes proves nothing of this
+    // run, whichever way it came out.
+    let ending = if report.workspace_changed && !ending.results.is_empty() {
+        Ending {
+            outcome: Outcome::Unverified,
+            reason: Some(reason::WORKSPACE_CHANGED),
+            ..ending
+        }
+    } else {
+        ending
+    };
     end(app, &round.id, &ending);
 }
 

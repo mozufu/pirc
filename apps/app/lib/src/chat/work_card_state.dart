@@ -515,6 +515,7 @@ String? _checkReasonText(CheckReason? reason, AppLocalizations l10n) =>
       CheckReason.noAnswer => l10n.chatChecksReasonNoAnswer,
       CheckReason.superseded => l10n.chatChecksReasonSuperseded,
       CheckReason.stopped => l10n.chatChecksReasonStopped,
+      CheckReason.workspaceChanged => l10n.chatChecksReasonWorkspaceChanged,
       CheckReason.other => l10n.chatChecksReasonOther,
       null => null,
     };
@@ -591,7 +592,7 @@ WorkCardDisplay resolveWorkCardDisplay(
           resultStatus: ResultStatus.partial,
           statusLabel: l10n.cardWorkRunFinished,
           statusColor: 'text.secondary',
-          detail: breakdown,
+          detail: _checkReasonText(verification.reason, l10n) ?? breakdown,
           detailTone: WorkCardDetailTone.primary,
           roundIdentity: identity,
         );

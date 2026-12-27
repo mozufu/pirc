@@ -1998,6 +1998,7 @@
   "chatChecksReasonNoAnswer": "The host did not answer in time",
   "chatChecksReasonSuperseded": "Stopped when a new run started",
   "chatChecksReasonStopped": "Stopped with the session",
+  "chatChecksReasonWorkspaceChanged": "Files changed while the checks ran",
   "chatChecksReasonOther": "The check result could not be confirmed",
   "workResultPassed": "{count} passed",
   "@workResultPassed": {
@@ -2083,6 +2084,7 @@
   "runChecksReasonNoAnswer": "No check result arrived before the deadline.",
   "runChecksReasonSuperseded": "Stopped because a new run started.",
   "runChecksReasonStopped": "Stopped with the session.",
+  "runChecksReasonWorkspaceChanged": "Files in the workspace changed while checking.",
   "runChecksReasonOther": "The check result is unknown.",
   "runChecksCheckPassed": "Passed",
   "runChecksCheckFailed": "Failed",

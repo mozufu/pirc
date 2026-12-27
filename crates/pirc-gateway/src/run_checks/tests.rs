@@ -221,6 +221,7 @@ fn report(round: &Value, results: Vec<CheckResult>) -> Report {
         results,
         error: None,
         cancelled: None,
+        workspace_changed: false,
     }
 }
 
@@ -989,6 +990,24 @@ async fn a_session_without_an_owner_runs_no_checks() {
             .is_err()
     );
     assert!(host.started().is_empty());
+}
+
+#[tokio::test]
+async fn results_from_a_workspace_that_changed_verify_nothing() {
+    let host = host();
+    let check = spec("Tests", "cargo test");
+    host.declare(std::slice::from_ref(&check));
+    let round = begin_automatic(&host).await.unwrap();
+    host.report(&Report {
+        workspace_changed: true,
+        ..report(
+            &json!({ "roundId": round.id, "runId": "run-1" }),
+            vec![passed(&check)],
+        )
+    });
+    let verification = host.snapshot().await["run"]["verification"].clone();
+    assert_eq!(verification["outcome"], "unverified");
+    assert_eq!(verification["reason"], reason::WORKSPACE_CHANGED);
 }
 
 // ---- a round the session replaced or stopped --------------------------------

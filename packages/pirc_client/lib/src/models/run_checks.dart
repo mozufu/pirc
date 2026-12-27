@@ -77,6 +77,10 @@ enum CheckReason {
   /// The session was stopped, and the round with it. As [superseded].
   stopped,
 
+  /// Another conversation wrote in the workspace while the checks ran: the
+  /// outcome is [CheckOutcome.unverified] although there are results.
+  workspaceChanged,
+
   /// A code from a newer Gateway.
   other;
 
@@ -91,6 +95,7 @@ enum CheckReason {
     'no_answer' => noAnswer,
     'superseded' => superseded,
     'stopped' => stopped,
+    'workspace_changed' => workspaceChanged,
     _ => other,
   };
 }

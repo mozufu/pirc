@@ -13,8 +13,9 @@ pub enum Outcome {
     Verified,
     /// A check failed, timed out or could not be run.
     ChecksFailed,
-    /// No checks are declared. A run with no round shows this by having no
-    /// `verification` at all; the value is kept for the schema.
+    /// Nothing proves the run either way: the checks ran while the workspace
+    /// was changing. A run with no checks declared has no `verification` at
+    /// all.
     Unverified,
     /// The round's end was lost, or it could not be run at all.
     Unknown,
@@ -66,6 +67,8 @@ pub mod reason {
     pub const SUPERSEDED: &str = "superseded";
     /// The session was stopped, and the round with it.
     pub const STOPPED: &str = "stopped";
+    /// Another conversation wrote in the workspace while the checks ran.
+    pub const WORKSPACE_CHANGED: &str = "workspace_changed";
 }
 
 /// A result that counts as a pass: the command ran and exited 0.
