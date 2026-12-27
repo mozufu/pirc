@@ -744,6 +744,9 @@ impl Store for Connection {
             [],
         )?;
             tx.execute("DELETE FROM leases", [])?;
+            // The events' sequence numbers start over with the process: a
+            // cursor from before must not continue a new stream.
+            tx.execute("UPDATE sessions SET runner_epoch=runner_epoch+1", [])?;
             // Removal probes have no node-side effects. An interrupted probe
             // must be retried, not leave a permanent checking fence.
             tx.execute("DELETE FROM workspace_removals WHERE status='checking'", [])?;

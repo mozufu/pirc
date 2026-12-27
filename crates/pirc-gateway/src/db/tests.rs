@@ -1242,7 +1242,13 @@ fn startup_rejects_commands_that_were_received_but_never_dispatched() {
         "conflict"
     );
 
-    // A second recovery changes nothing.
+    // Every session's event stream starts over under a new epoch.
+    assert_eq!(
+        conn.get_session(&session.id).unwrap().runner_epoch,
+        session.runner_epoch + 1
+    );
+
+    // A second recovery finds no command left to reject.
     let again = conn.recover_startup().unwrap();
     assert_eq!(again.rejected_commands, 0);
 }
@@ -1581,7 +1587,8 @@ fn runner_bookkeeping_keeps_the_session_last_activity() {
 
     let session = conn.get_session(&older.id).unwrap();
     assert_eq!(session.runner_state, "failed");
-    assert_eq!(epoch, older.runner_epoch + 1);
+    // One for the start and one for the increment.
+    assert_eq!(epoch, older.runner_epoch + 2);
     assert_eq!(last_activity(&older.id), 100);
     assert_eq!(last_activity(&newer.id), 200);
     let order: Vec<String> = conn

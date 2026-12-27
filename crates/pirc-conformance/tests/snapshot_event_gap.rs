@@ -222,3 +222,43 @@ async fn control_a_question_behind_the_answer_is_not_lost() {
         assert!(learned, "the client never learns of the open question");
     }
 }
+
+/// A position from before a Gateway restart is not one in the new stream,
+/// also before the node has registered again.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cursor_from_before_a_restart_is_reset() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let options = GatewayOptions {
+        without_node: true,
+        ..Default::default()
+    };
+    let Some(mut cluster) = Cluster::start_with(options).await else {
+        return;
+    };
+    let browser = browser_headers();
+    let mut node = register(&cluster).await;
+    let api = cluster.api();
+    let (started, ()) = tokio::join!(
+        FirstSend::new(&api, &browser)
+            .workspace("test:ws")
+            .start_idle(),
+        serve_first_send_idle(&mut node, "remote-1"),
+    );
+    let snapshot = {
+        let (api, url) = (api.clone(), format!("{}/snapshot", started.base));
+        tokio::spawn(async move { api.send("GET", &url, &browser_headers(), None).await })
+    };
+    let id = snapshot_request(&mut node).await;
+    send(&mut node, snapshot_answer(&id)).await;
+    let watermark = snapshot.await.unwrap().body["watermark"].clone();
+    drop(node);
+    cluster.restart_gateway(false).await;
+    // Low enough to be a position of the new stream too.
+    let path = format!(
+        "/api/events?sessionId={}&cursor={}:0",
+        started.id, watermark["epoch"]
+    );
+    let mut client = cluster.api().connect(&path, &browser).await.open();
+    assert_eq!(client.next_json().await.unwrap()["type"], "reset");
+}
