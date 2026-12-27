@@ -65,7 +65,11 @@ class EventForm extends StatefulWidget {
     required this.timezone,
     required this.onSubmit,
     this.zoneNote,
+    this.zoneOffer,
   });
+
+  /// The IANA zone offered for an event saved with a fixed offset.
+  final String? zoneOffer;
 
   /// Which time zone the fields are in, where it is not the calendar's.
   final String? zoneNote;
@@ -90,6 +94,7 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
     text: '${widget.initial['description'] ?? ''}',
   );
   late bool _allDay = widget.initial['allDay'] == true;
+  var _useOffer = false;
   late final _startDate = TextEditingController(
     text: _part(widget.initial['start'], 0),
   );
@@ -156,7 +161,7 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
     'end': _allDay
         ? shiftDays(_endDate.text, 1)
         : '${_endDate.text}T${_endTime.text}',
-    'timezone': widget.timezone,
+    'timezone': _useOffer ? widget.zoneOffer! : widget.timezone,
     'allDay': _allDay,
     'recurrence': _repeat == 'none'
         ? null
@@ -283,6 +288,13 @@ class _EventFormState extends State<EventForm> with _SubmitsForm {
                 key: const ValueKey('event-zone'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+            if (widget.zoneOffer case final offer? when !_allDay)
+              _ZoneOfferRow(
+                offset: widget.timezone,
+                zone: offer,
+                value: _useOffer,
+                onChanged: (v) => setState(() => _useOffer = v),
+              ),
             GroupedSwitchRow(
               key: const ValueKey('event-all-day'),
               title: l10n.eventAllDay,
@@ -407,6 +419,34 @@ class _Reminder {
       choice == none || (minutes != null && minutes! >= 0 && minutes! <= 43200);
 }
 
+/// Offers the device's named zone instead of a saved fixed offset.
+class _ZoneOfferRow extends StatelessWidget {
+  const _ZoneOfferRow({
+    required this.offset,
+    required this.zone,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String offset;
+  final String zone;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return GroupedSwitchRow(
+      key: const ValueKey('zone-offer'),
+      title: l10n.timeZoneUse(zone),
+      subtitle: l10n.timeZoneUseNote('UTC$offset'),
+      wrapSubtitle: true,
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+}
+
 /// A date (and optional time) row. Stacks under large text or a narrow
 /// width so labels and fields never collide.
 class _EventWhenRow extends StatelessWidget {
@@ -471,7 +511,11 @@ class TaskForm extends ConsumerStatefulWidget {
     this.schedule,
     required this.timezone,
     required this.onSubmit,
+    this.zoneOffer,
   });
+
+  /// The IANA zone offered for a task saved with a fixed offset.
+  final String? zoneOffer;
 
   /// The task to edit (a `/api/schedules` view), or null for a new one.
   final Map<String, Object?>? schedule;
@@ -498,6 +542,7 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
   late bool _repeat =
       widget.schedule == null || widget.schedule?['cron'] != null;
   late String? _workspace = _initialWorkspace();
+  var _useOffer = false;
 
   String? _initialWorkspace() {
     final workspace = widget.schedule?['workspace'];
@@ -549,7 +594,9 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
                   if (_title.text.trim().isNotEmpty)
                     'title': _title.text.trim(),
                   // An edit keeps the task's own zone.
-                  'timezone': widget.schedule?['timezone'] ?? widget.timezone,
+                  'timezone': _useOffer
+                      ? widget.zoneOffer
+                      : widget.schedule?['timezone'] ?? widget.timezone,
                   if (_repeat)
                     'cron': _cron.text.trim()
                   else
@@ -588,6 +635,13 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
               ],
               onChanged: (v) => setState(() => _workspace = v),
             ),
+            if (widget.zoneOffer case final offer?)
+              _ZoneOfferRow(
+                offset: '${widget.schedule?['timezone']}',
+                zone: offer,
+                value: _useOffer,
+                onChanged: (v) => setState(() => _useOffer = v),
+              ),
             GroupedSwitchRow(
               key: const ValueKey('task-repeats'),
               title: l10n.taskRepeats,

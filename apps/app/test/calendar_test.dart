@@ -460,6 +460,37 @@ void main() {
     expect((sent['title'], sent['timezone']), ('Renamed', '-05:00'));
   });
 
+  appTest('a fixed offset is offered as the zone, and only on asking', (
+    tester,
+  ) async {
+    // The offset of the zone the test runs in, as the device's own.
+    final offset = offsetText(DateTime(2026).timeZoneOffset);
+    final item = _event();
+    final event = {
+      ...item['event']! as Map<String, Object?>,
+      'timezone': offset,
+    };
+    final g = await _calendar(
+      tester,
+      deviceZone: 'Asia/Taipei',
+      items: [
+        {...item, 'event': event},
+      ],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    Future<Object?> saved() async {
+      await _tap(tester, find.byKey(const ValueKey('event-save')));
+      final sent = g.sent('PATCH', '/api/calendar/events/e1').last.json!;
+      return ((sent as Map)['event'] as Map)['timezone'];
+    }
+
+    await _tap(tester, find.text('Edit'));
+    expect(await saved(), offset);
+    await _tap(tester, find.text('Edit'));
+    await _tap(tester, find.text('Use Asia/Taipei'));
+    expect(await saved(), 'Asia/Taipei');
+  });
+
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {
     final day = DateTime(2026, 11, 25);
     final (mFrom, mTo) = viewRange(CalendarPosition(CalendarView.month, day));

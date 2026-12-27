@@ -186,6 +186,7 @@ class _EventDetail extends ConsumerWidget {
       barrierDismissible: false,
       builder: (_) => EventForm(
         zoneNote: zoneNote,
+        zoneOffer: zoneOffer(event['timezone'], zone, item.start.year),
         timezone: '${event['timezone'] ?? ref.read(calendarZoneProvider).name}',
         initial: {...occurrence, 'recurrence': event['recurrence']},
         onSubmit: (form, change) async {
@@ -619,6 +620,11 @@ class _TaskDetail extends ConsumerWidget {
                         context: context,
                         barrierDismissible: false,
                         builder: (_) => TaskForm(
+                          zoneOffer: zoneOffer(
+                            schedule?['timezone'],
+                            ref.read(calendarZoneProvider),
+                            item.start.year,
+                          ),
                           schedule: schedule,
                           timezone: ref.read(calendarZoneProvider).name,
                           onSubmit: (body) async {

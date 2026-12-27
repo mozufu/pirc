@@ -1552,6 +1552,22 @@
   "repeatYearly": "Every year",
   "eventLocation": "Place",
   "eventNotes": "Notes",
+  "timeZoneUse": "Use {zone}",
+  "@timeZoneUse": {
+    "placeholders": {
+      "zone": {
+        "type": "String"
+      }
+    }
+  },
+  "timeZoneUseNote": "Instead of the fixed {offset}. The times on the clock stay and follow clock changes.",
+  "@timeZoneUseNote": {
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
   "eventZone": "Time zone of this event: {zone}",
   "@eventZone": {
     "placeholders": {

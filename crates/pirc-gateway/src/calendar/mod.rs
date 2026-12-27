@@ -307,19 +307,21 @@ fn carry_changes(
         Ok(recurrence::local(&spec.end, spec.all_day)?
             - recurrence::local(&spec.start, spec.all_day)?)
     };
-    let moved = before.start != after.start
-        || before.timezone != after.timezone
-        || before.all_day != after.all_day;
+    let moved = before.start != after.start || before.all_day != after.all_day;
+    let zone_changed = before.timezone != after.timezone;
+    if zone_changed {
+        // Its times stay on the clock, in the new zone.
+        own.timezone.clone_from(&after.timezone);
+    }
     if moved {
         own.all_day = after.all_day;
-        own.timezone.clone_from(&after.timezone);
         own.start = recurrence::key(regular, after.all_day);
         own.end = recurrence::key(regular + length(after)?, after.all_day);
     } else if length(before)? != length(after)? && own.all_day == after.all_day {
         let start = recurrence::local(&own.start, own.all_day)?;
         own.end = recurrence::key(start + length(after)?, own.all_day);
     } else {
-        return Ok(false);
+        return Ok(zone_changed);
     }
     Ok(true)
 }
@@ -405,8 +407,9 @@ pub fn update(
         check_revision(&current, revision)?;
         match scope {
             "series" => {
+                // Another zone alone keeps the same days and clock times, and
+                // so what was changed or cancelled on them.
                 let changed_rule = current.spec.start != spec.start
-                    || current.spec.timezone != spec.timezone
                     || current.spec.all_day != spec.all_day
                     || current.spec.recurrence != spec.recurrence;
                 let cut = kept_cut(

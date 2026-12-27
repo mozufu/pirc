@@ -2633,6 +2633,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eventNotes => '備註';
 
   @override
+  String timeZoneUse(String zone) {
+    return '改用 $zone';
+  }
+
+  @override
+  String timeZoneUseNote(String offset) {
+    return '取代固定的 $offset。時鐘上的時間不變，並隨日光節約時間調整。';
+  }
+
+  @override
   String eventZone(String zone) {
     return '此活動的時區：$zone';
   }

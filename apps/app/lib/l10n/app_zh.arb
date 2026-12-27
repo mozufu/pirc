@@ -816,6 +816,8 @@
   "repeatYearly": "每年",
   "eventLocation": "地點",
   "eventNotes": "備註",
+  "timeZoneUse": "改用 {zone}",
+  "timeZoneUseNote": "取代固定的 {offset}。時鐘上的時間不變，並隨日光節約時間調整。",
   "eventZone": "此活動的時區：{zone}",
   "eventTimesInZone": "表單中的時間使用 {zone}。",
   "eventSavedInCalendarZone": "目前儲存的時間在你的行事曆（{zone}）是 {time}",

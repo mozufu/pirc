@@ -246,6 +246,20 @@ class CalendarItem {
   }
 }
 
+/// The device's zone, offered for something saved with a fixed offset that is
+/// one of that zone's own in [year]. Null where there is nothing to offer: the
+/// times on the clock would move with any other zone.
+String? zoneOffer(Object? saved, CalendarZone zone, int year) {
+  final offset = parseOffset('${saved ?? ''}');
+  final own = zone.fixed == null ? zone.device : null;
+  if (offset == null || own == null) return null;
+  final used = [
+    DateTime(year, 1, 1).timeZoneOffset,
+    DateTime(year, 7, 1).timeZoneOffset,
+  ];
+  return used.contains(offset) ? own : null;
+}
+
 /// A time zone name as it is shown: `UTC+08:00`, `America/New_York`.
 String zoneLabel(String name) => parseOffset(name) == null ? name : 'UTC$name';
 

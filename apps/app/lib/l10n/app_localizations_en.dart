@@ -2778,6 +2778,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eventNotes => 'Notes';
 
   @override
+  String timeZoneUse(String zone) {
+    return 'Use $zone';
+  }
+
+  @override
+  String timeZoneUseNote(String offset) {
+    return 'Instead of the fixed $offset. The times on the clock stay and follow clock changes.';
+  }
+
+  @override
   String eventZone(String zone) {
     return 'Time zone of this event: $zone';
   }

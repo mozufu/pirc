@@ -4856,6 +4856,18 @@ abstract class AppLocalizations {
   /// **'Notes'**
   String get eventNotes;
 
+  /// No description provided for @timeZoneUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {zone}'**
+  String timeZoneUse(String zone);
+
+  /// No description provided for @timeZoneUseNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Instead of the fixed {offset}. The times on the clock stay and follow clock changes.'**
+  String timeZoneUseNote(String offset);
+
   /// No description provided for @eventZone.
   ///
   /// In en, this message translates to:

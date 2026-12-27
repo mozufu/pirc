@@ -1276,3 +1276,38 @@ fn one_entry_that_cannot_be_read_does_not_fail_the_calendar() {
     let found = range(&c, "2026-10-20T00:00:00Z", "2026-10-23T00:00:00Z");
     assert_eq!(found["items"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn another_zone_keeps_the_changed_and_cancelled_days() {
+    let db = Db::memory();
+    let c = db.lock();
+    let mut fixed = daily("2026-10-21", Some(4));
+    fixed.timezone = "+08:00".into();
+    let event = create(&c, "alice", "k", &fixed, 0).unwrap();
+    let mut moved = fixed.clone();
+    moved.start = "2026-10-22T15:00".into();
+    moved.end = "2026-10-22T16:00".into();
+    edit(&c, &event, &moved, "occurrence", Some("2026-10-22T09:00"));
+    let revision = get(&c, "alice", &event.id).unwrap().revision;
+    remove(
+        &c,
+        "alice",
+        &event.id,
+        revision,
+        "occurrence",
+        Some("2026-10-23T09:00"),
+        1,
+    )
+    .unwrap();
+    let mut named = fixed.clone();
+    named.timezone = "Asia/Taipei".into();
+    edit(&c, &event, &named, "series", None);
+    assert_eq!(
+        days(&c),
+        [
+            at(21, "09:00", "Calendar test"),
+            at(22, "15:00", "Calendar test"),
+            at(24, "09:00", "Calendar test"),
+        ]
+    );
+}
