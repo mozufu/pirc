@@ -115,6 +115,48 @@ fn check_provider(name: &str, source: &ProviderSource) -> Result<(), String> {
     Ok(())
 }
 
+/// A schema error without what was found: a value in the wrong place may be a
+/// key. Field names stay when they look like one.
+fn without_values(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(['"', '`']) {
+        let quote = &rest[start..=start];
+        out.push_str(&rest[..start]);
+        let inner = &rest[start + 1..];
+        // A quoted value may itself hold the quote: it ends at the last one
+        // before the words that follow it.
+        let end = match quote {
+            "\"" => inner.rfind("\", expected").or_else(|| inner.rfind('"')),
+            _ if out.ends_with("variant ") || out.ends_with("unknown field ") => inner
+                .rfind("`, expected")
+                .or_else(|| inner.rfind("`, there"))
+                .or_else(|| inner.find('`')),
+            _ => inner.find('`'),
+        };
+        let Some(end) = end else {
+            out.push('…');
+            return out;
+        };
+        let quoted = &inner[..end];
+        let name = quote == "`"
+            && !out.ends_with("variant ")
+            && (1..=24).contains(&quoted.len())
+            && quoted
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_');
+        if name {
+            out.push_str(&format!("`{quoted}`"));
+        } else {
+            out.push('…');
+        }
+        rest = &inner[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// A failed read as text, naming the path.
 fn read_error(error: &std::io::Error, path: &Path) -> String {
     format!("open '{}': {error}", path.display())
@@ -204,12 +246,16 @@ pub fn load_models_file(
     if !raw.is_object() {
         return Err(format!("Invalid {file}: Expected object"));
     }
-    let source: FileSource =
-        serde_json::from_value(raw).map_err(|error| format!("Invalid {file}: {error}"))?;
+    let source: FileSource = serde_json::from_value(raw)
+        .map_err(|error| format!("Invalid {file}: {}", without_values(&error)))?;
     let mut providers = Vec::with_capacity(source.providers.len());
     for (name, value) in source.providers {
-        let provider: ProviderSource = serde_json::from_value(value)
-            .map_err(|error| format!("Invalid {file}: providers.{name}: {error}"))?;
+        let provider: ProviderSource = serde_json::from_value(value).map_err(|error| {
+            format!(
+                "Invalid {file}: providers.{name}: {}",
+                without_values(&error)
+            )
+        })?;
         check_provider(&name, &provider).map_err(|error| format!("Invalid {file}: {error}"))?;
         providers.push((name, provider));
     }
@@ -217,7 +263,7 @@ pub fn load_models_file(
         .default_model
         .map(serde_json::from_value)
         .transpose()
-        .map_err(|error| format!("Invalid {file}: defaultModel: {error}"))?;
+        .map_err(|error| format!("Invalid {file}: defaultModel: {}", without_values(&error)))?;
     if let Some(default) = &default_model {
         let configured = providers.iter().any(|(name, provider)| {
             name == &default.provider && provider.models.iter().any(|m| m.id == default.id)
@@ -552,6 +598,53 @@ mod tests {
             assert!(error.contains(expected), "{error}");
             assert!(!error.contains("sk-secret"), "{error}");
         }
+        // A key in the wrong place is never repeated.
+        let key = "sk-secret\", expected `x`\"0123";
+        let path = dir.path().join("misplaced.json");
+        for (value, expected) in [
+            (
+                json!({ "providers": { "p": key } }),
+                "providers.p: invalid type: string …, expected",
+            ),
+            (
+                json!({ "providers": { "p": provider(json!({ "api": key })) } }),
+                "providers.p: unknown variant …",
+            ),
+            (
+                json!({ "providers": { "p": provider(json!({ "headers": key })) } }),
+                "providers.p: ",
+            ),
+            (
+                json!({ "providers": { "p": provider(json!({ "apiKeyCommand": key })) } }),
+                "providers.p: ",
+            ),
+            (
+                json!({ "providers": { "p": provider(json!({ "opencodeGo": key })) } }),
+                "providers.p: ",
+            ),
+            (
+                json!({ "providers": { "p": provider(json!({ "models": [{ "id": "m", "contextWindow": key }] })) } }),
+                "providers.p: ",
+            ),
+            (
+                json!({ "providers": {}, "defaultModel": key }),
+                "defaultModel: ",
+            ),
+            (json!({ "providers": {}, key: true }), "unknown field …"),
+            (json!({ "providers": key }), "expected a map"),
+        ] {
+            std::fs::write(&path, value.to_string()).unwrap();
+            let error = load_models_file(&path, &no_env, dir.path()).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert!(
+                !error.contains("sk-secret") && !error.contains("0123"),
+                "{error}"
+            );
+        }
+        std::fs::write(&path, r#"{ "providers": {}, "defaultModle": {} }"#).unwrap();
+        let error = load_models_file(&path, &no_env, dir.path()).unwrap_err();
+        assert!(error.contains("unknown field `defaultModle`"), "{error}");
+        assert!(error.contains("`providers`"), "{error}");
         let path = dir.path().join("bad.json");
         std::fs::write(&path, "{").unwrap();
         let error = load_models_file(&path, &no_env, dir.path()).unwrap_err();
