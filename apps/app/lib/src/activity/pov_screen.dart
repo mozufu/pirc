@@ -51,22 +51,70 @@ class PovScreen extends ConsumerStatefulWidget {
 }
 
 class _PovScreenState extends ConsumerState<PovScreen> {
-  /// Older pages of sent messages, loaded with "Show older".
-  final _older = <ThreadMessage>[];
+  /// The sent messages loaded so far, newest first and without gaps: the
+  /// newest page as last read and the older pages under it.
+  var _sent = <ThreadMessage>[];
+
+  /// The cursor after the last of [_sent]; null when there is nothing older.
   String? _cursor;
+  PotView? _joined;
   bool _loading = false;
 
-  Future<void> _loadOlder(String before) async {
+  @override
+  void didUpdateWidget(PovScreen old) {
+    super.didUpdateWidget(old);
+    if (old.potId != widget.potId) {
+      _sent = [];
+      _cursor = null;
+      _joined = null;
+    }
+  }
+
+  /// Puts the newest page over what is loaded. A page that does not reach it
+  /// starts the list again.
+  void _join(PotView view) {
+    if (identical(view, _joined)) return;
+    _joined = view;
+    final fresh = {for (final m in view.sent) m.id};
+    if (view.nextBefore == null || !_sent.any((m) => fresh.contains(m.id))) {
+      _sent = [...view.sent];
+      _cursor = view.nextBefore;
+      return;
+    }
+    final oldest = view.sent.last.createdAt;
+    _sent = [
+      ...view.sent,
+      for (final m in _sent)
+        if (!fresh.contains(m.id) && m.createdAt <= oldest) m,
+    ];
+  }
+
+  Future<void> _loadOlder() async {
     final api = ref.read(apiProvider);
-    if (api == null || _loading) return;
+    var before = _cursor;
+    if (api == null || before == null || _loading) return;
     setState(() => _loading = true);
     try {
-      final page = await ActivityApi(api).view(widget.potId, before: before);
-      if (!mounted) return;
-      setState(() {
-        _older.addAll(page.sent);
-        _cursor = page.nextBefore ?? '';
-      });
+      while (true) {
+        final page = await ActivityApi(api).view(widget.potId, before: before);
+        if (!mounted) return;
+        // The list was started again meanwhile: this page does not connect.
+        if (_cursor != before) {
+          before = _cursor;
+          if (before == null) return;
+          continue;
+        }
+        final ids = {for (final m in _sent) m.id};
+        setState(() {
+          _sent = [
+            ..._sent,
+            for (final m in page.sent)
+              if (!ids.contains(m.id)) m,
+          ];
+          _cursor = page.nextBefore;
+        });
+        return;
+      }
     } on PircException {
       // The button stays; another tap tries again.
     } finally {
@@ -97,8 +145,9 @@ class _PovScreenState extends ConsumerState<PovScreen> {
       final threads = [...value.threads]
         ..sort((a, b) => _threadTime(b).compareTo(_threadTime(a)));
       final works = povWorks(value, watchPotWorks(ref));
-      final sent = [...value.sent, ..._older];
-      final cursor = _cursor ?? value.nextBefore;
+      _join(value);
+      final sent = _sent;
+      final cursor = _cursor;
       body = ListView(
         key: const ValueKey('pov-list'),
         padding: const EdgeInsets.only(bottom: 16),
@@ -148,11 +197,11 @@ class _PovScreenState extends ConsumerState<PovScreen> {
                 onTap: () =>
                     context.go(povThreadLocation(potId, message.threadId)),
               ),
-            if (cursor != null && cursor.isNotEmpty)
+            if (cursor != null)
               Align(
                 child: TextButton(
                   key: const ValueKey('pov-sent-older'),
-                  onPressed: _loading ? null : () => _loadOlder(cursor),
+                  onPressed: _loading ? null : _loadOlder,
                   child: Text(l10n.povShowOlder),
                 ),
               ),

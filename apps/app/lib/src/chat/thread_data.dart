@@ -344,24 +344,36 @@ class ThreadController extends Notifier<ThreadView> {
         view.messages.isEmpty) {
       return;
     }
-    final before = view.messages.first.seq;
+    var before = view.messages.first.seq;
     state = view.copyWith(loadingOlder: true);
     try {
-      final page = await ThreadsApi(api).messages(thread.id, before: before);
-      if (!ref.mounted) return;
-      if (!identical(ref.read(apiProvider), api)) {
-        state = state.copyWith(loadingOlder: false);
+      while (true) {
+        final page = await ThreadsApi(api).messages(thread.id, before: before);
+        if (!ref.mounted) return;
+        if (!identical(ref.read(apiProvider), api)) {
+          state = state.copyWith(loadingOlder: false);
+          return;
+        }
+        // The list was read anew meanwhile: this page does not connect to
+        // it, so the one before its oldest message is read.
+        final first = state.messages.firstOrNull?.seq;
+        if (first != null && first != before) {
+          if (!state.hasOlder) break;
+          before = first;
+          continue;
+        }
+        final older = [
+          for (final message in page)
+            if (message.seq < before) message,
+        ];
+        state = state.copyWith(
+          messages: _merge(older, state.messages),
+          hasOlder: page.length >= threadPageSize && older.isNotEmpty,
+          loadingOlder: false,
+        );
         return;
       }
-      final older = [
-        for (final message in page)
-          if (message.seq < before) message,
-      ];
-      state = state.copyWith(
-        messages: _merge(older, state.messages),
-        hasOlder: page.length >= threadPageSize && older.isNotEmpty,
-        loadingOlder: false,
-      );
+      state = state.copyWith(loadingOlder: false);
     } on PircException {
       if (ref.mounted) state = state.copyWith(loadingOlder: false);
     }
