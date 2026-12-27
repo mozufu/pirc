@@ -2363,13 +2363,110 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transitionSourceOffline => '原主機離線。原主機確認前，新主機上不會開始任何事。';
 
   @override
-  String get transitionNeedsAck => '有些權限無法證明已撤銷，請檢查後再繼續。';
+  String get transitionNeedsAck => '有些存取權無法證明已移除。';
 
   @override
   String get transitionNeedsAuthority => '切換的授權已過期，請更新後繼續。';
 
   @override
   String get transitionUncertain => '不確定上一步是否送達，正在等主機。';
+
+  @override
+  String get transitionBlocked => '舊環境仍有工作在執行。要等它停止，切換才能繼續。';
+
+  @override
+  String get transitionReviewRequired => '你確認過的內容已經改變，所以切換沒有開始。請取消後重新預覽。';
+
+  @override
+  String transitionCancelling(String host) {
+    return '正在取消，等待 $host。';
+  }
+
+  @override
+  String get transitionNothingStarted => '新環境尚未啟動任何工作。';
+
+  @override
+  String get transitionAccessUnproven => '無法證明舊的存取權已移除。';
+
+  @override
+  String transitionAckAll(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '繼續代表你確認以下全部 $count 個項目：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String transitionItem(String what, int count) {
+    return '$what：$count';
+  }
+
+  @override
+  String transitionItemWhy(String what, int count, String why) {
+    return '$what：$count，$why';
+  }
+
+  @override
+  String get transitionItemBrowser => '瀏覽器';
+
+  @override
+  String get transitionItemHostCommand => '在主機上核准執行的指令';
+
+  @override
+  String get transitionItemHostTerminal => '主機上的終端機';
+
+  @override
+  String get transitionItemTerminal => '終端機';
+
+  @override
+  String get transitionItemSandbox => '沙箱內的程序';
+
+  @override
+  String get transitionItemProxy => '網路存取';
+
+  @override
+  String get transitionItemContainment => '這台主機無法圈限的程序';
+
+  @override
+  String get transitionItemLegacy => '開始記錄之前的工作';
+
+  @override
+  String get transitionItemUnattributed => '無法對應到資料夾的工作';
+
+  @override
+  String get transitionWhyUnwatched => '已無人監看';
+
+  @override
+  String get transitionWhyUnconfirmed => '未確認已停止';
+
+  @override
+  String get transitionWhyRunning => '仍在執行';
+
+  @override
+  String get transitionWhyEffects => '影響可能仍在';
+
+  @override
+  String get transitionErrorControl => '另一台裝置正在控制。';
+
+  @override
+  String get transitionErrorChangedList => '需要確認的清單已改變，請重新檢視。';
+
+  @override
+  String get transitionErrorUnproven => '尚未確認舊的存取權已移除。';
+
+  @override
+  String get transitionErrorFinished => '切換已經完成。';
+
+  @override
+  String get transitionErrorCancelled => '切換已經取消。';
+
+  @override
+  String get transitionErrorStopping => '工作仍在停止中，請稍後再試。';
+
+  @override
+  String get transitionErrorOther => '這個步驟沒有完成，切換狀態不變。';
 
   @override
   String get transitionPlanChanged => '計畫已變更，請重新預覽。';
@@ -2441,6 +2538,34 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get envBlockedResource => '目標缺少資料夾或資源。';
+
+  @override
+  String get envBlockedUnderWay => '已有一個切換正在進行。';
+
+  @override
+  String get envBlockedOverlap => '這個資料夾與需要檢視的資料夾重疊。';
+
+  @override
+  String get envBlockedPolicy => '新資料夾的主機規則不同。';
+
+  @override
+  String get envBlockedMode => '新資料夾不提供這個對話的模式。';
+
+  @override
+  String get envBlockedTarget => '主機無法設定新資料夾。';
+
+  @override
+  String get envBlockedOther => '目前無法進行這個切換。';
+
+  @override
+  String envPreviewUnobserved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '有 $count 個先前的項目無法證明已停止，之後會請你確認。',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get scopeOccurrence => '只有這一次';

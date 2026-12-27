@@ -46,14 +46,16 @@ class WorkConversation extends ConsumerWidget {
     final worksLoading = works.isLoading && !works.hasValue;
     final coordinated =
         ref.watch(potWorkOfSessionProvider(sessionId))?.open ?? false;
-    // Environment switching only where the Gateway offers it.
-    final switching = ref.watch(
-      connectionProvider.select(
-        (s) => s.connection?.capabilities.environmentSwitching.usable ?? false,
-      ),
+    // Environment switching only where the Gateway offers it; a switch under
+    // way stays shown (and can be ended) after it is turned off.
+    final (offered, switching) = ref.watch(
+      connectionProvider.select((s) {
+        final feature = s.connection?.capabilities.environmentSwitching;
+        return (feature?.supported ?? false, feature?.usable ?? false);
+      }),
     );
     final transitioning =
-        switching &&
+        offered &&
         ref.watch(
           environmentProvider(sessionId).select((e) => e.transitioning),
         );
@@ -91,7 +93,7 @@ class WorkConversation extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PotBar(sessionId: sessionId),
-              if (switching) EnvironmentBanner(sessionId: sessionId),
+              if (offered) EnvironmentBanner(sessionId: sessionId),
             ],
           ),
           header: (context, view) => _programNotice(context, view.state),

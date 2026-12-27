@@ -4367,7 +4367,7 @@ abstract class AppLocalizations {
   /// No description provided for @transitionNeedsAck.
   ///
   /// In en, this message translates to:
-  /// **'Some access could not be proven removed. Review it to continue.'**
+  /// **'Some access could not be proven removed.'**
   String get transitionNeedsAck;
 
   /// No description provided for @transitionNeedsAuthority.
@@ -4381,6 +4381,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure the last step arrived. Waiting for the host.'**
   String get transitionUncertain;
+
+  /// No description provided for @transitionBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Something from the old environment is still running. The switch cannot continue until it stops.'**
+  String get transitionBlocked;
+
+  /// No description provided for @transitionReviewRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'The switch did not start because what you reviewed has changed. Cancel it, then preview again.'**
+  String get transitionReviewRequired;
+
+  /// No description provided for @transitionCancelling.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelling, waiting for {host}.'**
+  String transitionCancelling(String host);
+
+  /// No description provided for @transitionNothingStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing has started there yet.'**
+  String get transitionNothingStarted;
+
+  /// No description provided for @transitionAccessUnproven.
+  ///
+  /// In en, this message translates to:
+  /// **'Old access could not be proven removed.'**
+  String get transitionAccessUnproven;
+
+  /// No description provided for @transitionAckAll.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Continuing confirms this item:} other{Continuing confirms all {count} items:}}'**
+  String transitionAckAll(int count);
+
+  /// No description provided for @transitionItem.
+  ///
+  /// In en, this message translates to:
+  /// **'{what}: {count}'**
+  String transitionItem(String what, int count);
+
+  /// No description provided for @transitionItemWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'{what}: {count}, {why}'**
+  String transitionItemWhy(String what, int count, String why);
+
+  /// No description provided for @transitionItemBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser'**
+  String get transitionItemBrowser;
+
+  /// No description provided for @transitionItemHostCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved command on the host'**
+  String get transitionItemHostCommand;
+
+  /// No description provided for @transitionItemHostTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal on the host'**
+  String get transitionItemHostTerminal;
+
+  /// No description provided for @transitionItemTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal'**
+  String get transitionItemTerminal;
+
+  /// No description provided for @transitionItemSandbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Sandboxed process'**
+  String get transitionItemSandbox;
+
+  /// No description provided for @transitionItemProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Network access'**
+  String get transitionItemProxy;
+
+  /// No description provided for @transitionItemContainment.
+  ///
+  /// In en, this message translates to:
+  /// **'Processes this host cannot contain'**
+  String get transitionItemContainment;
+
+  /// No description provided for @transitionItemLegacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Work from before it was recorded'**
+  String get transitionItemLegacy;
+
+  /// No description provided for @transitionItemUnattributed.
+  ///
+  /// In en, this message translates to:
+  /// **'Work that cannot be matched to a folder'**
+  String get transitionItemUnattributed;
+
+  /// No description provided for @transitionWhyUnwatched.
+  ///
+  /// In en, this message translates to:
+  /// **'no longer watched'**
+  String get transitionWhyUnwatched;
+
+  /// No description provided for @transitionWhyUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'not confirmed stopped'**
+  String get transitionWhyUnconfirmed;
+
+  /// No description provided for @transitionWhyRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'still running'**
+  String get transitionWhyRunning;
+
+  /// No description provided for @transitionWhyEffects.
+  ///
+  /// In en, this message translates to:
+  /// **'its effects may remain'**
+  String get transitionWhyEffects;
+
+  /// No description provided for @transitionErrorControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Another device has control.'**
+  String get transitionErrorControl;
+
+  /// No description provided for @transitionErrorChangedList.
+  ///
+  /// In en, this message translates to:
+  /// **'The list to confirm has changed. Review it again.'**
+  String get transitionErrorChangedList;
+
+  /// No description provided for @transitionErrorUnproven.
+  ///
+  /// In en, this message translates to:
+  /// **'Old access is not confirmed removed yet.'**
+  String get transitionErrorUnproven;
+
+  /// No description provided for @transitionErrorFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'The switch had already finished.'**
+  String get transitionErrorFinished;
+
+  /// No description provided for @transitionErrorCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'The switch had already been cancelled.'**
+  String get transitionErrorCancelled;
+
+  /// No description provided for @transitionErrorStopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Work is still stopping. Try again shortly.'**
+  String get transitionErrorStopping;
+
+  /// No description provided for @transitionErrorOther.
+  ///
+  /// In en, this message translates to:
+  /// **'That step did not complete. The switch is unchanged.'**
+  String get transitionErrorOther;
 
   /// No description provided for @transitionPlanChanged.
   ///
@@ -4519,6 +4687,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A folder or resource is missing on the target.'**
   String get envBlockedResource;
+
+  /// No description provided for @envBlockedUnderWay.
+  ///
+  /// In en, this message translates to:
+  /// **'A switch is already under way.'**
+  String get envBlockedUnderWay;
+
+  /// No description provided for @envBlockedOverlap.
+  ///
+  /// In en, this message translates to:
+  /// **'The folder overlaps one that needs review.'**
+  String get envBlockedOverlap;
+
+  /// No description provided for @envBlockedPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'The new folder has different host rules.'**
+  String get envBlockedPolicy;
+
+  /// No description provided for @envBlockedMode.
+  ///
+  /// In en, this message translates to:
+  /// **'The new folder does not offer this conversation\'s mode.'**
+  String get envBlockedMode;
+
+  /// No description provided for @envBlockedTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'The host cannot set up the new folder.'**
+  String get envBlockedTarget;
+
+  /// No description provided for @envBlockedOther.
+  ///
+  /// In en, this message translates to:
+  /// **'This switch is not possible right now.'**
+  String get envBlockedOther;
+
+  /// No description provided for @envPreviewUnobserved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 item from before cannot be proven stopped. You will be asked to confirm it.} other{{count} items from before cannot be proven stopped. You will be asked to confirm them.}}'**
+  String envPreviewUnobserved(int count);
 
   /// No description provided for @scopeOccurrence.
   ///

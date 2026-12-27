@@ -26,6 +26,7 @@ import 'attachments.dart';
 import '../not_sent.dart';
 import '../refusal.dart';
 import 'composer_controller.dart';
+import 'takeover.dart';
 import 'dock.dart';
 import 'model_sheet.dart';
 
@@ -238,15 +239,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     // The page was left while control was read: nobody can be asked, so the
     // message stays a draft.
     if (!mounted) return false;
-    final l10n = AppLocalizations.of(context);
-    final holder = name.isEmpty ? l10n.anotherDevice : name;
-    return showPircConfirmSheet(
-      context,
-      title: l10n.takeoverConfirm(holder),
-      cancelLabel: l10n.cancel,
-      confirmLabel: l10n.send,
-      confirmKey: const Key('send-anyway'),
-    );
+    return confirmTakeover(context, name);
   }
 
   Future<void> _attach() async {

@@ -20,9 +20,12 @@ enum TransitionStep {
   stopping,
   confirmingRevocation,
   needsAcknowledgement,
+  blocked,
   preparingTarget,
   needsAuthority,
   uncertain,
+  reviewRequired,
+  cancelling,
   switched,
   cancelled,
 }
@@ -52,8 +55,15 @@ class EnvironmentState {
       (environment?['activeTransition'] as Map?)?.cast<String, Object?>();
 
   String? get operationId =>
-      (status?['transition'] as Map?)?['operationId'] as String? ??
-      active?['operationId'] as String?;
+      active?['operationId'] as String? ??
+      (status?['transition'] as Map?)?['operationId'] as String?;
+
+  /// [status] when it describes [operationId]: what was read about an earlier
+  /// switch says nothing about one opened since.
+  Map<String, Object?>? get current =>
+      (status?['transition'] as Map?)?['operationId'] == operationId
+      ? status
+      : null;
 
   /// Commands wait while a transition is open (the draft is kept).
   bool get transitioning {
@@ -64,26 +74,38 @@ class EnvironmentState {
   }
 
   Map<String, Object?>? get _progress =>
-      (status?['progress'] as Map?)?.cast<String, Object?>();
+      (current?['progress'] as Map?)?.cast<String, Object?>();
 
   /// The source host is offline: nothing starts on the target before it
   /// confirms.
   bool get sourceOffline =>
-      status?['reconciliationState'] == 'node_unavailable' ||
+      current?['reconciliationState'] == 'node_unavailable' ||
       _progress?['waitReason'] == 'node_unavailable' ||
       active?['state'] == 'reconciliation_required';
+
+  /// The host was asked to cancel and has work that has not stopped.
+  bool get cancelWaitsForWork =>
+      (_progress?['cancellation'] as Map?)?['pendingReason'] != null;
 
   Map<String, Object?>? get revocation =>
       (_progress?['revocation'] as Map?)?.cast<String, Object?>();
 
+  /// The switch finished although old access could not be proven removed.
+  bool get accessUnproven =>
+      (_progress?['installation'] as Map?)?['revocation'] != 'confirmed' &&
+      revocation?['status'] != 'confirmed' &&
+      revocation != null;
+
   TransitionStep? get step {
-    final state = (status?['transition'] as Map?)?['state'] ?? active?['state'];
+    final state =
+        (current?['transition'] as Map?)?['state'] ?? active?['state'];
     if (state == null) return null;
     if (state == 'installed') return TransitionStep.switched;
     if (state == 'released' || state == 'deleted') {
       return TransitionStep.cancelled;
     }
-    final authority = status?['authority'] as Map?;
+    if (current?['cancellation'] != null) return TransitionStep.cancelling;
+    final authority = current?['authority'] as Map?;
     if (authority?['reauthorizationRequired'] == true) {
       return TransitionStep.needsAuthority;
     }
@@ -91,8 +113,12 @@ class EnvironmentState {
         _progress?['stage'] == 'outcome_unknown') {
       return TransitionStep.uncertain;
     }
+    if (_progress?['stage'] == 'review_required') {
+      return TransitionStep.reviewRequired;
+    }
     return switch ((_progress?['state'], revocation?['status'])) {
-      (_, 'unproven' || 'blocked') => TransitionStep.needsAcknowledgement,
+      (_, 'unproven') => TransitionStep.needsAcknowledgement,
+      (_, 'blocked') => TransitionStep.blocked,
       (_, 'pending') => TransitionStep.confirmingRevocation,
       ('supervisor_drained', _) ||
       (_, 'confirmed') => TransitionStep.preparingTarget,
@@ -147,7 +173,19 @@ class EnvironmentController extends Notifier<EnvironmentState> {
   @override
   EnvironmentState build() {
     _disposed = false;
-    watchHint(ref, 'sessions_changed');
+    // Reading never advances a transition: a step can itself be announced.
+    ref.listen(
+      hintRevisionsProvider.select((r) => r['sessions_changed'] ?? 0),
+      (_, _) => unawaited(_read()),
+    );
+    ref.listen(
+      sessionControllerProvider(sessionId).select((view) => view.control),
+      (_, control) {
+        if (control == ControlState.mine && state.transitioning) {
+          unawaited(_follow());
+        }
+      },
+    );
     ref.onDispose(() {
       _disposed = true;
       _timer?.cancel();
@@ -157,57 +195,62 @@ class EnvironmentController extends Notifier<EnvironmentState> {
   }
 
   Future<void> load() async {
+    state = state.copyWith(clearError: true);
+    _attempt = 0;
+    await _read();
+    if (!_disposed && state.transitioning && _lease != null) await _follow();
+  }
+
+  void _fail(PircException error) {
+    state = state.copyWith(
+      error: error is ApiError ? error.code : error.message,
+      errorId: shownRequestId(error),
+    );
+  }
+
+  /// Reads the environment and the open transition without moving it on.
+  Future<void> _read() async {
     final api = _api;
     if (api == null || _disposed) return;
     try {
       final environment = await api.environment();
       if (_disposed) return;
-      state = state.copyWith(environment: environment, clearError: true);
-      if (state.active != null) {
-        _attempt = 0;
-        await _follow();
+      final wasOpen = state.transitioning;
+      state = state.copyWith(environment: environment);
+      final operation = state.operationId;
+      if (operation != null && (state.active != null || wasOpen)) {
+        final status = await api.receipt(operation);
+        if (_disposed) return;
+        state = state.copyWith(status: status);
       }
+      if ((wasOpen || state.active != null) && !state.transitioning) {
+        return await _finish();
+      }
+      // Another device switched: the conversation moved without this one.
+      _followBinding();
+      if (state.transitioning && _timer?.isActive != true) _schedule();
     } on PircException catch (error) {
       if (_disposed) return;
-      if (!ref.read(connectionProvider.notifier).report(error)) {
-        state = state.copyWith(
-          error: error.message,
-          errorId: shownRequestId(error),
-        );
-      }
+      if (!ref.read(connectionProvider.notifier).report(error)) _fail(error);
     }
   }
 
-  Future<void> _follow() async {
-    final api = _api;
-    final operation = state.operationId;
-    if (api == null || operation == null || _disposed) return;
-    _timer?.cancel();
-    try {
-      final lease = _lease;
-      final status = lease != null
-          ? await api.advance(operation, lease)
-          : await api.receipt(operation);
-      if (_disposed) return;
-      // A write's error stays until the next write.
-      state = state.copyWith(status: status);
-    } on PircException catch (error) {
-      if (_disposed) return;
-      state = state.copyWith(
-        error: error is ApiError ? error.code : error.message,
-        errorId: shownRequestId(error),
-      );
-    }
-    final step = state.step;
-    if (step == TransitionStep.switched || step == TransitionStep.cancelled) {
-      // The binding changed (or did not): read it and the snapshot again.
+  void _followBinding() {
+    final here = ref
+        .read(sessionControllerProvider(sessionId))
+        .state
+        ?.session
+        .binding;
+    final there = ExpectedBinding.maybe(state.environment?['binding']);
+    if (here != null && there != null && here != there) {
       unawaited(
         ref.read(sessionControllerProvider(sessionId).notifier).reload(),
       );
-      final environment = await api.environment();
-      if (!_disposed) state = state.copyWith(environment: environment);
-      return;
     }
+  }
+
+  void _schedule() {
+    _timer?.cancel();
     final waits = ref.read(transitionBackoffProvider);
     _timer = Timer(waits[_attempt.clamp(0, waits.length - 1)], () {
       _attempt++;
@@ -215,17 +258,89 @@ class EnvironmentController extends Notifier<EnvironmentState> {
     });
   }
 
-  /// Runs a transition write; returns whether it succeeded.
+  /// The binding changed (or did not): read it and the snapshot again.
+  Future<void> _finish() async {
+    _timer?.cancel();
+    unawaited(ref.read(sessionControllerProvider(sessionId).notifier).reload());
+    final api = _api;
+    if (api == null) return;
+    try {
+      final environment = await api.environment();
+      if (!_disposed) state = state.copyWith(environment: environment);
+    } on PircException catch (error) {
+      if (!_disposed) _fail(error);
+    }
+  }
+
+  /// One step of following: the controlling device advances the transition,
+  /// other devices read its receipt.
+  Future<void> _follow() async {
+    final api = _api;
+    final operation = state.operationId;
+    if (api == null || operation == null || _disposed) return;
+    _timer?.cancel();
+    try {
+      final lease = _lease;
+      final status = lease != null && state.step != TransitionStep.cancelled
+          ? await api.advance(operation, lease)
+          : await api.receipt(operation);
+      if (_disposed) return;
+      // A write's error stays until the next write.
+      state = state.copyWith(status: status);
+    } on PircException catch (error) {
+      if (_disposed) return;
+      _fail(error);
+    }
+    final step = state.step;
+    if (step == TransitionStep.switched || step == TransitionStep.cancelled) {
+      return _finish();
+    }
+    _schedule();
+  }
+
+  /// Runs a transition write; returns whether it succeeded. Without control
+  /// it is taken first ([confirm] asks before taking it from a device in use).
   Future<bool> _write(
     Future<Map<String, Object?>> Function(
       EnvironmentApi api,
       ControlLease lease,
     )
-    action,
-  ) async {
+    action, {
+    Future<bool> Function(String name)? confirm,
+    bool withoutControl = false,
+  }) async {
     final api = _api;
-    final lease = _lease;
-    if (api == null || lease == null) return false;
+    if (api == null) return false;
+    var lease = _lease;
+    // An offline host holds no lease for anyone; the Gateway records a
+    // cancellation without one.
+    if (lease == null && !(withoutControl && state.sourceOffline)) {
+      final answer = await ref
+          .read(sessionControllerProvider(sessionId).notifier)
+          .leaseForSend(confirm: confirm);
+      if (_disposed) return false;
+      switch (answer) {
+        case LeaseGranted(lease: final granted):
+          lease = granted;
+        case LeaseDeclined():
+          return false;
+        case LeaseRefused(:final error) when !withoutControl:
+          if (error == null) {
+            state = state.copyWith(error: 'lost_control');
+          } else {
+            _fail(error);
+          }
+          return false;
+        // The Gateway still refuses a cancel without control while the host
+        // is reachable.
+        case LeaseRefused():
+          break;
+      }
+    }
+    if (lease == null && withoutControl) {
+      lease = ControlLease(clientId: ref.read(clientIdProvider), generation: 0);
+    }
+    if (lease == null) return false;
     state = state.copyWith(busy: true, clearError: true);
     try {
       final status = await action(api, lease);
@@ -236,11 +351,8 @@ class EnvironmentController extends Notifier<EnvironmentState> {
       ref.read(sessionControllerProvider(sessionId).notifier).lostControl();
       state = state.copyWith(busy: false, error: 'lost_control');
     } on PircException catch (error) {
-      state = state.copyWith(
-        busy: false,
-        error: error is ApiError ? error.code : error.message,
-        errorId: shownRequestId(error),
-      );
+      state = state.copyWith(busy: false);
+      _fail(error);
     }
     return false;
   }
@@ -264,7 +376,9 @@ class EnvironmentController extends Notifier<EnvironmentState> {
     return ok;
   }
 
-  Future<void> acknowledge() async {
+  Future<void> acknowledge({
+    Future<bool> Function(String name)? confirm,
+  }) async {
     final revocation = state.revocation;
     final operation = state.operationId;
     if (revocation == null || operation == null) return;
@@ -275,25 +389,35 @@ class EnvironmentController extends Notifier<EnvironmentState> {
         evaluationId: revocation['evaluationId'] as String?,
         lease: lease,
       ),
+      confirm: confirm,
     );
     _attempt = 0;
     await _follow();
   }
 
-  Future<void> cancel() async {
+  Future<void> cancel({Future<bool> Function(String name)? confirm}) async {
     final operation = state.operationId;
     if (operation == null) return;
-    await _write((api, lease) => api.cancel(operation, lease));
+    await _write(
+      (api, lease) => api.cancel(operation, lease),
+      confirm: confirm,
+      withoutControl: true,
+    );
     _attempt = 0;
     await _follow();
   }
 
   /// Renews the operation's authority; `plan_changed` means a new preview
   /// is needed.
-  Future<void> reauthorize() async {
+  Future<void> reauthorize({
+    Future<bool> Function(String name)? confirm,
+  }) async {
     final operation = state.operationId;
     if (operation == null) return;
-    await _write((api, lease) => api.reauthorize(operation, lease));
+    await _write(
+      (api, lease) => api.reauthorize(operation, lease),
+      confirm: confirm,
+    );
   }
 
   /// Grants a folder (`read`, `write` or `deny`).

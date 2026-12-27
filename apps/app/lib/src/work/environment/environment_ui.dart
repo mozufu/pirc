@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../connection/data.dart';
 import '../../diagnostics/shown_error.dart';
+import '../composer/takeover.dart';
 import '../session_controller.dart';
 import 'environment_controller.dart';
 
@@ -25,10 +26,9 @@ class EnvironmentBanner extends ConsumerWidget {
     }
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final controls =
-        ref.watch(sessionControllerProvider(sessionId)).control ==
-        ControlState.mine;
     final actions = ref.read(environmentProvider(sessionId).notifier);
+    Future<bool> takeover(String action, String name) =>
+        confirmTakeover(context, name, confirmLabel: action);
     final steps = [
       (TransitionStep.stopping, l10n.transitionStopping),
       (TransitionStep.confirmingRevocation, l10n.transitionRevoking),
@@ -36,41 +36,54 @@ class EnvironmentBanner extends ConsumerWidget {
       (TransitionStep.switched, l10n.transitionSwitched),
     ];
     final current = switch (step) {
-      TransitionStep.needsAcknowledgement => 1,
+      TransitionStep.needsAcknowledgement || TransitionStep.blocked => 1,
       TransitionStep.needsAuthority || TransitionStep.uncertain => 0,
       final s => steps.indexWhere((e) => e.$1 == s).clamp(0, 3),
     };
+    final ended =
+        step == TransitionStep.cancelled || step == TransitionStep.switched;
+    final showSteps =
+        !ended &&
+        step != TransitionStep.cancelling &&
+        step != TransitionStep.reviewRequired;
     final blocked =
-        env.sourceOffline ||
+        env.sourceOffline && !ended ||
         step == TransitionStep.needsAcknowledgement ||
+        step == TransitionStep.blocked ||
         step == TransitionStep.needsAuthority ||
+        step == TransitionStep.reviewRequired ||
         step == TransitionStep.uncertain;
+    final unproven = step == TransitionStep.switched && env.accessUnproven;
     final kind = env.error != null
         ? PircStatusBannerKind.danger
-        : blocked
+        : blocked || unproven
         ? PircStatusBannerKind.warning
         : step == TransitionStep.cancelled
         ? PircStatusBannerKind.normal
         : PircStatusBannerKind.info;
     final Widget? icon = env.error != null
         ? Icon(Icons.error_outline, color: colors['status.danger'])
-        : blocked
+        : blocked || unproven
         ? Icon(Icons.warning_amber_rounded, color: colors['text.warning'])
-        : step == TransitionStep.cancelled || step == TransitionStep.switched
+        : ended
         ? null
         : PircProgress(
             size: PircProgressSize.inline,
             color: colors['accent.onSoft'],
           );
+    final host =
+        ((env.environment?['binding'] as Map?)?['execution'] as Map?)?['nodeId']
+            as String? ??
+        '—';
     final details = <Widget>[
-      if (step != TransitionStep.cancelled)
+      if (showSteps)
         for (final (i, (_, label)) in steps.indexed)
           Padding(
             padding: EdgeInsets.only(bottom: i == steps.length - 1 ? 0 : 2),
             child: Row(
               children: [
                 StateDot(
-                  i < current || step == TransitionStep.switched
+                  i < current
                       ? DotState.done
                       : i == current
                       ? DotState.running
@@ -81,32 +94,59 @@ class EnvironmentBanner extends ConsumerWidget {
               ],
             ),
           ),
-      if (env.sourceOffline) Text(l10n.transitionSourceOffline),
-      if (step == TransitionStep.needsAcknowledgement)
+      if (step == TransitionStep.cancelling)
+        Text(l10n.transitionCancelling(host))
+      else if (env.sourceOffline && !ended)
+        Text(l10n.transitionSourceOffline),
+      if (step == TransitionStep.cancelling && env.cancelWaitsForWork)
+        Text(l10n.transitionBlocked),
+      if (step == TransitionStep.needsAcknowledgement) ...[
         Text(l10n.transitionNeedsAck),
+        ..._items(l10n, env.revocation, all: true),
+      ],
+      if (step == TransitionStep.blocked) ...[
+        Text(l10n.transitionBlocked),
+        ..._items(l10n, env.revocation, all: false),
+      ],
       if (step == TransitionStep.needsAuthority)
         Text(l10n.transitionNeedsAuthority),
+      if (step == TransitionStep.reviewRequired)
+        Text(l10n.transitionReviewRequired),
       if (step == TransitionStep.uncertain) Text(l10n.transitionUncertain),
-      if (env.error != null)
-        Text(
-          env.error == 'plan_changed' ? l10n.transitionPlanChanged : env.error!,
-        ),
+      if (step == TransitionStep.switched) Text(l10n.transitionNothingStarted),
+      if (unproven) Text(l10n.transitionAccessUnproven),
+      if (env.error != null) Text(transitionError(l10n, env.error!)),
       ...requestIdLines(env.errorId),
     ];
+    // Each action takes control first when this device does not have it.
     final bannerActions = <Widget>[
-      if (env.transitioning && controls) ...[
+      if (env.transitioning && step != TransitionStep.cancelling) ...[
         if (step == TransitionStep.needsAcknowledgement)
           FilledButton(
-            onPressed: env.busy ? null : actions.acknowledge,
+            onPressed: env.busy
+                ? null
+                : () => actions.acknowledge(
+                    confirm: (name) =>
+                        takeover(l10n.transitionAcknowledge, name),
+                  ),
             child: Text(l10n.transitionAcknowledge),
           ),
         if (step == TransitionStep.needsAuthority)
           FilledButton(
-            onPressed: env.busy ? null : actions.reauthorize,
+            onPressed: env.busy
+                ? null
+                : () => actions.reauthorize(
+                    confirm: (name) =>
+                        takeover(l10n.transitionReauthorize, name),
+                  ),
             child: Text(l10n.transitionReauthorize),
           ),
         TextButton(
-          onPressed: env.busy ? null : actions.cancel,
+          onPressed: env.busy
+              ? null
+              : () => actions.cancel(
+                  confirm: (name) => takeover(l10n.transitionCancel, name),
+                ),
           child: Text(l10n.transitionCancel),
         ),
       ],
@@ -116,9 +156,11 @@ class EnvironmentBanner extends ConsumerWidget {
         key: const Key('environment-banner'),
         kind: kind,
         icon: icon,
-        title: step == TransitionStep.cancelled
-            ? l10n.transitionCancelled
-            : l10n.transitionTitle,
+        title: switch (step) {
+          TransitionStep.cancelled => l10n.transitionCancelled,
+          TransitionStep.switched => l10n.transitionSwitched,
+          _ => l10n.transitionTitle,
+        },
         actions: bannerActions,
         child: details.isEmpty
             ? null
@@ -129,7 +171,79 @@ class EnvironmentBanner extends ConsumerWidget {
       ),
     );
   }
+
+  /// What a confirmation covers ([all]), or what still runs.
+  static List<Widget> _items(
+    AppLocalizations l10n,
+    Map<String, Object?>? revocation, {
+    required bool all,
+  }) {
+    final items = (revocation?['items'] as List? ?? const [])
+        .cast<Map>()
+        .where((i) => all || i['acknowledgeable'] != true)
+        .toList();
+    if (items.isEmpty) return const [];
+    final counts = <(String, String?), int>{};
+    for (final item in items) {
+      final what = switch (item['kind']) {
+        'browser' => l10n.transitionItemBrowser,
+        'host_command' => l10n.transitionItemHostCommand,
+        'host_terminal' => l10n.transitionItemHostTerminal,
+        'terminal' => l10n.transitionItemTerminal,
+        'sandbox_launch' => l10n.transitionItemSandbox,
+        'native_proxy' => l10n.transitionItemProxy,
+        'platform_containment' => l10n.transitionItemContainment,
+        'legacy_history' => l10n.transitionItemLegacy,
+        _ => l10n.transitionItemUnattributed,
+      };
+      final why = switch (item['reason']) {
+        'observer_lost' => l10n.transitionWhyUnwatched,
+        'stop_unconfirmed' => l10n.transitionWhyUnconfirmed,
+        'unresolved' => l10n.transitionWhyRunning,
+        'host_effects_may_survive' => l10n.transitionWhyEffects,
+        _ => null,
+      };
+      counts.update((what, why), (n) => n + 1, ifAbsent: () => 1);
+    }
+    return [
+      if (all)
+        Text(
+          l10n.transitionAckAll(
+            (revocation?['itemsTotal'] as num?)?.toInt() ?? items.length,
+          ),
+        ),
+      for (final MapEntry(key: (what, why), value: count) in counts.entries)
+        Text(
+          why == null
+              ? '• ${l10n.transitionItem(what, count)}'
+              : '• ${l10n.transitionItemWhy(what, count, why)}',
+        ),
+    ];
+  }
 }
+
+/// One sentence for a transition error code; a code is never shown as is.
+String transitionError(AppLocalizations l10n, String code) => switch (code) {
+  'plan_changed' ||
+  'preview_stale' ||
+  'stale_transition_target' ||
+  'stale_environment' => l10n.transitionPlanChanged,
+  'lost_control' => l10n.transitionErrorControl,
+  'node_offline' ||
+  'node_unavailable' ||
+  'node_unavailable_or_unsupported' => l10n.envBlockedNode,
+  'revocation_digest_changed' => l10n.transitionErrorChangedList,
+  'revocation_unconfirmed' => l10n.transitionErrorUnproven,
+  'transition_installed' => l10n.transitionErrorFinished,
+  'transition_released' => l10n.transitionErrorCancelled,
+  'transition_draining' => l10n.transitionErrorStopping,
+  'transition_outcome_unknown' => l10n.transitionUncertain,
+  'operation_authority_missing' ||
+  'operation_authority_superseded' ||
+  'operation_authority_revoked' ||
+  'operation_authority_expired' => l10n.transitionNeedsAuthority,
+  _ => l10n.transitionErrorOther,
+};
 
 /// The workspace sheet (D10): host, folders with their rights, and
 /// "Switch host…".
@@ -342,6 +456,7 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
   Map<String, Object?>? _preview;
   ShownError? _error;
   bool _confirming = false;
+  bool _refused = false;
 
   @override
   void initState() {
@@ -384,6 +499,10 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
     final canConfirm = preview?['canConfirm'] == true;
     final env = ref.watch(environmentProvider(widget.sessionId));
     final envError = env.error;
+    final observation =
+        (preview?['resourcePreflight'] as Map?)?['observation'] as Map?;
+    final unobserved =
+        (observation?['unobservedRecords'] as num?)?.toInt() ?? 0;
     return PircConfirmSheet(
       cancelLabel: l10n.cancel,
       confirmLabel: l10n.envConfirm,
@@ -391,7 +510,10 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
       onCancel: () => Navigator.pop(context),
       onConfirm: canConfirm && !_confirming
           ? () async {
-              setState(() => _confirming = true);
+              setState(() {
+                _confirming = true;
+                _refused = false;
+              });
               final ok = await ref
                   .read(environmentProvider(widget.sessionId).notifier)
                   .confirm(preview!);
@@ -400,7 +522,10 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
               if (ok) {
                 Navigator.pop(context);
               } else {
-                setState(() => _confirming = false);
+                setState(() {
+                  _confirming = false;
+                  _refused = true;
+                });
               }
             }
           : null,
@@ -419,10 +544,12 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
                 const SizedBox(height: 8),
                 for (final reason in blocked)
                   Text('• ${_reason(l10n, reason)}'),
-                if (_error != null) Text(_error!.text),
+                if (unobserved > 0) Text(l10n.envPreviewUnobserved(unobserved)),
+                if (_error != null) Text(transitionError(l10n, _error!.text)),
                 ...requestIdLines(_error?.requestId),
-                if (envError != null && _confirming) Text(envError),
-                if (envError != null && _confirming)
+                if (envError != null && _refused)
+                  Text(transitionError(l10n, envError)),
+                if (envError != null && _refused)
                   ...requestIdLines(env.errorId),
               ],
             ),
@@ -433,9 +560,18 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
       switch (reason) {
         'cross_node_handoff_not_available' => l10n.envBlockedCrossNode,
         'source_has_pending_work' => l10n.envBlockedPendingWork,
+        'coordinator_not_available' ||
+        'resource_preflight_required' ||
         'node_unavailable_or_unsupported' => l10n.envBlockedNode,
         'environment_unchanged' => l10n.envBlockedUnchanged,
         'resource_unavailable' => l10n.envBlockedResource,
-        _ => reason,
+        'source_already_fenced' => l10n.envBlockedUnderWay,
+        'resource_overlap_requires_review' => l10n.envBlockedOverlap,
+        'node_policy_mismatch' => l10n.envBlockedPolicy,
+        'mode_unavailable' => l10n.envBlockedMode,
+        'target_installation_unavailable' => l10n.envBlockedTarget,
+        'revocation_unconfirmed' => l10n.transitionErrorUnproven,
+        'preview_stale' => l10n.transitionPlanChanged,
+        _ => l10n.envBlockedOther,
       };
 }

@@ -2485,8 +2485,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The current host is offline. Nothing starts on the new host before it confirms.';
 
   @override
-  String get transitionNeedsAck =>
-      'Some access could not be proven removed. Review it to continue.';
+  String get transitionNeedsAck => 'Some access could not be proven removed.';
 
   @override
   String get transitionNeedsAuthority =>
@@ -2495,6 +2494,113 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get transitionUncertain =>
       'Not sure the last step arrived. Waiting for the host.';
+
+  @override
+  String get transitionBlocked =>
+      'Something from the old environment is still running. The switch cannot continue until it stops.';
+
+  @override
+  String get transitionReviewRequired =>
+      'The switch did not start because what you reviewed has changed. Cancel it, then preview again.';
+
+  @override
+  String transitionCancelling(String host) {
+    return 'Cancelling, waiting for $host.';
+  }
+
+  @override
+  String get transitionNothingStarted => 'Nothing has started there yet.';
+
+  @override
+  String get transitionAccessUnproven =>
+      'Old access could not be proven removed.';
+
+  @override
+  String transitionAckAll(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Continuing confirms all $count items:',
+      one: 'Continuing confirms this item:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String transitionItem(String what, int count) {
+    return '$what: $count';
+  }
+
+  @override
+  String transitionItemWhy(String what, int count, String why) {
+    return '$what: $count, $why';
+  }
+
+  @override
+  String get transitionItemBrowser => 'Browser';
+
+  @override
+  String get transitionItemHostCommand => 'Approved command on the host';
+
+  @override
+  String get transitionItemHostTerminal => 'Terminal on the host';
+
+  @override
+  String get transitionItemTerminal => 'Terminal';
+
+  @override
+  String get transitionItemSandbox => 'Sandboxed process';
+
+  @override
+  String get transitionItemProxy => 'Network access';
+
+  @override
+  String get transitionItemContainment => 'Processes this host cannot contain';
+
+  @override
+  String get transitionItemLegacy => 'Work from before it was recorded';
+
+  @override
+  String get transitionItemUnattributed =>
+      'Work that cannot be matched to a folder';
+
+  @override
+  String get transitionWhyUnwatched => 'no longer watched';
+
+  @override
+  String get transitionWhyUnconfirmed => 'not confirmed stopped';
+
+  @override
+  String get transitionWhyRunning => 'still running';
+
+  @override
+  String get transitionWhyEffects => 'its effects may remain';
+
+  @override
+  String get transitionErrorControl => 'Another device has control.';
+
+  @override
+  String get transitionErrorChangedList =>
+      'The list to confirm has changed. Review it again.';
+
+  @override
+  String get transitionErrorUnproven =>
+      'Old access is not confirmed removed yet.';
+
+  @override
+  String get transitionErrorFinished => 'The switch had already finished.';
+
+  @override
+  String get transitionErrorCancelled =>
+      'The switch had already been cancelled.';
+
+  @override
+  String get transitionErrorStopping =>
+      'Work is still stopping. Try again shortly.';
+
+  @override
+  String get transitionErrorOther =>
+      'That step did not complete. The switch is unchanged.';
 
   @override
   String get transitionPlanChanged =>
@@ -2571,6 +2677,38 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get envBlockedResource =>
       'A folder or resource is missing on the target.';
+
+  @override
+  String get envBlockedUnderWay => 'A switch is already under way.';
+
+  @override
+  String get envBlockedOverlap => 'The folder overlaps one that needs review.';
+
+  @override
+  String get envBlockedPolicy => 'The new folder has different host rules.';
+
+  @override
+  String get envBlockedMode =>
+      'The new folder does not offer this conversation\'s mode.';
+
+  @override
+  String get envBlockedTarget => 'The host cannot set up the new folder.';
+
+  @override
+  String get envBlockedOther => 'This switch is not possible right now.';
+
+  @override
+  String envPreviewUnobserved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count items from before cannot be proven stopped. You will be asked to confirm them.',
+      one:
+          '1 item from before cannot be proven stopped. You will be asked to confirm it.',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get scopeOccurrence => 'This one';
