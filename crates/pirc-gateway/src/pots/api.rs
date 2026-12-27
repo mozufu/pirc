@@ -979,7 +979,7 @@ async fn retire_pot(
 
 /// A deleted pot's session goes too; a node that cannot be reached leaves it
 /// marked as being deleted.
-async fn delete_pot_session(app: &AppState, owner: &str, session_id: &str) {
+pub(super) async fn delete_pot_session(app: &AppState, owner: &str, session_id: &str) {
     let session = match app.db.lock().get_session(session_id) {
         Ok(session) => session,
         Err(_) => return,

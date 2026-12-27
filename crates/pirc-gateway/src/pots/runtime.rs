@@ -292,13 +292,21 @@ async fn ensure_session(
     let session = start_session(app, &workspace, owner, &name, Some(pot_id), Some(&key))
         .await
         .map_err(|failure| failure.0)?;
-    {
-        let conn = app.db.lock();
-        conn.execute(
+    let saved = app
+        .db
+        .lock()
+        .execute(
             "UPDATE pot_runtime SET session_id=?1 WHERE pot_id=?2",
             params![session.id, pot_id],
         )
         .map_err(|e| e.to_string())?;
+    if saved == 0 {
+        // Deleted while the session was being made: nobody else knows of it.
+        super::api::delete_pot_session(app, owner, &session.id).await;
+        return Err("the pot was deleted".into());
+    }
+    {
+        let conn = app.db.lock();
         conn.execute(
             "UPDATE pot_wakes SET details_json=json_remove(details_json,'$.sessionKey')
              WHERE pot_id=?1 AND json_extract(details_json,'$.sessionKey') IS NOT NULL",

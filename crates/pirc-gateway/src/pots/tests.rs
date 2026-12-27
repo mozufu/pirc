@@ -3253,6 +3253,37 @@ mod runtime {
         assert_eq!(answered, 1);
     }
 
+    /// A pot deleted while its first session is made leaves no session.
+    #[tokio::test]
+    async fn a_session_made_for_a_pot_deleted_meanwhile_is_removed() {
+        let (app, _dir, fake, pot) = setup();
+        let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .id;
+        say_to_thread(&app, &thread, false);
+        let deleted = pot.clone();
+        on_request(&app, &fake, "/session-creations/", None, move |db| {
+            delete(db, &deleted);
+        });
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let requests = fake.requests.lock().unwrap();
+        assert!(requests.iter().any(|request| {
+            request.method == HttpMethod::Delete && request.url == "/api/sessions/remote-pot"
+        }));
+        assert!(!requests.iter().any(|r| r.url.ends_with("/deliver")));
+        let left: i64 = app
+            .db
+            .lock()
+            .query_row(
+                "SELECT count(*) FROM sessions s WHERE NOT EXISTS(
+                   SELECT 1 FROM session_deletions d WHERE d.session_id=s.id)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
     #[tokio::test]
     async fn wakes_carry_the_pots_model_and_thinking_only_when_they_change() {
         let (app, _dir, fake, pot) = setup();
