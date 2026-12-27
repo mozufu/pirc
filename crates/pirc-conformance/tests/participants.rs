@@ -245,7 +245,7 @@ fn publish(github: &FakeGithub, dir: &Path) {
         "url": format!("https://github.com/mozufu/pirc/releases/tag/v{TO}"),
         "apiVersion": 2, "nodeProtocol": pirc_protocol::NODE_PROTOCOL_VERSION,
         "schema": { "gateway": { "target": 1135, "from": [1135] },
-                    "node": { "target": 2104, "from": [2104] } },
+                    "node": { "target": 2105, "from": [2105] } },
         "rewrites": [], "chromiumMinimum": "131.0.6778.0",
         "assets": [{ "name": format!("{name}.tar.gz"), "platform": PLATFORM,
                      "sha256": digest, "size": data.len() }],
