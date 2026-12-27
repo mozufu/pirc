@@ -457,14 +457,19 @@ pub fn stop(
     }
     let now = now_ms();
     // Not delivered: nothing runs it, so it ends here.
-    let queued = conn.execute(
-        "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped',
-           stop_requested_at=?2
-         WHERE id=?1 AND state='queued'",
-        params![reply_id, now],
-    )?;
+    let queued = crate::db::atomic(conn, |conn| {
+        let queued = conn.execute(
+            "UPDATE pot_wakes SET state='settled',settled_at=?2,stop_state='stopped',
+               stop_requested_at=?2
+             WHERE id=?1 AND state='queued'",
+            params![reply_id, now],
+        )?;
+        if queued == 1 {
+            threads::post_stop_notice(conn, reply_id)?;
+        }
+        Ok(queued)
+    })?;
     if queued == 1 {
-        threads::post_stop_notice(conn, reply_id)?;
         return Ok((
             get(conn, owner, thread_id, reply_id)?,
             StopResult::Stopped,

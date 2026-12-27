@@ -918,12 +918,14 @@ async fn lost_session(
         if stopping {
             settle_stopped(&conn, wake_id)?;
         } else if confirmed {
-            conn.execute(
-                "UPDATE pot_wakes SET state='settled',settled_at=?2,error=?3
-                 WHERE id=?1 AND state='delivered'",
-                params![wake_id, now_ms(), "The pot's session is gone"],
-            )?;
-            super::threads::post_wake_failure(&conn, wake_id)?;
+            crate::db::atomic(&conn, |conn| {
+                conn.execute(
+                    "UPDATE pot_wakes SET state='settled',settled_at=?2,error=?3
+                     WHERE id=?1 AND state='delivered'",
+                    params![wake_id, now_ms(), "The pot's session is gone"],
+                )?;
+                super::threads::post_wake_failure(conn, wake_id)
+            })?;
         } else {
             not_run(&conn, wake_id)?;
         }
@@ -1077,9 +1079,11 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
     }
     // An unconfirmed delivery turned out to have arrived.
     let mut checked = false;
+    // What the round's end posted, told after it is saved.
+    let (mut posted, mut answered, mut push) = (false, false, None);
+    // The end of the round and the message it posts are saved together.
     let settled = stopped
-        || {
-            let conn = app.db.lock();
+        || crate::db::atomic(&app.db.lock(), |conn| {
             match progress {
                 Progress::Over {
                     answer,
@@ -1090,25 +1094,23 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                     "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=?3,error=?4 WHERE id=?1",
                     params![id, now_ms(), answer, failure_reason],
                 )?;
-                    if let Some(message) = super::threads::post_reply(&conn, &id)? {
-                        app.threads_changed(owner);
-                        app.causal_roots_changed(owner);
-                        if let Some(push) = reply_push(&conn, pot_id, &message)? {
-                            crate::push::notify(app, owner, push);
-                        }
-                    } else if super::threads::post_wake_failure(&conn, &id)?.is_some() {
+                    if let Some(message) = super::threads::post_reply(conn, &id)? {
+                        answered = true;
+                        posted = true;
+                        push = reply_push(conn, pot_id, &message)?;
+                    } else if super::threads::post_wake_failure(conn, &id)?.is_some() {
                         // A run that failed without an answer says so where the
                         // user wrote, instead of staying silent.
-                        app.threads_changed(owner);
+                        posted = true;
                     }
-                    true
+                    Ok(true)
                 }
                 Progress::Dropped => {
                     conn.execute(
                     "UPDATE pot_wakes SET state='failed',settled_at=?2,error='The pot stopped before it took the message' WHERE id=?1",
                     params![id, now_ms()],
                 )?;
-                    true
+                    Ok(true)
                 }
                 // Never seen in the session: the delivery outcome is unknown. It is
                 // not re-sent; after a while it is given up.
@@ -1117,7 +1119,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                         "UPDATE pot_wakes SET state='failed',settled_at=?2,error=?3 WHERE id=?1",
                         params![id, now_ms(), UNCONFIRMED],
                     )?;
-                    true
+                    Ok(true)
                 }
                 // Alive: its replies live on.
                 Progress::Queued | Progress::Working | Progress::Waiting(_) => {
@@ -1131,12 +1133,21 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                     {
                         checked = true;
                     }
-                    super::replies::renew(&conn, pot_id, now_ms())?;
-                    false
+                    super::replies::renew(conn, pot_id, now_ms())?;
+                    Ok(false)
                 }
-                Progress::Unknown | Progress::Gone => false,
+                Progress::Unknown | Progress::Gone => Ok(false),
             }
-        };
+        })?;
+    if posted {
+        app.threads_changed(owner);
+    }
+    if answered {
+        app.causal_roots_changed(owner);
+    }
+    if let Some(push) = push {
+        crate::push::notify(app, owner, push);
+    }
     if checked {
         super::replies::changed(app, &id);
     }

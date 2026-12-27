@@ -119,6 +119,21 @@ fn emit(
     if targets.is_empty() {
         return Ok(Vec::new());
     }
+    // The fact and its wakes are saved together: a fact recorded without
+    // them would be known and never delivered.
+    crate::db::atomic(conn, |conn| {
+        record(conn, fact, targets, text, details, zone)
+    })
+}
+
+fn record(
+    conn: &Connection,
+    fact: Fact,
+    targets: Vec<(String, bool)>,
+    text: impl Fn(&str) -> String,
+    details: Value,
+    zone: &str,
+) -> ApiResult<Vec<(String, String)>> {
     let id = new_id("obs");
     let inserted = conn.execute(
         "INSERT OR IGNORE INTO obs_events(id,owner_user,source_kind,source_ref,condition_key,occurrence_key,created_at)

@@ -832,6 +832,21 @@ pub fn post_user(
     all: bool,
     zone: &str,
 ) -> ApiResult<Posted> {
+    // The message and the wakes it causes are saved together.
+    crate::db::atomic(conn, |conn| {
+        save_user_post(conn, owner, thread_id, body, mentions, all, zone)
+    })
+}
+
+fn save_user_post(
+    conn: &Connection,
+    owner: &str,
+    thread_id: &str,
+    body: &str,
+    mentions: Vec<String>,
+    all: bool,
+    zone: &str,
+) -> ApiResult<Posted> {
     let thread = get(conn, owner, thread_id)?;
     if thread.kind == "pot_dm" {
         return Err(ApiError::new(

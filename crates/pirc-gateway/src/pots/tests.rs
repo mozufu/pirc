@@ -3046,6 +3046,59 @@ mod runtime {
         assert!(missed.contains("Water the plants"), "{missed}");
     }
 
+    /// The end of a round and the answer it posts are saved together: when
+    /// the second write fails, the next look (after a restart) does both.
+    #[tokio::test]
+    async fn an_answer_is_not_lost_when_posting_it_fails() {
+        let (app, _dir, fake, pot) = setup();
+        let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .id;
+        let fail = "CREATE TEMP TRIGGER stopped BEFORE INSERT ON messages
+                    BEGIN SELECT RAISE(ABORT, 'stopped'); END";
+        let say = || {
+            crate::pots::threads::post_user(
+                &app.db.lock(),
+                "alice",
+                &thread,
+                "Ship it",
+                Vec::new(),
+                false,
+                "UTC",
+            )
+        };
+        let count = |sql: &str| -> i64 { app.db.lock().query_row(sql, [], |r| r.get(0)).unwrap() };
+
+        // The user's message is not saved without the wake it causes.
+        app.db
+            .lock()
+            .execute_batch(
+                "CREATE TEMP TRIGGER stopped BEFORE INSERT ON pot_wakes
+                 BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+            )
+            .unwrap();
+        assert!(say().is_err());
+        assert_eq!(count("SELECT count(*) FROM messages"), 0);
+        app.db.lock().execute_batch("DROP TRIGGER stopped").unwrap();
+
+        say().unwrap();
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        app.db.lock().execute_batch(fail).unwrap();
+        assert!(runtime::check(&app, "alice", &pot).await.is_err());
+        app.db.lock().execute_batch("DROP TRIGGER stopped").unwrap();
+
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(
+            count("SELECT count(*) FROM messages WHERE author_kind='pot'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM pot_wakes WHERE state='settled'"),
+            1
+        );
+    }
+
     #[tokio::test]
     async fn wakes_carry_the_pots_model_and_thinking_only_when_they_change() {
         let (app, _dir, fake, pot) = setup();
@@ -6321,6 +6374,24 @@ mod observe {
             |r| r.get(0),
         )
         .unwrap()
+    }
+
+    /// A fact whose wakes could not be saved is not recorded as known.
+    #[test]
+    fn a_fact_is_recorded_only_with_its_wakes() {
+        let (db, lead, _other, session) = setup();
+        let conn = db.lock();
+        let emit =
+            || observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC");
+        conn.execute_batch(
+            "CREATE TEMP TRIGGER stopped BEFORE INSERT ON pot_wakes
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+        )
+        .unwrap();
+        assert!(emit().is_err());
+        conn.execute_batch("DROP TRIGGER stopped").unwrap();
+        assert_eq!(emit().unwrap().len(), 2);
+        assert!(!event_of(&conn, &lead).is_empty());
     }
 
     #[test]
