@@ -1010,6 +1010,26 @@ fn edit(conn: &Connection, event: &Event, spec: &Spec, scope: &str, at: Option<&
     .unwrap()
 }
 
+/// `(start, title)` of every occurrence from 20 October to 1 November.
+fn days(conn: &Connection) -> Vec<(String, String)> {
+    let found = range(conn, "2026-10-20T00:00:00Z", "2026-11-01T00:00:00Z");
+    found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["start"].as_str().unwrap().to_owned(),
+                item["title"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn at(day: u32, time: &str, title: &str) -> (String, String) {
+    (format!("2026-10-{day}T{time}"), title.to_owned())
+}
+
 #[test]
 fn every_item_carries_the_start_and_end_of_its_own_occurrence() {
     let db = Db::memory();
@@ -1030,24 +1050,68 @@ fn every_item_carries_the_start_and_end_of_its_own_occurrence() {
     assert_eq!(own[2], ("2026-10-23T15:00", "2026-10-23T16:30"));
 }
 
-/// `(start, title)` of every occurrence from 20 October to 1 November.
-fn days(conn: &Connection) -> Vec<(String, String)> {
-    let found = range(conn, "2026-10-20T00:00:00Z", "2026-11-01T00:00:00Z");
-    found["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| {
-            (
-                item["start"].as_str().unwrap().to_owned(),
-                item["title"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect()
+#[test]
+fn a_moved_occurrence_takes_what_an_edit_of_the_series_changes() {
+    for scope in ["series", "following"] {
+        let db = Db::memory();
+        let c = db.lock();
+        let event = create(&c, "alice", "k", &daily("2026-10-21", Some(4)), 0).unwrap();
+        let mut moved = daily("2026-10-23", None);
+        moved.start = "2026-10-23T15:00".into();
+        moved.end = "2026-10-23T16:00".into();
+        edit(&c, &event, &moved, "occurrence", Some("2026-10-23T09:00"));
+        // Only the title changes; the series keeps its time.
+        let split = (scope == "following").then_some("2026-10-22T09:00");
+        let mut renamed = daily(
+            if split.is_some() {
+                "2026-10-22"
+            } else {
+                "2026-10-21"
+            },
+            Some(4),
+        );
+        renamed.title = "Renamed".into();
+        edit(&c, &event, &renamed, scope, split);
+        let first = if split.is_some() {
+            "Calendar test"
+        } else {
+            "Renamed"
+        };
+        assert_eq!(
+            days(&c),
+            [
+                at(21, "09:00", first),
+                at(22, "09:00", "Renamed"),
+                at(23, "15:00", "Renamed"),
+                at(24, "09:00", "Renamed"),
+            ],
+            "{scope}"
+        );
+    }
 }
 
-fn at(day: u32, time: &str, title: &str) -> (String, String) {
-    (format!("2026-10-{day}T{time}"), title.to_owned())
+#[test]
+fn a_new_time_for_this_and_following_reaches_the_changed_occurrence() {
+    let db = Db::memory();
+    let c = db.lock();
+    let event = create(&c, "alice", "k", &daily("2026-10-21", Some(4)), 0).unwrap();
+    let mut moved = daily("2026-10-23", None);
+    moved.start = "2026-10-23T15:00".into();
+    moved.end = "2026-10-23T16:00".into();
+    edit(&c, &event, &moved, "occurrence", Some("2026-10-23T09:00"));
+    let mut later = daily("2026-10-22", Some(4));
+    later.start = "2026-10-22T11:00".into();
+    later.end = "2026-10-22T12:00".into();
+    edit(&c, &event, &later, "following", Some("2026-10-22T09:00"));
+    assert_eq!(
+        days(&c),
+        [
+            at(21, "09:00", "Calendar test"),
+            at(22, "11:00", "Calendar test"),
+            at(23, "11:00", "Calendar test"),
+            at(24, "11:00", "Calendar test"),
+        ]
+    );
 }
 
 #[test]

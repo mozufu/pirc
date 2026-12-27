@@ -281,6 +281,65 @@ fn kept_cut(
     )))
 }
 
+/// Gives an occurrence that was changed by itself what an edit of its series
+/// changes: the fields that differ between `before` (the series as it would
+/// show this occurrence's regular content) and `after`. `regular` is the
+/// start the rule gives it. Returns whether its times changed.
+fn carry_changes(
+    own: &mut Spec,
+    before: &Spec,
+    after: &Spec,
+    regular: chrono::NaiveDateTime,
+) -> ApiResult<bool> {
+    if before.title != after.title {
+        own.title.clone_from(&after.title);
+    }
+    if before.description != after.description {
+        own.description.clone_from(&after.description);
+    }
+    if before.location != after.location {
+        own.location.clone_from(&after.location);
+    }
+    if before.reminder_minutes != after.reminder_minutes {
+        own.reminder_minutes.clone_from(&after.reminder_minutes);
+    }
+    let length = |spec: &Spec| -> ApiResult<chrono::Duration> {
+        Ok(recurrence::local(&spec.end, spec.all_day)?
+            - recurrence::local(&spec.start, spec.all_day)?)
+    };
+    let moved = before.start != after.start
+        || before.timezone != after.timezone
+        || before.all_day != after.all_day;
+    if moved {
+        own.all_day = after.all_day;
+        own.timezone.clone_from(&after.timezone);
+        own.start = recurrence::key(regular, after.all_day);
+        own.end = recurrence::key(regular + length(after)?, after.all_day);
+    } else if length(before)? != length(after)? && own.all_day == after.all_day {
+        let start = recurrence::local(&own.start, own.all_day)?;
+        own.end = recurrence::key(start + length(after)?, own.all_day);
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// The changed occurrences of a series, without the cancelled ones.
+fn changed_occurrences(conn: &Connection, id: &str) -> ApiResult<Vec<(String, Spec)>> {
+    conn.prepare(
+        "SELECT original_start,spec_json FROM calendar_exceptions WHERE event_id=? AND cancelled=0",
+    )?
+    .query_map([id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?
+    .map(|row| {
+        let (key, spec) = row?;
+        let spec = serde_json::from_str(&spec).map_err(|_| ApiError::internal())?;
+        Ok((key, spec))
+    })
+    .collect()
+}
+
 fn erase(conn: &Connection, id: &str, now: i64) -> ApiResult<()> {
     // Keep only the request identity/hash so a delayed create cannot resurrect
     // a deleted event. The event body and overrides no longer need retention.
@@ -359,6 +418,12 @@ pub fn update(
                 conn.execute("UPDATE calendar_events SET spec_json=?,end_before=?,revision=revision+1,updated_at=? WHERE id=?",params![serde_json::to_string(spec).map_err(|_|ApiError::internal())?,cut,now,id])?;
                 if changed_rule {
                     conn.execute("DELETE FROM calendar_exceptions WHERE event_id=?", [id])?;
+                } else {
+                    for (key, mut own) in changed_occurrences(conn, id)? {
+                        let regular = recurrence::local(&key, current.spec.all_day)?;
+                        carry_changes(&mut own, &current.spec, spec, regular)?;
+                        exception(conn, id, &key, Some(&own))?;
+                    }
                 }
                 if time_changed(&current.spec, spec) || current.spec.recurrence != spec.recurrence {
                     conn.execute(
@@ -428,6 +493,17 @@ pub fn update(
                         params![cut, next.id],
                     )?;
                 }
+                // What the split occurrence regularly is, to tell what changed.
+                let mut regular = current.spec.clone();
+                regular.start.clone_from(&key);
+                regular.end = recurrence::key(
+                    local
+                        + (recurrence::local(&current.spec.end, current.spec.all_day)?
+                            - recurrence::local(&current.spec.start, current.spec.all_day)?),
+                    current.spec.all_day,
+                );
+                let mut own: std::collections::HashMap<String, Spec> =
+                    changed_occurrences(conn, id)?.into_iter().collect();
                 // Carry surviving single-occurrence edits/cancellations into
                 // the new series, anchored relative to the split occurrence.
                 let shift = recurrence::local(&changed.start, changed.all_day)? - local;
@@ -440,6 +516,10 @@ pub fn update(
                     if recurrence::includes(&changed, candidate)? {
                         let moved_key = recurrence::key(candidate, changed.all_day);
                         conn.execute("UPDATE calendar_exceptions SET event_id=?,original_start=? WHERE event_id=? AND original_start=?",params![next.id,moved_key,id,old])?;
+                        if let Some(mut spec_of_one) = own.remove(&old) {
+                            carry_changes(&mut spec_of_one, &regular, spec, candidate)?;
+                            exception(conn, &next.id, &moved_key, Some(&spec_of_one))?;
+                        }
                     }
                 }
                 truncate(conn, &current, &key, local, now)?;
