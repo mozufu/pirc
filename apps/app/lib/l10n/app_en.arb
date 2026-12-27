@@ -1490,6 +1490,7 @@
   "composerTransitioning": "Switching hosts. Your draft is kept.",
   "envFolders": "Folders and their rights",
   "envRead": "Read",
+  "envReadAroundWorkspace": "Read. The workspace inside stays writable.",
   "envWrite": "Read and write",
   "envDeny": "No access",
   "envRevoke": "Remove",

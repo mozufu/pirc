@@ -414,6 +414,63 @@ async fn confines_the_agent_to_the_session_policy() {
     );
 }
 
+/// A read-only folder around the workspace opens reads and leaves the
+/// workspace writable; one inside the workspace still closes writes there.
+#[tokio::test]
+async fn a_read_only_parent_grant_leaves_the_workspace_writable() {
+    let Some(f) = fixture("read-parent") else {
+        return;
+    };
+    let w = path(&f.root, "workspace");
+    fs::create_dir_all(format!("{w}/vendor")).unwrap();
+    let grant = |path: PathBuf| pirc_node::grants::FolderGrant {
+        grant_id: "g".to_owned(),
+        path,
+        access: pirc_node::grants::Access::Read,
+        created_at: 1,
+    };
+    let session_dir = f.config.sessions_dir.join("pi_grant");
+    fs::create_dir_all(&session_dir).unwrap();
+    let prepared = f
+        .sandbox
+        .prepare(PrepareInput {
+            grants: vec![
+                grant(f.root.clone()),
+                grant(f.root.join("workspace/vendor")),
+            ],
+            session_id: "pi_grant".to_owned(),
+            workspace_root: f.root.join("workspace"),
+            session_dir,
+            inference_socket: None,
+            protected_paths: Vec::new(),
+            workspace_memory_file: None,
+            recovery: None,
+            network_scope: Default::default(),
+            command_domains: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let script = format!(
+        "echo x > {w}/new.txt || exit 1; echo x > {w}/vendor/x && exit 2; \
+         echo x > {outside}/x && exit 3; cat {state}/secret && exit 4; exit 0",
+        outside = path(&f.root, "outside"),
+        state = path(&f.root, "state"),
+    );
+    let mut command = prepared.command().unwrap();
+    command
+        .args(["-c", &script])
+        .envs(prepared.env.iter().map(|(k, v)| (k, v)))
+        .current_dir(&w)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let status = tokio::time::timeout(Duration::from_secs(30), command.status())
+        .await
+        .unwrap()
+        .unwrap();
+    prepared.cleanup();
+    assert_eq!(status.code(), Some(0));
+}
+
 #[tokio::test]
 async fn passes_stdio_through_untouched() {
     let Some(f) = fixture("stdio") else {

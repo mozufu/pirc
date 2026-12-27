@@ -2490,6 +2490,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get envRead => '唯讀';
 
   @override
+  String get envReadAroundWorkspace => '唯讀。裡面的工作區仍可寫入。';
+
+  @override
   String get envWrite => '讀寫';
 
   @override

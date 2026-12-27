@@ -306,6 +306,8 @@ class _WorkspaceSheet extends ConsumerWidget {
                 subtitle: Text(switch (g['effective']) {
                   'write' => l10n.envWrite,
                   'deny' => l10n.envDeny,
+                  _ when g['workspaceStaysWritable'] == true =>
+                    l10n.envReadAroundWorkspace,
                   _ => l10n.envRead,
                 }),
                 trailing: controls

@@ -526,6 +526,11 @@ pub fn session(
         let path = text(&grant.path);
         match grant.access {
             crate::grants::Access::Write => policy_input.allowed_paths.push(path),
+            // Around the workspace, a read-only folder only opens reads: it
+            // never takes away writes that something else allows.
+            crate::grants::Access::Read if grant.contains_workspace(Path::new(&root)) => {
+                policy_input.config.filesystem.allow_read.push(path)
+            }
             crate::grants::Access::Read => policy_input.read_only_dirs.push(path),
             crate::grants::Access::Deny => {
                 policy_input.config.filesystem.deny_read.push(path.clone());
@@ -876,6 +881,56 @@ mod tests {
             "{:?}",
             policy.paths.deny_write
         );
+        Session::remove_tmp(&tmp);
+    }
+
+    #[test]
+    fn a_read_only_parent_leaves_the_workspace_writable() {
+        use crate::grants::Access::Read;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (config, env) = test_support::node(&root, &[]);
+        let node_tmp = NodeTmp::new(&config, &env);
+        let workspace = root.join("projects/workspace");
+        let inside = workspace.join("vendor");
+        std::fs::create_dir_all(&inside).unwrap();
+        let grant = |path: &Path| crate::grants::FolderGrant {
+            grant_id: "g".into(),
+            path: path.to_path_buf(),
+            access: Read,
+            created_at: 1,
+        };
+        let input = PrepareInput {
+            grants: vec![grant(&root.join("projects")), grant(&inside)],
+            recovery: None,
+            network_scope: Default::default(),
+            command_domains: Vec::new(),
+            session_id: "s".into(),
+            workspace_root: workspace.clone(),
+            session_dir: root.join("state/sessions/s"),
+            inference_socket: None,
+            protected_paths: Vec::new(),
+            workspace_memory_file: None,
+        };
+        let Session { tmp, policy, .. } = session(&config, &env, &node_tmp, &input).unwrap();
+        let text = |path: &Path| path.display().to_string();
+        assert!(policy.paths.allow_write.contains(&text(&workspace)));
+        assert!(
+            !policy
+                .paths
+                .deny_write
+                .contains(&text(&root.join("projects"))),
+            "{:?}",
+            policy.paths.deny_write
+        );
+        assert!(
+            policy
+                .paths
+                .allow_read
+                .contains(&text(&root.join("projects")))
+        );
+        // A read-only folder inside the workspace keeps its meaning.
+        assert!(policy.paths.deny_write.contains(&text(&inside)));
         Session::remove_tmp(&tmp);
     }
 

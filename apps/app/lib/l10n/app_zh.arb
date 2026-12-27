@@ -772,6 +772,7 @@
   "composerTransitioning": "切換主機中，草稿已保留。",
   "envFolders": "資料夾與權限",
   "envRead": "唯讀",
+  "envReadAroundWorkspace": "唯讀。裡面的工作區仍可寫入。",
   "envWrite": "讀寫",
   "envDeny": "不可存取",
   "envRevoke": "移除",

@@ -2625,6 +2625,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get envRead => 'Read';
 
   @override
+  String get envReadAroundWorkspace =>
+      'Read. The workspace inside stays writable.';
+
+  @override
   String get envWrite => 'Read and write';
 
   @override

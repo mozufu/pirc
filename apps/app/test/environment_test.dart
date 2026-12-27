@@ -176,6 +176,33 @@ void main() {
     expect(find.text('Switch host…'), findsOneWidget);
   });
 
+  appTest('a read-only folder around the workspace says it stays writable', (
+    tester,
+  ) async {
+    final e = _Env();
+    e.gateway.json['GET $_base/grants'] = (_) => {
+      'grantsEnabled': true,
+      'effectiveAccess': {
+        'grants': [
+          {
+            'grantId': 'g2',
+            'path': '/home',
+            'access': 'read',
+            'effective': 'read',
+            'workspaceStaysWritable': true,
+          },
+        ],
+      },
+    };
+    await _open(tester, env: e);
+    await tester.tap(find.byKey(const Key('environment-line')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Read. The workspace inside stays writable.'),
+      findsOneWidget,
+    );
+  });
+
   appTest('grant access select cancels without saving, returns focus and '
       'sends once', (tester) async {
     final e = await _open(tester);

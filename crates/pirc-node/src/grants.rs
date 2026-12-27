@@ -91,6 +91,13 @@ pub(crate) fn require_no_deny(db: &Connection, session: &str) -> ApiResult<()> {
     }
     Ok(())
 }
+impl FolderGrant {
+    /// Whether the workspace at `root` (resolved) lies strictly inside this
+    /// folder.
+    pub(crate) fn contains_workspace(&self, root: &Path) -> bool {
+        root != self.path && root.starts_with(&self.path)
+    }
+}
 /// What each grant actually allows, with honest disclosures (C6).
 pub(crate) fn effective(grants: &[FolderGrant]) -> Value {
     let denied_by = |path: &Path| {
@@ -211,6 +218,29 @@ async fn fence(node: &Node, session: &str) -> Value {
 fn access_view(node: &Node, db: &Connection, session: &str) -> ApiResult<Value> {
     let grants = active(db, session)?;
     let mut view = effective(&grants);
+    // A read-only folder around the workspace does not take the workspace's
+    // own write access away; say so beside it.
+    let workspace_id: String = db.query_row(
+        "SELECT workspace_id FROM sessions WHERE id=?1",
+        [session],
+        |r| r.get(0),
+    )?;
+    let workspace = db.get_workspace(&workspace_id)?;
+    let root = std::fs::canonicalize(&workspace.canonical_path).ok();
+    for (entry, grant) in view["grants"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .zip(&grants)
+    {
+        if grant.access == Access::Read
+            && root
+                .as_deref()
+                .is_some_and(|root| grant.contains_workspace(root))
+        {
+            entry["workspaceStaysWritable"] = json!(true);
+        }
+    }
     if grants.iter().any(|g| g.access == Access::Deny) {
         let evaluation =
             crate::execution_fences::revocation::evaluate(node, db, session, "released")?;

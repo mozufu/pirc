@@ -4592,6 +4592,12 @@ abstract class AppLocalizations {
   /// **'Read'**
   String get envRead;
 
+  /// No description provided for @envReadAroundWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Read. The workspace inside stays writable.'**
+  String get envReadAroundWorkspace;
+
   /// No description provided for @envWrite.
   ///
   /// In en, this message translates to:
