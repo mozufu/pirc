@@ -473,3 +473,44 @@ async fn a_stop_ends_a_running_tool_hook_at_once() {
             .await;
     }
 }
+
+/// A queued message taken to open the run after a failed one is still in the
+/// stop's answer while its `beforePrompt` hook runs.
+#[tokio::test]
+async fn a_stop_finds_a_queued_message_that_is_being_admitted() {
+    for queue in ["steer", "follow_up"] {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let workspace = dir.path().join("workspace");
+                std::fs::create_dir_all(&workspace).unwrap();
+                let mut config =
+                    crate::tools::testing::config(&workspace.display().to_string(), json!({}));
+                config.hooks.before_prompt.push(crate::config::HookConfig {
+                    command: "if grep -q second; then touch holding; sleep 60; fi".to_owned(),
+                    matcher: None,
+                    timeout_ms: 90_000,
+                });
+                let run = ScriptedRun::new(vec![(vec![reply_text("no")], StopReason::Error)]);
+                let agent = run.agent(dir.path(), config);
+                agent.prompt("first".to_owned(), Vec::new()).unwrap();
+                if queue == "steer" {
+                    agent.steer("second".to_owned(), Vec::new()).unwrap();
+                } else {
+                    agent.follow_up("second".to_owned(), Vec::new()).unwrap();
+                }
+                let holding = workspace.join("holding");
+                until("the hook", || holding.exists()).await;
+                let cleared = agent.clear_queue();
+                agent.abort();
+                agent.idle().await;
+                let texts = [&cleared["steering"], &cleared["followUp"]]
+                    .iter()
+                    .flat_map(|list| list.as_array().unwrap().clone())
+                    .collect::<Vec<_>>();
+                assert_eq!(texts, [json!("second")], "{queue}");
+                assert!(!history(&agent).contains("second"), "{queue}");
+            })
+            .await;
+    }
+}
