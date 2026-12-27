@@ -1689,6 +1689,56 @@ async fn a_user_stop_records_interrupted_when_the_agent_settles_before_the_abort
 }
 
 #[tokio::test]
+async fn a_stopped_run_is_interrupted_in_either_order_of_the_agents_answers() {
+    for settles_first in [true, false] {
+        let f = Fixture::new().await;
+        let (runner, mut lines) = register(&f);
+        let lease = f
+            .node
+            .db
+            .lock()
+            .acquire_lease(&f.current, "phone", false, 60_000)
+            .unwrap();
+        start_run(&f, &runner);
+        receive(&f, "stop", &CommandPayload::Stop);
+        let stop = {
+            let node = f.node.clone();
+            let session = f.current.clone();
+            tokio::spawn(async move {
+                node.runners
+                    .dispatch(
+                        &session,
+                        "stop",
+                        &CommandPayload::Stop,
+                        "alice",
+                        ("phone", lease.generation),
+                    )
+                    .await
+            })
+        };
+        let clear = next(&mut lines).await;
+        if settles_first {
+            finish_turn(&runner, "stop");
+        }
+        answer(&runner, &clear, json!({"success": true}));
+        let abort = next(&mut lines).await;
+        if !settles_first {
+            finish_turn(&runner, "stop");
+        }
+        answer(&runner, &abort, json!({"success": true}));
+        stop.await.unwrap().unwrap();
+        let latest = f.node.db.lock().latest_run(&f.current).unwrap().unwrap();
+        assert_eq!(
+            latest.status,
+            RunStatus::Interrupted,
+            "settles first: {settles_first}"
+        );
+        runner.exit(Some(0), None);
+        f.node.close().await;
+    }
+}
+
+#[tokio::test]
 async fn a_run_that_settles_without_a_stop_still_succeeds() {
     let f = Fixture::new().await;
     let (runner, _lines) = register(&f);

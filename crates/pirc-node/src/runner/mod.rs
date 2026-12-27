@@ -1089,18 +1089,21 @@ impl RunnerManager {
                 let _host_stop = node.host_commands.stop(session_id);
                 runner.cancel_sandbox_requests();
                 let mut cleared = None;
+                // Marked before the agent hears of it: however its events and
+                // answers are ordered from here, the run ends `interrupted`.
+                runner.mark_run_stopped();
                 let attempted = tokio::time::timeout_at(deadline, async {
                     let mut clear = Map::new();
                     clear.insert("type".into(), json!("clear_queue"));
                     let answered = runner.request(clear).await?;
                     if !truthy(answered.get("success")) {
+                        runner.unmark_run_stopped();
                         return Err(Failure::Other(error_text(
                             &answered,
                             "clear_queue rejected",
                         )));
                     }
                     cleared = answered.get("data").cloned();
-                    runner.mark_run_stopped();
                     let mut abort = Map::new();
                     abort.insert("type".into(), json!("abort"));
                     Ok(runner.request(abort).await?)

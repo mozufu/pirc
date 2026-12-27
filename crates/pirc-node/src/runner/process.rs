@@ -546,6 +546,11 @@ impl Runner {
         }
     }
 
+    /// The stop did not happen: the agent refused it.
+    pub(super) fn unmark_run_stopped(&self) {
+        self.lock().stopped_run = None;
+    }
+
     /// Settle a queued slash-command run that was stopped while waiting for
     /// its scheduled continuation: no second completion event will arrive.
     /// A run still awaiting its command completion keeps its mapping and is
