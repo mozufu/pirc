@@ -1394,6 +1394,7 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
     let session = {
         let db = node.db.lock();
         let session = db.get_session(session_id)?;
+        crate::transcript::require(&*db, &session)?;
         db.set_runner_state(session_id, RunnerState::Starting)?;
         session
     };

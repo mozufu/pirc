@@ -508,6 +508,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/sessions/{id}/read", post(routes::read_session))
         .route("/api/sessions/{id}/snapshot", get(routes::snapshot))
         .route(
+            "/api/sessions/{id}/transcript",
+            post(routes::new_transcript),
+        )
+        .route(
             "/api/sessions/{id}/environment",
             get(crate::conversation_bindings::policies::get_environment),
         )
@@ -609,6 +613,7 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("PATCH", "/api/sessions/{id}"),
     ("POST", "/api/sessions/{id}/read"),
     ("GET", "/api/sessions/{id}/snapshot"),
+    ("POST", "/api/sessions/{id}/transcript"),
     ("GET", "/api/sessions/{id}/environment"),
     (
         "POST",

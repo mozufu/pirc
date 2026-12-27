@@ -454,6 +454,14 @@
   "sessionDeleted": "This work was deleted.",
   "sessionFailed": "This work could not be loaded.",
   "partialOutputLost": "Some output was lost while reconnecting.",
+  "transcriptMissing": "The transcript of this conversation is missing: {path}. Nothing is written until you continue.",
+  "@transcriptMissing": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "transcriptContinue": "Continue without the history",
+  "transcriptContinueFailed": "Could not continue. Try again.",
   "controlledElsewhere": "Controlled by another device",
   "controlledByName": "Controlled by {name}",
   "@controlledByName": {

@@ -753,6 +753,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get partialOutputLost => '重新連線時遺失了部分輸出。';
 
   @override
+  String transcriptMissing(String path) {
+    return '這段對話的紀錄檔不見了：$path。在你選擇繼續之前，不會寫入任何內容。';
+  }
+
+  @override
+  String get transcriptContinue => '不帶舊紀錄繼續';
+
+  @override
+  String get transcriptContinueFailed => '無法繼續，請再試一次。';
+
+  @override
   String get controlledElsewhere => '由另一台裝置控制中';
 
   @override

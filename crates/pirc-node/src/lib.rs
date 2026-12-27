@@ -94,6 +94,7 @@ pub mod streams;
 pub mod terminals;
 #[cfg(test)]
 mod test_support;
+mod transcript;
 pub mod upload_origins;
 pub mod util;
 pub mod write_broker;

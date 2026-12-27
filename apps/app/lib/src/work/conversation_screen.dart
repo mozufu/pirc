@@ -135,6 +135,8 @@ class ConversationScreen extends ConsumerWidget {
         children: [
           if (view.continuedOn case final name?) _ContinuedNotice(name: name),
           ?banner,
+          if (view.transcriptMissing case final path?)
+            _TranscriptMissingNotice(sessionId: sessionId, path: path),
           if (view.partialOutputLost)
             Padding(
               padding: const EdgeInsets.all(PircSpacing.stackSm),
@@ -165,6 +167,7 @@ Object _conversationChrome(SessionView view) {
     view.lease,
     view.events,
     view.partialOutputLost,
+    view.transcriptMissing,
     view.deleted,
     view.panels,
     view.continuedOn,
@@ -292,6 +295,48 @@ class _Title extends ConsumerWidget {
 
 /// Another client took control: a quiet notice, not a read-only state. The
 /// composer stays usable and its next send takes control back.
+class _TranscriptMissingNotice extends ConsumerWidget {
+  const _TranscriptMissingNotice({required this.sessionId, required this.path});
+  final String sessionId;
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    return Material(
+      color: colors['surface.subtle'],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.gutterPhone,
+          vertical: PircSpacing.stackSm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.transcriptMissing(path),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: PircSpacing.stackSm),
+            OutlinedButton(
+              onPressed: () async {
+                final done = await ref
+                    .read(sessionControllerProvider(sessionId).notifier)
+                    .continueWithoutTranscript();
+                if (!done && context.mounted) {
+                  showPircToast(context, l10n.transcriptContinueFailed);
+                }
+              },
+              child: Text(l10n.transcriptContinue),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ContinuedNotice extends StatelessWidget {
   const _ContinuedNotice({required this.name});
   final String name;

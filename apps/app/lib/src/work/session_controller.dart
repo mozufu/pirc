@@ -47,6 +47,7 @@ class SessionView {
     this.lease,
     this.events = EventConnectionState.idle,
     this.partialOutputLost = false,
+    this.transcriptMissing,
     this.deleted = false,
     this.panels = const {},
     this.continuedOn,
@@ -61,6 +62,9 @@ class SessionView {
   final ControlLease? lease;
   final EventConnectionState events;
   final bool partialOutputLost;
+
+  /// Where the missing transcript was; null when the history is there.
+  final String? transcriptMissing;
 
   /// The session was deleted elsewhere.
   final bool deleted;
@@ -82,6 +86,8 @@ class SessionView {
     bool clearLease = false,
     EventConnectionState? events,
     bool? partialOutputLost,
+    String? transcriptMissing,
+    bool clearTranscriptMissing = false,
     bool? deleted,
     Map<String, int>? panels,
     String? continuedOn,
@@ -93,6 +99,9 @@ class SessionView {
     lease: clearLease ? null : lease ?? this.lease,
     events: events ?? this.events,
     partialOutputLost: partialOutputLost ?? this.partialOutputLost,
+    transcriptMissing: clearTranscriptMissing
+        ? null
+        : transcriptMissing ?? this.transcriptMissing,
     deleted: deleted ?? this.deleted,
     panels: panels ?? this.panels,
     continuedOn: clearContinuedOn ? null : continuedOn ?? this.continuedOn,
@@ -277,6 +286,8 @@ class SessionController extends Notifier<SessionView> {
       state = _view.copyWith(
         state: snapshotState(raw),
         partialOutputLost: snapshot.partialOutputLost,
+        transcriptMissing: snapshot.transcriptMissing,
+        clearTranscriptMissing: snapshot.transcriptMissing == null,
       );
       return snapshot;
     } on PircException catch (error) {
@@ -309,6 +320,24 @@ class SessionController extends Notifier<SessionView> {
     final connection = _connection;
     if (connection == null) return;
     await _runRefresh(generation: _generation, open: _stream == null);
+  }
+
+  /// The user goes on without the missing transcript
+  /// ([SessionView.transcriptMissing]); false when the host could not.
+  Future<bool> continueWithoutTranscript() async {
+    final connection = _connection;
+    if (connection == null) return false;
+    try {
+      await connection.api.post(
+        '/api/sessions/${Uri.encodeComponent(sessionId)}/transcript',
+        const <String, Object?>{},
+      );
+    } on PircException catch (error) {
+      ref.read(connectionProvider.notifier).report(error);
+      return false;
+    }
+    await reload();
+    return true;
   }
 
   /// A hint or verification event only prompts a read of an already open

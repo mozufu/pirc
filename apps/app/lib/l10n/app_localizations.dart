@@ -1448,6 +1448,24 @@ abstract class AppLocalizations {
   /// **'Some output was lost while reconnecting.'**
   String get partialOutputLost;
 
+  /// No description provided for @transcriptMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The transcript of this conversation is missing: {path}. Nothing is written until you continue.'**
+  String transcriptMissing(String path);
+
+  /// No description provided for @transcriptContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue without the history'**
+  String get transcriptContinue;
+
+  /// No description provided for @transcriptContinueFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not continue. Try again.'**
+  String get transcriptContinueFailed;
+
   /// No description provided for @controlledElsewhere.
   ///
   /// In en, this message translates to:

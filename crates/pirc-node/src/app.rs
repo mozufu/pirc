@@ -156,6 +156,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         }),
         patch("/api/sessions/:id", rename_session),
         get("/api/sessions/:id/snapshot", snapshot),
+        post("/api/sessions/:id/transcript", new_transcript),
         post("/api/sessions/:id/deliver", deliver),
         post("/api/sessions/:id/pot-work", crate::pot_gate::record_route),
         post("/api/sessions/:id/pot", crate::pot_browser::record_route),
@@ -949,6 +950,23 @@ async fn project_trust(node: Node, request: Request) -> ApiResult<Response> {
     ))
 }
 
+/// Go on without a missing transcript (crate::transcript): the next agent
+/// starts with an empty one. Nothing changes when the file is there.
+async fn new_transcript(node: Node, request: Request) -> ApiResult<Response> {
+    let session = claim_mutable(&node, &request)?;
+    // A live agent holds the old history; the next one reads the new file.
+    node.runners.stop_session(&session.id).await?;
+    let db = node.db.lock();
+    let session = db.get_session(&session.id)?;
+    if crate::transcript::missing(&*db, &session)?.is_some() {
+        let workspace = db.get_workspace(&session.workspace_id)?;
+        let mode = node.workspace_mode(&workspace)?;
+        let root = chat::session_root(&workspace, &session.id, &mode)?;
+        crate::transcript::start_anew(&session, &root.to_string_lossy())?;
+    }
+    Ok(Response::json(json!({ "ok": true })))
+}
+
 async fn rename_session(node: Node, request: Request) -> ApiResult<Response> {
     let session = claim_mutable(&node, &request)?;
     let name = string(object(request.json())?, "name", true, 1, 200)?;
@@ -1057,7 +1075,8 @@ async fn snapshot(node: Node, request: Request) -> ApiResult<Response> {
     if agent.is_none() {
         agent = next_agent_settings(&node, &session, &branch);
     }
-    Ok(Response::json(json!({
+    let transcript_missing = crate::transcript::missing(&*node.db.lock(), &claimed)?;
+    let mut body = json!({
         "session": session,
         "history": history,
         "partialMessage": state.partial_message,
@@ -1072,7 +1091,11 @@ async fn snapshot(node: Node, request: Request) -> ApiResult<Response> {
         "watermark": watermark,
         "partialOutputLost": session.partial_output_lost,
         "sandbox": sandbox,
-    })))
+    });
+    if let Some(file) = transcript_missing {
+        body["transcriptMissing"] = json!(file.to_string_lossy());
+    }
+    Ok(Response::json(body))
 }
 
 /// `sessionSettings(branch, loadAgentConfig(root, models))`, or `None` for

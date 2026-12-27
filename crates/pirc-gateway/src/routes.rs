@@ -794,6 +794,27 @@ pub async fn read_session(
     Ok(ok(json!({ "session": session })))
 }
 
+/// Go on without a conversation's missing transcript (`transcriptMissing` of
+/// its snapshot): the node starts an empty one.
+pub async fn new_transcript(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(session_id): Path<String>,
+) -> Handled {
+    let claimed = app.claim(&identity, &session_id)?;
+    app.require_writable(&claimed.session)?;
+    let answer = expect_ok(
+        &app,
+        &claimed.node_id,
+        &identity,
+        HttpMethod::Post,
+        node_url(&claimed, "/transcript"),
+        None,
+    )
+    .await?;
+    Ok(ok(answer))
+}
+
 pub async fn snapshot(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,

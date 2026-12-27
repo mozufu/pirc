@@ -786,6 +786,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get partialOutputLost => 'Some output was lost while reconnecting.';
 
   @override
+  String transcriptMissing(String path) {
+    return 'The transcript of this conversation is missing: $path. Nothing is written until you continue.';
+  }
+
+  @override
+  String get transcriptContinue => 'Continue without the history';
+
+  @override
+  String get transcriptContinueFailed => 'Could not continue. Try again.';
+
+  @override
   String get controlledElsewhere => 'Controlled by another device';
 
   @override
