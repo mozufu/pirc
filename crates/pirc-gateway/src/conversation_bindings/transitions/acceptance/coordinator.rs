@@ -295,6 +295,99 @@ async fn step(
     Ok(body)
 }
 
+/// A control request to the Node for a session, outside any device's request.
+async fn control_call(
+    app: &AppState,
+    identity: &Identity,
+    f: &Frozen,
+    connection: crate::nodes::NodeConnection,
+    name: &str,
+    payload: Value,
+) -> ApiResult<NodeHttpResponse> {
+    app.nodes
+        .request_on(
+            &f.node,
+            connection,
+            NodeHttpRequest {
+                method: HttpMethod::Post,
+                url: format!(
+                    "/api/sessions/{}/control/{name}",
+                    crate::routes::urlencoding_component(&f.remote)
+                ),
+                user: identity.user.clone(),
+                payload: Some(payload),
+                body_base64: None,
+                content_type: None,
+            },
+        )
+        .await
+}
+
+/// Ask the Node to release a fence whose cancellation is recorded. The Node
+/// releases only for a controller: the step's own, else the current one, else,
+/// after the Node was away and nobody holds control, the device that cancelled,
+/// for this one request.
+async fn finish_cancel(
+    app: &AppState,
+    identity: &Identity,
+    id: &str,
+    op: &str,
+    f: &Frozen,
+    connection: crate::nodes::NodeConnection,
+    lease: Option<&(String, i64)>,
+) -> ApiResult<()> {
+    let (held, canceller): (Option<(String, i64)>, Option<String>) = {
+        let db = app.db.lock();
+        (
+            db.query_row(
+                "SELECT client_id,generation FROM leases WHERE session_id=?1 AND owner_user=?2 AND expires_at>?3",
+                params![id, identity.user, now_ms()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?,
+            db.query_row(
+                "SELECT client_id FROM conversation_transition_cancellations WHERE owner_user=?1 AND operation_id=?2",
+                params![identity.user, op],
+                |r| r.get(0),
+            )
+            .optional()?,
+        )
+    };
+    let mut borrowed = None;
+    let (client, generation) = match lease.cloned().or(held) {
+        Some(lease) => lease,
+        None => {
+            let Some(client) = canceller else {
+                return Ok(());
+            };
+            let response = control_call(
+                app,
+                identity,
+                f,
+                connection,
+                "acquire",
+                json!({"clientId":client}),
+            )
+            .await?;
+            let generation = response
+                .body
+                .filter(|_| response.status == 200)
+                .and_then(|body| body["lease"]["generation"].as_i64())
+                .ok_or_else(|| ApiError::new(409, "lost_control", "Another device has control"))?;
+            borrowed = Some((client.clone(), generation));
+            (client, generation)
+        }
+    };
+    let body = json!({"planHash":f.plan_hash,"clientId":client,"generation":generation});
+    let released = step(app, identity, id, op, f, connection, "release", body).await;
+    if let Some((client, generation)) = borrowed {
+        // A failure leaves a lease that expires by itself.
+        let body = json!({"clientId":client,"generation":generation});
+        let _ = control_call(app, identity, f, connection, "release", body).await;
+    }
+    released.map(|_| ())
+}
+
 /// Continue an accepted transition: drain, then install when revocation is
 /// confirmed or already acknowledged. Offline Nodes leave it pending.
 async fn advance(
@@ -382,8 +475,16 @@ async fn advance(
         result["reconciliationState"] = json!("node_unavailable");
         return Ok(result);
     };
-    // A requested cancellation is completed by the Node's drain (C3); never install.
+    // A requested cancellation is completed by the Node, at once or by its
+    // drain (C3); never install.
     let cancelled = cancellation(&app.db.lock(), &identity.user, op)?.is_some();
+    if cancelled {
+        // A lost or refused forward is retried by the next step or sweep.
+        let _ = finish_cancel(app, identity, id, op, &f, connection, lease.as_ref()).await;
+        if state(&app.db.lock(), &identity.user, id, op)? != "node_fenced" {
+            return describe(app, identity, id, op);
+        }
+    }
     let drained = step(app, identity, id, op, &f, connection, "drain", json!({})).await?;
     if cancelled {
         return describe(app, identity, id, op);
@@ -463,6 +564,10 @@ async fn acknowledge(
 /// Explicit cancel. Before dispatch it only closes the Gateway intent; after a
 /// Node fence it asks the Node to release; while the outcome is unknown it asks
 /// the Node to void (see `void`). Never after installation.
+///
+/// The intent is recorded at once. A Node that is away cannot hold a lease for
+/// anyone, so the owner's device then needs none; the cancellation is finished
+/// when the Node returns.
 async fn cancel(
     app: &AppState,
     identity: &Identity,
@@ -470,7 +575,10 @@ async fn cancel(
     op: &str,
     lease: (String, i64),
 ) -> ApiResult<Value> {
-    control(&app.db.lock(), id, &identity.user, &lease)?;
+    let node = current(app, identity, id, op)?.0.node;
+    if app.nodes.connection(&node).is_ok() {
+        control(&app.db.lock(), id, &identity.user, &lease)?;
+    }
     // An unknown outcome ends only on the Node's own proof (a void receipt), or by
     // adopting the fence the Node turns out to hold, which cancels as usual.
     if current(app, identity, id, op)?.1 == "outcome_unknown"
@@ -505,15 +613,16 @@ async fn cancel(
         reconcile(app, identity, id, op).await?;
     }
     let (f, s) = current(app, identity, id, op)?;
+    let installed = || {
+        ApiError::new(
+            409,
+            "transition_installed",
+            "The target is installed; switching back is a new transition",
+        )
+    };
     match s.as_str() {
         "released" => return describe(app, identity, id, op),
-        "installed" => {
-            return Err(ApiError::new(
-                409,
-                "transition_installed",
-                "The target is installed; switching back is a new transition",
-            ));
-        }
+        "installed" => return Err(installed()),
         "node_fenced" => {}
         _ => {
             return Err(ApiError::new(
@@ -523,19 +632,23 @@ async fn cancel(
             ));
         }
     }
-    let connection = app.nodes.connection(&f.node)?;
-    step(
-        app,
-        identity,
-        id,
-        op,
-        &f,
-        connection,
-        "release",
-        json!({"planHash":f.plan_hash,"clientId":lease.0,"generation":lease.1}),
-    )
-    .await?;
-    describe(app, identity, id, op)
+    let sent = match app.nodes.connection(&f.node) {
+        Ok(connection) => finish_cancel(app, identity, id, op, &f, connection, Some(&lease)).await,
+        Err(error) => Err(error),
+    };
+    match current(app, identity, id, op)?.1.as_str() {
+        "installed" => return Err(installed()),
+        "released" => return describe(app, identity, id, op),
+        _ => {}
+    }
+    let mut result = describe(app, identity, id, op)?;
+    match sent {
+        Err(error) if error.code == "lost_control" => return Err(error),
+        // Recorded; the sweep finishes it once the Node answers again.
+        Err(_) => result["reconciliationState"] = json!("node_unavailable"),
+        Ok(()) => {}
+    }
+    Ok(result)
 }
 
 /// Every 30 s and whenever a Node reconnects, continue accepted transitions with already-authorized steps only:

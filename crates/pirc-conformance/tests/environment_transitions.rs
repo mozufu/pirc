@@ -779,6 +779,77 @@ mod switching {
         );
     }
 
+    async fn until_released(api: &Api, headers: &Headers, id: &str, op: &str) -> Value {
+        let mut last = Value::Null;
+        for _ in 0..200 {
+            last = receipt(api, headers, id, op).await;
+            if last["transition"]["state"] == "released" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        last
+    }
+
+    /// The host is away when Cancel is pressed: the cancellation is recorded at
+    /// once, without the control nobody can hold, and ends by itself when the
+    /// host returns. Cancelling after the host returned works as before.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancel_while_the_host_is_away_is_recorded_and_finished_on_its_return() {
+        let Some(mut cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let api = cluster.api();
+        let (id, generation) = conversation(&api, &headers).await;
+        confirm(&api, &headers, &id, &generation, "move-away").await;
+        cluster.stop_node(false).await;
+        let recorded = ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/move-away/cancel"),
+            json!({"clientId":"web","generation":generation}),
+        )
+        .await;
+        assert_eq!(recorded["transition"]["state"], "node_fenced", "{recorded}");
+        assert!(
+            recorded["cancellation"]["requestedAt"].is_i64(),
+            "{recorded}"
+        );
+        assert_eq!(recorded["reconciliationState"], "node_unavailable");
+        let read = receipt(&api, &headers, &id, "move-away").await;
+        assert_eq!(read["reconciliationState"], "node_unavailable", "{read}");
+        assert!(read["cancellation"].is_object(), "{read}");
+        // No client asks again.
+        cluster.resume_node().await;
+        let finished = until_released(&api, &headers, &id, "move-away").await;
+        assert_eq!(finished["transition"]["state"], "released", "{finished}");
+        assert_eq!(
+            workspace(&api, &headers, &id).await["workspaceId"],
+            WORKSPACE_ID
+        );
+
+        // After the host returned, a Cancel works as before. (An Agent that
+        // ran makes the sweep wait for a confirmation, not install.)
+        let generation = acquire(&api, &headers, &id, "web").await;
+        cluster.llm.push([Reply::Text("Replied.".into())]);
+        settle_prompt(&api, &headers, &id, &generation, "between").await;
+        confirm(&api, &headers, &id, &generation, "move-back").await;
+        cluster.restart_node(false).await;
+        let generation = acquire(&api, &headers, &id, "web").await;
+        let released = ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/move-back/cancel"),
+            json!({"clientId":"web","generation":generation}),
+        )
+        .await;
+        assert_eq!(released["transition"]["state"], "released", "{released}");
+    }
+
     /// Switching with C1 operation authority and a short device lease.
     fn with_authority(secs: &str, lease_ms: &str) -> GatewayOptions {
         GatewayOptions {

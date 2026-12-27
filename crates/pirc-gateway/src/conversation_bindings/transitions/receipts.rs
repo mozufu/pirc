@@ -267,7 +267,11 @@ pub(super) async fn status_route(
     Extension(identity): Extension<Identity>,
     Path((id, op)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    if let Some(saved) = acceptance::status_if_present(&app, &identity, &id, &op)? {
+    if let Some(mut saved) = acceptance::status_if_present(&app, &identity, &id, &op)? {
+        // A device without control learns here why an open switch waits.
+        if acceptance::waits_for_node(&app, &identity, &id, &op)? {
+            saved["reconciliationState"] = json!("node_unavailable");
+        }
         return Ok(Json(saved));
     }
     let db = app.db.lock();

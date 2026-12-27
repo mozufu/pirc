@@ -370,6 +370,25 @@ pub(super) fn status_if_present(
         })
         .transpose()
 }
+/// Whether an unfinished switch is waiting for its Node to reconnect.
+pub(super) fn waits_for_node(
+    app: &AppState,
+    identity: &Identity,
+    id: &str,
+    op: &str,
+) -> ApiResult<bool> {
+    let node = {
+        let db = app.db.lock();
+        access(app, &db, identity, id)?;
+        let open = saved(&db, &identity.user, id, op)?
+            .is_some_and(|s| !matches!(s.state.as_str(), "deleted" | "installed" | "released"));
+        if !open {
+            return Ok(false);
+        }
+        frozen(&db, &identity.user, id, op)?.node
+    };
+    Ok(app.nodes.connection(&node).is_err())
+}
 fn reconciliation_status(
     app: &AppState,
     identity: &Identity,
