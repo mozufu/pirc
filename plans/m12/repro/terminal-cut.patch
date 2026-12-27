@@ -1,0 +1,150 @@
+diff --git a/apps/app/test/terminal_cut_test.dart b/apps/app/test/terminal_cut_test.dart
+new file mode 100644
+index 00000000..cc7eb560
+--- /dev/null
++++ b/apps/app/test/terminal_cut_test.dart
+@@ -0,0 +1,144 @@
++// . Rule (docs/design/components.md, TerminalScreen, States): running,
++// ended, no control, "disconnected (top notice + reconnect)". A terminal whose
++// stream ends without an exit frame must say so or attach again; the Node keeps
++// the terminal and its scrollback for that.
++import 'package:flutter/material.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/work/panels/terminal_panel.dart';
++
++import 'support/harness.dart';
++import 'support/session_fixture.dart';
++
++const _base = '/api/sessions/s2';
++const _stream = '$_base/terminals/ab12cd34/stream';
++const _browser = '$_base/browser/stream';
++
++Future<FakeGateway> _panel(WidgetTester tester, String section) async {
++  final gateway = FixtureSession('joined-mid-stream.json').install();
++  gateway.json['GET $_base/terminals'] = (_) => {
++    'terminals': [
++      {
++        'id': 'ab12cd34',
++        'sessionId': 's2',
++        'title': 'zsh',
++        'cwd': '/w',
++        'cols': 80,
++        'rows': 24,
++        'createdAt': 1,
++        'exitCode': null,
++        'exited': false,
++      },
++    ],
++  };
++  await pumpApp(
++    tester,
++    gateway: gateway,
++    location: '/work?open=s2&side=panel:$section',
++    reduceMotion: true,
++  );
++  await tester.pump(const Duration(seconds: 1));
++  return gateway;
++}
++
++List<String> _texts(WidgetTester tester) => [
++  for (final text in tester.widgetList<Text>(find.byType(Text)))
++    text.data ?? text.textSpan?.toPlainText() ?? '',
++]..sort();
++
++int _streams(FakeGateway gateway, String path) =>
++    gateway.sockets.where((s) => s.target.path == path).length;
++
++Iterable<Object?> _typed(FakeGateway gateway) => gateway.sockets
++    .where((s) => s.target.path == _stream)
++    .expand((s) => s.sent)
++    .where((m) => (m! as Map)['type'] == 'input');
++
++Future<FakeGateway> _terminal(WidgetTester tester) async {
++  final gateway = await _panel(tester, 'terminal');
++  await tester.tap(find.text('zsh'));
++  await tester.pumpAndSettle();
++  expect(find.byType(TerminalPage), findsOneWidget);
++  gateway.socket(_stream)!.push({'type': 'ready', 'replay': r'$ '});
++  await tester.pump();
++  await tester.tap(find.text('Tab'));
++  await tester.pump();
++  expect(_typed(gateway), hasLength(1), reason: 'typing reaches the Gateway');
++  return gateway;
++}
++
++void main() {
++  appTest('control: an idle terminal keeps working', (tester) async {
++    final gateway = await _terminal(tester);
++    final before = _texts(tester);
++    await tester.pump(const Duration(seconds: 90));
++    await tester.tap(find.text('Tab'));
++    await tester.pump();
++    expect(_typed(gateway), hasLength(2));
++    expect(_streams(gateway, _stream), 1);
++    expect(_texts(tester), before);
++  });
++
++  appTest('control: the event stream of the same work attaches again', (
++    tester,
++  ) async {
++    final gateway = await _terminal(tester);
++    expect(_streams(gateway, '/api/events'), 1);
++    gateway.socket('/api/events')!.serverClose(1006);
++    await tester.pump(const Duration(seconds: 60));
++    // ignore: avoid_print
++    print(
++      'event stream: attached again '
++      '${_streams(gateway, '/api/events') - 1} times',
++    );
++    expect(_streams(gateway, '/api/events'), 2);
++  });
++
++  appTest('a terminal whose stream was cut says so or attaches again', (
++    tester,
++  ) async {
++    final gateway = await _terminal(tester);
++    final before = _texts(tester);
++    // As a proxy does with an idle stream, or a lost network.
++    gateway.socket(_stream)!.serverClose(1006);
++    await tester.pump(const Duration(seconds: 60));
++    final again = _streams(gateway, _stream) - 1;
++    final news = _texts(tester).toSet().difference(before.toSet());
++    await tester.tap(find.text('Tab'));
++    await tester.pump(const Duration(seconds: 1));
++    final typed = _typed(gateway).length - 1;
++    // ignore: avoid_print
++    print(
++      'terminal: attached again $again times, new texts $news, '
++      'keys handed to the closed stream: $typed',
++    );
++    expect(
++      again > 0 || news.isNotEmpty,
++      isTrue,
++      reason: 'a cut terminal looks as if it were connected',
++    );
++  });
++
++  appTest('a browser view whose stream was cut says so or attaches again', (
++    tester,
++  ) async {
++    final gateway = await _panel(tester, 'browser');
++    gateway.socket(_browser)!.push({
++      'type': 'state',
++      'state': {'url': 'https://example.test/', 'mode': 'user'},
++    });
++    await tester.pumpAndSettle();
++    expect(find.text('Return control'), findsOneWidget);
++    final before = _texts(tester);
++    gateway.socket(_browser)!.serverClose(1006);
++    await tester.pump(const Duration(seconds: 60));
++    final again = _streams(gateway, _browser) - 1;
++    final news = _texts(tester).toSet().difference(before.toSet());
++    // ignore: avoid_print
++    print('browser: attached again $again times, new texts $news');
++    expect(
++      again > 0 || news.isNotEmpty,
++      isTrue,
++      reason: 'a cut browser view looks as if it were connected',
++    );
++  });
++}

@@ -1,7 +1,7 @@
 # Tickets
 
 Tickets and specs are Markdown files in this repository, under `plans/<effort>/`. The
-effort in progress is `plans/m13/`. GitHub Issues are not used.
+efforts are `plans/m12/`, then `plans/m13/`, then `plans/v0.11.1/`. GitHub Issues are not used.
 
 ## What may be written here
 

@@ -162,6 +162,8 @@ scale, brightness}`.
 
 ## 5. Reply lifecycle and data contract
 
+> P101 changes this section: the dots show from the moment a pot has the message.
+
 **Current state**: `chat/thread_data.dart` re-reads after receiving `threads_changed`. `PostedMessage.woken/refused` in `threads_api.dart` indicates the wake-up result. `pot.status == working` is the overall work state. None of the three can prove that a particular message is being answered. `ThreadMessage` has `threadId/id/seq` and can serve as a stable anchor. Reading whole messages currently does not mean that per-token streaming is supported.
 
 **Where to change**: in the Gateway, `pots/threads.rs`, the wake-up / run lifecycle, `pots/work.rs`, handoff handling, `sockets.rs` and capability announcement. In Dart, `threads_api.dart`, `pots_api.dart`, the hint subscription and `ThreadController`. The names in the table below are semantic contracts. Before wiring, align them with the existing hint + re-read architecture, the API docs and the P71 capability negotiation. A hint only prompts a read. A raw hint is not treated as a success receipt.
@@ -257,6 +259,8 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 ### 6.2 Send → three dots → reply
 
+> P101 changes step 1: with text the button is Send, and a message joins the running answer.
+
 1. In `ThreadComposer`, pressing send shrinks it to 0.94 over 150ms, with the background color over 250ms. A confirmed new own message goes from 18 → 0 at the bottom, scales 0.98 → 1, and fades in over 300ms. A failure does not pretend to be delivered. When it can be stopped, the arrow moves up, shrinks and fades over 150ms, and the stop icon rotates in over 250ms. Only one semantic and one hit area remain. The DM input draft does not disappear because the button changes shape.
 2. After a real reply state for the current thread is received, the first-round threshold is **250ms**. If the formal message arrives, or the reply is cancelled or invalidated, within the threshold, skip the three dots. Never delay content to finish an animation. The ordinary loading threshold of 300ms and the reply threshold are separate. The timer is bound to the reply ID and is cleaned up on page switch and on end.
 3. The three-dot bubble is 40 high with a minimum width of 62. The bottom-left radius is 6 and the others are 18. Dot diameter 6, gap 4, 1200ms per cycle, 150ms offset between dots, maximum rise 4. Only in an already open DM header, and only when there is really a summary, expand one row with a 12px small spinner and the summary. A height of 16 is the baseline for the normal font size and may grow for large text. A summary change replaces it locally. Do not add a persistent "is replying" text, and do not replace the list preview.
@@ -296,6 +300,8 @@ no node protocol change; the features are announced as `features.threadReplies`
 **Boundary acceptance**: with enough height, 12 lines do not collapse and 13 lines collapse. A narrow window that reaches the height limit first also collapses. Test: expand → scroll up → new message → rotate → collapse; two messages expanded separately; copy the last segment; a search hit in the last segment; streaming crossing the threshold; work approval still operable. Compare the first-line coordinate and the message ID, not just that a button exists. A short message leaves no blank space.
 
 ## 8. Input, search and cross-layout (UX-01–05)
+
+> P96 and P101 change this section: replying to a message is built, gestures are new.
 
 ### Keyboard and composer
 
@@ -657,6 +663,8 @@ not provided). Stage 2b and G2 owner-accepted 2026-12-18 (owner-attested); stage
 cutover and stage 3/G2 F avatar availability are dependencies, not open decisions.
 
 ### 11.1 Approved flow and boundaries
+
+> P102 replaces the limits of this flow; the new first run is an M13 ticket.
 
 - **Welcome, first native launch only.** Show one lightweight welcome with the F illustration, short
   copy and one primary **Get started**; no forced carousel or multi-page tutorial. Optional **Language &

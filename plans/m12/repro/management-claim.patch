@@ -1,0 +1,190 @@
+diff --git a/apps/app/test/management_access_test.dart b/apps/app/test/management_access_test.dart
+new file mode 100644
+index 00000000..8f60989d
+--- /dev/null
++++ b/apps/app/test/management_access_test.dart
+@@ -0,0 +1,184 @@
++// a management request whose claim or read is disturbed.
++//
++// `ManagementAccess._check` says "Try again on the next tick" for a failed
++// request, and pairing v2 guards every late answer with a generation.
++import 'dart:async';
++
++import 'package:flutter/material.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/format.dart';
++import 'package:pirc_app/src/settings/management_access.dart';
++import 'package:pirc_client/pirc_client.dart';
++
++import 'support/harness.dart';
++
++final _now = DateTime(2026, 11, 25, 11);
++int _ms(Duration after) => _now.add(after).millisecondsSinceEpoch;
++const _tick = Duration(milliseconds: 100);
++const _base = '/api/native-management/requests/req1';
++
++/// One management request with the Gateway's transitions: a claim needs
++/// `approved` and works once; a cancelled request answers 404.
++class _Management {
++  _Management() {
++    gateway.json['GET /api/devices'] = (_) => {
++      'devices': [
++        {
++          'id': 'd1',
++          'name': 'Old phone',
++          'createdAt': 1,
++          'expiresAt': _ms(const Duration(days: 30)),
++        },
++      ],
++      'pendingRevocations': const <Object?>[],
++    };
++    gateway.json['POST /api/native-management/requests'] = (request) {
++      capabilities = (request.json! as Map)['capabilities'] as List;
++      return reply(201, {..._view(), 'verificationPath': '/?m=req1'});
++    };
++    gateway.routes.add((request) async {
++      if (request.path == _base && request.method == 'GET') {
++        reads++;
++        final fail = readError;
++        readError = null;
++        if (fail != null) throw fail;
++        final answer = reply(200, _view());
++        final hold = heldRead;
++        if (hold != null) await hold.future;
++        return answer;
++      }
++      if (request.path == _base && request.method == 'DELETE') {
++        status = 'revoked';
++        return reply(204);
++      }
++      if (request.path == '$_base/claim') {
++        claims++;
++        final fail = claimError;
++        claimError = null;
++        if (fail != null && !claimReachesGateway) throw fail;
++        if (status != 'approved') return apiError(404, 'not_found');
++        status = 'claimed';
++        if (fail != null) throw fail;
++        return reply(200, {
++          'token': 'grant',
++          'expiresAt': _ms(const Duration(minutes: 15)),
++          'serverNow': _ms(Duration.zero),
++          'capabilities': capabilities,
++        });
++      }
++      return null;
++    });
++  }
++
++  final gateway = FakeGateway();
++  List capabilities = const [];
++  String status = 'pending';
++  int reads = 0;
++  int claims = 0;
++  Object? readError;
++  Object? claimError;
++  bool claimReachesGateway = false;
++  Completer<void>? heldRead;
++
++  Map<String, Object?> _view() => {
++    'id': 'req1',
++    'status': status,
++    'expiresAt': _ms(const Duration(minutes: 5)),
++    'serverNow': _ms(Duration.zero),
++    'deviceName': 'Pixel',
++    'capabilities': capabilities,
++  };
++}
++
++Future<(_Management, ProviderContainer)> _ask(WidgetTester tester) async {
++  final m = _Management();
++  final container = await pumpApp(
++    tester,
++    gateway: m.gateway,
++    location: '/settings/devices',
++    overrides: [
++      clockProvider.overrideWithValue(() => _now),
++      accessPollIntervalProvider.overrideWithValue(_tick),
++    ],
++  );
++  await tester.tap(find.text('Ask for access').first);
++  await tester.pumpAndSettle();
++  expect(container.read(managementAccessProvider).phase, AccessPhase.waiting);
++  return (m, container);
++}
++
++Future<void> _ticks(WidgetTester tester, int count) async {
++  for (var i = 0; i < count; i++) {
++    await tester.pump(_tick);
++    await tester.pump();
++  }
++}
++
++void main() {
++  appTest('control: a failed read is tried again on the next tick', (
++    tester,
++  ) async {
++    final (m, container) = await _ask(tester);
++    m
++      ..status = 'approved'
++      ..readError = const TransportException('down');
++    await _ticks(tester, 5);
++    expect(m.claims, 1);
++    expect(container.read(managementAccessProvider).phase, AccessPhase.granted);
++    expect(find.text('Old phone'), findsOneWidget);
++  });
++
++  appTest('an approved request whose claim never reached the Gateway is '
++      'claimed on a later tick', (tester) async {
++    final (m, container) = await _ask(tester);
++    m
++      ..status = 'approved'
++      ..claimError = const TransportException('connection refused');
++    await _ticks(tester, 20);
++    final phase = container.read(managementAccessProvider).phase;
++    debugPrint('claims=${m.claims} reads=${m.reads} phase=$phase');
++    expect(
++      phase,
++      AccessPhase.granted,
++      reason: 'the approved request is never claimed again',
++    );
++  });
++
++  appTest('an approved request whose claim reply was lost does not wait '
++      'forever', (tester) async {
++    final (m, container) = await _ask(tester);
++    m
++      ..status = 'approved'
++      ..claimReachesGateway = true
++      ..claimError = const TransportException('reset');
++    await _ticks(tester, 20);
++    final phase = container.read(managementAccessProvider).phase;
++    debugPrint('claims=${m.claims} reads=${m.reads} phase=$phase');
++    expect(
++      phase,
++      isNot(AccessPhase.waiting),
++      reason: 'a claimed request still says to approve it',
++    );
++  });
++
++  appTest('a request cancelled while it is read stays cancelled', (
++    tester,
++  ) async {
++    final (m, container) = await _ask(tester);
++    m.status = 'approved';
++    final hold = m.heldRead = Completer<void>();
++    final before = m.reads;
++    await tester.pump(_tick);
++    expect(m.reads, before + 1, reason: 'one read is under way');
++    await tester.tap(find.text('Cancel'));
++    await tester.pump();
++    expect(container.read(managementAccessProvider).phase, AccessPhase.none);
++    hold.complete();
++    await _ticks(tester, 3);
++    final phase = container.read(managementAccessProvider).phase;
++    debugPrint('claims=${m.claims} phase=$phase');
++    expect(m.claims, 0, reason: 'a cancelled request was claimed');
++    expect(phase, AccessPhase.none);
++  });
++}

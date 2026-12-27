@@ -1,0 +1,1151 @@
+diff --git a/crates/pirc-conformance/tests/answer_support/mod.rs b/crates/pirc-conformance/tests/answer_support/mod.rs
+new file mode 100644
+index 0000000..8ff2a9c
+--- /dev/null
++++ b/crates/pirc-conformance/tests/answer_support/mod.rs
+@@ -0,0 +1,312 @@
++//! Shared by these tests: a real Gateway, Node and agent on a scripted
++//! local model whose requests are counted, so a run that goes on twice shows as
++//! one model request too many.
++
++#![allow(dead_code, unused_imports)]
++
++#[path = "../node_sessions_support/mod.rs"]
++pub mod node_sessions_support;
++
++use std::path::Path;
++use std::time::{Duration, Instant};
++
++pub use node_sessions_support::{HeldLlm, Hold, Session, Step, agent_event, held_cluster};
++use pirc_conformance::{Cluster, GatewayOptions, Response, WebSocket, browser_headers};
++use serde_json::{Value, json};
++
++/// How long something that must happen may take on a busy machine.
++pub const PATIENCE: Duration = Duration::from_secs(60);
++
++/// A line for the run's log. The test harness hides what a passing test prints
++/// with `println!`; this shows it for passing tests too.
++pub fn note(line: &str) {
++    use std::io::Write as _;
++    let _ = writeln!(std::io::stderr().lock(), "{line}");
++}
++
++pub struct World {
++    pub llm: HeldLlm,
++    pub cluster: Cluster,
++    _models: tempfile::TempDir,
++}
++
++pub async fn world_with(options: GatewayOptions) -> Option<World> {
++    // With the workspace's features unified, reqwest needs a TLS provider to be
++    // installed even for plain HTTP.
++    let _ = rustls::crypto::ring::default_provider().install_default();
++    let llm = HeldLlm::start().await;
++    let models = tempfile::tempdir().unwrap();
++    // Without the built binaries nothing would be tested: fail, do not pass.
++    let cluster = held_cluster(&llm, models.path(), options)
++        .await
++        .expect("fixture: PIRC_CONFORMANCE_BIN_DIR names the built binaries");
++    Some(World {
++        llm,
++        cluster,
++        _models: models,
++    })
++}
++
++pub async fn world(node_env: Vec<(&'static str, String)>) -> Option<World> {
++    world_with(GatewayOptions {
++        node_env,
++        ..Default::default()
++    })
++    .await
++}
++
++/// The node's question lifetime (`PIRC_INTERACTION_TTL_MS`, one hour by default).
++pub fn ttl(ms: u64) -> Vec<(&'static str, String)> {
++    vec![("PIRC_INTERACTION_TTL_MS", ms.to_string())]
++}
++
++/// Poll `probe` until it yields a value; `None` once `within` has passed.
++pub async fn within<T>(limit: Duration, mut probe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
++    let until = Instant::now() + limit;
++    loop {
++        if let Some(value) = probe().await {
++            return Some(value);
++        }
++        if Instant::now() >= until {
++            return None;
++        }
++        tokio::time::sleep(Duration::from_millis(50)).await;
++    }
++}
++
++pub async fn eventually<T>(what: &str, probe: impl AsyncFnMut() -> Option<T>) -> T {
++    within(PATIENCE, probe)
++        .await
++        .unwrap_or_else(|| panic!("fixture: timed out waiting for {what}"))
++}
++
++/// A script that asks the user one typed question.
++pub fn ask(id: &str, question: &str) -> Step {
++    Step::ptc(
++        id,
++        "ask_user_question",
++        json!({ "questions": [{ "question": question }] }),
++    )
++}
++
++/// A `ptc` call running `code`.
++pub fn script(id: &str, code: &str) -> Step {
++    Step::Tool {
++        id: id.to_owned(),
++        name: "ptc".to_owned(),
++        args: json!({ "code": code }),
++    }
++}
++
++/// The ids of the questions the snapshot lists as open, oldest first.
++pub fn open_questions(snapshot: &Value) -> Vec<String> {
++    snapshot["interactions"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|item| item["status"] == "pending")
++        .filter_map(|item| item["id"].as_str().map(str::to_owned))
++        .collect()
++}
++
++/// How the snapshot says the question `id` stands.
++pub fn status_of(snapshot: &Value, id: &str) -> String {
++    snapshot["interactions"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .find(|item| item["id"] == id)
++        .and_then(|item| item["status"].as_str())
++        .unwrap_or("(not listed)")
++        .to_owned()
++}
++
++pub fn run_status(snapshot: &Value) -> String {
++    snapshot["run"]["status"]
++        .as_str()
++        .unwrap_or("(none)")
++        .to_owned()
++}
++
++pub fn over(snapshot: &Value) -> bool {
++    ["succeeded", "failed", "cancelled", "interrupted"].contains(&run_status(snapshot).as_str())
++}
++
++pub async fn one_open_question(s: &Session) -> String {
++    eventually("an open question", async || {
++        open_questions(&s.snapshot().await.body).first().cloned()
++    })
++    .await
++}
++
++/// A new session under control whose model asks `question` and then says "Done."
++/// Returns it with the open question's id.
++pub async fn asked(w: &World, question: &str) -> (Session, String) {
++    let api = w.cluster.api();
++    let (mut s, _) = Session::create(&api).await;
++    assert_eq!(s.acquire().await.status, 200);
++    w.llm.push([ask("q1", question), Step::text("Done.")]);
++    let sent = s
++        .command(json!({ "type": "prompt", "message": "ask me" }))
++        .await;
++    assert_eq!(sent.status, 202, "{}", sent.body);
++    let id = one_open_question(&s).await;
++    (s, id)
++}
++
++pub async fn answer(s: &Session, client: &str, id: &str, value: &str) -> Response {
++    s.post_answer(
++        id,
++        json!({ "clientId": client, "answer": { "value": value } }),
++    )
++    .await
++}
++
++pub async fn settled(s: &Session) -> Value {
++    eventually("the run to end", async || {
++        let snapshot = s.snapshot().await.body;
++        over(&snapshot).then_some(snapshot)
++    })
++    .await
++}
++
++fn results(snapshot: &Value, of_a_script: bool) -> Vec<String> {
++    snapshot["history"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|message| message["role"] == "toolResult")
++        // The history also shows what a script's own calls returned, each as a
++        // result that names the script's call (`session_store.rs`, `history`).
++        .filter(|message| message["parentToolCallId"].is_string() == of_a_script)
++        .map(|message| message["content"].to_string())
++        .collect()
++}
++
++/// The results of the model's own calls: one for each `ptc` script.
++pub fn tool_results(snapshot: &Value) -> Vec<String> {
++    results(snapshot, false)
++}
++
++/// What the calls made by scripts returned.
++pub fn script_results(snapshot: &Value) -> Vec<String> {
++    results(snapshot, true)
++}
++
++pub fn assistant_texts(snapshot: &Value) -> Vec<String> {
++    snapshot["history"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|message| message["role"] == "assistant")
++        .flat_map(|message| {
++            message["content"]
++                .as_array()
++                .cloned()
++                .unwrap_or_default()
++                .into_iter()
++                .filter(|part| part["type"] == "text")
++                .filter_map(|part| part["text"].as_str().map(str::to_owned))
++        })
++        .collect()
++}
++
++/// `GET path` as the browser.
++pub async fn get(w: &World, path: &str) -> Response {
++    w.cluster
++        .api()
++        .send("GET", path, &browser_headers(), None)
++        .await
++}
++
++pub async fn send(w: &World, method: &str, path: &str, body: Value) -> Response {
++    w.cluster
++        .api()
++        .send(method, path, &browser_headers(), Some(body))
++        .await
++}
++
++/// Every frame a socket brings within `limit`.
++pub async fn frames_for(socket: &mut WebSocket, limit: Duration) -> Vec<Value> {
++    let until = Instant::now() + limit;
++    let mut frames = Vec::new();
++    loop {
++        // The pong shows that the socket works, so silence means no event.
++        frames.extend(socket.ping().await);
++        if Instant::now() >= until {
++            return frames;
++        }
++        tokio::time::sleep(Duration::from_millis(200)).await;
++    }
++}
++
++/// The agent process of this fixture's only session (Linux).
++pub fn agent_pid(root: &Path) -> Option<i32> {
++    let sessions = root.canonicalize().ok()?.join("node-state/sessions");
++    let sessions = sessions.to_str()?.to_owned();
++    for entry in std::fs::read_dir("/proc").ok()?.flatten() {
++        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
++            continue;
++        };
++        let Ok(raw) = std::fs::read(entry.path().join("cmdline")) else {
++            continue;
++        };
++        let args: Vec<String> = raw
++            .split(|byte| *byte == 0)
++            .map(|arg| String::from_utf8_lossy(arg).into_owned())
++            .collect();
++        let named = args
++            .windows(2)
++            .any(|pair| pair[0] == "--session-dir" && pair[1].starts_with(&sessions));
++        if named && args.iter().any(|arg| arg == "rpc") {
++            return Some(pid);
++        }
++    }
++    None
++}
++
++/// A pot that only answers, on the fake model (as in `update_drain.rs`), in a
++/// world whose Node hosts pots. Returns the pot's id and its direct thread's.
++pub async fn pot_world(
++    mut node_env: Vec<(&'static str, String)>,
++) -> Option<(World, String, String)> {
++    node_env.push(("PIRC_MODES", "pot,directory".into()));
++    let w = world_with(GatewayOptions {
++        chat_node: true,
++        node_env,
++        ..Default::default()
++    })
++    .await?;
++    let created = send(
++        &w,
++        "POST",
++        "/api/pots",
++        json!({
++            "profile": { "name": "Tester", "avatarColor": 2, "personality": "Calm and exact." },
++            "work": { "intro": "Tests things", "description": "Answers about the nightly tests.",
++                      "responsibilities": [{ "title": "Nightly tests" }] },
++            "permissions": { "reach": "answer", "observe": [],
++                "dm": { "send": "all", "receive": "all" },
++                "maxConcurrentWorks": 1, "budgetMoneyMonthMicros": null, "budgetTokensDay": 500_000 },
++            "models": { "main": { "provider": "fake", "model": "fake-model" }, "thinking": "low" },
++            "confirmCombination": true,
++        }),
++    )
++    .await;
++    assert_eq!(created.status, 201, "{}", created.body);
++    let pot = created.body["pot"]["id"].as_str().unwrap().to_owned();
++    let thread = get(&w, &format!("/api/pots/{pot}/thread")).await;
++    let thread = thread.body["thread"]["id"].as_str().unwrap().to_owned();
++    Some((w, pot, thread))
++}
++
++/// The session a pot works in, once it has one.
++pub async fn pot_session(w: &World, pot: &str) -> Session {
++    let session = eventually("the pot's session", async || {
++        get(w, &format!("/api/pots/{pot}")).await.body["pot"]["sessionId"]
++            .as_str()
++            .map(str::to_owned)
++    })
++    .await;
++    Session::existing(&w.cluster.api(), &session)
++}
+diff --git a/crates/pirc-conformance/tests/answered_question.rs b/crates/pirc-conformance/tests/answered_question.rs
+new file mode 100644
+index 0000000..8a9413b
+--- /dev/null
++++ b/crates/pirc-conformance/tests/answered_question.rs
+@@ -0,0 +1,827 @@
++//! a scheduled run whose question was answered.
++
++#[path = "answer_support/mod.rs"]
++mod support;
++
++use std::time::{Duration, Instant};
++
++use support::{
++    Hold, Session, Step, World, ask, eventually, get, one_open_question, run_status, script, send,
++    settled, status_of, tool_results, within, world, world_with,
++};
++use pirc_conformance::{
++    GatewayOptions, LoneNode, NODE_ID, NODE_TOKEN, NodeOptions, WORKSPACE_ID, browser_headers,
++};
++use serde_json::{Value, json};
++
++/// How long the Gateway may take to record what the session already shows.
++const RECORD: Duration = Duration::from_secs(20);
++
++async fn schedule(w: &World, cron: &str) -> String {
++    let made = send(
++        w,
++        "POST",
++        "/api/schedules",
++        json!({ "workspaceId": WORKSPACE_ID, "title": "Nightly check", "prompt": "Check the build.",
++            "cron": cron, "timezone": "UTC" }),
++    )
++    .await;
++    assert_eq!(made.status, 201, "{}", made.body);
++    made.body["schedule"]["id"].as_str().unwrap().to_owned()
++}
++
++async fn runs(w: &World, schedule: &str) -> Vec<Value> {
++    get(w, &format!("/api/schedules/{schedule}")).await.body["runs"]
++        .as_array()
++        .cloned()
++        .unwrap_or_default()
++}
++
++/// Starts the schedule now and returns its run's session.
++async fn run_now(w: &World, schedule: &str) -> Session {
++    let started = send(
++        w,
++        "POST",
++        &format!("/api/schedules/{schedule}/run"),
++        json!({}),
++    )
++    .await;
++    assert!(started.status < 300, "{} {}", started.status, started.body);
++    let session = eventually("the run's session", async || {
++        runs(w, schedule)
++            .await
++            .iter()
++            .find_map(|run| run["sessionId"].as_str().map(str::to_owned))
++    })
++    .await;
++    Session::existing(&w.cluster.api(), &session)
++}
++
++fn first(runs: &[Value]) -> String {
++    // Newest first: the run started by hand is the last one.
++    runs.last()
++        .and_then(|run| run["status"].as_str())
++        .unwrap_or("(none)")
++        .to_owned()
++}
++
++/// The question was answered and the session's run is over, so the scheduled
++/// run is over too, and the schedule can run again.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_scheduled_run_is_over_once_its_question_was_answered() {
++    let Some(w) = world(Vec::new()).await else {
++        return;
++    };
++    let schedule = schedule(&w, "0 9 1 1 *").await;
++    w.llm
++        .push([ask("q1", "Restart the runner?"), Step::text("All green.")]);
++    let s = run_now(&w, &schedule).await;
++    let id = one_open_question(&s).await;
++    eventually("the run to wait for the user", async || {
++        (first(&runs(&w, &schedule).await) == "waiting_input").then_some(())
++    })
++    .await;
++    let answered = s
++        .post_answer(
++            &id,
++            json!({ "clientId": "browser", "answer": { "value": "yes" } }),
++        )
++        .await;
++    assert_eq!(answered.status, 200, "{}", answered.body);
++    let snapshot = settled(&s).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert_eq!(status_of(&snapshot, &id), "answered");
++    assert_eq!(w.llm.requests().len(), 2);
++
++    let recorded = within(RECORD, async || {
++        (first(&runs(&w, &schedule).await) == "completed").then_some(())
++    })
++    .await;
++    let again = send(
++        &w,
++        "POST",
++        &format!("/api/schedules/{schedule}/run"),
++        json!({}),
++    )
++    .await;
++    let all = runs(&w, &schedule).await;
++    let seen = get(&w, &format!("/api/schedules/{schedule}")).await;
++    assert!(
++        recorded.is_some(),
++        "the session's run succeeded, but {}s later its scheduled run is still {:?} (attention {}); running it again answers {} {}",
++        RECORD.as_secs(),
++        first(&all),
++        seen.body["schedule"]["attention"],
++        again.status,
++        again.body,
++    );
++    assert!(again.status < 300, "{} {}", again.status, again.body);
++}
++
++/// Control: the same schedule whose agent asks nothing.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_scheduled_run_without_a_question() {
++    let Some(w) = world(Vec::new()).await else {
++        return;
++    };
++    let schedule = schedule(&w, "0 9 1 1 *").await;
++    w.llm.push([
++        Step::ptc("r1", "ls", json!({ "path": "." })),
++        Step::text("All green."),
++    ]);
++    let s = run_now(&w, &schedule).await;
++    let snapshot = settled(&s).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert_eq!(w.llm.requests().len(), 2);
++    within(RECORD, async || {
++        (first(&runs(&w, &schedule).await) == "completed").then_some(())
++    })
++    .await
++    .expect("the scheduled run completed");
++    let again = send(
++        &w,
++        "POST",
++        &format!("/api/schedules/{schedule}/run"),
++        json!({}),
++    )
++    .await;
++    assert!(again.status < 300, "{} {}", again.status, again.body);
++}
++
++/// Stops the run of a schedule: while its question is open, or (the control)
++/// while its model is still writing. Returns the scheduled run's status once it
++/// changed, or how it still stands.
++async fn stopped_run(question: bool) -> Option<Result<String, String>> {
++    let w = world(Vec::new()).await?;
++    let schedule = schedule(&w, "0 9 1 1 *").await;
++    let hold = Hold::new();
++    let before = if question {
++        w.llm.push([ask("q1", "Restart the runner?")]);
++        "waiting_input"
++    } else {
++        w.llm.push([Step::held(&hold, Step::text("All green."))]);
++        "running"
++    };
++    let s = run_now(&w, &schedule).await;
++    eventually("the run to be under way", async || {
++        let asked = !question || !s.snapshot().await.body["interactions"][0].is_null();
++        (asked && w.llm.requests().len() == 1 && first(&runs(&w, &schedule).await) == before)
++            .then_some(())
++    })
++    .await;
++    let stopped = s
++        .post(
++            "/commands",
++            json!({ "commandId": "stop-1", "clientId": "browser", "payload": { "type": "stop" } }),
++        )
++        .await;
++    assert_eq!(stopped.status, 202, "{}", stopped.body);
++    let snapshot = settled(&s).await;
++    let ended = run_status(&snapshot);
++    assert_eq!(w.llm.requests().len(), 1, "nothing went on after the stop");
++    let changed = within(RECORD, async || {
++        let status = first(&runs(&w, &schedule).await);
++        (status != before).then_some(status)
++    })
++    .await;
++    Some(changed.ok_or_else(|| {
++        format!(
++            "the session's run is {ended}, but {}s later its scheduled run is still {before:?}",
++            RECORD.as_secs()
++        )
++    }))
++}
++
++/// The user pressed Stop instead of answering: the scheduled run is over too.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_scheduled_run_is_over_once_its_question_was_stopped() {
++    match stopped_run(true).await {
++        None => {}
++        Some(Ok(status)) => support::note(&format!("the scheduled run is {status}")),
++        Some(Err(why)) => panic!("{why}"),
++    }
++}
++
++/// Control: the same Stop while the run asks nothing.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_scheduled_run_stopped_without_a_question() {
++    match stopped_run(false).await {
++        None => {}
++        Some(Ok(status)) => support::note(&format!("the scheduled run is {status}")),
++        Some(Err(why)) => panic!("control: {why}"),
++    }
++}
++
++/// Removes the project of a schedule whose only run is over. `question` says
++/// whether that run asked a question, which was answered at once.
++async fn project_removal(question: bool) -> Option<(u16, Value)> {
++    let w = world(Vec::new()).await?;
++    let schedule = schedule(&w, "0 9 1 1 *").await;
++    let begins = if question {
++        ask("q1", "Restart the runner?")
++    } else {
++        Step::ptc("r1", "ls", json!({ "path": "." }))
++    };
++    w.llm.push([begins, Step::text("All green.")]);
++    let s = run_now(&w, &schedule).await;
++    if question {
++        let id = one_open_question(&s).await;
++        let answered = s
++            .post_answer(
++                &id,
++                json!({ "clientId": "browser", "answer": { "value": "yes" } }),
++            )
++            .await;
++        assert_eq!(answered.status, 200, "{}", answered.body);
++    }
++    assert_eq!(run_status(&settled(&s).await), "succeeded");
++    // As long as the other tests wait for the record; here either end is fine.
++    let _ = within(RECORD, async || {
++        (first(&runs(&w, &schedule).await) == "completed").then_some(())
++    })
++    .await;
++    let removed = w
++        .cluster
++        .api()
++        .send(
++            "DELETE",
++            &format!("/api/workspaces/{WORKSPACE_ID}"),
++            &browser_headers(),
++            None,
++        )
++        .await;
++    Some((removed.status, removed.body))
++}
++
++/// Nothing runs any more, so the project can be removed.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_project_can_be_removed_after_its_scheduled_run_was_answered() {
++    let Some((status, body)) = project_removal(true).await else {
++        return;
++    };
++    assert_eq!(
++        status, 204,
++        "nothing runs, but the project cannot be removed: {body}"
++    );
++}
++
++/// Control: the same removal after a run that asked nothing.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_project_can_be_removed_after_its_scheduled_run() {
++    let Some((status, body)) = project_removal(false).await else {
++        return;
++    };
++    assert_eq!(status, 204, "{body}");
++}
++
++/// The long view (minutes): a schedule that fires every minute, whose first run
++/// asked one question that was answered at once, or (the control) asked nothing.
++/// `WATCH_SECS` sets how long.
++async fn watch_a_schedule(question: bool) {
++    let name = if question { "asked" } else { "control" };
++    let Some(watch) = std::env::var("WATCH_SECS")
++        .ok()
++        .and_then(|secs| secs.parse::<u64>().ok())
++    else {
++        support::note("WATCH_SECS is unset: nothing watched");
++        return;
++    };
++    let Some(w) = world(Vec::new()).await else {
++        return;
++    };
++    // Not across a full minute: a fire during the first run is skipped rightly.
++    let second = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .unwrap()
++        .as_secs()
++        % 60;
++    if second > 25 {
++        tokio::time::sleep(Duration::from_secs(62 - second)).await;
++    }
++    let schedule = schedule(&w, "* * * * *").await;
++    if question {
++        w.llm
++            .push([ask("q1", "Restart the runner?"), Step::text("All green.")]);
++    } else {
++        w.llm.push([
++            Step::ptc("r1", "ls", json!({ "path": "." })),
++            Step::text("All green."),
++        ]);
++    }
++    let s = run_now(&w, &schedule).await;
++    if question {
++        let id = one_open_question(&s).await;
++        let answered = s
++            .post_answer(
++                &id,
++                json!({ "clientId": "browser", "answer": { "value": "yes" } }),
++            )
++            .await;
++        assert_eq!(answered.status, 200, "{}", answered.body);
++    }
++    assert_eq!(run_status(&settled(&s).await), "succeeded");
++    let started = Instant::now();
++    let mut last = String::new();
++    while started.elapsed() < Duration::from_secs(watch) {
++        let all = runs(&w, &schedule).await;
++        let line = all
++            .iter()
++            .rev()
++            .map(|run| run["status"].as_str().unwrap_or_default().to_owned())
++            .collect::<Vec<_>>()
++            .join(", ");
++        if line != last {
++            support::note(&format!(
++                "{name} {:>5}s runs, oldest first: {line}",
++                started.elapsed().as_secs()
++            ));
++            last = line;
++        }
++        tokio::time::sleep(Duration::from_secs(2)).await;
++    }
++    let all = runs(&w, &schedule).await;
++    support::note(&format!(
++        "{name}: the newest run: {}",
++        all.first().cloned().unwrap_or_default()
++    ));
++    let completed = all
++        .iter()
++        .filter(|run| run["status"] == "completed")
++        .count();
++    let skipped = all.iter().filter(|run| run["status"] == "skipped").count();
++    assert!(
++        completed > 1 && skipped == 0,
++        "{name}, {watch}s after the first run ended: {completed} completed, {skipped} skipped, the first run is {:?}",
++        first(&all)
++    );
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_schedule_fires_again_after_an_answered_question() {
++    watch_a_schedule(true).await;
++}
++
++/// Control: the same schedule and time, without the question.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_schedule_fires_again_without_a_question() {
++    watch_a_schedule(false).await;
++}
++
++/// What happens to a schedule held by an answered question `WATCH_SECS`
++/// (more than 600) after the answer, when the question has left the snapshot,
++/// and whether `event` in its session frees it then.
++async fn held_until(event: &str) {
++    let Some(watch) = std::env::var("WATCH_SECS")
++        .ok()
++        .and_then(|secs| secs.parse::<u64>().ok())
++    else {
++        support::note("WATCH_SECS is unset: nothing watched");
++        return;
++    };
++    let Some(mut w) = world(Vec::new()).await else {
++        return;
++    };
++    let schedule = schedule(&w, "0 9 1 1 *").await;
++    w.llm
++        .push([ask("q1", "Restart the runner?"), Step::text("All green.")]);
++    let mut s = run_now(&w, &schedule).await;
++    let id = one_open_question(&s).await;
++    let answered = s
++        .post_answer(
++            &id,
++            json!({ "clientId": "browser", "answer": { "value": "yes" } }),
++        )
++        .await;
++    assert_eq!(answered.status, 200, "{}", answered.body);
++    assert_eq!(run_status(&settled(&s).await), "succeeded");
++    let over = Instant::now();
++    if within(RECORD, async || {
++        (first(&runs(&w, &schedule).await) == "completed").then_some(())
++    })
++    .await
++    .is_some()
++    {
++        return;
++    }
++    tokio::time::sleep(Duration::from_secs(watch).saturating_sub(over.elapsed())).await;
++    let path = format!("/api/schedules/{schedule}/run");
++    let listed = s.snapshot().await.body["interactions"]
++        .as_array()
++        .map_or(0, Vec::len);
++    let waited = first(&runs(&w, &schedule).await);
++    let refused = send(&w, "POST", &path, json!({})).await.status;
++
++    match event {
++        "a message" => {
++            assert_eq!(s.acquire().await.status, 200);
++            w.llm.push([Step::text("You are welcome.")]);
++            let sent = s
++                .command(json!({ "type": "prompt", "message": "Thanks." }))
++                .await;
++            assert!(sent.status < 300, "{} {}", sent.status, sent.body);
++        }
++        "a Gateway restart" => w.cluster.restart_gateway(false).await,
++        "a node restart" => w.cluster.restart_node(false).await,
++        _ => unreachable!("{event}"),
++    }
++    let freed = within(Duration::from_secs(60), async || {
++        (first(&runs(&w, &schedule).await) == "completed").then_some(())
++    })
++    .await;
++    let all = runs(&w, &schedule).await;
++    w.llm.push([Step::text("All green again.")]);
++    let again = send(&w, "POST", &path, json!({})).await.status;
++    panic!(
++        "{watch}s after the run succeeded, with {listed} questions listed, the scheduled run is {waited:?} and running it again answers {refused}; after {event} it is {:?} ({}) with the result {}, and running it again answers {again}",
++        first(&all),
++        if freed.is_some() { "free" } else { "still held" },
++        all.last().unwrap_or(&Value::Null)["result"],
++    );
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_held_schedule_until_a_message() {
++    held_until("a message").await;
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_held_schedule_until_a_gateway_restart() {
++    held_until("a Gateway restart").await;
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_held_schedule_until_a_node_restart() {
++    held_until("a node restart").await;
++}
++
++/// A pot that only answers, on the fake model (as in `update_drain.rs`).
++fn pot() -> Value {
++    json!({
++        "profile": { "name": "Tester", "avatarColor": 2, "personality": "Calm and exact." },
++        "work": { "intro": "Tests things", "description": "Answers about the nightly tests.",
++                  "responsibilities": [{ "title": "Nightly tests" }] },
++        "permissions": { "reach": "answer", "observe": [],
++            "dm": { "send": "all", "receive": "all" },
++            "maxConcurrentWorks": 1, "budgetMoneyMonthMicros": null, "budgetTokensDay": 500_000 },
++        "models": { "main": { "provider": "fake", "model": "fake-model" }, "thinking": "low" },
++        "confirmCombination": true,
++    })
++}
++
++/// How long a pot's finished answer may take to show in its conversation: the
++/// Gateway follows the session's events and looks again every 30 seconds.
++/// `WATCH_SECS` waits longer, to see when it is posted after all.
++fn posted_within() -> Duration {
++    let secs = std::env::var("WATCH_SECS")
++        .ok()
++        .and_then(|secs| secs.parse().ok());
++    Duration::from_secs(secs.unwrap_or(75))
++}
++
++/// A pot is asked something and its run succeeds. `first` is what its model
++/// does before it answers; `question` says whether that asks the user, who
++/// answers at once. Returns the pot's conversation and its session.
++async fn pot_run(first: Step, question: bool) -> Option<(World, String, Session)> {
++    let w = world_with(GatewayOptions {
++        chat_node: true,
++        node_env: vec![("PIRC_MODES", "pot,directory".into())],
++        ..Default::default()
++    })
++    .await?;
++    let created = send(&w, "POST", "/api/pots", pot()).await;
++    assert_eq!(created.status, 201, "{}", created.body);
++    let pot_id = created.body["pot"]["id"]
++        .as_str()
++        .unwrap_or_else(|| panic!("no pot id in {}", created.body))
++        .to_owned();
++    let thread = get(&w, &format!("/api/pots/{pot_id}/thread")).await;
++    let thread = thread.body["thread"]["id"].as_str().unwrap().to_owned();
++    w.llm
++        .push([first, Step::text("ANSWER-MARKER: main is green.")]);
++    let posted = send(
++        &w,
++        "POST",
++        &format!("/api/threads/{thread}/messages"),
++        json!({ "body": "Is main green?" }),
++    )
++    .await;
++    assert_eq!(posted.status, 201, "{}", posted.body);
++    let session = eventually("the pot's session", async || {
++        get(&w, &format!("/api/pots/{pot_id}")).await.body["pot"]["sessionId"]
++            .as_str()
++            .map(str::to_owned)
++    })
++    .await;
++    let s = Session::existing(&w.cluster.api(), &session);
++    if question {
++        let id = one_open_question(&s).await;
++        let answered = s
++            .post_answer(
++                &id,
++                json!({ "clientId": "browser", "answer": { "value": "main" } }),
++            )
++            .await;
++        assert_eq!(answered.status, 200, "{}", answered.body);
++    }
++    let snapshot = settled(&s).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert!(
++        snapshot["history"].to_string().contains("ANSWER-MARKER"),
++        "the pot answered in its session"
++    );
++    Some((w, thread, s))
++}
++
++/// Whether the pot's answer is in its conversation.
++async fn posted(w: &World, thread: &str) -> bool {
++    let messages = get(w, &format!("/api/threads/{thread}/messages")).await;
++    messages.body.to_string().contains("ANSWER-MARKER")
++}
++
++/// How long the answer of [`pot_run`] took to be posted after the run was over.
++async fn pot_answers(first: Step, question: bool) -> Option<Result<Duration, String>> {
++    let (w, thread, s) = pot_run(first, question).await?;
++    let over = Instant::now();
++    let seen = within(posted_within(), async || {
++        posted(&w, &thread).await.then_some(())
++    })
++    .await;
++    let took = over.elapsed();
++    if seen.is_some() {
++        return Some(Ok(took));
++    }
++    // A second message meets a pot that still seems to wait.
++    w.llm.push([Step::text("SECOND-MARKER")]);
++    send(
++        &w,
++        "POST",
++        &format!("/api/threads/{thread}/messages"),
++        json!({ "body": "Hello?" }),
++    )
++    .await;
++    let second = within(Duration::from_secs(40), async || {
++        s.snapshot().await.body["history"]
++            .to_string()
++            .contains("SECOND-MARKER")
++            .then_some(())
++    })
++    .await;
++    let replies = get(&w, &format!("/api/threads/{thread}/replies")).await;
++    Some(Err(format!(
++        "{}s after the pot's run succeeded its answer is not in the conversation; a second message was taken: {}; its replies: {}",
++        took.as_secs(),
++        second.is_some(),
++        replies.body
++    )))
++}
++
++/// The user presses Stop on the reply of [`pot_run`], whose run is over: once
++/// its answer is posted, or after 15 seconds if the reply still looks open.
++/// Returns what the stop found, or what became of the answer.
++async fn stopped_late(first: Step, question: bool) -> Option<Result<String, String>> {
++    let (w, thread, _) = pot_run(first, question).await?;
++    within(Duration::from_secs(15), async || {
++        posted(&w, &thread).await.then_some(())
++    })
++    .await;
++    let replies = format!("/api/threads/{thread}/replies");
++    let reply = get(&w, &replies).await.body["replies"][0].clone();
++    let stopped = send(
++        &w,
++        "POST",
++        &format!("{replies}/{}/stop", reply["id"].as_str().unwrap()),
++        json!({ "version": reply["version"] }),
++    )
++    .await;
++    assert_eq!(stopped.status, 200, "{}", stopped.body);
++    let pressed = Instant::now();
++    let found = format!(
++        "the reply was {}, the stop was {}",
++        reply["phase"], stopped.body["result"]
++    );
++    let kept = within(posted_within(), async || {
++        let now = get(&w, &replies).await.body["replies"][0]["phase"].clone();
++        (posted(&w, &thread).await)
++            .then_some(true)
++            .or((now == "stopped").then_some(false))
++    })
++    .await;
++    if kept == Some(true) {
++        return Some(Ok(found));
++    }
++    let messages = get(&w, &format!("/api/threads/{thread}/messages")).await;
++    let shown: Vec<&str> = messages.body["messages"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter_map(|message| message["body"].as_str())
++        .collect();
++    Some(Err(format!(
++        "{found}; {}s later it is {} and the finished answer is not in the conversation, which holds {shown:?}",
++        pressed.elapsed().as_secs(),
++        get(&w, &replies).await.body["replies"][0]["phase"]
++    )))
++}
++
++/// The pot had finished before the user pressed Stop, so its answer is kept.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_pots_finished_answer_survives_a_late_stop() {
++    match stopped_late(ask("q1", "Which branch?"), true).await {
++        None => {}
++        Some(Ok(found)) => support::note(&format!("{found}")),
++        Some(Err(why)) => panic!("{why}"),
++    }
++}
++
++/// Control: the same late Stop on a pot whose model asks nothing.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_pots_finished_answer_without_a_question_survives_a_late_stop() {
++    match stopped_late(Step::ptc("r1", "ls", json!({ "path": "." })), false).await {
++        None => {}
++        Some(Ok(found)) => support::note(&format!("{found}")),
++        Some(Err(why)) => panic!("control: {why}"),
++    }
++}
++
++/// The pot's question was answered and its run is over: its answer is posted.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_pots_answer_is_posted_once_its_question_was_answered() {
++    match pot_answers(ask("q1", "Which branch?"), true).await {
++        None => {}
++        Some(Ok(took)) => support::note(&format!("posted after {took:?}")),
++        Some(Err(why)) => panic!("{why}"),
++    }
++}
++
++/// Control: the same pot whose model asks nothing.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_pots_answer_without_a_question() {
++    match pot_answers(Step::ptc("r1", "ls", json!({ "path": "." })), false).await {
++        None => {}
++        Some(Ok(took)) => support::note(&format!("posted after {took:?}")),
++        Some(Err(why)) => panic!("control: {why}"),
++    }
++}
++
++/// A pot opens work whose run succeeds, then its user asks how that went.
++/// `first` is what the work's model does before it answers; `question` says
++/// whether that asks the user, who answers at once. Returns what the pot's
++/// `work_status` tells its model.
++async fn read_by_its_pot(first: Step, question: bool) -> Option<String> {
++    // The chat node hosts pots only, so the work runs on a second node.
++    let token = "conformance-work-node-token-0123456789abcdef";
++    let w = world_with(GatewayOptions {
++        chat_node: true,
++        env: vec![(
++            "PIRC_NODE_TOKENS",
++            json!({ NODE_ID: NODE_TOKEN, "work": token }).to_string(),
++        )],
++        node_env: vec![("PIRC_MODES", "pot,directory".into())],
++        ..Default::default()
++    })
++    .await?;
++    let _work_node = LoneNode::start_with(
++        w.cluster.port,
++        NodeOptions {
++            env: vec![
++                ("PIRC_NODE_ID", "work".into()),
++                ("PIRC_NODE_TOKEN", token.into()),
++                ("TMPDIR", "{run_dir}".into()),
++            ],
++            ..Default::default()
++        },
++    )?;
++    eventually("the second node", async || {
++        (get(&w, "/api/health").await.body["nodes"] == 2).then_some(())
++    })
++    .await;
++    let workspace = "work:test";
++    let mut input = pot();
++    input["permissions"]["reach"] = json!("work");
++    input["permissions"]["workLocations"] =
++        json!([{ "workspaceId": workspace, "access": "write" }]);
++    input["models"]["workModels"] =
++        json!([{ "provider": "fake", "model": "fake-model", "mode": "direct" }]);
++    let created = send(&w, "POST", "/api/pots", input).await;
++    assert_eq!(created.status, 201, "{}", created.body);
++    let pot_id = created.body["pot"]["id"].as_str().unwrap().to_owned();
++    let thread = get(&w, &format!("/api/pots/{pot_id}/thread")).await;
++    let thread = thread.body["thread"]["id"].as_str().unwrap().to_owned();
++    let say = async |body: &str| {
++        let path = format!("/api/threads/{thread}/messages");
++        let posted = send(&w, "POST", &path, json!({ "body": body })).await;
++        assert_eq!(posted.status, 201, "{}", posted.body);
++    };
++
++    // The script stays until the work waits or is over, so the scripted replies
++    // are taken in one order: the pot, its work, then the pot.
++    let input = json!({ "workspaceId": workspace, "title": "Check the build",
++        "instruction": "Check the build." });
++    let open = format!(
++        "const opened = await tools.work_open({input});
++         const sessionId = opened.work.sessionId;
++         for (let i = 0; i < 190; i++) {{
++           const {{ run }} = await tools.work_status({{ sessionId }});
++           if (run === 'over' || run === 'waiting_for_user') return sessionId;
++         }}
++         throw new Error('fixture: the work neither waits nor is over');"
++    );
++    let (opened, done) = (Step::text("Opened it."), Step::text("WORK-DONE: all green."));
++    if question {
++        w.llm.push([script("o1", &open), first, opened, done]);
++    } else {
++        w.llm.push([script("o1", &open), first, done, opened]);
++    }
++    say("Check the build, please.").await;
++    let own = eventually("the pot's session", async || {
++        get(&w, &format!("/api/pots/{pot_id}")).await.body["pot"]["sessionId"]
++            .as_str()
++            .map(str::to_owned)
++    })
++    .await;
++    let own = Session::existing(&w.cluster.api(), &own);
++    let work = eventually("the card of the work", async || {
++        let messages = get(&w, &format!("/api/threads/{thread}/messages")).await;
++        messages.body["messages"]
++            .as_array()?
++            .iter()
++            .find_map(|message| message["card"]["sessionId"].as_str().map(str::to_owned))
++    })
++    .await;
++    let work = Session::existing(&w.cluster.api(), &work);
++    eventually("the pot's first run to end", async || {
++        let snapshot = own.snapshot().await.body;
++        (run_status(&snapshot) == "succeeded" && tool_results(&snapshot).len() == 1).then_some(())
++    })
++    .await;
++    if question {
++        let id = one_open_question(&work).await;
++        let answered = work
++            .post_answer(
++                &id,
++                json!({ "clientId": "browser", "answer": { "value": "yes" } }),
++            )
++            .await;
++        assert_eq!(answered.status, 200, "{}", answered.body);
++    }
++    let snapshot = settled(&work).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert!(snapshot["history"].to_string().contains("WORK-DONE"));
++
++    let status = format!(
++        "return (await tools.work_status({{ sessionId: {} }})).text;",
++        json!(work.id)
++    );
++    w.llm.push([script("t1", &status), Step::text("Told you.")]);
++    say("Is it done?").await;
++    Some(
++        eventually("what the pot reads", async || {
++            tool_results(&own.snapshot().await.body).get(1).cloned()
++        })
++        .await,
++    )
++}
++
++/// The work's question was answered and its run is over: its pot reads that,
++/// with the answer.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_pot_reads_that_its_work_is_over_once_its_question_was_answered() {
++    let Some(told) = read_by_its_pot(ask("q1", "Restart the runner?"), true).await else {
++        return;
++    };
++    assert!(
++        told.contains("finished (succeeded)") && told.contains("WORK-DONE"),
++        "the user answered and the work's run succeeded with \"WORK-DONE: all green.\", and its pot is told {told}"
++    );
++}
++
++/// Control: the same work whose model asks nothing.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_pot_reads_that_its_work_without_a_question_is_over() {
++    let ls = Step::ptc("r1", "ls", json!({ "path": "." }));
++    let Some(told) = read_by_its_pot(ls, false).await else {
++        return;
++    };
++    support::note(&format!("the pot is told {told}"));
++    assert!(
++        told.contains("finished (succeeded)") && told.contains("WORK-DONE"),
++        "control: the pot is told {told}"
++    );
++}

@@ -1,0 +1,867 @@
+diff --git a/crates/pirc-conformance/tests/question_expiry.rs b/crates/pirc-conformance/tests/question_expiry.rs
+new file mode 100644
+index 0000000..6aa1cc4
+--- /dev/null
++++ b/crates/pirc-conformance/tests/question_expiry.rs
+@@ -0,0 +1,543 @@
++//! what becomes of a run whose question is past its time.
++
++#[path = "expiry_support/mod.rs"]
++mod support;
++
++use std::time::Duration;
++
++use support::{
++    PATIENCE, Session, Step, agent_event, answer, asked, eventually, frames_for, get,
++    one_open_question, open_questions, over, run_status, send, settled, status_of, tool_results,
++    ttl, within, world, world_with,
++};
++use pirc_conformance::{FirstSend, GatewayOptions, WORKSPACE_ID};
++use serde_json::{Value, json};
++
++const TTL_MS: u64 = 5_000;
++/// How long the run may take to go on after its question expired.
++const LET_GO: Duration = Duration::from_secs(20);
++
++/// Nothing can answer an expired question, so its run may not wait for one:
++/// either the question can still be answered, or the run has gone on.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_run_does_not_wait_for_a_question_nobody_can_answer() {
++    let Some(w) = world(ttl(TTL_MS)).await else {
++        return;
++    };
++    let (s, id) = asked(&w, "Continue?").await;
++    eventually("the question to expire", async || {
++        (status_of(&s.snapshot().await.body, &id) == "expired").then_some(())
++    })
++    .await;
++    let late = answer(&s, "browser", &id, "yes").await;
++    assert_eq!(late.status, 409, "{}", late.body);
++    assert_eq!(late.body["error"]["code"], "stale_interaction");
++
++    let went_on = within(LET_GO, async || {
++        let snapshot = s.snapshot().await.body;
++        (run_status(&snapshot) != "waiting_input").then_some(snapshot)
++    })
++    .await;
++    let snapshot = s.snapshot().await.body;
++    assert!(
++        went_on.is_some(),
++        "the run still waits {}s after its question expired: run {}, question {}, open questions {}, model requests {}",
++        LET_GO.as_secs(),
++        run_status(&snapshot),
++        status_of(&snapshot, &id),
++        open_questions(&snapshot).len(),
++        w.llm.requests().len(),
++    );
++}
++
++/// plans/roadmap.md M4 step 13: a question records how it ended (`expired`
++/// among them) in its `interaction_answered` event.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn an_expired_question_says_so_in_its_event() {
++    let Some(w) = world(ttl(TTL_MS)).await else {
++        return;
++    };
++    let api = w.cluster.api();
++    let (mut s, _) = Session::create(&api).await;
++    assert_eq!(s.acquire().await.status, 200);
++    let mut events = s.events().await;
++    w.llm.push([
++        support::ask("q1", "Continue?"),
++        Step::text("Done."),
++    ]);
++    s.command(json!({ "type": "prompt", "message": "ask me" }))
++        .await;
++    let id = one_open_question(&s).await;
++    eventually("the question to expire", async || {
++        (status_of(&s.snapshot().await.body, &id) == "expired").then_some(())
++    })
++    .await;
++    let frames = frames_for(&mut events, LET_GO).await;
++    let kinds: Vec<_> = frames
++        .iter()
++        .map(|frame| frame["type"].as_str().unwrap_or_default().to_owned())
++        .collect();
++    let ended: Vec<_> = frames
++        .iter()
++        .filter(|frame| frame["type"] == "interaction_answered")
++        .map(|frame| frame["data"]["status"].clone())
++        .collect();
++    assert_eq!(
++        ended,
++        [json!("expired")],
++        "no event tells that the question expired; the socket was open and brought {kinds:?}"
++    );
++}
++
++/// Control: the same lifetime, answered in time.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_the_same_lifetime_answered_in_time() {
++    let Some(w) = world(ttl(TTL_MS)).await else {
++        return;
++    };
++    let (s, id) = asked(&w, "Continue?").await;
++    let answered = answer(&s, "browser", &id, "yes").await;
++    assert_eq!(answered.status, 200, "{}", answered.body);
++    let snapshot = settled(&s).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert_eq!(status_of(&snapshot, &id), "answered");
++    assert_eq!(w.llm.requests().len(), 2);
++    assert_eq!(tool_results(&snapshot).len(), 1);
++}
++
++/// Control: the same wait, with a lifetime that is longer than it.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_the_same_wait_with_a_longer_lifetime() {
++    let Some(w) = world(ttl(TTL_MS * 100)).await else {
++        return;
++    };
++    let (s, id) = asked(&w, "Continue?").await;
++    tokio::time::sleep(Duration::from_millis(TTL_MS) + LET_GO).await;
++    let before = s.snapshot().await.body;
++    assert_eq!(status_of(&before, &id), "pending");
++    assert_eq!(run_status(&before), "waiting_input");
++    let answered = answer(&s, "browser", &id, "yes").await;
++    assert_eq!(answered.status, 200, "{}", answered.body);
++    let snapshot = settled(&s).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert_eq!(w.llm.requests().len(), 2);
++}
++
++/// Control: a question of the Node itself, with the same lifetime and nobody
++/// answering, ends when its time is up and its run goes on without a yes.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_the_nodes_own_question_with_the_same_lifetime() {
++    let Some(w) = world(ttl(TTL_MS)).await else {
++        return;
++    };
++    let api = w.cluster.api();
++    let (mut s, _) = Session::create(&api).await;
++    assert_eq!(s.acquire().await.status, 200);
++    w.llm.push([
++        Step::ptc(
++            "n1",
++            "sandbox_allow_domains",
++            json!({ "domains": ["api.example.com"], "reason": "fetch the schema" }),
++        ),
++        Step::text("Done without it."),
++    ]);
++    s.command(json!({ "type": "prompt", "message": "reach out" }))
++        .await;
++    let id = one_open_question(&s).await;
++    let snapshot = settled(&s).await;
++    assert_eq!(run_status(&snapshot), "succeeded");
++    assert_ne!(status_of(&snapshot, &id), "answered");
++    assert_eq!(w.llm.requests().len(), 2);
++    support::note(&format!(
++        "the asker was told: {:?}",
++        tool_results(&snapshot)
++    ));
++}
++
++/// What the user can still do with the run that waits: messages only queue
++/// behind the question, and Stop is the way out.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn messages_after_the_expiry_are_not_left_behind_the_question() {
++    let Some(w) = world(ttl(TTL_MS)).await else {
++        return;
++    };
++    let (mut s, id) = asked(&w, "Continue?").await;
++    eventually("the question to expire", async || {
++        (status_of(&s.snapshot().await.body, &id) == "expired").then_some(())
++    })
++    .await;
++    let mut events = s.events().await;
++    let sent = s
++        .command(json!({ "type": "follow_up", "message": "Are you still there?" }))
++        .await;
++    support::note(&format!("follow_up: {} {}", sent.status, sent.body));
++    let steered = s
++        .command(json!({ "type": "steer", "message": "Go on without me." }))
++        .await;
++    support::note(&format!("steer: {} {}", steered.status, steered.body));
++    let taken = within(LET_GO, async || (w.llm.requests().len() > 1).then_some(())).await;
++    let snapshot = s.snapshot().await.body;
++    support::note(&format!(
++        "after {}s: run {}, question {}, queue {}, model requests {}",
++        LET_GO.as_secs(),
++        run_status(&snapshot),
++        status_of(&snapshot, &id),
++        snapshot["queue"],
++        w.llm.requests().len()
++    ));
++    let stop = s.command(json!({ "type": "stop" })).await;
++    support::note(&format!("stop: {} {}", stop.status, stop.body));
++    let stopped = within(PATIENCE, async || {
++        let snapshot = s.snapshot().await.body;
++        over(&snapshot).then_some(snapshot)
++    })
++    .await
++    .expect("fixture: Stop ends the run");
++    support::note(&format!(
++        "after stop: run {}, question {}, queue {}",
++        run_status(&stopped),
++        status_of(&stopped, &id),
++        stopped["queue"]
++    ));
++    let frames = frames_for(&mut events, Duration::from_secs(2)).await;
++    support::note(&format!(
++        "how the question ended, by its event: {:?}",
++        frames
++            .iter()
++            .filter(|f| f["type"] == "interaction_answered")
++            .map(|f| f["data"].clone())
++            .collect::<Vec<_>>()
++    ));
++    support::note(&format!(
++        "settled events: {}",
++        frames
++            .iter()
++            .filter(|f| agent_event(f, "agent_settled"))
++            .count()
++    ));
++    assert!(
++        taken.is_some(),
++        "two accepted messages stay queued behind a question nobody can answer"
++    );
++}
++
++/// A pot that only answers, on the fake model (as in `update_drain.rs`).
++fn pot() -> Value {
++    json!({
++        "profile": { "name": "Tester", "avatarColor": 2, "personality": "Calm and exact." },
++        "work": { "intro": "Tests things", "description": "Answers about the nightly tests.",
++                  "responsibilities": [{ "title": "Nightly tests" }] },
++        "permissions": { "reach": "answer", "observe": [],
++            "dm": { "send": "all", "receive": "all" },
++            "maxConcurrentWorks": 1, "budgetMoneyMonthMicros": null, "budgetTokensDay": 500_000 },
++        "models": { "main": { "provider": "fake", "model": "fake-model" }, "thinking": "low" },
++        "confirmCombination": true,
++    })
++}
++
++/// The user writes to a pot twice. With `question` the pot asks something back
++/// after the first message and nobody answers in time. Returns what became of
++/// the second message: how long its answer took, or how things stand.
++/// `WATCH_SECS` waits longer than the 10 minutes that a snapshot keeps an
++/// ended question, so that only the waiting run itself can hold the pot.
++async fn second_message(question: bool) -> Option<Result<Duration, String>> {
++    let w = world_with(GatewayOptions {
++        chat_node: true,
++        node_env: vec![
++            ("PIRC_MODES", "pot,directory".into()),
++            ("PIRC_INTERACTION_TTL_MS", TTL_MS.to_string()),
++        ],
++        ..Default::default()
++    })
++    .await?;
++    let created = send(&w, "POST", "/api/pots", pot()).await;
++    assert_eq!(created.status, 201, "{}", created.body);
++    let pot_id = created.body["pot"]["id"].as_str().unwrap().to_owned();
++    let thread = get(&w, &format!("/api/pots/{pot_id}/thread")).await;
++    let thread = thread.body["thread"]["id"].as_str().unwrap().to_owned();
++    let messages = format!("/api/threads/{thread}/messages");
++    let begins = if question {
++        support::ask("q1", "Which branch?")
++    } else {
++        Step::ptc("r1", "ls", json!({ "path": "." }))
++    };
++    w.llm.push([begins, Step::text("FIRST-MARKER")]);
++    let posted = send(&w, "POST", &messages, json!({ "body": "Is main green?" })).await;
++    assert_eq!(posted.status, 201, "{}", posted.body);
++    let session = eventually("the pot's session", async || {
++        get(&w, &format!("/api/pots/{pot_id}")).await.body["pot"]["sessionId"]
++            .as_str()
++            .map(str::to_owned)
++    })
++    .await;
++    let s = Session::existing(&w.cluster.api(), &session);
++    if question {
++        let id = one_open_question(&s).await;
++        eventually("the question to expire", async || {
++            (status_of(&s.snapshot().await.body, &id) == "expired").then_some(())
++        })
++        .await;
++    } else {
++        eventually("the first answer", async || {
++            get(&w, &messages)
++                .await
++                .body
++                .to_string()
++                .contains("FIRST-MARKER")
++                .then_some(())
++        })
++        .await;
++    }
++    w.llm.push([Step::text("SECOND-MARKER")]);
++    let posted = send(&w, "POST", &messages, json!({ "body": "And dev?" })).await;
++    assert_eq!(posted.status, 201, "{}", posted.body);
++    let watch = std::env::var("WATCH_SECS")
++        .ok()
++        .and_then(|secs| secs.parse().ok())
++        .unwrap_or(75);
++    let from = std::time::Instant::now();
++    let answered = within(Duration::from_secs(watch), async || {
++        get(&w, &messages)
++            .await
++            .body
++            .to_string()
++            .contains("SECOND-MARKER")
++            .then_some(())
++    })
++    .await;
++    if answered.is_some() {
++        return Some(Ok(from.elapsed()));
++    }
++    let snapshot = s.snapshot().await.body;
++    let shown = get(&w, &format!("/api/pots/{pot_id}")).await.body;
++    Some(Err(format!(
++        "{watch}s after the user's second message: run {}, questions listed {}, pot status {}, needs you {}, model requests {}",
++        run_status(&snapshot),
++        snapshot["interactions"].as_array().map_or(0, Vec::len),
++        shown["pot"]["status"],
++        shown["pot"]["needsYou"],
++        w.llm.requests().len(),
++    )))
++}
++
++/// A question nobody answered in time does not make a pot silent for good.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_pot_takes_the_next_message_after_its_question_expired() {
++    match second_message(true).await {
++        None => {}
++        Some(Ok(took)) => support::note(&format!("answered after {took:?}")),
++        Some(Err(why)) => panic!("the pot stays silent: {why}"),
++    }
++}
++
++/// Control: the same pot and messages, without the question.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn control_a_pot_takes_the_next_message() {
++    match second_message(false).await {
++        None => {}
++        Some(Ok(took)) => support::note(&format!("answered after {took:?}")),
++        Some(Err(why)) => panic!("control: {why}"),
++    }
++}
++
++/// Three questions are asked at once: one is answered shortly before its time is
++/// up (the control), one is left alone, and one belongs to a scheduled run that
++/// nobody watches. With `hours` nothing is configured, so a question lives for
++/// one hour, and the last look is after the 10 minutes a snapshot keeps an ended
++/// question (72 minutes in all); otherwise it lives for one minute.
++async fn three_questions(hours: bool) {
++    let (env, spare, soon_after, last_look) = if hours {
++        (Vec::new(), 5 * 60, 45, 11 * 60 + 30)
++    } else {
++        (ttl(60_000), 15, 3, 15)
++    };
++    let Some(w) = world(env).await else {
++        return;
++    };
++    let api = w.cluster.api();
++    w.llm.push([
++        support::ask("q1", "Answered in time?"),
++        support::ask("q1", "Left alone?"),
++        support::ask("q1", "Asked at night?"),
++    ]);
++    let now = || {
++        std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .unwrap()
++            .as_millis() as i64
++    };
++    let mut asked = Vec::new();
++    for operation in ["first-send", "second-send"] {
++        let started = FirstSend::browser(&api)
++            .workspace(WORKSPACE_ID)
++            .operation(operation)
++            .start_idle()
++            .await;
++        let mut s = Session::existing(&api, &started.id);
++        assert_eq!(s.acquire().await.status, 200);
++        // Command ids are unique per owner, not per session.
++        let sent = s
++            .command_with(
++                &format!("ask-{operation}"),
++                json!({ "type": "prompt", "message": "ask me" }),
++            )
++            .await;
++        assert_eq!(sent.status, 202, "{}", sent.body);
++        let id = one_open_question(&s).await;
++        asked.push((s, id));
++    }
++    let made = send(
++        &w,
++        "POST",
++        "/api/schedules",
++        json!({ "workspaceId": WORKSPACE_ID, "title": "Nightly check", "prompt": "Check the build.",
++            "cron": "0 9 1 1 *", "timezone": "UTC" }),
++    )
++    .await;
++    assert_eq!(made.status, 201, "{}", made.body);
++    let schedule = format!(
++        "/api/schedules/{}",
++        made.body["schedule"]["id"].as_str().unwrap()
++    );
++    let started = send(&w, "POST", &format!("{schedule}/run"), json!({})).await;
++    assert!(started.status < 300, "{} {}", started.status, started.body);
++    let session = eventually("the night run's session", async || {
++        get(&w, &schedule).await.body["runs"][0]["sessionId"]
++            .as_str()
++            .map(str::to_owned)
++    })
++    .await;
++    let night = Session::existing(&api, &session);
++    let night_id = one_open_question(&night).await;
++    asked.push((night, night_id));
++    w.llm.push([
++        Step::text("Done."),
++        Step::text("Done."),
++        Step::text("Done."),
++    ]);
++    // When each question's time is up, by the Node's own word.
++    let mut ends = Vec::new();
++    for (s, id) in &asked {
++        let snapshot = s.snapshot().await.body;
++        let at = snapshot["interactions"][0]["expiresAt"].as_i64().unwrap();
++        support::note(&format!(
++            "asked: question {}, {} s left",
++            status_of(&snapshot, id),
++            (at - now()) / 1000
++        ));
++        ends.push(at);
++    }
++    let until = async |at: i64| {
++        let left = u64::try_from(at - now()).unwrap_or(0);
++        tokio::time::sleep(Duration::from_millis(left)).await;
++    };
++
++    until(ends[0] - spare * 1000).await;
++    let (control, id) = &asked[0];
++    let answered = answer(control, "browser", id, "yes").await;
++    support::note(&format!(
++        "the control, {} s before its end: {} {}",
++        (ends[0] - now()) / 1000,
++        answered.status,
++        answered.body
++    ));
++    assert_eq!(answered.status, 200, "control: {}", answered.body);
++    assert_eq!(run_status(&settled(control).await), "succeeded");
++
++    until(ends[2] + soon_after * 1000).await;
++    for ((s, id), end) in asked.iter().zip(&ends).skip(1) {
++        let snapshot = s.snapshot().await.body;
++        let late = answer(s, "browser", id, "yes").await;
++        support::note(&format!(
++            "{} s after its end: question {}, run {}; an answer gets {} {}",
++            (now() - end) / 1000,
++            status_of(&snapshot, id),
++            run_status(&snapshot),
++            late.status,
++            late.body
++        ));
++        assert_eq!(late.status, 409);
++    }
++
++    until(ends[2] + last_look * 1000).await;
++    let mut stuck = 0;
++    for ((s, id), end) in asked.iter().zip(&ends).skip(1) {
++        let snapshot = s.snapshot().await.body;
++        let status = run_status(&snapshot);
++        support::note(&format!(
++            "{} s after its end: question {}, run {status}, {} questions listed",
++            (now() - end) / 1000,
++            status_of(&snapshot, id),
++            snapshot["interactions"].as_array().map_or(0, Vec::len)
++        ));
++        stuck += usize::from(status == "waiting_input");
++    }
++    if stuck == 0 {
++        return;
++    }
++    let again = send(&w, "POST", &format!("{schedule}/run"), json!({})).await;
++    support::note(&format!(
++        "the scheduled run is {}; running it again gets {} {}",
++        get(&w, &schedule).await.body["runs"][0]["status"],
++        again.status,
++        again.body
++    ));
++    support::note(&format!(
++        "{} model requests (three questions and the control's answer make four)",
++        w.llm.requests().len()
++    ));
++    // Stop is the only way out; afterwards the schedule should be free again.
++    let (night, _) = &asked[2];
++    let stopped = night
++        .post(
++            "/commands",
++            json!({ "commandId": "stop-night", "clientId": "browser", "payload": { "type": "stop" } }),
++        )
++        .await;
++    assert_eq!(stopped.status, 202, "{}", stopped.body);
++    let ended = run_status(&settled(night).await);
++    let freed = within(LET_GO, async || {
++        let status = get(&w, &schedule).await.body["runs"][0]["status"].clone();
++        (status != "waiting_input").then_some(status)
++    })
++    .await;
++    let after = send(&w, "POST", &format!("{schedule}/run"), json!({})).await;
++    support::note(&format!(
++        "after Stop: the night session's run is {ended}, its scheduled run {}; running it again gets {} {}",
++        freed.map_or("still waits ()".to_owned(), |status| format!(
++            "is {status}"
++        )),
++        after.status,
++        after.body
++    ));
++    panic!(
++        "with {} lifetime, {stuck} of 2 runs still wait {last_look} s after the end of a question nobody can answer",
++        if hours { "the default" } else { "a one-minute" }
++    );
++}
++
++/// Every step with a lifetime of one minute.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn with_a_lifetime_of_one_minute_nobody_can_answer_and_the_run_waits() {
++    three_questions(false).await;
++}
++
++/// The same with nothing configured. Only with `DEFAULT_LIFETIME=1`.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn with_the_default_lifetime_nobody_can_answer_and_the_run_waits() {
++    if std::env::var("DEFAULT_LIFETIME").is_err() {
++        support::note("DEFAULT_LIFETIME is unset: nothing watched");
++        return;
++    }
++    three_questions(true).await;
++}
+diff --git a/crates/pirc-conformance/tests/expiry_support/mod.rs b/crates/pirc-conformance/tests/expiry_support/mod.rs
+new file mode 100644
+index 0000000..8ff2a9c
+--- /dev/null
++++ b/crates/pirc-conformance/tests/expiry_support/mod.rs
+@@ -0,0 +1,312 @@
++//! Shared by these tests: a real Gateway, Node and agent on a scripted
++//! local model whose requests are counted, so a run that goes on twice shows as
++//! one model request too many.
++
++#![allow(dead_code, unused_imports)]
++
++#[path = "../node_sessions_support/mod.rs"]
++pub mod node_sessions_support;
++
++use std::path::Path;
++use std::time::{Duration, Instant};
++
++pub use node_sessions_support::{HeldLlm, Hold, Session, Step, agent_event, held_cluster};
++use pirc_conformance::{Cluster, GatewayOptions, Response, WebSocket, browser_headers};
++use serde_json::{Value, json};
++
++/// How long something that must happen may take on a busy machine.
++pub const PATIENCE: Duration = Duration::from_secs(60);
++
++/// A line for the run's log. The test harness hides what a passing test prints
++/// with `println!`; this shows it for passing tests too.
++pub fn note(line: &str) {
++    use std::io::Write as _;
++    let _ = writeln!(std::io::stderr().lock(), "{line}");
++}
++
++pub struct World {
++    pub llm: HeldLlm,
++    pub cluster: Cluster,
++    _models: tempfile::TempDir,
++}
++
++pub async fn world_with(options: GatewayOptions) -> Option<World> {
++    // With the workspace's features unified, reqwest needs a TLS provider to be
++    // installed even for plain HTTP.
++    let _ = rustls::crypto::ring::default_provider().install_default();
++    let llm = HeldLlm::start().await;
++    let models = tempfile::tempdir().unwrap();
++    // Without the built binaries nothing would be tested: fail, do not pass.
++    let cluster = held_cluster(&llm, models.path(), options)
++        .await
++        .expect("fixture: PIRC_CONFORMANCE_BIN_DIR names the built binaries");
++    Some(World {
++        llm,
++        cluster,
++        _models: models,
++    })
++}
++
++pub async fn world(node_env: Vec<(&'static str, String)>) -> Option<World> {
++    world_with(GatewayOptions {
++        node_env,
++        ..Default::default()
++    })
++    .await
++}
++
++/// The node's question lifetime (`PIRC_INTERACTION_TTL_MS`, one hour by default).
++pub fn ttl(ms: u64) -> Vec<(&'static str, String)> {
++    vec![("PIRC_INTERACTION_TTL_MS", ms.to_string())]
++}
++
++/// Poll `probe` until it yields a value; `None` once `within` has passed.
++pub async fn within<T>(limit: Duration, mut probe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
++    let until = Instant::now() + limit;
++    loop {
++        if let Some(value) = probe().await {
++            return Some(value);
++        }
++        if Instant::now() >= until {
++            return None;
++        }
++        tokio::time::sleep(Duration::from_millis(50)).await;
++    }
++}
++
++pub async fn eventually<T>(what: &str, probe: impl AsyncFnMut() -> Option<T>) -> T {
++    within(PATIENCE, probe)
++        .await
++        .unwrap_or_else(|| panic!("fixture: timed out waiting for {what}"))
++}
++
++/// A script that asks the user one typed question.
++pub fn ask(id: &str, question: &str) -> Step {
++    Step::ptc(
++        id,
++        "ask_user_question",
++        json!({ "questions": [{ "question": question }] }),
++    )
++}
++
++/// A `ptc` call running `code`.
++pub fn script(id: &str, code: &str) -> Step {
++    Step::Tool {
++        id: id.to_owned(),
++        name: "ptc".to_owned(),
++        args: json!({ "code": code }),
++    }
++}
++
++/// The ids of the questions the snapshot lists as open, oldest first.
++pub fn open_questions(snapshot: &Value) -> Vec<String> {
++    snapshot["interactions"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|item| item["status"] == "pending")
++        .filter_map(|item| item["id"].as_str().map(str::to_owned))
++        .collect()
++}
++
++/// How the snapshot says the question `id` stands.
++pub fn status_of(snapshot: &Value, id: &str) -> String {
++    snapshot["interactions"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .find(|item| item["id"] == id)
++        .and_then(|item| item["status"].as_str())
++        .unwrap_or("(not listed)")
++        .to_owned()
++}
++
++pub fn run_status(snapshot: &Value) -> String {
++    snapshot["run"]["status"]
++        .as_str()
++        .unwrap_or("(none)")
++        .to_owned()
++}
++
++pub fn over(snapshot: &Value) -> bool {
++    ["succeeded", "failed", "cancelled", "interrupted"].contains(&run_status(snapshot).as_str())
++}
++
++pub async fn one_open_question(s: &Session) -> String {
++    eventually("an open question", async || {
++        open_questions(&s.snapshot().await.body).first().cloned()
++    })
++    .await
++}
++
++/// A new session under control whose model asks `question` and then says "Done."
++/// Returns it with the open question's id.
++pub async fn asked(w: &World, question: &str) -> (Session, String) {
++    let api = w.cluster.api();
++    let (mut s, _) = Session::create(&api).await;
++    assert_eq!(s.acquire().await.status, 200);
++    w.llm.push([ask("q1", question), Step::text("Done.")]);
++    let sent = s
++        .command(json!({ "type": "prompt", "message": "ask me" }))
++        .await;
++    assert_eq!(sent.status, 202, "{}", sent.body);
++    let id = one_open_question(&s).await;
++    (s, id)
++}
++
++pub async fn answer(s: &Session, client: &str, id: &str, value: &str) -> Response {
++    s.post_answer(
++        id,
++        json!({ "clientId": client, "answer": { "value": value } }),
++    )
++    .await
++}
++
++pub async fn settled(s: &Session) -> Value {
++    eventually("the run to end", async || {
++        let snapshot = s.snapshot().await.body;
++        over(&snapshot).then_some(snapshot)
++    })
++    .await
++}
++
++fn results(snapshot: &Value, of_a_script: bool) -> Vec<String> {
++    snapshot["history"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|message| message["role"] == "toolResult")
++        // The history also shows what a script's own calls returned, each as a
++        // result that names the script's call (`session_store.rs`, `history`).
++        .filter(|message| message["parentToolCallId"].is_string() == of_a_script)
++        .map(|message| message["content"].to_string())
++        .collect()
++}
++
++/// The results of the model's own calls: one for each `ptc` script.
++pub fn tool_results(snapshot: &Value) -> Vec<String> {
++    results(snapshot, false)
++}
++
++/// What the calls made by scripts returned.
++pub fn script_results(snapshot: &Value) -> Vec<String> {
++    results(snapshot, true)
++}
++
++pub fn assistant_texts(snapshot: &Value) -> Vec<String> {
++    snapshot["history"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|message| message["role"] == "assistant")
++        .flat_map(|message| {
++            message["content"]
++                .as_array()
++                .cloned()
++                .unwrap_or_default()
++                .into_iter()
++                .filter(|part| part["type"] == "text")
++                .filter_map(|part| part["text"].as_str().map(str::to_owned))
++        })
++        .collect()
++}
++
++/// `GET path` as the browser.
++pub async fn get(w: &World, path: &str) -> Response {
++    w.cluster
++        .api()
++        .send("GET", path, &browser_headers(), None)
++        .await
++}
++
++pub async fn send(w: &World, method: &str, path: &str, body: Value) -> Response {
++    w.cluster
++        .api()
++        .send(method, path, &browser_headers(), Some(body))
++        .await
++}
++
++/// Every frame a socket brings within `limit`.
++pub async fn frames_for(socket: &mut WebSocket, limit: Duration) -> Vec<Value> {
++    let until = Instant::now() + limit;
++    let mut frames = Vec::new();
++    loop {
++        // The pong shows that the socket works, so silence means no event.
++        frames.extend(socket.ping().await);
++        if Instant::now() >= until {
++            return frames;
++        }
++        tokio::time::sleep(Duration::from_millis(200)).await;
++    }
++}
++
++/// The agent process of this fixture's only session (Linux).
++pub fn agent_pid(root: &Path) -> Option<i32> {
++    let sessions = root.canonicalize().ok()?.join("node-state/sessions");
++    let sessions = sessions.to_str()?.to_owned();
++    for entry in std::fs::read_dir("/proc").ok()?.flatten() {
++        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
++            continue;
++        };
++        let Ok(raw) = std::fs::read(entry.path().join("cmdline")) else {
++            continue;
++        };
++        let args: Vec<String> = raw
++            .split(|byte| *byte == 0)
++            .map(|arg| String::from_utf8_lossy(arg).into_owned())
++            .collect();
++        let named = args
++            .windows(2)
++            .any(|pair| pair[0] == "--session-dir" && pair[1].starts_with(&sessions));
++        if named && args.iter().any(|arg| arg == "rpc") {
++            return Some(pid);
++        }
++    }
++    None
++}
++
++/// A pot that only answers, on the fake model (as in `update_drain.rs`), in a
++/// world whose Node hosts pots. Returns the pot's id and its direct thread's.
++pub async fn pot_world(
++    mut node_env: Vec<(&'static str, String)>,
++) -> Option<(World, String, String)> {
++    node_env.push(("PIRC_MODES", "pot,directory".into()));
++    let w = world_with(GatewayOptions {
++        chat_node: true,
++        node_env,
++        ..Default::default()
++    })
++    .await?;
++    let created = send(
++        &w,
++        "POST",
++        "/api/pots",
++        json!({
++            "profile": { "name": "Tester", "avatarColor": 2, "personality": "Calm and exact." },
++            "work": { "intro": "Tests things", "description": "Answers about the nightly tests.",
++                      "responsibilities": [{ "title": "Nightly tests" }] },
++            "permissions": { "reach": "answer", "observe": [],
++                "dm": { "send": "all", "receive": "all" },
++                "maxConcurrentWorks": 1, "budgetMoneyMonthMicros": null, "budgetTokensDay": 500_000 },
++            "models": { "main": { "provider": "fake", "model": "fake-model" }, "thinking": "low" },
++            "confirmCombination": true,
++        }),
++    )
++    .await;
++    assert_eq!(created.status, 201, "{}", created.body);
++    let pot = created.body["pot"]["id"].as_str().unwrap().to_owned();
++    let thread = get(&w, &format!("/api/pots/{pot}/thread")).await;
++    let thread = thread.body["thread"]["id"].as_str().unwrap().to_owned();
++    Some((w, pot, thread))
++}
++
++/// The session a pot works in, once it has one.
++pub async fn pot_session(w: &World, pot: &str) -> Session {
++    let session = eventually("the pot's session", async || {
++        get(w, &format!("/api/pots/{pot}")).await.body["pot"]["sessionId"]
++            .as_str()
++            .map(str::to_owned)
++    })
++    .await;
++    Session::existing(&w.cluster.api(), &session)
++}

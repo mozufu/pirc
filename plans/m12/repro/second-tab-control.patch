@@ -1,0 +1,872 @@
+diff --git a/apps/app/test/second_tab_test.dart b/apps/app/test/second_tab_test.dart
+new file mode 100644
+index 00000000..55685c30
+--- /dev/null
++++ b/apps/app/test/second_tab_test.dart
+@@ -0,0 +1,372 @@
++// two clients take turns on one session.
++//
++// The Gateway double keeps the control lease by the rules of the real one:
++// `acquire_lease`, `validate_lease`, `heartbeat_lease` and `release_lease` in
++// crates/pirc-node/src/store/mod.rs, and `command`, `control`, `acquire`,
++// `heartbeat` and `release` in crates/pirc-gateway/src/routes.rs. A command or
++// a heartbeat names a client and a generation, and both must be current.
++
++import 'package:flutter/material.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/connection/storage.dart';
++import 'package:pirc_app/src/format.dart';
++import 'package:pirc_app/src/work/session_controller.dart';
++import 'package:pirc_client/pirc_client.dart';
++
++import 'support/harness.dart';
++import 'support/session_fixture.dart';
++
++const _me = 'this-app';
++
++const _base = '/api/sessions/s2';
++
++class FakeLease {
++  FakeLease(this.clientId, this.generation, this.expiresAt);
++  final String clientId;
++  final int generation;
++  int expiresAt;
++}
++
++/// One session behind a Gateway that enforces its lease.
++class LeasedSession {
++  LeasedSession(this.tester) {
++    (session.snapshot['session']! as Map)['binding'] = {
++      'version': 1,
++      'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
++      'execution': {
++        'generation': 7,
++        'workspaceId': 'm3air:notes',
++        'nodeId': null,
++        'modeId': 'default',
++      },
++    };
++    gateway = session.install();
++    gateway.json['GET $_base/control'] = (_) {
++      final held = lease;
++      return {
++        'lease': held == null
++            ? null
++            : {
++                'clientId': held.clientId,
++                'generation': held.generation,
++                'expiresAt': held.expiresAt,
++                'expired': held.expiresAt <= now,
++                'holder': _holder(held.clientId),
++              },
++      };
++    };
++    gateway.json['POST $_base/control/acquire'] = (request) {
++      if (dropNextAcquireReply) {
++        dropNextAcquireReply = false;
++        final body = request.json! as Map;
++        acquire(body['clientId'] as String, force: body['force'] == true);
++        throw const TransportException('connection reset');
++      }
++      final body = request.json! as Map;
++      final taken = acquire(
++        body['clientId'] as String,
++        force: body['force'] == true,
++      );
++      return taken == null ? _lost() : {'lease': _json(taken)};
++    };
++    gateway.json['POST $_base/control/heartbeat'] = (request) {
++      final body = request.json! as Map;
++      return heartbeat(body['clientId'] as String, body['generation'] as int)
++          ? {'lease': _json(lease!)}
++          : _lost();
++    };
++    gateway.json['POST $_base/control/release'] = (request) {
++      final body = request.json! as Map;
++      return release(body['clientId'] as String, body['generation'] as int)
++          ? reply(204)
++          : _lost();
++    };
++    gateway.json['POST $_base/commands'] = (request) {
++      final body = request.json! as Map;
++      final payload = body['payload'] as Map;
++      final plainStop = payload['type'] == 'stop' && body['generation'] == null;
++      if (!plainStop &&
++          !_valid(body['clientId'] as String, body['generation'] as int)) {
++        refused.add(body);
++        return _lost();
++      }
++      actedAt[body['clientId'] as String] = now;
++      accepted.add(body);
++      return reply(202, {
++        'command': {
++          'id': body['commandId'],
++          'sessionId': 's2',
++          'status': 'accepted',
++        },
++      });
++    };
++  }
++
++  final WidgetTester tester;
++  final session = FixtureSession('joined-mid-stream.json');
++  late final FakeGateway gateway;
++
++  static const ttl = 30000;
++  FakeLease? lease;
++  bool dropNextAcquireReply = false;
++  final actedAt = <String, int>{};
++  final accepted = <Map>[];
++  final refused = <Map>[];
++  int _sequence = 10;
++
++  int get now => tester.binding.clock.now().millisecondsSinceEpoch;
++
++  Map<String, Object?> _json(FakeLease lease) => {
++    'clientId': lease.clientId,
++    'generation': lease.generation,
++    'expiresAt': lease.expiresAt,
++  };
++
++  Map<String, Object?> _holder(String clientId) => {
++    'name': clientId == _me ? 'Firefox' : 'Pixel 9',
++    'kind': clientId == _me ? 'browser' : 'device',
++    'lastActionAt': actedAt[clientId],
++  };
++
++  static ApiResponse _lost() => apiError(
++    409,
++    'lost_control',
++    'Control lease is missing, expired, or superseded',
++  );
++
++  bool _valid(String clientId, int generation) {
++    final held = lease;
++    return held != null &&
++        held.clientId == clientId &&
++        held.generation == generation &&
++        held.expiresAt > now;
++  }
++
++  FakeLease? acquire(String clientId, {bool force = false}) {
++    final held = lease;
++    if (held != null &&
++        held.expiresAt > now &&
++        held.clientId != clientId &&
++        !force) {
++      return null;
++    }
++    final taken = lease = FakeLease(
++      clientId,
++      (held?.generation ?? 0) + 1,
++      now + ttl,
++    );
++    _publish(clientId);
++    return taken;
++  }
++
++  bool heartbeat(String clientId, int generation) {
++    if (!_valid(clientId, generation)) return false;
++    lease!.expiresAt = now + ttl;
++    return true;
++  }
++
++  bool release(String clientId, int generation) {
++    if (!_valid(clientId, generation)) return false;
++    lease = null;
++    _publish(null);
++    return true;
++  }
++
++  void _publish(String? clientId) =>
++      gateway.socket('/api/events')?.push(<String, Object?>{
++        'sessionId': 's2',
++        'epoch': 1,
++        'sequence': ++_sequence,
++        'type': 'control_changed',
++        'timestamp': now,
++        'data': {
++          'clientId': clientId,
++          'holder': clientId == null ? null : _holder(clientId),
++        },
++      });
++
++  late final ProviderContainer container;
++
++  Future<void> open() async {
++    container = await pumpApp(
++      tester,
++      gateway: gateway,
++      location: '/work?open=s2',
++      saved: Saved(
++        prefs: {
++          PrefKeys.gatewayUrl: 'https://gateway.test/',
++          PrefKeys.clientId: _me,
++        },
++      ),
++      overrides: [
++        clockProvider.overrideWithValue(() => tester.binding.clock.now()),
++      ],
++    );
++  }
++
++  /// The other client's window stays open: it renews its lease every 10 s.
++  Future<void> elapse(Duration time, {FakeLease? otherHolds}) async {
++    const step = Duration(seconds: 1);
++    for (var second = 1; second <= time.inSeconds; second++) {
++      await tester.pump(step);
++      if (otherHolds != null && second % 10 == 0) {
++        expect(heartbeat(otherHolds.clientId, otherHolds.generation), isTrue);
++      }
++    }
++    await tester.pumpAndSettle();
++  }
++
++  Future<void> type(String text) async {
++    await tester.enterText(find.byKey(const Key('composer-field')), text);
++    await tester.pump();
++  }
++
++  Future<void> send() async {
++    await tester.tap(find.byTooltip('Send'));
++    await tester.pumpAndSettle();
++  }
++
++  String get draft => tester
++      .widget<TextField>(find.byKey(const Key('composer-field')))
++      .controller!
++      .text;
++
++  SessionView get view => container.read(sessionControllerProvider('s2'));
++
++  List<Object?> get acceptedTexts => [
++    for (final body in accepted) (body['payload'] as Map)['message'],
++  ];
++}
++
++/// Every sentence the screen shows, to see whether a refusal is told at all.
++Set<String> visibleText(WidgetTester tester) => {
++  for (final text in tester.widgetList<Text>(find.byType(Text)))
++    text.data ?? text.textSpan?.toPlainText() ?? '',
++};
++
++void main() {
++  group('a second window of the same browser', () {
++    // The rule: "Sending takes control: a device without it takes it when it
++    // sends" (plans/roadmap.md, M4 step 13).
++    appTest('a send from the first window takes control back', (tester) async {
++      final s = LeasedSession(tester);
++      await s.open();
++      expect(s.lease!.generation, 1);
++
++      // The second window of this browser opens the same session. It has the
++      // same client ID, because the browser keeps one per origin.
++      final second = s.acquire(_me)!;
++      expect(second.generation, 2);
++      await s.elapse(const Duration(seconds: 20), otherHolds: second);
++
++      await s.type('Continue from the first window');
++      final before = visibleText(tester);
++      for (var attempt = 0; attempt < 3; attempt++) {
++        if (s.accepted.isNotEmpty) break;
++        await s.send();
++        await s.elapse(const Duration(seconds: 10), otherHolds: s.lease);
++      }
++      final told = visibleText(tester).difference(before);
++      expect(
++        s.acceptedTexts,
++        ['Continue from the first window'],
++        reason:
++            'refused generations '
++            '${[for (final body in s.refused) body['generation']]}, '
++            'current generation ${s.lease!.generation}, '
++            'control shown as ${s.view.control.name}, '
++            'draft "${s.draft}", new text on the screen: $told',
++      );
++    });
++
++    appTest('control: another device at the same moment is taken over', (
++      tester,
++    ) async {
++      final s = LeasedSession(tester);
++      await s.open();
++      expect(s.lease!.generation, 1);
++
++      final second = s.acquire('other-phone', force: true)!;
++      expect(second.generation, 2);
++      await s.elapse(const Duration(seconds: 20), otherHolds: second);
++
++      await s.type('Continue from the first window');
++      await s.send();
++      expect(s.acceptedTexts, ['Continue from the first window']);
++      expect(s.refused, isEmpty);
++      expect(s.lease!.clientId, _me);
++      expect(s.draft, isEmpty);
++    });
++
++    appTest('control: once the second window is closed the first can send', (
++      tester,
++    ) async {
++      final s = LeasedSession(tester);
++      await s.open();
++      final second = s.acquire(_me)!;
++      await s.elapse(const Duration(seconds: 20), otherHolds: second);
++      expect(s.release(_me, second.generation), isTrue);
++      await tester.pumpAndSettle();
++
++      await s.type('Continue from the first window');
++      await s.send();
++      expect(s.acceptedTexts, ['Continue from the first window']);
++      expect(s.refused, isEmpty);
++    });
++  });
++
++  group('the quick-reply overlay of the same phone', () {
++    // Android's overlay answers a question without the app: it takes control
++    // with `force` and with the app's client ID when another device holds it,
++    // and nothing renews that lease (OverlayController.kt `send`,
++    // BackgroundClient.kt `takeControl`). The same request is made here.
++    Future<LeasedSession> desktopTookControl(WidgetTester tester) async {
++      final s = LeasedSession(tester);
++      await s.open();
++      expect(s.lease!.generation, 1);
++      s.acquire('desktop', force: true);
++      await tester.pumpAndSettle();
++      expect(s.view.control, ControlState.other);
++      return s;
++    }
++
++    /// Presses Send every 5 s until the message is accepted.
++    Future<void> firstPressSends(WidgetTester tester, LeasedSession s) async {
++      await s.type('Now from the app');
++      final before = visibleText(tester);
++      var presses = 0;
++      while (s.accepted.isEmpty && presses < 12) {
++        presses++;
++        await s.send();
++        if (s.accepted.isEmpty) await s.elapse(const Duration(seconds: 5));
++      }
++      final told = visibleText(tester).difference(before);
++      expect(
++        (presses, s.refused.length),
++        (1, 0),
++        reason:
++            'overlay: accepted ${s.acceptedTexts} at press $presses (one '
++            'every 5 s), refused generations '
++            '${[for (final body in s.refused) body['generation']]}, '
++            'new text on the screen: $told',
++      );
++    }
++
++    appTest('the app sends right after an answer from the overlay', (
++      tester,
++    ) async {
++      final s = await desktopTookControl(tester);
++      expect(s.acquire(_me, force: true)!.generation, 3);
++      await tester.pumpAndSettle();
++      await firstPressSends(tester, s);
++    });
++
++    appTest('control: the app sends when the overlay was not used', (
++      tester,
++    ) async {
++      final s = await desktopTookControl(tester);
++      await firstPressSends(tester, s);
++    });
++  });
++}
+diff --git a/apps/app/test/second_tab_terminal_test.dart b/apps/app/test/second_tab_terminal_test.dart
+new file mode 100644
+index 00000000..27a25e5e
+--- /dev/null
++++ b/apps/app/test/second_tab_terminal_test.dart
+@@ -0,0 +1,111 @@
++// what the old screen shows and sends once control has moved.
++
++import 'dart:async';
++
++import 'package:flutter/material.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/work/panels/terminal_panel.dart';
++
++import 'support/second_tab_session.dart';
++import 'support/harness.dart';
++
++const _base = '/api/sessions/s2';
++
++/// Pumps up to [seconds] without waiting for endless animations.
++Future<void> _wait(WidgetTester tester, int seconds) async {
++  for (var i = 0; i < seconds; i++) {
++    await tester.pump(const Duration(seconds: 1));
++  }
++}
++
++void main() {
++  group('a terminal under a lease that a second window replaced', () {
++    Future<(ControlledSession, FakeEventSocket)> terminal(
++      WidgetTester tester,
++    ) async {
++      final s = ControlledSession(tester);
++      await s.open();
++      final navigator = Navigator.of(
++        tester.element(ControlledSession.composer),
++        rootNavigator: true,
++      );
++      unawaited(
++        navigator.push(
++          MaterialPageRoute<void>(
++            builder: (_) => const TerminalPage(
++              sessionId: 's2',
++              terminalId: 't1',
++              title: 'bash',
++            ),
++          ),
++        ),
++      );
++      await tester.pumpAndSettle();
++      final socket = s.gateway.socket('$_base/terminals/t1/stream')!;
++      return (s, socket);
++    }
++
++    /// Types Esc and answers as the Node does (`terminal_error` in
++    /// crates/pirc-node/src/streams.rs).
++    Future<bool> typed(
++      WidgetTester tester,
++      ControlledSession s,
++      FakeEventSocket socket,
++    ) async {
++      final before = socket.sent.length;
++      final key = find.widgetWithText(TextButton, 'Esc');
++      if (tester.widget<TextButton>(key).onPressed == null) return false;
++      await tester.tap(key);
++      await tester.pump();
++      if (socket.sent.length == before) return false;
++      final frame = socket.sent.last! as Map;
++      final held =
++          s.node?.clientId == frame['clientId'] &&
++          s.node?.generation == frame['generation'];
++      if (!held) {
++        socket.push({
++          'type': 'error',
++          'code': 'lost_control',
++          'message': 'Take control to type here',
++        });
++        await tester.pump();
++        await tester.pump();
++      }
++      return held;
++    }
++
++    appTest('typing works, or the page offers to take control', (tester) async {
++      final (s, socket) = await terminal(tester);
++      expect(await typed(tester, s, socket), isTrue);
++      // The second window of this browser opens the session and stays open.
++      s.acquire(thisApp);
++      for (var i = 0; i < 3; i++) {
++        await _wait(tester, 10);
++        expect(s.heartbeat(thisApp, s.mirror!.generation), isTrue);
++      }
++      final works = await typed(tester, s, socket);
++      final offers = find.text('Take control').evaluate().isNotEmpty;
++      final says = find.text('Take control to type here').evaluate().isNotEmpty;
++      expect(
++        works || offers,
++        isTrue,
++        reason:
++            'terminal: the input is refused, the page says '
++            '"Take control to type here": $says, a button to do so: $offers',
++      );
++    });
++
++    appTest('control: another device leaves the button to take control', (
++      tester,
++    ) async {
++      final (s, socket) = await terminal(tester);
++      s.acquire('other-phone', force: true);
++      await _wait(tester, 2);
++      expect(await typed(tester, s, socket), isFalse);
++      await tester.tap(find.text('Take control'));
++      await _wait(tester, 2);
++      expect(s.mirror!.clientId, thisApp);
++      expect(await typed(tester, s, socket), isTrue);
++    });
++  });
++}
+diff --git a/apps/app/test/second_tab_lost_reply_test.dart b/apps/app/test/second_tab_lost_reply_test.dart
+new file mode 100644
+index 00000000..0a5d86b3
+--- /dev/null
++++ b/apps/app/test/second_tab_lost_reply_test.dart
+@@ -0,0 +1,35 @@
++// control that the open app loses without another device taking
++// it: by leaving its own page, by a Node restart, by a lost answer.
++
++import 'package:flutter_test/flutter_test.dart';
++
++import 'support/second_tab_session.dart';
++import 'support/harness.dart';
++
++const _message = 'Please run the tests again';
++
++void main() {
++  group('the answer to an acquire is lost', () {
++    appTest('the next press sends', (tester) async {
++      final s = ControlledSession(tester);
++      await s.open();
++      s.acquire('other-phone', force: true);
++      await tester.pumpAndSettle();
++      await s.type(_message);
++      s.dropNextAcquireReply = true;
++      await s.press();
++      expect(s.accepted, isEmpty);
++      expect(s.draft, _message);
++      expect(s.mirror!.clientId, thisApp, reason: 'the Node did hand it over');
++      await s.press();
++      expect(
++        s.acceptedTexts,
++        [_message],
++        reason:
++            'refused generations '
++            '${[for (final body in s.refused) body['generation']]}, current '
++            '${s.mirror!.generation}, control ${s.view.control.name}',
++      );
++    });
++  });
++}
+diff --git a/apps/app/test/support/second_tab_session.dart b/apps/app/test/support/second_tab_session.dart
+new file mode 100644
+index 00000000..6c917a71
+--- /dev/null
++++ b/apps/app/test/support/second_tab_session.dart
+@@ -0,0 +1,330 @@
++// a Gateway and a Node that keep the control lease the way the
++// real ones do, so that a widget test can move control under the open app.
++//
++// Two rows, as in production:
++//  - `node` is the authoritative lease (crates/pirc-node/src/store/mod.rs:
++//    `acquire_lease`, `validate_lease`, `heartbeat_lease`, `release_lease`; all
++//    of them are deleted when the Node starts);
++//  - `mirror` is the Gateway's copy (crates/pirc-gateway/src/db.rs:
++//    `mirror_lease`, `validate_lease`, `clear_remote_lease`), written only after
++//    a successful answer of the Node (routes.rs: `acquire`, `heartbeat`,
++//    `release`).
++// A command passes both, and the Node checks its lease again after the wait for
++// the agent (crates/pirc-node/src/runner/mod.rs: `dispatch_configured`).
++
++import 'dart:async';
++
++import 'package:flutter/material.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/connection/storage.dart';
++import 'package:pirc_app/src/format.dart';
++import 'package:pirc_app/src/work/session_controller.dart';
++import 'package:pirc_client/pirc_client.dart';
++
++import 'harness.dart';
++import 'session_fixture.dart';
++
++const thisApp = 'this-app';
++const _base = '/api/sessions/s2';
++
++class LeaseRow {
++  LeaseRow(this.clientId, this.generation, this.expiresAt);
++  LeaseRow.copy(LeaseRow other)
++    : this(other.clientId, other.generation, other.expiresAt);
++  final String clientId;
++  final int generation;
++  int expiresAt;
++}
++
++class ControlledSession {
++  ControlledSession(this.tester) {
++    (session.snapshot['session']! as Map)['binding'] = {
++      'version': 1,
++      'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
++      'execution': {
++        'generation': 7,
++        'workspaceId': 'm3air:notes',
++        'nodeId': null,
++        'modeId': 'default',
++      },
++    };
++    gateway = session.install();
++    for (final path in ['control', 'control/acquire', 'control/heartbeat']) {
++      gateway.json.remove('GET $_base/$path');
++      gateway.json.remove('POST $_base/$path');
++    }
++    gateway.json.remove('POST $_base/control/release');
++    gateway.routes.add(_answer);
++  }
++
++  final WidgetTester tester;
++  final session = FixtureSession('joined-mid-stream.json');
++  late final FakeGateway gateway;
++  late final ProviderContainer container;
++
++  static const ttl = 30000;
++  LeaseRow? node;
++  LeaseRow? mirror;
++
++  /// While set, a command waits here between the Node's two lease checks, as it
++  /// does for an agent that has to start.
++  Completer<void>? agentStart;
++
++  /// Control routes fail to connect while set.
++  bool controlUnreachable = false;
++
++  /// Commands fail to connect while set.
++  bool commandUnreachable = false;
++
++  /// The next acquire reaches the Node, and its answer is lost on the way back
++  /// to the Gateway's client.
++  bool dropNextAcquireReply = false;
++
++  /// While set, a file waits here on its way to the Gateway.
++  Completer<void>? uploadHold;
++
++  /// While set, the answer to an accepted command waits here on its way back.
++  Completer<void>? answerHold;
++
++  final actedAt = <String, int>{};
++  final accepted = <Map>[];
++  final refused = <Map>[];
++  int _sequence = 10;
++
++  int get now => tester.binding.clock.now().millisecondsSinceEpoch;
++
++  static ApiResponse _lost() => apiError(
++    409,
++    'lost_control',
++    'Control lease is missing, expired, or superseded',
++  );
++
++  bool _valid(LeaseRow? row, String clientId, int generation) =>
++      row != null &&
++      row.clientId == clientId &&
++      row.generation == generation &&
++      row.expiresAt > now;
++
++  FutureOr<ApiResponse?> _answer(ApiRequest request) {
++    final control = request.path.startsWith('$_base/control');
++    if (control && controlUnreachable) {
++      throw const TransportException('connection refused');
++    }
++    final body = request.json is Map ? request.json! as Map : const {};
++    final client = body['clientId'] is String ? body['clientId'] as String : '';
++    final generation = body['generation'] is int
++        ? body['generation'] as int
++        : 0;
++    switch ('${request.method} ${request.path}') {
++      case 'GET $_base/control':
++        final held = mirror;
++        return reply(200, {
++          'lease': held == null
++              ? null
++              : {
++                  ..._json(held),
++                  'expired': held.expiresAt <= now,
++                  'holder': _holder(held.clientId),
++                },
++        });
++      case 'POST $_base/control/acquire':
++        final taken = acquire(client, force: body['force'] == true);
++        if (dropNextAcquireReply) {
++          dropNextAcquireReply = false;
++          throw const TransportException('connection reset');
++        }
++        return taken == null ? _lost() : reply(200, {'lease': _json(taken)});
++      case 'POST $_base/control/heartbeat':
++        return heartbeat(client, generation)
++            ? reply(200, {'lease': _json(mirror!)})
++            : _lost();
++      case 'POST $_base/control/release':
++        return release(client, generation) ? reply(204) : _lost();
++      case 'POST $_base/uploads':
++        return _upload();
++      case 'POST $_base/commands':
++        if (commandUnreachable) {
++          throw const TransportException('connection refused');
++        }
++        return _command(body, client, generation);
++    }
++    return null;
++  }
++
++  Future<ApiResponse> _upload() async {
++    final wait = uploadHold;
++    if (wait != null) await wait.future;
++    return reply(200, {
++      'upload': {'id': 'u1'},
++    });
++  }
++
++  Future<ApiResponse> _command(Map body, String client, int generation) async {
++    final payload = body['payload'] as Map;
++    final stop = payload['type'] == 'stop';
++    if (!stop) {
++      if (!_valid(mirror, client, generation) ||
++          !_valid(node, client, generation)) {
++        refused.add(body);
++        return _lost();
++      }
++      actedAt[client] = now;
++      final wait = agentStart;
++      if (wait != null) {
++        await wait.future;
++        // The Node asks the Gateway about the command first
++        // (crates/pirc-node/src/command_environment.rs: `require_current`).
++        if (!_valid(mirror, client, generation)) {
++          refused.add(body);
++          return apiError(
++            409,
++            'command_authority_unavailable',
++            "The command's current authority could not be confirmed; it was "
++                'not sent to the agent',
++          );
++        }
++      }
++      if (!_valid(node, client, generation)) {
++        refused.add(body);
++        return _lost();
++      }
++    }
++    accepted.add(body);
++    final answer = answerHold;
++    if (answer != null) await answer.future;
++    return reply(202, {
++      'command': {
++        'id': body['commandId'],
++        'sessionId': 's2',
++        'status': 'accepted',
++      },
++    });
++  }
++
++  Map<String, Object?> _json(LeaseRow lease) => {
++    'clientId': lease.clientId,
++    'generation': lease.generation,
++    'expiresAt': lease.expiresAt,
++  };
++
++  Map<String, Object?> _holder(String clientId) => {
++    'name': clientId == thisApp ? 'Firefox' : 'Pixel 9',
++    'kind': clientId == thisApp ? 'browser' : 'device',
++    'lastActionAt': actedAt[clientId],
++  };
++
++  LeaseRow? acquire(String clientId, {bool force = false}) {
++    final held = node;
++    if (held != null &&
++        held.expiresAt > now &&
++        held.clientId != clientId &&
++        !force) {
++      return null;
++    }
++    node = LeaseRow(clientId, (held?.generation ?? 0) + 1, now + ttl);
++    mirror = LeaseRow.copy(node!);
++    _publish(clientId);
++    return mirror;
++  }
++
++  bool heartbeat(String clientId, int generation) {
++    if (!_valid(mirror, clientId, generation) ||
++        !_valid(node, clientId, generation)) {
++      return false;
++    }
++    node!.expiresAt = now + ttl;
++    mirror = LeaseRow.copy(node!);
++    return true;
++  }
++
++  bool release(String clientId, int generation) {
++    if (!_valid(mirror, clientId, generation) ||
++        !_valid(node, clientId, generation)) {
++      return false;
++    }
++    node = null;
++    mirror = null;
++    _publish(null);
++    return true;
++  }
++
++  /// The Node starts again: its leases are gone, and the Gateway drops its
++  /// copy when the link closes (`interrupt_remote_session` in
++  /// crates/pirc-gateway/src/db.rs). No page is told about it.
++  void restartNode() => node = mirror = null;
++
++  /// The Gateway starts again: it deletes its own copy.
++  void restartGateway() => mirror = null;
++
++  /// Tells the screen, unless its connection is down.
++  void _publish(String? clientId) {
++    final socket = gateway.socket('/api/events');
++    if (socket == null || socket.closeCode != null) return;
++    socket.push(<String, Object?>{
++      'sessionId': 's2',
++      'epoch': 1,
++      'sequence': ++_sequence,
++      'type': 'control_changed',
++      'timestamp': now,
++      'data': {
++        'clientId': clientId,
++        'holder': clientId == null ? null : _holder(clientId),
++      },
++    });
++  }
++
++  Future<void> open({double width = 1300}) async {
++    container = await pumpApp(
++      tester,
++      gateway: gateway,
++      width: width,
++      location: '/work?open=s2',
++      saved: Saved(
++        prefs: {
++          PrefKeys.gatewayUrl: 'https://gateway.test/',
++          PrefKeys.clientId: thisApp,
++        },
++      ),
++      overrides: [
++        clockProvider.overrideWithValue(() => tester.binding.clock.now()),
++      ],
++    );
++  }
++
++  Future<void> elapse(Duration time) async {
++    for (var second = 0; second < time.inSeconds; second++) {
++      await tester.pump(const Duration(seconds: 1));
++    }
++  }
++
++  static final composer = find.byKey(const Key('composer-field'));
++
++  Future<void> type(String text) async {
++    await tester.enterText(composer, text);
++    await tester.pump();
++  }
++
++  /// One press of Send. It does not wait for the app to settle, because a
++  /// command may still be on its way.
++  Future<void> press() async {
++    await tester.tap(find.byTooltip('Send'));
++    for (var i = 0; i < 5; i++) {
++      await tester.pump(const Duration(milliseconds: 100));
++    }
++  }
++
++  String get draft => tester.widget<TextField>(composer).controller!.text;
++
++  SessionView get view => container.read(sessionControllerProvider('s2'));
++
++  List<Object?> get acceptedTexts => [
++    for (final body in accepted) (body['payload'] as Map)['message'],
++  ];
++}
++
++/// Every sentence the screen shows, to see whether something is told at all.
++Set<String> visibleText(WidgetTester tester) => {
++  for (final text in tester.widgetList<Text>(find.byType(Text)))
++    text.data ?? text.textSpan?.toPlainText() ?? '',
++};

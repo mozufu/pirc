@@ -1,11 +1,17 @@
-# M13 Final review and polish
+# Pot roles, export and the original M13
 
 [Open work](README.md) · [Roadmap](roadmap.md) · [Pots](pots.md) · [Updates](updates.md)
 
-Goal: the last milestone before the release. It adds pot roles and export,
-and collects the small experience fixes the owner finds while trying the release
-candidate. Steps 1 and 2 are planned now; step 3 is filled in as the owner tries the
-build. Nothing here may weaken an M9 contract.
+The original plan of M13. On 2026-12-27 (P81) its open work moved into tickets; the two
+steps below hold the details that their tickets point to:
+
+- Step 1, pot roles, and step 2, export: [M13](m13/spec.md), tickets "Roles for pots" and
+  "Export". Nothing in them may weaken an M9 contract.
+- Step 3, the owner's trial: the owner's reports are tickets of M12 and M13. The UI plans
+  under 3.1 to 3.3 stay in force; what is still open in them is the M13 ticket "The rest of
+  the UI plan is checked and finished".
+- Step 4, reliability and Web performance: M12, tickets 43 and 35. The list below
+  stays as the record of what was measured.
 
 ## Step 1 — Pot roles
 
@@ -89,7 +95,7 @@ take a selection):
 | Calendar and schedules | Reminders and scheduled runs                                                                                                                                                                                                          | iCalendar + JSON | off     |
 | Settings               | Notification preferences, pot settings defaults, roles, model choices, update settings; no secrets                                                                                                                                    | JSON             | off     |
 
-**Not in M13:** work-session transcripts (they must be fetched from each node); a
+**Not in this export:** work-session transcripts (they must be fetched from each node); a
 later step adds them as an item, off by default.
 
 **Never exported as system data:** device tokens and pairings, provider keys and
@@ -132,7 +138,7 @@ device, expired approval and revoked device are rejected. Test interrupted
 download, deletion after completion and expiry, and restart recovery or a
 visible failure. Goldens cover the export screen at four widths.
 
-**Later: import (not in M13).** Notes for whoever designs it:
+**Later: import (not planned).** Notes for whoever designs it:
 
 - A pot's personality, intro and work description go into its prompt, so a shared pot
   file is a way to plant instructions. Every text field is scanned by a review model

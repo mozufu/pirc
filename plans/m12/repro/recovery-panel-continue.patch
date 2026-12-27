@@ -1,0 +1,515 @@
+diff --git a/apps/app/test/recovery_panel_test.dart b/apps/app/test/recovery_panel_test.dart
+new file mode 100644
+index 00000000..b72ac281
+--- /dev/null
++++ b/apps/app/test/recovery_panel_test.dart
+@@ -0,0 +1,228 @@
++// the real Checkpoints panel, pressed as a user presses it, with its
++// control and checkpoint requests answered by a real Gateway and Node.
++//
++// Started by `the_shipped_panel_recovers_a_change` in
++// crates/pirc-conformance/tests/checkpoints.rs, which sets RECOVERY_GATEWAY,
++// RECOVERY_HEADERS and RECOVERY_SESSION. Every other route keeps the usual fixture.
++// RECOVERY_REVIEWED=1 is the control: `reviewObservational` arrives as true, and
++// nothing else changes. RECOVERY_JOURNEY=preview stops after the first
++// press of Preview, on the newest run, which has RECOVERY_OPERATIONS operations.
++// RECOVERY_JOURNEY=leave prepares a copy, goes back to the list and opens
++// the same run again; RECOVERY_JOURNEY=stay is its control and stays there.
++// RECOVERY_JOURNEY=long reads the whole list of the newest run.
++import 'dart:async';
++import 'dart:convert';
++import 'dart:io';
++
++import 'package:flutter/material.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/router.dart';
++import 'package:pirc_client/pirc_client.dart';
++
++import 'support/harness.dart';
++import 'support/session_fixture.dart';
++
++const _base = '/api/sessions/s2';
++final _environment = Platform.environment;
++
++/// Requests that wait for the real Gateway: a widget test runs on a fake
++/// clock, so real input and output only happens inside `runAsync`.
++final _waiting = <(ApiRequest, Completer<ApiResponse?>)>[];
++
++Future<ApiResponse> _ask(ApiRequest request) async {
++  final path = request.path.replaceFirst('s2', _environment['RECOVERY_SESSION']!);
++  final target = Uri.parse(
++    _environment['RECOVERY_GATEWAY']!,
++  ).replace(path: path, queryParameters: request.query.isEmpty ? null : request.query);
++  final client = HttpClient();
++  try {
++    final call = await client.openUrl(request.method, target);
++    final headers = jsonDecode(_environment['RECOVERY_HEADERS']!) as Map;
++    headers.forEach((name, value) => call.headers.set('$name', '$value'));
++    final json = switch (request.json) {
++      {'reviewObservational': false} && final Map<String, Object?> body
++          when _environment.containsKey('RECOVERY_REVIEWED') =>
++        {...body, 'reviewObservational': true},
++      final other => other,
++    };
++    if (json != null) {
++      call.headers.contentType = ContentType.json;
++      call.add(utf8.encode(jsonEncode(json)));
++    }
++    final answer = await call.close();
++    final body = await answer.fold(<int>[], (all, part) => all..addAll(part));
++    // ignore: avoid_print
++    print(
++      '${request.method} ${request.path.replaceFirst(_base, '…')} '
++      '${jsonEncode(json)} -> ${answer.statusCode} '
++      '${answer.statusCode == 200 ? '' : utf8.decode(body)}',
++    );
++    return ApiResponse(
++      answer.statusCode,
++      body,
++      headers: const {'content-type': 'application/json'},
++    );
++  } finally {
++    client.close(force: true);
++  }
++}
++
++/// Pumps until no request waits and nothing changes on the screen.
++Future<void> _settle(WidgetTester tester) async {
++  for (var quiet = 0; quiet < 4;) {
++    await tester.pump(const Duration(milliseconds: 50));
++    if (_waiting.isEmpty) {
++      quiet++;
++      continue;
++    }
++    quiet = 0;
++    final (request, done) = _waiting.removeAt(0);
++    done.complete(await tester.runAsync(() => _ask(request)));
++  }
++  await tester.pumpAndSettle();
++}
++
++/// Ticks every box that the panel offers and that is not ticked: the user
++/// confirms whatever review the panel asks for.
++Future<int> _confirmReviews(WidgetTester tester) async {
++  var ticked = 0;
++  for (var round = 0; round < 5; round++) {
++    final open = find.byWidgetPredicate(
++      (w) => w is CheckboxListTile && w.value == false && w.onChanged != null,
++    );
++    if (open.evaluate().isEmpty) break;
++    await tester.tap(open.first);
++    await _settle(tester);
++    ticked++;
++  }
++  return ticked;
++}
++
++List<String> _texts() => [
++  for (final e in find.byType(Text).evaluate())
++    if ((e.widget as Text).data case final String text) text,
++];
++
++/// The texts of the open run, from the top of its list to the end.
++Future<List<String>> _everyText(WidgetTester tester) async {
++  final list = tester
++      .state<ScrollableState>(
++        find
++            .ancestor(
++              of: find.byType(CheckboxListTile).first,
++              matching: find.byType(Scrollable),
++            )
++            .first,
++      )
++      .position;
++  final seen = _texts();
++  while (list.pixels < list.maxScrollExtent) {
++    list.jumpTo((list.pixels + 300).clamp(0, list.maxScrollExtent));
++    await _settle(tester);
++    seen.addAll(_texts());
++  }
++  return seen;
++}
++
++void main() {
++  final connected = _environment.containsKey('RECOVERY_GATEWAY');
++
++  appTest(
++    'recovering a change in the Checkpoints panel opens a new conversation',
++    (tester) async {
++      HttpOverrides.global = null; // flutter_test answers 400 to everything
++      final s = FixtureSession('joined-mid-stream.json');
++      final gateway = s.install();
++      gateway.json.removeWhere((route, _) => route.contains('$_base/control'));
++      gateway.routes.add((request) {
++        if (!request.path.startsWith('$_base/control') &&
++            !request.path.startsWith('$_base/checkpoints')) {
++          return null;
++        }
++        // The app gives its lease back while the test ends, when nobody asks
++        // the real Gateway any more.
++        if (request.path == '$_base/control/release') return reply(204, null);
++        final done = Completer<ApiResponse?>();
++        _waiting.add((request, done));
++        return done.future;
++      });
++      final container = await pumpApp(
++        tester,
++        gateway: gateway,
++        location: '/work?open=s2&side=panel:checkpoints',
++        settle: false,
++      );
++      await _settle(tester);
++      expect(
++        find.text('Read only: another device controls this work.'),
++        findsNothing,
++      );
++      // The newest run comes first.
++      final operations = _environment['RECOVERY_OPERATIONS'] ?? '1';
++      await tester.tap(find.textContaining('$operations files').first);
++      await _settle(tester);
++      var reviews = await _confirmReviews(tester);
++      if (_environment['RECOVERY_JOURNEY'] == 'long') {
++        final seen = await _everyText(tester);
++        // ignore: avoid_print
++        print('${seen.length} texts: ${seen.toSet()}');
++        expect(
++          seen,
++          contains(anyOf('late.txt', contains('incomplete'))),
++          reason: 'the last change, or a word about it',
++        );
++        return;
++      }
++      if (_environment['RECOVERY_JOURNEY'] == 'preview') {
++        await tester.tap(find.text('Preview').last);
++        await _settle(tester);
++        // ignore: avoid_print
++        print('on the screen: ${_texts()}');
++        expect(find.text('Recover'), findsOneWidget, reason: 'the preview');
++        return;
++      }
++      if (_environment['RECOVERY_JOURNEY'] case final journey?) {
++        for (final button in ['Preview', 'Recover']) {
++          await tester.tap(find.text(button).last);
++          await _settle(tester);
++        }
++        final ready = find.text('Continue in a new conversation');
++        expect(ready, findsOneWidget, reason: 'the copy was just prepared');
++        if (journey == 'leave') {
++          await tester.tap(find.byTooltip('Back').last);
++          await _settle(tester);
++          await tester.tap(find.textContaining('$operations files').first);
++          await _settle(tester);
++        }
++        // ignore: avoid_print
++        print('on the screen: ${_texts()}');
++        expect(ready, findsOneWidget, reason: 'the copy is still ready');
++        return;
++      }
++      for (final button in [
++        'Preview',
++        'Recover',
++        'Continue in a new conversation',
++      ]) {
++        await tester.tap(find.text(button).last);
++        await _settle(tester);
++        reviews += await _confirmReviews(tester);
++      }
++      final location = container
++          .read(routerProvider)
++          .routeInformationProvider
++          .value
++          .uri;
++      // ignore: avoid_print
++      print('reviews offered: $reviews; location: $location');
++      // ignore: avoid_print
++      print('on the screen: ${_texts()}');
++      expect(
++        location.queryParameters['open'],
++        isNot('s2'),
++        reason: 'the new conversation opens',
++      );
++    },
++    skip: !connected,
++  );
++}
+diff --git a/crates/pirc-conformance/tests/checkpoints.rs b/crates/pirc-conformance/tests/checkpoints.rs
+index 6af9e59c..60b235af 100644
+--- a/crates/pirc-conformance/tests/checkpoints.rs
++++ b/crates/pirc-conformance/tests/checkpoints.rs
+@@ -771,3 +771,276 @@ async fn killed_node_marks_unfinished_capture_incomplete_instead_of_inventing_a_
+     assert!(page["jobs"].as_array().unwrap().is_empty());
+     live.close().await;
+ }
++
++/// A conversation whose agent changed `main.txt` once in the source workspace.
++struct RecoveryLab {
++    cluster: Cluster,
++    api: Api,
++    web: Headers,
++    source: PathBuf,
++    id: String,
++    generation: Value,
++    base: String,
++    operation: String,
++}
++
++impl RecoveryLab {
++    async fn start(files: &[(&str, &str)], node_env: Vec<(&'static str, String)>) -> Option<Self> {
++        if !native_available() {
++            return None;
++        }
++        let mut env = vec![
++            ("PIRC_SANDBOX_SRT", String::new()),
++            ("PIRC_AGENT_FEATURES", "workspace-memory".into()),
++            ("PIRC_CHECKPOINT_WORKSPACES", r#"["test"]"#.into()),
++        ];
++        env.extend(node_env);
++        let cluster = Cluster::start_with(GatewayOptions {
++            node_env: env,
++            ..Default::default()
++        })
++        .await?;
++        let (api, web) = (cluster.api(), browser_headers());
++        let source = cluster.dir.path().join("workspace");
++        fs::write(source.join("main.txt"), "user baseline\n").unwrap();
++        for (path, text) in files {
++            let path = source.join(path);
++            fs::create_dir_all(path.parent().unwrap()).unwrap();
++            fs::write(path, text).unwrap();
++        }
++        let id = create(&api, &web, WORKSPACE_ID).await;
++        let generation = control(&api, &web, &id, "web").await;
++        run_write(&cluster, &api, &web, &id, &generation, "one edit", "agent edit\n").await;
++        let page = sealed(&api, &web, &id).await;
++        let (capture, operation) = selected(&page);
++        let base = base(&id, &capture);
++        Some(Self {
++            cluster,
++            api,
++            web,
++            source,
++            id,
++            generation,
++            base,
++            operation,
++        })
++    }
++    async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
++        self.api.send(method, path, &self.web, body).await
++    }
++    async fn try_preview(&self) -> Response {
++        self.send(
++            "POST",
++            &format!("{}/preview", self.base),
++            Some(json!({"operations":[self.operation],"reviewObservational":true})),
++        )
++        .await
++    }
++    /// Preview and prepare under `key`.
++    async fn try_prepare(&self, key: &str) -> Response {
++        let preview = ok(self.try_preview().await, 200);
++        self.send(
++            "POST",
++            &format!("{}/recoveries", self.base),
++            Some(prepare_body(&preview, &self.operation, key, &self.generation)),
++        )
++        .await
++    }
++    async fn job(&self, id: &Value) -> Response {
++        let path = format!("{}/recoveries/{}", self.base, id.as_str().unwrap());
++        self.send("GET", &path, None).await
++    }
++    async fn try_continue(&self, job: &Value) -> Response {
++        let path = format!(
++            "{}/recoveries/{}/continue",
++            self.base,
++            job["id"].as_str().unwrap()
++        );
++        let body = continue_body(job, "web", &self.generation, true);
++        self.send("POST", &path, Some(body)).await
++    }
++    /// SIGKILL (or stop) the Node, start it again and take control again.
++    async fn restart_node(&mut self, crash: bool) {
++        self.cluster.restart_node(crash).await;
++        self.generation = control(&self.api, &self.web, &self.id, "web").await;
++    }
++    /// The user's own files: what the fixture wrote, never what the sandbox made.
++    fn user_files(&self, files: &[(&str, &str)]) -> BTreeMap<PathBuf, String> {
++        ["main.txt", "README.md"]
++            .iter()
++            .copied()
++            .chain(files.iter().map(|(path, _)| *path))
++            .map(|path| (PathBuf::from(path), stat(&self.source.join(path))))
++            .collect()
++    }
++}
++
++/// Identity, times and bytes of one file.
++fn stat(path: &Path) -> String {
++    use std::os::unix::fs::MetadataExt;
++    let m = fs::symlink_metadata(path).unwrap();
++    format!(
++        "mode={:o} ino={} nlink={} size={} mtime={}.{} ctime={}.{} bytes={:?}",
++        m.mode(),
++        m.ino(),
++        m.nlink(),
++        m.size(),
++        m.mtime(),
++        m.mtime_nsec(),
++        m.ctime(),
++        m.ctime_nsec(),
++        String::from_utf8_lossy(&fs::read(path).unwrap())
++    )
++}
++
++/// The capture list once the run is sealed (sealing is asynchronous).
++async fn sealed(api: &Api, headers: &Headers, id: &str) -> Value {
++    let started = Instant::now();
++    loop {
++        let page = list(api, headers, id).await;
++        if page["captures"][0]["state"] != "capturing" {
++            eprintln!("sealed after {:?}", started.elapsed());
++            return page;
++        }
++        assert!(started.elapsed() < Duration::from_secs(10), "{page}");
++        tokio::time::sleep(Duration::from_millis(5)).await;
++    }
++}
++
++impl RecoveryLab {
++    /// Select the current branch again: restarts the agent, asks no model.
++    async fn switch_branch(&mut self) {
++        let path = format!("/api/sessions/{}/snapshot", self.id);
++        let snapshot = ok(self.send("GET", &path, None).await, 200);
++        let entry = snapshot["history"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .rfind(|message| message["role"] == "user" && message["entryId"].is_string())
++            .unwrap_or_else(|| panic!("{snapshot:#}"))["entryId"]
++            .clone();
++        let path = format!("/api/sessions/{}/environment", self.id);
++        let environment = self.send("GET", &path, None).await;
++        let path = format!("/api/sessions/{}/commands", self.id);
++        let answer = self
++            .send(
++                "POST",
++                &path,
++                Some(json!({"commandId":"lab-branch","clientId":"web",
++                    "generation":self.generation,
++                    "expectedBinding":environment.body["binding"],
++                    "payload":{"type":"switch_branch","entryId":entry}})),
++            )
++            .await;
++        assert_eq!(answer.body["command"]["status"], "accepted", "{}", answer.body);
++    }
++}
++
++/// The journey of the Checkpoints panel with the flags given: `review` is
++/// `reviewObservational` of preview and prepare, `accept` is
++/// `acceptUnresolved` of continue.
++async fn undo_and_continue(review: bool, accept: bool) {
++    let _fixture = NATIVE_FIXTURE.lock().await;
++    let Some(f) = RecoveryLab::start(&[], vec![]).await else {
++        return;
++    };
++    let selection = json!({"operations":[f.operation],"reviewObservational":review});
++    let path = format!("{}/preview", f.base);
++    let preview = ok(f.send("POST", &path, Some(selection)).await, 200);
++    let mut body = prepare_body(&preview, &f.operation, "k12", &f.generation);
++    body["reviewObservational"] = json!(review);
++    let job = ok(f.send("POST", &format!("{}/recoveries", f.base), Some(body)).await, 200);
++    let copy = String::from_utf8(fs::read(root(&f.cluster, &job).join("main.txt")).unwrap()).unwrap();
++    let path = format!("{}/recoveries/{}/continue", f.base, job["id"].as_str().unwrap());
++    let body = continue_body(&job, "web", &f.generation, accept);
++    let continued = f.send("POST", &path, Some(body)).await;
++    eprintln!(
++        "reviewObservational={review} acceptUnresolved={accept} job={} paths={} copy={copy:?} \
++         continue={} {}",
++        job["state"], job["manifest"]["paths"], continued.status, continued.body["error"]
++    );
++    assert_eq!(job["state"], "ready");
++    assert_eq!(continued.status, 200, "{}", continued.body);
++    assert_eq!(copy, "user baseline\n", "the agent's change is undone in the copy");
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn control_a_reviewed_change_is_undone_and_continued() {
++    undo_and_continue(true, false).await;
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn the_flags_of_the_shipped_panel_undo_and_continue() {
++    undo_and_continue(false, false).await;
++}
++
++/// The shipped panel itself, in the Flutter test shell, against this Gateway
++/// and Node. `RECOVERY_APP` is `apps/app` of the workspace under test; `settings`
++/// tell test/recovery_panel_test.dart what to press.
++async fn panel(f: &RecoveryLab, settings: &[(&str, &str)]) -> bool {
++    // Nobody holds the conversation, so the app takes control by itself.
++    let path = format!("/api/sessions/{}/control/release", f.id);
++    let lease = json!({"clientId":"web","generation":f.generation});
++    let released = f.send("POST", &path, Some(lease)).await;
++    assert_eq!(released.status, 204, "{}", released.body);
++    let headers: BTreeMap<_, _> = f.web.iter().cloned().collect();
++    // Two journeys at once would write the same build folder of the app.
++    let output = tokio::process::Command::new("flock")
++        .args([".dart_tool", "flutter", "test", "--no-pub"])
++        .arg("test/recovery_panel_test.dart")
++        .current_dir(std::env::var("RECOVERY_APP").unwrap())
++        .envs(settings.iter().copied())
++        .env("RECOVERY_GATEWAY", f.cluster.base_url())
++        .env("RECOVERY_HEADERS", serde_json::to_string(&headers).unwrap())
++        .env("RECOVERY_SESSION", &f.id)
++        .output()
++        .await
++        .unwrap();
++    println!("{}", String::from_utf8_lossy(&output.stdout));
++    println!("{}", String::from_utf8_lossy(&output.stderr));
++    output.status.success()
++}
++
++/// A Gateway and a Node for the panel, or nothing without `RECOVERY_APP`.
++async fn panel_start() -> Option<RecoveryLab> {
++    if std::env::var_os("RECOVERY_APP").is_none() {
++        eprintln!("panel journey not requested");
++        return None;
++    }
++    // The app renews its lease with timers, and a widget test's clock is not real.
++    let lease = ("PIRC_LEASE_TTL_MS", "3600000".into());
++    RecoveryLab::start(&[], vec![lease]).await
++}
++
++async fn panel_journey(settings: &[(&str, &str)]) {
++    let _fixture = NATIVE_FIXTURE.lock().await;
++    let Some(f) = panel_start().await else {
++        return;
++    };
++    let finished = panel(&f, settings).await;
++    let page = list(&f.api, &f.web, &f.id).await;
++    for job in page["jobs"].as_array().unwrap() {
++        let copy = root(&f.cluster, job).join("main.txt");
++        println!(
++            "job on the Node: state={} paths={} main.txt={:?}",
++            job["state"],
++            job["manifest"]["paths"],
++            fs::read_to_string(copy)
++        );
++    }
++    assert!(finished, "the panel's journey failed");
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn control_the_panel_recovers_when_the_flag_arrives_as_true() {
++    panel_journey(&[("RECOVERY_REVIEWED", "1")]).await;
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn the_shipped_panel_recovers_a_change() {
++    panel_journey(&[]).await;
++}

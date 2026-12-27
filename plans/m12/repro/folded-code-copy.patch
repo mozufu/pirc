@@ -1,0 +1,434 @@
+diff --git a/apps/app/test/stream_fold_test.dart b/apps/app/test/stream_fold_test.dart
+new file mode 100644
+index 00000000..622bf720
+--- /dev/null
++++ b/apps/app/test/stream_fold_test.dart
+@@ -0,0 +1,287 @@
++// the same reply, once streamed over /api/events and once loaded
++// from the session history, must end in the same folded message.
++//
++// Everything runs through the real app: FakeGateway -> SessionController ->
++// reduceEvent -> WorkTimeline -> FoldableMessageBody -> NativeMarkdown.
++import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_app/src/work/work_conversation.dart';
++import 'package:pirc_render/pirc_render.dart';
++
++import 'support/harness.dart';
++import 'support/work_fixtures.dart';
++
++const _sessionId = 's-fold';
++
++/// A usual agent reply: one sentence, then a code block of 30 lines.
++final _code = [
++  for (var i = 1; i <= 30; i++) 'line_$i = compute($i)',
++].join('\n');
++final _codeReply = 'Here is the script:\n\n```python\n$_code\n```\n\nRun it.';
++
++/// A reply whose first paragraphs carry inline markup.
++final _markupReply = [
++  for (var i = 1; i <= 12; i++)
++    'Step $i: **important part $i** and [the guide $i](https://example.test/$i) follow.',
++].join('\n\n');
++
++Map<String, Object?> _snapshot({String? partial, String? finished}) => {
++  'session': {
++    ...sessionJson(
++      _sessionId,
++      'Lab',
++      runStatus: partial == null ? null : 'running',
++    ),
++    'runnerState': partial == null ? 'ready' : 'running',
++    'runnerEpoch': 1,
++  },
++  'history': [
++    if (finished != null)
++      {
++        'role': 'assistant',
++        'content': [
++          {'type': 'text', 'text': finished},
++        ],
++        'stopReason': 'stop',
++        'timestamp': 9000,
++        'completedAt': 9500,
++      },
++  ],
++  if (partial != null)
++    'partialMessage': {
++      'base': {'role': 'assistant', 'content': <Object?>[], 'timestamp': 9000},
++      'content': {
++        '0': {'type': 'text', 'text': partial},
++      },
++    },
++  'queue': {'steering': <Object?>[], 'followUp': <Object?>[]},
++  if (partial != null)
++    'run': {
++      'id': 'run1',
++      'sessionId': _sessionId,
++      'status': 'running',
++      'startedAt': 9000,
++      'endedAt': null,
++      'failureReason': null,
++    },
++  'interactions': <Object?>[],
++  'notifications': <Object?>[],
++  'widgets': <String, Object?>{},
++  'statuses': <String, Object?>{},
++  'agent': {
++    'model': {'provider': 'p', 'id': 'm1'},
++    'thinkingLevel': 'high',
++  },
++  'watermark': {'epoch': 1, 'sequence': 1},
++  'partialOutputLost': false,
++};
++
++FakeGateway _gateway({String? partial, String? finished}) {
++  final gateway = WorkFixture().install();
++  final snapshot = _snapshot(partial: partial, finished: finished);
++  gateway.json['GET /api/sessions'] = (_) => {
++    'sessions': [snapshot['session']],
++  };
++  gateway.json['GET /api/sessions/$_sessionId/snapshot'] = (_) => snapshot;
++  Map<String, Object?>? lease;
++  gateway.json['GET /api/sessions/$_sessionId/control'] = (_) => {
++    'lease': lease,
++  };
++  gateway.json['POST /api/sessions/$_sessionId/control/acquire'] = (request) {
++    lease = {
++      'clientId': (request.json! as Map)['clientId'],
++      'generation': 1,
++      'expiresAt': 0,
++    };
++    return {'lease': lease};
++  };
++  gateway.json['POST /api/sessions/$_sessionId/control/heartbeat'] = (_) => {
++    'lease': lease,
++  };
++  gateway.json['POST /api/sessions/$_sessionId/control/release'] = (_) => {
++    'released': true,
++  };
++  return gateway;
++}
++
++Map<String, Object?> _event(int sequence, Map<String, Object?> data) => {
++  'sessionId': _sessionId,
++  'epoch': 1,
++  'sequence': sequence,
++  'type': 'pi_event',
++  'timestamp': 10000 + sequence,
++  'data': data,
++};
++
++/// Streams [reply] in pieces of [size] UTF-16 units, one frame per 100 ms,
++/// then ends the message with its full text.
++Future<void> _stream(
++  WidgetTester tester,
++  FakeGateway gateway,
++  String reply,
++  int size,
++) async {
++  final socket = gateway.socket('/api/events')!;
++  var sequence = 1;
++  for (var at = 0; at < reply.length; at += size) {
++    final end = at + size > reply.length ? reply.length : at + size;
++    socket.push(
++      _event(++sequence, {
++        'type': 'message_update',
++        'assistantMessageEvent': {
++          'type': 'text_delta',
++          'contentIndex': 0,
++          'delta': reply.substring(at, end),
++        },
++      }),
++    );
++    await tester.pump();
++    await tester.pump(const Duration(milliseconds: 100));
++  }
++  socket.push(
++    _event(++sequence, {
++      'type': 'message_end',
++      'message': {
++        'role': 'assistant',
++        'content': [
++          {'type': 'text', 'text': reply},
++        ],
++        'stopReason': 'stop',
++        'timestamp': 9000,
++        'completedAt': 9500,
++      },
++    }),
++  );
++  await tester.pump();
++  await tester.pump(const Duration(milliseconds: 100));
++}
++
++/// The text painted for the message, one entry for each paragraph.
++List<String> _shown(WidgetTester tester) => [
++  for (final rich in tester.widgetList<RichText>(
++    find.descendant(
++      of: find.byType(NativeMarkdown).first,
++      matching: find.byType(RichText),
++    ),
++  ))
++    rich.text.toPlainText(),
++];
++
++void main() {
++  final clipboard = <String>[];
++  setUp(() {
++    clipboard.clear();
++    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
++        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
++          if (call.method == 'Clipboard.setData') {
++            clipboard.add((call.arguments as Map)['text'] as String);
++          }
++          return null;
++        });
++  });
++  tearDown(
++    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
++        .setMockMethodCallHandler(SystemChannels.platform, null),
++  );
++
++  Future<List<String>> open(
++    WidgetTester tester, {
++    required String reply,
++    int? streamedBy,
++  }) async {
++    final gateway = streamedBy == null
++        ? _gateway(finished: reply)
++        : _gateway(partial: '');
++    await pumpApp(
++      tester,
++      gateway: gateway,
++      width: 390,
++      height: 844,
++      location: '/work?open=$_sessionId',
++      settle: false,
++      reduceMotion: true,
++    );
++    await tester.pump(const Duration(milliseconds: 500));
++    await tester.pump(const Duration(milliseconds: 500));
++    expect(find.byType(WorkConversation), findsOneWidget);
++    if (streamedBy != null) await _stream(tester, gateway, reply, streamedBy);
++    await tester.pump(const Duration(seconds: 1));
++    await tester.pump(const Duration(seconds: 1));
++    return _shown(tester);
++  }
++
++  /// Presses "Copy" of every code block that is shown; returns the clipboard.
++  Future<List<String>> copyShownCode(WidgetTester tester) async {
++    final copy = find.descendant(
++      of: find.byType(NativeCodeBlock),
++      matching: find.text('Copy'),
++    );
++    final count = copy.evaluate().length;
++    for (var i = 0; i < count; i++) {
++      await tester.tap(copy.at(i), warnIfMissed: false);
++      await tester.pump();
++    }
++    await tester.pump(const Duration(milliseconds: 1500));
++    return [...clipboard];
++  }
++
++  appTest('control: a reply from the history copies its whole code', (
++    tester,
++  ) async {
++    final shown = await open(tester, reply: _codeReply);
++    debugPrint('history shown: $shown');
++    final copied = await copyShownCode(tester);
++    debugPrint(
++      'history copied: ${copied.map((c) => c.split('\n').length)}',
++    );
++    for (final text in copied) {
++      expect(text, _code);
++    }
++  });
++
++  appTest('a completed streamed reply copies its whole code', (
++    tester,
++  ) async {
++    final shown = await open(tester, reply: _codeReply, streamedBy: 7);
++    debugPrint('streamed shown: $shown');
++    final copied = await copyShownCode(tester);
++    debugPrint(
++      'streamed copied: ${copied.map((c) => c.split('\n').length)}',
++    );
++    for (final text in copied) {
++      expect(text, _code, reason: 'a part of the code was copied');
++    }
++  });
++
++  appTest('control: the folded history reply shows no raw markup', (
++    tester,
++  ) async {
++    final shown = await open(tester, reply: _markupReply);
++    debugPrint('history shown: $shown');
++    expect(shown.join('\n'), isNot(contains('**')));
++    expect(shown.join('\n'), isNot(contains('](')));
++  });
++
++  for (final size in [5, 11]) {
++    appTest('a completed streamed reply shows no raw markup, $size', (
++      tester,
++    ) async {
++      final shown = await open(tester, reply: _markupReply, streamedBy: size);
++      debugPrint('streamed by $size: ${shown.last}');
++      expect(
++        shown.join('\n'),
++        isNot(contains('**')),
++        reason: 'cut markup in the finished message',
++      );
++      expect(shown.join('\n'), isNot(contains('](')));
++    });
++  }
++
++  appTest('both ways show the same folded message', (tester) async {
++    final history = await open(tester, reply: _codeReply);
++    await disposeApp(tester);
++    final streamed = await open(tester, reply: _codeReply, streamedBy: 7);
++    expect(streamed, history);
++  });
++}
+diff --git a/packages/pirc_render/test/folded_code_test.dart b/packages/pirc_render/test/folded_code_test.dart
+new file mode 100644
+index 00000000..92dfcc5f
+--- /dev/null
++++ b/packages/pirc_render/test/folded_code_test.dart
+@@ -0,0 +1,135 @@
++// A folded message that has finished must look and copy like the same message
++// loaded at once: no part of a code block as code, no cut markup.
++import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:pirc_render/pirc_render.dart';
++
++import 'support/render_theme.dart';
++
++final _code = [
++  for (var i = 1; i <= 30; i++) 'line_$i = compute($i)',
++].join('\n');
++final _replies = {
++  'code first': '```python\n$_code\n```\n\nRun it.',
++  'code after a sentence':
++      'Here is the script:\n\n```python\n$_code\n```\n\nRun it.',
++};
++final _steps = [
++  for (var i = 1; i <= 12; i++)
++    'Step $i: **important part $i** and [the guide $i](https://example.test/$i).',
++].join('\n\n');
++
++Widget _host(String source, {bool streaming = false, double? budget = 300}) =>
++    MaterialApp(
++      theme: renderTestTheme(),
++      home: Scaffold(
++        body: SingleChildScrollView(
++          child: SizedBox(
++            width: 390,
++            child: NativeMarkdown(
++              source: source,
++              streaming: streaming,
++              previewMaxHeight: budget,
++              onPreviewOverflowChanged: (_) {},
++            ),
++          ),
++        ),
++      ),
++    );
++
++/// Shows [reply] as it streams in, then as the finished message.
++Future<void> _receive(WidgetTester tester, String reply) async {
++  for (var at = 7; at < reply.length; at += 7) {
++    await tester.pumpWidget(_host(reply.substring(0, at), streaming: true));
++    await tester.pump(const Duration(milliseconds: 80));
++  }
++  await tester.pumpWidget(_host(reply));
++  await tester.pumpAndSettle();
++}
++
++/// Presses "Copy" of each code block on screen.
++Future<List<String>> _copyAll(WidgetTester tester) async {
++  final clipboard = <String>[];
++  final messenger = tester.binding.defaultBinaryMessenger;
++  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
++    if (call.method == 'Clipboard.setData') {
++      clipboard.add((call.arguments as Map)['text'] as String);
++    }
++    return null;
++  });
++  addTearDown(
++    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
++  );
++  final buttons = find.descendant(
++    of: find.byType(NativeCodeBlock),
++    matching: find.text('Copy'),
++  );
++  for (var i = buttons.evaluate().length - 1; i >= 0; i--) {
++    await tester.tap(buttons.at(i));
++    await tester.pump();
++  }
++  await tester.pump(const Duration(seconds: 3));
++  debugPrint(
++    'copied ${[for (final c in clipboard) '${c.split('\n').length} lines, last "${c.split('\n').last}"']}',
++  );
++  return clipboard;
++}
++
++/// The painted text of the message.
++String _shown(WidgetTester tester) => [
++  for (final rich in tester.widgetList<RichText>(
++    find.descendant(
++      of: find.byType(NativeMarkdown),
++      matching: find.byType(RichText),
++    ),
++  ))
++    rich.text.toPlainText(),
++].join('\n');
++
++void main() {
++  for (final MapEntry(key: name, value: reply) in _replies.entries) {
++    testWidgets('$name: Copy gives the whole block after streaming', (
++      tester,
++    ) async {
++      await _receive(tester, reply);
++      for (final text in await _copyAll(tester)) {
++        expect(text, _code, reason: 'a part of the code was copied');
++      }
++    });
++
++    testWidgets('control: $name, loaded at once', (tester) async {
++      await tester.pumpWidget(_host(reply));
++      await tester.pumpAndSettle();
++      final copied = await _copyAll(tester);
++      // Only a first block is shown bounded; a later one waits for the fold.
++      expect(copied, name == 'code first' ? [_code] : isEmpty);
++    });
++
++    testWidgets('control: $name, streamed, then unfolded', (tester) async {
++      await _receive(tester, reply);
++      await tester.pumpWidget(_host(reply, budget: null));
++      await tester.pumpAndSettle();
++      expect(await _copyAll(tester), [_code]);
++    });
++  }
++
++  testWidgets('steps: the finished message shows no cut markup', (
++    tester,
++  ) async {
++    await _receive(tester, _steps);
++    final shown = _shown(tester);
++    debugPrint('the last shown line: ${shown.split('\n').last}');
++    expect(shown, isNot(contains('**')), reason: 'cut markup');
++    expect(shown.trimRight(), endsWith('.'), reason: 'a cut step');
++  });
++
++  testWidgets('control: steps, loaded at once', (tester) async {
++    await tester.pumpWidget(_host(_steps));
++    await tester.pumpAndSettle();
++    final shown = _shown(tester);
++    debugPrint('control: the last shown line: ${shown.split('\n').last}');
++    expect(shown, isNot(contains('**')));
++    expect(shown.trimRight(), endsWith('.'));
++  });
++}

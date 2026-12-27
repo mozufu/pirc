@@ -1,0 +1,1077 @@
+diff --git a/crates/pirc-conformance/tests/pot_budget_driver.py b/crates/pirc-conformance/tests/pot_budget_driver.py
+new file mode 100644
+index 00000000..ae8db71b
+--- /dev/null
++++ b/crates/pirc-conformance/tests/pot_budget_driver.py
+@@ -0,0 +1,1071 @@
++#!/usr/bin/env python3
++"""End-to-end runs of a pot's budget with the real executables.
++
++A real pirc-gateway and a real pirc-node (chat role, with its real agent) run on
++loopback with isolated HOME, state and configuration. The only stand-in is the
++model provider: a local server that answers as each scenario scripts it and
++reports a fixed usage. The model is configured as an API-billed (Anthropic API
++key) `claude-fable-5` (catalog price: $10/M input, $50/M output, $1/M cache read,
++$12.5/M cache write; 128,000 output tokens), the same model the default pots use.
++
++    e2e_pot_budget.py --bin-dir <target/debug> <scenario> [--keep]
++
++Every scenario prints what it saw and ends with one line per check:
++`OK ...` or `VIOLATED ...`. The exit code is 1 when a check is violated.
++"""
++
++import argparse
++import http.client
++import json
++import os
++import shutil
++import signal
++import socket
++import sqlite3
++import subprocess
++import sys
++import tempfile
++import threading
++import time
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++
++USER = "test@example.com"
++HEADERS = {
++    "host": "test.example",
++    "origin": "https://test.example",
++    "x-pirc-user": USER,
++    "x-pirc-client": "conformance/2",
++    "x-pirc-request": "1",
++}
++NODE_TOKEN = "conformance-node-token-0123456789abcdef"
++FAKE_SRT = """#!/bin/sh
++while [ $# -gt 0 ]; do
++  case "$1" in
++    --) shift; break ;;
++    --settings|--control-fd) shift 2 ;;
++    *) shift ;;
++  esac
++done
++if [ -e /dev/fd/3 ]; then cat <&3 >/dev/null & fi
++exec "$@"
++"""
++
++
++def free_port():
++    with socket.socket() as s:
++        s.bind(("127.0.0.1", 0))
++        return s.getsockname()[1]
++
++
++def completions_stream(kind, rest, n):
++    if kind == "text":
++        text, usage = rest
++        deltas = [({"content": text}, None), ({}, "stop")]
++    else:
++        name, args, usage = rest
++        call = {"index": 0, "id": f"call_{n}", "type": "function",
++                "function": {"name": name, "arguments": json.dumps(args)}}
++        deltas = [({"tool_calls": [call]}, None), ({}, "tool_calls")]
++    out = b""
++    for delta, finish in deltas:
++        chunk = {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
++        out += b"data: " + json.dumps(chunk).encode() + b"\n\n"
++    spent = {"prompt_tokens": usage[0], "completion_tokens": usage[1],
++             "total_tokens": usage[0] + usage[1]}
++    out += b"data: " + json.dumps({"choices": [], "usage": spent}).encode() + b"\n\n"
++    return out + b"data: [DONE]\n\n"
++
++
++def anthropic_stream(kind, rest, n):
++    if kind == "text":
++        text, usage = rest
++        block, delta, stop = {"type": "text", "text": ""}, {"type": "text_delta", "text": text}, "end_turn"
++    else:
++        name, args, usage = rest
++        block = {"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": {}}
++        delta, stop = {"type": "input_json_delta", "partial_json": json.dumps(args)}, "tool_use"
++    events = [
++        {"type": "message_start", "message": {"id": f"msg_{n}", "type": "message", "role": "assistant",
++            "model": "claude-fable-5", "content": [], "stop_reason": None, "stop_sequence": None,
++            "usage": {"input_tokens": usage[0], "output_tokens": 1,
++                      "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}},
++        {"type": "content_block_start", "index": 0, "content_block": block},
++        {"type": "content_block_delta", "index": 0, "delta": delta},
++        {"type": "content_block_stop", "index": 0},
++        {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None},
++            "usage": {"output_tokens": usage[1]}},
++        {"type": "message_stop"},
++    ]
++    return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
++
++
++class Llm:
++    """A scripted provider with the Anthropic Messages and the OpenAI Chat
++    Completions stream. `reply(body, n)` returns
++    ("text", text, usage), ("tool", name, args, usage) or ("status", code, text)."""
++
++    def __init__(self):
++        self.requests = []
++        self.reply = lambda body, n: ("text", "ok", (1000, 100))
++        self.lock = threading.Lock()
++        outer = self
++
++        class Handler(BaseHTTPRequestHandler):
++            protocol_version = "HTTP/1.1"
++
++            def log_message(self, *args):
++                pass
++
++            def do_POST(self):
++                raw = self.rfile.read(int(self.headers.get("content-length", 0)))
++                body = json.loads(raw)
++                with outer.lock:
++                    n = len(outer.requests)
++                    outer.requests.append({"at": time.time(), "bytes": len(raw), "body": body})
++                kind, *rest = outer.reply(body, n)
++                if kind == "status":
++                    code, text = rest
++                    data = text.encode()
++                    self.send_response(code)
++                    self.send_header("content-type", "application/json")
++                    self.send_header("content-length", str(len(data)))
++                    self.end_headers()
++                    self.wfile.write(data)
++                    return
++                if kind == "slow":
++                    return self.stream_slowly(*rest, n)
++                if self.path.rstrip("/").endswith("/messages"):
++                    out = anthropic_stream(kind, rest, n)
++                else:
++                    out = completions_stream(kind, rest, n)
++                self.send_response(200)
++                self.send_header("content-type", "text/event-stream")
++                self.send_header("content-length", str(len(out)))
++                self.end_headers()
++                try:
++                    self.wfile.write(out)
++                except OSError:
++                    print("(the Gateway closed the connection)", flush=True)
++
++            def stream_slowly(self, pieces, interval, usage, n):
++                """The Anthropic stream, one text delta each `interval` seconds."""
++                whole = anthropic_stream("text", (pieces[0], usage), n).split(b"\n\n")[:-1]
++                more = [json.dumps({"type": "content_block_delta", "index": 0,
++                                    "delta": {"type": "text_delta", "text": p}}) for p in pieces[1:]]
++                more = [f"event: content_block_delta\ndata: {m}".encode() for m in more]
++                self.send_response(200)
++                self.send_header("content-type", "text/event-stream")
++                self.send_header("connection", "close")
++                self.end_headers()
++                self.close_connection = True
++                sent = 0
++                try:
++                    for event in whole[:3] + more + whole[3:]:
++                        self.wfile.write(event + b"\n\n")
++                        self.wfile.flush()
++                        sent += 1
++                        if event in more or event == whole[2]:
++                            time.sleep(interval)
++                    outer.ended.append("complete")
++                except OSError:
++                    outer.ended.append(f"cut after {sent} events")
++
++        self.ended = []
++        self.handler, self.port = Handler, 0
++        self.up()
++        self.root = f"http://127.0.0.1:{self.port}"
++        self.url = self.root + "/v1"
++
++    def up(self):
++        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler)
++        self.server.daemon_threads = True
++        self.port = self.server.server_address[1]
++        threading.Thread(target=self.server.serve_forever, daemon=True).start()
++
++    def down(self):
++        """Connections are refused from now on."""
++        self.server.shutdown()
++        self.server.server_close()
++
++
++class Stand:
++    def __init__(self, bin_dir, timezone="UTC"):
++        self.timezone = timezone
++        self.root = tempfile.mkdtemp(prefix="pot-budget-")
++        self.llm = Llm()
++        self.port = free_port()
++        self.children = []
++        models = {
++            "providers": {
++                "work-anthropic": {
++                    "api": "anthropic-messages", "piProvider": "anthropic",
++                    "baseUrl": self.llm.root, "apiKey": "test-key",
++                    "models": [{"id": m, "reasoning": True, "contextWindow": 1000000, "maxTokens": 128000}
++                               for m in ("claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5")],
++                },
++                # The same model behind an address where nothing listens.
++                "away-anthropic": {
++                    "api": "anthropic-messages", "piProvider": "anthropic",
++                    "baseUrl": "http://127.0.0.1:9", "apiKey": "test-key",
++                    "models": [{"id": "claude-fable-5", "reasoning": True,
++                                "contextWindow": 1000000, "maxTokens": 128000}],
++                },
++                "house": {
++                    "api": "openai-completions", "baseUrl": self.llm.url, "apiKey": "test-key",
++                    "models": [{"id": "house-model", "reasoning": False,
++                                "contextWindow": 1000000, "maxTokens": 128000}],
++                },
++            },
++            "defaultModel": {"provider": "work-anthropic", "id": "claude-fable-5", "thinking": "low"},
++        }
++        self.write("models.json", json.dumps(models))
++        path = os.environ.get("PATH", "")
++        gateway_env = {
++            "PATH": path, "HOME": self.dir("gateway-home"),
++            "PIRC_HOST": "127.0.0.1", "PIRC_PORT": str(self.port),
++            "PIRC_STATE_DIR": self.dir("gateway-state"),
++            "PIRC_CONFIG_DIR": self.dir("gateway-config"),
++            "PIRC_TRUSTED_PROXIES": "127.0.0.1,::1", "PIRC_PROXY_SECRET_REQUIRED": "false",
++            "PIRC_IDENTITY_HEADER": "x-pirc-user", "PIRC_ALLOWED_USERS": USER,
++            "PIRC_ALLOWED_ORIGINS": "https://test.example", "PIRC_ALLOWED_HOSTS": "test.example",
++            "PIRC_NODE_TOKENS": json.dumps({"test": NODE_TOKEN}),
++            "PIRC_MODELS_FILE": os.path.join(self.root, "models.json"),
++            "PIRC_TIMEZONE": timezone, "PIRC_UPDATES_GITHUB_BASE": "http://127.0.0.1:9",
++        }
++        self.gateway_launch = ("gateway", [os.path.join(bin_dir, "pirc-gateway")], gateway_env)
++        self.spawn(*self.gateway_launch)
++        self.wait(lambda: self.api("GET", "/api/health")[0] == 200, "gateway", 40)
++        srt = self.write("fake-srt.sh", FAKE_SRT)
++        os.chmod(srt, 0o755)
++        config = self.dir("node-config")
++        with open(os.path.join(config, "config.json"), "w") as f:
++            json.dump({"features": {"sessionTitle": {"enabled": False},
++                                    "autoMode": {"useModel": False}}}, f)
++        node_env = {
++            "PATH": path, "HOME": self.dir("node-home"), "TMPDIR": self.root,
++            "PIRC_NODE_ID": "test", "PIRC_NODE_TOKEN": NODE_TOKEN,
++            "PIRC_DAEMON_URL": f"ws://127.0.0.1:{self.port}", "PIRC_ALLOWED_USERS": USER,
++            "PIRC_STATE_DIR": self.dir("node-state"), "PIRC_CONFIG_DIR": config,
++            "PIRC_SANDBOX_SRT": srt, "PIRC_BROWSER": "false", "PIRC_SHUTDOWN_GRACE_MS": "200",
++            "PIRC_MODES": "pot,directory",
++        }
++        self.node_launch = ("node", [os.path.join(bin_dir, "pirc-node"), "chat"], node_env)
++        self.spawn(*self.node_launch)
++        self.wait(lambda: self.api("GET", "/api/health")[1].get("nodes") == 1, "node", 60)
++
++    def dir(self, name):
++        path = os.path.join(self.root, name)
++        os.makedirs(path, exist_ok=True)
++        return path
++
++    def write(self, name, text):
++        path = os.path.join(self.root, name)
++        with open(path, "w") as f:
++            f.write(text)
++        return path
++
++    def spawn(self, name, command, env):
++        log = open(os.path.join(self.root, name + ".log"), "ab")
++        child = subprocess.Popen(command, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
++                                 stdout=log, stderr=log)
++        self.children.append((name, child))
++        return child
++
++    def stop(self, keep=False):
++        for _, child in reversed(self.children):
++            if child.poll() is None:
++                child.send_signal(signal.SIGTERM)
++        for _, child in reversed(self.children):
++            try:
++                child.wait(5)
++            except subprocess.TimeoutExpired:
++                child.kill()
++                child.wait()
++        self.llm.server.shutdown()
++        if keep:
++            print("kept", self.root)
++        else:
++            shutil.rmtree(self.root, ignore_errors=True)
++
++    def wait(self, probe, what, seconds):
++        until = time.time() + seconds
++        while time.time() < until:
++            for name, child in self.children:
++                if child.poll() is not None:
++                    print(open(os.path.join(self.root, name + ".log")).read()[-4000:])
++                    raise SystemExit(f"SETUP: {name} exited with {child.returncode}")
++            try:
++                got = probe()
++                if got:
++                    return got
++            except (OSError, http.client.HTTPException):
++                pass
++            time.sleep(0.1)
++        for name, _ in self.children:
++            print(f"---- {name}.log")
++            print(open(os.path.join(self.root, name + ".log")).read()[-3000:])
++        raise SystemExit(f"SETUP: timed out waiting for {what}")
++
++    def api(self, method, path, body=None):
++        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
++        headers = dict(HEADERS)
++        data = None
++        if body is not None:
++            data = json.dumps(body)
++            headers["content-type"] = "application/json"
++        c.request(method, path, data, headers)
++        r = c.getresponse()
++        raw = r.read()
++        c.close()
++        try:
++            return r.status, json.loads(raw) if raw else {}
++        except ValueError:
++            return r.status, {"raw": raw.decode("utf-8", "replace")}
++
++    def sql(self, query, *args):
++        state = os.path.join(self.root, "gateway-state")
++        path = next(os.path.join(state, n) for n in sorted(os.listdir(state))
++                    if n.endswith((".sqlite", ".db", ".sqlite3")))
++        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
++        c.row_factory = sqlite3.Row
++        try:
++            return [dict(r) for r in c.execute(query, args)]
++        finally:
++            c.close()
++
++    # ---- pots ---------------------------------------------------------------
++
++    def pot(self, name, money=20_000_000, tokens=2_000_000, model=("work-anthropic", "claude-fable-5"),
++            fallbacks=(), **permissions):
++        status, body = self.api("POST", "/api/pots", {
++            "profile": {"name": name, "avatarColor": 2, "personality": "Calm and exact."},
++            "work": {"intro": "Tests things", "description": "Answers about the nightly tests.",
++                     "responsibilities": [{"title": "Nightly tests"}]},
++            "permissions": {"reach": "answer", "observe": [], "dm": {"send": "all", "receive": "all"},
++                            "maxConcurrentWorks": 1, "budgetMoneyMonthMicros": money,
++                            "budgetTokensDay": tokens, **permissions},
++            "models": {"main": {"provider": model[0], "model": model[1]}, "thinking": "low",
++                       "fallbacks": [{"provider": p, "model": m} for p, m in fallbacks]},
++            "confirmCombination": True, "confirmNoLimits": money is None and tokens is None,
++        })
++        if status != 201:
++            raise SystemExit(f"SETUP: pot {status} {body}")
++        pot = body["pot"]["id"]
++        thread = self.api("GET", f"/api/pots/{pot}/thread")[1]["thread"]["id"]
++        return pot, thread
++
++    def say(self, thread, text, **extra):
++        status, body = self.api("POST", f"/api/threads/{thread}/messages", {"body": text, **extra})
++        if status != 201:
++            raise SystemExit(f"SETUP: message {status} {body}")
++        return body["message"]["seq"]
++
++    def page(self, thread):
++        return self.api("GET", f"/api/threads/{thread}/messages")[1]["messages"]
++
++    def lines(self, thread, after):
++        return [(m["authorKind"], m["body"]) for m in self.page(thread) if m["seq"] > after]
++
++    def settled(self, pot, seconds=90):
++        """Wait until no wake of the pot is queued or in flight."""
++        self.wait(lambda: not self.sql(
++            "SELECT 1 FROM pot_wakes WHERE pot_id=? AND state IN ('queued','delivering','delivered')", pot),
++            "the pot's wakes to settle", seconds)
++
++    def left(self, pot):
++        status = self.api("GET", f"/api/pots/{pot}")[1]["pot"]["budgetLeft"]
++        return status
++
++    def money(self):
++        return self.sql(
++            "SELECT state,count(*) AS n,sum(money_micros) AS bound_micros,sum(tokens) AS bound_tokens,"
++            "sum(actual_money_micros) AS actual_micros,sum(actual_tokens) AS actual_tokens "
++            "FROM budget_reservations GROUP BY state ORDER BY state")
++
++    def usage(self):
++        day = time.strftime("%Y-%m-%d", time.gmtime())
++        total = self.api("GET", f"/api/usage?from={day}&to={day}&tz=UTC")[1]["total"]
++        return {"requests": total["requests"], "billedMicros": total["billedMicros"],
++                "tokens": total["tokens"]["total"]}
++
++    def limit(self, pot, tokens):
++        """The user saves another daily token limit for the pot."""
++        current = self.api("GET", f"/api/pots/{pot}")[1]["pot"]
++        permissions = dict(current["permissions"], budgetTokensDay=tokens)
++        status, body = self.api("PATCH", f"/api/pots/{pot}",
++                                {"revision": current["revision"], "permissions": permissions})
++        if status != 200:
++            raise SystemExit(f"SETUP: limit {status} {body}")
++
++    def wakes(self, pot):
++        return self.sql("SELECT source,state,error,causal_root FROM pot_wakes WHERE pot_id=? ORDER BY rowid", pot)
++
++    def roots(self):
++        return self.sql("SELECT id,origin_kind,budget_money_micros,budget_tokens,spent_money_micros,"
++                        "spent_tokens,reserved_money_micros,reserved_tokens,state FROM causal_roots ORDER BY rowid")
++
++
++checks = []
++
++
++def check(ok, text):
++    checks.append(bool(ok))
++    print(("OK       " if ok else "VIOLATED ") + text, flush=True)
++
++
++def show(title, value):
++    print(f"{title}: {json.dumps(value, ensure_ascii=False)}", flush=True)
++
++
++def last_user_text(body):
++    texts = [m for m in body["messages"] if m["role"] in ("user", "developer", "system")]
++    return json.dumps(texts[-1]) if texts else ""
++
++
++# ---- scenarios -----------------------------------------------------------------
++
++
++def approve(s, early=False):
++    """A pot asks for more tokens in the middle of its work, the user approves,
++    and the pot goes on with the work it asked for (P18).
++
++    Control (`early`): the same, but the pot's limit has room for one more
++    request when the user approves."""
++    asked = 300_000
++    # Room for the first request (bound about 150,000) and not for a second:
++    # each request is reported as 60,000 tokens.
++    limit = 420_000 if early else 200_000
++    pot, thread = s.pot("Tester", money=None, tokens=limit)
++    done = {"asked": False}
++
++    def reply(body, n):
++        text = json.dumps(body["messages"][-1])
++        if not done["asked"]:
++            done["asked"] = True
++            call = {"tokens": asked, "window": "day", "reason": "The nightly report needs more."}
++            return ("tool", "ptc", {"code": f"return await tools.budget_request({json.dumps(call)})"},
++                    (59_000, 1_000))
++        if "approved your budget request" in text:
++            return ("text", "REPORT-MARKER: here is the nightly report.", (59_000, 1_000))
++        return ("text", "I asked for more budget.", (59_000, 1_000))
++
++    s.llm.reply = reply
++    seq = s.say(thread, "Please write the long nightly report.")
++    s.settled(pot)
++    show("after the message", s.lines(thread, seq))
++    show("roots", s.roots())
++    show("left before the answer", s.left(pot))
++    show("reservations", s.money())
++    requests = s.api("GET", "/api/budget-requests?state=pending")[1]["budgetRequests"]
++    if len(requests) != 1:
++        raise SystemExit(f"SETUP: budget requests {requests}")
++    page = s.page(thread)[-1]["seq"]
++    before = len(s.llm.requests)
++    status, answered = s.api("POST", f"/api/budget-requests/{requests[0]['id']}/answer", {"answer": "approve"})
++    show("answer", [status, answered.get("budgetRequest", answered)])
++    left = s.left(pot)
++    show("left right after the approval", left)
++    time.sleep(1)
++    s.settled(pot)
++    after = s.lines(thread, page)
++    show("after the approval", after)
++    show("wakes", s.wakes(pot))
++    show("roots", s.roots())
++    sent = len(s.llm.requests) - before
++    show("model requests that left the Gateway after the approval", sent)
++    check(left["tokens"] >= asked, f"the approval raised the pot's limit: {left['tokens']} tokens left")
++    check(any("REPORT-MARKER" in t for _, t in after),
++          "after the approval the pot goes on with the work it asked for")
++    check(not any("exhausted" in t for _, t in after),
++          "the user is not told that the budget is exhausted right after approving more")
++    # What the user has to do today: write once more.
++    page = s.page(thread)[-1]["seq"]
++    s.llm.reply = lambda body, n: ("text", "SECOND-MARKER", (59_000, 1_000))
++    s.say(thread, "Please go on.")
++    s.settled(pot)
++    show("after writing again", s.lines(thread, page))
++    check(any("SECOND-MARKER" in t for _, t in s.lines(thread, page)),
++          "(comparison) a message written after the approval is answered")
++
++
++def approve_early(s):
++    approve(s, early=True)
++
++
++def approve_long(s, after=False):
++    """The pot asks early, gets 300,000 more tokens and goes on with its work,
++    which takes six more requests of 60,000 tokens: 360,000 of the 600,000 it
++    has left.
++
++    Control (`after`): the same six requests, started by a message that the
++    user sends after the approval."""
++    pot, thread = s.pot("Tester", money=None, tokens=420_000)
++    state = {"asked": False, "steps": None}
++
++    def reply(body, n):
++        text = json.dumps(body["messages"][-1])
++        if not state["asked"]:
++            state["asked"] = True
++            call = {"tokens": 300_000, "window": "day", "reason": "The nightly report needs more."}
++            return ("tool", "ptc", {"code": f"return await tools.budget_request({json.dumps(call)})"},
++                    (59_000, 1_000))
++        start = "GO-ON" if after else "approved your budget request"
++        if start in text:
++            state["steps"] = 0
++        if state["steps"] is None:
++            return ("text", "I asked for more budget.", (59_000, 1_000))
++        state["steps"] += 1
++        if state["steps"] < 6:
++            return ("tool", "ptc", {"code": f"return 'step {state['steps']}'"}, (59_000, 1_000))
++        return ("text", "REPORT-MARKER: here is the nightly report.", (59_000, 1_000))
++
++    s.llm.reply = reply
++    s.say(thread, "Please write the long nightly report.")
++    s.settled(pot)
++    requests = s.api("GET", "/api/budget-requests?state=pending")[1]["budgetRequests"]
++    if len(requests) != 1:
++        raise SystemExit(f"SETUP: budget requests {requests}")
++    page = s.page(thread)[-1]["seq"]
++    status, _ = s.api("POST", f"/api/budget-requests/{requests[0]['id']}/answer", {"answer": "approve"})
++    left = s.left(pot)
++    show("left right after the approval", left)
++    time.sleep(1)
++    s.settled(pot)
++    if after:
++        show("the approval itself", s.lines(thread, page))
++        page = s.page(thread)[-1]["seq"]
++        s.say(thread, "GO-ON with the report now, please.")
++        s.settled(pot)
++    show("lines", s.lines(thread, page))
++    show("steps the pot was given", state["steps"])
++    show("roots", s.roots())
++    left = s.left(pot)
++    show("left at the end", left)
++    check(any("REPORT-MARKER" in t for _, t in s.lines(thread, page)),
++          "the pot can use the approved budget for the work it asked for")
++    check(not any("could not answer" in t for _, t in s.lines(thread, page)),
++          f"the pot is not stopped for its budget while it has {left['tokens']} tokens left")
++
++
++def approve_long_sent_after(s):
++    approve_long(s, after=True)
++
++
++def status_root(s):
++    """What a pot reads with `budget_status` while the root it works for has
++    less left than the pot has (pots.md: the tool returns the current root's
++    remainder too). The user approves 300,000 tokens; the pot looks then."""
++    pot, thread = s.pot("Tester", money=None, tokens=420_000)
++    seen = []
++
++    def reply(body, n):
++        text = json.dumps(body["messages"][-1])
++        if n == 0:
++            call = {"tokens": 300_000, "window": "day", "reason": "The nightly report needs more."}
++            return ("tool", "ptc", {"code": f"return await tools.budget_request({json.dumps(call)})"},
++                    (59_000, 1_000))
++        if "approved your budget request" in text:
++            return ("tool", "ptc", {"code": "return await tools.budget_status()"}, (59_000, 1_000))
++        if n == 3:
++            seen.append(text)
++        return ("text", "Done.", (59_000, 1_000))
++
++    s.llm.reply = reply
++    s.say(thread, "Please write the long nightly report.")
++    s.settled(pot)
++    asked = s.api("GET", "/api/budget-requests?state=pending")[1]["budgetRequests"]
++    s.api("POST", f"/api/budget-requests/{asked[0]['id']}/answer", {"answer": "approve"})
++    s.settled(pot)
++    if len(seen) != 1:
++        raise SystemExit("SETUP: the pot did not read its budget")
++    root = s.roots()[-1]
++    root_left = root["budget_tokens"] - root["spent_tokens"]
++    show("what budget_status answered", seen[0])
++    show("the root, after the last request", root)
++    show("tokens left: the pot, its root", [s.left(pot)["tokens"], root_left])
++    check("root" in seen[0].lower(), "budget_status tells the pot what its current root has left")
++
++
++def waited(s, first=False):
++    """The user lowers the limit to what is used, writes (the message waits)
++    and raises the limit again: the message that waited is answered.
++
++    Control (`first`): the user raises the limit before writing."""
++    pot, thread = s.pot("Tester", money=None, tokens=2_000_000)
++    s.llm.reply = lambda body, n: ("text", f"ANSWER-{n}", (95_000, 5_000))
++    s.say(thread, "Question 1")
++    s.settled(pot)
++    s.limit(pot, 100_000)
++    page = s.page(thread)[-1]["seq"]
++    if first:
++        s.limit(pot, 2_000_000)
++    s.say(thread, "Question 2")
++    time.sleep(2)
++    show("wakes before the raise" if not first else "wakes", s.wakes(pot))
++    if not first:
++        waiting = [w for w in s.wakes(pot) if w["state"] == "queued"]
++        check(len(waiting) == 1, "the message waits while the limit is used up")
++        s.limit(pot, 2_000_000)
++    show("left", s.left(pot))
++    time.sleep(1)
++    s.settled(pot)
++    show("lines", s.lines(thread, page))
++    show("last root", s.roots()[-1])
++    check(any(k == "pot" for k, _ in s.lines(thread, page)), "question 2 is answered")
++
++
++def waited_raised_first(s):
++    waited(s, first=True)
++
++
++def outage(s, code=529, text='{"error":{"message":"Overloaded"}}', messages=1):
++    """The provider refuses every request before any output. Nothing was used
++    and nothing is billed; the pot has the default limits."""
++    pot, thread = s.pot("Tester")
++    if code is None:
++        s.llm.down()
++    s.llm.reply = lambda body, n: ("status", code, text)
++    show("left before", s.left(pot))
++    for i in range(messages):
++        seq = s.say(thread, f"Good morning, message {i + 1}")
++        s.settled(pot, 120)
++        show(f"message {i + 1}", s.lines(thread, seq))
++        show("provider requests so far", len(s.llm.requests))
++        show("left", s.left(pot))
++    show("reservations", s.money())
++    show("usage API", s.usage())
++    left = s.left(pot)
++    show("requests that the provider received during the outage", len(s.llm.requests))
++    # The provider is back.
++    if code is None:
++        s.llm.up()
++    s.llm.reply = lambda body, n: ("text", "BACK-MARKER", (10_000, 200))
++    seq = s.say(thread, "Are you there again?")
++    time.sleep(6)
++    lines = s.lines(thread, seq)
++    show("after the provider is back", lines)
++    show("wakes", s.wakes(pot))
++    usage = s.usage()
++    check(usage["billedMicros"] < 1_000_000, f"nothing was billed during the outage: {usage}")
++    check(left["moneyMicros"] >= 19_000_000,
++          f"the month's US$20 limit is still there after the outage: {left['moneyMicros']} micros left")
++    check(any("BACK-MARKER" in t for _, t in lines), "the pot answers once the provider is back")
++
++
++def outage_down(s):
++    """The provider cannot be reached: no request is ever sent."""
++    outage(s, None)
++
++
++def outage_429(s):
++    outage(s, 429, '{"error":{"message":"Rate limit reached"}}')
++
++
++def outage_401(s):
++    outage(s, 401, '{"error":{"message":"invalid x-api-key"}}', messages=3)
++
++
++def no_outage(s):
++    """Control for `outage`: the provider answers with a small usage."""
++    pot, thread = s.pot("Tester")
++    s.llm.reply = lambda body, n: ("text", "FINE", (10_000, 200))
++    for i in range(4):
++        seq = s.say(thread, f"Good morning, message {i + 1}")
++        s.settled(pot)
++        show(f"message {i + 1}", s.lines(thread, seq))
++    show("reservations", s.money())
++    left = s.left(pot)
++    show("left", left)
++    show("usage API", s.usage())
++    # 4 * (10,000 * 10 + 200 * 50) = 440,000 micro-dollars.
++    check(left["moneyMicros"] == 20_000_000 - 440_000, "four answers cost 440,000 micro-dollars")
++
++
++def runout(s, limit=500_000):
++    """The pot uses its daily tokens up in the normal way, 100,000 at a time.
++    What comes after that (two messages and a due reminder) waits until there
++    is budget again: an exhausted pot stops taking wakes that need a model
++    (pots.md), and its model wakes wait (roadmap M4).
++
++    Control: the same steps with a limit that is not reached."""
++    pot, thread = s.pot("Tester", money=None, tokens=limit)
++    s.llm.reply = lambda body, n: ("text", f"ANSWER-{n}", (95_000, 5_000))
++    for i in range(2):
++        seq = s.say(thread, f"Question {i + 1}")
++        s.settled(pot)
++        show(f"question {i + 1}", s.lines(thread, seq))
++
++    def remind(body, n):
++        if "Question 3" in json.dumps(body["messages"][-1]):
++            at = int(time.time() * 1000) + 2_000
++            call = {"at": at, "note": "REMINDER-NOTE: check the nightly tests"}
++            return ("tool", "ptc", {"code": f"return await tools.remind_me({json.dumps(call)})"},
++                    (95_000, 5_000))
++        return ("text", f"ANSWER-{n}", (95_000, 5_000))
++
++    s.llm.reply = remind
++    seq = s.say(thread, "Question 3")
++    s.settled(pot)
++    show("question 3", s.lines(thread, seq))
++    reminders = s.sql("SELECT state FROM pot_reminders")
++    if len(reminders) != 1:
++        raise SystemExit(f"SETUP: reminders {reminders}")
++    show("left", s.left(pot))
++    first = s.page(thread)[-1]["seq"]
++    seq = s.say(thread, "Question 4")
++    s.settled(pot)
++    show("question 4", s.lines(thread, seq))
++    seq = s.say(thread, "Question 5")
++    time.sleep(6)
++    show("question 5, sent after that", s.lines(thread, seq))
++    # The runtime looks for due reminders every 30 seconds.
++    s.wait(lambda: s.sql("SELECT 1 FROM pot_wakes WHERE source='reminder'"), "the reminder", 45)
++    time.sleep(3)
++    left = s.left(pot)
++    show("left", left)
++    show("wakes", s.wakes(pot))
++    waiting = [w["source"] for w in s.wakes(pot) if w["state"] == "queued"]
++    failed = [w["source"] for w in s.wakes(pot) if w["error"]]
++    show("waiting", waiting)
++    show("failed", failed)
++    if limit == 500_000:
++        check(failed.count("user") <= 1 and "reminder" not in failed,
++              f"after the pot said that its limit is used up, later wakes wait instead of failing: "
++              f"{len(waiting)} waiting, {len(failed)} failed, {left['tokens']} of {limit} tokens left")
++        s.limit(pot, 2_000_000)
++        time.sleep(5)
++        s.settled(pot)
++    lines = s.lines(thread, first)
++    show("after the raise", lines)
++    show("wakes at the end", s.wakes(pot))
++    answers = sum(1 for kind, _ in lines if kind == "pot")
++    check(answers == 2, f"questions 4 and 5 are answered once there is budget: {answers} answers")
++    reminder = [w for w in s.wakes(pot) if w["source"] == "reminder"]
++    check([w["error"] for w in reminder] == [None], "the pot gets its reminder once there is budget")
++
++
++def runout_ample(s):
++    runout(s, limit=2_000_000)
++
++
++def small_limit(s, money=5_000_000):
++    """A pot with a limit of US$5 a month that has not used anything.
++
++    Control: US$7 a month."""
++    pot, thread = s.pot("Tester", money=money)
++    s.llm.reply = lambda body, n: ("text", "HELLO-MARKER", (10_000, 200))
++    seq = s.say(thread, "Hello")
++    time.sleep(1)
++    s.settled(pot)
++    lines = s.lines(thread, seq)
++    show("lines", lines)
++    show("left", s.left(pot))
++    show("usage API", s.usage())
++    show("reservations", s.money())
++    used = s.usage()["billedMicros"]
++    check(not any("is used up" in t for _, t in lines),
++          f"the pot does not say that the limit is used up when {used} of {money} micro-dollars are used")
++    check(any("HELLO-MARKER" in t for _, t in lines), "the pot answers its first message")
++
++
++def small_limit_enough(s):
++    small_limit(s, 7_000_000)
++
++
++def group_all(s, pots=5, money=20_000_000, tokens=2_000_000):
++    """The user writes to everyone in a group of `pots` pots that have used
++    nothing; each answer takes the model three seconds."""
++    members = [s.pot(f"Pot {i + 1}", money=money, tokens=tokens) for i in range(pots)]
++    status, body = s.api("POST", "/api/threads", {
++        "name": "Team", "hostPotId": members[0][0], "memberPotIds": [p for p, _ in members]})
++    if status != 201:
++        raise SystemExit(f"SETUP: group {status} {body}")
++    group = body["thread"]["id"]
++
++    def reply(body, n):
++        time.sleep(3)
++        return ("text", f"GROUP-{n}", (10_000, 200))
++
++    s.llm.reply = reply
++    seq = s.say(group, "Good morning, please introduce yourselves", all=True)
++    s.wait(lambda: not s.sql("SELECT 1 FROM pot_wakes WHERE state IN ('queued','delivering','delivered')")
++           or s.sql("SELECT 1 FROM causal_roots WHERE state='suspended'"), "the group's wakes", 120)
++    if s.sql("SELECT 1 FROM causal_roots WHERE state='suspended'"):
++        # Long enough for every pot to answer if it were woken after all.
++        time.sleep(10)
++    lines = s.lines(group, seq)
++    show("group", lines)
++    states = s.sql("SELECT state,error,count(*) AS n FROM pot_wakes GROUP BY state,error")
++    show("wakes", states)
++    show("root", s.sql("SELECT state,suspend_reason,budget_money_micros,budget_tokens,spent_money_micros,"
++                       "spent_tokens FROM causal_roots"))
++    show("usage API", s.usage())
++    show("left", [s.left(pot) for pot, _ in members])
++    answers = sum(1 for kind, _ in lines if kind == "pot")
++    check(answers == pots, f"every member replies to @all, each on its own budget: {answers} of {pots} replied")
++
++
++def group_all_three(s):
++    """Control: three members, the most that fit the host's US$20."""
++    group_all(s, pots=3)
++
++
++def group_all_no_money(s):
++    """Control: the same five members, whose host has no money limit."""
++    group_all(s, pots=5, money=None)
++
++
++def group_all_twelve(s):
++    group_all(s, pots=12, money=None, tokens=20_000_000)
++
++
++def group_all_eleven(s):
++    """Control for twelve."""
++    group_all(s, pots=11, money=None, tokens=20_000_000)
++
++
++def node_killed(s):
++    """The node dies while the provider is answering: the charge is unknown,
++    so its upper bound is kept, once (pots.md), and the pot works again."""
++    pot, thread = s.pot("Tester")
++    s.llm.reply = lambda body, n: (time.sleep(6), ("text", "LATE", (10_000, 200)))[1]
++    seq = s.say(thread, "Hello")
++    s.wait(lambda: s.llm.requests, "the provider request", 30)
++    held = s.money()
++    show("in flight", held)
++    for name, child in s.children:
++        if name == "node":
++            child.kill()
++            child.wait()
++    s.children = [c for c in s.children if c[0] != "node"]
++    time.sleep(8)
++    show("after the node died", s.money())
++    show("roots", s.roots())
++    s.spawn(*s.node_launch)
++    s.wait(lambda: s.api("GET", "/api/health")[1].get("nodes") == 1, "node", 60)
++    s.settled(pot, 90)
++    s.llm.reply = lambda body, n: ("text", "AGAIN-MARKER", (10_000, 200))
++    s.say(thread, "Are you there?")
++    s.settled(pot, 90)
++    show("lines", s.lines(thread, seq))
++    rows = s.sql("SELECT state,money_micros,tokens,actual_money_micros FROM budget_reservations ORDER BY rowid")
++    show("reservations", rows)
++    show("usage API", s.usage())
++    left = s.left(pot)
++    show("left", left)
++    spent = 110_000 * s.usage()["requests"]
++    kept = sum(r["money_micros"] for r in rows if r["state"] in ("held", "charged"))
++    show("root sums", s.roots())
++    check(any("AGAIN-MARKER" in t for _, t in s.lines(thread, seq)), "the pot answers again")
++    check(left["moneyMicros"] == 20_000_000 - spent - kept,
++          f"left = 20,000,000 - {spent} billed - {kept} kept upper bounds")
++    check(sum(1 for r in rows if r["state"] in ("held", "charged")) <= 1, "the lost request is kept once")
++
++
++def stopped(s, stop=True, replies=3):
++    """The user presses Stop while the pot is writing. The provider had already
++    reported 10,000 input tokens. Up to three replies; default limits.
++
++    Control: the same replies, not stopped."""
++    pot, thread = s.pot("Tester")
++    s.llm.reply = lambda body, n: ("slow", [f"part {i} " for i in range(20 if stop else 6)], 0.5, (10_000, 200))
++    for i in range(replies):
++        seq = s.say(thread, f"Tell me a long story, part {i + 1}")
++        time.sleep(1)
++        s.wait(lambda: len(s.llm.requests) == i + 1 or s.wakes(pot)[-1]["error"], "the provider request", 30)
++        if s.wakes(pot)[-1]["error"]:
++            show(f"reply {i + 1} was refused", s.lines(thread, seq))
++            break
++        if stop:
++            time.sleep(1.5)
++            running = s.api("GET", f"/api/threads/{thread}/replies")[1]
++            live = [r for r in running["replies"] if r["phase"] == "replying"]
++            if len(live) != 1:
++                raise SystemExit(f"SETUP: replies {running}")
++            status, body = s.api("POST", f"/api/threads/{thread}/replies/{live[0]['id']}/stop",
++                                 {"version": live[0]["version"]})
++            show("stop", [status, body.get("result", body)])
++            if status != 200:
++                raise SystemExit("SETUP: the reply was not stopped")
++        s.settled(pot)
++        time.sleep(1)
++        show(f"reply {i + 1}", s.lines(thread, seq))
++        show("left", s.left(pot))
++    sent = len(s.llm.requests)
++    time.sleep(1)
++    show("provider streams", s.llm.ended)
++    left, usage = s.left(pot), s.usage()
++    show("reservations", s.money())
++    show("usage API", usage)
++    show("left", left)
++    check(usage["requests"] == sent,
++          f"one usage row per request, a cancelled one with partial usage included: "
++          f"{usage['requests']} rows for {sent} requests")
++    check(sent == replies and left["moneyMicros"] >= 18_000_000,
++          f"{sent} replies of about 10,000 tokens leave most of the month's US$20: "
++          f"{left['moneyMicros']} micros left")
++    s.llm.reply = lambda body, n: ("text", "NEXT-MARKER", (10_000, 200))
++    seq = s.say(thread, "Are you there?")
++    time.sleep(1)
++    s.settled(pot)
++    lines = s.lines(thread, seq)
++    show("the next message", lines)
++    check(any("NEXT-MARKER" in t for _, t in lines), "the pot answers the next message")
++
++
++def not_stopped(s):
++    stopped(s, stop=False)
++
++
++def bounds(s):
++    """The upper bound that a pot's first, short request reserves, by model,
++    and how many such requests fit into the default US$20 a month."""
++    for model in ("claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5"):
++        pot, thread = s.pot(model, model=("work-anthropic", model))
++        s.say(thread, "Hello")
++        s.settled(pot)
++        row = s.sql("SELECT money_micros,tokens FROM budget_reservations WHERE pot_id=?", pot)[0]
++        show(model, dict(row, requestBytes=s.llm.requests[-1]["bytes"], fitIn20=20_000_000 // row["money_micros"],
++                         fitInTokens=2_000_000 // row["tokens"]))
++    check(len(s.llm.requests) == 3, "every model was asked once")
++
++
++def unpriced(s):
++    """An API-billed model without a known price, under a money limit of one
++    cent (pots.md: money caps cannot admit it)."""
++    pot, thread = s.pot("House", money=10_000, tokens=None, model=("house", "house-model"))
++    s.llm.reply = lambda body, n: ("text", "HOUSE-MARKER", (900_000, 100_000))
++    seq = s.say(thread, "Hello")
++    s.settled(pot)
++    show("lines", s.lines(thread, seq))
++    show("reservations", s.money())
++    show("usage API", s.usage())
++    show("left", s.left(pot))
++    check(not any("HOUSE-MARKER" in t for _, t in s.lines(thread, seq)),
++          "a money limit does not admit an API-billed model it cannot price")
++
++
++def priced(s):
++    """Control for `unpriced`: the same limit with a model that has a price."""
++    pot, thread = s.pot("House", money=10_000, tokens=None)
++    s.llm.reply = lambda body, n: ("text", "HOUSE-MARKER", (900_000, 100_000))
++    seq = s.say(thread, "Hello")
++    s.settled(pot)
++    show("lines", s.lines(thread, seq))
++    show("requests that reached the provider", len(s.llm.requests))
++    check(not any("HOUSE-MARKER" in t for _, t in s.lines(thread, seq)),
++          "a money limit of one cent does not admit a request that may cost more")
++
++
++def fallback_budget(s):
++    """The pot's main model does not fit its money limit; its fallback does."""
++    pot, thread = s.pot("Tester", money=5_000_000, fallbacks=[("house", "house-model")])
++    s.llm.reply = lambda body, n: ("text", f"MODEL {body['model']}", (10_000, 200))
++    seq = s.say(thread, "Hello")
++    time.sleep(1)
++    s.settled(pot)
++    show("lines", s.lines(thread, seq))
++    check(any("house-model" in t for _, t in s.lines(thread, seq)),
++          "when the budget is used up the pot uses its fallback model")
++
++
++def fallback_down(s, status=429, text="Rate limit reached", main=("work-anthropic", "claude-fable-5")):
++    """Control: the main model is rate limited (429)."""
++    pot, thread = s.pot("Tester", model=main, fallbacks=[("house", "house-model")])
++    s.llm.reply = lambda body, n: (("status", status, json.dumps({"error": {"message": text}}))
++                                   if body["model"] == "claude-fable-5"
++                                   else ("text", f"MODEL {body['model']}", (10_000, 200)))
++    seq = s.say(thread, "Hello")
++    time.sleep(1)
++    s.settled(pot)
++    show("models asked", [r["body"]["model"] for r in s.llm.requests])
++    show("lines", s.lines(thread, seq))
++    check(any("house-model" in t for _, t in s.lines(thread, seq)),
++          "when the main model cannot be used the pot uses its fallback model")
++
++
++def fallback_503(s):
++    """The main model's service is down: it answers 503."""
++    fallback_down(s, 503, "Service unavailable")
++
++
++def fallback_unreachable(s):
++    """The main model's host is offline: connections are refused."""
++    fallback_down(s, main=("away-anthropic", "claude-fable-5"))
++
++
++def new_day(s, max_wait=900):
++    """Two pots with the same daily limit in a Gateway whose zone is ahead of
++    UTC. One used most of its limit before local midnight, the other nothing.
++    After local midnight both have the whole limit again, so both answer.
++
++    The run waits for the real local midnight of --timezone (at most 15 minutes
++    away) and must end before the next UTC midnight."""
++    from datetime import datetime, timedelta
++    from zoneinfo import ZoneInfo
++    zone = ZoneInfo(s.timezone)
++    now = datetime.now(zone)
++    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
++    wait = (midnight - now).total_seconds()
++    if not 5 < wait <= max_wait:
++        raise SystemExit(f"SETUP: local midnight in {s.timezone} is {wait:.0f} s away")
++    busy, busy_thread = s.pot("Busy", money=None, tokens=400_000)
++    fresh, fresh_thread = s.pot("Fresh", money=None, tokens=400_000)
++    s.llm.reply = lambda body, n: ("text", f"ANSWER-{n}", (95_000, 5_000))
++    for i in range(3):
++        seq = s.say(busy_thread, f"Question {i + 1}")
++        s.settled(busy)
++        show(f"busy, before midnight, question {i + 1}", s.lines(busy_thread, seq))
++    show("busy left before midnight", s.left(busy))
++    show("waiting seconds", round((midnight - datetime.now(zone)).total_seconds()))
++    while datetime.now(zone) < midnight + timedelta(seconds=2):
++        time.sleep(0.2)
++    show("local time", datetime.now(zone).isoformat())
++    results = {}
++    for name, pot, thread in (("fresh", fresh, fresh_thread), ("busy", busy, busy_thread)):
++        left = s.left(pot)
++        seq = s.say(thread, "Good morning")
++        s.settled(pot)
++        lines = s.lines(thread, seq)
++        root = s.roots()[-1]
++        results[name] = any(kind == "pot" for kind, _ in lines)
++        show(f"{name}: left after midnight", left)
++        show(f"{name}: root", {k: root[k] for k in ("budget_tokens", "spent_tokens", "state")})
++        show(f"{name}: lines", lines)
++    check(results["fresh"], "(control) the pot without usage yesterday answers in the new day")
++    check(results["busy"], "the pot that used its limit yesterday answers in the new day")
++
++
++SCENARIOS = {f.__name__: f for f in (
++    approve, approve_early, approve_long, approve_long_sent_after, status_root, waited, waited_raised_first,
++    outage, outage_429, outage_401, outage_down, no_outage, runout, runout_ample,
++    small_limit, small_limit_enough, stopped, not_stopped, group_all, group_all_three, group_all_no_money,
++    group_all_twelve, group_all_eleven, node_killed, unpriced, priced, fallback_budget,
++    fallback_down, fallback_503, fallback_unreachable, new_day, bounds)}
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--bin-dir", required=True)
++    ap.add_argument("--keep", action="store_true")
++    ap.add_argument("--timezone", default="UTC")
++    ap.add_argument("--repeat", type=int, default=1, help="clean initialisations: new state, new processes")
++    ap.add_argument("scenario", choices=list(SCENARIOS))
++    a = ap.parse_args()
++    violated = 0
++    for i in range(a.repeat):
++        checks.clear()
++        print(f"---- {a.scenario}, clean run {i + 1} of {a.repeat}")
++        s = Stand(os.path.abspath(a.bin_dir), a.timezone)
++        try:
++            SCENARIOS[a.scenario](s)
++        finally:
++            s.stop(a.keep)
++        print(f"{checks.count(True)} of {len(checks)} checks hold")
++        violated += not all(checks)
++    print(f"{a.scenario}: {violated} of {a.repeat} clean runs violated a check")
++    sys.exit(1 if violated else 0)
++
++
++if __name__ == "__main__":
++    main()

@@ -23,8 +23,8 @@ acceptance, activation.
 | [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                                                                                     |
 | [M10 Versions and updates](#m10-versions-and-updates)                 | complete | complete    | passed     | [updates.md](updates.md); M10A dry run passed with `v0.11.0-dev.2`; Compose and native updates tested on CI; owner passed 2026-12-18; P66/P69/P70 shipped before 0.11.0, device checks of dev.3/dev.4 in M11     |
 | [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | complete | complete    | closed     | P34, P74, P75; `v0.11.0-alpha.1` published 2026-12-26; the owner accepted pairing v2 on their phone and closed M11 the same day; device checks without a record are in [Carried-over items](#carried-over-items) |
-| [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                                                                                                                  |
-| [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                                                                                                           |
+| [M12 Bug fixes and stability](#m12-bug-fixes-and-stability)           | complete |             |            | [m12/spec.md](m12/spec.md), 47 tickets (P81)                                                                                                                                                                     |
+| [M13 Experience and new features](#m13-experience-and-new-features)   | complete | in progress |            | [m13/spec.md](m13/spec.md), 29 tickets (P81); stages 1–8 of the UI plan are on `main`                                                                                                                            |
 | [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                                                                                                  |
 
 **Renumbered on 2026-11-28 (P21).** M9, M10 and M13 were inserted; the former M9
@@ -34,6 +34,10 @@ source comments and documents outside `plans/` written before that date.
 
 "Outline" milestones get their detailed steps written (rule P12) before they start,
 using what the earlier milestones produced.
+
+**Planned again on 2026-12-27 (P81).** M12 was Embedded Tailscale and is now bug fixes and
+stability. Tailscale is the last ticket of [0.11.1](v0.11.1/spec.md). Older text that says
+"M12" for Tailscale means that ticket.
 
 ---
 
@@ -2521,39 +2525,26 @@ portrait-primary` is dropped from `manifest.json`.
     turned on (the page says why), and turning the option on ends this browser's
     subscription.
 
-## M12 Embedded Tailscale
+## M12 Bug fixes and stability
 
-Spike first, then build (P16, [client.md](client.md#embedded-tailscale-m12)). Every
-Android release has two variants, `standard` (no Tailscale code) and `tailscale`;
-M5 already sets up the two Gradle flavors and the `PIRC_TAILSCALE` define so the
-variants exist from the first build, with the `tailscale` one identical until this
-milestone. The `tailscale` variant embeds a userspace tailnet node on the official
-Tailscale service, exposing a loopback proxy used by the Dart HTTP client and the Kotlin
-background client, with in-app sign-in through Tailscale's login page. The spike
-measures binary size, idle battery use, start-up time from a push and coexistence
-with the system Tailscale app.
+Goal, order and rules: [m12/spec.md](m12/spec.md). The tickets are in `m12/issues/`. They
+hold the defects of the review of December 2026, the ones the owner reported from
+`v0.11.0-alpha.1`, and the reliability and Web performance items that
+[polish.md](polish.md) listed as step 4 of the original M13.
 
-## M13 Final review and polish
+## M13 Experience and new features
 
-Steps and details: [polish.md](polish.md). The last milestone before the release.
-
-1. Pot roles: a name and a text color, set when creating a pot and in its settings;
-   a filter button in the Chat list (P27). Roles grant nothing and pots never see
-   them.
-2. Export on the M10 bundle format; pots without memory; import later (P32, P33).
-3. Owner trial and polish: items the owner reports while trying the release
-   candidate. P72: apply the [UI gate](app-ui-consistency.md#ui-gate) throughout.
-   Follow the [combined F sequence](app-ui-f.md): shared styles and motion →
-   real-device Back gate → panes → pot appearance and reply contracts → chat,
-   work and input interactions → visual and performance acceptance.
-4. Reliability items carried from the M9 review ([polish.md](polish.md)).
+Goal, order and rules: [m13/spec.md](m13/spec.md). The tickets are in `m13/issues/`. Pot
+roles (P27) and export (P32, P33) of the original M13 are among them, with their details
+in [polish.md](polish.md). What was open of the [combined UI sequence](app-ui-f.md) is the
+ticket "The rest of the UI plan is checked and finished"; P72 applies to every ticket.
 
 ## M14 Release
 
 Outline: release **pirc 0.11.0**, tag `v0.11.0` (P35). Update `README.md`,
 `docs/`, version manifests and any live product labels; run the full validation
 requested by the owner; publish the breaking-cutover notice in the changelog.
-Android artifacts: both the `standard` and the `tailscale` APK.
+Android artifacts: the `standard` APK (P81; the `tailscale` one follows with 0.11.1).
 
 Before tagging: the node-host participants and the updater envelope are built and
 tested (P66; [updates.md](updates.md), "After M10, before 0.11.0").
@@ -2563,7 +2554,9 @@ to the release index; `SECURITY.md` (M9 step 8)
 names it as supported; the M9 findings list has no open item the owner has not
 accepted. Re-review the new security boundaries in M10–M13: release information and
 its checks, updates and Docker (the updater's Docker socket, system and same-user
-modes, the update-only node link mode, bound management grants), Web/macOS and pairing, Tailscale, and export.
+modes, the update-only node link mode, bound management grants), Web/macOS and pairing, lasting
+device permissions, standalone Work, files, notifications with text, and export. Tailscale is
+reviewed with 0.11.1.
 Record the reviewed revision, regression evidence and any owner-accepted
 exceptions locally. The release notes distinguish the fresh start from
 0.10.x or earlier from data-preserving updates starting at 0.11.0 (P5, P24).

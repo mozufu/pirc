@@ -1,0 +1,456 @@
+diff --git a/crates/pirc-conformance/tests/edit_memory.rs b/crates/pirc-conformance/tests/edit_memory.rs
+new file mode 100644
+index 00000000..f02450b4
+--- /dev/null
++++ b/crates/pirc-conformance/tests/edit_memory.rs
+@@ -0,0 +1,232 @@
++//! repository memory goes on learning after the user edits a message it
++//! has already processed. Real gateway, node and agent processes; a stand-in model.
++mod node_sessions_support;
++
++use node_sessions_support::{HeldLlm, Session, Step, held_cluster};
++use pirc_conformance::{Cluster, FirstSend, GatewayOptions};
++use serde_json::{Value, json};
++use std::time::{Duration, Instant};
++
++/// Every model reply here: an extraction reads it as "nothing to record" and a
++/// conversation as any other text, so the order of the requests does not matter.
++const REPLY: &str = r#"{"retire":[],"items":[]}"#;
++
++fn text(message: &Value) -> String {
++    match &message["content"] {
++        Value::String(text) => text.clone(),
++        Value::Array(blocks) => blocks
++            .iter()
++            .filter_map(|block| block["text"].as_str())
++            .collect(),
++        _ => String::new(),
++    }
++}
++/// The entry id of `question` once it is the last message and was answered.
++fn answered(snapshot: &Value, question: &str) -> Option<String> {
++    let history = snapshot["history"].as_array()?;
++    let [.., user, reply] = history.as_slice() else {
++        return None;
++    };
++    (text(user) == question && text(reply) == REPLY && snapshot["run"]["status"] == "succeeded")
++        .then(|| user["entryId"].as_str().map(str::to_owned))?
++}
++/// Frames of the repository's ledger.
++fn ledger(cluster: &Cluster) -> Vec<Value> {
++    let dir = cluster.dir.path().join("node-state/workspace-memory");
++    std::fs::read_dir(dir)
++        .into_iter()
++        .flatten()
++        .flatten()
++        .map(|e| e.path())
++        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
++        .flat_map(|p| {
++            let raw = std::fs::read_to_string(p).unwrap_or_default();
++            raw.lines()
++                .filter_map(|l| serde_json::from_str(l).ok())
++                .collect::<Vec<Value>>()
++        })
++        .collect()
++}
++fn processed(cluster: &Cluster) -> usize {
++    let frames = ledger(cluster);
++    frames.iter().filter(|c| !c["receipt"].is_null()).count()
++}
++/// Processed interactions once there are `expected` of them, or after ten seconds.
++async fn learned(cluster: &Cluster, expected: usize) -> usize {
++    let deadline = Instant::now() + Duration::from_secs(10);
++    while processed(cluster) < expected && Instant::now() < deadline {
++        tokio::time::sleep(Duration::from_millis(50)).await;
++    }
++    processed(cluster)
++}
++fn find<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
++    match value {
++        Value::Object(map) => map
++            .get(key)
++            .or_else(|| map.values().find_map(|v| find(v, key))),
++        Value::Array(list) => list.iter().find_map(|v| find(v, key)),
++        _ => None,
++    }
++}
++/// Send a command to an idle session; it may still be finishing its last turn.
++async fn accepted(session: &mut Session, payload: Value) {
++    let deadline = Instant::now() + Duration::from_secs(15);
++    loop {
++        let sent = session.command(payload.clone()).await;
++        if sent.body["command"]["status"] == "accepted" {
++            return;
++        }
++        assert!(Instant::now() < deadline, "{payload}: {}", sent.body);
++        tokio::time::sleep(Duration::from_millis(200)).await;
++    }
++}
++
++struct Setup {
++    llm: HeldLlm,
++    cluster: Cluster,
++    first: Session,
++    /// The entry id of the first session's processed message, "We use SQLite".
++    entry: String,
++    _models: tempfile::TempDir,
++}
++/// A repository whose memory was activated in its first session, which then had one
++/// interaction processed.
++async fn setup() -> Setup {
++    let llm = HeldLlm::start().await;
++    llm.push((0..60).map(|_| Step::text(REPLY)));
++    let models = tempfile::tempdir().unwrap();
++    let cluster = held_cluster(&llm, models.path(), GatewayOptions::default())
++        .await
++        .expect("needs PIRC_CONFORMANCE_BIN_DIR");
++    let (mut first, _) = Session::start(&cluster.api(), "Hello").await;
++    first.acquire().await;
++    accepted(
++        &mut first,
++        json!({"type":"prompt","message":"/om:workspace cold --writers-stopped"}),
++    )
++    .await;
++    let deadline = Instant::now() + Duration::from_secs(20);
++    while ledger(&cluster).is_empty() {
++        assert!(Instant::now() < deadline, "the cutover was not written");
++        tokio::time::sleep(Duration::from_millis(50)).await;
++    }
++    let question = "We use SQLite";
++    // The node keeps the run of a slash command open and refuses a prompt meanwhile.
++    // A steering message takes that run over and ends it.
++    accepted(&mut first, json!({"type":"steer","message":question})).await;
++    let snapshot = first
++        .snapshot_until("first answer", |s| answered(s, question).is_some())
++        .await;
++    assert_eq!(learned(&cluster, 1).await, 1, "the first interaction");
++    Setup {
++        entry: answered(&snapshot.body, question).unwrap(),
++        llm,
++        cluster,
++        first,
++        _models: models,
++    }
++}
++/// What the session's panel says about repository memory.
++async fn panel(session: &Session) -> Value {
++    let body = session.get("/panel/state").await.body;
++    find(&body, "workspaceMemory").cloned().unwrap_or(body)
++}
++
++/// The user edits the processed message (`edit`) or sends another one; then a newer
++/// session gets a message. Returns the processed interactions after each of the two steps
++/// and the newer session's panel.
++async fn after_a_change(edit: bool) -> (usize, usize, Value) {
++    let mut s = setup().await;
++    let next = "We use SQLite with WAL";
++    let payload = if edit {
++        json!({"type":"edit_message","entryId":s.entry,"message":next})
++    } else {
++        json!({"type":"prompt","message":next})
++    };
++    accepted(&mut s.first, payload).await;
++    s.first
++        .snapshot_until("second answer", |s| answered(s, next).is_some())
++        .await;
++    let after_change = learned(&s.cluster, 2).await;
++    let started = FirstSend::browser(&s.cluster.api())
++        .operation("second-session")
++        .message("Tests run offline")
++        .start()
++        .await;
++    let after_newer = learned(&s.cluster, after_change + 1).await;
++    let second = Session::existing(&s.cluster.api(), &started.id);
++    (after_change, after_newer, panel(&second).await)
++}
++
++/// A second session's first message is answered, or stopped before its agent starts; then
++/// the first session gets another message. Returns how many further interactions were
++/// processed, whether that message's prompt called repository memory unavailable, and the
++/// first session's panel.
++async fn beside_a_peer(stopped: bool) -> (usize, bool, Value) {
++    let mut s = setup().await;
++    let api = s.cluster.api();
++    let peer = FirstSend::browser(&api)
++        .operation("second-session")
++        .message("Hello from a second session");
++    if stopped {
++        peer.start_idle().await;
++    } else {
++        peer.start().await;
++    }
++    let before = if stopped {
++        processed(&s.cluster)
++    } else {
++        learned(&s.cluster, 2).await
++    };
++    let question = "Tests run offline";
++    accepted(&mut s.first, json!({"type":"prompt","message":question})).await;
++    s.first
++        .snapshot_until("answer", |s| answered(s, question).is_some())
++        .await;
++    let further = learned(&s.cluster, before + 1).await - before;
++    let told = s.llm.requests().iter().any(|r| {
++        let r = r.to_string();
++        r.contains(question) && r.contains("Repository memory unavailable")
++    });
++    (further, told, panel(&s.first).await)
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_newer_session_learns_after_a_further_message() {
++    let (first, newer, panel) = after_a_change(false).await;
++    println!("further message: processed {first}, then {newer}; panel {panel}");
++    assert_eq!((first, newer), (2, 3), "{panel}");
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_newer_session_learns_after_an_edited_message() {
++    let (first, newer, panel) = after_a_change(true).await;
++    println!("edited message: processed {first}, then {newer}; panel {panel}");
++    assert_eq!(
++        (first, newer),
++        (2, 3),
++        "EDIT-STOPS-LEARNING in the real node: {panel}"
++    );
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn memory_goes_on_beside_a_session_that_answered() {
++    let (further, told, panel) = beside_a_peer(false).await;
++    println!("peer answered: {further} further, called unavailable: {told}; panel {panel}");
++    assert_eq!((further, told), (1, false), "{panel}");
++}
++
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn memory_goes_on_beside_a_session_stopped_before_it_started() {
++    let (further, told, panel) = beside_a_peer(true).await;
++    println!("peer stopped: {further} further, called unavailable: {told}; panel {panel}");
++    assert_eq!(
++        (further, told),
++        (1, false),
++        "UNSTARTED-SESSION-STOPS-MEMORY in the real node: {panel}"
++    );
++}
+diff --git a/crates/pirc-node/src/workspace_memory/tests.rs b/crates/pirc-node/src/workspace_memory/tests.rs
+index 12e04e91..2fa5fcf4 100644
+--- a/crates/pirc-node/src/workspace_memory/tests.rs
++++ b/crates/pirc-node/src/workspace_memory/tests.rs
+@@ -2002,3 +2002,213 @@ async fn a_pot_work_whose_every_retirement_is_dropped_still_moves_on() {
+     );
+     f.node.close().await;
+ }
++
++/// What the agent does after every settled message (`sync_inner`), with a model that finds
++/// nothing worth a note: how many interactions were processed.
++fn learn(f: &Fixture) -> Result<usize, String> {
++    let mut learned = 0;
++    while !execute(&f.view(), "workspace.next", &json!({}))
++        .map_err(|e| e.code.into_owned())?
++        .is_null()
++    {
++        f.commit(true);
++        learned += 1;
++    }
++    Ok(learned)
++}
++/// How many interactions of the session that asks were processed.
++fn learned_here(f: &Fixture) -> usize {
++    let view = f.view();
++    let row = view.rows.iter().find(|r| r.id == f.current).unwrap();
++    let sid = view.source_id(row).unwrap();
++    let of_this = |r: &&Receipt| r.session_id == sid;
++    view.state.receipts.iter().filter(of_this).count()
++}
++/// The user edits the last message and the agent answers the new version. The node does the
++/// first step (`Runners::change_branch`) once the runner has stopped.
++fn edit_last_message(f: &Fixture, text: &str) {
++    let store = SessionStore::open(f.dir.clone(), "/").unwrap();
++    let branch = store.branch();
++    drop(store);
++    let last = |user: bool| {
++        let is = |e: &&SessionEntry| match e.data {
++            EntryData::Message(Message::User { .. }) => user,
++            EntryData::Message(Message::Assistant(_)) => !user,
++            _ => false,
++        };
++        branch.iter().rev().find(is).unwrap()
++    };
++    session_store::edit_session_message(&f.dir, &last(true).id, text, None).unwrap();
++    let mut store = SessionStore::open(f.dir.clone(), "/").unwrap();
++    store.append(last(false).data.clone()).unwrap();
++}
++
++/// The control of the two tests below: a further message instead of an edited one.
++#[tokio::test]
++async fn learning_goes_on_in_a_newer_session_after_a_further_message() {
++    let mut f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    f.turn("We use SQLite");
++    assert_eq!(learn(&f), Ok(1));
++    f.turn("We use SQLite with WAL");
++    next_session(&mut f, "second");
++    f.turn("Tests run offline");
++    assert_eq!((learn(&f), learned_here(&f)), (Ok(2), 1));
++    f.node.close().await;
++}
++#[tokio::test]
++async fn learning_goes_on_in_a_newer_session_after_an_edited_message() {
++    let mut f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    f.turn("We use SQLite");
++    assert_eq!(learn(&f), Ok(1));
++    edit_last_message(&f, "We use SQLite with WAL");
++    next_session(&mut f, "second");
++    f.turn("Tests run offline");
++    let outcome = (learn(&f), learned_here(&f));
++    f.node.close().await;
++    assert_eq!(
++        outcome.1, 1,
++        "EDIT-STOPS-LEARNING: {outcome:?} after editing a processed message of an older session"
++    );
++}
++/// The same for a message from before the cutover, whose end is the session's boundary.
++#[tokio::test]
++async fn learning_goes_on_in_a_newer_session_after_an_edit_from_before_the_cutover() {
++    let mut f = Fixture::new().await;
++    f.turn("We use SQLite");
++    f.mutate("workspace.cold", json!({})).unwrap();
++    edit_last_message(&f, "We use SQLite with WAL");
++    next_session(&mut f, "second");
++    f.turn("Tests run offline");
++    let outcome = (learn(&f), learned_here(&f));
++    f.node.close().await;
++    assert_eq!(
++        outcome.1, 1,
++        "EDIT-STOPS-LEARNING: {outcome:?} after editing the last message before the cutover"
++    );
++}
++
++/// A repository with one note gets a second session, and the first session goes on.
++/// Returns what an agent is shown and how many interactions are processed.
++async fn beside_a_peer(started: bool) -> (Result<usize, String>, Result<usize, String>) {
++    let f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    f.turn("We use SQLite");
++    f.commit(false);
++    let peer = f._dir.path().join("peer");
++    std::fs::create_dir(&peer).unwrap();
++    if started {
++        SessionStore::open(peer.clone(), "/").unwrap();
++    }
++    f.node
++        .db
++        .lock()
++        .create_session("repo", peer.to_str().unwrap(), "alice")
++        .unwrap();
++    f.turn("Tests run offline");
++    let shown = execute(&f.view(), "workspace.context", &json!({}))
++        .map(|v| v["items"].as_array().unwrap().len())
++        .map_err(|e| e.code.into_owned());
++    let learned = learn(&f);
++    f.node.close().await;
++    (shown, learned)
++}
++/// The control of the test below.
++#[tokio::test]
++async fn learning_goes_on_beside_a_session_that_started() {
++    assert_eq!(beside_a_peer(true).await, (Ok(1), Ok(1)));
++}
++/// A first message stopped before its agent starts leaves a session with an empty
++/// directory (`session_creation::initialize` makes the directory, the agent makes the log).
++#[tokio::test]
++async fn learning_goes_on_beside_a_session_that_never_started() {
++    assert_eq!(
++        beside_a_peer(false).await,
++        (Ok(1), Ok(1)),
++        "UNSTARTED-SESSION-STOPS-MEMORY: (notes shown, interactions processed)"
++    );
++}
++
++/// A control for a fix of the test above: the node knows that this session's agent ran, so
++/// a log that is gone is damage and not a session that never started.
++#[tokio::test]
++async fn a_log_that_went_missing_after_a_start_is_still_an_error() {
++    let f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    let peer = f._dir.path().join("peer");
++    SessionStore::open(peer.clone(), "/").unwrap();
++    let row = f
++        .node
++        .db
++        .lock()
++        .create_session("repo", peer.to_str().unwrap(), "alice")
++        .unwrap();
++    let agent = f.view().source_id(&row).unwrap();
++    f.node
++        .db
++        .lock()
++        .set_pi_session(&row.id, Some(&agent))
++        .unwrap();
++    assert!(execute(&f.view(), "workspace.context", &json!({})).is_ok());
++    std::fs::remove_file(peer.join(session_store::SESSION_FILE)).unwrap();
++    let refused = execute(&f.view(), "workspace.context", &json!({}))
++        .unwrap_err()
++        .code;
++    f.node.close().await;
++    assert_eq!(refused, "source_unavailable");
++}
++
++/// The control of the two tests below.
++#[tokio::test]
++async fn the_user_clears_notes_that_only_they_own() {
++    let mut f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    f.turn("We use SQLite");
++    f.commit(false);
++    next_session(&mut f, "second");
++    f.mutate("workspace.clear", json!({})).unwrap();
++    assert!(snapshot(&f.node, &f.scope).unwrap().items.is_empty());
++    f.node.close().await;
++}
++#[tokio::test]
++async fn the_user_clears_a_note_whose_message_they_edited() {
++    let mut f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    f.turn("We use SQLite");
++    f.commit(false);
++    edit_last_message(&f, "We use SQLite with WAL");
++    next_session(&mut f, "second");
++    let cleared = f.mutate("workspace.clear", json!({}));
++    let left = snapshot(&f.node, &f.scope).unwrap().items.len();
++    f.node.close().await;
++    assert_eq!(
++        left,
++        0,
++        "CLEAR-REFUSED: {:?}",
++        cleared.map_err(|e| format!("{}: {}", e.code, e.message))
++    );
++}
++#[tokio::test]
++async fn the_user_clears_a_note_whose_session_they_deleted() {
++    let mut f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    f.turn("We use SQLite");
++    f.commit(false);
++    let deleted = f.current.clone();
++    next_session(&mut f, "second");
++    {
++        let db = f.node.db.lock();
++        db.begin_session_deletion(&deleted, "alice").unwrap();
++        db.finish_session_deletion(&deleted).unwrap();
++    }
++    let cleared = f.mutate("workspace.clear", json!({}));
++    let left = snapshot(&f.node, &f.scope).unwrap().items.len();
++    f.node.close().await;
++    assert_eq!(
++        left,
++        0,
++        "CLEAR-REFUSED: {:?}",
++        cleared.map_err(|e| format!("{}: {}", e.code, e.message))
++    );
++}

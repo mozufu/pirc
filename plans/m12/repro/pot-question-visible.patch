@@ -1,0 +1,400 @@
+diff --git a/crates/pirc-conformance/tests/pot_question.rs b/crates/pirc-conformance/tests/pot_question.rs
+new file mode 100644
+index 00000000..5e4a8f92
+--- /dev/null
++++ b/crates/pirc-conformance/tests/pot_question.rs
+@@ -0,0 +1,394 @@
++//! how a pot's question to the user reaches the user.
++//!
++//! plans/pots.md (Decision cards): a pot asks the user to choose through a
++//! durable interaction card in its thread, listed as waiting for the user.
++//! The Gateway, the chat node and the agent are the real executables; only the
++//! model is scripted. Every test drives the public HTTP API as the app does.
++
++use std::time::{Duration, Instant};
++
++use pirc_conformance::{Api, Cluster, GatewayOptions, Reply, browser_headers};
++use serde_json::{Value, json};
++
++type Headers = Vec<(&'static str, String)>;
++
++struct World {
++    cluster: Cluster,
++    api: Api,
++    headers: Headers,
++    pot: String,
++    thread: String,
++}
++
++/// The model calls one tool through the script tool the agent offers.
++fn tool(name: &str, args: Value) -> Reply {
++    let code = format!(
++        "const r = await tools.call({}, {args});\nif (!r.ok) throw new PtcError(r.error);\nreturn r.data.text;",
++        json!(name)
++    );
++    Reply::Tool {
++        id: "call-1".to_owned(),
++        name: "ptc".to_owned(),
++        args: json!({ "code": code }),
++    }
++}
++
++fn question() -> Reply {
++    tool(
++        "ask_user_question",
++        json!({ "questions": [{ "question": "Which branch should I test?",
++            "options": [{ "label": "main" }, { "label": "dev" }] }] }),
++    )
++}
++
++async fn world(ttl_ms: Option<u64>) -> Option<World> {
++    let mut node_env = vec![("PIRC_MODES", "pot,directory".to_owned())];
++    if let Some(ttl) = ttl_ms {
++        node_env.push(("PIRC_INTERACTION_TTL_MS", ttl.to_string()));
++    }
++    let cluster = Cluster::start_with(GatewayOptions {
++        chat_node: true,
++        node_env,
++        ..Default::default()
++    })
++    .await?;
++    let api = cluster.api();
++    let headers = browser_headers();
++    let created = api
++        .send(
++            "POST",
++            "/api/pots",
++            &headers,
++            Some(json!({
++                "profile": { "name": "Tester", "avatarColor": 2, "personality": "Calm." },
++                "work": { "intro": "Tests things", "description": "Answers about tests.",
++                          "responsibilities": [{ "title": "Nightly tests" }] },
++                "permissions": { "reach": "answer", "observe": [],
++                    "dm": { "send": "all", "receive": "all" },
++                    "maxConcurrentWorks": 1, "budgetMoneyMonthMicros": 20_000_000,
++                    "budgetTokensDay": 500_000 },
++                "models": { "main": { "provider": "fake", "model": "fake-model" },
++                            "thinking": "low" },
++                "confirmCombination": true,
++            })),
++        )
++        .await;
++    assert_eq!(created.status, 201, "{}", created.body);
++    let pot = created.body["pot"]["id"].as_str().unwrap().to_owned();
++    let thread = api
++        .send("GET", &format!("/api/pots/{pot}/thread"), &headers, None)
++        .await;
++    let thread = thread.body["thread"]["id"].as_str().unwrap().to_owned();
++    Some(World {
++        cluster,
++        api,
++        headers,
++        pot,
++        thread,
++    })
++}
++
++impl World {
++    async fn get(&self, path: &str) -> Value {
++        let read = self.api.send("GET", path, &self.headers, None).await;
++        assert_eq!(read.status, 200, "GET {path}: {}", read.body);
++        read.body
++    }
++
++    async fn say(&self, text: &str) {
++        let posted = self
++            .api
++            .send(
++                "POST",
++                &format!("/api/threads/{}/messages", self.thread),
++                &self.headers,
++                Some(json!({ "body": text })),
++            )
++            .await;
++        assert_eq!(posted.status, 201, "{}", posted.body);
++    }
++
++    async fn pot(&self) -> Value {
++        self.get(&format!("/api/pots/{}", self.pot)).await["pot"].clone()
++    }
++
++    /// `(author kind, card kind, body)` of every message in the direct thread.
++    async fn messages(&self) -> Vec<(String, String, String)> {
++        let page = self
++            .get(&format!("/api/threads/{}/messages", self.thread))
++            .await;
++        page["messages"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|m| {
++                let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
++                (
++                    text(&m["authorKind"]),
++                    text(&m["card"]["kind"]),
++                    text(&m["body"]),
++                )
++            })
++            .collect()
++    }
++
++    /// The phase of each reply round, oldest first.
++    async fn phases(&self) -> Vec<String> {
++        let page = self
++            .get(&format!("/api/threads/{}/replies", self.thread))
++            .await;
++        page["replies"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|r| r["phase"].as_str().unwrap_or_default().to_owned())
++            .collect()
++    }
++
++    /// The open and just ended questions of the pot's own (hidden) session.
++    async fn questions(&self) -> (String, Vec<Value>) {
++        let pot = self.pot().await;
++        let Some(session) = pot["sessionId"].as_str() else {
++            return (String::new(), vec![]);
++        };
++        let read = self
++            .api
++            .send(
++                "GET",
++                &format!("/api/sessions/{session}/snapshot"),
++                &self.headers,
++                None,
++            )
++            .await;
++        let open = read.body["interactions"].as_array().cloned();
++        (session.to_owned(), open.unwrap_or_default())
++    }
++
++    async fn pending(&self) -> (String, Vec<Value>) {
++        let (session, mut all) = self.questions().await;
++        all.retain(|q| q["status"] == "pending");
++        (session, all)
++    }
++
++    /// Everything the app reads to say that a pot waits for the user.
++    async fn shown(&self) -> Value {
++        let pot = self.pot().await;
++        let session = pot["sessionId"].as_str().unwrap_or_default().to_owned();
++        let sessions = self.get("/api/sessions").await;
++        let listed = sessions["sessions"]
++            .as_array()
++            .is_some_and(|all| all.iter().any(|s| s["id"] == session.as_str()));
++        let activity = self.get("/api/activity").await;
++        json!({
++            "needsYou": pot["needsYou"],
++            "status": pot["status"],
++            "activity": activity["activity"].as_array().into_iter().flatten()
++                .map(|item| item["kind"].clone()).collect::<Vec<_>>(),
++            "cards": self.messages().await.iter().filter(|m| !m.1.is_empty())
++                .map(|m| m.1.clone()).collect::<Vec<_>>(),
++            "messages": self.messages().await.iter()
++                .map(|m| format!("{}: {}", m.0, m.2)).collect::<Vec<_>>(),
++            "replies": self.phases().await,
++            "sessionInWorkList": listed,
++            "pendingInHiddenSession": self.pending().await.1.len(),
++        })
++    }
++
++    /// The model requests that carry `marker` anywhere.
++    fn heard(&self, marker: &str) -> usize {
++        let requests = self.cluster.llm.requests();
++        requests
++            .iter()
++            .filter(|request| request.to_string().contains(marker))
++            .count()
++    }
++
++    /// Print the state whenever it changes, until `done` or the time is up.
++    async fn watch(&self, seconds: u64, done: impl Fn(&World) -> bool) -> bool {
++        let started = Instant::now();
++        let mut last = String::new();
++        loop {
++            let questions = self.questions().await.1;
++            let line = json!({
++                "replies": self.phases().await,
++                "needsYou": self.pot().await["needsYou"],
++                "questions": questions.iter().map(|q| q["status"].clone()).collect::<Vec<_>>(),
++                "modelRequests": self.cluster.llm.requests().len(),
++                "secondHeard": self.heard("SECOND-MARKER") > 0,
++            })
++            .to_string();
++            if line != last {
++                println!("WATCH {:>5.1} s {line}", started.elapsed().as_secs_f64());
++                last = line;
++            }
++            if done(self) {
++                return true;
++            }
++            if started.elapsed() > Duration::from_secs(seconds) {
++                return false;
++            }
++            tokio::time::sleep(Duration::from_millis(500)).await;
++        }
++    }
++
++    async fn answer(&self, session: &str, id: &str) -> (u16, Value) {
++        let answered = self
++            .api
++            .send(
++                "POST",
++                &format!("/api/sessions/{session}/interactions/{id}/answer"),
++                &self.headers,
++                Some(json!({ "clientId": "browser", "answer": { "value": "main" } })),
++            )
++            .await;
++        (answered.status, answered.body)
++    }
++}
++
++async fn eventually(what: &str, seconds: u64, mut probe: impl AsyncFnMut() -> bool) -> Duration {
++    let started = Instant::now();
++    while !probe().await {
++        assert!(
++            started.elapsed() < Duration::from_secs(seconds),
++            "timed out waiting for {what}"
++        );
++        tokio::time::sleep(Duration::from_millis(200)).await;
++    }
++    started.elapsed()
++}
++
++/// Reproduction: the pot asks its question; the thread and the pot say so.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_pots_question_shows_in_its_thread() {
++    let Some(w) = world(None).await else { return };
++    w.cluster
++        .llm
++        .push([question(), Reply::Text("Testing main.".into())]);
++    w.say("Run the nightly tests, please.").await;
++    // Precondition: the question really is open and waits for the user.
++    eventually("the question to open", 60, async || {
++        !w.pending().await.1.is_empty()
++    })
++    .await;
++    // Longer than the Gateway's hints and one 5 s look at the pot.
++    tokio::time::sleep(Duration::from_secs(8)).await;
++    let shown = w.shown().await;
++    println!("SHOWN question {shown}");
++    assert_eq!(shown["pendingInHiddenSession"], 1, "{shown}");
++    assert!(
++        shown["cards"].as_array().is_some_and(|c| !c.is_empty())
++            && shown["needsYou"].as_u64().unwrap_or(0) >= 1,
++        "the pot waits for the user, but its thread and needsYou say nothing: {shown}"
++    );
++}
++
++/// Control: the same pot asks the user for a decision with the other tool.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_pots_budget_request_shows_in_its_thread() {
++    let Some(w) = world(None).await else { return };
++    w.cluster.llm.push([
++        tool(
++            "budget_request",
++            json!({ "window": "day", "tokens": 1000, "reason": "More tests" }),
++        ),
++        Reply::Text("Asked.".into()),
++    ]);
++    w.say("Run the nightly tests, please.").await;
++    eventually("the pot to wait for the user", 60, async || {
++        w.pot().await["needsYou"] == 1
++    })
++    .await;
++    let shown = w.shown().await;
++    println!("SHOWN budget {shown}");
++    assert_eq!(shown["cards"], json!(["budget_request"]), "{shown}");
++}
++
++/// What the hidden question costs: the user's next message to the pot waits
++/// for as long as the question is open, and an answer frees it.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn the_next_message_waits_until_the_hidden_question_ends() {
++    let Some(w) = world(None).await else { return };
++    w.cluster.llm.push([
++        question(),
++        Reply::Text("Testing main.".into()),
++        Reply::Text("Second answer.".into()),
++    ]);
++    w.say("Run the nightly tests, please.").await;
++    eventually("the question to open", 60, async || {
++        !w.pending().await.1.is_empty()
++    })
++    .await;
++    assert!(w.heard("Run the nightly tests") > 0, "the search works");
++    // The user sees no question, so they write in the thread.
++    w.say("SECOND-MARKER: main, please").await;
++    let heard = w.watch(20, |w| w.heard("SECOND-MARKER") > 0).await;
++    let shown = w.shown().await;
++    println!("SHOWN after 20 s {shown}");
++    assert!(!heard, "the pot heard it: {shown}");
++    assert_eq!(shown["replies"], json!(["thinking", "received"]), "{shown}");
++    // Only the session's own route can answer it.
++    let (session, open) = w.pending().await;
++    let (status, body) = w.answer(&session, open[0]["id"].as_str().unwrap()).await;
++    println!("ANSWER {status} {body}");
++    assert_eq!(status, 200, "{body}");
++    assert!(
++        w.watch(90, |w| w.heard("SECOND-MARKER") > 0).await,
++        "the second message never reached the pot"
++    );
++}
++
++/// The same when nobody answers in time (`PIRC_INTERACTION_TTL_MS`: one hour by
++/// default, 10 s here): the question cannot be answered any more, and the pot
++/// waits on until the user stops the reply.
++#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
++#[tokio::test(flavor = "multi_thread")]
++async fn an_expired_question_blocks_the_pot_until_stop() {
++    let Some(w) = world(Some(10_000)).await else {
++        return;
++    };
++    w.cluster.llm.push([
++        question(),
++        Reply::Text("Second answer.".into()),
++        Reply::Text("Third answer.".into()),
++    ]);
++    w.say("Run the nightly tests, please.").await;
++    eventually("the question to open", 60, async || {
++        !w.pending().await.1.is_empty()
++    })
++    .await;
++    let (session, open) = w.pending().await;
++    let id = open[0]["id"].as_str().unwrap().to_owned();
++    w.say("SECOND-MARKER: main, please").await;
++    // Six lifetimes and two of the Gateway's 30 s sweeps.
++    let heard = w.watch(65, |w| w.heard("SECOND-MARKER") > 0).await;
++    let shown = w.shown().await;
++    println!("SHOWN 55 s after the question expired {shown}");
++    let (status, body) = w.answer(&session, &id).await;
++    println!("LATE ANSWER {status} {body}");
++    // The way out: the thread's Stop.
++    let page = w.get(&format!("/api/threads/{}/replies", w.thread)).await;
++    let first = &page["replies"][0];
++    let stopped = w
++        .api
++        .send(
++            "POST",
++            &format!(
++                "/api/threads/{}/replies/{}/stop",
++                w.thread,
++                first["id"].as_str().unwrap()
++            ),
++            &w.headers,
++            Some(json!({ "version": first["version"] })),
++        )
++        .await;
++    println!("STOP {} {}", stopped.status, stopped.body);
++    let after = w.watch(90, |w| w.heard("SECOND-MARKER") > 0).await;
++    println!("AFTER STOP the second message was heard: {after}");
++    assert!(
++        heard,
++        "the question expired, but the pot still waits for it: {shown}"
++    );
++}

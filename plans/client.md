@@ -38,7 +38,7 @@ Reasons:
   moving foreground networking to Dart does not add background cost.
 - **One implementation.** The Web and desktop builds need a Dart transport anyway;
   reconnect, cursors, command identities and the reducer are kept correct once
-  instead of three times (TypeScript, Kotlin, Dart). Embedded Tailscale (M12) then
+  instead of three times (TypeScript, Kotlin, Dart). Embedded Tailscale (0.11.1) then
   has one place to plug in a proxy.
 - **Escape hatch.** HTTP goes through the `package:http` `Client` interface. If
   measurements show `dart:io`'s HTTP/1.1 client is a bottleneck on Android, swap in an
@@ -54,7 +54,7 @@ keychain; it pairs like a phone.
 | State-changing requests | `X-Pirc-Request: 1` on every non-GET                                                                  | Same                                                                             |
 | HTTP                    | `package:http` over `dart:io` `HttpClient` (redirects off, so credentials never cross origins)        | `package:http` `BrowserClient` with credentials                                  |
 | WebSocket               | `dart:io` `WebSocket` with headers                                                                    | Browser `WebSocket` (cookies and `Origin` sent automatically; no custom headers) |
-| Proxy                   | `HttpClient.findProxy` → loopback proxy when embedded Tailscale is on (M12)                           | n/a                                                                              |
+| Proxy                   | `HttpClient.findProxy` → loopback proxy when embedded Tailscale is on (0.11.1)                        | n/a                                                                              |
 | Local storage           | Files and `shared_preferences`; drafts and first-send journal in app storage                          | IndexedDB / `localStorage`                                                       |
 
 Shared logic in `pirc_client`:
@@ -326,7 +326,9 @@ windows refused, and no file access: the desktop counterpart of the Web iframe.
 Desktop has no background push; notifications are shown while the app runs
 (macOS: while its window is not in front; roadmap M11 step 12).
 
-## Embedded Tailscale (M12)
+## Embedded Tailscale
+
+Planned as the last ticket of [0.11.1](v0.11.1/spec.md) (P81).
 
 Android first (P16). The deployment is reachable only inside the tailnet (Gateway,
 nginx and Authelia), on the official Tailscale service.

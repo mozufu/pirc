@@ -1,0 +1,337 @@
+diff --git a/crates/pirc-node/src/workspace_memory/tests.rs b/crates/pirc-node/src/workspace_memory/tests.rs
+index 12e04e91..07bb93d4 100644
+--- a/crates/pirc-node/src/workspace_memory/tests.rs
++++ b/crates/pirc-node/src/workspace_memory/tests.rs
+@@ -2002,3 +2002,4 @@ async fn a_pot_work_whose_every_retirement_is_dropped_still_moves_on() {
+     );
+     f.node.close().await;
+ }
++mod ledger_cost;
+diff --git a/crates/pirc-node/src/workspace_memory/tests/ledger_cost.rs b/crates/pirc-node/src/workspace_memory/tests/ledger_cost.rs
+new file mode 100644
+index 00000000..b9702c1b
+--- /dev/null
++++ b/crates/pirc-node/src/workspace_memory/tests/ledger_cost.rs
+@@ -0,0 +1,322 @@
++//! Test only: what one repository-memory operation reads back as
++//! the ledger grows.
++//!
++//! The steps are the public functions `Runner::memory_operation`
++//! (`runner/side.rs`) calls for a `workspace.*` request, in its order. The
++//! mirror answers as a gateway that has stored the whole ledger. The mirror's
++//! own scan is left out: it does nothing without a link.
++//!
++//! Bytes come from the kernel's accounting of this process (`/proc/self/io`),
++//! so the tests run one at a time (`--test-threads=1`).
++
++use super::Fixture;
++use crate::workspace_memory::{View, execute, mirror_check, open_writer, path, snapshot};
++use serde_json::{Value, json};
++use std::io::Write as _;
++
++/// Entries in the ledger when a measured operation starts.
++const MARKS: [usize; 4] = [32, 64, 128, 256];
++
++#[derive(Clone, Copy)]
++struct Io {
++    read: u64,
++    written: u64,
++}
++
++fn io() -> Io {
++    let text = std::fs::read_to_string("/proc/self/io").unwrap();
++    let of = |name: &str| {
++        text.lines()
++            .find_map(|line| line.strip_prefix(name))
++            .unwrap()
++            .trim()
++            .parse::<u64>()
++            .unwrap()
++    };
++    Io {
++        read: of("rchar:"),
++        written: of("wchar:"),
++    }
++}
++
++/// Nanoseconds this thread has run on a CPU (as exact as the scheduler's tick).
++fn cpu() -> u64 {
++    std::fs::read_to_string("/proc/thread-self/schedstat")
++        .unwrap()
++        .split_whitespace()
++        .next()
++        .unwrap()
++        .parse()
++        .unwrap()
++}
++
++struct Step {
++    name: &'static str,
++    read: u64,
++    written: u64,
++    nanos: u64,
++}
++
++fn step<T>(steps: &mut Vec<Step>, name: &'static str, work: impl FnOnce() -> T) -> T {
++    let (before, started) = (io(), cpu());
++    let value = work();
++    let (ended, after) = (cpu(), io());
++    steps.push(Step {
++        name,
++        read: after.read - before.read,
++        written: after.written - before.written,
++        nanos: ended - started,
++    });
++    value
++}
++
++/// What the accounting itself adds to one step.
++fn probe() -> Step {
++    let mut steps = Vec::new();
++    step(&mut steps, "nothing", || ());
++    steps.remove(0)
++}
++
++fn row(line: &str) {
++    println!("ROW {line}");
++    if let Ok(file) = std::env::var("MEASURE_TABLE") {
++        let mut out = std::fs::OpenOptions::new()
++            .create(true)
++            .append(true)
++            .open(file)
++            .unwrap();
++        writeln!(out, "{line}").unwrap();
++    }
++}
++
++/// About 4,000 bytes of plain words, different for every entry.
++fn words(i: usize) -> String {
++    format!(
++        "Repository convention {i}: {}",
++        "the build runs the checks before every merge ".repeat(88)
++    )
++}
++
++/// A new turn and its extraction job, as the arguments of a commit of one entry.
++fn job(f: &Fixture, i: usize) -> Value {
++    f.turn(&format!("Decision {i}"));
++    let job = execute(&f.view(), "workspace.next", &json!({})).unwrap();
++    assert!(!job.is_null(), "setup: no extraction job for turn {i}");
++    let source = &job["sources"][0];
++    let mut args = job.as_object().unwrap().clone();
++    args.remove("control");
++    args.remove("sources");
++    for k in ["epoch", "generation", "revision"] {
++        args.insert(k.into(), job["control"][k].clone());
++    }
++    args.insert(
++        "items".into(),
++        json!([{"content": words(i),
++            "sources": [{"sessionId": source["sessionId"], "entryId": source["entryId"]}]}]),
++    );
++    Value::Object(args)
++}
++
++/// `workspace.commit` as `memory_operation` runs it.
++fn commit(f: &Fixture, args: &Value, remote: &Value) -> Vec<Step> {
++    let file = path(&f.node, &f.scope);
++    let mut steps = Vec::new();
++    step(&mut steps, "open_writer", || {
++        open_writer(&f.node, &f.scope, args, false).unwrap()
++    });
++    let state = step(&mut steps, "snapshot", || {
++        snapshot(&f.node, &f.scope).unwrap()
++    });
++    step(&mut steps, "mirror_check", || {
++        mirror_check(&state, remote, &file).unwrap()
++    });
++    let mut view = step(&mut steps, "View::new", || {
++        View::new(&f.node, &f.scope, true).unwrap()
++    });
++    step(&mut steps, "execute", || {
++        execute(&view, "workspace.commit", args).unwrap()
++    });
++    let state = step(&mut steps, "snapshot after", || {
++        snapshot(&f.node, &f.scope).unwrap()
++    });
++    step(&mut steps, "mirror_check after", || {
++        mirror_check(&state, remote, &file).unwrap()
++    });
++    step(&mut steps, "revalidate", || view.revalidate(true).unwrap());
++    steps
++}
++
++/// `workspace.context` as `memory_operation` runs it: a read is executed
++/// again after the checks that follow it.
++fn context(f: &Fixture, remote: &Value) -> Vec<Step> {
++    let file = path(&f.node, &f.scope);
++    let args = json!({});
++    let mut steps = Vec::new();
++    let state = step(&mut steps, "snapshot", || {
++        snapshot(&f.node, &f.scope).unwrap()
++    });
++    step(&mut steps, "mirror_check", || {
++        mirror_check(&state, remote, &file).unwrap()
++    });
++    let mut view = step(&mut steps, "View::new", || {
++        View::new(&f.node, &f.scope, true).unwrap()
++    });
++    step(&mut steps, "execute", || {
++        execute(&view, "workspace.context", &args).unwrap()
++    });
++    let state = step(&mut steps, "snapshot after", || {
++        snapshot(&f.node, &f.scope).unwrap()
++    });
++    step(&mut steps, "mirror_check after", || {
++        mirror_check(&state, remote, &file).unwrap()
++    });
++    step(&mut steps, "revalidate", || view.revalidate(true).unwrap());
++    step(&mut steps, "execute again", || {
++        execute(&view, "workspace.context", &args).unwrap()
++    });
++    steps
++}
++
++struct Seen {
++    entries: usize,
++    ledger: u64,
++    session: u64,
++    /// One `workspace_journal::parse` of the ledger, on this thread.
++    parse: u64,
++    commit: Vec<Step>,
++    context: Vec<Step>,
++}
++
++fn total(steps: &[Step], of: impl Fn(&Step) -> u64) -> u64 {
++    steps.iter().map(of).sum()
++}
++
++/// Grows a ledger through the product's own commits and measures one context
++/// read and one commit at every mark.
++async fn grow(name: &str) -> Vec<Seen> {
++    let f = Fixture::new().await;
++    f.mutate("workspace.cold", json!({})).unwrap();
++    let file = path(&f.node, &f.scope);
++    let cost = probe();
++    row(&format!(
++        "{name} accounting,read_bytes={},written_bytes={},cpu_ns={}",
++        cost.read, cost.written, cost.nanos
++    ));
++    row(&format!(
++        "{name} operation,entries,ledger_bytes,session_bytes,step,read_bytes,read_over_ledger,written_bytes,cpu_ms,cpu_over_one_parse"
++    ));
++    let mut seen = Vec::new();
++    for i in 1..=MARKS[MARKS.len() - 1] + 1 {
++        let args = job(&f, i);
++        // The ledger holds i - 1 entries here.
++        if !MARKS.contains(&(i - 1)) {
++            execute(&f.view(), "workspace.commit", &args).unwrap();
++            continue;
++        }
++        let raw = std::fs::read(&file).unwrap();
++        let session = std::fs::metadata(f.dir.join(pirc_agent::session_store::SESSION_FILE))
++            .unwrap()
++            .len();
++        // A gateway that has stored every byte of the ledger.
++        let remote = json!({"owner": f.scope.owner, "version": 2, "watermark": raw.len(),
++            "digest": pirc_agent::journal::digest(&raw)});
++        let mut parses: Vec<u64> = (0..5)
++            .map(|_| {
++                let started = cpu();
++                pirc_agent::workspace_journal::parse(&raw).unwrap();
++                cpu() - started
++            })
++            .collect();
++        parses.sort_unstable();
++        let one = Seen {
++            entries: i - 1,
++            ledger: raw.len() as u64,
++            session,
++            parse: parses[2].max(1),
++            context: context(&f, &remote),
++            commit: commit(&f, &args, &remote),
++        };
++        for (operation, steps) in [("context", &one.context), ("commit", &one.commit)] {
++            let line = |step: &str, read: u64, written: u64, nanos: u64| {
++                row(&format!(
++                    "{name} {operation},{},{},{},{step},{read},{:.3},{written},{:.2},{:.1}",
++                    one.entries,
++                    one.ledger,
++                    one.session,
++                    read as f64 / one.ledger as f64,
++                    nanos as f64 / 1e6,
++                    nanos as f64 / one.parse as f64
++                ));
++            };
++            for s in steps.iter() {
++                line(s.name, s.read, s.written, s.nanos);
++            }
++            line(
++                "all",
++                total(steps, |s| s.read),
++                total(steps, |s| s.written),
++                total(steps, |s| s.nanos),
++            );
++        }
++        seen.push(one);
++    }
++    f.node.close().await;
++    seen
++}
++
++fn over_ledger(seen: &Seen, steps: &[Step]) -> f64 {
++    total(steps, |s| s.read) as f64 / seen.ledger as f64
++}
++
++#[tokio::test]
++async fn one_commit_reads_the_ledger_once() {
++    let seen = grow("commit").await;
++    let last = seen.last().unwrap();
++    let times: Vec<String> = seen
++        .iter()
++        .map(|one| format!("{:.2}", over_ledger(one, &one.commit)))
++        .collect();
++    assert!(
++        over_ledger(last, &last.commit) <= 1.5,
++        "one workspace.commit read back {} times the ledger at {:?} entries ({} bytes of ledger, {} of the source session at the last)",
++        times.join(", "),
++        MARKS,
++        last.ledger,
++        last.session
++    );
++}
++
++#[tokio::test]
++async fn one_context_reads_the_ledger_once() {
++    let seen = grow("context").await;
++    let last = seen.last().unwrap();
++    let times: Vec<String> = seen
++        .iter()
++        .map(|one| format!("{:.2}", over_ledger(one, &one.context)))
++        .collect();
++    assert!(
++        over_ledger(last, &last.context) <= 1.5,
++        "one workspace.context read back {} times the ledger at {:?} entries ({} bytes of ledger at the last)",
++        times.join(", "),
++        MARKS,
++        last.ledger
++    );
++}
++
++/// The control: what one commit writes is the new frame, whatever the ledger holds.
++#[tokio::test]
++async fn one_commit_writes_one_frame_whatever_the_ledger_holds() {
++    let seen = grow("written").await;
++    let written: Vec<u64> = seen
++        .iter()
++        .map(|one| total(&one.commit, |s| s.written))
++        .collect();
++    let (least, most) = (
++        *written.iter().min().unwrap(),
++        *written.iter().max().unwrap(),
++    );
++    assert!(
++        least >= 4000 && most - least <= 256,
++        "one commit wrote {written:?} bytes at {MARKS:?} entries"
++    );
++}

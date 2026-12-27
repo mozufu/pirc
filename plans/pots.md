@@ -151,6 +151,8 @@ the target. Both are checked when the request is made and again when the work st
 - **Direct thread** (user↔pot): created with the pot. Bubbles with avatars.
 - **Groups**: members (user and pots), a host pot, name and avatar (defaults to the
   members'), optional project binding.
+  - (P94 replaces the next rule with two modes, "Everyone reads" and "Only when
+    mentioned"; the M13 ticket on groups rewrites this list.)
   - A user message without a mention wakes **only the host**, which answers and may
     hand parts to members (each acts with its own permissions).
   - `@pot` wakes that pot only.
@@ -333,7 +335,7 @@ reused or replaced) and their clients' pages.
 
 Each invariant has at least one negative test. Additional cases:
 
-- A group message without a mention wakes only the host; `@pot` wakes one; a pot's
+- (Until P94 is built.) A group message without a mention wakes only the host; `@pot` wakes one; a pot's
   attempt to address everyone is refused; user `@all` wakes every member.
 - A DM blocked by either side's rule is refused and logged; nothing is delivered.
 - A chain A→B→C→… stops at the depth limit with a visible notice; parallel children
