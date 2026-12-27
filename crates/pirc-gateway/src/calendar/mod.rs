@@ -245,17 +245,40 @@ fn truncate(
     local: chrono::NaiveDateTime,
     now: i64,
 ) -> ApiResult<()> {
-    let count = rank(event, local)?;
-    if count == 0 {
+    if rank(event, local)? == 0 {
         return erase(conn, &event.id, now);
     }
-    let mut spec = event.spec.clone();
-    if let Some(rule) = &mut spec.recurrence {
-        rule.count = Some(count.max(1));
-    }
-    conn.execute("UPDATE calendar_events SET end_before=?,spec_json=?,deleted=?,revision=revision+1,updated_at=? WHERE id=?",
-        params![key,serde_json::to_string(&spec).map_err(|_|ApiError::internal())?,count==0,now,event.id])?;
+    // The rule stays as the user wrote it: the cut alone ends the series, so
+    // that a new start or rule can replace it.
+    conn.execute(
+        "UPDATE calendar_events SET end_before=?,revision=revision+1,updated_at=? WHERE id=?",
+        params![key, now, event.id],
+    )?;
     Ok(())
+}
+
+/// Where the cut of a series (`end_before`) goes when the series that was
+/// anchored on `anchor` with `before`'s rule becomes `after`. The same rule
+/// from the same day keeps the same days; a new start day or rule replaces
+/// the cut.
+fn kept_cut(
+    cut: Option<&str>,
+    anchor: chrono::NaiveDate,
+    before: Option<&Rule>,
+    after: &Spec,
+) -> ApiResult<Option<String>> {
+    let Some(cut) = cut else {
+        return Ok(None);
+    };
+    let start = recurrence::local(&after.start, after.all_day)?;
+    if before != after.recurrence.as_ref() || start.date() != anchor {
+        return Ok(None);
+    }
+    let day = recurrence::date(cut.get(..10).ok_or_else(ApiError::internal)?)?;
+    Ok(Some(recurrence::key(
+        day.and_time(start.time()),
+        after.all_day,
+    )))
 }
 
 fn erase(conn: &Connection, id: &str, now: i64) -> ApiResult<()> {
@@ -327,7 +350,13 @@ pub fn update(
                     || current.spec.timezone != spec.timezone
                     || current.spec.all_day != spec.all_day
                     || current.spec.recurrence != spec.recurrence;
-                conn.execute("UPDATE calendar_events SET spec_json=?,revision=revision+1,updated_at=? WHERE id=?",params![serde_json::to_string(spec).map_err(|_|ApiError::internal())?,now,id])?;
+                let cut = kept_cut(
+                    current.end_before.as_deref(),
+                    recurrence::local(&current.spec.start, current.spec.all_day)?.date(),
+                    current.spec.recurrence.as_ref(),
+                    spec,
+                )?;
+                conn.execute("UPDATE calendar_events SET spec_json=?,end_before=?,revision=revision+1,updated_at=? WHERE id=?",params![serde_json::to_string(spec).map_err(|_|ApiError::internal())?,cut,now,id])?;
                 if changed_rule {
                     conn.execute("DELETE FROM calendar_exceptions WHERE event_id=?", [id])?;
                 }
@@ -386,6 +415,19 @@ pub fn update(
                     new.count = Some(count.saturating_sub(rank));
                 }
                 let next = create(conn, user, &uuid(), &changed, now)?;
+                // A series that already ended early still does, unless it was
+                // given a new start day or rule.
+                if let Some(cut) = kept_cut(
+                    current.end_before.as_deref(),
+                    local.date(),
+                    current.spec.recurrence.as_ref(),
+                    spec,
+                )? {
+                    conn.execute(
+                        "UPDATE calendar_events SET end_before=? WHERE id=?",
+                        params![cut, next.id],
+                    )?;
+                }
                 // Carry surviving single-occurrence edits/cancellations into
                 // the new series, anchored relative to the split occurrence.
                 let shift = recurrence::local(&changed.start, changed.all_day)? - local;
@@ -396,7 +438,8 @@ pub fn update(
                 for old in keys {
                     let candidate = recurrence::local(&old, current.spec.all_day)? + shift;
                     if recurrence::includes(&changed, candidate)? {
-                        conn.execute("UPDATE calendar_exceptions SET event_id=?,original_start=? WHERE event_id=? AND original_start=?",params![next.id,recurrence::key(candidate,changed.all_day),id,old])?;
+                        let moved_key = recurrence::key(candidate, changed.all_day);
+                        conn.execute("UPDATE calendar_exceptions SET event_id=?,original_start=? WHERE event_id=? AND original_start=?",params![next.id,moved_key,id,old])?;
                     }
                 }
                 truncate(conn, &current, &key, local, now)?;

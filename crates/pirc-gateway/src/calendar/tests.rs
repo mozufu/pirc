@@ -345,15 +345,10 @@ fn following_split_keeps_count_atomic_and_nonoverlapping() {
     let items = range(&c, "2026-10-20T00:00:00Z", "2026-11-01T00:00:00Z");
     assert_eq!(items["items"].as_array().unwrap().len(), 5);
     assert_eq!(next.spec.recurrence.unwrap().count, Some(3));
-    assert_eq!(
-        get(&c, "alice", &event.id)
-            .unwrap()
-            .spec
-            .recurrence
-            .unwrap()
-            .count,
-        Some(2)
-    );
+    // The earlier part keeps its rule: the cut alone ends it.
+    let earlier = get(&c, "alice", &event.id).unwrap();
+    assert_eq!(earlier.end_before.as_deref(), Some("2026-10-23T09:00"));
+    assert_eq!(earlier.spec.recurrence.unwrap().count, Some(5));
 }
 
 #[test]
@@ -1033,4 +1028,98 @@ fn every_item_carries_the_start_and_end_of_its_own_occurrence() {
         .collect();
     assert_eq!(own[1], ("2026-10-22T09:00", "2026-10-22T10:00"));
     assert_eq!(own[2], ("2026-10-23T15:00", "2026-10-23T16:30"));
+}
+
+/// `(start, title)` of every occurrence from 20 October to 1 November.
+fn days(conn: &Connection) -> Vec<(String, String)> {
+    let found = range(conn, "2026-10-20T00:00:00Z", "2026-11-01T00:00:00Z");
+    found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["start"].as_str().unwrap().to_owned(),
+                item["title"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn at(day: u32, time: &str, title: &str) -> (String, String) {
+    (format!("2026-10-{day}T{time}"), title.to_owned())
+}
+
+#[test]
+fn a_new_start_or_rule_replaces_the_cut_of_a_series() {
+    let db = Db::memory();
+    let c = db.lock();
+    let mut weekly = daily("2026-10-21", None);
+    weekly.recurrence.as_mut().unwrap().frequency = "weekly".into();
+    for (key, after, expected) in [
+        ("moved", daily("2026-10-29", None), 3),
+        ("daily", daily("2026-10-21", None), 11),
+    ] {
+        let event = create(&c, "alice", key, &weekly, 0).unwrap();
+        // "This and following" deleted from the second week.
+        remove(
+            &c,
+            "alice",
+            &event.id,
+            1,
+            "following",
+            Some("2026-10-28T09:00"),
+            1,
+        )
+        .unwrap();
+        assert_eq!(days(&c), [at(21, "09:00", "Calendar test")]);
+        let saved = edit(&c, &event, &after, "series", None);
+        assert_eq!(saved.end_before, None);
+        assert_eq!(days(&c).len(), expected, "{key}");
+        remove(&c, "alice", &event.id, saved.revision, "series", None, 2).unwrap();
+    }
+}
+
+#[test]
+fn a_new_time_of_day_or_title_keeps_the_days_of_a_cut_series() {
+    let db = Db::memory();
+    let c = db.lock();
+    let event = create(&c, "alice", "k", &daily("2026-10-21", None), 0).unwrap();
+    remove(
+        &c,
+        "alice",
+        &event.id,
+        1,
+        "following",
+        Some("2026-10-24T09:00"),
+        1,
+    )
+    .unwrap();
+    let mut earlier = daily("2026-10-21", None);
+    earlier.title = "Renamed".into();
+    edit(&c, &event, &earlier, "series", None);
+    earlier.start = "2026-10-21T08:00".into();
+    earlier.end = "2026-10-21T09:00".into();
+    edit(&c, &event, &earlier, "series", None);
+    assert_eq!(
+        days(&c),
+        [
+            at(21, "08:00", "Renamed"),
+            at(22, "08:00", "Renamed"),
+            at(23, "08:00", "Renamed"),
+        ]
+    );
+    // Splitting the cut series again does not run past the cut.
+    earlier.start = "2026-10-22T08:00".into();
+    earlier.end = "2026-10-22T09:00".into();
+    earlier.title = "Again".into();
+    edit(&c, &event, &earlier, "following", Some("2026-10-22T08:00"));
+    assert_eq!(
+        days(&c),
+        [
+            at(21, "08:00", "Renamed"),
+            at(22, "08:00", "Again"),
+            at(23, "08:00", "Again"),
+        ]
+    );
 }
