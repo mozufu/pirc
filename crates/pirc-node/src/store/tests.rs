@@ -479,6 +479,34 @@ fn sessions_names_and_deletion() {
 }
 
 #[test]
+fn only_a_session_whose_run_was_cut_has_lost_output() {
+    let (db, idle) = store_with_session();
+    let db = db.lock();
+    let session = |path: &str| db.create_session("w", path, "u").unwrap().id;
+    let (running, stopped_in_order) = (session("/private/2"), session("/private/3"));
+    // Its agent ended with the Node, as an idle one does.
+    let run = db.create_run(&idle).unwrap();
+    db.update_run(&run, RunStatus::Succeeded, None).unwrap();
+    db.set_runner_state(&idle, RunnerState::Failed).unwrap();
+    // Still open: the Node was killed.
+    let run = db.create_run(&running).unwrap();
+    db.update_run(&run, RunStatus::Running, None).unwrap();
+    db.set_runner_state(&running, RunnerState::Ready).unwrap();
+    // Cut by the Node's own stop.
+    let run = db.create_run(&stopped_in_order).unwrap();
+    db.update_run(&run, RunStatus::Interrupted, Some(NODE_RESTARTED))
+        .unwrap();
+    db.set_runner_state(&stopped_in_order, RunnerState::Failed)
+        .unwrap();
+
+    db.recover_startup().unwrap();
+    let lost = |id: &str| db.get_session(id).unwrap().partial_output_lost;
+    assert!(!lost(&idle));
+    assert!(lost(&running));
+    assert!(lost(&stopped_in_order));
+}
+
+#[test]
 fn runs_commands_and_recovery() {
     let (db, id) = store_with_session();
     let db = db.lock();

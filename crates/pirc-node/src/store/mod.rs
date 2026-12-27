@@ -381,8 +381,8 @@ pub struct SessionDeletion {
 pub trait Store {
     /// In one transaction: open runs → `interrupted` ("node restarted"),
     /// pending interactions → `stale`, dispatched commands →
-    /// `outcome_unknown`, sessions not stopped → `stopped` with
-    /// `partial_output_lost`, every lease deleted.
+    /// `outcome_unknown`, sessions not stopped → `stopped` (with
+    /// `partial_output_lost` where a run was cut), every lease deleted.
     fn recover_startup(&self) -> ApiResult<Recovery>;
     /// Reconcile the configured workspaces (`PIRC_WORKSPACES`) in one
     /// transaction and return them with their stored ids. Entries without an
@@ -794,10 +794,15 @@ impl Store for Connection {
                  RPC acceptance was recorded', updated_at=?1 WHERE status='dispatched' OR (status='received' AND id IN (SELECT command_id FROM creation_initial_admissions WHERE command_id IS NOT NULL))",
                 [stamp],
             )?;
+            // Output is lost only where a run was cut, by this start or by
+            // the orderly stop before it; an idle agent that ended lost none.
             db.execute(
-                "UPDATE sessions SET runner_state='stopped', partial_output_lost=1, updated_at=?1 \
+                "UPDATE sessions SET runner_state='stopped', updated_at=?1, partial_output_lost=\
+                 EXISTS(SELECT 1 FROM (SELECT status, failure_reason FROM runs \
+                   WHERE runs.session_id=sessions.id ORDER BY created_at DESC, rowid DESC LIMIT 1) \
+                   WHERE status='interrupted' AND failure_reason=?2) \
                  WHERE runner_state!='stopped'",
-                [stamp],
+                params![stamp, NODE_RESTARTED],
             )?;
             db.execute("DELETE FROM leases", [])?;
             Ok(Recovery {
