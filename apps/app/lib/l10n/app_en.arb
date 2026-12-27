@@ -1559,6 +1559,7 @@
   "projectRemoveBody": "It leaves your lists and its agent tasks pause. Its folder, files and history stay on the host; adding the same folder again brings it back.",
   "projectRemoveConfirm": "Remove",
   "projectRemoveOffline": "The host is offline. Connect it so it can confirm the project is idle, then try again.",
+  "projectRemoveSwitchTarget": "A conversation is switching to this project. Finish or cancel that switch first.",
   "projectConversations": "Conversations",
   "projectResources": "Resources",
   "projectRules": "Rules",

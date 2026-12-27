@@ -2771,6 +2771,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The host is offline. Connect it so it can confirm the project is idle, then try again.';
 
   @override
+  String get projectRemoveSwitchTarget =>
+      'A conversation is switching to this project. Finish or cancel that switch first.';
+
+  @override
   String get projectConversations => 'Conversations';
 
   @override

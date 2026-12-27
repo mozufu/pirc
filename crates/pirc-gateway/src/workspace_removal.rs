@@ -74,6 +74,15 @@ fn removable(app: &App, workspace: &Workspace) -> ApiResult<()> {
     Ok(())
 }
 
+/// Whether an unfinished environment switch leads to this workspace.
+fn switch_target(conn: &Connection, id: &str) -> ApiResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM conversation_transition_acceptances WHERE state NOT IN ('deleted','installed','released') AND json_extract(frozen_json,'$.targetWorkspaceId')=?1) OR EXISTS(SELECT 1 FROM conversation_node_fences f JOIN conversation_transition_previews v ON v.owner_user=f.owner_user AND v.operation_id=f.operation_id WHERE f.state='fenced' AND v.target_workspace_id=?1 AND NOT EXISTS(SELECT 1 FROM conversation_transition_acceptances a WHERE a.owner_user=f.owner_user AND a.operation_id=f.operation_id))",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
 fn begin(
     app: &App,
     conn: &Connection,
@@ -116,6 +125,13 @@ fn begin(
                 ));
             }
             None => {}
+        }
+        if switch_target(conn, id)? {
+            return Err(ApiError::new(
+                409,
+                "workspace_switch_target",
+                "A conversation is switching to this project; finish or cancel that switch first",
+            ));
         }
         if !online {
             return Err(ApiError::new(

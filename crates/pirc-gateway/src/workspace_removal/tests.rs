@@ -546,3 +546,27 @@ fn pending_input_from_another_owner_blocks_workspace_removal() {
     remove(&app, &conn, "work:repo", "u").unwrap();
     assert!(completed(&conn, "work:repo").unwrap());
 }
+
+#[test]
+fn a_project_a_switch_leads_to_cannot_be_removed() {
+    let (app, _dir) = fixture();
+    let conn = app.db.lock();
+    conn.execute(
+        "INSERT INTO conversation_transition_acceptances(owner_user,operation_id,session_id,intent_hash,frozen_json,state,created_at) VALUES('other','move','s','h',?1,'accepted',0)",
+        [json!({"targetWorkspaceId":"work:repo"}).to_string()],
+    )
+    .unwrap();
+    let refused = remove(&app, &conn, "work:repo", "u").unwrap_err();
+    assert_eq!(
+        (refused.status, refused.code),
+        (409, "workspace_switch_target")
+    );
+    assert!(!removed(&conn, "work:repo").unwrap());
+    conn.execute(
+        "UPDATE conversation_transition_acceptances SET state='released'",
+        [],
+    )
+    .unwrap();
+    remove(&app, &conn, "work:repo", "u").unwrap();
+    assert!(removed(&conn, "work:repo").unwrap());
+}

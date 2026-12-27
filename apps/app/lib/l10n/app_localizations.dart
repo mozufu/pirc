@@ -4886,6 +4886,12 @@ abstract class AppLocalizations {
   /// **'The host is offline. Connect it so it can confirm the project is idle, then try again.'**
   String get projectRemoveOffline;
 
+  /// No description provided for @projectRemoveSwitchTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'A conversation is switching to this project. Finish or cancel that switch first.'**
+  String get projectRemoveSwitchTarget;
+
   /// No description provided for @projectConversations.
   ///
   /// In en, this message translates to:

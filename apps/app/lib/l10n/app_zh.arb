@@ -821,6 +821,7 @@
   "projectRemoveBody": "它會從列表中移除，agent 任務會暫停。資料夾、檔案和紀錄都留在主機上；再次加入同一個資料夾即可恢復。",
   "projectRemoveConfirm": "移除",
   "projectRemoveOffline": "主機離線。請連上主機讓它確認專案已閒置，再試一次。",
+  "projectRemoveSwitchTarget": "有對話正在切換到這個專案。請先完成或取消那次切換。",
   "projectConversations": "對話",
   "projectResources": "資源",
   "projectRules": "規則",

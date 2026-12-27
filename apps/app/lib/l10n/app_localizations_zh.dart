@@ -2631,6 +2631,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get projectRemoveOffline => '主機離線。請連上主機讓它確認專案已閒置，再試一次。';
 
   @override
+  String get projectRemoveSwitchTarget => '有對話正在切換到這個專案。請先完成或取消那次切換。';
+
+  @override
   String get projectConversations => '對話';
 
   @override

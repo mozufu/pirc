@@ -779,6 +779,46 @@ mod switching {
         );
     }
 
+    /// A project a switch leads to stays until that switch ends; a removed
+    /// project is no target.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_target_cannot_be_removed() {
+        let Some(cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let api = cluster.api();
+        let (id, generation) = conversation(&api, &headers).await;
+        confirm(&api, &headers, &id, &generation, "move-kept").await;
+        let target = format!("/api/workspaces/{TARGET_WORKSPACE_ID}");
+        let refused = api.send("DELETE", &target, &headers, None).await;
+        assert_eq!(refused.status, 409, "{}", refused.body);
+        assert_eq!(refused.body["error"]["code"], "workspace_switch_target");
+        ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/move-kept/cancel"),
+            json!({"clientId":"web","generation":generation}),
+        )
+        .await;
+        let removed = api.send("DELETE", &target, &headers, None).await;
+        assert_eq!(removed.status, 204, "{}", removed.body);
+        let binding =
+            get(&api, &headers, &format!("/api/sessions/{id}/environment")).await["binding"]
+                .clone();
+        let preview = api
+            .send(
+                "POST",
+                &format!("/api/sessions/{id}/environment-transitions/previews"),
+                &headers,
+                Some(json!({"operationId":"move-gone","targetWorkspaceId":TARGET_WORKSPACE_ID,"expectedBinding":binding})),
+            )
+            .await;
+        assert_eq!(preview.status, 404, "{}", preview.body);
+    }
+
     async fn until_released(api: &Api, headers: &Headers, id: &str, op: &str) -> Value {
         let mut last = Value::Null;
         for _ in 0..200 {

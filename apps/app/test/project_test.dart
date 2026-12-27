@@ -197,6 +197,26 @@ void main() {
     expect(find.byType(ProjectScreen), findsNothing);
   });
 
+  appTest('a project a switch leads to says why it stays', (tester) async {
+    final g = await _project(tester);
+    g.json['DELETE /api/workspaces/laptop%3Apirc'] = (_) =>
+        apiError(409, 'workspace_switch_target', 'A conversation is switching');
+    await tester.tap(find.byTooltip('More actions').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove project…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'A conversation is switching to this project. Finish or cancel that '
+        'switch first.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(ProjectScreen), findsOneWidget);
+  });
+
   appTest('an unknown project removal checks the list and never removes twice', (
     tester,
   ) async {

@@ -74,7 +74,9 @@ fn snapshot(db: &Connection, user: &str, session: &str, target: &str) -> ApiResu
         let source = policies::environment(db, user, session)?;
         let session = db.claim_session(session, user, false)?;
         let workspace = db.get_workspace(target)?;
-        if !db.checkpoint_workspace_visible_to_user(target, user)? {
+        if !db.checkpoint_workspace_visible_to_user(target, user)?
+            || crate::workspace_removal::removed(db, target)?
+        {
             return Err(ApiError::not_found("Workspace not found"));
         }
         let mode: Option<(i64, Option<String>)> = db

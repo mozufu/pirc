@@ -230,6 +230,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
         if (!mounted) return;
         if (routed) return;
         final offline = error is ApiError && error.code == 'node_offline';
+        final switching =
+            error is ApiError && error.code == 'workspace_switch_target';
         final unknown = error is TransportException;
         if (!unknown) PircHaptics.light(context);
         setState(() {
@@ -238,6 +240,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                 ? l10n.projectRemoveUnknown
                 : offline
                 ? l10n.projectRemoveOffline
+                : switching
+                ? l10n.projectRemoveSwitchTarget
                 : l10n.actionFailed(error.message),
             unknown: unknown,
             retry: () => _remove(workspace),
