@@ -80,6 +80,7 @@ Map<String, Object?> capabilitiesJson({
   'account': {'user': 'ana'},
   if (hintKinds != null) 'hintKinds': hintKinds.toList(),
   'features': {
+    'queueActions': {'supported': true, 'enabled': true, 'version': 1},
     'firstSend': {
       'supported': true,
       'enabled': true,

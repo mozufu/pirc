@@ -403,6 +403,24 @@ class QueueItem {
   final int index;
 }
 
+/// A message that waited when its agent went away and was not sent.
+class NotSentMessage {
+  const NotSentMessage(this.index, this.message, [this.attachments = const []]);
+
+  /// Its place in the list; `remove_queued` addresses one by it.
+  final int index;
+  final String message;
+  final List<NotSentAttachment> attachments;
+}
+
+/// A file uploaded with a message that was not sent.
+class NotSentAttachment {
+  const NotSentAttachment(this.uploadId, this.name, this.mimeType);
+  final String uploadId;
+  final String name;
+  final String mimeType;
+}
+
 class InteractionOption {
   const InteractionOption(
     this.value,
@@ -587,6 +605,7 @@ class SessionState {
     required this.messages,
     required this.interactions,
     required this.queue,
+    this.notSent = const [],
     required this.cursor,
     required this.runnerEpoch,
     this.selectedModelId,
@@ -607,6 +626,7 @@ class SessionState {
   final List<Message> messages;
   final List<Interaction> interactions;
   final List<QueueItem> queue;
+  final List<NotSentMessage> notSent;
 
   /// `<epoch>:<sequence>` of the last applied event (or the snapshot watermark).
   final String cursor;
@@ -630,6 +650,7 @@ class SessionState {
     List<Message>? messages,
     List<Interaction>? interactions,
     List<QueueItem>? queue,
+    List<NotSentMessage>? notSent,
     String? cursor,
     String? approvalMode,
     Map<String, List<String>>? widgets,
@@ -643,6 +664,7 @@ class SessionState {
     messages: messages ?? this.messages,
     interactions: interactions ?? this.interactions,
     queue: queue ?? this.queue,
+    notSent: notSent ?? this.notSent,
     cursor: cursor ?? this.cursor,
     runnerEpoch: runnerEpoch,
     selectedModelId: selectedModelId,

@@ -500,6 +500,18 @@
       }
     }
   },
+  "queueSendNow": "Send now",
+  "queueRemove": "Remove",
+  "queueClear": "Clear queue",
+  "dockNotSent": "{count, plural, =1{1 message not sent} other{{count} messages not sent}}",
+  "@dockNotSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notSentPutBack": "Put back",
   "whenSteer": "Steer",
   "whenQueue": "Queue",
   "sendSteerAction": "Send as steer",

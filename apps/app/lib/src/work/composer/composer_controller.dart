@@ -578,6 +578,10 @@ class ComposerController extends Notifier<ComposerState> {
       PendingAttachment? uploading;
       try {
         for (final attachment in submitted) {
+          if (attachment.uploadId case final kept?) {
+            uploads.add(kept);
+            continue;
+          }
           uploading = attachment;
           // Stored by an earlier attempt: not sent again.
           var id = _storedUploads()[attachment.id];
@@ -818,6 +822,86 @@ class ComposerController extends Notifier<ComposerState> {
     if (texts.isEmpty) return;
     final draft = state.draft.trim();
     setDraft([if (draft.isNotEmpty) draft, ...texts].join('\n\n'));
+  }
+
+  /// A queue action of the dock, under this device's control of the session.
+  /// Whether the node took it.
+  Future<CommandAccepted?> _queueAction(
+    CommandPayload payload,
+    Future<bool> Function(String holder) confirmTakeover,
+  ) async {
+    final generation = _generation;
+    final connection = _connection;
+    if (connection == null || !_isCurrent(generation, connection)) return null;
+    final lease = await _session.leaseForSend(confirm: confirmTakeover);
+    if (lease == null || !_isCurrent(generation, connection)) return null;
+    final outcome = await _send(payload, lease: lease);
+    if (!_isCurrent(generation, connection)) return null;
+    return outcome is CommandAccepted ? outcome : null;
+  }
+
+  static String _queueName(QueueItem item) =>
+      item.kind == 'steer' ? 'steering' : 'followUp';
+
+  Future<void> sendNow(
+    QueueItem item,
+    Future<bool> Function(String holder) confirmTakeover,
+  ) => _queueAction(
+    CommandPayload.sendNow(_queueName(item), item.index, item.content),
+    confirmTakeover,
+  );
+
+  /// Takes a waiting message back into the draft.
+  Future<void> removeQueued(
+    QueueItem item,
+    Future<bool> Function(String holder) confirmTakeover,
+  ) async {
+    final done = await _queueAction(
+      CommandPayload.removeQueued(_queueName(item), item.index, item.content),
+      confirmTakeover,
+    );
+    if (done != null) _returnToDraft([item.content]);
+  }
+
+  /// Takes every waiting message back into the draft.
+  Future<void> clearQueue(
+    Future<bool> Function(String holder) confirmTakeover,
+  ) async {
+    final done = await _queueAction(
+      CommandPayload.clearQueue(),
+      confirmTakeover,
+    );
+    if (done != null) _returnToDraft(_clearedTexts(done.command.result));
+  }
+
+  /// Takes a message that was not sent off its list and, with [putBack],
+  /// into the draft with its attachments.
+  Future<void> takeNotSent(
+    NotSentMessage entry,
+    Future<bool> Function(String holder) confirmTakeover, {
+    required bool putBack,
+  }) async {
+    final done = await _queueAction(
+      CommandPayload.removeQueued('notSent', entry.index, entry.message),
+      confirmTakeover,
+    );
+    if (done == null || !putBack) return;
+    if (entry.attachments.isNotEmpty) {
+      final attachments = [
+        ...state.attachments,
+        for (final file in entry.attachments)
+          PendingAttachment(
+            id: randomId(),
+            name: file.name,
+            mimeType: file.mimeType,
+            bytes: Uint8List(0),
+            uploadId: file.uploadId,
+          ),
+      ];
+      _drafts.setAttachments(sessionId, attachments);
+      state = state.copyWith(attachments: attachments);
+    }
+    _returnToDraft([entry.message]);
   }
 
   Future<CommandOutcome?> setModel(ModelInfo model) =>

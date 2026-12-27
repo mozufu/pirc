@@ -40,6 +40,11 @@ class QueueUpdated extends TimelineEvent {
   final List<QueueItem> queue;
 }
 
+class NotSentUpdated extends TimelineEvent {
+  const NotSentUpdated(this.notSent);
+  final List<NotSentMessage> notSent;
+}
+
 class WidgetUpdated extends TimelineEvent {
   const WidgetUpdated(this.key, this.lines);
   final String key;
@@ -151,6 +156,18 @@ List<QueueItem> queueItems(Object? steering, Object? followUp) => [
     QueueItem('follow-$index', 'follow_up', text(item) ?? '', index),
 ];
 
+List<NotSentMessage> notSentMessages(Object? list) => [
+  for (final (index, item) in (array(list) ?? const []).indexed)
+    NotSentMessage(index, text(field(item, 'message')) ?? '', [
+      for (final file in array(field(item, 'attachments')) ?? const [])
+        NotSentAttachment(
+          text(field(file, 'uploadId')) ?? '',
+          text(field(file, 'name')) ?? '',
+          text(field(file, 'mimeType')) ?? '',
+        ),
+    ]),
+];
+
 TimelineEvent _piEvent(Object? pi, Object? timestamp, Now now) {
   switch (str(field(pi, 'type'))) {
     case 'message_start':
@@ -241,6 +258,8 @@ TimelineEvent _piEvent(Object? pi, Object? timestamp, Now now) {
       return QueueUpdated(
         queueItems(field(pi, 'steering'), field(pi, 'followUp')),
       );
+    case 'not_sent_update':
+      return NotSentUpdated(notSentMessages(field(pi, 'notSent')));
     case 'panel_changed':
       return PanelChanged([
         for (final item in array(field(pi, 'sections')) ?? const [])

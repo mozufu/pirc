@@ -14,12 +14,17 @@ class PendingAttachment {
     required this.name,
     required this.mimeType,
     required this.bytes,
+    this.uploadId,
   });
 
   final String id;
   final String name;
   final String mimeType;
   final Uint8List bytes;
+
+  /// Already on the node (it came back with a message that was not sent):
+  /// there are no [bytes] and nothing to upload.
+  final String? uploadId;
 
   /// As a first-send declaration (with its SHA-256).
   SubmissionAttachment get declaration => SubmissionAttachment(

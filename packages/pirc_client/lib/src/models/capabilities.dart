@@ -125,6 +125,9 @@ class Capabilities {
     return transcriptRecovery.usable && version != null && version >= 1;
   }
 
+  /// `remove_queued`, and the messages a session reports as not sent.
+  Feature get queueActions => features['queueActions'] ?? const Feature();
+
   /// A message of `GET /api/threads/{id}/messages` carries `handovers`, the
   /// confirmed handovers made from it. Without it, no message shows a handoff
   /// label.

@@ -14,6 +14,17 @@ Recent places pinned sessions first, has Show done and workspace filtering, and 
 
 Scheduled sessions carry a clock/origin indicator and a header link to their schedule. Delegated sessions carry their own origin indicator and link to the initiating chat. Chat headers omit jobs and the control pill.
 
+## Stop and waiting messages
+
+A message sent while a Work conversation is running waits in a queue above the composer. Tap the queue to see it:
+
+- **Send now** hands that message to the agent at once. Claude Code and Antigravity take a queued message only after their answer, so they have no such button.
+- **Remove** takes one message back into the composer, and **Clear queue** takes all of them.
+
+After **Stop**, nothing starts until you send a message or resume the goal. The messages that were still waiting go back into the composer.
+
+A message that was still waiting when its agent went away, for example when the node restarted, is not run. It is listed as not sent, above the composer, until you put it back (with its attachments) or remove it.
+
 ## Removing a Work workspace (web)
 
 Open the workspace by clicking its name under **Work**, choose its **Settings** tab, then **Remove workspace…**. The confirmation explains what is retained before anything changes.

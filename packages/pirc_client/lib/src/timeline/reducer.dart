@@ -63,6 +63,8 @@ SessionState reduceEvent(
       return _tool(base, event);
     case QueueUpdated(:final queue):
       return base.copyWith(queue: queue);
+    case NotSentUpdated(:final notSent):
+      return base.copyWith(notSent: notSent);
     case SessionRenamed(:final name):
       return base.copyWith(session: state.session.copyWith(name: name));
     case DelegationsChanged(:final delegations):

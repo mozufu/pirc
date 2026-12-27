@@ -184,6 +184,12 @@ Object? Function(ApiRequest) _accepted(Object? data) =>
       },
     });
 
+/// Opens the dock section that holds [text].
+Future<void> _openDock(WidgetTester tester, String text) async {
+  await tester.tap(find.text(text));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('waiting messages', () {
     appTest('a stop puts back what it cleared, not what was last seen', (
@@ -202,6 +208,107 @@ void main() {
       await tester.tap(find.byTooltip('Stop this work'));
       await tester.pumpAndSettle();
       expect(_fieldText(tester), 'typing\n\nstill waiting');
+    });
+
+    for (final width in <double>[375, 1300]) {
+      appTest('send now, remove and clear at ${width.toInt()}', (tester) async {
+        final c = await _open(
+          tester,
+          running: true,
+          queue: ['first', 'second'],
+          width: width,
+        );
+        await _openDock(tester, '2 queued messages');
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+
+        await tester.tap(find.byKey(const ValueKey('queue-send-now-steer-1')));
+        await tester.pumpAndSettle();
+        expect(c.payloads.last, {
+          'type': 'send_now',
+          'queue': 'steering',
+          'index': 1,
+          'message': 'second',
+        });
+        expect(_fieldText(tester), '');
+
+        await tester.tap(find.byKey(const ValueKey('queue-remove-steer-0')));
+        await tester.pumpAndSettle();
+        expect(c.payloads.last, {
+          'type': 'remove_queued',
+          'queue': 'steering',
+          'index': 0,
+          'message': 'first',
+        });
+        expect(_fieldText(tester), 'first');
+
+        c.commandReply = _accepted({
+          'steering': ['first', 'second'],
+          'followUp': <String>[],
+        });
+        await tester.tap(find.byKey(const ValueKey('queue-clear')));
+        await tester.pumpAndSettle();
+        expect(c.payloads.last, {'type': 'clear_queue'});
+        expect(_fieldText(tester), 'first\n\nfirst\n\nsecond');
+      });
+    }
+
+    appTest('a message that was not sent is put back with its file', (
+      tester,
+    ) async {
+      final c = _Composer();
+      c.session.snapshot['notSent'] = [
+        {'id': 'n1', 'kind': 'steer', 'message': 'drop me'},
+        {
+          'id': 'n2',
+          'kind': 'follow_up',
+          'message': 'read this',
+          'attachments': [
+            {'uploadId': 'up1', 'name': 'log.txt', 'mimeType': 'text/plain'},
+          ],
+        },
+      ];
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 375,
+        location: '/work?open=s2',
+      );
+      await _openDock(tester, '2 messages not sent');
+      await tester.tap(find.byKey(const ValueKey('not-sent-put-back-1')));
+      await tester.pumpAndSettle();
+      expect(c.payloads.last, {
+        'type': 'remove_queued',
+        'queue': 'notSent',
+        'index': 1,
+        'message': 'read this',
+      });
+      expect(_fieldText(tester), 'read this');
+      await _send(tester);
+      expect(c.payloads.last, {
+        'type': 'prompt',
+        'message': 'read this',
+        'uploadIds': ['up1'],
+      });
+      expect(c.gateway.sent('POST', '/api/sessions/s2/uploads'), isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('not-sent-remove-0')));
+      await tester.pumpAndSettle();
+      expect(c.payloads.last['message'], 'drop me');
+      expect(_fieldText(tester), '');
+    });
+
+    appTest('an older Gateway offers no Remove', (tester) async {
+      final c = _Composer(running: true, queue: ['first']);
+      (c.gateway.capabilities['features']! as Map).remove('queueActions');
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 1300,
+        location: '/work?open=s2',
+      );
+      await _openDock(tester, '1 queued message');
+      expect(find.byKey(const ValueKey('queue-clear')), findsOneWidget);
+      expect(find.byKey(const ValueKey('queue-remove-steer-0')), findsNothing);
     });
   });
 

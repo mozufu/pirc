@@ -1526,6 +1526,36 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 queued message} other{{count} queued messages}}'**
   String dockQueue(int count);
 
+  /// No description provided for @queueSendNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Send now'**
+  String get queueSendNow;
+
+  /// No description provided for @queueRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get queueRemove;
+
+  /// No description provided for @queueClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear queue'**
+  String get queueClear;
+
+  /// No description provided for @dockNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 message not sent} other{{count} messages not sent}}'**
+  String dockNotSent(int count);
+
+  /// No description provided for @notSentPutBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Put back'**
+  String get notSentPutBack;
+
   /// No description provided for @whenSteer.
   ///
   /// In en, this message translates to:

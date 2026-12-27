@@ -841,6 +841,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get queueSendNow => 'Send now';
+
+  @override
+  String get queueRemove => 'Remove';
+
+  @override
+  String get queueClear => 'Clear queue';
+
+  @override
+  String dockNotSent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count messages not sent',
+      one: '1 message not sent',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get notSentPutBack => 'Put back';
+
+  @override
   String get whenSteer => 'Steer';
 
   @override

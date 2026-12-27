@@ -6,7 +6,8 @@ import '../json.dart';
 import '../known_text.dart';
 import '../models/run_checks.dart';
 import '../models/session.dart';
-import 'events.dart' show approvalModes, queueItems, thinkingLevels;
+import 'events.dart'
+    show approvalModes, notSentMessages, queueItems, thinkingLevels;
 import 'pi_messages.dart';
 import 'types.dart';
 
@@ -194,6 +195,7 @@ SessionState snapshotState(Object? raw, {Now now = systemNow}) {
     ],
     delegations: chatDelegations(field(raw, 'delegations')),
     queue: queueItems(field(queue, 'steering'), field(queue, 'followUp')),
+    notSent: notSentMessages(field(raw, 'notSent')),
     cursor:
         '${text(field(watermark, 'epoch')) ?? '0'}:'
         '${text(field(watermark, 'sequence')) ?? '0'}',

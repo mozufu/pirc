@@ -802,6 +802,23 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get queueSendNow => '立即送出';
+
+  @override
+  String get queueRemove => '移除';
+
+  @override
+  String get queueClear => '清除佇列';
+
+  @override
+  String dockNotSent(int count) {
+    return '$count 則未送出的訊息';
+  }
+
+  @override
+  String get notSentPutBack => '放回輸入框';
+
+  @override
   String get whenSteer => '插話';
 
   @override

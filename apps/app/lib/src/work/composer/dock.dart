@@ -72,12 +72,39 @@ class TodoView {
   }
 }
 
+/// What can be done with the messages the dock lists. A `null` callback is
+/// not offered; with [enabled] false the buttons are there and do nothing.
+class DockActions {
+  const DockActions({
+    this.enabled = true,
+    this.onSendNow,
+    this.onRemove,
+    this.onClear,
+    this.onTakeNotSent,
+  });
+
+  final bool enabled;
+  final void Function(QueueItem item)? onSendNow;
+  final void Function(QueueItem item)? onRemove;
+  final VoidCallback? onClear;
+
+  /// Takes a message that was not sent off its list, back into the composer
+  /// with [putBack].
+  final void Function(NotSentMessage entry, {required bool putBack})?
+  onTakeNotSent;
+}
+
 /// `c-dock`: the goal, the todo list and the queue above the composer
 /// (default E). Each part folds to one line; tap to expand.
 class ComposerDock extends StatefulWidget {
-  const ComposerDock({super.key, required this.state});
+  const ComposerDock({
+    super.key,
+    required this.state,
+    this.actions = const DockActions(),
+  });
 
   final SessionState state;
+  final DockActions actions;
 
   @override
   State<ComposerDock> createState() => _ComposerDockState();
@@ -93,7 +120,9 @@ class _ComposerDockState extends State<ComposerDock> {
     final goal = GoalView.parse(widget.state.widgets['goal']);
     final todo = TodoView.parse(widget.state.widgets['local-todo']);
     final queue = widget.state.queue;
-    if (goal == null && todo == null && queue.isEmpty) {
+    final notSent = widget.state.notSent;
+    final actions = widget.actions;
+    if (goal == null && todo == null && queue.isEmpty && notSent.isEmpty) {
       return const SizedBox.shrink();
     }
     Widget section(
@@ -153,6 +182,27 @@ class _ComposerDockState extends State<ComposerDock> {
     }
 
     final small = Theme.of(context).textTheme.bodySmall;
+    Widget button(String key, IconData icon, String label, VoidCallback run) =>
+        IconButton(
+          key: ValueKey(key),
+          icon: Icon(icon, size: 16),
+          tooltip: label,
+          visualDensity: VisualDensity.compact,
+          onPressed: actions.enabled ? run : null,
+        );
+    Widget message(String text, List<Widget> buttons) => Row(
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            style: small,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        ...buttons,
+      ],
+    );
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
@@ -203,13 +253,67 @@ class _ComposerDockState extends State<ComposerDock> {
           if (queue.isNotEmpty)
             section('queue', DotState.waiting, l10n.dockQueue(queue.length), '', [
               for (final item in queue)
-                Text(
+                message(
                   '${item.kind == 'steer' ? l10n.whenSteer : l10n.whenQueue} · ${item.content}',
-                  style: small,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  [
+                    if (actions.onSendNow case final send?)
+                      button(
+                        'queue-send-now-${item.id}',
+                        LucideIcons.sendHorizontal,
+                        l10n.queueSendNow,
+                        () => send(item),
+                      ),
+                    if (actions.onRemove case final remove?)
+                      button(
+                        'queue-remove-${item.id}',
+                        LucideIcons.x,
+                        l10n.queueRemove,
+                        () => remove(item),
+                      ),
+                  ],
+                ),
+              if (actions.onClear case final clear?)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    key: const ValueKey('queue-clear'),
+                    onPressed: actions.enabled ? clear : null,
+                    child: Text(l10n.queueClear),
+                  ),
                 ),
             ]),
+          if (notSent.isNotEmpty)
+            section(
+              'not-sent',
+              DotState.failed,
+              l10n.dockNotSent(notSent.length),
+              '',
+              [
+                for (final entry in notSent)
+                  message(
+                    [
+                      entry.message,
+                      for (final file in entry.attachments) file.name,
+                    ].where((text) => text.isNotEmpty).join(' · '),
+                    [
+                      if (actions.onTakeNotSent case final take?) ...[
+                        button(
+                          'not-sent-put-back-${entry.index}',
+                          LucideIcons.undo2,
+                          l10n.notSentPutBack,
+                          () => take(entry, putBack: true),
+                        ),
+                        button(
+                          'not-sent-remove-${entry.index}',
+                          LucideIcons.x,
+                          l10n.queueRemove,
+                          () => take(entry, putBack: false),
+                        ),
+                      ],
+                    ],
+                  ),
+              ],
+            ),
         ],
       ),
     );

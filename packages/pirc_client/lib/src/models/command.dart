@@ -89,6 +89,18 @@ class CommandPayload {
         'index': index,
         'message': message,
       });
+
+  /// Takes one message back without sending it; [queue] is `steering`,
+  /// `followUp` or `notSent`.
+  factory CommandPayload.removeQueued(
+    String queue,
+    int index,
+    String message,
+  ) => CommandPayload('remove_queued', {
+    'queue': queue,
+    'index': index,
+    'message': message,
+  });
   factory CommandPayload.setModel(String provider, String modelId) =>
       CommandPayload('set_model', {'provider': provider, 'modelId': modelId});
   factory CommandPayload.setThinking(String level) =>

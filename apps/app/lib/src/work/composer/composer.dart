@@ -208,6 +208,32 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     );
   }
 
+  DockActions _dockActions(SessionState state, {required bool enabled}) {
+    final composer = ref.read(composerProvider(widget.sessionId).notifier);
+    final removable =
+        ref.watch(
+          connectionProvider.select(
+            (s) => s.connection?.capabilities.queueActions.usable,
+          ),
+        ) ??
+        false;
+    return DockActions(
+      enabled: enabled,
+      // An installed program takes a queued message after its answer.
+      onSendNow: installedProgramOf(state) == null
+          ? (item) => composer.sendNow(item, _confirmTakeover)
+          : null,
+      onRemove: removable
+          ? (item) => composer.removeQueued(item, _confirmTakeover)
+          : null,
+      onClear: () => composer.clearQueue(_confirmTakeover),
+      onTakeNotSent: removable
+          ? (entry, {required putBack}) =>
+                composer.takeNotSent(entry, _confirmTakeover, putBack: putBack)
+          : null,
+    );
+  }
+
   Future<bool> _confirmTakeover(String name) async {
     // The page was left while control was read: nobody can be asked, so the
     // message stays a draft.
@@ -389,7 +415,10 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ComposerDock(state: state),
+          ComposerDock(
+            state: state,
+            actions: _dockActions(state, enabled: canWrite && !stopping),
+          ),
           if (_attachmentNotice != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
