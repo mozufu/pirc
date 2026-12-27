@@ -1742,6 +1742,12 @@ abstract class AppLocalizations {
   /// **'The selected model is unavailable.'**
   String get refusedModel;
 
+  /// No description provided for @refusedFirstPending.
+  ///
+  /// In en, this message translates to:
+  /// **'The first message of this conversation has not been sent. Send it again or discard it first.'**
+  String get refusedFirstPending;
+
   /// No description provided for @staleEnvironment.
   ///
   /// In en, this message translates to:

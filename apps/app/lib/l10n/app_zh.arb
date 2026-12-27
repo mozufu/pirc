@@ -298,6 +298,7 @@
   "refusedGatewayRestart": "Gateway 在轉交訊息前重新啟動了。",
   "refusedControlMoved": "另一台裝置接手了控制權，訊息沒有送出。",
   "refusedModel": "選定的模型無法使用。",
+  "refusedFirstPending": "這個對話的第一則訊息還沒有送出。請先再送一次或捨棄它。",
   "staleEnvironment": "工作的環境已變更，草稿已保留。",
   "attach": "附加檔案",
   "stopWork": "停止這個工作",

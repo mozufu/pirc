@@ -581,6 +581,7 @@
   "refusedGatewayRestart": "The Gateway restarted before it could pass the message on.",
   "refusedControlMoved": "Another device took control, so the message was not sent.",
   "refusedModel": "The selected model is unavailable.",
+  "refusedFirstPending": "The first message of this conversation has not been sent. Send it again or discard it first.",
   "staleEnvironment": "The work's environment changed. Your draft is kept.",
   "attach": "Attach files",
   "stopWork": "Stop this work",

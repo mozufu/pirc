@@ -922,6 +922,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get refusedModel => '選定的模型無法使用。';
 
   @override
+  String get refusedFirstPending => '這個對話的第一則訊息還沒有送出。請先再送一次或捨棄它。';
+
+  @override
   String get staleEnvironment => '工作的環境已變更，草稿已保留。';
 
   @override

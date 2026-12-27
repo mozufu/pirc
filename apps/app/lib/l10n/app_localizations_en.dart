@@ -967,6 +967,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refusedModel => 'The selected model is unavailable.';
 
   @override
+  String get refusedFirstPending =>
+      'The first message of this conversation has not been sent. Send it again or discard it first.';
+
+  @override
   String get staleEnvironment =>
       'The work\'s environment changed. Your draft is kept.';
 

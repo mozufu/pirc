@@ -37,6 +37,7 @@ String? knownRefusal(AppLocalizations l10n, String reason) => switch (reason) {
   'lost_control' || 'Control lease is missing, expired, or superseded' =>
     l10n.refusedControlMoved,
   'model_unavailable' => l10n.refusedModel,
+  'first_message_pending' => l10n.refusedFirstPending,
   _ => null,
 };
 

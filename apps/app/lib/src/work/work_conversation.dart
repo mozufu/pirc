@@ -13,6 +13,7 @@ import '../notifications/notification_check.dart';
 import 'conversation_screen.dart';
 import 'environment/environment_controller.dart';
 import 'environment/environment_ui.dart';
+import 'first_message_card.dart';
 import 'panels/panel_container.dart';
 import 'pot_bar.dart';
 import 'questions.dart';
@@ -102,6 +103,10 @@ class WorkConversation extends ConsumerWidget {
               potApprovalEntry(context, message) ??
               artifactEntry(sessionId)(context, message),
           footer: (context, view) => [
+            // Only a conversation with nothing in it can still be waiting for
+            // its first message.
+            if (view.state?.messages.isEmpty ?? false)
+              FirstMessageCard(sessionId: sessionId),
             ...questionCards(sessionId),
             if (showsWorkRunResult(view.state?.run))
               WorkRunResult(sessionId: sessionId),
