@@ -5,6 +5,7 @@
 
 mod pot_delivery_support;
 
+use pirc_conformance::{Gate, Reply};
 use pot_delivery_support::{Fault, world};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -164,4 +165,41 @@ async fn a_replaced_chat_node_answers_from_a_new_session() {
     }
     world.sees("earlier session is gone").await;
     assert_ne!(world.session_id().await, old);
+}
+
+/// The link broke after the Node took a stop: the reply ends stopped, without
+/// the part the pot had written.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_whose_answer_is_lost_posts_no_partial_reply() {
+    let Some(world) = world().await else {
+        return;
+    };
+    let gate = Gate::new();
+    world.cluster.llm.push([Reply::Held(
+        gate.clone(),
+        Box::new(Reply::Text("PARTIAL-MARKER and the rest".into())),
+    )]);
+    world.say("Write a lot").await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while world.cluster.llm.requests().is_empty() {
+        assert!(Instant::now() < deadline, "the model was never asked");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Let the first part reach the transcript.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    world.relay.arm(Fault::CutAfter("/commands"));
+    world.stop_newest().await;
+    world.relay.hit().await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while world.replies().await[0]["phase"] != "stopped" {
+        assert!(Instant::now() < deadline, "{:?}", world.replies().await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let messages = world.messages().await;
+    assert!(
+        !messages.iter().any(|m| m.contains("PARTIAL-MARKER")),
+        "{messages:?}"
+    );
+    gate.open();
 }

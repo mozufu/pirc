@@ -30,6 +30,9 @@ pub enum Fault {
     LoseAnswer(&'static str),
     /// Such a request never reaches the Node, and the link breaks.
     CutOn(&'static str),
+    /// Such a request reaches the Node; the link breaks instead of carrying
+    /// its answer.
+    CutAfter(&'static str),
 }
 
 #[derive(Default)]
@@ -187,7 +190,7 @@ async fn relay(
                                 state.hit = true;
                                 continue;
                             }
-                            Some(Fault::LoseAnswer(part))
+                            Some(Fault::LoseAnswer(part) | Fault::CutAfter(part))
                                 if url.contains(part) && state.awaiting.is_none() =>
                             {
                                 state.awaiting = Some(id);
@@ -204,6 +207,7 @@ async fn relay(
                     let frame: Value = serde_json::from_str(text).unwrap();
                     if frame["type"] == "response" {
                         let id = frame["requestId"].as_str().unwrap_or_default();
+                        let mut sever = false;
                         let lost = {
                             let mut state = state.lock().unwrap();
                             if let Some((_, url)) =
@@ -213,12 +217,14 @@ async fn relay(
                             }
                             let lost = state.awaiting.as_deref() == Some(id);
                             if lost {
+                                sever = matches!(state.fault, Some(Fault::CutAfter(_)));
                                 state.awaiting = None;
                                 state.fault = None;
                                 state.hit = true;
                             }
                             lost
                         };
+                        if sever { return }
                         if lost { continue }
                     }
                 }

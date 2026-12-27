@@ -1039,21 +1039,34 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         // A run that ended on its own before the stop landed keeps its own
         // result; otherwise the stop goes out (again, if the Node did not
         // take it a moment ago).
+        let mut sent_at = stop_sent_at;
         if !accepted && !over && now_ms() - stop_sent_at >= STOP_RETRY_MS {
+            // Recorded before it goes: the Node may take a stop whose answer
+            // never comes back.
+            sent_at = now_ms();
+            app.db.lock().execute(
+                "UPDATE pot_wakes SET stop_sent_at=?2
+                 WHERE id=?1 AND state='delivered' AND stop_state='stopping'",
+                params![id, sent_at],
+            )?;
             let sent = send_stop(app, &session, owner).await;
             accepted = matches!(sent, StopSent::Accepted);
-            let now = now_ms();
-            app.db.lock().execute(
-                "UPDATE pot_wakes SET stop_sent_at=?2,
-                   stop_acked_at=CASE WHEN ?3 THEN ?2 ELSE stop_acked_at END
-                 WHERE id=?1 AND state='delivered' AND stop_state='stopping'",
-                params![id, now, accepted],
-            )?;
+            if accepted {
+                app.db.lock().execute(
+                    "UPDATE pot_wakes SET stop_acked_at=?2
+                     WHERE id=?1 AND state='delivered' AND stop_state='stopping'",
+                    params![id, now_ms()],
+                )?;
+            }
             progress = read_progress(app, &session, owner, delivered_at, is_ours)
                 .await
                 .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
         }
         let over = matches!(progress, Progress::Over { .. } | Progress::Dropped);
+        // A run cut short after a stop went out was stopped by it.
+        accepted |= sent_at > 0
+            && matches!(&progress, Progress::Over { status, .. }
+                if status == "cancelled" || status == "interrupted");
         if accepted {
             match progress {
                 // The stop landed: whatever the run says now, the round ends
