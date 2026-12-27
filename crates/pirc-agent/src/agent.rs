@@ -2929,31 +2929,43 @@ impl Agent {
             };
             let estimate = compaction::request_input(self, &messages);
             let explicit_max_tokens = options.max_tokens.filter(|n| *n > 0);
-            let max_tokens = if options.refresh_prompt {
+            let fitted = if options.refresh_prompt {
                 let settings = self.compaction_settings();
                 let budget = compaction::main_budget(self, &resolved, &settings);
                 let used = estimate.max(compaction::input_tokens(self));
-                if settings.enabled && used > budget.input {
-                    return Err("Main request exceeds the effective context budget".into());
-                }
-                let Some(limit) = compaction::main_output_limit(
+                let limit = compaction::main_output_limit(
                     budget.window,
                     budget.output,
                     explicit_max_tokens,
                     used,
-                ) else {
-                    return Err("Main request exceeds the effective context budget".into());
-                };
-                // Let providers keep their implicit model cap when the whole
-                // cap fits; send a request cap only when one was explicit or
-                // the room left reduces it.
-                if explicit_max_tokens.is_some() || limit < budget.output {
-                    Some(limit)
-                } else {
-                    None
-                }
+                );
+                limit
+                    .filter(|_| !(settings.enabled && used > budget.input))
+                    .map(|limit| {
+                        Some(limit)
+                            .filter(|limit| explicit_max_tokens.is_some() || *limit < budget.output)
+                    })
             } else {
-                explicit_max_tokens
+                Some(explicit_max_tokens)
+            };
+            let Some(max_tokens) = fitted else {
+                // Not sent: the reply that was announced ends with the reason.
+                let reason = "Main request exceeds the effective context budget";
+                let mut message = self.empty_assistant();
+                message.provider = resolved.provider_name.clone();
+                message.model = resolved.model.id.clone();
+                message.timestamp = timestamp;
+                message.completed_at = Some(now_ms());
+                message.stop_reason = StopReason::Error;
+                message.error_message = Some(reason.to_owned());
+                if let Some(before_end) = options.before_end.as_mut() {
+                    before_end(&message)?;
+                }
+                if emit {
+                    self.emit_end(&message);
+                }
+                self.flush_panel();
+                return Err(reason.into());
             };
             let request = StreamRequest {
                 purpose: pirc_protocol::RequestPurpose::Turn,

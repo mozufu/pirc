@@ -1860,6 +1860,35 @@ async fn disabled_auto_compaction_refuses_a_request_without_output_room() {
         "{}",
         errors[0]
     );
+    // The reply that was announced ends with the reason, and the record
+    // holds it: nothing stays in progress.
+    let events = events.borrow();
+    let last = |kind: &str| {
+        events
+            .iter()
+            .rev()
+            .find(|event| event["type"] == kind && event["message"]["role"] == "assistant")
+            .cloned()
+            .unwrap_or_else(|| panic!("no assistant {kind}"))
+    };
+    let end = last("message_end");
+    assert_eq!(
+        end["message"]["timestamp"],
+        last("message_start")["message"]["timestamp"]
+    );
+    assert_eq!(end["message"]["stopReason"], "error");
+    assert!(
+        end["message"]["errorMessage"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("effective context budget")),
+        "{end}"
+    );
+    let workspace = dir.path().display().to_string();
+    let store = SessionStore::open(dir.path().join("session"), &workspace).unwrap();
+    assert!(store.all_messages().iter().any(|message| matches!(
+        message,
+        Message::Assistant(reply) if reply.stop_reason == StopReason::Error
+    )));
 }
 
 /// A model whose context window cannot hold the reserve and the first request
