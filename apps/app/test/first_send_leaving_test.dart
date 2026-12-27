@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -160,4 +161,45 @@ void main() {
       });
     }
   }
+
+  appTest('one retry keeps one ID until it is answered', (tester) async {
+    final gateway = FakeGateway();
+    gateway.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+    final submissions = FakeSubmissions(gateway);
+    final refused = {'commandId': 'c-1', 'retryEligible': true};
+    FakeSubmission refuse(FakeSubmission? s) => s!
+      ..state = 'admission_failed'
+      ..admission = refused;
+    submissions.faults['dispatch'] = (s) {
+      refuse(s);
+      return null;
+    };
+    submissions.faults['retry'] = (_) =>
+        throw const TransportException('dropped');
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      location: '/work?open=new',
+      reduceMotion: true,
+    );
+    await pickWorkspace(tester);
+    await sendDraft(tester, 'First');
+
+    // Two taps before the page redraws.
+    await tester.tap(find.text('Send again'));
+    await tester.tap(find.text('Send again'));
+    await tester.pumpAndSettle();
+    // The answer was lost; the Gateway still has the refused attempt.
+    await tester.tap(find.text('Check status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send again'));
+    await tester.pumpAndSettle();
+
+    final ids = [
+      for (final request in gateway.requests)
+        if (request.path.endsWith('/retry')) (request.json! as Map)['retryId'],
+    ];
+    expect(ids.length, greaterThan(1));
+    expect(ids.toSet(), hasLength(1));
+  });
 }

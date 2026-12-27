@@ -119,6 +119,10 @@ class FirstSendController extends Notifier<FirstSendState> {
   /// identity cannot update this one.
   int _epoch = 0;
 
+  /// The "Send again" that has no answer yet: pressed again, it is the same
+  /// retry to the Gateway.
+  ({String previousCommandId, String retryId})? _retry;
+
   DraftStorage get _storage => ref.read(draftStorageProvider);
 
   bool _isCurrent(int epoch) => ref.mounted && epoch == _epoch;
@@ -470,9 +474,13 @@ class FirstSendController extends Notifier<FirstSendState> {
     if (client == null ||
         operationId == null ||
         sessionId == null ||
-        commandId == null) {
+        commandId == null ||
+        state.phase == FirstSendPhase.sending) {
       return;
     }
+    final retry = _retry?.previousCommandId == commandId
+        ? _retry!
+        : _retry = (previousCommandId: commandId, retryId: randomId());
     final epoch = _epoch;
     state = _copy(FirstSendPhase.sending);
     try {
@@ -486,17 +494,20 @@ class FirstSendController extends Notifier<FirstSendState> {
       if (!_isCurrent(epoch)) return;
       final retried = await client.retry(
         operationId,
-        retryId: randomId(),
+        retryId: retry.retryId,
         previousCommandId: commandId,
         lease: lease,
       );
       if (!_isCurrent(epoch)) return;
+      _retry = null;
       _journal(_from(retried));
     } on TransportException {
       if (!_isCurrent(epoch)) return;
       _journal(_copy(FirstSendPhase.uncertain));
     } on PircException catch (error) {
       if (!_isCurrent(epoch)) return;
+      // A refusal answers the retry; a server error may not have.
+      if (error is ApiError && error.status < 500) _retry = null;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!_isCurrent(epoch)) return;
       state = _copy(
