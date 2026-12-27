@@ -174,6 +174,26 @@ Future<FakeGateway> _calendar(
   return g;
 }
 
+/// The fourth day of a daily series that began on 22 November: the event of
+/// the item keeps the series' own start, as the Gateway sends it.
+Map<String, Object?> _fourthDay({String? moved}) => {
+  ..._event(recurring: true),
+  'start': moved ?? '2026-11-25T14:00',
+  'end': moved == null ? '2026-11-25T15:00' : '2026-11-25T17:00',
+  'event': {
+    'id': 'e1',
+    'title': 'Dentist',
+    'start': '2026-11-22T14:00',
+    'end': '2026-11-22T15:00',
+    'timezone': '+08:00',
+    'allDay': false,
+    'recurrence': {'frequency': 'daily'},
+  },
+};
+
+String _field(WidgetTester tester, String key) =>
+    tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -182,6 +202,19 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  appTest('editing a later occurrence starts from its own dates', (
+    tester,
+  ) async {
+    await _calendar(
+      tester,
+      items: [_fourthDay()],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    await _tap(tester, find.text('Edit'));
+    expect(_field(tester, 'event-start-date'), '2026-11-25');
+    expect(_field(tester, 'event-end-date'), '2026-11-25');
+  });
+
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {
     final day = DateTime(2026, 11, 25);
     final (mFrom, mTo) = viewRange(CalendarPosition(CalendarView.month, day));

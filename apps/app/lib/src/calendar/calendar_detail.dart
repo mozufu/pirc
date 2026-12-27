@@ -162,7 +162,7 @@ class _EventDetail extends ConsumerWidget {
     // The item holds this occurrence; the series comes from the event.
     final event = await api.event(item.sourceId);
     if (!context.mounted) return;
-    final occurrence = item.event ?? event;
+    final occurrence = item.event == null ? event : item.occurrenceEvent;
     final spec = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (_) => EventForm(

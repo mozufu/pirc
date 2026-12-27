@@ -204,6 +204,14 @@ class CalendarItem {
       (json['event'] as Map?)?.cast<String, Object?>();
   bool get recurring => event?['recurrence'] != null;
 
+  /// This occurrence as an event: [event] holds the start and end of the
+  /// series, so they are replaced by the occurrence's own.
+  Map<String, Object?> get occurrenceEvent => {
+    ...?event,
+    'start': ?(json['start'] as String?),
+    'end': ?(json['end'] as String?),
+  };
+
   /// The days it covers (all-day `endDate` is exclusive).
   bool on(DateTime day) {
     final d = DateUtils.dateOnly(day);
