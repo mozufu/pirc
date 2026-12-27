@@ -39,6 +39,12 @@ Future<String?> askRepeatScope(BuildContext context) {
   );
 }
 
+/// What the event form held when it opened and when Save was pressed.
+typedef EventChange = ({
+  Map<String, Object?> before,
+  Map<String, Object?> after,
+});
+
 /// A personal event form (D25). Only Save changes the event; [initial] is
 /// the event (edit) or a draft from a long press (new).
 class EventForm extends StatefulWidget {
@@ -78,6 +84,15 @@ class _EventFormState extends State<EventForm> {
   late String _repeat =
       ((widget.initial['recurrence'] as Map?)?['frequency'] as String?) ??
       'none';
+
+  /// The form as it opened, to tell what the user changed.
+  late final Map<String, Object?> _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = _spec;
+  }
 
   static String _part(Object? value, int index) {
     final parts = '${value ?? ''}'.split('T');
@@ -148,7 +163,7 @@ class _EventFormState extends State<EventForm> {
       onCancel: () => Navigator.pop(context),
       onSave: () {
         if (_title.text.trim().isEmpty) return;
-        Navigator.pop(context, _spec);
+        Navigator.pop<EventChange>(context, (before: _before, after: _spec));
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/calendar/calendar_detail.dart';
+import 'package:pirc_app/src/calendar/calendar_edit.dart';
 import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
@@ -130,16 +131,10 @@ Future<FakeGateway> _calendar(
       'nextCursor': null,
     };
   }
+  // The series: the event of the first item, where it has one.
+  final series = items?.first['event'] ?? _event(recurring: false)['event']!;
   g.json['GET /api/calendar/events/e1'] = (_) => {
-    'event': {
-      ...(_event(
-            recurring:
-                items?.first['event'] is Map &&
-                ((items!.first['event'] as Map)['recurrence'] != null),
-          )['event']!
-          as Map),
-      'revision': 3,
-    },
+    'event': {...(series as Map), 'revision': 3},
   };
   g.json['GET /api/schedules'] = (_) => {'schedules': <Object?>[]};
   g.json['GET /api/schedules/s1'] = (_) => _scheduleView(gone: gone);
@@ -213,6 +208,91 @@ void main() {
     await _tap(tester, find.text('Edit'));
     expect(_field(tester, 'event-start-date'), '2026-11-25');
     expect(_field(tester, 'event-end-date'), '2026-11-25');
+  });
+
+  for (final (scope, label, start) in [
+    ('occurrence', 'This one', '2026-11-25T14:00'),
+    ('following', 'This and later ones', '2026-11-25T14:00'),
+    ('series', 'The whole series', '2026-11-22T14:00'),
+  ]) {
+    appTest('a title changed from the fourth day keeps the $scope dates', (
+      tester,
+    ) async {
+      final g = await _calendar(
+        tester,
+        items: [_fourthDay()],
+        location: '/calendar?open=event:e1:2026-11-25T14:00',
+      );
+      await _tap(tester, find.text('Edit'));
+      await tester.enterText(find.byKey(const Key('event-title')), 'Renamed');
+      await _tap(tester, find.byKey(const ValueKey('event-save')));
+      await _tap(tester, find.text(label));
+      final sent = g.sent('PATCH', '/api/calendar/events/e1').single.json!;
+      final event = (sent as Map)['event'] as Map;
+      expect(sent['scope'], scope);
+      expect(
+        (event['title'], event['start'], event['end'], event['timezone']),
+        ('Renamed', start, start.replaceFirst('T14', 'T15'), '+08:00'),
+      );
+    });
+  }
+
+  appTest('All from a moved occurrence leaves the series where it was', (
+    tester,
+  ) async {
+    final g = await _calendar(
+      tester,
+      items: [_fourthDay(moved: '2026-11-25T16:00')],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    await _tap(tester, find.text('Edit'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Renamed');
+    await _tap(tester, find.byKey(const ValueKey('event-save')));
+    await _tap(tester, find.text('The whole series'));
+    final sent = g.sent('PATCH', '/api/calendar/events/e1').single.json!;
+    final event = (sent as Map)['event'] as Map;
+    expect(
+      (event['title'], event['start'], event['end']),
+      ('Renamed', '2026-11-22T14:00', '2026-11-22T15:00'),
+    );
+  });
+
+  test('a changed date, time or length reaches the series; the rest stays', () {
+    const series = {
+      'title': 'Dentist',
+      'start': '2026-11-22T14:00',
+      'end': '2026-11-22T15:00',
+      'allDay': false,
+    };
+    const shown = {
+      'title': 'Dentist',
+      'start': '2026-11-25T16:00',
+      'end': '2026-11-25T17:00',
+      'allDay': false,
+    };
+    Map<String, Object?> edit(Map<String, Object?> changed) =>
+        withChanges(series, shown, {...shown, ...changed});
+    String times(Map<String, Object?> spec) =>
+        '${spec['start']} ${spec['end']}';
+
+    expect(
+      times(edit({'start': '2026-11-26T16:00', 'end': '2026-11-26T17:00'})),
+      '2026-11-23T14:00 2026-11-23T15:00',
+    );
+    expect(
+      times(edit({'start': '2026-11-25T09:30', 'end': '2026-11-25T10:30'})),
+      '2026-11-22T09:30 2026-11-22T10:30',
+    );
+    expect(
+      times(edit({'end': '2026-11-25T18:00'})),
+      '2026-11-22T14:00 2026-11-22T16:00',
+    );
+    expect(
+      times(edit({'allDay': true, 'start': '2026-11-25', 'end': '2026-11-26'})),
+      '2026-11-22 2026-11-23',
+    );
+    // Text that is no time is left for the Gateway to refuse.
+    expect(times(edit({'start': 'soon'})), 'soon 2026-11-25T17:00');
   });
 
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {

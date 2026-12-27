@@ -63,7 +63,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         ? DateTime(day.year, day.month, day.day, endHour)
         : start.add(const Duration(hours: 1));
     final timezone = ref.read(calendarZoneProvider).name;
-    final spec = await showDialog<Map<String, Object?>>(
+    final change = await showDialog<EventChange>(
       context: context,
       builder: (_) => EventForm(
         timezone: timezone,
@@ -73,11 +73,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         },
       ),
     );
-    if (spec == null || !mounted || _actionBlocked) return;
+    if (change == null || !mounted || _actionBlocked) return;
     _clearFailure();
     final failure = await calendarAction(
       context,
-      (api) => api.createEvent(randomId(), spec),
+      (api) => api.createEvent(randomId(), change.after),
       ref,
     );
     if (!mounted) return;

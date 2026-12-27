@@ -1187,3 +1187,33 @@ fn a_new_time_of_day_or_title_keeps_the_days_of_a_cut_series() {
         ]
     );
 }
+
+/// The bodies the app sends for a new title on the fourth day.
+#[test]
+fn a_title_changed_on_the_fourth_day_keeps_every_day_in_place() {
+    for (scope, start, renamed) in [
+        (
+            "occurrence",
+            "2026-10-24",
+            [false, false, false, true, false],
+        ),
+        ("following", "2026-10-24", [false, false, false, true, true]),
+        ("series", "2026-10-21", [true; 5]),
+    ] {
+        let db = Db::memory();
+        let c = db.lock();
+        let event = create(&c, "alice", "k", &daily("2026-10-21", Some(5)), 0).unwrap();
+        let mut sent = daily(start, Some(5));
+        sent.title = "Renamed".into();
+        if scope == "occurrence" {
+            sent.recurrence = None;
+        }
+        let at_fourth = (scope != "series").then_some("2026-10-24T09:00");
+        edit(&c, &event, &sent, scope, at_fourth);
+        let expected: Vec<_> = (21..=25)
+            .zip(renamed)
+            .map(|(day, new)| at(day, "09:00", if new { "Renamed" } else { "Calendar test" }))
+            .collect();
+        assert_eq!(days(&c), expected, "{scope}");
+    }
+}

@@ -11,6 +11,7 @@ import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import 'calendar_data.dart';
+import 'calendar_edit.dart';
 import 'calendar_forms.dart';
 
 /// An agent task as `/api/schedules/{id}` shows it, with its runs.
@@ -163,18 +164,19 @@ class _EventDetail extends ConsumerWidget {
     final event = await api.event(item.sourceId);
     if (!context.mounted) return;
     final occurrence = item.event == null ? event : item.occurrenceEvent;
-    final spec = await showDialog<Map<String, Object?>>(
+    final change = await showDialog<EventChange>(
       context: context,
       builder: (_) => EventForm(
         timezone: '${event['timezone'] ?? ref.read(calendarZoneProvider).name}',
         initial: {...occurrence, 'recurrence': event['recurrence']},
       ),
     );
-    if (spec == null || !context.mounted) return;
+    if (change == null || !context.mounted) return;
     final scope = event['recurrence'] == null
         ? 'series'
         : await askRepeatScope(context);
     if (scope == null || !context.mounted) return;
+    final spec = _edited(event, occurrence, change, scope);
     onFailure(null);
     final failure = await calendarAction(
       context,
@@ -190,6 +192,23 @@ class _EventDetail extends ConsumerWidget {
     if (!context.mounted) return;
     ref.invalidate(calendarItemsProvider);
     onFailure(failure);
+  }
+
+  /// Only what the user changed, on top of what [scope] edits: the series,
+  /// the series from this occurrence on, or this occurrence alone.
+  Map<String, Object?> _edited(
+    Map<String, Object?> event,
+    Map<String, Object?> occurrence,
+    EventChange change,
+    String scope,
+  ) {
+    final base = switch (scope) {
+      'occurrence' => occurrence,
+      'following' => seriesAt(event, item.originalStart!),
+      _ => event,
+    };
+    final spec = withChanges(base, change.before, change.after);
+    return scope == 'occurrence' ? {...spec, 'recurrence': null} : spec;
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
