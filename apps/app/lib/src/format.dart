@@ -26,9 +26,7 @@ String listTime(BuildContext context, int millis, {DateTime? now}) {
   if (millis <= 0) return '';
   final locale = Localizations.localeOf(context).toLanguageTag();
   final time = DateTime.fromMillisecondsSinceEpoch(millis);
-  final today = DateUtils.dateOnly(now ?? DateTime.now());
-  final day = DateUtils.dateOnly(time);
-  final days = today.difference(day).inDays;
+  final days = daysBetween(time, now ?? DateTime.now());
   if (days <= 0) return DateFormat.Hm(locale).format(time);
   if (days == 1) return AppLocalizations.of(context).yesterday;
   if (days < 7) return DateFormat.E(locale).format(time);

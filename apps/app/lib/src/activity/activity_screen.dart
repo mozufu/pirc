@@ -385,12 +385,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
         final date = DateUtils.dateOnly(time);
         if (date != day) {
           day = date;
-          final days = DateUtils.dateOnly(now).difference(date).inDays;
-          final label = switch (days) {
-            0 => l10n.calendarToday,
-            1 => l10n.yesterday,
-            _ => DateFormat.MMMEd(locale).format(time),
-          };
+          final label = activityDayLabel(context, time, now);
           rows.add(
             PircListRow(
               'day:${date.millisecondsSinceEpoch}',
@@ -936,3 +931,15 @@ String conditionLabel(
   'run_failed' => l10n.activityConditionRunFailed,
   _ => condition.replaceAll('_', ' '),
 };
+
+/// The heading of a day in Activity.
+String activityDayLabel(BuildContext context, DateTime time, DateTime now) {
+  final l10n = AppLocalizations.of(context);
+  return switch (daysBetween(time, now)) {
+    0 => l10n.calendarToday,
+    1 => l10n.yesterday,
+    _ => DateFormat.MMMEd(
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(time),
+  };
+}

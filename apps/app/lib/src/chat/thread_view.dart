@@ -1082,9 +1082,7 @@ String dayLine(BuildContext context, int millis, DateTime now) {
   final l10n = AppLocalizations.of(context);
   final locale = Localizations.localeOf(context).toLanguageTag();
   final time = DateTime.fromMillisecondsSinceEpoch(millis);
-  final days = DateUtils.dateOnly(
-    now,
-  ).difference(DateUtils.dateOnly(time)).inDays;
+  final days = daysBetween(time, now);
   final clock = DateFormat.Hm(locale).format(time);
   return switch (days) {
     0 => l10n.threadDayToday(clock),

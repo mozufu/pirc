@@ -1,10 +1,13 @@
 // Days counted around a clock change. The clock changes are those of the zone
 // the test process runs in; CI runs this file in New York and in London, where
 // the dates below are those changes.
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/activity/activity_screen.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/calendar/calendar_forms.dart';
+import 'package:pirc_app/src/chat/thread_view.dart';
 import 'package:pirc_app/src/format.dart';
 
 import 'support/harness.dart';
@@ -63,4 +66,40 @@ void main() {
       }
     });
   }
+
+  testWidgets('yesterday is yesterday after the clocks change', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (inner) {
+            context = inner;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    for (final change in _changes) {
+      final then = DateTime(change.year, change.month, change.day, 18);
+      final next = addDays(change, 1).add(const Duration(hours: 9));
+      final millis = then.millisecondsSinceEpoch;
+      expect(
+        listTime(context, millis, now: next),
+        'Yesterday',
+        reason: 'lists, $change',
+      );
+      expect(
+        dayLine(context, millis, next),
+        'Yesterday 18:00',
+        reason: 'chat, $change',
+      );
+      expect(
+        activityDayLabel(context, then, next),
+        'Yesterday',
+        reason: 'activity, $change',
+      );
+    }
+  });
 }
