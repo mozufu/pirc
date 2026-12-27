@@ -682,7 +682,9 @@ impl Inner {
                 let name = arg(args, "name")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let path = self.start_recording(tab, reservation, name).await?;
+                let path = self
+                    .start_recording(tab, reservation, name, Mode::Agent)
+                    .await?;
                 self.log(tab, "agent", "Started recording", None);
                 Ok(json!({ "recording": true, "path": path }))
             }
@@ -718,12 +720,14 @@ impl Inner {
     }
 
     /// `startRecording(tab, name)` with the slot reserved; the recording's
-    /// path.
+    /// path. One the agent started (`by`) takes no frames while the user has
+    /// the browser, as the agent's other tools wait then; the user's own does.
     pub(super) async fn start_recording(
         self: &Arc<Self>,
         tab: &Arc<Tab>,
         reservation: RecordingReservation,
         name: &str,
+        by: Mode,
     ) -> ApiResult<String> {
         if tab.active().is_none() {
             self.new_page(tab).await.map_err(OpError::into_api)?;
@@ -751,6 +755,9 @@ impl Inner {
             Arc::new(move || {
                 let tab = tab.upgrade()?;
                 let st = tab.lock();
+                if by == Mode::Agent && st.mode == Mode::User {
+                    return None;
+                }
                 st.last_frame.as_ref().map(|frame| frame.jpeg.clone())
             })
         };

@@ -1982,6 +1982,73 @@ async fn stops_a_recording_after_thirty_minutes() {
     manager.shutdown().await;
 }
 
+/// The frames of the agent's recording leave out the time the user has the
+/// browser; the user's own recording goes on.
+#[tokio::test]
+async fn an_agents_recording_pauses_while_the_user_has_the_browser() {
+    for by_agent in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        // Writes what it reads: each frame here is one line of text.
+        let ffmpeg = fake_ffmpeg(
+            root.path(),
+            r#"while read -r line; do echo "$line" >&3; done"#,
+        );
+        let context = FakeContext::new();
+        let fixture = with_ffmpeg(&context, &ffmpeg);
+        let manager = &fixture.manager;
+        let target = BrowserTarget {
+            root: root.path().join("session"),
+            ..target("s", "w")
+        };
+        let input = |message: Value| manager.input(target.clone(), message);
+        manager
+            .handle(target.clone(), "release".into(), json!({}))
+            .await
+            .unwrap();
+        if by_agent {
+            manager
+                .handle(
+                    target.clone(),
+                    "record".into(),
+                    json!({ "action": "start" }),
+                )
+                .await
+                .unwrap();
+        } else {
+            input(json!({ "type": "record", "action": "start" }))
+                .await
+                .unwrap();
+        }
+        let tab = manager.inner.lock().tabs["s"].clone();
+        let file = {
+            let st = tab.lock();
+            target
+                .root
+                .join(&st.recording.as_ref().unwrap().recording.relative)
+        };
+        let recorded = |line: &str| {
+            let output = std::fs::read(&file).unwrap();
+            String::from_utf8_lossy(&output).contains(line)
+        };
+        eventually(|| context.page(0).casting()).await;
+        context.page(0).frame(b"before\n");
+        eventually(|| recorded("before")).await;
+        input(json!({ "type": "takeover" })).await.unwrap();
+        context.page(0).frame(b"during\n");
+        if by_agent {
+            // Several frames' time.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        } else {
+            eventually(|| recorded("during")).await;
+        }
+        context.page(0).frame(b"after\n");
+        input(json!({ "type": "release" })).await.unwrap();
+        eventually(|| recorded("after")).await;
+        assert_eq!(recorded("during"), !by_agent);
+        manager.shutdown().await;
+    }
+}
+
 /// ffmpeg failing at once fails the start with its stderr when it fails
 /// within the start's 150 ms (as in TS). On a loaded machine it may fail
 /// later: then the start succeeds and the stop reports the failure, the
