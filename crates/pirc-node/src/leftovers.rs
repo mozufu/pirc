@@ -4,7 +4,6 @@
 //! proves nothing: it may have been given to another process since.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, killpg};
@@ -36,7 +35,7 @@ fn stamp(pid: u32) -> Option<String> {
 
 #[cfg(not(target_os = "linux"))]
 fn stamp(pid: u32) -> Option<String> {
-    let output = Command::new("/bin/ps")
+    let output = std::process::Command::new("/bin/ps")
         .args(["-o", "stat=,lstart=", "-p", &pid.to_string()])
         .env_clear()
         .env("LC_ALL", "C")
@@ -103,6 +102,7 @@ pub(crate) fn end(state_dir: &Path) {
 #[cfg(test)]
 mod tests {
     use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
 
     use super::*;
 
