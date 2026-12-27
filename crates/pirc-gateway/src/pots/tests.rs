@@ -2459,6 +2459,8 @@ mod runtime {
         stage: Mutex<Stage>,
         refuse_delivery: Mutex<bool>,
         delivered: Mutex<Option<Value>>,
+        /// What the Node answers about a wake it is asked about.
+        holds: Mutex<bool>,
     }
 
     fn chat_node() -> ConnectedNode {
@@ -2489,7 +2491,7 @@ mod runtime {
             body: Some(body),
         };
         match (request.method, request.url.as_str()) {
-            (HttpMethod::Post, "/api/session-creations/internal") => {
+            (HttpMethod::Post, url) if url.starts_with("/api/session-creations/internal") => {
                 ok(201, json!({ "session": { "id": "remote-pot" } }))
             }
             (HttpMethod::Patch, "/api/sessions/remote-pot") => ok(200, json!({})),
@@ -2503,6 +2505,9 @@ mod runtime {
                 }
                 *fake.delivered.lock().unwrap() = request.payload.clone();
                 ok(202, json!({ "delivered": true }))
+            }
+            (HttpMethod::Get, url) if url.starts_with("/api/sessions/remote-pot/deliveries/") => {
+                ok(200, json!({ "held": *fake.holds.lock().unwrap() }))
             }
             (HttpMethod::Get, url)
                 if url.split('?').next() == Some("/api/sessions/remote-pot/snapshot") =>
@@ -2546,6 +2551,7 @@ mod runtime {
             stage: Mutex::new(Stage::Running),
             refuse_delivery: Mutex::new(false),
             delivered: Mutex::new(None),
+            holds: Mutex::new(true),
         });
         let handler = fake.clone();
         app.nodes.set_test_node(chat_node(), move |request| {
@@ -2662,7 +2668,7 @@ mod runtime {
             .lock()
             .unwrap()
             .iter()
-            .filter(|r| r.url == "/api/session-creations/internal")
+            .filter(|r| r.url.starts_with("/api/session-creations/internal"))
             .map(|r| r.payload.clone())
             .collect();
         // The pot's own session is marked as the pot's when it is created.
@@ -2858,6 +2864,40 @@ mod runtime {
             .filter(|r| r.url.ends_with("/deliver"))
             .count();
         assert_eq!(sends_after, sends_before);
+    }
+
+    /// A wake the Gateway was sending when it stopped is checked with the
+    /// Node: one the Node never got is sent again, or ends at once if the
+    /// user asked to stop it.
+    #[tokio::test]
+    async fn a_wake_the_node_never_got_is_sent_again_or_ends_as_stopped() {
+        for stop in [false, true] {
+            let (app, _dir, fake, pot) = setup();
+            let first = wake(&app, &pot, "Hello");
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            *fake.delivered.lock().unwrap() = None;
+            *fake.holds.lock().unwrap() = false;
+            // As the Gateway's stop left it: claimed, outcome unrecorded.
+            app.db
+                .lock()
+                .execute(
+                    "UPDATE pot_wakes SET state='delivering',delivered_at=NULL,
+                       stop_state=?2 WHERE id=?1",
+                    rusqlite::params![first, stop.then_some("stopping")],
+                )
+                .unwrap();
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            let after = runtime::wake(&app.db.lock(), &first).unwrap();
+            if stop {
+                assert_eq!(after.state, "settled");
+                assert!(fake.delivered.lock().unwrap().is_none());
+            } else {
+                assert_eq!(after.state, "delivered");
+                let sent = fake.delivered.lock().unwrap().clone().unwrap();
+                assert_eq!(sent["details"]["wakeId"], first.as_str());
+                assert!(sent["details"].get("sessionKey").is_none());
+            }
+        }
     }
 
     #[tokio::test]

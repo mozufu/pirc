@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use pirc_protocol::{HttpMethod, NodeHttpRequest};
 use regex_lite::Regex;
+use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 
 use crate::app::App;
@@ -131,12 +132,15 @@ pub async fn node_request(
 /// (best effort). `pot` is the pot the session is for (its own session, or
 /// work it opens): the Node marks the session when it creates it, so its
 /// browser never uses the workspace's profile (plans/security.md, P49).
+/// With a `key`, asking again (after a stop of the Gateway) finds the
+/// session made the first time instead of making a second one.
 pub async fn start_session(
     app: &App,
     workspace: &Workspace,
     user: &str,
     title: &str,
     pot: Option<&str>,
+    key: Option<&str>,
 ) -> Result<Session, NodeFailure> {
     app.require_mode(workspace)
         .map_err(|e| NodeFailure(e.message))?;
@@ -147,7 +151,13 @@ pub async fn start_session(
         &node_id,
         user,
         HttpMethod::Post,
-        "/api/session-creations/internal".into(),
+        match key {
+            Some(key) => format!(
+                "/api/session-creations/internal?key={}",
+                urlencoding_component(key)
+            ),
+            None => "/api/session-creations/internal".into(),
+        },
         Some(match pot {
             Some(pot) => json!({ "workspaceId": local, "potId": pot }),
             None => json!({ "workspaceId": local }),
@@ -162,17 +172,29 @@ pub async fn start_session(
     if remote_id.is_empty() {
         return Err(NodeFailure(format!("{node_id} did not create a session")));
     }
-    let session = app
-        .db
-        .lock()
-        .create_session(
-            &workspace.id,
-            &format!("node://{node_id}/{remote_id}"),
-            &node_id,
-            &remote_id,
-            user,
-        )
-        .map_err(|error| NodeFailure(error.message))?;
+    let session = {
+        let db = app.db.lock();
+        // Already recorded, when the Gateway stopped after it did.
+        let known: Option<String> = db
+            .query_row(
+                "SELECT id FROM sessions WHERE node_id=?1 AND pi_session_id=?2 AND owner_user=?3",
+                rusqlite::params![node_id, remote_id, user],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|error| NodeFailure(error.to_string()))?;
+        match known {
+            Some(id) => db.get_session(&id),
+            None => db.create_session(
+                &workspace.id,
+                &format!("node://{node_id}/{remote_id}"),
+                &node_id,
+                &remote_id,
+                user,
+            ),
+        }
+        .map_err(|error| NodeFailure(error.message))?
+    };
     let renamed = node_request(
         app,
         &node_id,

@@ -201,7 +201,7 @@ pub(super) async fn dispatch(app: AppState, schedule: Schedule, run: Run, worksp
         {
             return Err(REMOVED_SIGN_IN_MESSAGE.to_owned());
         }
-        let session = start_session(&app, &workspace, &owner, &schedule.spec.title, None)
+        let session = start_session(&app, &workspace, &owner, &schedule.spec.title, None, None)
             .await
             .map_err(|failure| failure.0)?;
         with(&app, |ctx| {

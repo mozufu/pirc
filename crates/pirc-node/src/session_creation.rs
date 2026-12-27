@@ -269,6 +269,9 @@ struct InternalInput {
 
 /// An empty session the Gateway itself starts (schedule runs, pot wakes),
 /// with no first-message admission: the Gateway delivers its own message next.
+/// With `?key=`, asking again answers with the session made the first time, so
+/// a Gateway that stopped before it heard the answer does not make two. (A
+/// query, so that a Node that does not know it still makes a session.)
 pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response> {
     let input: InternalInput = request.parse_body()?;
     if input.workspace_id.is_empty()
@@ -286,7 +289,14 @@ pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response
     )?;
     let workspace = node.db.lock().get_workspace(&input.workspace_id)?;
     node.workspace_mode(&workspace)?;
-    let storage = node.config.sessions_dir.join(prefix_uuid("pi"));
+    let key = request.query("key");
+    if key.is_some_and(|key| !valid_id(key)) {
+        return Err(ApiError::invalid_input());
+    }
+    let storage = node.config.sessions_dir.join(match key {
+        Some(key) => format!("pi_{key}"),
+        None => prefix_uuid("pi"),
+    });
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -294,6 +304,20 @@ pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response
         .map_err(|_| storage_error())?;
     let session = {
         let db = node.db.lock();
+        let made: Option<String> = db
+            .query_row(
+                "SELECT id FROM sessions WHERE private_session_path=?1 AND owner_user=?2
+                 AND id NOT IN (SELECT session_id FROM session_deletions)",
+                params![storage.to_string_lossy(), request.user],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = made {
+            return Ok(Response::status(
+                201,
+                json!({ "session": db.get_session(&id)? }),
+            ));
+        }
         let session =
             db.create_session(&workspace.id, &storage.to_string_lossy(), &request.user)?;
         // Marked when it is created: its browser never uses a workspace's

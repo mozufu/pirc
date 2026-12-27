@@ -74,6 +74,7 @@
 //!   relayed request) goes away.
 
 mod command_gate;
+mod deliveries;
 #[cfg(test)]
 mod drain_tests;
 pub mod framing;
@@ -319,6 +320,7 @@ pub struct RunnerManager {
     /// Serialize all writers, including delivery, across a branch mutation
     /// and runner restart. Never hold the synchronous manager lock at await.
     commands: Mutex<HashMap<String, std::sync::Weak<CommandGate>>>,
+    deliveries: deliveries::Deliveries,
 }
 
 impl RunnerManager {
@@ -327,6 +329,7 @@ impl RunnerManager {
             node,
             state: Mutex::default(),
             commands: Mutex::default(),
+            deliveries: Default::default(),
         }
     }
 

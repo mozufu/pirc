@@ -10,6 +10,7 @@
 //! - Sessions: `POST /api/sessions`, `DELETE /api/sessions/:id` (chat
 //!   only, fenced, idempotent), `PATCH /api/sessions/:id` (rename),
 //!   `GET /api/sessions/:id/snapshot`, `POST /api/sessions/:id/deliver`,
+//!   `GET /api/sessions/:id/deliveries/:wake`,
 //!   `POST /api/sessions/:id/pot-work`,
 //!   `POST /api/sessions/:id/commands`,
 //!   `POST /api/sessions/:id/stop-at-tool-boundary`,
@@ -158,6 +159,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         get("/api/sessions/:id/snapshot", snapshot),
         post("/api/sessions/:id/transcript", new_transcript),
         post("/api/sessions/:id/deliver", deliver),
+        get("/api/sessions/:id/deliveries/:wake", delivery_held),
         post("/api/sessions/:id/pot-work", crate::pot_gate::record_route),
         post("/api/sessions/:id/pot", crate::pot_browser::record_route),
         post("/api/pot-browser-profiles", crate::pot_browser::sync_route),
@@ -1201,8 +1203,24 @@ async fn deliver(node: Node, request: Request) -> ApiResult<Response> {
     if body.custom_type == crate::pot_gate::POT_INSTRUCTION {
         crate::pot_gate::record_instruction(&node.db.lock(), &session.id, body.details.as_ref())?;
     }
+    let wake = body
+        .details
+        .as_ref()
+        .and_then(|details| details.get("wakeId"))
+        .and_then(Value::as_str);
+    let handing = wake.map(|wake| node.runners.handing(&session.id, wake));
     node.runners.deliver(&session.id, &body).await?;
+    if let Some(handing) = handing {
+        handing.accepted();
+    }
     Ok(Response::status(202, json!({ "delivered": true })))
+}
+
+/// The Gateway asks about a wake whose delivery it has no answer for.
+async fn delivery_held(node: Node, request: Request) -> ApiResult<Response> {
+    let session = claim(&node, &request)?;
+    let held = node.runners.holds(&session.id, param(&request, "wake"));
+    Ok(Response::json(json!({ "held": held })))
 }
 
 fn hex_id(text: &str, len: usize) -> bool {

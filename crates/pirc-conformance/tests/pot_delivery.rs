@@ -1,0 +1,97 @@
+//! A message to a pot is delivered once and never dropped: the Gateway is
+//! killed, or the link broken, while the message is on its way. The Gateway,
+//! the chat node and the agent are the real executables; only the model is
+//! scripted.
+
+mod pot_delivery_support;
+
+use pot_delivery_support::{Fault, world};
+
+const CREATION: &str = "/api/session-creations/internal";
+const DELIVER: &str = "/deliver";
+
+/// Lost on the link while no agent runs, then the Gateway stopped: Stop ends
+/// the reply, and the next message is answered.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_lost_on_the_link_can_be_stopped_after_a_crash() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.relay.arm(Fault::LoseRequest(DELIVER));
+    world.say("LOST-MARKER").await;
+    world.relay.hit().await;
+    world.crash_with_the_node_out().await;
+    world.stop_newest().await;
+    world.relay.reopen();
+    world.sees("You stopped Tester's reply.").await;
+
+    world.say("NEXT-MARKER").await;
+    world.sees("default reply").await;
+    let asked = world.cluster.llm.requests();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].to_string().contains("NEXT-MARKER"));
+}
+
+/// The Gateway stopped while the pot's first session was being made: Stop
+/// ends the reply, and the next message is answered in the session made then.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_while_the_session_is_made_does_not_stick_or_make_two() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.relay.arm(Fault::LoseAnswer(CREATION));
+    world.say("FIRST-MARKER").await;
+    world.relay.hit().await;
+    world.crash_with_the_node_out().await;
+    world.stop_newest().await;
+    world.relay.reopen();
+    world.sees("You stopped Tester's reply.").await;
+
+    world.say("NEXT-MARKER").await;
+    world.sees("default reply").await;
+    let made: Vec<_> = world
+        .relay
+        .answers(CREATION)
+        .iter()
+        .map(|body| body["session"]["id"].clone())
+        .collect();
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert_eq!(made[0], made[1], "one session, asked for twice");
+}
+
+/// The Gateway stopped after the node took the message and before it heard
+/// so: the answer the pot gave is posted, and the message is not sent twice.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_after_the_node_took_the_message_brings_its_answer() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.relay.arm(Fault::LoseAnswer(DELIVER));
+    world.say("TAKEN-MARKER").await;
+    world.relay.hit().await;
+    world.run_ends().await;
+    world.cluster.restart_gateway(true).await;
+    world.sees("default reply").await;
+    assert_eq!(world.relay.requests(DELIVER), 1);
+    assert_eq!(world.cluster.llm.requests().len(), 1);
+}
+
+/// The link broke with the message on it, and the Gateway stopped: the
+/// message the node never got is sent again, once.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_lost_with_the_link_is_sent_again_after_a_crash() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.relay.arm(Fault::CutOn(DELIVER));
+    world.say("AGAIN-MARKER").await;
+    world.relay.hit().await;
+    world.cluster.restart_gateway(true).await;
+    world.sees("default reply").await;
+    let asked = world.cluster.llm.requests();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+}

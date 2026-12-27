@@ -362,6 +362,15 @@ impl Cluster {
         .unwrap();
     }
 
+    /// As [`Cluster::start_gateway`], for a test that keeps the node away:
+    /// waits only until the Gateway answers.
+    pub async fn start_gateway_alone(&mut self) {
+        assert!(self.gateway.stopped, "the Gateway runs already");
+        let launch = self.gateway.launch.clone();
+        self.gateway = Process::from_launch("gateway", &launch);
+        self.wait_ready(0).await.unwrap();
+    }
+
     /// Restart only this fixture's Node. Source files/config are never reseeded.
     /// Await the actual disconnect before starting the replacement, so a cached
     /// health result from the old registration cannot count as readiness.

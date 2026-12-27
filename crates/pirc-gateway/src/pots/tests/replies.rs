@@ -113,7 +113,7 @@ fn respond(fake: &Fake, request: &NodeHttpRequest) -> NodeHttpResponse {
         body: Some(body),
     };
     let url = request.url.as_str();
-    if request.method == HttpMethod::Post && url == "/api/session-creations/internal" {
+    if request.method == HttpMethod::Post && url.starts_with("/api/session-creations/internal") {
         let mut sessions = fake.sessions.lock().unwrap();
         let remote = format!("remote-{}", sessions.len() + 1);
         sessions.insert(remote.clone(), Session::default());
@@ -125,6 +125,10 @@ fn respond(fake: &Fake, request: &NodeHttpRequest) -> NodeHttpResponse {
     let (remote, action) = rest.split_once('/').unwrap_or((rest, ""));
     match (request.method, action) {
         (HttpMethod::Patch, "") => ok(200, json!({})),
+        // The session took what it was sent.
+        (HttpMethod::Get, action) if action.starts_with("deliveries/") => {
+            ok(200, json!({ "held": true }))
+        }
         (HttpMethod::Post, "deliver") => {
             let message = request.payload.clone().unwrap();
             fake.sessions

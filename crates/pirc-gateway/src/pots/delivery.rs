@@ -1,7 +1,8 @@
 //! At-most-once delivery into a Node session for pots: a request that never
 //! left the Gateway, or that the Node answered with an error, did not run; one
-//! lost after it left (timeout, link loss) may have run, so it is uncertain and
-//! never sent again.
+//! lost after it left (timeout, link loss) may have run, so it is uncertain.
+//! It is sent again only when the Node says it does not hold it ([`held`]) and
+//! the session's transcript does not show it.
 
 use pirc_protocol::{HttpMethod, NodeHttpRequest};
 use serde_json::Value;
@@ -47,6 +48,30 @@ pub async fn send(app: &App, session: &Session, user: &str, message: Value) -> S
         Err(error) if error.is_not_sent() => Sent::Refused(error.message),
         Err(error) => Sent::Uncertain(error.message),
     }
+}
+
+/// Whether the Node is still bringing the wake into the session's transcript:
+/// `Some(false)` when it does not hold it, so a wake the transcript does not
+/// show never ran. `None` when it cannot say.
+pub async fn held(app: &App, session: &Session, user: &str, wake_id: &str) -> Option<bool> {
+    let (node_id, remote) = (session.node_id.as_ref()?, session.pi_session_id.as_ref()?);
+    let request = NodeHttpRequest {
+        method: HttpMethod::Get,
+        url: format!(
+            "/api/sessions/{}/deliveries/{}",
+            urlencoding_component(remote),
+            urlencoding_component(wake_id)
+        ),
+        user: user.to_owned(),
+        payload: None,
+        body_base64: None,
+        content_type: None,
+    };
+    let response = app.nodes.request(node_id, request).await.ok()?;
+    if response.status >= 400 {
+        return None;
+    }
+    response.body?["held"].as_bool()
 }
 
 /// A pot's work on a Node, as [`tell_pot_works`] tells it.

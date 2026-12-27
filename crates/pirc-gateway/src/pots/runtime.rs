@@ -4,8 +4,9 @@
 //! run that took a wake is over, its last answer is the wake's reply.
 //!
 //! Delivery is at most once. A wake is claimed (`delivering`) before the
-//! request leaves; one whose delivery outcome is unknown is never re-sent, and
-//! is failed if the session never shows it.
+//! request leaves. One whose delivery outcome is unknown (the request was lost,
+//! or the Gateway stopped meanwhile) is checked with the Node: it is sent again
+//! only if the Node never got it, and is failed if the session never shows it.
 
 use pirc_protocol::{Models, REMOVED_SIGN_IN_MESSAGE};
 use std::time::Duration;
@@ -253,8 +254,14 @@ pub fn wake(conn: &Connection, id: &str) -> ApiResult<Wake> {
 }
 
 /// The pot's own session, allocated in the chat node's `pots` workspace when it
-/// has none (or its session is gone).
-async fn ensure_session(app: &AppState, owner: &str, pot_id: &str) -> Result<Session, String> {
+/// has none (or its session is gone). `wake_id` records the key the session is
+/// made under, so that a Gateway that stopped meanwhile does not make two.
+async fn ensure_session(
+    app: &AppState,
+    owner: &str,
+    pot_id: &str,
+    wake_id: &str,
+) -> Result<Session, String> {
     let (name, existing) = {
         let conn = app.db.lock();
         let pot = store::read(&conn, owner, pot_id).map_err(|e| e.message)?;
@@ -278,18 +285,45 @@ async fn ensure_session(app: &AppState, owner: &str, pot_id: &str) -> Result<Ses
         .lock()
         .get_workspace(&format!("{node}:{}", pirc_config::POTS_WORKSPACE_ID))
         .map_err(|_| "the chat node has no pots workspace".to_owned())?;
-    let session = start_session(app, &workspace, owner, &name, Some(pot_id))
+    let key = session_key(&app.db.lock(), pot_id, wake_id).map_err(|e| e.to_string())?;
+    let session = start_session(app, &workspace, owner, &name, Some(pot_id), Some(&key))
         .await
         .map_err(|failure| failure.0)?;
-    app.db
-        .lock()
-        .execute(
+    {
+        let conn = app.db.lock();
+        conn.execute(
             "UPDATE pot_runtime SET session_id=?1 WHERE pot_id=?2",
             params![session.id, pot_id],
         )
         .map_err(|e| e.to_string())?;
-    super::autonomy::clear_applied(&app.db.lock(), pot_id).map_err(|e| e.message)?;
+        conn.execute(
+            "UPDATE pot_wakes SET details_json=json_remove(details_json,'$.sessionKey')
+             WHERE pot_id=?1 AND json_extract(details_json,'$.sessionKey') IS NOT NULL",
+            [pot_id],
+        )
+        .map_err(|e| e.to_string())?;
+        super::autonomy::clear_applied(&conn, pot_id).map_err(|e| e.message)?;
+    }
     Ok(session)
+}
+
+/// The key a pot's session is being made under: the one an earlier attempt
+/// recorded, or a new one, noted on the wake that needs the session.
+fn session_key(conn: &Connection, pot_id: &str, wake_id: &str) -> rusqlite::Result<String> {
+    let earlier: Option<String> = conn
+        .query_row(
+            "SELECT json_extract(details_json,'$.sessionKey') FROM pot_wakes
+             WHERE pot_id=?1 AND json_extract(details_json,'$.sessionKey') IS NOT NULL LIMIT 1",
+            [pot_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let key = earlier.unwrap_or_else(|| new_id("own"));
+    conn.execute(
+        "UPDATE pot_wakes SET details_json=json_set(details_json,'$.sessionKey',?2) WHERE id=?1",
+        params![wake_id, key],
+    )?;
+    Ok(key)
 }
 
 /// What one claim attempt found: the wake to deliver, if any, and the budget
@@ -393,6 +427,9 @@ fn claim(
         Err(error) => return Err(error.into()),
     };
     let mut details: Value = serde_json::from_str(&details).unwrap_or_else(|_| json!({}));
+    if let Some(details) = details.as_object_mut() {
+        details.remove("sessionKey");
+    }
     details["wakeId"] = json!(id);
     details["source"] = json!(source);
     // The envelope shows the run's trust: its input and the context it
@@ -551,7 +588,7 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     let Some((id, content, details)) = claimed.wake else {
         return Ok(());
     };
-    let session = match ensure_session(app, owner, pot_id).await {
+    let session = match ensure_session(app, owner, pot_id, &id).await {
         Ok(session) => session,
         Err(reason) => {
             // Nothing left: the wake waits for the chat node, attempts unchanged.
@@ -703,17 +740,61 @@ pub async fn check(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     check_locked(app, owner, pot_id).await
 }
 
-/// The wake in flight: id, when it was delivered, the pot's session, its stop
-/// state, its state, whether a stop was accepted and when one was last sent.
-type InFlight = (
-    String,
-    i64,
-    Option<String>,
-    Option<String>,
-    String,
-    bool,
-    i64,
-);
+/// The wake in flight.
+struct InFlight {
+    id: String,
+    /// When it was delivered (else written).
+    delivered_at: i64,
+    session_id: Option<String>,
+    stop_state: Option<String>,
+    state: String,
+    stop_acked: bool,
+    stop_sent_at: i64,
+}
+
+/// Why a wake is failed when its delivery stays unknown.
+const UNCONFIRMED: &str = "Delivery could not be confirmed";
+
+/// End a wake in flight because the user asked to stop it, without an answer.
+fn settle_stopped(conn: &Connection, wake_id: &str) -> ApiResult<bool> {
+    crate::db::atomic(conn, |conn| {
+        let stopped = conn.execute(
+            "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=NULL,error=NULL,
+               stop_state='stopped'
+             WHERE id=?1 AND state IN ('delivering','delivered') AND stop_state='stopping'",
+            params![wake_id, now_ms()],
+        )? == 1;
+        if stopped {
+            super::threads::post_stop_notice(conn, wake_id)?;
+        }
+        Ok(stopped)
+    })
+}
+
+/// A wake in flight that provably never ran: it ends as stopped if the user
+/// asked for that, else it waits to be sent again.
+fn not_run(conn: &Connection, wake_id: &str) -> ApiResult<()> {
+    if !settle_stopped(conn, wake_id)? {
+        conn.execute(
+            "UPDATE pot_wakes SET attempts=attempts+1,delivered_at=NULL,
+               error=CASE WHEN attempts+1>=?2 THEN ?3 END,
+               settled_at=CASE WHEN attempts+1>=?2 THEN ?4 END,
+               state=CASE WHEN attempts+1>=?2 THEN 'failed' ELSE 'queued' END
+             WHERE id=?1 AND state IN ('delivering','delivered')",
+            params![wake_id, MAX_ATTEMPTS, UNCONFIRMED, now_ms()],
+        )?;
+    }
+    Ok(())
+}
+
+/// A wake in flight ended without the run having been followed: tell the apps
+/// and go on with the pot's next one.
+async fn moved_on(app: &AppState, owner: &str, pot_id: &str, wake_id: &str) -> ApiResult<()> {
+    super::replies::changed(app, wake_id);
+    app.threads_changed(owner);
+    app.pots_changed(owner);
+    pump(app, owner, pot_id).await
+}
 
 async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     let found: Option<InFlight> = {
@@ -726,28 +807,49 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
              WHERE w.pot_id=?1 AND w.state IN ('delivering','delivered')",
             [pot_id],
             |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                ))
+                Ok(InFlight {
+                    id: r.get(0)?,
+                    delivered_at: r.get(1)?,
+                    session_id: r.get(2)?,
+                    stop_state: r.get(3)?,
+                    state: r.get(4)?,
+                    stop_acked: r.get(5)?,
+                    stop_sent_at: r.get(6)?,
+                })
             },
         )
         .optional()?
     };
-    let Some((id, delivered_at, Some(session_id), stop_state, state, acked, stop_sent_at)) = found
-    else {
+    let Some(mut wake) = found else {
         return pump(app, owner, pot_id).await;
     };
-    // A round still being sent waits for its delivery outcome.
-    let stopping = stop_state.as_deref() == Some("stopping");
-    if stopping && state == "delivering" {
-        return Ok(());
+    let id = wake.id.clone();
+    let Some(session_id) = wake.session_id.clone() else {
+        // The pot's session was still being made: nothing was sent.
+        not_run(&app.db.lock(), &id)?;
+        return moved_on(app, owner, pot_id, &id).await;
+    };
+    // Only a send holds a wake `delivering`, and a send holds this pot's lock:
+    // the Gateway stopped during one, so its outcome is unknown.
+    if wake.state == "delivering" {
+        let now = now_ms();
+        app.db.lock().execute(
+            "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=?3,expires_at=?4
+             WHERE id=?1 AND state='delivering'",
+            params![id, now, UNCONFIRMED, now + super::replies::EXPIRY_MS],
+        )?;
+        wake.state = "delivered".into();
+        wake.delivered_at = now;
+        super::replies::changed(app, &id);
     }
+    let InFlight {
+        delivered_at,
+        stop_state,
+        stop_acked: acked,
+        stop_sent_at,
+        ..
+    } = wake;
+    let stopping = stop_state.as_deref() == Some("stopping");
     let session = app.db.lock().get_session(&session_id)?;
     let is_ours = |message: &Value| {
         message
@@ -759,6 +861,19 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
     let mut progress = read_progress(app, &session, owner, delivered_at, is_ours)
         .await
         .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+    // The session does not show it. If the Node does not hold it either, it
+    // never ran; the transcript is read once more, after the Node's answer.
+    if matches!(progress, Progress::Queued | Progress::Dropped)
+        && super::delivery::held(app, &session, owner, &id).await == Some(false)
+    {
+        progress = read_progress(app, &session, owner, delivered_at, is_ours)
+            .await
+            .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+        if matches!(progress, Progress::Queued | Progress::Dropped) {
+            not_run(&app.db.lock(), &id)?;
+            return moved_on(app, owner, pot_id, &id).await;
+        }
+    }
     let mut stopped = false;
     // A stop is recorded for the round in flight: it is carried out before
     // anything else is decided about the round.
@@ -789,15 +904,8 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                 // as stopped, without its answer. A stop clears the queue, so
                 // a message the session never took is gone too.
                 Progress::Over { .. } | Progress::Dropped | Progress::Queued => {
-                    let conn = app.db.lock();
-                    stopped = conn.execute(
-                        "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=NULL,error=NULL,
-                           stop_state='stopped'
-                         WHERE id=?1 AND state='delivered' AND stop_state='stopping'",
-                        params![id, now_ms()],
-                    )? == 1;
+                    stopped = settle_stopped(&app.db.lock(), &id)?;
                     if stopped {
-                        super::threads::post_stop_notice(&conn, &id)?;
                         app.threads_changed(owner);
                     }
                 }
@@ -813,6 +921,8 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
             return Ok(());
         }
     }
+    // An unconfirmed delivery turned out to have arrived.
+    let mut checked = false;
     let settled = stopped
         || {
             let conn = app.db.lock();
@@ -850,19 +960,32 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                 // not re-sent; after a while it is given up.
                 Progress::Queued if now_ms() - delivered_at > UNSEEN_LIMIT_MS => {
                     conn.execute(
-                    "UPDATE pot_wakes SET state='failed',settled_at=?2,error='Delivery could not be confirmed' WHERE id=?1",
-                    params![id, now_ms()],
-                )?;
+                        "UPDATE pot_wakes SET state='failed',settled_at=?2,error=?3 WHERE id=?1",
+                        params![id, now_ms(), UNCONFIRMED],
+                    )?;
                     true
                 }
                 // Alive: its replies live on.
                 Progress::Queued | Progress::Working | Progress::Waiting(_) => {
+                    // It was taken after all: nothing is being checked any more.
+                    if !matches!(progress, Progress::Queued)
+                        && conn.execute(
+                            "UPDATE pot_wakes SET error=NULL WHERE id=?1 AND state='delivered'
+                               AND error IS NOT NULL",
+                            [&id],
+                        )? == 1
+                    {
+                        checked = true;
+                    }
                     super::replies::renew(&conn, pot_id, now_ms())?;
                     false
                 }
                 Progress::Unknown => false,
             }
         };
+    if checked {
+        super::replies::changed(app, &id);
+    }
     if settled {
         super::replies::changed(app, &id);
         app.pots_changed(owner);
