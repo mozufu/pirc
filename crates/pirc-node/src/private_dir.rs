@@ -58,6 +58,17 @@ pub fn open_dir(root: &Path, parts: &[&str]) -> io::Result<OwnedFd> {
     Ok(dir)
 }
 
+/// A session root's `.pirc`, made before a sandbox is set up on the root.
+/// Where the folder is missing, the Linux sandbox puts an empty file over its
+/// name for as long as it runs, and a file attached to a later message could
+/// not be copied into `.pirc/uploads`. A link or a file of that name is left
+/// as it is, and a missing root is not created.
+pub fn make_project_dir(root: &Path) {
+    if root.is_dir() {
+        let _ = open_dir(root, &[".pirc"]);
+    }
+}
+
 /// A new file `name` in `dir` (mode 0600, write-only). Any existing entry,
 /// a symlink included, is `AlreadyExists`.
 pub fn create_new(dir: &OwnedFd, name: &str) -> io::Result<File> {
@@ -107,6 +118,23 @@ mod tests {
         fn drop(&mut self) {
             nix::sys::stat::umask(self.0);
         }
+    }
+
+    #[test]
+    fn the_project_folder_is_made_only_inside_an_existing_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        make_project_dir(&root);
+        assert!(!root.exists());
+
+        std::fs::create_dir(&root).unwrap();
+        make_project_dir(&root);
+        assert!(root.join(".pirc").is_dir());
+
+        std::fs::remove_dir(root.join(".pirc")).unwrap();
+        std::fs::write(root.join(".pirc"), "").unwrap();
+        make_project_dir(&root);
+        assert!(root.join(".pirc").is_file());
     }
 
     #[test]

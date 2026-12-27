@@ -71,6 +71,9 @@ impl Terminals {
         let shell = default_shell(node.config.terminal_shell.as_deref(), node.env.get("SHELL"));
         // C6a: read before the await; no database guard is held across it.
         let grants = crate::grants::active(&node.db.lock(), session)?;
+        // A terminal opened before the agent starts must not leave the
+        // sandbox's stand-in where the agent's attachments go.
+        crate::private_dir::make_project_dir(Path::new(cwd));
         let prepared = node
             .sandbox
             .prepare_terminal(
