@@ -1025,7 +1025,7 @@ fn truthy(value: &Value) -> bool {
     pirc_config::text::truthy(Some(value))
 }
 
-async fn snapshot(node: Node, request: Request) -> ApiResult<Response> {
+pub(crate) async fn snapshot(node: Node, request: Request) -> ApiResult<Response> {
     let claimed = claim(&node, &request)?;
     let session_id = claimed.id.clone();
     let active = node.runners.get(&session_id);
@@ -1059,17 +1059,11 @@ async fn snapshot(node: Node, request: Request) -> ApiResult<Response> {
     // Read after the watermark: the agent writes each message before
     // announcing it, so the file is never behind the watermark (it may be
     // ahead, as in TS).
-    let branch = node
+    let (branch, history) = node
         .branches
-        .read(Path::new(&claimed.private_session_path))
+        .read_with_history(Path::new(&claimed.private_session_path))
         .map_err(|_| {
             // The error can quote the session's file.
-            history_unreadable(&session_id);
-            ApiError::internal()
-        })?;
-    let history =
-        pirc_agent::session_store::read_session_history(Path::new(&claimed.private_session_path))
-            .map_err(|_| {
             history_unreadable(&session_id);
             ApiError::internal()
         })?;
@@ -1122,7 +1116,7 @@ fn next_agent_settings(
     let config =
         pirc_agent::config::load_agent_config(&root.to_string_lossy(), node.models.current(), &env)
             .ok()?;
-    if let Some(program) = crate::external::External::of_session(&session.private_session_path) {
+    if let Some(program) = crate::external::External::of_branch(branch) {
         // "Ask" unless the user chose full access here.
         let chosen = pirc_agent::auto_mode::recorded_approval_mode(branch)
             .filter(|mode| *mode == pirc_agent::auto_mode::ApprovalMode::FullAccess)

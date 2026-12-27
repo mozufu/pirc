@@ -10,7 +10,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nix::fcntl::OFlag;
-use pirc_agent::session_store::{EntryData, SessionStore, read_session_branch};
+use pirc_agent::session_store::{EntryData, SessionEntry, SessionStore, read_session_branch};
 use pirc_agent::socket_stdio::SocketStdio;
 use pirc_config::Env;
 use pirc_protocol::mode::Mode;
@@ -106,6 +106,11 @@ impl External {
                 return None;
             }
         };
+        Self::of_branch(&branch)
+    }
+
+    /// [`Self::of_session`] of a history already read.
+    pub fn of_branch(branch: &[SessionEntry]) -> Option<Self> {
         branch.iter().rev().find_map(|entry| match &entry.data {
             EntryData::ModelChange { provider, model_id } => {
                 Some(Self::of_reference(provider, model_id))

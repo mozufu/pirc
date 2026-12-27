@@ -95,6 +95,67 @@ fn answer(runner: &Arc<Runner>, request: &Value, body: Value) {
     runner.handle_value(reply).unwrap();
 }
 
+/// A conversation that is opened is read once for each change of its record.
+#[tokio::test]
+async fn opening_a_conversation_reads_its_record_once_for_each_change() {
+    use pirc_agent::session_store::{SessionStore, record_reads};
+    let f = Fixture::new().await;
+    let row = f.node.db.lock().get_session(&f.current).unwrap();
+    let dir = PathBuf::from(&row.private_session_path);
+    let mut store = SessionStore::open(dir, "/w").unwrap();
+    let mut say = |text: &str| {
+        store
+            .append(pirc_agent::session_store::EntryData::Message(
+                pirc_protocol::Message::User {
+                    content: pirc_protocol::UserContent::Text(text.into()),
+                    timestamp: 1,
+                },
+            ))
+            .unwrap();
+    };
+    let open = |lines: Option<(Arc<Runner>, mpsc::UnboundedReceiver<Outbound>)>| {
+        let node = f.node.clone();
+        let request = crate::router::Request {
+            method: pirc_protocol::HttpMethod::Get,
+            path: String::new(),
+            query: Vec::new(),
+            params: vec![("id".into(), f.current.clone())],
+            user: "alice".into(),
+            body: crate::router::Body::Json(json!({})),
+        };
+        async move {
+            let before = record_reads();
+            let snapshot = crate::app::snapshot(node, request);
+            let answered = async {
+                match lines {
+                    Some((runner, mut lines)) => {
+                        let asked = next(&mut lines).await;
+                        assert_eq!(asked["type"], "get_state");
+                        answer(&runner, &asked, json!({"success": true, "data": {}}));
+                        Some(runner)
+                    }
+                    None => None,
+                }
+            };
+            let (response, runner) = tokio::join!(snapshot, answered);
+            let body = response.unwrap().body.unwrap();
+            let history = body["history"].as_array().unwrap().len();
+            (history, record_reads() - before, runner)
+        }
+    };
+
+    say("one");
+    let (history, reads, _) = open(None).await;
+    assert_eq!((history, reads), (1, 1));
+    assert_eq!(open(None).await.1, 0, "unchanged: nothing is read");
+
+    say("two");
+    let (history, reads, runner) = open(Some(register(&f))).await;
+    assert_eq!((history, reads), (2, 1));
+    runner.unwrap().exit(Some(0), None);
+    f.node.close().await;
+}
+
 /// A request to the agent takes the store to check admission, but it must not
 /// wait for the lifecycle lock while holding the store: a memory operation
 /// holds the lifecycle lock and then takes the store. The probe locks the

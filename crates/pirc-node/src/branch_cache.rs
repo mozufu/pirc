@@ -19,7 +19,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use indexmap::IndexMap;
-use pirc_agent::session_store::{SESSION_FILE, SessionEntry, read_session_branch};
+use pirc_agent::session_store::{
+    SESSION_FILE, SessionEntry, UserVersions, read_session, session_history,
+};
+use serde_json::Value;
 
 /// Sessions viewed at a time are few.
 const CAPACITY: usize = 16;
@@ -27,7 +30,13 @@ const CAPACITY: usize = 16;
 struct Cached {
     size: u64,
     modified: Option<SystemTime>,
+    record: Record,
+}
+
+#[derive(Clone, Default)]
+struct Record {
     branch: Arc<Vec<SessionEntry>>,
+    versions: Arc<UserVersions>,
 }
 
 #[derive(Default)]
@@ -49,18 +58,36 @@ impl BranchCache {
     /// The session's active branch; `Err` when the file cannot be read or
     /// parsed (TS threw, and the route answered 500).
     pub fn read(&self, dir: &Path) -> Result<Arc<Vec<SessionEntry>>, String> {
+        Ok(self.record(dir)?.branch)
+    }
+
+    /// The branch and what a client shows of it, from the same read.
+    pub fn read_with_history(
+        &self,
+        dir: &Path,
+    ) -> Result<(Arc<Vec<SessionEntry>>, Vec<Value>), String> {
+        let record = self.record(dir)?;
+        let history = session_history(&record.branch, &record.versions);
+        Ok((record.branch, history))
+    }
+
+    fn record(&self, dir: &Path) -> Result<Record, String> {
         let Ok(stat) = std::fs::metadata(dir.join(SESSION_FILE)) else {
-            return Ok(Arc::new(Vec::new()));
+            return Ok(Record::default());
         };
         let (size, modified) = (stat.len(), stat.modified().ok());
         if let Some(cached) = self.lock().get(dir)
             && cached.size == size
             && cached.modified == modified
         {
-            return Ok(cached.branch.clone());
+            return Ok(cached.record.clone());
         }
         // Read without the lock: a large file must not stall other sessions.
-        let branch = Arc::new(read_session_branch(dir)?);
+        let (branch, versions) = read_session(dir)?;
+        let record = Record {
+            branch: Arc::new(branch),
+            versions: Arc::new(versions),
+        };
         let mut entries = self.lock();
         entries.shift_remove(dir);
         entries.insert(
@@ -68,13 +95,13 @@ impl BranchCache {
             Cached {
                 size,
                 modified,
-                branch: branch.clone(),
+                record: record.clone(),
             },
         );
         if entries.len() > CAPACITY {
             entries.shift_remove_index(0);
         }
-        Ok(branch)
+        Ok(record)
     }
 
     /// A deleted session's directory.

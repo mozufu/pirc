@@ -417,17 +417,7 @@ fn index_of(entries: &[SessionEntry]) -> HashMap<String, usize> {
 /// `readSessionBranch(dir)`: a session's active branch without opening a
 /// store (never writes).
 pub fn read_session_branch(dir: &Path) -> Result<Vec<SessionEntry>, String> {
-    let file = dir.join(SESSION_FILE);
-    if !file.exists() {
-        return Ok(Vec::new());
-    }
-    let entries = parse_entries(&js::read_text(&file)?)?;
-    let by_id = index_of(&entries);
-    let leaf = entries.last().map(|entry| entry.id.as_str());
-    Ok(chain_of(&by_id, &entries, leaf)
-        .into_iter()
-        .cloned()
-        .collect())
+    Ok(read_session(dir)?.0)
 }
 
 fn summary_message(summary: &str, tokens_before: u64, timestamp: u64) -> Message {
@@ -514,52 +504,78 @@ pub fn history_with_operations(branch: &[SessionEntry]) -> Vec<Value> {
     out
 }
 
-/// History with stable entry identities and user-message version selectors.
-/// Read all entries because inactive sibling versions are not on the active chain.
-pub fn read_session_history(dir: &Path) -> Result<Vec<Value>, String> {
+/// The user messages of every branch of a session by the entry they follow:
+/// the versions a history offers to switch between.
+#[derive(Default)]
+pub struct UserVersions(HashMap<Option<String>, Vec<(String, String)>>);
+
+thread_local! {
+    static RECORD_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has read a session record to show it.
+pub fn record_reads() -> usize {
+    RECORD_READS.get()
+}
+
+/// The active branch of the session in `dir` and its other user messages,
+/// from one read of the record. Never writes.
+pub fn read_session(dir: &Path) -> Result<(Vec<SessionEntry>, UserVersions), String> {
     let file = dir.join(SESSION_FILE);
     if !file.exists() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
+    RECORD_READS.set(RECORD_READS.get() + 1);
     let entries = parse_entries(&js::read_text(&file)?)?;
-    let store = SessionStore {
-        disk_length: 0,
-        validator: Validator::default(),
-        dir: dir.to_path_buf(),
-        file,
-        by_id: index_of(&entries),
-        leaf_id: entries.last().map(|entry| entry.id.clone()),
-        entries,
-        writer: None,
-        disk_hash: String::new(),
-        hasher: Sha256::new(),
-        write_failed: false,
-        unconfirmed: Vec::new(),
-    };
-    let mut siblings: HashMap<Option<String>, Vec<Value>> = HashMap::new();
-    for entry in &store.entries {
+    let mut versions = UserVersions::default();
+    for entry in &entries {
         if let EntryData::Message(Message::User { content, .. }) = &entry.data {
-            siblings.entry(entry.parent_id.clone()).or_default().push(serde_json::json!({"entryId": entry.id, "text": user_text(content), "selected": false}));
+            versions
+                .0
+                .entry(entry.parent_id.clone())
+                .or_default()
+                .push((entry.id.clone(), user_text(content)));
         }
     }
+    let by_id = index_of(&entries);
+    let leaf = entries.last().map(|entry| entry.id.as_str());
+    let branch = chain_of(&by_id, &entries, leaf)
+        .into_iter()
+        .cloned()
+        .collect();
+    Ok((branch, versions))
+}
+
+/// What a client shows of a branch: [`history_with_operations`], each message
+/// with its `entryId` and a user message with its versions.
+pub fn session_history(branch: &[SessionEntry], versions: &UserVersions) -> Vec<Value> {
     let mut out = Vec::new();
-    for entry in store.branch() {
-        for mut message in history_with_operations(std::slice::from_ref(&entry)) {
+    for entry in branch {
+        for mut message in history_with_operations(std::slice::from_ref(entry)) {
             if let Some(object) = message.as_object_mut() {
                 object.insert("entryId".into(), Value::from(entry.id.as_str()));
                 if matches!(entry.data, EntryData::Message(Message::User { .. })) {
-                    let mut branches = siblings.get(&entry.parent_id).cloned().unwrap_or_default();
-                    for version in &mut branches {
-                        version["selected"] =
-                            Value::Bool(version["entryId"].as_str() == Some(entry.id.as_str()));
-                    }
+                    let branches: Vec<Value> = versions
+                        .0
+                        .get(&entry.parent_id)
+                        .into_iter()
+                        .flatten()
+                        .map(|(id, text)| serde_json::json!({"entryId": id, "text": text, "selected": *id == entry.id}))
+                        .collect();
                     object.insert("branches".into(), Value::Array(branches));
                 }
             }
             out.push(message);
         }
     }
-    Ok(out)
+    out
+}
+
+/// History with stable entry identities and user-message version selectors.
+/// Read all entries because inactive sibling versions are not on the active chain.
+pub fn read_session_history(dir: &Path) -> Result<Vec<Value>, String> {
+    let (branch, versions) = read_session(dir)?;
+    Ok(session_history(&branch, &versions))
 }
 
 fn user_text(content: &UserContent) -> String {
