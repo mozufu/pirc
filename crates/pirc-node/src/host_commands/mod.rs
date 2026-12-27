@@ -117,6 +117,14 @@ fn finish(db: &Connection, id: &str, state: &str) -> ApiResult<()> {
 }
 
 impl Commands {
+    /// Whether a command of `session` is still running on the host.
+    pub(crate) fn running_for(&self, session: &str) -> bool {
+        self.lock()
+            .jobs
+            .values()
+            .any(|job| job.session == session && job.result.borrow().is_none())
+    }
+
     pub(crate) fn active_runs(&self) -> Vec<String> {
         self.lock()
             .jobs

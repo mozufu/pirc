@@ -101,6 +101,11 @@ use crate::store::{CommandStatus, RunStatus, RunnerState, Store, UploadKind};
 pub use process::Runner;
 pub use reducer::ReducedState;
 
+/// How long an agent may do nothing before the node ends it. The next message
+/// starts it again.
+const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// How often idle agents are looked for.
+const IDLE_SWEEP: Duration = Duration::from_secs(60);
 /// How long a Stop waits for the agent to clear its queue and abort before
 /// the runner is killed.
 const STOP_UNRESPONSIVE: Duration = Duration::from_secs(10);
@@ -573,6 +578,103 @@ impl RunnerManager {
         answer
             .await
             .unwrap_or_else(|_| Err(ApiError::runner_unavailable("Runner exited")))
+    }
+
+    /// End the agents that have done nothing for [`IDLE_LIMIT`] and hold
+    /// nothing that would be lost with them.
+    pub(crate) async fn reap_idle(&self) {
+        let runners: Vec<Arc<Runner>> = self.lock().runners.values().cloned().collect();
+        let due = runners
+            .into_iter()
+            .filter(|runner| runner.idle_for() >= IDLE_LIMIT);
+        futures_util::future::join_all(due.map(|runner| self.retire(runner))).await;
+    }
+
+    async fn retire(&self, runner: Arc<Runner>) {
+        let Ok(node) = self.node() else {
+            return;
+        };
+        // No command reaches the agent while it is looked at and ended.
+        let lock = self.command_lock(&runner.session_id);
+        let _command = lock.lock().await;
+        if runner.idle_for() < IDLE_LIMIT || !self.unused(&node, &runner).await {
+            return;
+        }
+        runner.lock().retiring = true;
+        runner
+            .stop(Duration::from_millis(node.config.shutdown_grace_ms))
+            .await;
+    }
+
+    /// Whether ending the agent loses nothing. Anything unknown counts as use.
+    async fn unused(&self, node: &Node, runner: &Arc<Runner>) -> bool {
+        let session_id = &runner.session_id;
+        // An installed program's conversation is that program's to keep.
+        if runner.external().is_some() || !runner.alive() {
+            return false;
+        }
+        {
+            let inner = runner.lock();
+            let state = &inner.state;
+            if inner.current_run.is_some()
+                || !inner.command_prompts.is_empty()
+                || !inner.node_dialogs.is_empty()
+                || !inner.sandbox_requests.is_empty()
+                || !inner.browser_requests.is_empty()
+                // Allowed "for this session": the agent's life.
+                || !inner.approved_domains.is_empty()
+                || state.partial_message.is_some()
+                || !state.operations.is_empty()
+                || !state.queue.steering.is_empty()
+                || !state.queue.follow_up.is_empty()
+            {
+                return false;
+            }
+        }
+        {
+            let db = node.db.lock();
+            let open = db
+                .latest_run(session_id)
+                .map(|run| run.is_some_and(|run| run.status.is_open()));
+            let asked = db
+                .pending_interactions(session_id)
+                .map(|waiting| !waiting.is_empty());
+            if !matches!(open, Ok(false)) || !matches!(asked, Ok(false)) {
+                return false;
+            }
+        }
+        if self.lock().checking.contains_key(session_id)
+            || node.terminals.list(session_id).iter().any(|it| !it.exited)
+            || node.host_commands.running_for(session_id)
+            || node.browser.holds_session(session_id)
+        {
+            return false;
+        }
+        let mut command = Map::new();
+        command.insert("type".into(), json!("get_state"));
+        let Ok(Ok(state)) =
+            tokio::time::timeout(Duration::from_secs(10), runner.request(command)).await
+        else {
+            return false;
+        };
+        state.get("data").is_some_and(|data| {
+            !branch_state_busy(data) && data.get("atWork") == Some(&Value::Bool(false))
+        })
+    }
+
+    /// Look for idle agents for as long as the node runs.
+    pub(crate) fn keep_reaping(&self) {
+        let weak = self.node.clone();
+        tokio::spawn(async move {
+            let mut sweep = tokio::time::interval(IDLE_SWEEP);
+            loop {
+                sweep.tick().await;
+                let Some(node) = weak.upgrade().filter(|node| !node.closing()) else {
+                    return;
+                };
+                node.runners.reap_idle().await;
+            }
+        });
     }
 
     /// `runners.get(id)`: the session's runner until it exits.

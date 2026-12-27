@@ -2674,3 +2674,102 @@ async fn stop_after_a_slash_command_succeeded_leaves_it_succeeded() {
     runner.exit(Some(0), None);
     f.node.close().await;
 }
+
+/// Thirty minutes on a paused clock, then one look for idle agents; `state`
+/// is what the agent says of itself. True when the node ended it.
+async fn reaped_after_thirty_minutes(
+    f: &Fixture,
+    state: Value,
+    before: impl FnOnce(&Arc<Runner>),
+) -> bool {
+    let (runner, mut lines) = register(f);
+    before(&runner);
+    // The first look starts the count.
+    f.node.runners.reap_idle().await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31 * 60)).await;
+    tokio::time::resume();
+    let sweep = f.node.runners.reap_idle();
+    let agent = async {
+        let mut ended = false;
+        while let Ok(Some(line)) =
+            tokio::time::timeout(Duration::from_millis(500), lines.recv()).await
+        {
+            let asked: Value = serde_json::from_str(&line.line).unwrap();
+            match asked["type"].as_str() {
+                Some("get_state") => answer(
+                    &runner,
+                    &asked,
+                    json!({"success": true, "data": state.clone()}),
+                ),
+                Some("abort") => {
+                    answer(&runner, &asked, json!({"success": true}));
+                    runner.exit(Some(0), None);
+                    ended = true;
+                    break;
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        ended
+    };
+    let (_, ended) = tokio::join!(sweep, agent);
+    if !ended {
+        runner.exit(Some(0), None);
+    }
+    ended
+}
+
+fn idle_state() -> Value {
+    json!({"isStreaming": false, "isCompacting": false, "pendingMessageCount": 0,
+        "completionWaiting": [], "atWork": false})
+}
+
+#[tokio::test]
+async fn an_agent_idle_for_thirty_minutes_ends() {
+    let f = Fixture::new().await;
+    assert!(reaped_after_thirty_minutes(&f, idle_state(), |_| {}).await);
+    assert!(f.node.runners.get(&f.current).is_none());
+    let row = f.node.db.lock().get_session(&f.current).unwrap();
+    assert_eq!(row.runner_state, crate::store::RunnerState::Stopped);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_holds_something_is_kept() {
+    // A background command, a subagent or an active goal, as the agent says.
+    let f = Fixture::new().await;
+    let mut at_work = idle_state();
+    at_work["atWork"] = json!(true);
+    assert!(!reaped_after_thirty_minutes(&f, at_work, |_| {}).await);
+    f.node.close().await;
+
+    // A question waiting for an answer.
+    let f = Fixture::new().await;
+    let asked = |runner: &Arc<Runner>| {
+        let mut question = Map::new();
+        question.insert("title".into(), json!("Which?"));
+        f.node
+            .db
+            .lock()
+            .create_interaction(
+                &f.current,
+                runner.epoch,
+                "r1",
+                "select",
+                &question,
+                crate::util::now_ms() + 3_600_000,
+            )
+            .unwrap();
+    };
+    assert!(!reaped_after_thirty_minutes(&f, idle_state(), asked).await);
+    f.node.close().await;
+
+    // A running terminal.
+    let f = Fixture::new().await;
+    let terminal = |_: &Arc<Runner>| {
+        f.node.terminals.open_plain(&f.current).unwrap();
+    };
+    assert!(!reaped_after_thirty_minutes(&f, idle_state(), terminal).await);
+    f.node.close().await;
+}

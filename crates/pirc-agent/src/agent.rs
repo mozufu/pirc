@@ -1357,6 +1357,7 @@ impl Agent {
             "isStreaming": self.running.get(),
             "completionWaiting": *self.completion_waiting.borrow(),
             "isCompacting": self.compacting.borrow().is_some(),
+            "atWork": self.features.iter().any(|feature| feature.at_work()),
             "messageCount": store.message_count(),
             "pendingMessageCount": self.pending_count(),
         })

@@ -943,6 +943,14 @@ impl Feature for BackgroundFeature {
         "background-task"
     }
 
+    fn at_work(&self) -> bool {
+        self.state
+            .manager
+            .list()
+            .iter()
+            .any(|task| matches!(task.status, TaskStatus::Running | TaskStatus::Stopping))
+    }
+
     fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn crate::tools::Tool>> {
         if off_in_mode(agent, "background") {
             return Vec::new();

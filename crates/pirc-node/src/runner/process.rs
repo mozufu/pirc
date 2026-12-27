@@ -84,6 +84,11 @@ pub(super) struct Inner {
     /// command completion records `interrupted`.
     pub stopped_run: Option<String>,
     pub gateway_requests: usize,
+    /// When the agent last was asked to do something or said it did; what
+    /// the idle limit counts from.
+    pub last_active: Option<tokio::time::Instant>,
+    /// The node is ending this idle agent: its exit is not a failure.
+    pub retiring: bool,
 }
 
 /// One live agent process (`PiRunner`).
@@ -189,6 +194,13 @@ impl Runner {
         let _view = self.view();
         let state = self.lock().state.clone();
         read(state)
+    }
+
+    /// How long the agent has done nothing. One seen for the first time
+    /// starts counting here.
+    pub(super) fn idle_for(&self) -> Duration {
+        let now = tokio::time::Instant::now();
+        now.duration_since(*self.lock().last_active.get_or_insert(now))
     }
 
     pub(super) fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -642,6 +654,13 @@ impl Runner {
         if inner.closed || self.stdin.is_closed() {
             return Err(runner_unavailable());
         }
+        // Looking at a conversation is not using it.
+        if !matches!(
+            command.get("type").and_then(Value::as_str),
+            Some("get_state" | "get_panel_state")
+        ) {
+            inner.last_active = Some(tokio::time::Instant::now());
+        }
         let request_id = prefix_uuid("rpc");
         let (waiter, answer) = oneshot::channel();
         inner.pending.insert(request_id.clone(), waiter);
@@ -930,7 +949,14 @@ impl Runner {
                     }
                     None => Ok(()),
                 })
-                .and_then(|()| db.set_runner_state(&self.session_id, RunnerState::Failed));
+                .and_then(|()| {
+                    let ended = if self.lock().retiring {
+                        RunnerState::Stopped
+                    } else {
+                        RunnerState::Failed
+                    };
+                    db.set_runner_state(&self.session_id, ended)
+                });
             drop(db);
             if let Err(error) = result {
                 crate::log::error_event("run_record_failed", "runner exit bookkeeping failed")
@@ -965,6 +991,9 @@ impl Runner {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        if kind != "response" {
+            self.lock().last_active = Some(tokio::time::Instant::now());
+        }
         if kind == "slash_command_completion" {
             self.slash_command_completed(&node, &message)
                 .map_err(thrown)?;

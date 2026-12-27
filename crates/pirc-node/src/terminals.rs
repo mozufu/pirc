@@ -296,6 +296,27 @@ impl Terminals {
         )
     }
 
+    /// A plain shell with no environment of its own. Tests only.
+    #[cfg(test)]
+    pub(crate) fn open_plain(&self, session_id: &str) -> ApiResult<TerminalInfo> {
+        let environment = Environment {
+            opened_by: None,
+            host: None,
+            work: None,
+            vars: Default::default(),
+            binding: None,
+            journal: None,
+        };
+        self.spawn(
+            session_id,
+            Path::new("/"),
+            80.0,
+            24.0,
+            "/bin/sh",
+            environment,
+        )
+    }
+
     /// `create` with the shell and its environment chosen.
     fn spawn(
         &self,

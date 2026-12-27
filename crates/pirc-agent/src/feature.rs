@@ -256,6 +256,12 @@ pub trait Feature {
         Box::pin(async {})
     }
 
+    /// Something this feature holds would be lost with the process: the node
+    /// does not end an idle agent while this is so.
+    fn at_work(&self) -> bool {
+        false
+    }
+
     /// Structured state for the web side panel (`get_panel_state`), merged
     /// across features. Call [`Agent::panel_changed`] when it changes.
     /// `None` contributes nothing (a broken panel in TS).

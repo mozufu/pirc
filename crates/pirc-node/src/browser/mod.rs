@@ -117,6 +117,11 @@ pub trait BrowserService: Send + Sync {
     /// Close a deleted session's tabs.
     fn close_session(&self, session_id: &str) -> BoxFuture<'_, ApiResult<()>>;
 
+    /// Whether the conversation has a tab or an operation in the browser.
+    fn holds_session(&self, _session_id: &str) -> bool {
+        false
+    }
+
     /// A pot's kept browser profile (its setting "Keep browser logins") goes:
     /// the pot was deleted or turned the setting off. Its browser closes
     /// first and waits for the exit; a problem is logged and the profile

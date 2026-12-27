@@ -546,6 +546,14 @@ impl Feature for GoalFeature {
         "goal"
     }
 
+    fn at_work(&self) -> bool {
+        self.state
+            .goal
+            .borrow()
+            .as_ref()
+            .is_some_and(Goal::is_active)
+    }
+
     fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
         if !self.state.enabled(agent) {
             return Vec::new();

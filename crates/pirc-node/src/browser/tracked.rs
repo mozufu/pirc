@@ -279,6 +279,9 @@ impl Inner {
     }
 }
 impl BrowserService for Tracked {
+    fn holds_session(&self, session_id: &str) -> bool {
+        self.inner.browser.holds_session(session_id)
+    }
     fn enabled(&self) -> bool {
         self.inner.browser.enabled()
     }

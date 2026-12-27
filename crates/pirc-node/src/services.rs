@@ -435,6 +435,7 @@ impl Services {
         // Even before registration, never fall back to direct provider inference.
         node.models.set_inference(Some(inference));
         node.participant.start();
+        node.runners.keep_reaping();
         Ok(node)
     }
 

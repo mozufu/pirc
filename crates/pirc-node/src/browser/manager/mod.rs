@@ -118,6 +118,11 @@ impl BrowserManager {
 }
 
 impl BrowserService for BrowserManager {
+    fn holds_session(&self, session_id: &str) -> bool {
+        let state = self.inner.lock();
+        state.tabs.contains_key(session_id) || state.operations.contains_key(session_id)
+    }
+
     fn enabled(&self) -> bool {
         self.inner.settings.enabled && self.inner.settings.executable.is_some()
     }

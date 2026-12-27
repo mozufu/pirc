@@ -1195,6 +1195,19 @@ impl Feature for TeamFeature {
         "agent-team"
     }
 
+    fn at_work(&self) -> bool {
+        self.0.team.borrow().as_ref().is_some_and(|team| {
+            // An idle teammate too: a team does not come back with a new
+            // process.
+            team.agents_json().iter().any(|member| {
+                !matches!(
+                    member.get("status").and_then(|status| status.as_str()),
+                    Some("stopped" | "failed" | "done")
+                )
+            })
+        })
+    }
+
     fn approval_mode_changed(&self, _agent: &Rc<Agent>, mode: crate::auto_mode::ApprovalMode) {
         if let Some(team) = self.0.team.borrow().clone() {
             team.set_approval_mode(mode.as_str());
