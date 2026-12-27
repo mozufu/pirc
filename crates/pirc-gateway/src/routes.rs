@@ -1776,7 +1776,7 @@ pub async fn interaction_state(
             )
         })
         .flatten();
-    Ok(ok(json!({
+    let mut read = json!({
         "id": row["id"],
         // The overlay's header names the session.
         "sessionName": claimed.session.name,
@@ -1791,7 +1791,15 @@ pub async fn interaction_state(
         "expiresAt": expires_at,
         "controlHolder": control_holder,
         "answeredBy": answered_by,
-    })))
+    });
+    // A pot's question is answered in its chat (pots/questions.rs).
+    if let Some((_, pot_id)) = crate::pots::runtime::pot_of(&conn, &claimed.session.id) {
+        read["potId"] = json!(pot_id);
+        if let Some((thread_id, _)) = crate::pots::questions::place(&conn, &interaction_id) {
+            read["threadId"] = json!(thread_id);
+        }
+    }
+    Ok(ok(read))
 }
 
 /// Images and other files are stored on the session's node, where its agent reads them.

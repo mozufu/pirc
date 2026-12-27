@@ -11,6 +11,7 @@ import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
+import '../chat/chat_data.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../work/questions.dart';
@@ -94,6 +95,9 @@ class _NotificationCheckScreenState
   int? _answeredAt;
   bool _reading = false;
 
+  /// The chat that shows a pot's question, once the read named it.
+  String? _chat;
+
   QuestionOpen get _q => widget.question;
 
   @override
@@ -135,6 +139,8 @@ class _NotificationCheckScreenState
       );
       if (!mounted) return;
       final body = reply is Map ? reply : const {};
+      final chat = body['threadId'];
+      _chat = chat is String && chat.isNotEmpty ? chatLocation(chat) : null;
       final state = body['state'];
       final epoch = '${body['epoch']}';
       if (state == 'pending' && epoch == _q.epoch) {
@@ -166,6 +172,11 @@ class _NotificationCheckScreenState
   /// Still open: the conversation, with the answer sheet when the question
   /// has choices (else its card in the conversation answers it).
   void _open(Map body) {
+    // A pot's question is a card in its chat; its session is not opened.
+    if (_chat case final chat?) {
+      context.go(chat);
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     final choices = [
       for (final c in (body['choices'] as List? ?? const []).whereType<Map>())
@@ -218,7 +229,7 @@ class _NotificationCheckScreenState
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final conversation = FilledButton.tonal(
-      onPressed: () => context.go(workLocation(_q.sessionId)),
+      onPressed: () => context.go(_chat ?? workLocation(_q.sessionId)),
       child: Text(l10n.notificationOpenConversation),
     );
     final (
@@ -254,7 +265,8 @@ class _NotificationCheckScreenState
             : IconButton(
                 tooltip: l10n.back,
                 icon: const Icon(LucideIcons.chevronLeft),
-                onPressed: () => context.go(workLocation(_q.sessionId)),
+                onPressed: () =>
+                    context.go(_chat ?? workLocation(_q.sessionId)),
               ),
       ),
       body: Center(

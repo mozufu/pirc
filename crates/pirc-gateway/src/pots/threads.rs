@@ -132,6 +132,13 @@ pub enum Card {
     LoopGuard { root_id: String },
     /// `GET /api/effect-approvals/{approvalId}`: the gate asks before a call.
     EffectApproval { approval_id: String },
+    /// The pot asks the user (`pots/questions.rs`). `interaction` is as a
+    /// snapshot of `sessionId` lists it, and is answered with that session's
+    /// interaction route.
+    Question {
+        session_id: String,
+        interaction: serde_json::Value,
+    },
 }
 
 fn thread_row(row: &Row) -> rusqlite::Result<Thread> {

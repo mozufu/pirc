@@ -2,6 +2,8 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import '../timeline/snapshot_state.dart' show interactionFromJson;
+import '../timeline/types.dart' show Interaction;
 import 'pots_api.dart';
 
 /// The newest message of a thread, as the chat list shows it.
@@ -146,6 +148,10 @@ sealed class ThreadCard {
       'handover' => HandoverCard(id('handoverId')),
       'loop_guard' => LoopGuardCard(id('rootId')),
       'effect_approval' => EffectApprovalCard(id('approvalId')),
+      'question' => PotQuestionCard(
+        sessionId: id('sessionId'),
+        interaction: interactionFromJson(field(json, 'interaction')),
+      ),
       final kind => UnknownCard(kind ?? '', json.cast()),
     };
   }
@@ -201,6 +207,17 @@ final class EffectApprovalCard extends ThreadCard {
 
   @override
   String get kind => 'effect_approval';
+}
+
+/// The pot asks the user; answered in the chat.
+final class PotQuestionCard extends ThreadCard {
+  const PotQuestionCard({required this.sessionId, required this.interaction});
+
+  /// The pot's session, whose interaction route takes the answer.
+  final String sessionId;
+  final Interaction interaction;
+  @override
+  String get kind => 'question';
 }
 
 /// A card kind this client does not know; shown as a plain notice.

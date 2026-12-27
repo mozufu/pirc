@@ -1071,6 +1071,7 @@ String readOnlyNotice(BuildContext context, ThreadMessage message) {
     LoopGuardCard() => l10n.activityKindLoopGuard,
     EffectApprovalCard() => l10n.activityKindEffectApproval,
     WorkSessionCard() => l10n.activityKindWorkOpened,
+    final PotQuestionCard card => card.interaction.title,
     final UnknownCard card => l10n.cardUnknown(card.kind),
     null => '',
   };

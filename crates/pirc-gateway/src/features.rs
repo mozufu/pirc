@@ -238,6 +238,7 @@ fn answer_proposal(
 /// Start the features' background work; fails on unusable push keys.
 pub fn start(app: &AppState) -> Result<(), String> {
     crate::push::start(app)?;
+    crate::pots::questions::start(app);
     crate::schedules::start(app);
     crate::calendar::reminders::start(app);
     // Runs that were in flight while the Gateway was down lost their tool

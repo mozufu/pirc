@@ -90,12 +90,24 @@ pub(super) fn waiting_message(
         .and_then(|request| request.get("title"))
         .and_then(Value::as_str)
         .filter(|title| !title.trim_matches(js_space).is_empty());
+    // A pot's session is shown under the pot's name, and opens its chat.
+    let pot = crate::pots::runtime::pot_of(conn, session_id).map(|(_, pot_id)| {
+        let name = crate::pots::threads::pot_name(conn, &pot_id);
+        (pot_id, name)
+    });
+    let name = pot
+        .as_ref()
+        .map_or_else(|| session.name.clone(), |(_, name)| name.clone());
+    let mut target = json!({ "sessionId": session.id });
+    if let Some((pot_id, _)) = &pot {
+        target["potId"] = json!(pot_id);
+    }
     let interaction =
         exact_interaction_push("interaction_created", session_id, data).map(|mut interaction| {
             interaction.expires_at = data
                 .and_then(|data| data.get("expiresAt"))
                 .and_then(Value::as_i64);
-            interaction.session_name = Some(session.name.clone());
+            interaction.session_name = Some(name.clone());
             interaction.choices = single_choices(
                 data.and_then(|data| data.get("kind"))
                     .and_then(Value::as_str)
@@ -107,13 +119,13 @@ pub(super) fn waiting_message(
     Some((
         user,
         PushMessage {
-            title: format!("{} is waiting for you", session.name),
+            title: format!("{name} is waiting for you"),
             body: asked.unwrap_or(super::text::QUESTION_BODY).to_owned(),
             tag: interaction
                 .as_ref()
                 .map(interaction_tag)
                 .unwrap_or_else(|| format!("session:{}", session.id)),
-            target: json!({ "sessionId": session.id }),
+            target,
             category: Some(Category::NeedsYou),
             interaction,
             // The title is worded from `sessionName`.

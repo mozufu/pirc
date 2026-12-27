@@ -1019,10 +1019,12 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
             .and_then(Value::as_str)
             == Some(id.as_str())
     };
+    let read_at = now_ms();
     let mut progress = read_progress(app, &session, owner, delivered_at, is_ours)
         .await
         .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
     if progress == Progress::Gone {
+        super::questions::reconcile(app, &session_id, &[], read_at);
         return lost_session(app, owner, pot_id, &session_id, &id, stopping).await;
     }
     // The session does not show it. If the Node does not hold it either, it
@@ -1037,6 +1039,15 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
             not_run(&app.db.lock(), &id)?;
             return moved_on(app, owner, pot_id, &id).await;
         }
+    }
+    match &progress {
+        Progress::Waiting(dialogs) => {
+            super::questions::reconcile(app, &session_id, dialogs, read_at);
+        }
+        Progress::Working | Progress::Over { .. } | Progress::Dropped => {
+            super::questions::reconcile(app, &session_id, &[], read_at);
+        }
+        Progress::Queued | Progress::Unknown | Progress::Gone => {}
     }
     let mut stopped = false;
     // A stop is recorded for the round in flight: it is carried out before

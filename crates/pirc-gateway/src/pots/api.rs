@@ -222,6 +222,10 @@ fn public(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -
             + count(
                 "SELECT count(*) FROM effect_approval_states WHERE pot_id=?1 AND effective_state='pending'"
             )
+            // Its session's own questions and proposals (pots/questions.rs).
+            + pot.session_id.as_deref().map_or(0, |session| {
+                i64::try_from(super::questions::waiting(app, session)).unwrap_or(i64::MAX)
+            })
     );
     // The trust of the pot's session context (plans/security.md, Step 3).
     if let Ok(context) = super::trust::context(conn, &pot.id) {

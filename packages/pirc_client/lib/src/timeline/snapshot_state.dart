@@ -41,7 +41,8 @@ RelayedFrom? _relayedFrom(Object? raw) {
   );
 }
 
-Interaction _interaction(Object? raw) {
+/// One interaction as a snapshot or a pot's question card lists it.
+Interaction interactionFromJson(Object? raw) {
   final request = field(raw, 'request');
   final kind = str(field(raw, 'kind'));
   final id = text(field(raw, 'id')) ?? '';
@@ -191,7 +192,7 @@ SessionState snapshotState(Object? raw, {Now now = systemNow}) {
         : messages,
     interactions: [
       for (final item in array(field(raw, 'interactions')) ?? const [])
-        _interaction(item),
+        interactionFromJson(item),
     ],
     delegations: chatDelegations(field(raw, 'delegations')),
     queue: queueItems(field(queue, 'steering'), field(queue, 'followUp')),

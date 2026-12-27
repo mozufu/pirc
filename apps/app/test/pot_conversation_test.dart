@@ -1085,4 +1085,62 @@ void main() {
     );
     expect(message.authorDeleted, isTrue);
   });
+
+  group('question card', () {
+    Map<String, Object?> interaction({
+      String status = 'pending',
+      int? expiresAt,
+      int? expiresInMs,
+    }) => {
+      'id': 'q1',
+      'runnerEpoch': 2,
+      'kind': 'select',
+      'status': status,
+      'request': {
+        'method': 'select',
+        'title': 'Which branch should I test?',
+        'options': ['main', 'dev'],
+      },
+      'expiresAt': ?expiresAt,
+      'expiresInMs': ?expiresInMs,
+    };
+    ConversationFixture asked(Map<String, Object?> interaction) => _withCard({
+      'kind': 'question',
+      'sessionId': 's-pot',
+      'interaction': interaction,
+    });
+    const answerPath = '/api/sessions/s-pot/interactions/q1/answer';
+    final card = find.byKey(const ValueKey('question-card-surface-q1'));
+
+    appTest('is answered in the chat without opening the session', (
+      tester,
+    ) async {
+      final fixture = asked(interaction());
+      final gateway = fixture.install();
+      gateway.json['POST $answerPath'] = (_) => {'status': 'answered'};
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: _height,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      expect(card, findsOneWidget);
+      await _tap(tester, find.text('dev'));
+      await _tap(tester, find.byKey(const Key('send-answer-q1')));
+      final sent = gateway.sent('POST', answerPath).single.json! as Map;
+      expect(sent['answer'], {'value': 'dev'});
+      expect(card, findsNothing);
+      expect(find.text('Which branch should I test? · dev'), findsOneWidget);
+      expect(gateway.sent('GET', '/api/sessions/s-pot/snapshot'), isEmpty);
+    });
+
+    appTest('says how it ended', (tester) async {
+      await _pump(tester, asked(interaction(status: 'expired')));
+      expect(card, findsNothing);
+      expect(find.text('Expired'), findsOneWidget);
+    });
+  });
 }

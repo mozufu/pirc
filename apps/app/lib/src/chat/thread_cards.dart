@@ -13,6 +13,7 @@ import '../connection/data.dart';
 import '../conversation_card_layout.dart';
 import '../format.dart';
 import '../work/composer/model_sheet.dart';
+import '../work/questions.dart';
 import '../work/work_data.dart';
 import '../work/work_list_screen.dart';
 import '../work/work_side.dart';
@@ -73,6 +74,11 @@ class ThreadCardView extends StatelessWidget {
     ),
     EffectApprovalCard(:final approvalId) => EffectApprovalCardView(
       id: approvalId,
+      waiting: waiting,
+    ),
+    PotQuestionCard(:final sessionId, :final interaction) => PotQuestionView(
+      sessionId: sessionId,
+      interaction: interaction,
       waiting: waiting,
     ),
     UnknownCard(:final kind) => ThreadNotice(

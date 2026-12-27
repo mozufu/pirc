@@ -11,8 +11,102 @@ use pirc_conformance::WORKSPACE_ID;
 use serde_json::{Value, json};
 use support::{
     Session, Step, World, answer, ask, asked, eventually, frames_for, get, one_open_question,
-    run_status, send, settled, status_of, ttl, world,
+    pot_session, pot_world, run_status, send, settled, status_of, ttl, world,
 };
+
+/// The card the thread shows, if it shows one.
+async fn card(w: &World, thread: &str) -> Option<Value> {
+    get(w, &format!("/api/threads/{thread}/messages"))
+        .await
+        .body["messages"]
+        .as_array()?
+        .iter()
+        .find(|message| message["card"]["kind"] == "question")
+        .map(|message| message["card"].clone())
+}
+
+async fn needs_you(w: &World, pot: &str) -> Value {
+    get(w, &format!("/api/pots/{pot}")).await.body["pot"]["needsYou"].clone()
+}
+
+async fn says(w: &World, thread: &str, text: &str) -> bool {
+    get(w, &format!("/api/threads/{thread}/messages"))
+        .await
+        .body
+        .to_string()
+        .contains(text)
+}
+
+async fn say(w: &World, thread: &str, text: &str) {
+    let posted = send(
+        w,
+        "POST",
+        &format!("/api/threads/{thread}/messages"),
+        json!({ "body": text }),
+    )
+    .await;
+    assert_eq!(posted.status, 201, "{}", posted.body);
+}
+
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pots_question_is_a_card_in_its_chat_and_is_answered_there() {
+    let Some((w, pot, thread)) = pot_world(Vec::new()).await else {
+        return;
+    };
+    w.llm
+        .push([ask("q1", "Which branch?"), Step::text("Testing main.")]);
+    say(&w, &thread, "Run the nightly tests.").await;
+
+    let shown = eventually("the card", async || card(&w, &thread).await).await;
+    assert_eq!(shown["interaction"]["status"], "pending", "{shown}");
+    assert_eq!(shown["interaction"]["request"]["title"], "Which branch?");
+    eventually("the pot to need the user", async || {
+        (needs_you(&w, &pot).await == 1).then_some(())
+    })
+    .await;
+
+    let session = shown["sessionId"].as_str().unwrap();
+    let id = shown["interaction"]["id"].as_str().unwrap();
+    let s = Session::existing(&w.cluster.api(), session);
+    let answered = answer(&s, "browser", id, "main").await;
+    assert_eq!(answered.status, 200, "{}", answered.body);
+
+    eventually("the pot's answer", async || {
+        says(&w, &thread, "Testing main.").await.then_some(())
+    })
+    .await;
+    eventually("the card to say answered", async || {
+        (card(&w, &thread).await?["interaction"]["status"] == "answered").then_some(())
+    })
+    .await;
+    assert_eq!(needs_you(&w, &pot).await, 0);
+}
+
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pot_takes_the_next_message_after_its_question_expired() {
+    let Some((w, pot, thread)) = pot_world(ttl(5_000)).await else {
+        return;
+    };
+    w.llm.push([
+        ask("q1", "Which branch?"),
+        Step::text("Nobody answered."),
+        Step::text("SECOND-MARKER"),
+    ]);
+    say(&w, &thread, "Run the nightly tests.").await;
+    let session = pot_session(&w, &pot).await;
+    one_open_question(&session).await;
+    say(&w, &thread, "And dev?").await;
+
+    eventually("the answer to the second message", async || {
+        says(&w, &thread, "SECOND-MARKER").await.then_some(())
+    })
+    .await;
+    let shown = card(&w, &thread).await.expect("the card stays");
+    assert_eq!(shown["interaction"]["status"], "expired", "{shown}");
+    assert_eq!(needs_you(&w, &pot).await, 0);
+}
 
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]

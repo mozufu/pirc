@@ -13,6 +13,7 @@ import '../installed_program.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../connection/hints.dart';
 import '../conversation_card_layout.dart';
 import '../format.dart';
 import 'client_names.dart';
@@ -42,6 +43,24 @@ final questionsProvider = NotifierProvider.autoDispose
     .family<QuestionsController, QuestionsState, String>(
       QuestionsController.new,
     );
+
+/// Questions shown as cards in a pot's chat: the thread says which wait and
+/// how they ended, so the session is never opened.
+final potQuestionsProvider = NotifierProvider.autoDispose
+    .family<QuestionsController, QuestionsState, String>(
+      _ThreadQuestionsController.new,
+    );
+
+class _ThreadQuestionsController extends QuestionsController {
+  _ThreadQuestionsController(super.sessionId);
+
+  @override
+  QuestionsState build() => const QuestionsState();
+
+  @override
+  void reload() =>
+      ref.read(hintRevisionsProvider.notifier).bump('threads_changed');
+}
 
 /// Answers questions with
 /// `POST /api/sessions/:id/interactions/:interactionId/answer`: any device may
@@ -109,6 +128,11 @@ class QuestionsController extends Notifier<QuestionsState> {
     }
   }
 
+  /// Reads how a question ended again, after another device got there first.
+  void reload() => unawaited(
+    ref.read(sessionControllerProvider(sessionId).notifier).reload(),
+  );
+
   /// Sends [answer]; [summary] is the one line this device's card shows.
   Future<void> answer(
     Interaction interaction,
@@ -136,9 +160,7 @@ class QuestionsController extends Notifier<QuestionsState> {
         // Another device answered first, or the runner restarted. The fresh
         // snapshot says how it really ended; that is not an error.
         stale = true;
-        unawaited(
-          ref.read(sessionControllerProvider(sessionId).notifier).reload(),
-        );
+        reload();
       } else {
         ref.read(connectionProvider.notifier).report(e);
         error = ShownError.of(e);
@@ -158,6 +180,52 @@ class QuestionsController extends Notifier<QuestionsState> {
       errors: error == null
           ? state.errors
           : {...state.errors, interaction.id: error},
+    );
+  }
+}
+
+/// A pot's question in its chat: the same card as in Work while it waits,
+/// then how it ended.
+class PotQuestionView extends ConsumerWidget {
+  const PotQuestionView({
+    super.key,
+    required this.sessionId,
+    required this.interaction,
+    this.waiting = false,
+  });
+
+  final String sessionId;
+  final Interaction interaction;
+  final bool waiting;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final summary = ref.watch(
+      potQuestionsProvider(
+        sessionId,
+      ).select((state) => state.answers[interaction.id]),
+    );
+    if (interaction.status == 'pending' && summary == null) {
+      return QuestionCard(
+        key: ValueKey('q-${interaction.id}'),
+        sessionId: sessionId,
+        interaction: interaction,
+        inThread: true,
+        waiting: waiting,
+      );
+    }
+    if (interaction.answeredBy case final by?
+        when by != ref.read(clientIdProvider)) {
+      Future.microtask(
+        () => ref.read(clientNamesProvider.notifier).resolve(by),
+      );
+    }
+    return ConversationCardFrame(
+      child: _ResolvedLine(
+        interaction: interaction,
+        summary: summary,
+        external: false,
+      ),
     );
   }
 }
@@ -344,10 +412,19 @@ class QuestionCard extends ConsumerStatefulWidget {
     super.key,
     required this.sessionId,
     required this.interaction,
+    this.inThread = false,
+    this.waiting = false,
   });
 
   final String sessionId;
   final Interaction interaction;
+
+  /// A pot's question in its chat ([potQuestionsProvider]).
+  final bool inThread;
+
+  /// The conversation shows its saved page: the answer waits for the
+  /// Gateway's.
+  final bool waiting;
 
   @override
   ConsumerState<QuestionCard> createState() => _QuestionCardState();
@@ -361,6 +438,11 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
   Timer? _expiry;
 
   Interaction get _q => widget.interaction;
+
+  NotifierProvider<QuestionsController, QuestionsState> get _questions =>
+      (widget.inThread ? potQuestionsProvider : questionsProvider)(
+        widget.sessionId,
+      );
 
   @override
   void initState() {
@@ -395,14 +477,12 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
       _sendAsync(answer, summary);
 
   Future<void> _sendAsync(Map<String, Object?> answer, String summary) async {
-    await ref
-        .read(questionsProvider(widget.sessionId).notifier)
-        .answer(_q, answer, summary);
+    await ref.read(_questions.notifier).answer(_q, answer, summary);
     if (!mounted) return;
     // Cancelling, skipping or answering "No" is not a successful
     // confirmation. The server's refusal or the accepted answer is.
     if (answer['cancelled'] == true || answer['confirmed'] == false) return;
-    final state = ref.read(questionsProvider(widget.sessionId));
+    final state = ref.read(_questions);
     if (state.answers[_q.id] == summary || state.errors[_q.id] != null) {
       PircHaptics.light(context);
     }
@@ -413,16 +493,18 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final questions = ref.watch(questionsProvider(widget.sessionId));
+    final questions = ref.watch(_questions);
     final sending = questions.sending.contains(_q.id);
     final expired = _expired;
-    final enabled = !sending && !expired;
+    final enabled = !sending && !expired && !widget.waiting;
     final error = questions.errors[_q.id];
-    final external = ref.watch(
-      sessionControllerProvider(
-        widget.sessionId,
-      ).select((view) => installedProgramOf(view.state) != null),
-    );
+    final external =
+        !widget.inThread &&
+        ref.watch(
+          sessionControllerProvider(
+            widget.sessionId,
+          ).select((view) => installedProgramOf(view.state) != null),
+        );
 
     Widget body;
     Map<String, Object?>? answer;
@@ -499,6 +581,9 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     TextStyle? noticeStyle;
     if (expired) {
       notice = l10n.questionExpired;
+      noticeStyle = text.bodySmall;
+    } else if (widget.waiting) {
+      notice = l10n.savedStateWaiting;
       noticeStyle = text.bodySmall;
     } else if (_q.expiresAt != null) {
       notice = l10n.expiresAt(

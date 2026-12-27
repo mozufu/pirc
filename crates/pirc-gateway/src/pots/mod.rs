@@ -28,6 +28,7 @@ pub mod memory;
 pub mod notify;
 pub mod observe;
 pub mod ops;
+pub mod questions;
 pub mod quote;
 pub mod replies;
 pub mod retire;
