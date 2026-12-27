@@ -1142,5 +1142,35 @@ void main() {
       expect(card, findsNothing);
       expect(find.text('Expired'), findsOneWidget);
     });
+
+    appTest('a device with a clock one hour ahead can still answer', (
+      tester,
+    ) async {
+      // The Gateway is an hour behind this device and has half an hour left.
+      final gatewayNow = DateTime.now().subtract(const Duration(hours: 1));
+      final fixture = asked(
+        interaction(
+          expiresAt: gatewayNow
+              .add(const Duration(minutes: 30))
+              .millisecondsSinceEpoch,
+          expiresInMs: const Duration(minutes: 30).inMilliseconds,
+        ),
+      );
+      final gateway = fixture.install();
+      gateway.json['POST $answerPath'] = (_) => {'status': 'answered'};
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: _height,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(DateTime.now)],
+        reduceMotion: true,
+      );
+      expect(find.text('Expired'), findsNothing);
+      await _tap(tester, find.text('main'));
+      await _tap(tester, find.byKey(const Key('send-answer-q1')));
+      expect(gateway.sent('POST', answerPath), hasLength(1));
+    });
   });
 }

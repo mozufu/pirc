@@ -61,6 +61,11 @@ async fn a_pots_question_is_a_card_in_its_chat_and_is_answered_there() {
     let shown = eventually("the card", async || card(&w, &thread).await).await;
     assert_eq!(shown["interaction"]["status"], "pending", "{shown}");
     assert_eq!(shown["interaction"]["request"]["title"], "Which branch?");
+    let left = shown["interaction"]["expiresInMs"].as_i64().unwrap();
+    assert!(
+        left > 23 * 3_600_000,
+        "a pot's question waits a day: {left}"
+    );
     eventually("the pot to need the user", async || {
         (needs_you(&w, &pot).await == 1).then_some(())
     })

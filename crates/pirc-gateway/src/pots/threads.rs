@@ -457,6 +457,15 @@ pub fn create_group(conn: &Connection, owner: &str, input: GroupInput) -> ApiRes
     get(conn, owner, &id)
 }
 
+/// A question's card says how long it has left by the Gateway's clock, so a
+/// device with another time still counts it right.
+fn with_time_left(mut card: Card) -> Card {
+    if let Card::Question { interaction, .. } = &mut card {
+        crate::util::add_time_left(interaction);
+    }
+    card
+}
+
 fn message_row(row: &Row) -> rusqlite::Result<Message> {
     let mentions: String = row.get(6)?;
     Ok(Message {
@@ -471,7 +480,8 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
         created_at: row.get(8)?,
         card: row
             .get::<_, Option<String>>(9)?
-            .and_then(|card| serde_json::from_str(&card).ok()),
+            .and_then(|card| serde_json::from_str(&card).ok())
+            .map(with_time_left),
         author_name: row.get(10)?,
         sender_trust: row.get(11)?,
         author_appearance: appearance::parse_retained(row.get(12)?),

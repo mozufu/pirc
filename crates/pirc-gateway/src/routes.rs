@@ -878,6 +878,7 @@ pub async fn snapshot(
         &app.db.lock(),
         &claimed.session.id,
     )?);
+    interactions.iter_mut().for_each(crate::util::add_time_left);
     body.insert("interactions".into(), Value::Array(interactions));
     body.insert("watermark".into(), json!(watermark));
     Ok(ok(Value::Object(body)))
@@ -1792,6 +1793,9 @@ pub async fn interaction_state(
         "controlHolder": control_holder,
         "answeredBy": answered_by,
     });
+    if let Some(at) = expires_at.filter(|_| state == "pending") {
+        read["expiresInMs"] = json!((at - now).max(0));
+    }
     // A pot's question is answered in its chat (pots/questions.rs).
     if let Some((_, pot_id)) = crate::pots::runtime::pot_of(&conn, &claimed.session.id) {
         read["potId"] = json!(pot_id);

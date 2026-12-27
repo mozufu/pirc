@@ -5,6 +5,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+/// Add `expiresInMs`, what a waiting question has left by this clock, next
+/// to `expiresAt`.
+pub fn add_time_left(interaction: &mut serde_json::Value) {
+    let pending = interaction["status"]
+        .as_str()
+        .is_none_or(|status| status == "pending");
+    if let Some(at) = interaction["expiresAt"].as_i64()
+        && pending
+    {
+        interaction["expiresInMs"] = serde_json::json!((at - now_ms()).max(0));
+    }
+}
+
 /// Milliseconds since the Unix epoch (`Date.now()`).
 pub fn now_ms() -> i64 {
     SystemTime::now()

@@ -50,7 +50,11 @@ Interaction interactionFromJson(Object? raw) {
   final toolCallId = str(field(request, 'toolCallId'));
   final title = text(field(request, 'title')) ?? 'The agent needs your input';
   final description = text(field(request, 'message'));
-  final expiresAt = number(field(raw, 'expiresAt'));
+  // The time left by the Gateway's clock wins: this device's may be off.
+  final left = number(field(raw, 'expiresInMs'));
+  final expiresAt = left == null
+      ? number(field(raw, 'expiresAt'))
+      : DateTime.now().millisecondsSinceEpoch + left;
   final rawStatus = text(field(raw, 'status'));
   final status = rawStatus ?? 'pending';
   final answeredBy = str(field(raw, 'answeredBy'));
