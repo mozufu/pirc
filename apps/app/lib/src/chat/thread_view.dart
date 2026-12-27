@@ -1185,6 +1185,10 @@ class _ThreadComposerState extends State<ThreadComposer>
       widget.controller ?? (_own ??= TextEditingController());
   final FocusNode _focus = FocusNode(debugLabel: 'thread-composer');
   bool _sending = false;
+
+  /// Runs for half a second after the button turned from Send into Stop: a tap
+  /// meant for Send does not stop (P82).
+  Timer? _stopGuard;
   bool _hasText = false;
   bool _hasContent = false;
   bool _showsExpand = false;
@@ -1278,11 +1282,18 @@ class _ThreadComposerState extends State<ThreadComposer>
     }
     final wasStop = old.stopping || old.onStop != null;
     final isStop = widget.stopping || widget.onStop != null;
-    if (wasStop != isStop) _syncIcons();
+    if (wasStop != isStop) {
+      _syncIcons();
+      _stopGuard?.cancel();
+      _stopGuard = isStop
+          ? Timer(const Duration(milliseconds: 500), () => _stopGuard = null)
+          : null;
+    }
   }
 
   @override
   void dispose() {
+    _stopGuard?.cancel();
     _arrow.dispose();
     _stop.dispose();
     _press.dispose();
@@ -1495,7 +1506,11 @@ class _ThreadComposerState extends State<ThreadComposer>
         showStop && !isStopping && widget.enabled && widget.onStop != null;
     final onPressed = sendMode
         ? (canSend ? _send : null)
-        : (canStop ? widget.onStop : null);
+        : (canStop
+              ? () {
+                  if (_stopGuard == null) widget.onStop?.call();
+                }
+              : null);
     final tooltip = isStopping
         ? l10n.replyStopping
         : showStop

@@ -373,6 +373,11 @@ void main() {
       isTrue,
     );
 
+    // The button takes no stop for half a second after it turned (P82).
+    await tester.tap(find.byKey(_button));
+    await tester.pump();
+    expect(stops, 0);
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.byKey(_button));
     await tester.pump();
     expect(stops, 1);
