@@ -1073,6 +1073,11 @@ pub(crate) async fn snapshot(node: Node, request: Request) -> ApiResult<Response
         agent = next_agent_settings(&node, &session, &branch);
     }
     let transcript_missing = crate::transcript::missing(&*node.db.lock(), &claimed)?;
+    let live = active
+        .as_ref()
+        .filter(|runner| runner.alive())
+        .map(|runner| runner.epoch());
+    let not_sent = crate::queued_messages::report(&node.db.lock(), &session_id, live)?;
     let mut body = json!({
         "session": session,
         "history": history,
@@ -1091,6 +1096,10 @@ pub(crate) async fn snapshot(node: Node, request: Request) -> ApiResult<Response
     });
     if let Some(file) = transcript_missing {
         body["transcriptMissing"] = json!(file.to_string_lossy());
+    }
+    // Only when there is something: an older client does not read it.
+    if let Some(not_sent) = not_sent {
+        body["notSent"] = not_sent;
     }
     Ok(Response::json(body))
 }
@@ -1323,6 +1332,11 @@ fn command_payload(value: &Value) -> ApiResult<CommandPayload> {
         "clear_queue" => CommandPayload::ClearQueue,
         "send_now" => CommandPayload::SendNow {
             queue: enumerated(map, "queue", &["steering", "followUp"])?,
+            index: integer(map, "index", 0)? as u64,
+            message: message()?,
+        },
+        "remove_queued" => CommandPayload::RemoveQueued {
+            queue: enumerated(map, "queue", &["steering", "followUp", "notSent"])?,
             index: integer(map, "index", 0)? as u64,
             message: message()?,
         },

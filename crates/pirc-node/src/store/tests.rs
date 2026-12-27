@@ -91,7 +91,10 @@ fn the_pot_gate_step_up_keeps_the_store() {
         connection
             .execute_batch(&format!(
                 "{}\nPRAGMA user_version = {POT_GATE_STEP_FROM};",
-                SCHEMA.replace(POT_GATE, "").replace(POT_BROWSER, "")
+                SCHEMA
+                    .replace(POT_GATE, "")
+                    .replace(POT_BROWSER, "")
+                    .replace(QUEUED_MESSAGES, "")
             ))
             .unwrap();
     }
@@ -126,7 +129,42 @@ fn the_pot_browser_step_up_keeps_the_store() {
         connection
             .execute_batch(&format!(
                 "{}\nPRAGMA user_version = {POT_BROWSER_STEP_FROM};",
-                SCHEMA.replace(POT_BROWSER, "")
+                SCHEMA.replace(POT_BROWSER, "").replace(QUEUED_MESSAGES, "")
+            ))
+            .unwrap();
+    }
+    let db = Db::open(&path).unwrap();
+    let version: i64 = db
+        .lock()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let tables = |db: &Db| -> Vec<String> {
+        let connection = db.lock();
+        let mut statement = connection
+            .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(tables(&db), tables(&Db::memory()));
+}
+
+/// A store from before queued messages were kept is stepped up in place to
+/// the same tables as a fresh one.
+#[test]
+fn the_queued_messages_step_up_keeps_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("node.sqlite");
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "{}\nPRAGMA user_version = {QUEUED_MESSAGES_STEP_FROM};",
+                SCHEMA.replace(QUEUED_MESSAGES, "")
             ))
             .unwrap();
     }
@@ -161,7 +199,10 @@ fn a_failed_pot_gate_step_up_leaves_the_store_as_it_was() {
         connection
             .execute_batch(&format!(
                 "{}\nCREATE TABLE pot_work_sessions (x TEXT);\nPRAGMA user_version = {POT_GATE_STEP_FROM};",
-                SCHEMA.replace(POT_GATE, "").replace(POT_BROWSER, "")
+                SCHEMA
+                    .replace(POT_GATE, "")
+                    .replace(POT_BROWSER, "")
+                    .replace(QUEUED_MESSAGES, "")
             ))
             .unwrap();
     }

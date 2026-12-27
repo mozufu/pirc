@@ -2885,3 +2885,140 @@ async fn an_agent_that_holds_something_is_kept() {
     assert!(!reaped_after_thirty_minutes(&f, idle_state(), terminal).await);
     f.node.close().await;
 }
+
+/// Sends a follow-up and lets the agent answer it with `reply`, after the
+/// queue it reports.
+async fn follow_up(
+    f: &Fixture,
+    lease_generation: i64,
+    runner: &Arc<Runner>,
+    lines: &mut mpsc::UnboundedReceiver<Outbound>,
+    command_id: &str,
+    message: &str,
+    reply: Value,
+) {
+    let payload = CommandPayload::FollowUp {
+        message: message.into(),
+        upload_ids: None,
+    };
+    receive(f, command_id, &payload);
+    let sending = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        let command_id = command_id.to_owned();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    &command_id,
+                    &payload,
+                    "alice",
+                    ("phone", lease_generation),
+                )
+                .await
+        })
+    };
+    let sent = next(lines).await;
+    assert_eq!(sent["type"], "follow_up");
+    // Kept before the agent has answered.
+    assert!(
+        not_sent_messages(f, None).contains(&message.to_owned()),
+        "not stored"
+    );
+    if reply["success"] == true {
+        runner
+            .handle_value(json!({ "type": "queue_update", "steering": [], "followUp": [message] }))
+            .unwrap();
+    }
+    answer(runner, &sent, reply);
+    sending.await.unwrap().unwrap();
+}
+
+/// The stored messages no runner of epoch `live` holds.
+fn not_sent_messages(f: &Fixture, live: Option<i64>) -> Vec<String> {
+    crate::queued_messages::not_sent(&f.node.db.lock(), &f.current, live)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.message)
+        .collect()
+}
+
+fn user_message(text: &str) -> Value {
+    json!({ "type": "message_end", "message": { "role": "user",
+        "content": [{ "type": "text", "text": text }] } })
+}
+
+#[tokio::test]
+async fn a_waiting_message_is_kept_until_it_is_in_the_conversation() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let ok = || json!({"success": true});
+    start_run(&f, &runner);
+    for (id, message) in [("a", "one"), ("b", "two"), ("c", "one")] {
+        follow_up(&f, lease.generation, &runner, &mut lines, id, message, ok()).await;
+    }
+    follow_up(
+        &f,
+        lease.generation,
+        &runner,
+        &mut lines,
+        "d",
+        "refused",
+        json!({"success": false, "error": "no"}),
+    )
+    .await;
+    // The runner that holds them is up: none of them is "not sent".
+    assert!(not_sent_messages(&f, Some(runner.epoch())).is_empty());
+    runner.handle_value(user_message("one")).unwrap();
+    assert_eq!(not_sent_messages(&f, None), ["two", "one"]);
+    // The runner is gone with the others still waiting.
+    runner.exit(Some(1), None);
+    assert_eq!(not_sent_messages(&f, None), ["two", "one"]);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_stop_hands_waiting_messages_back_and_keeps_none() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    start_run(&f, &runner);
+    let ok = json!({"success": true});
+    follow_up(&f, lease.generation, &runner, &mut lines, "a", "one", ok).await;
+    receive(&f, "stop", &CommandPayload::Stop);
+    let stop = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "stop",
+                    &CommandPayload::Stop,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let clear = next(&mut lines).await;
+    let cleared = json!({ "steering": [], "followUp": ["one"] });
+    answer(&runner, &clear, json!({"success": true, "data": cleared}));
+    let abort = next(&mut lines).await;
+    answer(&runner, &abort, json!({"success": true}));
+    stop.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    assert!(not_sent_messages(&f, None).is_empty());
+    f.node.close().await;
+}

@@ -12,3 +12,5 @@ INSERT INTO pot_work_sessions (session_id,trust,preset,updated_at)
 VALUES ('s1','external','standard',6);
 INSERT INTO pot_sessions (session_id,pot_id) VALUES ('s1','p');
 INSERT INTO kept_browser_pots (pot_id,user) VALUES ('p','alice');
+INSERT INTO queued_messages (command_id,session_id,runner_epoch,kind,sent,message,upload_ids,created_at)
+VALUES ('c1','s1',1,'follow_up','Run the tests','Run the tests','[]',7);

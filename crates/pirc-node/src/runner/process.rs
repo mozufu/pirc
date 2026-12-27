@@ -339,6 +339,43 @@ impl Runner {
         }
     }
 
+    /// Whether the agent reports `text` as waiting.
+    pub(super) fn queued(&self, text: &str) -> bool {
+        let inner = self.lock();
+        let queue = &inner.state.queue;
+        queue
+            .steering
+            .iter()
+            .chain(&queue.follow_up)
+            .any(|item| item.as_str() == Some(text))
+    }
+
+    /// Tell the clients what was not sent, as of now. With `gone`, this
+    /// runner is over, and nothing is said when there is nothing to say.
+    pub(super) fn publish_not_sent(&self, node: &Node, gone: bool) {
+        let live = node
+            .runners
+            .get(&self.session_id)
+            .filter(|runner| runner.alive() && !(gone && runner.epoch() == self.epoch))
+            .map(|runner| runner.epoch());
+        let report = crate::queued_messages::report(&node.db.lock(), &self.session_id, live);
+        match report {
+            Ok(None) if gone => {}
+            Ok(list) => self.publish(
+                "pi_event",
+                json!({ "type": "not_sent_update",
+                    "notSent": list.unwrap_or_else(|| json!([])) }),
+            ),
+            Err(error) => crate::log::error_event(
+                "queued_messages_unread",
+                "cannot read the messages that were not sent",
+            )
+            .id("nodeSession", &self.session_id)
+            .code(&error.code)
+            .emit(),
+        }
+    }
+
     pub(super) fn publish(&self, kind: &str, data: Value) {
         if let Some(node) = self.node() {
             node.events
@@ -977,6 +1014,7 @@ impl Runner {
                 node.runners.unhide_command_run(&self.session_id, run_id);
             }
             node.activity.notify_one();
+            self.publish_not_sent(&node, true);
             self.publish("runner_exit", json!({ "code": code, "signal": signal }));
             node.runners.exited(self);
         }
@@ -1123,6 +1161,12 @@ impl Runner {
             _ => {}
         }
         self.lock().state.reduce(&message);
+        if kind == "message_end"
+            && let Some(text) = user_text(&message)
+        {
+            crate::queued_messages::left_queue(&node.db.lock(), &self.session_id, self.epoch, text)
+                .map_err(thrown)?;
+        }
         self.bookkeeping(&node, &kind, &message).map_err(thrown)?;
         self.publish("pi_event", Value::Object(message));
         Ok(())
@@ -2071,3 +2115,15 @@ mod pot_gate_tests;
 #[cfg(test)]
 #[path = "log_tests.rs"]
 mod log_tests;
+
+/// The text of a user's message event: what the agent was given.
+fn user_text(event: &Map<String, Value>) -> Option<&str> {
+    let message = event.get("message")?;
+    if message.get("role")?.as_str()? != "user" {
+        return None;
+    }
+    let content = message.get("content")?;
+    content
+        .as_str()
+        .or_else(|| content.get(0)?.get("text")?.as_str())
+}

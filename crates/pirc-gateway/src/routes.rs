@@ -956,7 +956,7 @@ fn command_payload(mut payload: Map<String, Value>) -> Result<Map<String, Value>
 
 /// The command types a line may name (the node's `commandPayload` union):
 /// any other `type` is a text the caller chose.
-const COMMAND_TYPES: [&str; 12] = [
+const COMMAND_TYPES: [&str; 13] = [
     "prompt",
     "steer",
     "follow_up",
@@ -966,6 +966,7 @@ const COMMAND_TYPES: [&str; 12] = [
     "stop_transition",
     "clear_queue",
     "send_now",
+    "remove_queued",
     "set_model",
     "set_thinking",
     "set_approval_mode",

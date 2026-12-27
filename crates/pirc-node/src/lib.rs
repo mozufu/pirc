@@ -80,6 +80,7 @@ pub mod pot_gate;
 pub mod private_dir;
 pub mod process_hardening;
 mod process_journal;
+mod queued_messages;
 pub mod reader;
 pub mod recap;
 pub mod repo;

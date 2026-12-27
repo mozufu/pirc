@@ -53,7 +53,10 @@ fn a_synthetic_older_store_steps_up_through_the_fixture_harness() {
     let old = Connection::open_in_memory().unwrap();
     old.execute_batch(&format!(
         "{}\n{OLDEST_ROWS}\nPRAGMA user_version = {POT_GATE_STEP_FROM};",
-        SCHEMA.replace(POT_GATE, "").replace(POT_BROWSER, "")
+        SCHEMA
+            .replace(POT_GATE, "")
+            .replace(POT_BROWSER, "")
+            .replace(QUEUED_MESSAGES, "")
     ))
     .unwrap();
     let text = fixture::dump(&old).unwrap();

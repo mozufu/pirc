@@ -166,6 +166,14 @@ pub enum CommandPayload {
         index: u64,
         message: String,
     },
+    /// Take one message back without sending it: a waiting one, or one that
+    /// was not sent.
+    RemoveQueued {
+        /// `steering`, `followUp` or `notSent`.
+        queue: String,
+        index: u64,
+        message: String,
+    },
     SetModel {
         provider: String,
         model_id: String,
@@ -1083,6 +1091,12 @@ impl RunnerManager {
         if let Some(run) = &run_id {
             runner.trace_run_started(run, Some(command_id));
         }
+        let kept = keep_waiting(&node, &runner, session_id, command_id, payload, &rpc)?;
+        let text = kept.then(|| {
+            rpc.get("message")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
         let mut admission_wait = None;
         let slash_track = match (payload, run_id.as_deref()) {
             (CommandPayload::Prompt { message, .. }, Some(run_id))
@@ -1233,6 +1247,18 @@ impl RunnerManager {
                         )?;
                     }
                 }
+                if status == CommandStatus::Accepted {
+                    taken_from_queue(&node, &runner, session_id, payload, &response)?;
+                    // A command of a feature is handled, never queued.
+                    if let Some(Some(text)) = &text
+                        && slash_command_message(text)
+                        && !runner.queued(text)
+                    {
+                        crate::queued_messages::forget(&node.db.lock(), command_id)?;
+                    }
+                } else if kept && status == CommandStatus::Rejected {
+                    crate::queued_messages::forget(&node.db.lock(), command_id)?;
+                }
                 if status != CommandStatus::Accepted {
                     if let Some(prompt_id) = &sent_prompt_id {
                         runner.lock().command_prompts.remove(prompt_id);
@@ -1267,6 +1293,10 @@ impl RunnerManager {
                 {
                     let db = node.db.lock();
                     db.update_command(command_id, status, None, Some(&message))?;
+                    // Refused: the sender still has it.
+                    if kept && status == CommandStatus::Rejected {
+                        crate::queued_messages::forget(&db, command_id)?;
+                    }
                 }
                 if let Some(prompt_id) = &sent_prompt_id {
                     runner.lock().command_prompts.remove(prompt_id);
@@ -1805,6 +1835,78 @@ fn slash_command_message(message: &str) -> bool {
     chars.next() == Some('/') && chars.next().is_some_and(|c| c.is_ascii_alphabetic())
 }
 
+/// The `queue` of a `remove_queued` command that names a message no runner
+/// holds any more.
+const NOT_SENT: &str = "notSent";
+
+/// The row of a message that may wait in the agent's queue.
+fn keep_waiting(
+    node: &Node,
+    runner: &Runner,
+    session_id: &str,
+    command_id: &str,
+    payload: &CommandPayload,
+    rpc: &Map<String, Value>,
+) -> ApiResult<bool> {
+    let (kind, message, upload_ids) = match payload {
+        CommandPayload::Steer {
+            message,
+            upload_ids,
+        } => ("steer", message, upload_ids),
+        CommandPayload::FollowUp {
+            message,
+            upload_ids,
+        } => ("follow_up", message, upload_ids),
+        _ => return Ok(false),
+    };
+    crate::queued_messages::store(
+        &node.db.lock(),
+        &crate::queued_messages::Waiting {
+            command_id,
+            session_id,
+            epoch: runner.epoch(),
+            kind,
+            sent: rpc
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or(message),
+            message,
+            upload_ids: upload_ids.as_deref().unwrap_or_default(),
+        },
+    )?;
+    Ok(true)
+}
+
+/// The messages an accepted command took out of the agent's queue without
+/// sending them.
+fn taken_from_queue(
+    node: &Node,
+    runner: &Runner,
+    session_id: &str,
+    payload: &CommandPayload,
+    response: &Map<String, Value>,
+) -> ApiResult<()> {
+    let data = response.get("data");
+    let db = node.db.lock();
+    match payload {
+        CommandPayload::Stop => {
+            if let Some(cleared) = data.and_then(|data| data.get("cleared")) {
+                crate::queued_messages::cleared(&db, session_id, runner.epoch(), cleared)?;
+            }
+        }
+        CommandPayload::ClearQueue => {
+            if let Some(cleared) = data {
+                crate::queued_messages::cleared(&db, session_id, runner.epoch(), cleared)?;
+            }
+        }
+        CommandPayload::RemoveQueued { queue, message, .. } if queue != NOT_SENT => {
+            crate::queued_messages::left_queue(&db, session_id, runner.epoch(), message)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// The RPC command of a payload, and the run a prompt opens.
 fn build_rpc(
     node: &Node,
@@ -1893,6 +1995,29 @@ fn build_rpc(
             rpc.insert("queue".into(), json!(queue));
             rpc.insert("index".into(), json!(index));
             rpc.insert("message".into(), json!(message));
+        }
+        CommandPayload::RemoveQueued {
+            queue,
+            index,
+            message,
+        } => {
+            if queue == NOT_SENT {
+                // Already gone is what was asked for.
+                crate::queued_messages::discard(
+                    &node.db.lock(),
+                    session_id,
+                    Some(runner.epoch()),
+                    *index,
+                    message,
+                )?;
+                runner.publish_not_sent(node, false);
+                rpc.insert("type".into(), json!("get_state"));
+            } else {
+                rpc.insert("type".into(), json!("remove_queued"));
+                rpc.insert("queue".into(), json!(queue));
+                rpc.insert("index".into(), json!(index));
+                rpc.insert("message".into(), json!(message));
+            }
         }
         CommandPayload::StopTransition { .. } => {
             return Err(Failure::Api(ApiError::invalid_input()));
