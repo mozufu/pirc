@@ -2850,7 +2850,10 @@ impl Agent {
                 .position(|(entry_id, _)| *entry_id == id)
                 .unwrap_or(entries.len()),
         };
-        let history: Vec<&Message> = entries[..end].iter().map(|(_, m)| m.as_ref()).collect();
+        let marked = pirc_protocol::mark_stopped_replies(
+            entries[..end].iter().map(|(_, message)| message.as_ref()),
+        );
+        let history: Vec<&Message> = marked.iter().map(AsRef::as_ref).collect();
         pirc_agent_loop::history::project_borrowed(&history, now_ms())
             .into_iter()
             .map(std::borrow::Cow::into_owned)

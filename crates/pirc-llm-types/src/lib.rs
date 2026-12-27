@@ -13,6 +13,8 @@
 //! the serialization contract. `serde_json/preserve_order` is enabled directly by
 //! this crate's dependency, including for consumers outside the pirc workspace.
 
+use std::borrow::Cow;
+
 mod cost;
 mod inference;
 mod models;
@@ -40,4 +42,59 @@ mod opaque {
     pub fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
         Value::deserialize(deserializer).map(Some)
     }
+}
+
+/// What the request says after an answer the user stopped part way through.
+pub const STOPPED_REPLY_NOTE: &str = "[The user stopped your previous answer part way through.]";
+
+/// The history as a model is to see it when answers were stopped. Routes
+/// leave out an aborted reply, whole or in part, while the user still sees
+/// what it had said: its text is sent as a reply of its own, followed by a
+/// note that it was stopped. Its reasoning and tool calls are unfinished and
+/// stay out.
+pub fn mark_stopped_replies<'a>(
+    messages: impl IntoIterator<Item = &'a Message>,
+) -> Vec<Cow<'a, Message>> {
+    let mut out = Vec::new();
+    let mut messages = messages.into_iter().peekable();
+    while let Some(message) = messages.next() {
+        // A reply interrupted by a message sent now has its own note, with
+        // the text in it.
+        let noted = matches!(messages.peek(),
+            Some(Message::Custom { custom_type, .. }) if custom_type == "interrupted");
+        match message {
+            Message::Assistant(reply)
+                if reply.stop_reason == StopReason::Aborted
+                    && !noted
+                    && reply.content.iter().any(|part| {
+                        matches!(part,
+                        AssistantContent::Text { text, .. } if !text.trim().is_empty())
+                    }) =>
+            {
+                let mut reply = reply.clone();
+                reply.content.retain_mut(|part| match part {
+                    AssistantContent::Text {
+                        text,
+                        text_signature,
+                    } => {
+                        *text_signature = None;
+                        !text.trim().is_empty()
+                    }
+                    _ => false,
+                });
+                reply.stop_reason = StopReason::Stop;
+                let timestamp = reply.timestamp;
+                out.push(Cow::Owned(Message::Assistant(reply)));
+                out.push(Cow::Owned(Message::Custom {
+                    custom_type: "stopped-reply".to_owned(),
+                    content: STOPPED_REPLY_NOTE.to_owned(),
+                    display: false,
+                    details: None,
+                    timestamp,
+                }));
+            }
+            message => out.push(Cow::Borrowed(message)),
+        }
+    }
+    out
 }

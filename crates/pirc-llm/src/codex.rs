@@ -872,4 +872,17 @@ mod tests {
         let events = parser.push("data: \"\u{e9}\"\n\n".as_bytes().split_at(8).0);
         assert!(events.is_empty());
     }
+
+    #[test]
+    fn the_request_keeps_the_text_of_a_stopped_answer() {
+        let endpoint = crate::runtime::ResolvedEndpoint::new(
+            pirc_llm_types::ModelApi::OpenaiCodexResponses,
+            "openai-codex",
+            "http://localhost/v1",
+        );
+        let model = crate::runtime::ResolvedModel::new("test", 1024);
+        let pi = PiModel::new(&StreamRequest::new("openai-codex", &endpoint, &model));
+        let history = crate::pi::stopped_history(&pi);
+        crate::pi::assert_keeps_stopped_text(&convert_messages(&pi, None, &history).unwrap());
+    }
 }

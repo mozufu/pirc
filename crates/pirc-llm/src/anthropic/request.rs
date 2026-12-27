@@ -635,4 +635,21 @@ mod tests {
         assert!(!Compat::resolve(&model).eager_tool_input_streaming);
         assert!(Compat::resolve(&model).long_cache_retention);
     }
+
+    #[test]
+    fn the_request_keeps_the_text_of_a_stopped_answer() {
+        let endpoint = crate::runtime::ResolvedEndpoint::new(
+            pirc_llm_types::ModelApi::AnthropicMessages,
+            "anthropic",
+            "http://localhost/v1",
+        );
+        let model = crate::runtime::ResolvedModel::new("test", 1024);
+        let pi = PiModel::new(&crate::runtime::RunRequest::new(
+            "anthropic",
+            &endpoint,
+            &model,
+        ));
+        let history = crate::pi::stopped_history(&pi);
+        crate::pi::assert_keeps_stopped_text(&convert_messages(&history, &pi, &Value::Null));
+    }
 }

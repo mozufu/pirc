@@ -392,4 +392,17 @@ mod tests {
         let compat = Compat::new(&Map::new());
         assert!(compat.send_session_id_header && compat.long_cache_retention);
     }
+
+    #[test]
+    fn the_request_keeps_the_text_of_a_stopped_answer() {
+        let endpoint = crate::runtime::ResolvedEndpoint::new(
+            pirc_llm_types::ModelApi::OpenaiResponses,
+            "openai",
+            "http://localhost/v1",
+        );
+        let model = crate::runtime::ResolvedModel::new("test", 1024);
+        let pi = PiModel::new(&StreamRequest::new("openai", &endpoint, &model));
+        let history = crate::pi::stopped_history(&pi);
+        crate::pi::assert_keeps_stopped_text(&convert_messages(&pi, None, &history).unwrap());
+    }
 }

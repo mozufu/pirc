@@ -440,6 +440,41 @@ mod shared {
         result
     }
 
+    /// A question, an answer the user stopped and the next question, as a
+    /// route gets them.
+    #[cfg(test)]
+    pub(crate) fn stopped_history(model: &PiModel) -> Vec<PiMessage> {
+        let user = |text: &str| Message::User {
+            content: UserContent::Text(text.to_owned()),
+            timestamp: 1,
+        };
+        let reply = serde_json::from_value(serde_json::json!({
+            "role": "assistant", "content": [
+                { "type": "thinking", "thinking": "unfinished" },
+                { "type": "text", "text": "The first half" }
+            ],
+            "api": model.api, "provider": model.provider, "model": model.id,
+            "usage": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0,
+                "totalTokens": 0, "cost": { "input": 0.0, "output": 0.0,
+                "cacheRead": 0.0, "cacheWrite": 0.0, "total": 0.0 } },
+            "stopReason": "aborted", "timestamp": 2
+        }))
+        .unwrap();
+        pirc_llm_types::mark_stopped_replies(&[user("go"), reply, user("and now?")])
+            .iter()
+            .map(|message| history_message(message, &model.provider, model))
+            .collect()
+    }
+
+    /// The request carries the stopped text and says it was stopped.
+    #[cfg(test)]
+    pub(crate) fn assert_keeps_stopped_text(sent: &[Value]) {
+        let sent = serde_json::to_string(sent).unwrap();
+        assert!(sent.contains("The first half"), "{sent}");
+        assert!(sent.contains(pirc_llm_types::STOPPED_REPLY_NOTE), "{sent}");
+        assert!(!sent.contains("unfinished"), "{sent}");
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;

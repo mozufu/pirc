@@ -8,7 +8,7 @@ use crate::models::ThinkingLevel;
 // Keep the legacy imports as aliases of the reusable leaf DTOs.
 pub use pirc_llm_types::{
     AssistantContent, AssistantDelta, AssistantMessage, InferenceErrorCode, Message, StopReason,
-    ToolChoice, ToolSpec, Usage, UserBlock, UserContent,
+    ToolChoice, ToolSpec, Usage, UserBlock, UserContent, mark_stopped_replies,
 };
 
 /// Wire limits (`inference-wire.ts`), shared by the agent (client), the
