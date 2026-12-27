@@ -13,9 +13,10 @@
 //! - `POST /api/sessions/{id}/checks` `{ runId? }`: check again, for the latest
 //!   run of the session when it succeeded. No new agent run.
 //! - `run.verification` in `GET /api/sessions/{id}/snapshot`, for a run that
-//!   `succeeded` and has a round (or whose host has no checks), in a compact
-//!   form without output tails. Absent means `unverified` (nothing declared, or
-//!   nothing ran yet) for a succeeded run, and "not applicable" for any other.
+//!   `succeeded` and has a round, in a compact form without output tails.
+//!   With checks declared and no round it says why (`not_checked`, or
+//!   `host_unsupported`). Absent means `unverified` (nothing declared) for a
+//!   succeeded run, and "not applicable" for any other.
 //!
 //! A change reaches the app as a `run_checks_round` session event and the
 //! `runChecks` hint (`{ type: "run_checks_changed", sessionId }`); the app reads
@@ -442,7 +443,10 @@ async fn begin(
         Ok(response) if response.status == 202 => return Ok(Some(round)),
         Ok(response) if response.status == 409 => reason::REFUSED,
         Ok(_) => reason::NOT_RUN,
+        // The node may have the request and only its answer was lost: these
+        // two give way to a report of the round.
         Err(error) if error.status == 503 => reason::NODE_OFFLINE,
+        Err(error) if !error.is_not_sent() => reason::NO_ANSWER,
         Err(_) => reason::NOT_RUN,
     };
     let ended = end(app, &round.id, &Ending::unknown(refusal));
@@ -624,20 +628,22 @@ pub async fn attach(app: &AppState, session: &Session, body: &mut Map<String, Va
     };
     let verification = match (round, settings) {
         (Ok(Some(round)), _) => round.to_json(false),
-        // No round, checks declared, and a host that cannot run them: say so,
-        // rather than leave a run that was never checked to look the same as
-        // one with nothing declared.
+        // No round although checks are declared: say why, rather than leave a
+        // run that was never checked to look the same as one with nothing
+        // declared.
         (Ok(None), Ok(settings)) if !settings.checks.is_empty() => {
             let (Some(node_id), Some(owner)) = (&session.node_id, &session.owner_user) else {
                 return;
             };
-            if !matches!(probe(app, node_id, owner).await, Probe::Unsupported) {
-                return;
-            }
+            let (outcome, why) = match probe(app, node_id, owner).await {
+                Probe::Unsupported => (Outcome::Unknown, reason::HOST_UNSUPPORTED),
+                Probe::Supported => (Outcome::Unverified, reason::NOT_CHECKED),
+                Probe::Unreachable => return,
+            };
             json!({
                 "runId": id,
-                "outcome": Outcome::Unknown.as_str(),
-                "reason": reason::HOST_UNSUPPORTED,
+                "outcome": outcome.as_str(),
+                "reason": why,
                 "checks": settings.checks,
                 "results": [],
             })

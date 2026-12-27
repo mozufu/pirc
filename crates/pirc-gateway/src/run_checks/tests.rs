@@ -1010,6 +1010,64 @@ async fn results_from_a_workspace_that_changed_verify_nothing() {
     assert_eq!(verification["reason"], reason::WORKSPACE_CHANGED);
 }
 
+#[tokio::test]
+async fn a_run_that_settles_unseen_by_activity_still_gets_its_round() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    start(&host.app);
+    let mut event = serde_json::Map::new();
+    event.insert("type".into(), json!("pi_event"));
+    event.insert("data".into(), json!({ "type": "agent_settled" }));
+    host.app.on_node_event("node", "r1", event);
+    for _ in 0..200 {
+        if !host.started().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(host.started().len(), 1);
+}
+
+#[tokio::test]
+async fn a_succeeded_run_without_a_round_says_the_checks_have_not_run() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    let verification = host.snapshot().await["run"]["verification"].clone();
+    assert_eq!(verification["outcome"], "unverified");
+    assert_eq!(verification["reason"], reason::NOT_CHECKED);
+}
+
+#[tokio::test]
+async fn a_round_whose_acceptance_was_lost_still_takes_its_report() {
+    let host = host();
+    let check = spec("Tests", "cargo test");
+    host.declare(std::slice::from_ref(&check));
+    host.node.lock().unwrap().start = None;
+    let round = begin_automatic(&host).await.unwrap();
+    assert_eq!(round.outcome, Outcome::Unknown);
+    host.report(&report(
+        &json!({ "roundId": round.id, "runId": "run-1" }),
+        vec![passed(&check)],
+    ));
+    assert_eq!(
+        host.snapshot().await["run"]["verification"]["outcome"],
+        "verified"
+    );
+}
+
+#[tokio::test]
+async fn an_automatic_round_does_not_hide_one_the_owner_asked_for() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    assert_eq!(host.again(json!({})).await.0, 202);
+    host.node.lock().unwrap().start = Some(409);
+    assert!(begin_automatic(&host).await.is_none());
+    assert_eq!(
+        host.snapshot().await["run"]["verification"]["outcome"],
+        "checking"
+    );
+}
+
 // ---- a round the session replaced or stopped --------------------------------
 
 fn stopped(round: &Value, why: pirc_protocol::run_checks::Cancelled) -> Report {

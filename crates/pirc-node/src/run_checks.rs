@@ -22,8 +22,9 @@
 //! The round's end is a session event of kind
 //! [`pirc_protocol::run_checks::EVENT`] with a
 //! [`pirc_protocol::run_checks::Report`]: an ordinary `event` frame, so the link
-//! protocol is unchanged. A node that lost its link while the checks ran
-//! reports to nobody; the Gateway then treats the round as unknown.
+//! protocol is unchanged. Events are not replayed after a reconnect, so the
+//! node sends each session's last report again when it registers; the Gateway
+//! takes it for a round it gave up on and ignores it otherwise.
 
 use pirc_protocol::run_checks::{
     Cancelled, CheckResult, CheckSpec, EVENT, MAX_CHECKS, Report, VERSION, valid_timeout, validate,
@@ -97,12 +98,9 @@ pub async fn start(node: Node, request: Request) -> ApiResult<Response> {
             .lock()
             .get_session(&session_id)
             .map_or(session.runner_epoch, |row| row.runner_epoch);
-        node.events.publish(
-            &session_id,
-            epoch,
-            EVENT,
-            serde_json::to_value(&report).unwrap_or(Value::Null),
-        );
+        let report = serde_json::to_value(&report).unwrap_or(Value::Null);
+        node.runners.keep_report(&session_id, report.clone());
+        node.events.publish(&session_id, epoch, EVENT, report);
     });
     Ok(Response::status(
         202,

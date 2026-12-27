@@ -516,6 +516,7 @@ String? _checkReasonText(CheckReason? reason, AppLocalizations l10n) =>
       CheckReason.superseded => l10n.chatChecksReasonSuperseded,
       CheckReason.stopped => l10n.chatChecksReasonStopped,
       CheckReason.workspaceChanged => l10n.chatChecksReasonWorkspaceChanged,
+      CheckReason.notChecked => l10n.chatChecksReasonNotChecked,
       CheckReason.other => l10n.chatChecksReasonOther,
       null => null,
     };

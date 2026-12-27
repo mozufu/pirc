@@ -15,6 +15,7 @@
 //! | `request` | `router.handle` in a task, then send `response` |
 //! | `terminal_open`/`terminal_input`/`terminal_close` | `streams.open`/`input`/`close` (panels) |
 //! | `agent_response` | `agent_gateway.receive(...)` (runner) |
+//! | `registered` | also: the last round report of each session again |
 //! | `memory_mirror_ack` | `mirror.receive(ledger_key, watermark)` (panels) |
 //! | socket closed | [`LinkSender::close`], `agent_gateway.disconnect()`, `mirror.disconnect()`, `inference.disconnect()`, `streams.close_all()`; keep the last mode catalog in memory, reconnect in 3 s |
 //!
@@ -1496,6 +1497,7 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             node.reader.connect();
             node.mirror.connect(mirrors.unwrap_or_default());
             send_activity(node);
+            send_kept_reports(node);
             let providers: Vec<String> = models.providers.keys().cloned().collect();
             node.models.set(models, node.models.inference());
             crate::log::info_event(
@@ -1883,6 +1885,16 @@ fn activity(node: &Node) -> crate::error::ApiResult<Vec<SessionActivity>> {
         }
     }
     Ok(sessions)
+}
+
+/// The round reports the Gateway may have missed while the link was down.
+fn send_kept_reports(node: &Node) {
+    for (session_id, report) in node.runners.kept_reports() {
+        let mut event = serde_json::Map::new();
+        event.insert("type".into(), pirc_protocol::run_checks::EVENT.into());
+        event.insert("data".into(), report);
+        node.link.send(&NodeMessage::Event { session_id, event });
+    }
 }
 
 fn send_activity(node: &Node) {
@@ -2442,6 +2454,27 @@ mod tests {
         assert!(
             gateway_message(end(json!({ "ok": { "facts": [], "links": [], "x": 1 } }))).is_none()
         );
+    }
+
+    /// A round that ended while the link was down is told again.
+    #[tokio::test]
+    async fn registering_sends_each_sessions_last_round_report_again() {
+        let (_dir, node) = crate::app::tests::workspace_test_node().await;
+        node.runners
+            .keep_report("s1", serde_json::json!({ "roundId": "old" }));
+        node.runners
+            .keep_report("s1", serde_json::json!({ "roundId": "chk_1" }));
+        let mut queue = node.link.open();
+        node.link.set_registered(queue.id);
+        send_kept_reports(&node);
+        let sent = queue.recv().await.unwrap();
+        let NodeMessage::Event { session_id, event } = serde_json::from_str(&sent).unwrap() else {
+            panic!("an event was expected: {sent}");
+        };
+        assert_eq!(session_id, "s1");
+        assert_eq!(event["type"], pirc_protocol::run_checks::EVENT);
+        assert_eq!(event["data"]["roundId"], "chk_1");
+        node.close().await;
     }
 
     #[tokio::test]

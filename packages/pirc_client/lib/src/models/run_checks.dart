@@ -81,6 +81,10 @@ enum CheckReason {
   /// outcome is [CheckOutcome.unverified] although there are results.
   workspaceChanged,
 
+  /// Checks are declared and none ran for this run: the outcome is
+  /// [CheckOutcome.unverified] and there is no round.
+  notChecked,
+
   /// A code from a newer Gateway.
   other;
 
@@ -96,6 +100,7 @@ enum CheckReason {
     'superseded' => superseded,
     'stopped' => stopped,
     'workspace_changed' => workspaceChanged,
+    'not_checked' => notChecked,
     _ => other,
   };
 }

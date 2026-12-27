@@ -67,6 +67,9 @@ pub mod reason {
     pub const SUPERSEDED: &str = "superseded";
     /// The session was stopped, and the round with it.
     pub const STOPPED: &str = "stopped";
+    /// Checks are declared and no round was made for the run (the link to
+    /// its node was down when it ended, or they were declared later).
+    pub const NOT_CHECKED: &str = "not_checked";
     /// Another conversation wrote in the workspace while the checks ran.
     pub const WORKSPACE_CHANGED: &str = "workspace_changed";
 }

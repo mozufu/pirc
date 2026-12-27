@@ -155,6 +155,7 @@ String? runCheckReasonLabel(AppLocalizations l10n, CheckReason? reason) =>
       CheckReason.superseded => l10n.runChecksReasonSuperseded,
       CheckReason.stopped => l10n.runChecksReasonStopped,
       CheckReason.workspaceChanged => l10n.runChecksReasonWorkspaceChanged,
+      CheckReason.notChecked => l10n.runChecksReasonNotChecked,
       CheckReason.other => l10n.runChecksReasonOther,
     };
 

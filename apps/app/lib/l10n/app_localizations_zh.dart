@@ -3302,6 +3302,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatChecksReasonWorkspaceChanged => '檢查期間檔案有變動';
 
   @override
+  String get chatChecksReasonNotChecked => '尚未執行檢查';
+
+  @override
   String get chatChecksReasonOther => '無法確認檢查狀態';
 
   @override
@@ -3425,6 +3428,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get runChecksReasonWorkspaceChanged => '檢查期間工作區的檔案有變動。';
+
+  @override
+  String get runChecksReasonNotChecked => '這次執行尚未進行檢查。';
 
   @override
   String get runChecksReasonOther => '檢查結果未知。';

@@ -3445,6 +3445,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Files changed while the checks ran';
 
   @override
+  String get chatChecksReasonNotChecked => 'Checks have not run';
+
+  @override
   String get chatChecksReasonOther => 'The check result could not be confirmed';
 
   @override
@@ -3576,6 +3579,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get runChecksReasonWorkspaceChanged =>
       'Files in the workspace changed while checking.';
+
+  @override
+  String get runChecksReasonNotChecked => 'Checks have not run for this run.';
 
   @override
   String get runChecksReasonOther => 'The check result is unknown.';

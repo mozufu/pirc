@@ -240,8 +240,9 @@ impl Round {
     }
 }
 
-/// Open a round for a run: `None` when the run's automatic round was made
-/// already (a run's automatic round is made once). The rounds past
+/// Open a round for a run: `None` for an automatic round when the run has a
+/// round already, so that one made (and perhaps refused by the busy node)
+/// after the owner asked does not hide theirs. The rounds past
 /// [`ROUNDS_KEPT`] of the session are dropped.
 pub fn open_round(
     conn: &Connection,
@@ -254,7 +255,7 @@ pub fn open_round(
     atomic(conn, |conn| {
         if trigger == Trigger::RunEnded {
             let made: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM run_check_rounds WHERE session_id=?1 AND run_id=?2 AND trigger='run_ended')",
+                "SELECT EXISTS(SELECT 1 FROM run_check_rounds WHERE session_id=?1 AND run_id=?2)",
                 params![session_id, run_id],
                 |row| row.get(0),
             )?;
@@ -326,7 +327,7 @@ impl Ending {
 }
 
 /// End a round that is `checking`, or `unknown` because its result was lost
-/// (`node_lost`, `no_answer` or `gateway_restarted`: a report that came after
+/// (`node_offline`, `node_lost`, `no_answer` or `gateway_restarted`: a report that came after
 /// the round was given up on is still what that round returned). A round that has
 /// a real outcome, or that was stopped, is never changed. The new state of
 /// the round, or `None`.
@@ -344,7 +345,7 @@ pub fn finish_round(
     let changed = conn.execute(
         "UPDATE run_check_rounds SET outcome=?2, reason=?3, results_json=?4, finished_at=?5
          WHERE id=?1 AND (outcome='checking'
-           OR (outcome='unknown' AND reason IN ('node_lost','no_answer','gateway_restarted')))",
+           OR (outcome='unknown' AND reason IN ('node_offline','node_lost','no_answer','gateway_restarted')))",
         params![id, ending.outcome.as_str(), ending.reason, results, now],
     )?;
     if changed == 0 {

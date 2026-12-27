@@ -251,6 +251,9 @@ fn basename(text: &str) -> &str {
         .unwrap_or_default()
 }
 
+/// How long a round's report is sent again after a reconnect.
+const REPORTS_KEPT: Duration = Duration::from_secs(60 * 60);
+
 type Starting = watch::Receiver<Option<ApiResult<Arc<Runner>>>>;
 
 #[derive(Default)]
@@ -262,6 +265,9 @@ struct Managed {
     /// Sessions with a round of verification checks under way: one at a
     /// time for each (P79).
     checking: HashMap<String, Checking>,
+    /// Each session's last round report: sent again when the link comes back,
+    /// for the Gateway may have missed it.
+    reports: HashMap<String, (std::time::Instant, Value)>,
     /// Exact `(session id, run id)` pairs of queued slash-command prompts,
     /// not agent work: activity omits them and they settle without checks.
     command_runs: HashSet<(String, String)>,
@@ -404,6 +410,26 @@ impl RunnerManager {
                 })
             }
         }
+    }
+
+    pub(crate) fn keep_report(&self, session_id: &str, report: Value) {
+        let mut state = self.lock();
+        state
+            .reports
+            .retain(|_, (at, _)| at.elapsed() < REPORTS_KEPT);
+        state
+            .reports
+            .insert(session_id.to_owned(), (std::time::Instant::now(), report));
+    }
+
+    /// The reports of the last [`REPORTS_KEPT`], by session.
+    pub(crate) fn kept_reports(&self) -> Vec<(String, Value)> {
+        self.lock()
+            .reports
+            .iter()
+            .filter(|(_, (at, _))| at.elapsed() < REPORTS_KEPT)
+            .map(|(session, (_, report))| (session.clone(), report.clone()))
+            .collect()
     }
 
     /// Why the session's round of checks was stopped, if it was.

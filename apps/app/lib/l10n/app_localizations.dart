@@ -6092,6 +6092,12 @@ abstract class AppLocalizations {
   /// **'Files changed while the checks ran'**
   String get chatChecksReasonWorkspaceChanged;
 
+  /// No description provided for @chatChecksReasonNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks have not run'**
+  String get chatChecksReasonNotChecked;
+
   /// No description provided for @chatChecksReasonOther.
   ///
   /// In en, this message translates to:
@@ -6313,6 +6319,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Files in the workspace changed while checking.'**
   String get runChecksReasonWorkspaceChanged;
+
+  /// No description provided for @runChecksReasonNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks have not run for this run.'**
+  String get runChecksReasonNotChecked;
 
   /// No description provided for @runChecksReasonOther.
   ///

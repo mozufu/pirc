@@ -278,6 +278,17 @@ impl App {
                 json!({ "sessionId": session_id }),
             );
         } else if let Some(kind) = kind {
+            // A run too short for an activity report to show it still gets its
+            // round of checks; the round is made once, whoever asks first.
+            if kind == "pi_event"
+                && data
+                    .as_ref()
+                    .and_then(|data| data.get("type"))
+                    .and_then(Value::as_str)
+                    == Some("agent_settled")
+            {
+                crate::run_checks::run_ended(self, &session_id);
+            }
             // An absent `data` stays absent, as `undefined` did.
             self.events
                 .publish_optional(&session_id, session.runner_epoch, kind, data);
