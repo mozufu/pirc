@@ -750,9 +750,21 @@ impl Runner {
         self.cancel_sandbox_requests();
         let mut exited = self.exited.subscribe();
         if !self.lock().closed {
-            let mut abort = Map::new();
-            abort.insert("type".into(), json!("abort"));
-            let _ = tokio::time::timeout(grace, self.request(abort)).await;
+            // A Node that is stopping ends the run like a Stop by the user:
+            // a waiting message must not start a run of its own behind the
+            // abort.
+            let closing = self.node().is_some_and(|node| node.closing());
+            let _ = tokio::time::timeout(grace, async {
+                if closing {
+                    let mut clear = Map::new();
+                    clear.insert("type".into(), json!("clear_queue"));
+                    let _ = self.request(clear).await;
+                }
+                let mut abort = Map::new();
+                abort.insert("type".into(), json!("abort"));
+                self.request(abort).await
+            })
+            .await;
             if !self.lock().closed {
                 self.kill(Signal::SIGTERM);
             }

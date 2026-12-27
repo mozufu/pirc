@@ -232,3 +232,23 @@ async fn words_shown_before_an_orderly_stop_are_kept() {
     let seen = f.seen("orderly stop in a reply, words").await;
     assert!(seen.replies.contains(SHOWN), "{seen:?}");
 }
+
+/// A waiting message neither runs behind the stop nor turns the cut run into a
+/// successful one.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_with_a_queued_message_ended_by_an_orderly_stop_is_interrupted() {
+    for queue in ["steer", "follow_up"] {
+        let mut f = fixture!();
+        f.working().await;
+        f.command(json!({ "type": queue, "message": "And then this" }))
+            .await;
+        f.cluster.restart_node(false).await;
+        let seen = f.seen(queue).await;
+        assert_eq!(seen.status, "interrupted", "{seen:?}");
+        assert!(
+            !seen.replies.contains("All of the work is done"),
+            "{seen:?}"
+        );
+    }
+}
