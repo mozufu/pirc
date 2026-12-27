@@ -155,6 +155,8 @@ pub fn capability_meta(name: &str) -> Meta {
         "create_goal" | "update_goal" => write("planning", &["write"]),
         "recall" | "history_search" | "history_read" => agent_data(read("memory", &["read"])),
         "memory_search" => agent_data(read("memory", &["read", "external"])),
+        // What another session, a schedule's run or a calendar entry says.
+        "observe_read" | "work_status" => agent_data(FALLBACK),
         "memory_note" => write("memory", &["write"]),
         "memory_propose_user" => meta(
             "memory",

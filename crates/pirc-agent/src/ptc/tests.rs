@@ -582,7 +582,9 @@ fn renders_what_the_model_sees_of_a_report() {
             && !registry::capability_meta("bash").untrusted
     );
     assert!(!registry::capability_meta("read").agent_data);
-    assert!(registry::capability_meta("board_read").agent_data);
+    for name in ["board_read", "observe_read", "work_status"] {
+        assert!(registry::capability_meta(name).agent_data, "{name}");
+    }
     // A pot's page digest is web content like the page itself: a script
     // that returns it is fenced.
     let web_read = registry::capability_meta("web_read");
