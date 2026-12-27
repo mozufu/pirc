@@ -779,6 +779,7 @@ pub fn required(name: &str) -> Result<String, String> {
 
 /// Run an adapter's `body` on its single-threaded runtime.
 pub fn run_process(body: impl Future<Output = Result<(), String>>) -> ExitCode {
+    crate::orphan::watch();
     // The RPC pipes and what the program inherits from here are not for the
     // tools in this sandbox.
     #[cfg(target_os = "linux")]

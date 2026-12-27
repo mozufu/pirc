@@ -396,6 +396,7 @@ async fn shutdown(agent: &Rc<Agent>, ui: &RpcUi, channels: &NodeChannels) {
 
 /// Run one session agent; `args` follow `agent`.
 pub fn run_agent(args: Vec<String>) -> ExitCode {
+    crate::orphan::watch();
     // Tool subprocesses share this uid and PID namespace. Protect the RPC
     // pipes and in-memory transport credentials before reading configure.
     #[cfg(target_os = "linux")]

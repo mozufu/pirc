@@ -64,6 +64,7 @@ pub mod external;
 pub mod grants;
 mod host_commands;
 pub mod inference;
+mod leftovers;
 pub mod link;
 pub mod log;
 pub mod machine;

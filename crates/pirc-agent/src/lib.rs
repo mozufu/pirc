@@ -30,6 +30,7 @@ pub mod hooks;
 pub mod host;
 pub mod journal;
 pub mod messages;
+mod orphan;
 pub mod ptc;
 pub mod redact;
 pub mod remote;

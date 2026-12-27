@@ -276,6 +276,8 @@ impl Services {
         if legacy != config.database_path {
             crate::store::refuse_earlier_database(&legacy)?;
         }
+        // Under the state lock: no other Node's processes are noted here.
+        crate::leftovers::end(&config.state_dir);
         let db = Db::open(&config.database_path)?;
         let archive = {
             let connection = db.lock();

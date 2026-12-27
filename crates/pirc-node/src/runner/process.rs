@@ -1466,6 +1466,7 @@ fn spawn_child(
     drop(db);
     if let Some(pid) = child.id() {
         prepared.process_spawned(pid);
+        crate::leftovers::note(&node.config.state_dir, pid);
     }
     Ok((child, epoch, launch))
 }
@@ -1803,7 +1804,11 @@ async fn wait_exit(
     mut errors: Option<tokio::task::JoinHandle<()>>,
 ) {
     use std::os::unix::process::ExitStatusExt;
+    let pid = child.id();
     let status = child.wait().await;
+    if let (Some(node), Some(pid), Ok(_)) = (runner.node(), pid, &status) {
+        crate::leftovers::forget(&node.config.state_dir, pid);
+    }
     // Reaped (or `wait` failed: then no bare-pid signal either, the safe side).
     runner.reaped.store(true, Ordering::Release);
     runner.kill(Signal::SIGKILL);

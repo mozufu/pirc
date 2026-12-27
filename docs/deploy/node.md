@@ -348,7 +348,8 @@ Workspaces may add `<workspace>/.pirc/config.json` with only `allowedPaths`, `en
 
 ## Signals and lifecycle
 
-- `SIGTERM`: closes the link, gives agents `PIRC_SHUTDOWN_GRACE_MS` to exit, then exits. Runs in progress become `interrupted` on the next start.
+- `SIGTERM`: gives agents `PIRC_SHUTDOWN_GRACE_MS` to abort and exit, closes the link, then exits. Runs in progress are recorded `interrupted`, with what they had produced.
+- An agent ends by itself when its node is gone. A starting node also ends agent processes of its own that are still running, which it knows by PID and start time.
 - On reconnect after a gateway restart, the node re-registers its workspaces, and the gateway bumps the event epoch so clients refetch snapshots.
 - A node whose network dies silently (a cable pulled, a Wi-Fi change, a NAT that dropped the connection) notices within about 45 seconds: it sends a WebSocket ping with every 15-second heartbeat, and a link that has heard nothing from the gateway for 45 seconds (no message, ping or pong) is closed with the log line `the gateway link was silent for N s`, after which the node reconnects as usual. A gateway of any earlier version answers the pings, so no upgrade is needed; a reverse proxy must pass WebSocket ping and pong frames through, as common proxies do.
 - A node whose protocol version differs from the gateway's is closed with code `4426` and logs `daemon rejected this node protocol version`; see [Upgrades](upgrades.md#upgrade-order-and-the-node-protocol).
