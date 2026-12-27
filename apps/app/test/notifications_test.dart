@@ -293,6 +293,43 @@ void main() {
       });
     });
 
+    appTest('a take-over that failed can be pressed again', (tester) async {
+      final (s, _) = await _open(
+        tester,
+        compact: () => _ok('pending'),
+        tap: _tap(choice: 'All of them'),
+        lease: {
+          'clientId': 'mac',
+          'generation': 3,
+          'expiresAt': _now
+              .add(const Duration(minutes: 5))
+              .millisecondsSinceEpoch,
+          'holder': {'name': 'MacBook', 'kind': 'browser'},
+        },
+      );
+      const path = 'POST /api/sessions/s2/control/acquire';
+      final acquire = s.gateway!.json[path]!;
+      var failed = false;
+      s.gateway!.json[path] = (request) {
+        if (failed) return acquire(request);
+        failed = true;
+        throw const TransportException('connection reset');
+      };
+
+      await tester.tap(find.text('Take control'));
+      await tester.pumpAndSettle();
+      expect(failed, isTrue);
+      await tester.tap(find.text('Take control'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('send-answer')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
     appTest('offline: the choice is kept and only Retry is offered', (
       tester,
     ) async {

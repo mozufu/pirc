@@ -373,6 +373,16 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     _socket?.send({...message, ...body});
   }
 
+  Future<void> _takeControl() async {
+    try {
+      await ref
+          .read(sessionControllerProvider(widget.sessionId).notifier)
+          .takeControl(force: true);
+    } on PircException catch (error) {
+      if (mounted) setState(() => _error = ShownError.of(error));
+    }
+  }
+
   void _input(String data) {
     if (_ctrl && data.length == 1) {
       final code = data.toLowerCase().codeUnitAt(0);
@@ -444,11 +454,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                   dense: true,
                   title: Text(l10n.terminalReadOnly),
                   trailing: TextButton(
-                    onPressed: () => ref
-                        .read(
-                          sessionControllerProvider(widget.sessionId).notifier,
-                        )
-                        .takeControl(force: true),
+                    onPressed: _takeControl,
                     child: Text(l10n.takeControl),
                   ),
                 ),

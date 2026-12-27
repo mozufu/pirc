@@ -386,10 +386,16 @@ class _NotificationAnswerSheetState
 
   Future<void> _takeControl() async {
     setState(() => _taking = true);
-    await ref
-        .read(sessionControllerProvider(_a.sessionId).notifier)
-        .takeControl(force: true);
-    if (mounted) setState(() => _taking = false);
+    try {
+      await ref
+          .read(sessionControllerProvider(_a.sessionId).notifier)
+          .takeControl(force: true);
+    } on PircException catch (error) {
+      // The sheet stays as it was, and the button can be pressed again.
+      if (mounted) ref.read(connectionProvider.notifier).report(error);
+    } finally {
+      if (mounted) setState(() => _taking = false);
+    }
   }
 
   Future<void> _send(Interaction interaction) async {
