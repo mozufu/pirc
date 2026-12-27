@@ -23,8 +23,12 @@ use crate::error::ApiResult;
 use crate::events::Subscription;
 use crate::util::now_ms;
 
-/// Re-check at least this often, so a suspended machine or clock change is noticed.
-const MAX_SLEEP_MS: i64 = 3_600_000;
+/// The wall clock is read at least this often. A sleep does not count the
+/// time the host was suspended, so this is how late a fire time can be
+/// reached after the host woke: well inside the grace of a run.
+const MAX_SLEEP_MS: i64 = 30_000;
+/// The longest pause between tries while the schedules cannot be read or written.
+const MAX_BACKOFF_SECS: u64 = 60;
 /// Events of a run session are read after this quiet time, once.
 const CHECK_DELAY: Duration = Duration::from_millis(150);
 /// How long an interrupted run's task may still arrive after its node
@@ -86,7 +90,8 @@ pub fn start(app: &AppState) {
 
     settle_interrupted(app, &runtime);
     sweep(app);
-    tick(app);
+    // The timer tries again, and says so, if this fails.
+    let _ = tick(app);
 
     tokio::spawn(run_timer(app.clone(), runtime.clone()));
     let period = Duration::from_millis(app.config.proposal_ttl_ms.clamp(50, 30_000));
@@ -165,12 +170,8 @@ fn sweep(app: &AppState) {
 }
 
 /// Handle every schedule that is due now.
-pub(super) fn tick(app: &AppState) {
-    if let Err(error) = with(app, |ctx| ctx.tick(DEFAULT_GRACE_MS)) {
-        crate::log::warn_event("schedule_failed", "schedules: tick failed")
-            .code(error.code)
-            .emit();
-    }
+pub(super) fn tick(app: &AppState) -> ApiResult<()> {
+    with(app, |ctx| ctx.tick(DEFAULT_GRACE_MS))
 }
 
 /// The update drain fence fenced since `since` (ms) was lifted: schedules
@@ -203,21 +204,69 @@ pub(super) fn next_due(app: &AppState) -> ApiResult<Option<i64>> {
     })
 }
 
-/// Sleep until the earliest due schedule (at most an hour), or until the
-/// schedules change.
 async fn run_timer(app: AppState, runtime: Arc<Runtime>) {
+    timer_loop(&runtime.arm, now_ms, || next_due(&app), || tick(&app)).await;
+}
+
+/// Sleep until the earliest due schedule or until the schedules change, then
+/// handle what is due. While that fails, try again after a pause that grows
+/// to [`MAX_BACKOFF_SECS`], and log only that it began and ended.
+pub(super) async fn timer_loop(
+    arm: &Notify,
+    now: impl Fn() -> i64,
+    mut next_due: impl FnMut() -> ApiResult<Option<i64>>,
+    mut tick: impl FnMut() -> ApiResult<()>,
+) {
+    let mut failures = 0u32;
     loop {
-        let due = next_due(&app).ok().flatten();
-        match due {
-            None => runtime.arm.notified().await,
-            Some(due) => {
-                let delay = (due - now_ms()).clamp(0, MAX_SLEEP_MS) as u64;
+        let result = match next_due() {
+            Ok(None) => {
+                arm.notified().await;
+                continue;
+            }
+            Ok(Some(due)) => {
                 tokio::select! {
-                    () = runtime.arm.notified() => {}
-                    () = tokio::time::sleep(Duration::from_millis(delay)) => tick(&app),
+                    () = arm.notified() => continue,
+                    () = sleep_until_wall(due, &now) => {}
                 }
+                tick()
+            }
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(()) => {
+                if failures > 0 {
+                    crate::log::warn_event("schedule_recovered", "schedules: working again").emit();
+                }
+                failures = 0;
+            }
+            Err(error) => {
+                if failures == 0 {
+                    crate::log::warn_event(
+                        "schedule_failed",
+                        "schedules: cannot handle due times; trying again",
+                    )
+                    .code(error.code)
+                    .emit();
+                }
+                // A change of the schedules does not cut this pause short:
+                // the failed tick itself asks for one.
+                let pause = (1u64 << failures.min(6)).min(MAX_BACKOFF_SECS);
+                failures = failures.saturating_add(1);
+                tokio::time::sleep(Duration::from_secs(pause)).await;
             }
         }
+    }
+}
+
+/// Wait until the wall clock reaches `due`.
+async fn sleep_until_wall(due: i64, now: &impl Fn() -> i64) {
+    loop {
+        let left = due - now();
+        if left <= 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(left.min(MAX_SLEEP_MS) as u64)).await;
     }
 }
 

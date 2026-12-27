@@ -1719,19 +1719,14 @@ impl Ctx<'_> {
             let rows = statement.query_map([at], Schedule::from_row)?;
             rows.collect::<rusqlite::Result<_>>()?
         };
+        let mut failed = None;
         for schedule in due {
             if let Err(error) = self.fall(&schedule, at, grace) {
-                crate::log::warn_event(
-                    "schedule_failed",
-                    format!("schedule {}: could not handle its fire time", schedule.id),
-                )
-                .id("schedule", &schedule.id)
-                .code(error.code)
-                .emit();
+                failed = Some(error);
             }
         }
         self.fx.0.push(Effect::Arm);
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     fn fall(&mut self, schedule: &Schedule, at: i64, grace: i64) -> ApiResult<()> {

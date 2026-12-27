@@ -1521,3 +1521,68 @@ async fn a_long_absence_records_the_latest_time_of_a_frequent_schedule() {
     assert_eq!(runs.len(), 1);
     assert!(now_ms() - runs[0].due_at <= 61_000, "{}", runs[0].due_at);
 }
+
+#[tokio::test]
+async fn a_failing_write_is_reported_to_the_timer() {
+    let f = fixture();
+    let id = every(&f.app, &hourly());
+    due_at(&f.app, &id, now_ms());
+    sql(
+        &f.app,
+        "CREATE TRIGGER full BEFORE UPDATE ON schedules BEGIN SELECT RAISE(FAIL,'disk is full'); END",
+        [],
+    );
+    assert!(super::timer::tick(&f.app).is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_timer_backs_off_while_writing_fails() {
+    let tries = std::cell::Cell::new(0);
+    let arm = tokio::sync::Notify::new();
+    let run = super::timer::timer_loop(
+        &arm,
+        || 1,
+        || Ok(Some(0)),
+        || {
+            tries.set(tries.get() + 1);
+            // What a tick does even when it fails.
+            arm.notify_one();
+            Err(ApiError::internal())
+        },
+    );
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(300), run).await;
+    // After 1, 2, 4, 8, 16, 32 and then every 60 seconds.
+    assert!((8..=12).contains(&tries.get()), "{}", tries.get());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_timer_counts_its_wait_from_waking() {
+    use std::time::Duration;
+    let started = tokio::time::Instant::now();
+    // The wall clock runs on while the host sleeps; the timer's sleeps do not.
+    let slept = std::cell::Cell::new(0i64);
+    let now = || started.elapsed().as_millis() as i64 + slept.get();
+    let due = 40 * 60_000;
+    let fired = std::cell::Cell::new(None);
+    let arm = tokio::sync::Notify::new();
+    let run = super::timer::timer_loop(
+        &arm,
+        now,
+        || Ok(fired.get().is_none().then_some(due)),
+        || {
+            fired.set(Some(now()));
+            Ok(())
+        },
+    );
+    let host = async {
+        tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+        slept.set(10 * 60_000);
+        tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+    };
+    tokio::select! {
+        () = run => {}
+        () = host => {}
+    }
+    let late = fired.get().expect("fired") - due;
+    assert!((0..=30_000).contains(&late), "{late} ms late");
+}
