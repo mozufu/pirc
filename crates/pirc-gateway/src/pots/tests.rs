@@ -3099,6 +3099,95 @@ mod runtime {
         );
     }
 
+    /// The chat node, running `act` when it gets a request whose URL
+    /// contains `part`, and answering it with `answer` when one is given.
+    fn on_request(
+        app: &crate::app::AppState,
+        fake: &Arc<Fake>,
+        part: &'static str,
+        answer: Option<u16>,
+        act: impl Fn(&crate::db::Db) + Send + Sync + 'static,
+    ) {
+        let (fake, db) = (fake.clone(), app.db.clone());
+        app.nodes.set_test_node(chat_node(), move |request| {
+            fake.requests.lock().unwrap().push(request.clone());
+            if request.method == HttpMethod::Post && request.url.contains(part) {
+                act(&db);
+                if let Some(status) = answer {
+                    return Ok(NodeHttpResponse {
+                        status,
+                        body: Some(json!({ "error": { "message": "busy" } })),
+                    });
+                }
+            }
+            Ok(respond(&fake, &request))
+        });
+    }
+
+    fn say_to_thread(app: &crate::app::AppState, thread: &str, all: bool) -> String {
+        crate::pots::threads::post_user(
+            &app.db.lock(),
+            "alice",
+            thread,
+            "Ship it",
+            Vec::new(),
+            all,
+            "UTC",
+        )
+        .unwrap()
+        .message
+        .id
+    }
+
+    /// A refused delivery of a message the user stopped, or whose pot was
+    /// archived meanwhile, is never sent again.
+    #[tokio::test]
+    async fn a_stopped_or_withdrawn_wake_is_not_sent_again_after_a_refusal() {
+        for (withdraw, ends, error) in [
+            (
+                "UPDATE pot_wakes SET stop_state='stopping' WHERE state='delivering'",
+                "settled",
+                None,
+            ),
+            (
+                "UPDATE pots SET state='archived'",
+                "failed",
+                Some("The pot was archived"),
+            ),
+        ] {
+            let (app, _dir, fake, pot) = setup();
+            let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+                .unwrap()
+                .id;
+            say_to_thread(&app, &thread, false);
+            on_request(&app, &fake, "/deliver", Some(503), move |db| {
+                db.lock().execute_batch(withdraw).unwrap();
+            });
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            app.db
+                .lock()
+                .execute_batch("UPDATE pots SET state='active'")
+                .unwrap();
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            let found: (String, Option<String>) = app
+                .db
+                .lock()
+                .query_row("SELECT state,error FROM pot_wakes", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!((found.0.as_str(), found.1.as_deref()), (ends, error));
+            let sends = fake
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|request| request.url.ends_with("/deliver"))
+                .count();
+            assert_eq!(sends, 1);
+        }
+    }
+
     #[tokio::test]
     async fn wakes_carry_the_pots_model_and_thinking_only_when_they_change() {
         let (app, _dir, fake, pot) = setup();
