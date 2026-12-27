@@ -1,6 +1,6 @@
 # 10 Long conversations stay cheap to read and extend
 
-Status: ready-for-agent
+Status: needs-info
 
 Blocked by: 07
 
@@ -82,3 +82,39 @@ one.
 running terminal, background command or browser keeps it.
 
 **Done when.** A fake-clock test for both cases.
+
+## Comments
+
+All problems but 6 are done. The ticket waits for an answer on 6.
+
+1. The agent and the Node keep the digest of what they last saw and read back the
+   end of the record. A file changed underneath is read again, and a line that is
+   missing after a write is reported.
+2. The branch, the history and the next agent's settings come from one read, kept
+   until the record changes.
+3. A model call copies what it sends once; messages behind a compaction are not
+   copied.
+4. A command's update carries the end of the output (8,192 characters) and, apart
+   from it, what is new. A device that connects with `outputAppends=1` (the
+   `outputAppends` capability) gets the new part; others get the end. With an older
+   Node the update is as it was.
+5. A registration moves every conversation on in one write. A large snapshot goes
+   in parts of 128 KiB, and the Gateway's limits count from the last frame or part.
+6. **Not done.** A refresh at each model turn is what lets a changed or withdrawn
+   memory take effect at once, and the agent cannot know that nothing changed
+   without asking. Fewer requests need the Gateway to tell Nodes when memory
+   changes: a new message on the Node link, and a cache of memory on the Node that
+   must be dropped on every change that can withdraw it. Question for the owner:
+   is that wanted, or are the requests accepted as they are?
+7. An agent that has done nothing for 30 minutes ends, and the next message starts
+   it again. Besides the cases named above it is kept for a subagent, an active
+   goal, a waiting question or approval, a network host allowed for the session,
+   and a teammate that has not stopped, idle ones included, because a team does not
+   come back with a new process. Claude Code and Antigravity conversations are not
+   ended. While no agent runs, the live panels of the conversation are empty.
+
+Owner checks:
+
+- a long running command on a phone, with the app and with an older app;
+- open a large conversation on a slow uplink;
+- send a message to a conversation left alone for more than 30 minutes.
