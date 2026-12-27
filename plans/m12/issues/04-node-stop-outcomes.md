@@ -1,6 +1,6 @@
 # 04 What a run says after its Node stopped or its agent died
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -120,3 +120,31 @@ instead of being refused.
 **Want.** It is refused at once with "the path is too long".
 
 **Done when.** A test gets the refusal within a second.
+
+## Comments
+
+- 1: the Node now stops its agents before it closes their private transport and
+  the link. A run cut by the Node's own stop is `interrupted` ("node restarted").
+  Test: `orderly_node_stop`.
+- 2: reproduced (`succeeded`, no reason). The stopping Node clears the queue
+  before it aborts. Storing the cleared messages belongs to
+  [02](02-queued-messages.md): the `clear_queue` answer in `Runner::stop` is
+  where they are available.
+- 3: an agent ends when its parent is gone, also with its stdin held open
+  (`orphaned_agent`). A starting Node ends agent processes it noted itself,
+  matched by PID and start time.
+- 4: with the default settings 1 MiB of NUL did not end the agent (also not from
+  `ptc`). It did with a smaller `PIRC_RPC_MAX_LINE_BYTES`; shell output is now
+  bounded by its size once escaped. Test: `control_output`.
+- 5: the Gateway forgets an allowed call however it ended.
+- 6: the snapshot names the missing file (`transcriptMissing`), no agent starts,
+  and `POST /api/sessions/{id}/transcript` goes on without the history. An
+  installed program's conversation (Claude Code, Antigravity) goes on with the
+  built-in agent then, because the file was what named the program.
+- 7: the notice is set only where a run was cut.
+- 8: the log has the wrapper's lines without paths, and the user gets the cause.
+- 9: on macOS the refusal was already immediate but said the folder must exist;
+  it now says the path is too long. The 30 second wait was not reproduced.
+
+Owner checks: a real sandbox failure on a Linux host with user namespaces off;
+a SIGKILL of a Node on Linux.
