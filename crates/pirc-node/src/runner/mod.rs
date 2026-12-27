@@ -856,6 +856,11 @@ impl RunnerManager {
         initial: Option<&InitialSettings>,
     ) -> ApiResult<Map<String, Value>> {
         let lock = self.command_lock(session_id);
+        if matches!(payload, CommandPayload::Stop) {
+            lock.note_stop();
+        }
+        // A Stop from here on cancels the message below.
+        let stops = lock.stops();
         let _command = if matches!(payload, CommandPayload::Stop) {
             lock.stop_lock().await
         } else {
@@ -1033,6 +1038,17 @@ impl RunnerManager {
                 | CommandPayload::Steer { .. }
                 | CommandPayload::FollowUp { .. }
         );
+        // The user stopped while this message waited for its turn or for the
+        // agent to start: it goes back to them.
+        if input_not_queued && lock.stops() != stops {
+            node.db.lock().update_command(
+                command_id,
+                CommandStatus::Rejected,
+                None,
+                Some("Stopped before the message was sent"),
+            )?;
+            return Ok(Map::new());
+        }
         let built = build_rpc(&node, &runner, session_id, payload, user);
         let (rpc, run_id) = match built {
             Ok(built) => built,

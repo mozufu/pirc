@@ -1739,6 +1739,68 @@ async fn a_stopped_run_is_interrupted_in_either_order_of_the_agents_answers() {
 }
 
 #[tokio::test]
+async fn a_message_waiting_behind_a_stop_is_not_sent() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let dispatch = |command_id: &'static str, payload: CommandPayload| {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    command_id,
+                    &payload,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let prompt = |message: &str| CommandPayload::Prompt {
+        message: message.into(),
+        upload_ids: None,
+    };
+    receive(&f, "first", &prompt("first"));
+    let first = dispatch("first", prompt("first"));
+    let sent = next(&mut lines).await;
+    assert_eq!(sent["type"], "prompt");
+    // The second message waits for the first one's admission.
+    receive(&f, "second", &prompt("second"));
+    let second = dispatch("second", prompt("second"));
+    tokio::task::yield_now().await;
+    receive(&f, "stop", &CommandPayload::Stop);
+    let stop = dispatch("stop", CommandPayload::Stop);
+    let clear = next(&mut lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(&runner, &clear, json!({"success": true}));
+    let abort = next(&mut lines).await;
+    assert_eq!(abort["type"], "abort");
+    answer(&runner, &abort, json!({"success": true}));
+    stop.await.unwrap().unwrap();
+    answer(
+        &runner,
+        &sent,
+        json!({"success": false, "error": "Stopped before the message was sent"}),
+    );
+    first.await.unwrap().unwrap();
+    second.await.unwrap().unwrap();
+    assert_eq!(
+        f.node.db.lock().get_command("second").unwrap().status,
+        CommandStatus::Rejected
+    );
+    assert!(lines.try_recv().is_err(), "the second message was sent");
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
 async fn a_run_that_settles_without_a_stop_still_succeeds() {
     let f = Fixture::new().await;
     let (runner, _lines) = register(&f);

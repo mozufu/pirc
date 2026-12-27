@@ -1,5 +1,5 @@
 //! Preserve command ordering while allowing Stop to interrupt admission hooks.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::{Mutex, MutexGuard, Notify};
 
 #[derive(Default)]
@@ -7,6 +7,7 @@ pub(super) struct CommandGate {
     lock: Mutex<()>,
     admitting: AtomicBool,
     changed: Notify,
+    stops: AtomicU64,
 }
 impl CommandGate {
     pub(super) async fn lock(&self) -> MutexGuard<'_, ()> {
@@ -15,6 +16,15 @@ impl CommandGate {
     #[cfg(test)]
     pub(super) fn try_lock(&self) -> Result<MutexGuard<'_, ()>, tokio::sync::TryLockError> {
         self.lock.try_lock()
+    }
+
+    /// How many times the user stopped this session. A message that was
+    /// waiting here when it changed is not sent.
+    pub(super) fn stops(&self) -> u64 {
+        self.stops.load(Ordering::Acquire)
+    }
+    pub(super) fn note_stop(&self) {
+        self.stops.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Only Stop/deletion may overtake a queued prompt awaiting admission.
