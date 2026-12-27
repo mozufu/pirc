@@ -422,6 +422,12 @@ async fn a_round_is_stopped_for_the_first_reason_and_only_while_it_runs() {
         s.node.runners.checks_cancelled(&s.session),
         Some(Cancelled::Superseded)
     );
+    // A second round is refused and leaves the first one's reason alone.
+    assert!(s.node.runners.begin_checks(&s.session).is_none());
+    assert_eq!(
+        s.node.runners.checks_cancelled(&s.session),
+        Some(Cancelled::Superseded)
+    );
     // The next round does not inherit it.
     drop(guard);
     let _next = s.node.runners.begin_checks(&s.session).unwrap();

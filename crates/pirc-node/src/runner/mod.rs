@@ -386,14 +386,16 @@ impl RunnerManager {
     /// Claim the session's one round of checks, or `None` while another one
     /// runs.
     pub(crate) fn begin_checks(&self, session_id: &str) -> Option<ChecksGuard> {
-        self.lock()
-            .checking
-            .insert(session_id.to_owned(), None)
-            .is_none()
-            .then(|| ChecksGuard {
-                node: self.node.clone(),
-                session_id: session_id.to_owned(),
-            })
+        match self.lock().checking.entry(session_id.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(_) => None,
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(None);
+                Some(ChecksGuard {
+                    node: self.node.clone(),
+                    session_id: session_id.to_owned(),
+                })
+            }
+        }
     }
 
     /// Why the session's round of checks was stopped, if it was.
@@ -731,6 +733,20 @@ impl RunnerManager {
             // A newly installed environment is announced before any new input.
             crate::execution_fences::install::deliver_notice(&node, &runner, session_id).await?;
         }
+        // A command that starts a run would change the workspace under a round
+        // of checks: the round is stopped first (P79). Before an edit restarts the runner, or the round
+        // would end as one that could not run.
+        if matches!(
+            payload,
+            CommandPayload::Prompt { .. }
+                | CommandPayload::Steer { .. }
+                | CommandPayload::FollowUp { .. }
+                | CommandPayload::EditMessage { .. }
+        ) {
+            node.runners
+                .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Superseded)
+                .await;
+        }
         let runner = match payload {
             CommandPayload::EditMessage { entry_id, message } => self
                 .change_branch(&node, runner, entry_id, Some(message), lease, command_id)
@@ -865,19 +881,6 @@ impl RunnerManager {
             runner.trace_run_started(run, Some(command_id));
         }
         let mut admission_wait = None;
-        // A command that starts a run would change the workspace under a round
-        // of checks: the round is stopped first (P79).
-        if matches!(
-            payload,
-            CommandPayload::Prompt { .. }
-                | CommandPayload::Steer { .. }
-                | CommandPayload::FollowUp { .. }
-                | CommandPayload::EditMessage { .. }
-        ) {
-            node.runners
-                .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Superseded)
-                .await;
-        }
         let slash_track = match (payload, run_id.as_deref()) {
             (CommandPayload::Prompt { message, .. }, Some(run_id))
                 if slash_command_message(message) =>

@@ -1386,6 +1386,48 @@ async fn a_prompt_stops_a_round_of_checks_before_the_agent_gets_it() {
 }
 
 #[tokio::test]
+async fn an_edit_stops_a_round_of_checks_before_it_restarts_the_runner() {
+    use pirc_protocol::run_checks::Cancelled;
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let _round = f.node.runners.begin_checks(&f.current).unwrap();
+    let payload = CommandPayload::EditMessage {
+        entry_id: "entry".into(),
+        message: "again".into(),
+    };
+    receive(&f, "edit", &payload);
+    let edit = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "edit",
+                    &payload,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    assert_eq!(next(&mut lines).await["type"], "cancel_checks");
+    assert_eq!(
+        f.node.runners.checks_cancelled(&f.current),
+        Some(Cancelled::Superseded)
+    );
+    edit.abort();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
 async fn a_round_stopped_while_it_waits_for_the_command_lock_is_not_started() {
     use pirc_protocol::run_checks::Cancelled;
     for why in [Cancelled::Superseded, Cancelled::Stopped] {
