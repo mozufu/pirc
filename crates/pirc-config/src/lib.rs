@@ -161,9 +161,24 @@ fn trusted_proxies(value: Option<&str>) -> Result<HashSet<String>, ConfigError> 
         .collect()
 }
 
+/// A switch: `1`, `true`, `yes` or `on` turns it on, anything else off.
 pub fn bool_var(value: Option<&str>, fallback: bool) -> bool {
     value.map_or(fallback, |value| {
-        matches!(value.to_lowercase().as_str(), "1" | "true" | "yes")
+        matches!(
+            value.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// Whether a protection is turned off. That takes a plain no: a value that
+/// says neither yes nor no leaves it on.
+fn turned_off(value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        matches!(
+            value.trim().to_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        )
     })
 }
 
@@ -352,7 +367,7 @@ impl GatewayConfig {
         }
         let allowed_users = allowed_users(env)?;
         let proxy_secret = proxy_secret(env.get("PIRC_PROXY_SECRET"))?;
-        if proxy_secret.is_none() && bool_var(env.get("PIRC_PROXY_SECRET_REQUIRED"), true) {
+        if proxy_secret.is_none() && !turned_off(env.get("PIRC_PROXY_SECRET_REQUIRED")) {
             return error(
                 "PIRC_PROXY_SECRET is required: set a secret of at least 32 characters and have \
                  the reverse proxy send it as x-pirc-proxy-secret. Only for development without a \
