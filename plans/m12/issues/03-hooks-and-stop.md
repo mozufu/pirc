@@ -1,6 +1,6 @@
 # 03 Hooks cannot block Stop or outlive their time limit
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -32,3 +32,12 @@ hook's process group is ended and the hook counts as failed.
 ## Out of scope
 
 - What a hook may change or block.
+
+## Comments
+
+1. The time limit covers input, output and exit. A hook past it is killed with its
+   process group and its output is not used, whatever exit code it had. A process that
+   left the group and still holds the output is no longer waited for.
+2. Stop drops a running `beforeTool` or `afterTool` hook, which kills its processes.
+   A `beforePrompt` hook of a queued message admitted during a run is not covered by
+   this ticket.
