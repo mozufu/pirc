@@ -518,7 +518,17 @@ class NativeGanttPainter extends CustomPainter {
       TextAlign.center,
     );
     if (layout.diagram.todayMarkerEnabled) {
-      final today = (clock ?? DateTime.now()).toUtc();
+      // The bars are at the times as written, held as UTC values; "now" is
+      // the time on the device's clock, held the same way.
+      final now = clock ?? DateTime.now();
+      final today = DateTime.utc(
+        now.year,
+        now.month,
+        now.day,
+        now.hour,
+        now.minute,
+        now.second,
+      );
       final x = layout.x(today);
       canvas.drawLine(
         Offset(x, 25),

@@ -97,6 +97,12 @@ jobs:
         working-directory: ${{ matrix.member }}
         run: flutter test --no-pub --platform chrome test/browser/web_document_frame_test.dart
 
+      # The runner's zone is UTC, where the line is right either way.
+      - name: Gantt today line in Taipei
+        if: matrix.member == 'packages/pirc_render'
+        working-directory: ${{ matrix.member }}
+        run: TZ=Asia/Taipei flutter test --no-pub test/mermaid_gantt_today_test.dart
+
   build:
     name: Debug APKs and Web build
     runs-on: ubuntu-latest
