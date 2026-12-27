@@ -28,6 +28,10 @@ fn one() -> u32 {
 #[derive(Clone, Debug)]
 pub struct Occurrence {
     pub original_start: String,
+    /// This occurrence's own start and end on the clock of its time zone
+    /// (dates for an all-day event, the end exclusive).
+    pub start: String,
+    pub end: String,
     pub start_at: i64,
     pub end_at: i64,
     pub start_date: String,
@@ -236,6 +240,8 @@ pub fn make(spec: &Spec, start: NaiveDateTime, original_start: String) -> ApiRes
     }
     Ok(Occurrence {
         original_start,
+        start: key(start, spec.all_day),
+        end: key(end, spec.all_day),
         start_at,
         end_at,
         start_date: start.date().to_string(),

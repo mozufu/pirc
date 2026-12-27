@@ -983,3 +983,54 @@ async fn authenticated_http_contract_works_for_web_and_paired_app() {
     );
     task.abort();
 }
+
+fn daily(start: &str, count: Option<u32>) -> Spec {
+    let mut s = spec();
+    s.start = format!("{start}T09:00");
+    s.end = format!("{start}T10:00");
+    s.recurrence = Some(Rule {
+        frequency: "daily".into(),
+        interval: 1,
+        weekdays: vec![],
+        until: None,
+        count,
+    });
+    s
+}
+
+fn edit(conn: &Connection, event: &Event, spec: &Spec, scope: &str, at: Option<&str>) -> Event {
+    let revision = get(conn, "alice", &event.id).unwrap().revision;
+    update(
+        conn,
+        "alice",
+        &event.id,
+        spec,
+        crate::calendar::Mutation {
+            revision,
+            scope,
+            occurrence: at,
+        },
+        1,
+    )
+    .unwrap()
+}
+
+#[test]
+fn every_item_carries_the_start_and_end_of_its_own_occurrence() {
+    let db = Db::memory();
+    let c = db.lock();
+    let event = create(&c, "alice", "k", &daily("2026-10-21", Some(4)), 0).unwrap();
+    let mut moved = daily("2026-10-23", None);
+    moved.start = "2026-10-23T15:00".into();
+    moved.end = "2026-10-23T16:30".into();
+    edit(&c, &event, &moved, "occurrence", Some("2026-10-23T09:00"));
+    let found = range(&c, "2026-10-20T00:00:00Z", "2026-11-01T00:00:00Z");
+    let own: Vec<_> = found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["start"].as_str().unwrap(), i["end"].as_str().unwrap()))
+        .collect();
+    assert_eq!(own[1], ("2026-10-22T09:00", "2026-10-22T10:00"));
+    assert_eq!(own[2], ("2026-10-23T15:00", "2026-10-23T16:30"));
+}

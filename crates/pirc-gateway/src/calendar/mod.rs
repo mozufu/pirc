@@ -585,7 +585,7 @@ pub fn query(
             effective.spec = spec;
             push(
                 &mut items,
-                json!({"id":format!("event:{}:{}",event.id,item.original_start),"type":"event","sourceId":event.id,"title":effective.spec.title,"startAt":item.start_at,"endAt":item.end_at,"allDay":effective.spec.all_day,"startDate":item.start_date,"endDate":item.end_date,"timezone":effective.spec.timezone,"revision":event.revision,"originalStart":item.original_start,"event":effective}),
+                json!({"id":format!("event:{}:{}",event.id,item.original_start),"type":"event","sourceId":event.id,"title":effective.spec.title,"startAt":item.start_at,"endAt":item.end_at,"allDay":effective.spec.all_day,"startDate":item.start_date,"endDate":item.end_date,"timezone":effective.spec.timezone,"revision":event.revision,"originalStart":item.original_start,"start":item.start,"end":item.end,"event":effective}),
                 &after,
             );
         }
