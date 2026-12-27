@@ -447,10 +447,10 @@ impl Services {
     }
 
     /// `close` of `startNode` and Fastify's `onClose` (owner: **core**):
-    /// stop the link (no reconnect, `terminate` without a close frame),
-    /// close streams and terminals, disconnect the agent gateway, the
-    /// reader and the mirror, close the inference socket, stop every
-    /// runner (grace `config.shutdown_grace_ms`), shut the browser down.
+    /// stop reconnecting, close streams and terminals, disconnect the agent
+    /// gateway, the reader and the mirror, stop every runner (grace
+    /// `config.shutdown_grace_ms`), close the inference socket, end the link
+    /// (`terminate` without a close frame), shut the browser down.
     pub async fn close(&self) {
         // TS's order: no reconnect from now on, then the streams, the agent
         // gateway, the mirror and inference, then the socket.
@@ -462,12 +462,14 @@ impl Services {
         self.agent_gateway.disconnect();
         self.reader.disconnect();
         self.mirror.disconnect();
+        // Fastify's `onClose`.
+        self.terminals.shutdown().await;
+        // The agents stop while their private transport and the link are
+        // still there: what an aborted run has produced is written through it.
+        self.runners.shutdown().await;
         self.inference.close().await;
         self.participant.close();
         self.terminate.send_replace(true);
-        // Fastify's `onClose`.
-        self.terminals.shutdown().await;
-        self.runners.shutdown().await;
         self.host_commands.shutdown().await;
         self.browser.shutdown().await;
         if let Some(scopes) = self.sandbox.network_scopes()

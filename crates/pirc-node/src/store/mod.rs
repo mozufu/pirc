@@ -582,6 +582,8 @@ pub fn atomic<T>(
 }
 
 /// The open run statuses (`RUNNING` in TS), as SQL.
+/// Why a run that its Node's stop or death cut is `interrupted`.
+pub(crate) const NODE_RESTARTED: &str = "node restarted";
 const OPEN_RUNS: &str = "('queued','running','waiting_input','stopping')";
 
 /// A session with its newest run's status (TS ordered by `created_at` only;
@@ -779,9 +781,9 @@ impl Store for Connection {
             let interrupted_runs = db.execute(
                 &format!(
                     "UPDATE runs SET status='interrupted', ended_at=?1, \
-                     failure_reason='node restarted' WHERE status IN {OPEN_RUNS}"
+                     failure_reason=?2 WHERE status IN {OPEN_RUNS}"
                 ),
-                [stamp],
+                params![stamp, NODE_RESTARTED],
             )?;
             let stale_interactions = db.execute(
                 "UPDATE interactions SET status='stale', resolved_at=?1 WHERE status='pending'",

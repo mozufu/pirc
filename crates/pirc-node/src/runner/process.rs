@@ -27,7 +27,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::external::External;
 use crate::sandbox::Prepared;
 use crate::services::{Node, WeakNode};
-use crate::store::{RunStatus, RunnerState, SessionRow, Store, Workspace};
+use crate::store::{NODE_RESTARTED, RunStatus, RunnerState, SessionRow, Store, Workspace};
 use crate::util::{head16, now_ms, prefix_uuid, uuid};
 
 type RpcAnswer = oneshot::Receiver<ApiResult<Map<String, Value>>>;
@@ -902,7 +902,14 @@ impl Runner {
             let result = db
                 .mark_dispatched_unknown(&self.session_id, &error.message)
                 .and_then(|_| match &run {
-                    Some(run) => db.update_run(run, RunStatus::Interrupted, Some(&error.message)),
+                    Some(run) => {
+                        let reason = if node.closing() {
+                            NODE_RESTARTED
+                        } else {
+                            &error.message
+                        };
+                        db.update_run(run, RunStatus::Interrupted, Some(reason))
+                    }
                     None => Ok(()),
                 })
                 .and_then(|()| db.set_runner_state(&self.session_id, RunnerState::Failed));
@@ -1160,6 +1167,10 @@ impl Runner {
                     }
                     let (status, reason) = if stopped {
                         (RunStatus::Interrupted, None)
+                    } else if node.closing() {
+                        // Cut by the Node's own stop, whatever the agent
+                        // made of it: the same outcome as after a crash.
+                        (RunStatus::Interrupted, Some(NODE_RESTARTED))
                     } else if error.is_none() {
                         (RunStatus::Succeeded, None)
                     } else {
