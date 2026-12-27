@@ -9,6 +9,7 @@ mod rewrite;
 
 pub use rewrite::{Rewrite, RewriteError, replace_prefix, safe_boundaries};
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
@@ -84,39 +85,69 @@ impl<'a> Pairing<'a> {
 /// (timestamped `now`), results of no call and calls of no tool-use reply
 /// are dropped. `messages` is not changed.
 pub fn project(messages: &[Message], now: u64) -> Vec<Message> {
-    let pairing = Pairing::collect(messages.iter().map(Some));
+    let refs: Vec<&Message> = messages.iter().collect();
+    project_borrowed(&refs, now)
+        .into_iter()
+        .map(Cow::into_owned)
+        .collect()
+}
+
+/// [`project`] without copying: a message is owned only where the projection
+/// changes it.
+pub fn project_borrowed<'a>(messages: &[&'a Message], now: u64) -> Vec<Cow<'a, Message>> {
+    let pairing = Pairing::collect(messages.iter().map(|message| Some(*message)));
     let mut out = Vec::with_capacity(messages.len());
-    for (at, message) in messages.iter().enumerate() {
+    for (at, &message) in messages.iter().enumerate() {
         if matches!(message, Message::ToolResult { .. }) {
             continue;
         }
-        let mut projected = message.clone();
         let mut emitted = Vec::new();
-        if let Message::Assistant(assistant) = &mut projected {
+        // Which parts of a reply stay, when some are left out.
+        let mut kept = None;
+        if let Message::Assistant(assistant) = message {
             let issued = assistant.stop_reason == StopReason::ToolUse;
             let mut i = 0;
-            assistant.content.retain(|part| {
-                if let AssistantContent::ToolCall { id, name, .. } = part {
-                    let key = (at, i);
-                    i += 1;
-                    if !issued || !pairing.calls.contains_key(&key) {
-                        return false;
+            let keep: Vec<bool> = assistant
+                .content
+                .iter()
+                .map(|part| {
+                    if let AssistantContent::ToolCall { id, name, .. } = part {
+                        let key = (at, i);
+                        i += 1;
+                        if !issued || !pairing.calls.contains_key(&key) {
+                            return false;
+                        }
+                        emitted.push((key, id.clone(), name.clone()));
                     }
-                    emitted.push((key, id.clone(), name.clone()));
-                }
-                true
-            });
+                    true
+                })
+                .collect();
+            if keep.contains(&false) {
+                kept = Some(keep);
+            }
         }
-        out.push(projected);
+        out.push(match kept {
+            None => Cow::Borrowed(message),
+            Some(keep) => {
+                let mut projected = message.clone();
+                if let Message::Assistant(assistant) = &mut projected {
+                    let mut keep = keep.into_iter();
+                    assistant
+                        .content
+                        .retain(|_| keep.next().unwrap_or_default());
+                }
+                Cow::Owned(projected)
+            }
+        });
         let mut completed: Vec<_> = emitted
             .iter()
             .filter_map(|(key, _, _)| pairing.results.get(key))
             .collect();
         completed.sort_by_key(|(at, _)| *at);
-        out.extend(completed.into_iter().map(|(_, m)| (*m).clone()));
+        out.extend(completed.into_iter().map(|&(_, m)| Cow::Borrowed(m)));
         for (key, id, name) in emitted {
             if !pairing.results.contains_key(&key) {
-                out.push(interrupted_result(id, name, now));
+                out.push(Cow::Owned(interrupted_result(id, name, now)));
             }
         }
     }

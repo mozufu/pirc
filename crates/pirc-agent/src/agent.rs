@@ -1171,6 +1171,11 @@ impl Agent {
         self.store.borrow().branch()
     }
 
+    /// The store, to read it without copying.
+    pub(crate) fn store(&self) -> std::cell::Ref<'_, SessionStore> {
+        self.store.borrow()
+    }
+
     /// Append a session entry (`store.append`); `Err` with the file
     /// system's error text.
     pub fn append_entry(&self, data: EntryData) -> Result<SessionEntry, String> {
@@ -1351,7 +1356,7 @@ impl Agent {
             "isStreaming": self.running.get(),
             "completionWaiting": *self.completion_waiting.borrow(),
             "isCompacting": self.compacting.borrow().is_some(),
-            "messageCount": store.all_messages().len(),
+            "messageCount": store.message_count(),
             "pendingMessageCount": self.pending_count(),
         })
     }
@@ -1833,7 +1838,20 @@ impl Agent {
         if self.running.get() {
             return Err("Agent is already running".into());
         }
-        if !matches!(self.all_messages().last(), Some(Message::User { .. })) {
+        let ends_with_user = self
+            .store
+            .borrow()
+            .branch_refs()
+            .iter()
+            .rev()
+            .find(|entry| {
+                matches!(
+                    entry.data,
+                    EntryData::Message(_) | EntryData::Compaction { .. }
+                )
+            })
+            .is_some_and(|entry| matches!(entry.message(), Some(Message::User { .. })));
+        if !ends_with_user {
             return Err("Branch must end with a user message".into());
         }
         self.start_run(Vec::new());
@@ -2312,7 +2330,7 @@ impl Agent {
         self.emit(json!({ "type": "agent_settled" }));
         if self.hooks.has(HookName::AgentSettled) {
             let agent = self.clone();
-            let count = self.store.borrow().all_messages().len();
+            let count = self.store.borrow().message_count();
             tokio::task::spawn_local(async move {
                 let mut data = Map::new();
                 data.insert("messageCount".to_owned(), json!(count));
@@ -2589,7 +2607,7 @@ impl Agent {
             )),
             self.system_prompt(),
             self.tool_specs(),
-            self.branch().last().map(|e| &e.id),
+            self.store.borrow().branch_refs().last().map(|e| &e.id),
             self.config.features.get("compaction")
         ])
         .to_string()
@@ -2818,19 +2836,22 @@ impl Agent {
         }
     }
 
-    fn context_for(&self, up_to: Option<&str>) -> Vec<Message> {
-        let entries = self.store.borrow().context_entries();
+    /// The messages of one request: the context before `up_to`, as providers
+    /// accept it, copied once.
+    fn request_messages(&self, up_to: Option<&str>) -> Vec<Message> {
+        let store = self.store.borrow();
+        let entries = store.context_refs();
         let end = match up_to {
             None | Some("end") => entries.len(),
             Some(id) => entries
                 .iter()
-                .position(|(entry_id, _)| entry_id == id)
+                .position(|(entry_id, _)| *entry_id == id)
                 .unwrap_or(entries.len()),
         };
-        entries
+        let history: Vec<&Message> = entries[..end].iter().map(|(_, m)| m.as_ref()).collect();
+        pirc_agent_loop::history::project_borrowed(&history, now_ms())
             .into_iter()
-            .take(end)
-            .map(|(_, message)| message)
+            .map(std::borrow::Cow::into_owned)
             .collect()
     }
 
@@ -2894,7 +2915,7 @@ impl Agent {
                 };
                 self.with_run_loop(|run_loop| run_loop.attempt(skeleton));
             }
-            let mut messages = sanitize_history(&self.context_for(options.up_to.as_deref()));
+            let mut messages = self.request_messages(options.up_to.as_deref());
             messages.extend(options.extra_messages.iter().cloned());
             let tools = self.tool_specs();
             let sections = self.prompt_sections();

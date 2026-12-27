@@ -145,7 +145,8 @@ pub fn details(e: &SessionEntry) -> Option<Handoff> {
         _ => None,
     }
 }
-pub fn valid_snapshots(branch: &[SessionEntry]) -> Vec<&SessionEntry> {
+pub fn valid_snapshots<E: std::borrow::Borrow<SessionEntry>>(branch: &[E]) -> Vec<&SessionEntry> {
+    let branch: Vec<&SessionEntry> = branch.iter().map(std::borrow::Borrow::borrow).collect();
     let session = match branch.first().map(|e| &e.data) {
         Some(EntryData::Session { session_id, .. }) => session_id,
         _ => return Vec::new(),
@@ -156,7 +157,7 @@ pub fn valid_snapshots(branch: &[SessionEntry]) -> Vec<&SessionEntry> {
         .map(|(i, e)| (e.id.as_str(), i))
         .collect();
     let mut valid: Vec<&SessionEntry> = Vec::new();
-    for (at, e) in branch.iter().enumerate() {
+    for (at, e) in branch.iter().copied().enumerate() {
         let EntryData::Compaction {
             summary,
             first_kept_entry_id,
@@ -264,20 +265,25 @@ pub fn public(e: &SessionEntry) -> bool {
         || matches!(&e.data,EntryData::Custom{custom_type,..}if custom_type=="ptc.operation")
 }
 pub use crate::tool_history::issued;
-fn inspect(
-    entries: &[SessionEntry],
-    following: &[SessionEntry],
+fn inspect<E: std::borrow::Borrow<SessionEntry>>(
+    entries: &[E],
+    following: &[E],
 ) -> Result<(HashSet<usize>, crate::tool_history::Groups), String> {
     inspect_classified(entries, following, false)
 }
-fn inspect_classified(
-    entries: &[SessionEntry],
-    following: &[SessionEntry],
+fn inspect_classified<E: std::borrow::Borrow<SessionEntry>>(
+    entries: &[E],
+    following: &[E],
     exclude_ambiguity: bool,
 ) -> Result<(HashSet<usize>, crate::tool_history::Groups), String> {
-    let mut groups = crate::tool_history::Groups::for_entries(entries.iter().chain(following));
+    let mut groups = crate::tool_history::Groups::for_entries(
+        entries
+            .iter()
+            .chain(following)
+            .map(std::borrow::Borrow::borrow),
+    );
     let mut safe = HashSet::new();
-    for (i, e) in entries.iter().enumerate() {
+    for (i, e) in entries.iter().map(std::borrow::Borrow::borrow).enumerate() {
         let before = groups.idle();
         let is_safe = match &e.data {
             EntryData::Message(m) => groups.message(m)?,
@@ -301,7 +307,7 @@ fn inspect_classified(
     // A task closes only calls without a matching recorded result in the retained tail.
     if following
         .first()
-        .and_then(SessionEntry::message)
+        .and_then(|entry| entry.borrow().message())
         .is_some_and(crate::tool_history::task_start)
     {
         groups.interrupt();
@@ -317,9 +323,9 @@ pub fn candidate_boundaries(entries: &[SessionEntry]) -> Result<HashSet<usize>, 
 pub fn boundaries(entries: &[SessionEntry]) -> Result<HashSet<usize>, String> {
     boundaries_before(entries, &[])
 }
-pub fn boundaries_before(
-    entries: &[SessionEntry],
-    following: &[SessionEntry],
+pub fn boundaries_before<E: std::borrow::Borrow<SessionEntry>>(
+    entries: &[E],
+    following: &[E],
 ) -> Result<HashSet<usize>, String> {
     let (safe, groups) = inspect(entries, following)?;
     if !groups.idle() {

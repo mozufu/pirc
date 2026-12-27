@@ -6,6 +6,7 @@
 //! ending at the most recently appended (or last read) entry.
 
 use sha2::{Digest as _, Sha256};
+use std::borrow::{Borrow, Cow};
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -795,6 +796,14 @@ fn atomic_branch_mutation<T>(
 /// `contextEntriesOf(branch)`: what the model sees, the latest compaction
 /// summary, then messages from its `firstKeptEntryId` on, with entry ids.
 pub fn context_entries_of(branch: &[SessionEntry]) -> Vec<(String, Message)> {
+    context_refs_of(branch)
+        .into_iter()
+        .map(|(id, message)| (id.to_owned(), message.into_owned()))
+        .collect()
+}
+
+/// [`context_entries_of`] without copying a message of the branch.
+fn context_refs_of<E: Borrow<SessionEntry>>(branch: &[E]) -> Vec<(&str, Cow<'_, Message>)> {
     let snapshots = crate::handoff::valid_snapshots(branch);
     let latest = snapshots.last();
     let mut out = Vec::new();
@@ -809,20 +818,27 @@ pub fn context_entries_of(branch: &[SessionEntry]) -> Vec<(String, Message)> {
     {
         start = branch
             .iter()
-            .position(|e| e.id == *first_kept_entry_id)
-            .unwrap_or_else(|| branch.iter().position(|e| e.id == entry.id).unwrap() + 1);
+            .position(|e| e.borrow().id == *first_kept_entry_id)
+            .unwrap_or_else(|| {
+                branch
+                    .iter()
+                    .position(|e| e.borrow().id == entry.id)
+                    .unwrap()
+                    + 1
+            });
         out.push((
-            entry.id.clone(),
-            summary_message(summary, *tokens_before, entry.timestamp),
+            entry.id.as_str(),
+            Cow::Owned(summary_message(summary, *tokens_before, entry.timestamp)),
         ));
     }
     // The host selected and validated the snapshot and its rich-journal cut.
     // The shared projection only replaces the prefix; it knows no OM, entry
     // formats or storage policy. Provider-facing repair still happens later.
     let source = branch.iter().map(|entry| {
+        let entry = entry.borrow();
         entry
             .message()
-            .map(|message| (entry.id.clone(), message.clone()))
+            .map(|message| (entry.id.as_str(), Cow::Borrowed(message)))
     });
     pirc_agent_loop::history::replace_prefix(source, start, out.into_iter().map(Some))
         .expect("snapshot boundary is within the branch")
@@ -1072,15 +1088,56 @@ impl SessionStore {
             .collect()
     }
 
+    /// How many messages [`Self::all_messages`] has, without copying them.
+    pub fn message_count(&self) -> usize {
+        self.branch_refs()
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.data,
+                    EntryData::Message(_) | EntryData::Compaction { .. }
+                )
+            })
+            .count()
+    }
+
     /// Every message on the branch (UI history), compacted ones included.
     pub fn all_messages(&self) -> Vec<Message> {
         history_of(&self.branch())
     }
 
+    /// [`Self::branch`] without copying it.
+    pub fn branch_refs(&self) -> Vec<&SessionEntry> {
+        chain_of(&self.by_id, &self.entries, self.leaf_id.as_deref())
+    }
+
+    /// [`Self::context_entries`] without copying the messages.
+    pub fn context_refs(&self) -> Vec<(&str, Cow<'_, Message>)> {
+        let branch = self.branch_refs();
+        let mut positions = HashMap::with_capacity(branch.len());
+        for entry in &branch {
+            positions.insert(entry.id.as_str(), *entry);
+        }
+        context_refs_of(&branch)
+            .into_iter()
+            .map(|(id, message)| match message {
+                Cow::Owned(message) => (positions[id].id.as_str(), Cow::Owned(message)),
+                Cow::Borrowed(_) => {
+                    let entry = positions[id];
+                    let message = entry.message().expect("a message entry");
+                    (entry.id.as_str(), Cow::Borrowed(message))
+                }
+            })
+            .collect()
+    }
+
     /// What the model sees: the latest compaction summary, then messages
     /// from its `firstKeptEntryId` on, with their entry ids.
     pub fn context_entries(&self) -> Vec<(String, Message)> {
-        context_entries_of(&self.branch())
+        self.context_refs()
+            .into_iter()
+            .map(|(id, message)| (id.to_owned(), message.into_owned()))
+            .collect()
     }
 
     /// `contextMessages()`.

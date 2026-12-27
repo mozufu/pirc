@@ -587,7 +587,7 @@ impl<B: Backend> Commands for Adapter<B> {
             "isStreaming": conversation.running.get(),
             "completionWaiting": false,
             "isCompacting": false,
-            "messageCount": store.all_messages().len(),
+            "messageCount": store.message_count(),
             "pendingMessageCount": conversation.queue.borrow().len(),
         })
     }

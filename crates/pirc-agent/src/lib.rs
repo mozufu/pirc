@@ -10,6 +10,46 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub mod agent;
+/// Counts this thread's allocations of one size, for tests that count copies.
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod allocations {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static SIZE: Cell<usize> = const { Cell::new(0) };
+        static SEEN: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct Counting;
+
+    // SAFETY: every call goes to the system allocator unchanged.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if SIZE.get() == layout.size() {
+                SEEN.set(SEEN.get() + 1);
+            }
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(pointer, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    /// The allocations of `size` bytes this thread has made since it first
+    /// asked about that size.
+    pub(crate) fn of_size(size: usize) -> usize {
+        if SIZE.replace(size) != size {
+            SEEN.set(0);
+        }
+        SEEN.get()
+    }
+}
 pub mod antigravity;
 pub mod auto_mode;
 pub mod capabilities;

@@ -116,13 +116,13 @@ Be concrete and complete; omit pleasantries. Do not call tools.";
 
 /// `contextTokens`: provider-reported usage of the latest assistant message
 /// plus an estimate for anything appended after it.
-pub fn context_tokens(entries: &[(String, Message)]) -> u64 {
+pub fn context_tokens<I, M: std::borrow::Borrow<Message>>(entries: &[(I, M)]) -> u64 {
     let latest = entries.iter().rposition(|(_, message)| {
-        matches!(message, Message::Assistant(m)
+        matches!(message.borrow(), Message::Assistant(m)
             if m.usage.total_tokens > 0 && m.stop_reason != StopReason::Error)
     });
     let (mut tokens, start) = match latest {
-        Some(index) => match &entries[index].1 {
+        Some(index) => match entries[index].1.borrow() {
             Message::Assistant(m) => (
                 m.usage.input + m.usage.cache_read + m.usage.cache_write + m.usage.output,
                 index + 1,
@@ -132,7 +132,7 @@ pub fn context_tokens(entries: &[(String, Message)]) -> u64 {
         None => (0, 0),
     };
     for (_, message) in &entries[start..] {
-        tokens += estimate_tokens(message);
+        tokens += estimate_tokens(message.borrow());
     }
     tokens
 }
@@ -347,7 +347,8 @@ pub fn compaction_point(window: u64, percent: Option<u64>, input_limit: u64) -> 
 /// system prompt, a long latest turn, a small window), and the percentage must
 /// not then compact again on every turn.
 pub fn compacted_recently(agent: &Agent, window: u64) -> bool {
-    let branch = agent.branch();
+    let store = agent.store();
+    let branch = store.branch_refs();
     let Some(latest) = crate::handoff::valid_snapshots(&branch).last().copied() else {
         return false;
     };
@@ -430,16 +431,24 @@ pub fn request_identity(resolved: &crate::agent::ResolvedModel, budget: &Budget)
     serde_json::json!([route_identity(resolved), budget]).to_string()
 }
 pub fn request_input(agent: &Agent, messages: &[Message]) -> u64 {
+    let refs: Vec<&Message> = messages.iter().collect();
+    prefix_tokens(agent) + sent_tokens(&refs)
+}
+/// The estimate of the system prompt and the tools.
+fn prefix_tokens(agent: &Agent) -> u64 {
     let prefix_units = crate::messages::weighted_text_units(&agent.system_prompt()).saturating_add(
         crate::messages::weighted_text_units(
             &serde_json::to_string(&agent.tool_specs()).unwrap_or_default(),
         ),
     );
     crate::messages::units_to_tokens(prefix_units)
-        + crate::agent::sanitize_history(messages)
-            .iter()
-            .map(estimate_tokens)
-            .sum::<u64>()
+}
+/// The estimate of the messages as they would be sent, without copying them.
+fn sent_tokens(messages: &[&Message]) -> u64 {
+    pirc_agent_loop::history::project_borrowed(messages, 0)
+        .iter()
+        .map(|message| estimate_tokens(message))
+        .sum()
 }
 #[derive(Clone)]
 pub struct UsageContext {
@@ -449,10 +458,19 @@ pub struct UsageContext {
     pub estimated_input: u64,
 }
 pub fn input_tokens(agent: &Agent) -> u64 {
-    let entries = agent.context_entries();
-    let messages: Vec<_> = entries.iter().map(|(_, m)| m.clone()).collect();
-    let estimate = request_input(agent, &messages);
-    let Some((id,Message::Assistant(latest)))=entries.iter().rev().find(|(_,m)|matches!(m,Message::Assistant(a)if a.usage.total_tokens>0&&a.stop_reason!=StopReason::Error))else{return estimate};
+    let prefix = prefix_tokens(agent);
+    let store = agent.store();
+    let entries = store.context_refs();
+    let messages: Vec<&Message> = entries.iter().map(|(_, m)| m.as_ref()).collect();
+    let estimate = prefix + sent_tokens(&messages);
+    let Some((id, latest)) = entries.iter().rev().find_map(|(id, m)| match m.as_ref() {
+        Message::Assistant(a) if a.usage.total_tokens > 0 && a.stop_reason != StopReason::Error => {
+            Some((id, a))
+        }
+        _ => None,
+    }) else {
+        return estimate;
+    };
     let Ok(resolved) = agent.resolve_model(None) else {
         return estimate;
     };
@@ -461,12 +479,12 @@ pub fn input_tokens(agent: &Agent) -> u64 {
     {
         return estimate;
     }
-    let branch = agent.branch();
+    let branch = store.branch_refs();
     let snapshots = crate::handoff::valid_snapshots(&branch);
     let changed = snapshots
         .last()
         .and_then(|s| branch.iter().position(|e| e.id == s.id))
-        .zip(branch.iter().position(|e| e.id == *id))
+        .zip(branch.iter().position(|e| e.id == **id))
         .is_some_and(|(a, b)| a > b);
     if let Some(anchor) = agent
         .usage_context
