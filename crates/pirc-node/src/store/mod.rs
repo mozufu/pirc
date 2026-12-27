@@ -581,9 +581,9 @@ pub fn atomic<T>(
     Ok(value)
 }
 
-/// The open run statuses (`RUNNING` in TS), as SQL.
 /// Why a run that its Node's stop or death cut is `interrupted`.
 pub(crate) const NODE_RESTARTED: &str = "node restarted";
+/// The open run statuses (`RUNNING` in TS), as SQL.
 const OPEN_RUNS: &str = "('queued','running','waiting_input','stopping')";
 
 /// A session with its newest run's status (TS ordered by `created_at` only;
