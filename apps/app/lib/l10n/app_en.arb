@@ -4071,6 +4071,7 @@
     }
   },
   "threadTakeBack": "Take back",
+  "threadChecking": "Checking that the message arrived…",
   "threadTakeBackFailed": "The message could not be taken back.",
   "replyFailed": "{name} could not reply",
   "@replyFailed": {

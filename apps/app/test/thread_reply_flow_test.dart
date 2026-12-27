@@ -183,6 +183,21 @@ List<HandoffLine> _stoppedNotices(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  appTest('an unknown delivery says it is being checked', (tester) async {
+    final fixture = _DmReplyFixture()
+      ..messages = [messageJson(1, 'Ship it', authorKind: 'user')];
+    fixture.replies.add({
+      ..._replyJson(phase: 'thinking', triggerMessageId: 'm1'),
+      'checking': true,
+    });
+    await _pumpDm(tester, fixture);
+    await _reveal(tester);
+    final l10n = _l10n(tester);
+    expect(find.textContaining(l10n.threadChecking), findsOneWidget);
+    // Not yet known to have arrived: nothing to take back.
+    expect(find.text(l10n.threadTakeBack), findsNothing);
+  });
+
   appTest('a message waiting for the chat node says so and can be taken back', (
     tester,
   ) async {

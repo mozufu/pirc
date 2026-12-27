@@ -110,7 +110,8 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
-            // Version 1: a reply that waits says why (`waiting`), and a
+            // Version 1: a reply that waits says why (`waiting`) or that its
+            // delivery is being checked (`checking`), and a
             // waiting message can be taken back with
             // `POST /api/threads/{id}/messages/{message}/take-back`.
             "messageTakeBack": {

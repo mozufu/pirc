@@ -1793,6 +1793,7 @@
   "threadWaitingHost": "等待聊天節點",
   "threadWaitingPaused": "等待中：{names}已暫停",
   "threadTakeBack": "收回",
+  "threadChecking": "正在確認訊息是否送達…",
   "threadTakeBackFailed": "無法收回這則訊息。",
   "replyFailed": "{name}無法回覆",
   "potWaiting": "等你處理",

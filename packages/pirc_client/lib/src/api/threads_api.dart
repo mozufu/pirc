@@ -452,6 +452,7 @@ class ThreadReply {
     this.messageIds = const [],
     this.reason,
     this.waiting,
+    this.checking = false,
   });
 
   factory ThreadReply.fromJson(Object? json) => ThreadReply(
@@ -470,6 +471,7 @@ class ThreadReply {
     ],
     reason: str(field(json, 'reason')),
     waiting: str(field(json, 'waiting')),
+    checking: field(json, 'checking') == true,
   );
 
   final String id;
@@ -502,6 +504,9 @@ class ThreadReply {
   /// Why a reply still queued waits (`features.messageTakeBack`): `paused`
   /// or `host_away`. Its message can be taken back meanwhile.
   final String? waiting;
+
+  /// The Gateway does not know yet whether the pot got the message.
+  final bool checking;
 
   /// Whether the reply is still live at [now] (the Gateway's clock).
   bool liveAt(int now) =>

@@ -79,13 +79,17 @@ pub struct Reply {
     /// can be taken back meanwhile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<&'static str>,
+    /// It is not known yet whether the pot got the message; the Gateway asks
+    /// the chat node as soon as it can.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub checking: bool,
     /// Still queued (not being sent).
     #[serde(skip)]
     queued: bool,
 }
 
 const SELECT: &str = "SELECT id,thread_id,pot_id,details_json,phase,reply_version,created_at,
-  delivered_at,expires_at,settled_at,error,state FROM pot_wakes";
+  delivered_at,expires_at,settled_at,error,state,stop_state FROM pot_wakes";
 
 fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
     let id: String = r.get(0)?;
@@ -94,6 +98,9 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
     let state: String = r.get(11)?;
     let open = matches!(state.as_str(), "queued" | "delivering" | "delivered");
     let error: Option<String> = r.get(10)?;
+    let checking = state == "delivered"
+        && error.is_some()
+        && r.get_ref(12)?.data_type() == rusqlite::types::Type::Null;
     let reason = match phase.as_str() {
         "failed" | "refused" => error
             .map(|text| text.trim().chars().take(REASON_MAX).collect::<String>())
@@ -119,6 +126,7 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
         message_ids,
         reason,
         waiting: None,
+        checking,
         queued: state == "queued",
         id,
     })

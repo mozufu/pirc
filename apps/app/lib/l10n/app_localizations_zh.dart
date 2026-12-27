@@ -6017,6 +6017,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get threadTakeBack => '收回';
 
   @override
+  String get threadChecking => '正在確認訊息是否送達…';
+
+  @override
   String get threadTakeBackFailed => '無法收回這則訊息。';
 
   @override

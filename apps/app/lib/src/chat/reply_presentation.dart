@@ -20,12 +20,15 @@ class ReplyPresentation {
   final List<ThreadReply> typing;
   final Map<String, List<String>> notices;
 
-  /// The messages still waiting for a pot, by message ID: what each says.
-  final Map<String, String> waiting;
+  /// What the messages not yet with their pot say, by message ID, and
+  /// whether each can be taken back.
+  final Map<String, ({String text, bool canTakeBack})> waiting;
 
   List<PotTypingEvent> events(DateTime now) {
     final reply = current;
     if (reply == null) return const [];
+    // Nobody knows yet that the pot has the message.
+    if (reply.checking) return const [];
     final stage = switch (reply.phase) {
       ReplyPhase.received => PotTypingStage.received,
       ReplyPhase.thinking => PotTypingStage.thinking,
@@ -75,6 +78,7 @@ ReplyPresentation presentReplies(
   ThreadReply? current;
   final paused = <String, List<String>>{};
   final hostAway = <String>{};
+  final checking = <String>{};
   // Snapshots are oldest first. A queued wake must never displace a run
   // that is already in flight, including a pending stop.
   for (final reply in rounds) {
@@ -92,13 +96,18 @@ ReplyPresentation presentReplies(
         }
         continue;
       }
+      if (reply.checking) {
+        if (reply.triggerMessageId case final trigger?) checking.add(trigger);
+      }
       if (thread.isDirect &&
           (current == null ||
               (current.phase == ReplyPhase.received &&
                   reply.phase != ReplyPhase.received))) {
         current = reply;
       }
-      if (reply.phase == ReplyPhase.replying && reply.messageIds.isEmpty) {
+      if (reply.phase == ReplyPhase.replying &&
+          reply.messageIds.isEmpty &&
+          !reply.checking) {
         typing.add(reply);
       }
       continue;
@@ -131,9 +140,15 @@ ReplyPresentation presentReplies(
     typing: typing,
     notices: notices,
     waiting: {
+      for (final trigger in checking)
+        trigger: (text: l10n.threadChecking, canTakeBack: false),
       for (final MapEntry(:key, :value) in paused.entries)
-        key: l10n.threadWaitingPaused(value.join(l10n.potListSeparator)),
-      for (final trigger in hostAway) trigger: l10n.threadWaitingHost,
+        key: (
+          text: l10n.threadWaitingPaused(value.join(l10n.potListSeparator)),
+          canTakeBack: true,
+        ),
+      for (final trigger in hostAway)
+        trigger: (text: l10n.threadWaitingHost, canTakeBack: true),
     },
   );
 }

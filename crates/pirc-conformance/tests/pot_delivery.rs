@@ -203,3 +203,37 @@ async fn a_stop_whose_answer_is_lost_posts_no_partial_reply() {
     );
     gate.open();
 }
+
+/// Whether the node got a message is unknown while the link is down: the
+/// reply says it is being checked, and the check runs once the node is back.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_delivery_is_checked_when_the_node_is_back() {
+    let Some(world) = world().await else {
+        return;
+    };
+    let gate = Gate::new();
+    world.cluster.llm.push([Reply::Held(
+        gate.clone(),
+        Box::new(Reply::Text("CHECKED-ANSWER".into())),
+    )]);
+    world.relay.arm(Fault::CutAfter(DELIVER));
+    world.say("Are you there").await;
+    world.relay.hit().await;
+    world.relay.block();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while world.replies().await[0]["checking"] != true {
+        assert!(Instant::now() < deadline, "{:?}", world.replies().await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    world.relay.reopen();
+    // Well before the sweep that would look at the pot anyway.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while world.replies().await[0]["checking"] == true {
+        assert!(Instant::now() < deadline, "{:?}", world.replies().await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    gate.open();
+    world.sees("CHECKED-ANSWER").await;
+    assert_eq!(world.cluster.llm.requests().len(), 1);
+}

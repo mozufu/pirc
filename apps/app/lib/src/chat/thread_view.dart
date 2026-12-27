@@ -658,8 +658,11 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       key: ValueKey('message-${message.seq}'),
       message: message,
       notices: widget.replies.notices[message.id] ?? const [],
-      waiting: widget.replies.waiting[message.id],
-      onTakeBack: message.authorKind == 'user' && widget.onTakeBack != null
+      waiting: widget.replies.waiting[message.id]?.text,
+      onTakeBack:
+          (widget.replies.waiting[message.id]?.canTakeBack ?? false) &&
+              message.authorKind == 'user' &&
+              widget.onTakeBack != null
           ? () => widget.onTakeBack!(message.id)
           : null,
       revision: _rowRevision,

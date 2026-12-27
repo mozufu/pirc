@@ -10718,6 +10718,12 @@ abstract class AppLocalizations {
   /// **'Take back'**
   String get threadTakeBack;
 
+  /// No description provided for @threadChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking that the message arrived…'**
+  String get threadChecking;
+
   /// No description provided for @threadTakeBackFailed.
   ///
   /// In en, this message translates to:

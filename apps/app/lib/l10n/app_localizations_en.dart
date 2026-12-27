@@ -6374,6 +6374,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadTakeBack => 'Take back';
 
   @override
+  String get threadChecking => 'Checking that the message arrived…';
+
+  @override
   String get threadTakeBackFailed => 'The message could not be taken back.';
 
   @override
