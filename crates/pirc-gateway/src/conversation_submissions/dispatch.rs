@@ -158,7 +158,9 @@ fn validated_send(
     let expected:Option<String>=db.query_row("SELECT node_session_id FROM conversation_submission_acceptances WHERE owner_user=?1 AND operation_id=?2",params![identity.user,op],|r|r.get(0))?;
     if expected.is_none()
         || expected != claimed.pi_session_id
-        || claimed.workspace_id != row.workspace_id
+        || claimed.workspace_id
+            != super::acceptance::destination(db, &identity.user, &row)?
+                .unwrap_or_else(|| row.workspace_id.clone())
         || claimed.node_id.as_deref() != Some(target.node.as_str())
     {
         return Err(ApiError::new(

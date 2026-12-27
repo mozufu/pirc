@@ -479,16 +479,19 @@ async fn finish_release(
 
 /// Owner, operation and the agent `deliver` command of a claimed notice.
 type Notice = (String, String, Map<String, Value>);
-/// Claim the oldest pending environment-change notice for delivery, once.
+/// Claim the newest pending environment-change notice for delivery, once.
+/// Earlier ones that never reached the agent name folders it has left: the
+/// newest replaces them.
 pub(super) fn claim_notice(db: &Connection, session: &str) -> ApiResult<Option<Notice>> {
-    let pending: Option<(String, String, String, String, String)> = db.query_row(
-        "SELECT owner_user,operation_id,from_workspace_id,to_workspace_id,revocation FROM environment_events WHERE session_id=?1 AND state IN ('pending','uncertain') ORDER BY created_at LIMIT 1",
+    let pending: Option<(String, String, String, String, bool)> = db.query_row(
+        "SELECT owner_user,operation_id,from_workspace_id,to_workspace_id,EXISTS(SELECT 1 FROM environment_events u WHERE u.session_id=?1 AND u.state IN ('pending','uncertain') AND u.revocation='unproven') FROM environment_events WHERE session_id=?1 AND state IN ('pending','uncertain') ORDER BY created_at DESC,rowid DESC LIMIT 1",
         [session],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     ).optional()?;
-    let Some((owner, op, from, to, revocation)) = pending else {
+    let Some((owner, op, from, to, unproven)) = pending else {
         return Ok(None);
     };
+    let revocation = if unproven { "unproven" } else { "confirmed" };
     let claimed = db.execute(
         "UPDATE environment_events SET state='sending',updated_at=?3 WHERE owner_user=?1 AND operation_id=?2 AND state IN ('pending','uncertain')",
         params![owner, op, now_ms()],
@@ -537,6 +540,18 @@ pub(super) fn claim_notice(db: &Connection, session: &str) -> ApiResult<Option<N
 /// Record the delivery outcome. A failed or unanswered send is `uncertain` and
 /// is retransmitted with the same notice ID; the agent applies it only once.
 pub(super) fn finish_notice(db: &Connection, owner: &str, op: &str, sent: bool) -> ApiResult<()> {
+    if sent {
+        // The notices this one replaced are settled with it.
+        for (from, to) in [
+            ("'pending','uncertain'", "sending"),
+            ("'sending'", "delivered"),
+        ] {
+            db.execute(
+                &format!("UPDATE environment_events SET state='{to}',updated_at=?3 WHERE state IN ({from}) AND (session_id,created_at,rowid) IN (SELECT o.session_id,o.created_at,o.rowid FROM environment_events o JOIN environment_events n ON n.session_id=o.session_id AND (o.created_at,o.rowid)<(n.created_at,n.rowid) WHERE n.owner_user=?1 AND n.operation_id=?2)"),
+                params![owner, op, now_ms()],
+            )?;
+        }
+    }
     db.execute(
         "UPDATE environment_events SET state=?3,updated_at=?4 WHERE owner_user=?1 AND operation_id=?2 AND state='sending'",
         params![owner, op, if sent { "delivered" } else { "uncertain" }, now_ms()],

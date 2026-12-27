@@ -262,6 +262,16 @@ mod switching {
         generation: &Value,
         op: &str,
     ) -> Value {
+        confirm_to(api, headers, id, generation, op, TARGET_WORKSPACE_ID).await
+    }
+    async fn confirm_to(
+        api: &Api,
+        headers: &Headers,
+        id: &str,
+        generation: &Value,
+        op: &str,
+        target: &str,
+    ) -> Value {
         let binding =
             get(api, headers, &format!("/api/sessions/{id}/environment")).await["binding"].clone();
         let preview = ok(
@@ -269,7 +279,7 @@ mod switching {
             headers,
             "POST",
             &format!("/api/sessions/{id}/environment-transitions/previews"),
-            json!({"operationId":op,"targetWorkspaceId":TARGET_WORKSPACE_ID,"expectedBinding":binding}),
+            json!({"operationId":op,"targetWorkspaceId":target,"expectedBinding":binding}),
         )
         .await;
         assert_eq!(preview["canConfirm"], true, "{preview}");
@@ -817,6 +827,108 @@ mod switching {
             )
             .await;
         assert_eq!(preview.status, 404, "{}", preview.body);
+    }
+
+    /// A first message accepted but not yet sent follows the switch.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unsent_first_message_goes_to_the_installed_workspace() {
+        let Some(cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let api = cluster.api();
+        let path = "/api/conversation-submissions/unsent-first";
+        let prepared = ok(
+            &api,
+            &headers,
+            "POST",
+            "/api/conversation-submissions/prepare",
+            json!({"operationId":"unsent-first","submission":{"workspaceId":WORKSPACE_ID,
+                "message":"Held back.","attachments":[]}}),
+        )
+        .await;
+        let id = prepared["preparation"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for step in ["accept", "materialize"] {
+            ok(
+                &api,
+                &headers,
+                "POST",
+                &format!("{path}/{step}"),
+                Value::Null,
+            )
+            .await;
+        }
+        let generation = acquire(&api, &headers, &id, "web").await;
+        confirm(&api, &headers, &id, &generation, "move-unsent").await;
+        let installed = advance(&api, &headers, &id, "move-unsent", &generation).await;
+        assert_eq!(installed["transition"]["state"], "installed", "{installed}");
+        cluster.llm.push([Reply::Text("Replied.".into())]);
+        let generation = acquire(&api, &headers, &id, "web").await;
+        ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("{path}/dispatch"),
+            json!({"clientId":"web","generation":generation}),
+        )
+        .await;
+        let mut snapshot = Value::Null;
+        for _ in 0..200 {
+            snapshot = get(&api, &headers, &format!("/api/sessions/{id}/snapshot")).await;
+            if snapshot.to_string().contains("Replied.") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(snapshot.to_string().contains("Replied."), "{snapshot}");
+        assert_eq!(
+            workspace(&api, &headers, &id).await["workspaceId"],
+            TARGET_WORKSPACE_ID
+        );
+    }
+
+    /// Two switches without a message between them: the model is told the
+    /// folder it is in now, not the one it passed through.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_model_hears_only_about_the_latest_switch() {
+        let Some(cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let api = cluster.api();
+        let (id, mut generation) = conversation(&api, &headers).await;
+        for (operation, target) in [
+            ("move-there", TARGET_WORKSPACE_ID),
+            ("move-home", WORKSPACE_ID),
+        ] {
+            confirm_to(&api, &headers, &id, &generation, operation, target).await;
+            let installed = advance(&api, &headers, &id, operation, &generation).await;
+            assert_eq!(installed["transition"]["state"], "installed", "{installed}");
+            generation = acquire(&api, &headers, &id, "web").await;
+        }
+        cluster.llm.push([Reply::Text("Replied.".into())]);
+        settle_prompt(&api, &headers, &id, &generation, "where-am-i").await;
+        // The notice is JSON inside JSON: compare without the escaping.
+        let seen = cluster
+            .llm
+            .requests()
+            .last()
+            .unwrap()
+            .to_string()
+            .replace('\\', "");
+        assert!(
+            seen.contains(r#"workspace "Test" replaced "Target""#),
+            "{seen}"
+        );
+        assert!(
+            !seen.contains(r#"workspace "Target" replaced "Test""#),
+            "{seen}"
+        );
     }
 
     async fn until_released(api: &Api, headers: &Headers, id: &str, op: &str) -> Value {

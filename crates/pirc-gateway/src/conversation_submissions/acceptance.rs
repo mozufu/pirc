@@ -52,6 +52,21 @@ fn bad_node() -> ApiError {
         "Node did not confirm the expected conversation or attachment",
     )
 }
+/// Where a prepared message goes now: the workspace it was accepted for, or
+/// the one an environment switch has since installed for its conversation.
+pub(super) fn destination(
+    db: &Connection,
+    owner: &str,
+    row: &Preparation,
+) -> ApiResult<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT json_extract(frozen_json,'$.targetWorkspaceId') FROM conversation_transition_acceptances WHERE owner_user=?1 AND session_id=?2 AND state='installed' ORDER BY created_at DESC,rowid DESC LIMIT 1",
+            params![owner, row.session_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?)
+}
 pub(super) fn require_current(
     app: &AppState,
     db: &Connection,
@@ -62,18 +77,25 @@ pub(super) fn require_current(
     if row.state == Phase::Cancelled {
         return Err(pending_error());
     }
-    if crate::workspace_removal::removed(db, &row.workspace_id)? {
+    let moved = destination(db, owner, row)?;
+    let workspace_id = moved.as_deref().unwrap_or(&row.workspace_id);
+    if crate::workspace_removal::removed(db, workspace_id)? {
         return Err(ApiError::new(
             409,
             "workspace_removed",
             "Restore the original workspace before resuming this submission",
         ));
     }
-    let workspace = db.get_workspace(&row.workspace_id)?;
+    let workspace = db.get_workspace(workspace_id)?;
     if !db.checkpoint_workspace_visible_to_user(&workspace.id, owner)? {
         return Err(ApiError::not_found("Workspace not found"));
     }
-    if workspace.host_id != target.node || workspace.local_id() != Some(target.workspace.as_str()) {
+    // A switch keeps the Node; only the workspace on it moves.
+    let local = match &moved {
+        Some(_) => workspace.local_id(),
+        None => Some(target.workspace.as_str()),
+    };
+    if workspace.host_id != target.node || workspace.local_id() != local {
         return Err(ApiError::new(
             409,
             "submission_target_changed",
@@ -85,7 +107,7 @@ pub(super) fn require_current(
         n.modes.contains(&workspace.mode)
             && n.workspaces
                 .iter()
-                .any(|w| w.id == target.workspace && w.mode == workspace.mode)
+                .any(|w| Some(w.id.as_str()) == local && w.mode == workspace.mode)
     });
     if !online {
         return Err(ApiError::new(

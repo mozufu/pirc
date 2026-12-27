@@ -147,6 +147,17 @@ pub fn require_open(db: &Connection, session: &str) -> ApiResult<()> {
     }
     Ok(())
 }
+/// Whether an installed switch is what moved `session` to `workspace`.
+pub(crate) fn switched_to(db: &Connection, session: &str, workspace: &str) -> ApiResult<bool> {
+    let installed: Option<String> = db
+        .query_row(
+            "SELECT to_workspace_id FROM environment_events WHERE session_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(installed.as_deref() == Some(workspace))
+}
 fn receipt(db: &Connection, owner: &str, session: &str, op: &str) -> ApiResult<Option<Receipt>> {
     let row: Option<(String, String, Option<String>, i64, i64)> = db.query_row(
         "SELECT intent_json,state,error_code,created_at,updated_at FROM execution_fences WHERE owner_user=?1 AND session_id=?2 AND operation_id=?3",

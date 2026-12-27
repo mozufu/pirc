@@ -125,7 +125,9 @@ fn current(db: &Connection, owner: &str, mut row: Creation) -> ApiResult<Creatio
     db.get_workspace(&row.workspace_id)?;
     if row.state == State::Ready {
         let session = db.claim_session(&row.session_id, owner, false)?;
-        if session.workspace_id != row.workspace_id {
+        if session.workspace_id != row.workspace_id
+            && !crate::execution_fences::switched_to(db, &row.session_id, &session.workspace_id)?
+        {
             return Err(ApiError::conflict("Conversation creation binding changed"));
         }
     }
