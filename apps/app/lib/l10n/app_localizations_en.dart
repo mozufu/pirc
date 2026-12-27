@@ -3633,6 +3633,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String potWorkModelsOffSettings(String reach, String section, String name) {
+    return '“$reach” is chosen under “$section”, so $name can\'t open work and can\'t use other models. To let it use a stronger model, choose “Can start work” there.';
+  }
+
+  @override
   String potWorkModelsOff(String reach, String name) {
     return 'In the last step you chose “$reach”, so $name can\'t open work and can\'t use other models. To let it use a stronger model, go back and choose “Can start work”.';
   }

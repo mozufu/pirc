@@ -807,14 +807,18 @@ String dollars(int micros) {
       : '$whole.${(abs % 100).toString().padLeft(2, '0')}';
 }
 
-/// Tokens in M or K with at most one decimal: `2M`, `0.8M`, `950K`.
+/// Tokens in M or K with at most one decimal: `2M`, `0.8M`, `150K`. Under
+/// a million, M is used only when it says the number exactly.
 String compactTokens(int tokens) {
   String one(double value) {
     final text = value.toStringAsFixed(1);
     return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
   }
 
-  if (tokens.abs() >= 100000) return '${one(tokens / 1000000)}M';
+  if (tokens.abs() >= 1000000 ||
+      (tokens.abs() >= 100000 && tokens % 100000 == 0)) {
+    return '${one(tokens / 1000000)}M';
+  }
   if (tokens.abs() >= 1000) return '${one(tokens / 1000)}K';
   return '$tokens';
 }

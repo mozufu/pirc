@@ -2122,11 +2122,16 @@ class PotModelsForm extends ConsumerWidget {
     required this.draft,
     required this.onChanged,
     this.issues = const {},
+    this.reachSection,
   });
 
   final PotDraft draft;
   final ValueChanged<PotDraft> onChanged;
   final Set<PotIssue> issues;
+
+  /// Where the reach is chosen when this is not a step of a new pot: the
+  /// settings section's title.
+  final String? reachSection;
 
   Future<void> _pick(
     BuildContext context,
@@ -2433,7 +2438,17 @@ class PotModelsForm extends ConsumerWidget {
               borderRadius: BorderRadius.circular(PircRadius.md),
             ),
             child: Text(
-              l10n.potWorkModelsOff(reachLabel(l10n, draft.reach), name),
+              switch (reachSection) {
+                null => l10n.potWorkModelsOff(
+                  reachLabel(l10n, draft.reach),
+                  name,
+                ),
+                final section => l10n.potWorkModelsOffSettings(
+                  reachLabel(l10n, draft.reach),
+                  section,
+                  name,
+                ),
+              },
               style: TextStyle(
                 fontSize: PircType.meta.size,
                 height: 20 / PircType.meta.size,

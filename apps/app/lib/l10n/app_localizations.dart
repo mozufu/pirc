@@ -6368,6 +6368,12 @@ abstract class AppLocalizations {
   /// **'To use a stronger model, {name} opens a work, picks the model and talks to it; that work is marked From {name}. Models set to “Ask you” wait for your approval before the work opens.'**
   String potWorkModelsNote(String name);
 
+  /// No description provided for @potWorkModelsOffSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'“{reach}” is chosen under “{section}”, so {name} can\'t open work and can\'t use other models. To let it use a stronger model, choose “Can start work” there.'**
+  String potWorkModelsOffSettings(String reach, String section, String name);
+
   /// No description provided for @potWorkModelsOff.
   ///
   /// In en, this message translates to:

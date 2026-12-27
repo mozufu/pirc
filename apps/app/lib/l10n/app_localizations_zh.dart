@@ -3460,6 +3460,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String potWorkModelsOffSettings(String reach, String section, String name) {
+    return '「$section」選了「$reach」，$name不能開工作，也就不能用其他模型。要讓它用更強的模型，請在那裡改成「可以開始工作」。';
+  }
+
+  @override
   String potWorkModelsOff(String reach, String name) {
     return '上一步選了「$reach」，$name不能開工作，也就不能用其他模型。要讓它用更強的模型，回上一步改成「可以開始工作」。';
   }
@@ -4082,7 +4087,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityKindAwaitingApproval => '等你核准';
 
   @override
-  String get activityKindApprovalAnswered => '已核准';
+  String get activityKindApprovalAnswered => '已回覆';
 
   @override
   String get activityKindForwardedToUser => '轉給你';

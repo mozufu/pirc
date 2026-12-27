@@ -2047,6 +2047,8 @@
       }
     }
   },
+  "potWorkModelsOffSettings": "“{reach}” is chosen under “{section}”, so {name} can't open work and can't use other models. To let it use a stronger model, choose “Can start work” there.",
+  "@potWorkModelsOffSettings": {"placeholders": {"reach": {"type": "String"}, "section": {"type": "String"}, "name": {"type": "String"}}},
   "potWorkModelsOff": "In the last step you chose “{reach}”, so {name} can't open work and can't use other models. To let it use a stronger model, go back and choose “Can start work”.",
   "@potWorkModelsOff": {
     "placeholders": {

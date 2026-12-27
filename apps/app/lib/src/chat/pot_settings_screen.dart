@@ -529,6 +529,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                     ),
                     _ => PotModelsForm(
                       key: const ValueKey('pot-step-models'),
+                      reachSection: l10n.newPotStepReach,
                       draft: draft,
                       onChanged: (d) => _update(step, d),
                       issues: issues(step),
