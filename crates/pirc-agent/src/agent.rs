@@ -2786,7 +2786,7 @@ impl Agent {
             .iter()
             .map(|tool| ToolSpec {
                 name: tool.name().to_owned(),
-                description: tool.description().to_owned(),
+                description: tool.description_now().into_owned(),
                 parameters: tool.parameters().clone(),
             })
             .collect()

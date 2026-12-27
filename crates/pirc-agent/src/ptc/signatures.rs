@@ -91,7 +91,7 @@ pub fn signature_of(tool: &dyn Tool) -> String {
         &format!("tools.{}", tool.name()),
         tool.parameters(),
         &without_common(&result_schema_of(tool)),
-        tool.description(),
+        &tool.description_now(),
     );
     if let Some(note) = note(tool.name()) {
         block.push(' ');
@@ -105,7 +105,7 @@ pub fn compact_signature_of(tool: &dyn Tool) -> String {
     pirc_tool_schema::compact_signature_of(
         &format!("tools.{}", tool.name()),
         tool.parameters(),
-        tool.description(),
+        &tool.description_now(),
     )
 }
 

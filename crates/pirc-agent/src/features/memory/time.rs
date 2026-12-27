@@ -29,6 +29,25 @@ fn offset_at(unix: i64) -> i64 {
         .map_or(0, |kind| i64::from(kind.ut_offset()))
 }
 
+/// The date (`YYYY-MM-DD`) at `ms` in the named zone, or in the process's
+/// own where none is named or the name has no zone file.
+pub fn date_in(zone: Option<&str>, ms: u64) -> String {
+    let unix = (ms / 1000) as i64;
+    let tzdir = std::env::var("TZDIR").ok();
+    let mut directories: Vec<&str> = tzdir.iter().map(String::as_str).collect();
+    directories.extend(TimeZoneSettings::DEFAULT_DIRECTORIES);
+    let settings = TimeZoneSettings::new(&directories, TimeZoneSettings::DEFAULT_READ_FILE_FN);
+    let offset = zone
+        .and_then(|name| settings.parse_posix_tz(name).ok())
+        .and_then(|zone| {
+            let kind = zone.find_local_time_type(unix).ok()?;
+            Some(i64::from(kind.ut_offset()))
+        })
+        .unwrap_or_else(|| offset_at(unix));
+    let (year, month, day) = civil_from_days((unix + offset).div_euclid(86_400));
+    format!("{year}-{month:02}-{day:02}")
+}
+
 /// Days since 1970-01-01 of a proleptic Gregorian date.
 #[cfg(test)]
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {

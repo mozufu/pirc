@@ -380,7 +380,7 @@ pub fn contract(capability: &Capability) -> Value {
     out.insert("category".to_owned(), json!(info.category));
     out.insert("uiLabel".to_owned(), json!(label(tool.name())));
     out.insert("contractVersion".to_owned(), json!(CONTRACT_VERSION));
-    out.insert("description".to_owned(), json!(tool.description()));
+    out.insert("description".to_owned(), json!(tool.description_now()));
     out.insert(
         "inputSchema".to_owned(),
         Value::Object(tool.parameters().clone()),
@@ -710,7 +710,7 @@ impl CapabilityRegistry {
                 let item = json!({
                     "name": capability.name,
                     "uiLabel": label(&capability.name),
-                    "summary": summary_of(capability.tool.description(), 160),
+                    "summary": summary_of(&capability.tool.description_now(), 160),
                     "effects": capability.meta.effects,
                     "approval": capability.meta.approval,
                 });

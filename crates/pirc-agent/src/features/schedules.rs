@@ -10,7 +10,8 @@ use std::rc::{Rc, Weak};
 
 use serde_json::{Map, Value, json};
 
-use super::web_search::{feature_enabled, today};
+use super::memory::time::date_in;
+use super::web_search::feature_enabled;
 use crate::LocalBoxFuture;
 use crate::agent::Agent;
 use crate::capabilities::Capabilities;
@@ -31,6 +32,7 @@ Ask the agent to create or change a schedule; you approve it in the chat.";
 pub fn feature() -> Rc<dyn Feature> {
     Rc::new(SchedulesFeature {
         current: RefCell::new(Weak::new()),
+        zone: Zone::default(),
     })
 }
 
@@ -336,12 +338,12 @@ fn put(map: &mut Map<String, Value>, key: &str, value: Option<&Value>) {
 /// `schedule`.
 struct ScheduleTool {
     spec: ToolSpec,
+    zone: Zone,
 }
 
 impl ScheduleTool {
-    fn new() -> Self {
-        let description = tool_prompt(SCHEDULE_TOOL, &[("today", PromptVar::Text(&today()))])
-            .expect("the schedule description");
+    fn new(zone: Zone) -> Self {
+        let description = describe(zone.borrow().as_deref(), crate::now_ms());
         let parameters = json!({
             "type": "object",
             "properties": {
@@ -374,6 +376,7 @@ impl ScheduleTool {
             unreachable!()
         };
         Self {
+            zone,
             spec: ToolSpec {
                 name: SCHEDULE_TOOL,
                 description,
@@ -381,6 +384,10 @@ impl ScheduleTool {
                 result_schema: Some(schedule_result()),
             },
         }
+    }
+
+    fn describe_now(&self) -> String {
+        describe(self.zone.borrow().as_deref(), crate::now_ms())
     }
 
     async fn run(&self, args: Map<String, Value>, ctx: ToolContext) -> Result<ToolResult, String> {
@@ -436,6 +443,9 @@ impl ScheduleTool {
                     .cloned()
                     .ok_or_else(|| "The schedule list has no schedules".to_owned())?;
                 let timezone = js::shown(result.get("timezone"));
+                if let Some(zone) = result.get("timezone").and_then(Value::as_str) {
+                    *self.zone.borrow_mut() = Some(zone.to_owned());
+                }
                 let brief = brief_schema();
                 let mut data = Map::new();
                 data.insert("action".to_owned(), json!(action));
@@ -602,9 +612,22 @@ impl ScheduleTool {
     }
 }
 
-spec_tool!(ScheduleTool, ptc: false);
+spec_tool!(ScheduleTool, ptc: false, now: describe_now);
+
+/// The gateway's time zone, which times are read in, once it has said it.
+type Zone = Rc<RefCell<Option<String>>>;
+
+/// The tool's description, dated at `now_ms` in `zone`. Until the gateway has
+/// named its zone, the node's: `PIRC_TIMEZONE`, else the system's.
+fn describe(zone: Option<&str>, now_ms: u64) -> String {
+    let own = std::env::var("PIRC_TIMEZONE").ok();
+    let today = date_in(zone.or(own.as_deref()), now_ms);
+    tool_prompt(SCHEDULE_TOOL, &[("today", PromptVar::Text(&today))])
+        .expect("the schedule description")
+}
 
 struct SchedulesFeature {
+    zone: Zone,
     /// The agent, once initialized (`current`).
     current: RefCell<Weak<Agent>>,
 }
@@ -712,7 +735,7 @@ impl Feature for SchedulesFeature {
 
     fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
         if process_gateway().is_some() && enabled(agent) {
-            vec![Rc::new(ScheduleTool::new())]
+            vec![Rc::new(ScheduleTool::new(self.zone.clone()))]
         } else {
             Vec::new()
         }
@@ -745,7 +768,7 @@ impl Feature for SchedulesFeature {
 
 #[cfg(test)]
 pub(crate) fn registered_tool_names() -> Vec<String> {
-    vec![ScheduleTool::new().name().to_owned()]
+    vec![ScheduleTool::new(Zone::default()).name().to_owned()]
 }
 
 #[cfg(test)]
@@ -760,6 +783,21 @@ mod tests {
             "lastRun": { "id": "r1", "status": "completed",
                 "due": "2026-09-29 09:00 (Asia/Taipei)", "result": "All green." },
         })
+    }
+
+    #[test]
+    fn dates_the_description_in_the_zone_at_each_call() {
+        let at = |date: &str| format!("Today is {date}.");
+        // 07:00 on 28 December in Taipei is still the 27th in UTC.
+        let seven = 1_798_412_400_000;
+        assert!(describe(Some("Asia/Taipei"), seven).contains(&at("2026-12-28")));
+        assert!(describe(Some("UTC"), seven).contains(&at("2026-12-27")));
+        // A chat left open: the next call, past midnight there.
+        let tool = ScheduleTool::new(Zone::default());
+        *tool.zone.borrow_mut() = Some("Pacific/Kiritimati".to_owned());
+        let now = tool.description_now().into_owned();
+        assert!(now.contains(&at(&date_in(Some("Pacific/Kiritimati"), crate::now_ms()))));
+        assert!(describe(Some("Asia/Taipei"), seven + 17 * 3_600_000).contains(&at("2026-12-29")));
     }
 
     #[test]

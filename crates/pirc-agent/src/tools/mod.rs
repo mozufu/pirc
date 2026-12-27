@@ -157,6 +157,10 @@ pub struct ToolContext {
 pub trait Tool {
     fn name(&self) -> &str;
     fn description(&self) -> &str;
+    /// The description as of this call, for one that names the date.
+    fn description_now(&self) -> std::borrow::Cow<'_, str> {
+        std::borrow::Cow::Borrowed(self.description())
+    }
     /// JSON schema of the arguments.
     fn parameters(&self) -> &Map<String, Value>;
     /// Callable from `ptc` scripts (`tools.<name>(args)`).
@@ -191,7 +195,7 @@ pub fn builtin_tools() -> Vec<Rc<dyn Tool>> {
 /// `impl Tool` for a struct with a `spec: ToolSpec` field and an
 /// `async fn run(&self, args, ctx) -> Result<ToolResult, String>`.
 macro_rules! spec_tool {
-    ($ty:ty, ptc: $ptc:expr) => {
+    ($ty:ty, ptc: $ptc:expr $(, now: $now:ident)?) => {
         impl $crate::tools::Tool for $ty {
             fn name(&self) -> &str {
                 self.spec.name
@@ -199,6 +203,9 @@ macro_rules! spec_tool {
             fn description(&self) -> &str {
                 &self.spec.description
             }
+            $(fn description_now(&self) -> std::borrow::Cow<'_, str> {
+                std::borrow::Cow::Owned(self.$now())
+            })?
             fn parameters(&self) -> &serde_json::Map<String, serde_json::Value> {
                 &self.spec.parameters
             }
