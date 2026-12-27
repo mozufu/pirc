@@ -363,6 +363,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         avatarOf: _avatarOf!,
         onLoadOlder: _controller.loadOlder,
         onNewestShown: _controller.markNewestRead,
+        onTakeBack: _controller.takeBack,
       );
     }
 

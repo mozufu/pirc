@@ -529,6 +529,7 @@ class _GroupConversationScreenState
         mineTextOf: _mineTextOf,
         onLoadOlder: _controller.loadOlder,
         onNewestShown: _controller.markNewestRead,
+        onTakeBack: _controller.takeBack,
       );
     }
 

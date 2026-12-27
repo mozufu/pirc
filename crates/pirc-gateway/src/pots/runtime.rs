@@ -24,7 +24,10 @@ use crate::dispatch::{Progress, read_progress, start_session};
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
 
-/// Delivery attempts before a wake is failed (each only after a refused send).
+/// A reminder this late is recorded as missed instead of delivered.
+const REMINDER_LATE_MS: i64 = 24 * 3_600_000;
+/// Delivery attempts before a wake is failed (each only after a refused send;
+/// an absent chat node is not an attempt).
 const MAX_ATTEMPTS: i64 = 3;
 /// A delivered wake the session never shows is failed after this long.
 const UNSEEN_LIMIT_MS: i64 = 10 * 60_000;
@@ -372,7 +375,17 @@ fn claim(
             .then(|| ApiError::new(409, "model_unavailable", REMOVED_SIGN_IN_MESSAGE));
         let refusal = match gone {
             Some(gone) => Some(gone),
-            None => refusal(conn, owner, pot_id, &next)?,
+            None => match missed(&next) {
+                Some(note) => {
+                    log_missed(conn, owner, pot_id, &note)?;
+                    Some(ApiError::new(
+                        409,
+                        "reminder_missed",
+                        "Missed: the reminder was more than a day late",
+                    ))
+                }
+                None => refusal(conn, owner, pot_id, &next)?,
+            },
         };
         if let Some(refusal) = refusal {
             // Refused at delivery: the wake leaves the queue, so it never
@@ -441,6 +454,55 @@ fn claim(
         refused,
         refused_wakes,
     })
+}
+
+/// The note of a reminder that is too late to be delivered.
+fn missed(wake: &QueuedWake) -> Option<String> {
+    let (_, source, content, details, ..) = wake;
+    if source != "reminder" {
+        return None;
+    }
+    let due = serde_json::from_str::<Value>(details).ok()?["dueAt"].as_i64()?;
+    (now_ms() - due > REMINDER_LATE_MS).then(|| content.clone())
+}
+
+fn log_missed(conn: &Connection, owner: &str, pot_id: &str, note: &str) -> ApiResult<()> {
+    super::activity::log(
+        conn,
+        owner,
+        pot_id,
+        super::activity::Entry::new(
+            super::activity::Kind::Refused,
+            format!(
+                "Missed a reminder more than a day late: {}",
+                crate::dispatch::clip(&crate::dispatch::one_line(note), 200)
+            ),
+        )
+        .toward(super::activity::Counterpart::System),
+    )?;
+    Ok(())
+}
+
+/// Whether the chat node that hosts pots is bound and not connected. Nothing
+/// is claimed for it meanwhile: the wakes wait, in order.
+pub fn host_away(app: &crate::app::App) -> bool {
+    let bound = app.db.lock().assistant_node().ok().flatten();
+    bound.is_some_and(|node| app.nodes.get(&node).is_none())
+}
+
+/// Close a wake that was not delivered if nobody wants it any more: the user
+/// stopped it, or its pot was archived.
+fn close_if_unwanted(conn: &Connection, wake_id: &str) -> ApiResult<()> {
+    if settle_stopped(conn, wake_id)? {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE pot_wakes SET state='failed',settled_at=?2,error='The pot was archived'
+         WHERE id=?1 AND state IN ('queued','delivering','delivered')
+           AND EXISTS(SELECT 1 FROM pots p WHERE p.id=pot_wakes.pot_id AND p.state='archived')",
+        params![wake_id, now_ms()],
+    )?;
+    Ok(())
 }
 
 /// The pot's oldest queued wake whose root still delivers. A suspended or
@@ -565,6 +627,9 @@ pub fn claim_next(
 pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     // The claim records any cap notice under the lock; its hints and push are
     // sent only after the lock is released.
+    if host_away(app) {
+        return Ok(());
+    }
     let models = app.models();
     let claimed = {
         let db = app.db.lock();
@@ -626,11 +691,21 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
                     params![id, now_ms(), reason, now_ms() + super::replies::EXPIRY_MS],
                 )?;
             }
+            // Nothing left the Gateway: it waits, and no attempt is counted.
+            Sent::Offline(reason) => {
+                close_if_unwanted(&conn, &id)?;
+                conn.execute(
+                    "UPDATE pot_wakes SET state='queued',error=?2 WHERE id=?1 AND state='delivering'",
+                    params![id, reason],
+                )?;
+            }
             Sent::Refused(reason) => {
+                close_if_unwanted(&conn, &id)?;
                 // The Node refused or was never asked: the message did not run.
                 conn.execute(
                     "UPDATE pot_wakes SET attempts=attempts+1,error=?2,
-                      state=CASE WHEN attempts+1>=?3 THEN 'failed' ELSE 'queued' END WHERE id=?1",
+                      state=CASE WHEN attempts+1>=?3 THEN 'failed' ELSE 'queued' END
+                     WHERE id=?1 AND state='delivering'",
                     params![id, reason, MAX_ATTEMPTS],
                 )?;
             }
@@ -774,16 +849,15 @@ fn settle_stopped(conn: &Connection, wake_id: &str) -> ApiResult<bool> {
 /// A wake in flight that provably never ran: it ends as stopped if the user
 /// asked for that, else it waits to be sent again.
 fn not_run(conn: &Connection, wake_id: &str) -> ApiResult<()> {
-    if !settle_stopped(conn, wake_id)? {
-        conn.execute(
-            "UPDATE pot_wakes SET attempts=attempts+1,delivered_at=NULL,
-               error=CASE WHEN attempts+1>=?2 THEN ?3 END,
-               settled_at=CASE WHEN attempts+1>=?2 THEN ?4 END,
-               state=CASE WHEN attempts+1>=?2 THEN 'failed' ELSE 'queued' END
-             WHERE id=?1 AND state IN ('delivering','delivered')",
-            params![wake_id, MAX_ATTEMPTS, UNCONFIRMED, now_ms()],
-        )?;
-    }
+    close_if_unwanted(conn, wake_id)?;
+    conn.execute(
+        "UPDATE pot_wakes SET attempts=attempts+1,delivered_at=NULL,
+           error=CASE WHEN attempts+1>=?2 THEN ?3 END,
+           settled_at=CASE WHEN attempts+1>=?2 THEN ?4 END,
+           state=CASE WHEN attempts+1>=?2 THEN 'failed' ELSE 'queued' END
+         WHERE id=?1 AND state IN ('delivering','delivered')",
+        params![wake_id, MAX_ATTEMPTS, UNCONFIRMED, now_ms()],
+    )?;
     Ok(())
 }
 

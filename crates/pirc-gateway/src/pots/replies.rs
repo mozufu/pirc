@@ -75,6 +75,13 @@ pub struct Reply {
     pub message_ids: Vec<String>,
     /// Why a failed or refused reply did not answer.
     pub reason: Option<String>,
+    /// Why a reply still queued waits: `paused` or `host_away`. Its message
+    /// can be taken back meanwhile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<&'static str>,
+    /// Still queued (not being sent).
+    #[serde(skip)]
+    queued: bool,
 }
 
 const SELECT: &str = "SELECT id,thread_id,pot_id,details_json,phase,reply_version,created_at,
@@ -111,6 +118,8 @@ fn row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Reply> {
         settled_at: r.get(9)?,
         message_ids,
         reason,
+        waiting: None,
+        queued: state == "queued",
         id,
     })
 }
@@ -132,6 +141,54 @@ pub fn list(conn: &Connection, owner: &str, thread_id: &str, now: i64) -> ApiRes
         .collect::<Result<_, _>>()?;
     replies.reverse();
     Ok(replies)
+}
+
+/// Say why each queued reply waits. A waiting reply does not lapse: each
+/// read renews it.
+pub fn explain_waiting(
+    conn: &Connection,
+    replies: &mut [Reply],
+    host_away: bool,
+    now: i64,
+) -> ApiResult<()> {
+    for reply in replies.iter_mut().filter(|reply| reply.queued) {
+        let active: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pots WHERE id=?1 AND state='active')",
+            [&reply.pot_id],
+            |r| r.get(0),
+        )?;
+        reply.waiting = if !active {
+            Some("paused")
+        } else if host_away {
+            Some("host_away")
+        } else {
+            None
+        };
+        if reply.waiting.is_some() {
+            reply.expires_at = Some(now + EXPIRY_MS);
+        }
+    }
+    Ok(())
+}
+
+/// Tell the owners' apps that queued replies may now wait for another reason
+/// (the chat node came or went).
+pub fn waiting_changed(app: &crate::app::App) {
+    let threads: Vec<(String, String)> = {
+        let conn = app.db.lock();
+        conn.prepare(&format!(
+            "SELECT DISTINCT owner_user,thread_id FROM pot_wakes
+             WHERE state='queued' AND thread_id IS NOT NULL AND source IN {MESSAGE_SOURCES}"
+        ))
+        .and_then(|mut stmt| {
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .and_then(|rows| rows.collect())
+        })
+        .unwrap_or_default()
+    };
+    for (owner, thread) in threads {
+        app.thread_replies_changed(&owner, &thread);
+    }
 }
 
 /// One reply of the thread.

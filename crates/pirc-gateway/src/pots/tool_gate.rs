@@ -695,7 +695,9 @@ pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
             "trust": Trust::parse_or_external(Some(&approval.trust)),
         },
     });
-    if let super::delivery::Sent::Refused(_) | super::delivery::Sent::Uncertain(_) =
+    if let super::delivery::Sent::Refused(_)
+    | super::delivery::Sent::Offline(_)
+    | super::delivery::Sent::Uncertain(_) =
         super::delivery::send(app, &session, owner, message).await
     {
         crate::log::warn_event(

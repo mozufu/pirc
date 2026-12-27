@@ -451,6 +451,7 @@ class ThreadReply {
     this.settledAt,
     this.messageIds = const [],
     this.reason,
+    this.waiting,
   });
 
   factory ThreadReply.fromJson(Object? json) => ThreadReply(
@@ -468,6 +469,7 @@ class ThreadReply {
       for (final id in array(field(json, 'messageIds')) ?? const []) ?text(id),
     ],
     reason: str(field(json, 'reason')),
+    waiting: str(field(json, 'waiting')),
   );
 
   final String id;
@@ -496,6 +498,10 @@ class ThreadReply {
 
   /// Why a [ReplyPhase.failed] or [ReplyPhase.refused] reply did not answer.
   final String? reason;
+
+  /// Why a reply still queued waits (`features.messageTakeBack`): `paused`
+  /// or `host_away`. Its message can be taken back meanwhile.
+  final String? waiting;
 
   /// Whether the reply is still live at [now] (the Gateway's clock).
   bool liveAt(int now) =>
@@ -721,6 +727,19 @@ class ThreadsApi {
       'version': version,
     }),
   );
+
+  /// Takes back the user's [messageId] from every pot still waiting for it.
+  /// True when no pot had it, so the message is gone. 409
+  /// `already_delivered` once none waits.
+  Future<bool> takeBack(String id, String messageId) async =>
+      field(
+        await api.post(
+          '${path(id)}/messages/${Uri.encodeComponent(messageId)}/take-back',
+          const <String, Object?>{},
+        ),
+        'removed',
+      ) ==
+      true;
 
   /// Posts as the user. In a group the host wakes, plus the [mentions]
   /// (pot IDs), or every member with [all].

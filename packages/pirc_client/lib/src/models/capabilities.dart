@@ -131,6 +131,7 @@ class Capabilities {
   /// A message of `GET /api/threads/{id}/messages` carries `handovers`, the
   /// confirmed handovers made from it. Without it, no message shows a handoff
   /// label.
+  Feature get messageTakeBack => features['messageTakeBack'] ?? const Feature();
   Feature get messageHandovers =>
       features['messageHandovers'] ?? const Feature();
 

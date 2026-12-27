@@ -2900,6 +2900,152 @@ mod runtime {
         }
     }
 
+    /// An absent chat node is not a delivery attempt: what the user and the
+    /// pot wrote waits, in order, and a message can be taken back meanwhile.
+    #[tokio::test]
+    async fn messages_and_reminders_wait_while_the_chat_node_is_away() {
+        let (app, _dir, fake, pot) = setup();
+        app.db.lock().release_assistant_node("chat").unwrap();
+        app.db.lock().claim_assistant_node("chat").unwrap();
+        app.nodes.drop_test_node("chat");
+        let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .id;
+        let say = |text: &str| {
+            crate::pots::threads::post_user(
+                &app.db.lock(),
+                "alice",
+                &thread,
+                text,
+                Vec::new(),
+                false,
+                "UTC",
+            )
+            .unwrap()
+            .message
+            .id
+        };
+        say("one");
+        let second = say("two");
+        say("three");
+        say("four");
+        super::super::autonomy::create_reminder(
+            &app.db.lock(),
+            "alice",
+            &pot,
+            now_ms() + 60_000,
+            "Look at the deployment",
+        )
+        .unwrap();
+        app.db
+            .lock()
+            .execute("UPDATE pot_reminders SET due_at=?1", [now_ms() - 1])
+            .unwrap();
+        assert_eq!(
+            super::super::autonomy::sweep(&app.db.lock()).unwrap().len(),
+            1
+        );
+        // Ten minutes of the sweep looking every 30 seconds.
+        for _ in 0..20 {
+            runtime::check(&app, "alice", &pot).await.unwrap();
+        }
+        app.db
+            .lock()
+            .execute("UPDATE pot_wakes SET created_at=created_at-600000", [])
+            .unwrap();
+        let (status, listed) = crate::test_support::call(
+            &app,
+            "GET",
+            &format!("/api/threads/{thread}/replies"),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, 200, "{listed}");
+        let waits: Vec<&str> = listed["replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|reply| reply["waiting"].as_str())
+            .collect();
+        assert_eq!(waits, ["host_away"; 4]);
+        let (status, taken) = crate::test_support::call(
+            &app,
+            "POST",
+            &format!("/api/threads/{thread}/messages/{second}/take-back"),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!((status, taken["removed"].as_bool()), (200, Some(true)));
+        assert!(crate::pots::threads::message(&app.db.lock(), &second).is_err());
+
+        app.nodes.set_test_node(chat_node(), {
+            let handler = fake.clone();
+            move |request| {
+                handler.requests.lock().unwrap().push(request.clone());
+                Ok(respond(&handler, &request))
+            }
+        });
+        let mut got = Vec::new();
+        for _ in 0..4 {
+            *fake.stage.lock().unwrap() = Stage::Running;
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            let sent = fake.delivered.lock().unwrap().clone().unwrap();
+            got.push(sent["content"].as_str().unwrap().to_owned());
+            *fake.stage.lock().unwrap() = Stage::Answered;
+            runtime::check(&app, "alice", &pot).await.unwrap();
+        }
+        for (content, said) in got.iter().zip(["one", "three", "four", "deployment"]) {
+            assert!(content.contains(said), "{got:?}");
+        }
+        let unsettled: i64 = app
+            .db
+            .lock()
+            .query_row(
+                "SELECT count(*) FROM pot_wakes WHERE state!='settled'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unsettled, 0);
+    }
+
+    #[tokio::test]
+    async fn a_reminder_more_than_a_day_late_is_recorded_as_missed() {
+        let (app, _dir, fake, pot) = setup();
+        super::super::autonomy::create_reminder(
+            &app.db.lock(),
+            "alice",
+            &pot,
+            now_ms() + 60_000,
+            "Water the plants",
+        )
+        .unwrap();
+        app.db
+            .lock()
+            .execute(
+                "UPDATE pot_reminders SET due_at=?1",
+                [now_ms() - 25 * 3_600_000],
+            )
+            .unwrap();
+        super::super::autonomy::sweep(&app.db.lock()).unwrap();
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert!(fake.delivered.lock().unwrap().is_none());
+        let missed: String = app
+            .db
+            .lock()
+            .query_row(
+                "SELECT summary FROM pot_activity WHERE summary LIKE 'Missed%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(missed.contains("Water the plants"), "{missed}");
+    }
+
     #[tokio::test]
     async fn wakes_carry_the_pots_model_and_thinking_only_when_they_change() {
         let (app, _dir, fake, pot) = setup();

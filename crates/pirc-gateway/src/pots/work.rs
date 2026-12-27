@@ -411,7 +411,7 @@ async fn instruct(
     let sent = delivery::send(app, &session, owner, message).await;
     let (state, error) = match &sent {
         Sent::Delivered => ("delivered", None),
-        Sent::Refused(reason) => ("refused", Some(reason.clone())),
+        Sent::Refused(reason) | Sent::Offline(reason) => ("refused", Some(reason.clone())),
         Sent::Uncertain(reason) => ("uncertain", Some(reason.clone())),
     };
     let conn = app.db.lock();
@@ -419,7 +419,7 @@ async fn instruct(
         "UPDATE pot_work_instructions SET state=?2,error=?3 WHERE id=?1",
         params![instruction_id, state, error],
     )?;
-    if let Sent::Refused(reason) = &sent {
+    if let Sent::Refused(reason) | Sent::Offline(reason) = &sent {
         return Err(ApiError::new(
             503,
             "not_delivered",

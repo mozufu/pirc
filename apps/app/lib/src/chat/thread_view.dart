@@ -41,7 +41,11 @@ class ThreadMessageList extends ConsumerStatefulWidget {
     this.hostLabelOf,
     this.mineTextOf,
     this.bubbleOf,
+    this.onTakeBack,
   });
+
+  /// Takes back a waiting message of the user (throws when it fails).
+  final Future<void> Function(String messageId)? onTakeBack;
 
   final ThreadView view;
   final ReplyPresentation replies;
@@ -139,7 +143,13 @@ class _ThreadRow extends StatefulWidget {
     required this.reveal,
     required this.revealAllowed,
     required this.anchorKey,
+    this.waiting,
+    this.onTakeBack,
   });
+
+  /// What a message still waiting for a pot says under it.
+  final String? waiting;
+  final Future<void> Function()? onTakeBack;
 
   final ThreadMessage message;
   final int revision;
@@ -211,7 +221,8 @@ class _ThreadRowState extends State<_ThreadRow> {
     }
     final anchored = KeyedSubtree(key: widget.anchorKey, child: _child!);
     final Widget body;
-    if (widget.notices.isEmpty) {
+    final waiting = widget.waiting;
+    if (widget.notices.isEmpty && waiting == null) {
       body = anchored;
     } else {
       body = Column(
@@ -220,6 +231,8 @@ class _ThreadRowState extends State<_ThreadRow> {
         children: [
           anchored,
           for (final text in widget.notices) ThreadNotice(text: text),
+          if (waiting != null)
+            ThreadWaiting(text: waiting, onTakeBack: widget.onTakeBack),
         ],
       );
     }
@@ -645,6 +658,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       key: ValueKey('message-${message.seq}'),
       message: message,
       notices: widget.replies.notices[message.id] ?? const [],
+      waiting: widget.replies.waiting[message.id],
+      onTakeBack: message.authorKind == 'user' && widget.onTakeBack != null
+          ? () => widget.onTakeBack!(message.id)
+          : null,
       revision: _rowRevision,
       manualExpanded: manual,
       animate: animate,

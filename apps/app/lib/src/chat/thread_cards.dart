@@ -484,6 +484,49 @@ class ThreadNotice extends ConsumerWidget {
   }
 }
 
+/// Under a message still waiting for a pot: why it waits, and the way to
+/// take it back.
+class ThreadWaiting extends StatefulWidget {
+  const ThreadWaiting({super.key, required this.text, this.onTakeBack});
+
+  final String text;
+  final Future<void> Function()? onTakeBack;
+
+  @override
+  State<ThreadWaiting> createState() => _ThreadWaitingState();
+}
+
+class _ThreadWaitingState extends State<ThreadWaiting> {
+  bool _busy = false;
+
+  Future<void> _takeBack() async {
+    final failed = AppLocalizations.of(context).threadTakeBackFailed;
+    setState(() => _busy = true);
+    try {
+      await widget.onTakeBack!();
+    } on PircException {
+      if (mounted) showPircToast(context, failed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      HandoffLine(parts: [HandoffPart(widget.text)]),
+      if (widget.onTakeBack != null)
+        Center(
+          child: TextButton(
+            onPressed: _busy ? null : _takeBack,
+            child: Text(AppLocalizations.of(context).threadTakeBack),
+          ),
+        ),
+    ],
+  );
+}
+
 /// [text] cut into plain parts and [names] (bold), trimmed at the cuts.
 List<HandoffPart> noticeParts(String text, List<String> names) {
   if (names.isEmpty) return [HandoffPart(text)];

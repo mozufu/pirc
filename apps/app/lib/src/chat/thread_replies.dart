@@ -212,6 +212,8 @@ class ThreadRepliesController extends Notifier<List<ThreadReply>> {
       settledAt: incoming.settledAt ?? old.settledAt,
       messageIds: messageIds,
       reason: incoming.reason ?? old.reason,
+      // Each read says whether it still waits.
+      waiting: incoming.waiting,
     );
   }
 

@@ -10700,6 +10700,30 @@ abstract class AppLocalizations {
   /// **'Stopping reply…'**
   String get replyStopping;
 
+  /// No description provided for @threadWaitingHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the chat host'**
+  String get threadWaitingHost;
+
+  /// No description provided for @threadWaitingPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting: {names} is paused'**
+  String threadWaitingPaused(String names);
+
+  /// No description provided for @threadTakeBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Take back'**
+  String get threadTakeBack;
+
+  /// No description provided for @threadTakeBackFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The message could not be taken back.'**
+  String get threadTakeBackFailed;
+
   /// No description provided for @replyFailed.
   ///
   /// In en, this message translates to:

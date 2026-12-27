@@ -4063,6 +4063,15 @@
     }
   },
   "replyStopping": "Stopping reply…",
+  "threadWaitingHost": "Waiting for the chat host",
+  "threadWaitingPaused": "Waiting: {names} is paused",
+  "@threadWaitingPaused": {
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
+  "threadTakeBack": "Take back",
+  "threadTakeBackFailed": "The message could not be taken back.",
   "replyFailed": "{name} could not reply",
   "@replyFailed": {
     "placeholders": {

@@ -50,6 +50,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/threads/{id}/replies", get(list_replies))
         .route("/api/threads/{id}/replies/{reply}/stop", post(stop_reply))
         .route(
+            "/api/threads/{id}/messages/{message}/take-back",
+            post(take_back),
+        )
+        .route(
             "/api/threads/{id}/messages",
             get(list_messages).post(post_message),
         )
@@ -369,6 +373,8 @@ async fn transition(
     let shown = public(app, &app.db.lock(), &identity.user, &pot);
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
+    let open = super::replies::open_threads(&app.db.lock(), "pot_id", id);
+    super::replies::changed_in(app, &identity.user, &open);
     if pot.state == PotState::Active {
         super::runtime::kick(app, &identity.user, id);
     }
@@ -1173,7 +1179,13 @@ async fn list_replies(
     Path(id): Path<String>,
 ) -> ApiResult<axum::Json<Value>> {
     let now = crate::util::now_ms();
-    let replies = super::replies::list(&app.db.lock(), &identity.user, &id, now)?;
+    let away = super::runtime::host_away(&app);
+    let replies = {
+        let conn = app.db.lock();
+        let mut replies = super::replies::list(&conn, &identity.user, &id, now)?;
+        super::replies::explain_waiting(&conn, &mut replies, away, now)?;
+        replies
+    };
     Ok(axum::Json(json!({ "replies": replies, "now": now })))
 }
 
@@ -1181,6 +1193,18 @@ async fn list_replies(
 #[serde(deny_unknown_fields)]
 struct StopReply {
     version: i64,
+}
+
+/// Take back a message that still waits for a pot.
+async fn take_back(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path((thread, message)): Path<(String, String)>,
+) -> ApiResult<axum::Json<Value>> {
+    let removed = super::threads::take_back(&app.db.lock(), &identity.user, &thread, &message)?;
+    app.thread_replies_changed(&identity.user, &thread);
+    app.threads_changed(&identity.user);
+    Ok(axum::Json(json!({ "removed": removed })))
 }
 
 /// Stop one reply of a direct thread (`pots/replies.rs`, `stop`).

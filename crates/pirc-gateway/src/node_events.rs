@@ -245,6 +245,7 @@ impl App {
         }
         self.directory_changed();
         self.updates_changed();
+        crate::pots::replies::waiting_changed(self);
     }
 
     pub fn on_node_event(&self, node_id: &str, remote_id: &str, event: Map<String, Value>) {

@@ -928,6 +928,48 @@ pub fn post_user(
     })
 }
 
+/// Take back the user's message from every pot that has not got it: their
+/// waiting wakes go, and the message too when no pot had it.
+pub fn take_back(
+    conn: &Connection,
+    owner: &str,
+    thread_id: &str,
+    message_id: &str,
+) -> ApiResult<bool> {
+    get(conn, owner, thread_id)?;
+    let author: Option<String> = conn
+        .query_row(
+            "SELECT author_kind FROM messages WHERE id=?1 AND thread_id=?2",
+            [message_id, thread_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if author.as_deref() != Some("user") {
+        return Err(ApiError::not_found("Message not found"));
+    }
+    crate::db::atomic(conn, |conn| {
+        let taken = conn.execute(
+            "DELETE FROM pot_wakes WHERE thread_id=?1 AND owner_user=?2 AND state='queued'
+               AND json_extract(details_json,'$.messageId')=?3",
+            [thread_id, owner, message_id],
+        )?;
+        if taken == 0 {
+            return Err(ApiError::new(
+                409,
+                "already_delivered",
+                "The message is no longer waiting",
+            ));
+        }
+        let removed = conn.execute(
+            "DELETE FROM messages WHERE id=?1 AND NOT EXISTS(
+               SELECT 1 FROM pot_wakes WHERE thread_id=?2
+                 AND json_extract(details_json,'$.messageId')=?1)",
+            [message_id, thread_id],
+        )?;
+        Ok(removed == 1)
+    })
+}
+
 /// Where a pot sends: an existing thread it belongs to, or another pot.
 pub enum Target<'a> {
     Thread(&'a str),

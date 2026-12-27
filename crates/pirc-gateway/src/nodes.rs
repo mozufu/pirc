@@ -2099,6 +2099,9 @@ impl LinkSession {
             crate::pots::command_domains::tell_node(&app, &node_id).await;
             crate::pots::delivery::tell_pot_works(&app, &node_id).await;
             crate::pots::browser_profiles::tell_node(&app, &node_id).await;
+            // What waited for the chat node goes out, in order.
+            crate::pots::replies::waiting_changed(&app);
+            crate::pots::release_held(&app);
             // Devices revoked while it was away.
             crate::device_revocations::drain(&app, Some(&node_id), None).await;
         });

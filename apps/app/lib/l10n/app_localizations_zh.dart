@@ -6006,6 +6006,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get replyStopping => '正在停止回覆…';
 
   @override
+  String get threadWaitingHost => '等待聊天節點';
+
+  @override
+  String threadWaitingPaused(String names) {
+    return '等待中：$names已暫停';
+  }
+
+  @override
+  String get threadTakeBack => '收回';
+
+  @override
+  String get threadTakeBackFailed => '無法收回這則訊息。';
+
+  @override
   String replyFailed(String name) {
     return '$name無法回覆';
   }

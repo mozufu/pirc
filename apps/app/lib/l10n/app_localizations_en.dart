@@ -6363,6 +6363,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get replyStopping => 'Stopping reply…';
 
   @override
+  String get threadWaitingHost => 'Waiting for the chat host';
+
+  @override
+  String threadWaitingPaused(String names) {
+    return 'Waiting: $names is paused';
+  }
+
+  @override
+  String get threadTakeBack => 'Take back';
+
+  @override
+  String get threadTakeBackFailed => 'The message could not be taken back.';
+
+  @override
   String replyFailed(String name) {
     return '$name could not reply';
   }

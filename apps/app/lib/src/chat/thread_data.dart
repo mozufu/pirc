@@ -198,6 +198,7 @@ class ThreadController extends Notifier<ThreadView> {
     final api = ref.read(apiProvider);
     if (api == null) return;
     _reading = true;
+    final held = {for (final m in state.messages) m.seq};
     try {
       final (:thread, :page) = await readAndSave(
         ref,
@@ -218,7 +219,18 @@ class ThreadController extends Notifier<ThreadView> {
         messages = page;
         hasOlder = page.length >= threadPageSize;
       } else {
-        messages = _merge(had, page);
+        // A message this device held when the read began and the page no
+        // longer lists was taken back.
+        final listed = {for (final m in page) m.seq};
+        messages = _merge(
+          had.where(
+            (m) =>
+                !held.contains(m.seq) ||
+                listed.contains(m.seq) ||
+                (page.isNotEmpty && m.seq < page.first.seq),
+          ),
+          page,
+        );
         hasOlder = state.hasOlder;
       }
       // Another device may have moved it forward.
@@ -386,6 +398,24 @@ class ThreadController extends Notifier<ThreadView> {
       state = state.copyWith(messages: _merge(state.messages, [message]));
     }
     return posted;
+  }
+
+  /// Takes back a message that still waits for a pot. Throws when it fails.
+  Future<void> takeBack(String messageId) async {
+    final thread = state.thread;
+    final api = ref.read(apiProvider);
+    if (thread == null || api == null) throw const NotConnected();
+    final removed = await ThreadsApi(api).takeBack(thread.id, messageId);
+    if (!ref.mounted) return;
+    if (removed) {
+      state = state.copyWith(
+        messages: [
+          for (final m in state.messages)
+            if (m.id != messageId) m,
+        ],
+      );
+    }
+    await refresh();
   }
 
   /// Moves the read position to the newest message when it is past the

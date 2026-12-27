@@ -88,6 +88,7 @@ class SessionView {
 
   /// Where the missing transcript was; null when the history is there.
   final String? transcriptMissing;
+
   /// The last read of an open page failed: what it shows may be behind the
   /// Gateway. It is read again until a read succeeds.
   final bool stale;

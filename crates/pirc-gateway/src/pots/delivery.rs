@@ -16,6 +16,8 @@ pub enum Sent {
     Delivered,
     /// It did not run: the reason.
     Refused(String),
+    /// It did not leave the Gateway: the Node is away.
+    Offline(String),
     /// It may have run: the reason it is unknown.
     Uncertain(String),
 }
@@ -27,6 +29,9 @@ pub async fn send(app: &App, session: &Session, user: &str, message: Value) -> S
     let (Some(node_id), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
         return Sent::Refused("The session has no node".into());
     };
+    if app.nodes.get(node_id).is_none() {
+        return Sent::Offline("Node is offline".into());
+    }
     let request = NodeHttpRequest {
         method: HttpMethod::Post,
         url: format!("/api/sessions/{}/deliver", urlencoding_component(remote)),
@@ -45,6 +50,9 @@ pub async fn send(app: &App, session: &Session, user: &str, message: Value) -> S
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("{node_id} answered {}", response.status)),
         ),
+        Err(error) if error.is_not_sent() && error.code == "node_offline" => {
+            Sent::Offline(error.message)
+        }
         Err(error) if error.is_not_sent() => Sent::Refused(error.message),
         Err(error) => Sent::Uncertain(error.message),
     }

@@ -6,6 +6,8 @@
 mod pot_delivery_support;
 
 use pot_delivery_support::{Fault, world};
+use serde_json::json;
+use std::time::{Duration, Instant};
 
 const CREATION: &str = "/api/session-creations/internal";
 const DELIVER: &str = "/deliver";
@@ -94,4 +96,47 @@ async fn a_message_lost_with_the_link_is_sent_again_after_a_crash() {
     world.sees("default reply").await;
     let asked = world.cluster.llm.requests();
     assert_eq!(asked.len(), 1, "{asked:?}");
+}
+
+/// Messages written while the chat node is away wait for it, arrive in the
+/// order they were written, and one can be taken back meanwhile.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_wait_for_a_chat_node_that_is_away() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.cluster.stop_node(false).await;
+    world.say("FIRST-MARKER").await;
+    world.say("SECOND-MARKER").await;
+    world.say("THIRD-MARKER").await;
+    let replies = world.replies().await;
+    assert!(
+        replies.iter().all(|reply| reply["waiting"] == "host_away"),
+        "{replies:?}"
+    );
+    let second = replies[1]["triggerMessageId"].as_str().unwrap().to_owned();
+    let taken = world
+        .post(
+            &format!("/api/threads/{}/messages/{second}/take-back", world.thread),
+            json!({}),
+        )
+        .await;
+    assert_eq!(taken["removed"], true);
+    world.cluster.resume_node().await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while world.cluster.llm.requests().len() < 2 {
+        assert!(Instant::now() < deadline, "{:?}", world.replies().await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let asked: Vec<String> = world
+        .cluster
+        .llm
+        .requests()
+        .iter()
+        .map(|request| format!("{request:?}"))
+        .collect();
+    assert!(asked[0].contains("FIRST-MARKER"), "{asked:?}");
+    assert!(asked[1].contains("THIRD-MARKER"), "{asked:?}");
+    assert!(!asked[1].contains("SECOND-MARKER"), "{asked:?}");
 }

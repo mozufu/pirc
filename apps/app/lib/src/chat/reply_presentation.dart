@@ -13,11 +13,15 @@ class ReplyPresentation {
     this.current,
     this.typing = const [],
     this.notices = const {},
+    this.waiting = const {},
   });
 
   final ThreadReply? current;
   final List<ThreadReply> typing;
   final Map<String, List<String>> notices;
+
+  /// The messages still waiting for a pot, by message ID: what each says.
+  final Map<String, String> waiting;
 
   List<PotTypingEvent> events(DateTime now) {
     final reply = current;
@@ -69,12 +73,25 @@ ReplyPresentation presentReplies(
   final typing = <ThreadReply>[];
   final notices = <String, List<String>>{};
   ThreadReply? current;
+  final paused = <String, List<String>>{};
+  final hostAway = <String>{};
   // Snapshots are oldest first. A queued wake must never displace a run
   // that is already in flight, including a pending stop.
   for (final reply in rounds) {
     if (reply.threadId != thread.id) continue;
     if (reply.phase.isOpen) {
       if (!thread.pots.contains(reply.potId)) continue;
+      // Nothing is happening for a waiting message: no dots and no stop.
+      if (reply.waiting != null) {
+        final trigger = reply.triggerMessageId;
+        if (trigger == null) continue;
+        if (reply.waiting == 'host_away') {
+          hostAway.add(trigger);
+        } else {
+          (paused[trigger] ??= []).add(nameOf(reply.potId));
+        }
+        continue;
+      }
       if (thread.isDirect &&
           (current == null ||
               (current.phase == ReplyPhase.received &&
@@ -109,5 +126,14 @@ ReplyPresentation presentReplies(
     };
     typing.removeWhere((reply) => posted.contains(reply.id));
   }
-  return ReplyPresentation(current: current, typing: typing, notices: notices);
+  return ReplyPresentation(
+    current: current,
+    typing: typing,
+    notices: notices,
+    waiting: {
+      for (final MapEntry(:key, :value) in paused.entries)
+        key: l10n.threadWaitingPaused(value.join(l10n.potListSeparator)),
+      for (final trigger in hostAway) trigger: l10n.threadWaitingHost,
+    },
+  );
 }

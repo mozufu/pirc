@@ -110,6 +110,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a reply that waits says why (`waiting`), and a
+            // waiting message can be taken back with
+            // `POST /api/threads/{id}/messages/{message}/take-back`.
+            "messageTakeBack": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: a message of `GET /api/threads/{id}/messages` (and
             // of a pot's `sent` view) carries `handovers`, the confirmed
             // handovers made from it, when there are any

@@ -183,6 +183,43 @@ List<HandoffLine> _stoppedNotices(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  appTest('a message waiting for the chat node says so and can be taken back', (
+    tester,
+  ) async {
+    final fixture = _DmReplyFixture()
+      ..messages = [messageJson(1, 'Ship it', authorKind: 'user')];
+    fixture.replies.add({
+      ..._replyJson(phase: 'received', version: 1, triggerMessageId: 'm1'),
+      'waiting': 'host_away',
+    });
+    final gateway = fixture.install();
+    gateway.json['POST /api/threads/t-butler/messages/m1/take-back'] = (_) {
+      fixture.messages.clear();
+      fixture.replies.clear();
+      return {'removed': true};
+    };
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 800,
+      location: '/chat?open=pot:p-butler',
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      reduceMotion: true,
+    );
+    await _reveal(tester);
+    final l10n = _l10n(tester);
+    expect(find.textContaining(l10n.threadWaitingHost), findsOneWidget);
+    // Nothing is running: no dots and nothing to stop.
+    expect(_indicator(tester).replies, isEmpty);
+
+    await tester.tap(find.text(l10n.threadTakeBack));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Ship it'), findsNothing);
+    expect(find.textContaining(l10n.threadWaitingHost), findsNothing);
+  });
+
   appTest('dots appearing and ending below history keep the reading position', (
     tester,
   ) async {
