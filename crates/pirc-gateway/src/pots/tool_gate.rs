@@ -697,6 +697,7 @@ pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
     });
     if let super::delivery::Sent::Refused(_)
     | super::delivery::Sent::Offline(_)
+    | super::delivery::Sent::Gone(_)
     | super::delivery::Sent::Uncertain(_) =
         super::delivery::send(app, &session, owner, message).await
     {

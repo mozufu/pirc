@@ -411,7 +411,9 @@ async fn instruct(
     let sent = delivery::send(app, &session, owner, message).await;
     let (state, error) = match &sent {
         Sent::Delivered => ("delivered", None),
-        Sent::Refused(reason) | Sent::Offline(reason) => ("refused", Some(reason.clone())),
+        Sent::Refused(reason) | Sent::Offline(reason) | Sent::Gone(reason) => {
+            ("refused", Some(reason.clone()))
+        }
         Sent::Uncertain(reason) => ("uncertain", Some(reason.clone())),
     };
     let conn = app.db.lock();
@@ -419,7 +421,7 @@ async fn instruct(
         "UPDATE pot_work_instructions SET state=?2,error=?3 WHERE id=?1",
         params![instruction_id, state, error],
     )?;
-    if let Sent::Refused(reason) | Sent::Offline(reason) = &sent {
+    if let Sent::Refused(reason) | Sent::Offline(reason) | Sent::Gone(reason) = &sent {
         return Err(ApiError::new(
             503,
             "not_delivered",
@@ -770,7 +772,7 @@ pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> A
     .await
     .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
     match progress {
-        Progress::Unknown => out["run"] = json!("unknown"),
+        Progress::Unknown | Progress::Gone => out["run"] = json!("unknown"),
         Progress::Queued => out["run"] = json!("queued"),
         Progress::Dropped => out["run"] = json!("dropped"),
         Progress::Working => out["run"] = json!("working"),

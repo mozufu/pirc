@@ -18,6 +18,8 @@ pub enum Sent {
     Refused(String),
     /// It did not leave the Gateway: the Node is away.
     Offline(String),
+    /// The Node does not know the session: the message did not run.
+    Gone(String),
     /// It may have run: the reason it is unknown.
     Uncertain(String),
 }
@@ -42,6 +44,7 @@ pub async fn send(app: &App, session: &Session, user: &str, message: Value) -> S
     };
     match app.nodes.request(node_id, request).await {
         Ok(response) if response.status < 400 => Sent::Delivered,
+        Ok(response) if response.status == 404 => Sent::Gone("The session is gone".into()),
         Ok(response) => Sent::Refused(
             response
                 .body
@@ -56,6 +59,19 @@ pub async fn send(app: &App, session: &Session, user: &str, message: Value) -> S
         Err(error) if error.is_not_sent() => Sent::Refused(error.message),
         Err(error) => Sent::Uncertain(error.message),
     }
+}
+
+/// Whether the Node is connected and answers that it has no such session.
+pub async fn unknown_session(app: &App, node_id: &str, user: &str, remote: &str) -> bool {
+    let request = NodeHttpRequest {
+        method: HttpMethod::Get,
+        url: format!("/api/sessions/{}/snapshot", urlencoding_component(remote)),
+        user: user.to_owned(),
+        payload: None,
+        body_base64: None,
+        content_type: None,
+    };
+    matches!(app.nodes.request(node_id, request).await, Ok(response) if response.status == 404)
 }
 
 /// Whether the Node is still bringing the wake into the session's transcript:

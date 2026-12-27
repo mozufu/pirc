@@ -364,6 +364,7 @@ pub(super) async fn check(app: &AppState, id: &str) -> Result<(), String> {
             }
         }
         Progress::Unknown | Progress::Queued => Ok(()),
+        Progress::Gone => Err(crate::schedules::ApiError::not_found("Session not found")),
     });
     outcome.map_err(|error| error.message)
 }

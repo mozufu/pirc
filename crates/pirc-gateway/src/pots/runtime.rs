@@ -274,15 +274,15 @@ async fn ensure_session(
             .and_then(|id| conn.get_session(id).ok());
         (pot.input.profile.name, existing)
     };
+    let bound = app.db.lock().assistant_node().map_err(|e| e.message)?;
     if let Some(session) = existing {
-        return Ok(session);
+        // Another node hosts pots now: the one with the session was replaced.
+        if bound.is_none() || bound == session.node_id {
+            return Ok(session);
+        }
+        forget_session(app, owner, pot_id, &session.id).map_err(|e| e.message)?;
     }
-    let node = app
-        .db
-        .lock()
-        .assistant_node()
-        .map_err(|e| e.message)?
-        .ok_or("no chat node hosts pots")?;
+    let node = bound.ok_or("no chat node hosts pots")?;
     let workspace = app
         .db
         .lock()
@@ -308,6 +308,32 @@ async fn ensure_session(
         super::autonomy::clear_applied(&conn, pot_id).map_err(|e| e.message)?;
     }
     Ok(session)
+}
+
+/// The pot's session is gone with its node: drop it and say so in the chat.
+/// The next delivery makes a new one.
+fn forget_session(app: &AppState, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<()> {
+    {
+        let conn = app.db.lock();
+        let changed = conn.execute(
+            "UPDATE pot_runtime SET session_id=NULL WHERE pot_id=?1 AND session_id=?2",
+            params![pot_id, session_id],
+        )?;
+        if changed == 0 {
+            return Ok(());
+        }
+        super::autonomy::clear_applied(&conn, pot_id)?;
+        super::threads::post_system(
+            &conn,
+            owner,
+            pot_id,
+            "The pot's earlier session is gone, so a new one was started. \
+             It does not remember what was said before.",
+        )?;
+    }
+    app.threads_changed(owner);
+    app.pots_changed(owner);
+    Ok(())
 }
 
 /// The key a pot's session is being made under: the one an earlier attempt
@@ -671,9 +697,18 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
         message["thinking"] = json!(thinking);
     }
     let sent = super::delivery::send(app, &session, owner, message).await;
+    if matches!(sent, Sent::Gone(_)) {
+        // The next attempt makes a new session.
+        forget_session(app, owner, pot_id, &session.id)?;
+        not_run(&app.db.lock(), &id)?;
+        super::replies::changed(app, &id);
+        return Box::pin(pump(app, owner, pot_id)).await;
+    }
     let stop_asked = {
         let conn = app.db.lock();
         match sent {
+            // Handled above.
+            Sent::Gone(_) => {}
             Sent::Delivered => {
                 if let Some((model, thinking)) = &settings {
                     super::autonomy::mark_applied(&conn, pot_id, model, thinking)?;
@@ -861,6 +896,42 @@ fn not_run(conn: &Connection, wake_id: &str) -> ApiResult<()> {
     Ok(())
 }
 
+/// The node no longer knows the session a wake in flight was sent to. A wake
+/// whose delivery was never confirmed goes to a new session; one the pot was
+/// working on ends as failed.
+async fn lost_session(
+    app: &AppState,
+    owner: &str,
+    pot_id: &str,
+    session_id: &str,
+    wake_id: &str,
+    stopping: bool,
+) -> ApiResult<()> {
+    forget_session(app, owner, pot_id, session_id)?;
+    {
+        let conn = app.db.lock();
+        let confirmed: bool = conn.query_row(
+            "SELECT error IS NULL FROM pot_wakes WHERE id=?1",
+            [wake_id],
+            |r| r.get(0),
+        )?;
+        if stopping {
+            settle_stopped(&conn, wake_id)?;
+        } else if confirmed {
+            conn.execute(
+                "UPDATE pot_wakes SET state='settled',settled_at=?2,error=?3
+                 WHERE id=?1 AND state='delivered'",
+                params![wake_id, now_ms(), "The pot's session is gone"],
+            )?;
+            super::threads::post_wake_failure(&conn, wake_id)?;
+        } else {
+            not_run(&conn, wake_id)?;
+        }
+    }
+    app.threads_changed(owner);
+    moved_on(app, owner, pot_id, wake_id).await
+}
+
 /// A wake in flight ended without the run having been followed: tell the apps
 /// and go on with the pot's next one.
 async fn moved_on(app: &AppState, owner: &str, pot_id: &str, wake_id: &str) -> ApiResult<()> {
@@ -916,15 +987,21 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
         wake.delivered_at = now;
         super::replies::changed(app, &id);
     }
+    let stopping = wake.stop_state.as_deref() == Some("stopping");
     let InFlight {
         delivered_at,
-        stop_state,
         stop_acked: acked,
         stop_sent_at,
         ..
     } = wake;
-    let stopping = stop_state.as_deref() == Some("stopping");
-    let session = app.db.lock().get_session(&session_id)?;
+    let found = app.db.lock().get_session(&session_id);
+    let session = match found {
+        Ok(session) => session,
+        Err(error) if error.status == 404 => {
+            return lost_session(app, owner, pot_id, &session_id, &id, stopping).await;
+        }
+        Err(error) => return Err(error),
+    };
     let is_ours = |message: &Value| {
         message
             .get("details")
@@ -935,6 +1012,9 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
     let mut progress = read_progress(app, &session, owner, delivered_at, is_ours)
         .await
         .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+    if progress == Progress::Gone {
+        return lost_session(app, owner, pot_id, &session_id, &id, stopping).await;
+    }
     // The session does not show it. If the Node does not hold it either, it
     // never ran; the transcript is read once more, after the Node's answer.
     if matches!(progress, Progress::Queued | Progress::Dropped)
@@ -984,7 +1064,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                     }
                 }
                 // Still ending: the next wake stays held.
-                Progress::Working | Progress::Waiting(_) | Progress::Unknown => {
+                Progress::Working | Progress::Waiting(_) | Progress::Unknown | Progress::Gone => {
                     super::replies::renew(&app.db.lock(), pot_id, now_ms())?;
                     return Ok(());
                 }
@@ -1054,7 +1134,7 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
                     super::replies::renew(&conn, pot_id, now_ms())?;
                     false
                 }
-                Progress::Unknown => false,
+                Progress::Unknown | Progress::Gone => false,
             }
         };
     if checked {

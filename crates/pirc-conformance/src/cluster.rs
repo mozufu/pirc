@@ -413,6 +413,11 @@ impl Cluster {
         self.wait_ready(1).await.unwrap();
     }
 
+    /// Delete what the stopped Node saved, as on a replacement machine.
+    pub fn wipe_node_state(&self) {
+        std::fs::remove_dir_all(self.dir.path().join("node-state")).expect("Node state");
+    }
+
     /// `http://127.0.0.1:<port>`
     pub fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)

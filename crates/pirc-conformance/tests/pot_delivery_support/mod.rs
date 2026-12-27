@@ -352,6 +352,15 @@ impl World {
         .await;
     }
 
+    /// The pot's own session.
+    pub async fn session_id(&self) -> String {
+        let pot = self.get(&format!("/api/pots/{}", self.pot)).await;
+        pot["pot"]["sessionId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     /// Wait until the pot's own session has run and stopped running.
     pub async fn run_ends(&self) {
         let deadline = Instant::now() + Duration::from_secs(30);

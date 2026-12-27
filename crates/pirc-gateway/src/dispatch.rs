@@ -242,8 +242,10 @@ pub async fn deliver(
 /// Where a session stands with the custom message `is_ours` picks out.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
-    /// The node is gone or the session unknown: read it again later.
+    /// The node is away: read it again later.
     Unknown,
+    /// The node is there and does not know the session.
+    Gone,
     /// The message is still queued behind other work.
     Queued,
     /// The agent stopped before it took the message.
@@ -273,15 +275,14 @@ pub async fn read_progress(
     if app.nodes.get(node_id).is_none() {
         return Ok(Progress::Unknown);
     }
-    let snapshot = node_request(
-        app,
-        node_id,
-        user,
-        HttpMethod::Get,
-        format!("/api/sessions/{}/snapshot", urlencoding_component(remote)),
-        None,
-    )
-    .await?;
+    let url = format!("/api/sessions/{}/snapshot", urlencoding_component(remote));
+    let snapshot = match node_request(app, node_id, user, HttpMethod::Get, url, None).await {
+        Ok(snapshot) => snapshot,
+        Err(_) if crate::pots::delivery::unknown_session(app, node_id, user, remote).await => {
+            return Ok(Progress::Gone);
+        }
+        Err(failure) => return Err(failure),
+    };
     let empty = Vec::new();
     let history = snapshot["history"].as_array().unwrap_or(&empty);
     let run = snapshot.get("run").filter(|run| run.is_object());

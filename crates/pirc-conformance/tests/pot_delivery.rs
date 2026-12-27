@@ -140,3 +140,28 @@ async fn messages_wait_for_a_chat_node_that_is_away() {
     assert!(asked[1].contains("THIRD-MARKER"), "{asked:?}");
     assert!(!asked[1].contains("SECOND-MARKER"), "{asked:?}");
 }
+
+/// The chat node was replaced: the pot's old session is gone, the chat says
+/// so, and a new session answers.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_chat_node_answers_from_a_new_session() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.say("BEFORE-MARKER").await;
+    world.sees("default reply").await;
+    let old = world.session_id().await;
+
+    world.cluster.stop_node(false).await;
+    world.cluster.wipe_node_state();
+    world.cluster.resume_node().await;
+    world.say("AFTER-MARKER").await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while world.cluster.llm.requests().len() < 2 {
+        assert!(Instant::now() < deadline, "{:?}", world.replies().await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    world.sees("earlier session is gone").await;
+    assert_ne!(world.session_id().await, old);
+}
