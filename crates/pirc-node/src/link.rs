@@ -24,7 +24,7 @@
 //! [`pirc_protocol::GatewayMessage`] is ignored; `registration_error` is
 //! only logged.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -201,7 +201,9 @@ struct LinkState {
 struct Socket {
     id: u64,
     frames: mpsc::UnboundedSender<String>,
-    chunks: mpsc::UnboundedSender<String>,
+    /// Each chunk frame with the number of ordinary frames queued before it.
+    chunks: mpsc::UnboundedSender<(u64, String)>,
+    frames_queued: AtomicU64,
     /// Ordinary (non-chunk) frame bytes queued and not yet written.
     buffered: Arc<AtomicUsize>,
     /// Chunk frame bytes queued and not yet written.
@@ -214,7 +216,10 @@ struct Socket {
 pub struct LinkQueue {
     pub id: u64,
     frames: mpsc::UnboundedReceiver<String>,
-    chunks: mpsc::UnboundedReceiver<String>,
+    chunks: mpsc::UnboundedReceiver<(u64, String)>,
+    /// The next chunk frame, while ordinary frames queued before it remain.
+    held_chunk: Option<(u64, String)>,
+    frames_taken: u64,
     buffered: Arc<AtomicUsize>,
     chunk_queued: Arc<AtomicUsize>,
     chunk_inflight: Arc<AtomicUsize>,
@@ -230,58 +235,62 @@ impl LinkQueue {
         let mut frames_done = false;
         let mut chunks_done = false;
         loop {
-            if self.normal_streak >= 16
-                && let Ok(frame) = self.chunks.try_recv()
-            {
-                self.normal_streak = 0;
-                self.current_chunk.store(true, Ordering::Release);
-                return Some(frame);
-            }
-            if !frames_done {
-                match self.frames.try_recv() {
-                    Ok(frame) => {
-                        self.normal_streak = self.normal_streak.saturating_add(1);
-                        self.current_chunk.store(false, Ordering::Release);
-                        return Some(frame);
-                    }
-                    Err(mpsc::error::TryRecvError::Disconnected) => frames_done = true,
-                    Err(mpsc::error::TryRecvError::Empty) => {}
-                }
-            }
-            if !chunks_done {
+            if self.held_chunk.is_none() && !chunks_done {
                 match self.chunks.try_recv() {
-                    Ok(frame) => {
-                        self.normal_streak = 0;
-                        self.current_chunk.store(true, Ordering::Release);
-                        return Some(frame);
-                    }
+                    Ok(chunk) => self.held_chunk = Some(chunk),
                     Err(mpsc::error::TryRecvError::Disconnected) => chunks_done = true,
                     Err(mpsc::error::TryRecvError::Empty) => {}
                 }
             }
-            if frames_done && chunks_done {
+            // A chunk never overtakes a frame queued before it: an event a
+            // snapshot holds reaches the Gateway before the snapshot does.
+            if self.normal_streak >= 16
+                && let Some(chunk) = self.take_chunk()
+            {
+                return Some(chunk);
+            }
+            if !frames_done {
+                match self.frames.try_recv() {
+                    Ok(frame) => return Some(self.take_frame(frame)),
+                    Err(mpsc::error::TryRecvError::Disconnected) => frames_done = true,
+                    Err(mpsc::error::TryRecvError::Empty) => {}
+                }
+            }
+            if let Some(chunk) = self.take_chunk() {
+                return Some(chunk);
+            }
+            // A held chunk waits only for frames that are already queued.
+            let waiting = self.held_chunk.is_some();
+            if frames_done && (chunks_done || waiting) {
                 return None;
             }
             tokio::select! {
                 biased;
                 frame = self.frames.recv(), if !frames_done => match frame {
-                    Some(frame) => {
-                        self.normal_streak = self.normal_streak.saturating_add(1);
-                        self.current_chunk.store(false, Ordering::Release);
-                        return Some(frame);
-                    }
+                    Some(frame) => return Some(self.take_frame(frame)),
                     None => frames_done = true,
                 },
-                frame = self.chunks.recv(), if !chunks_done => match frame {
-                    Some(frame) => {
-                        self.normal_streak = 0;
-                        self.current_chunk.store(true, Ordering::Release);
-                        return Some(frame);
-                    }
+                chunk = self.chunks.recv(), if !chunks_done && !waiting => match chunk {
+                    Some(chunk) => self.held_chunk = Some(chunk),
                     None => chunks_done = true,
                 },
             }
         }
+    }
+
+    fn take_frame(&mut self, frame: String) -> String {
+        self.frames_taken += 1;
+        self.normal_streak = self.normal_streak.saturating_add(1);
+        self.current_chunk.store(false, Ordering::Release);
+        frame
+    }
+
+    fn take_chunk(&mut self) -> Option<String> {
+        let taken = self.frames_taken;
+        let (_, frame) = self.held_chunk.take_if(|(before, _)| *before <= taken)?;
+        self.normal_streak = 0;
+        self.current_chunk.store(true, Ordering::Release);
+        Some(frame)
     }
 
     /// `frame` (from [`LinkQueue::recv`]) has been written to the socket.
@@ -350,6 +359,7 @@ impl LinkSender {
             id: state.next_id,
             frames: frames_tx,
             chunks: chunks_tx,
+            frames_queued: AtomicU64::new(0),
             buffered: buffered.clone(),
             chunk_queued: chunk_queued.clone(),
             chunk_inflight: chunk_inflight.clone(),
@@ -360,6 +370,8 @@ impl LinkSender {
             id: state.next_id,
             frames,
             chunks,
+            held_chunk: None,
+            frames_taken: 0,
             buffered,
             chunk_queued,
             chunk_inflight,
@@ -443,7 +455,8 @@ impl LinkSender {
         let len = frame.len();
         if chunk {
             socket.chunk_queued.fetch_add(len, Ordering::AcqRel);
-            if socket.chunks.send(frame).is_err() {
+            let before = socket.frames_queued.load(Ordering::Acquire);
+            if socket.chunks.send((before, frame)).is_err() {
                 socket.chunk_queued.fetch_sub(len, Ordering::AcqRel);
                 return false;
             }
@@ -453,6 +466,7 @@ impl LinkSender {
                 socket.buffered.fetch_sub(len, Ordering::AcqRel);
                 return false;
             }
+            socket.frames_queued.fetch_add(1, Ordering::AcqRel);
         }
         true
     }
@@ -3279,6 +3293,34 @@ mod tests {
         queue.written(&cancel);
         queue.written(&start);
         queue.written(&big);
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_part_does_not_overtake_an_earlier_event() {
+        let oversized = NodeHttpResponse {
+            status: 200,
+            body: Some(Value::String("x".repeat(NODE_FRAME_MAX_BYTES))),
+        };
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let cancel = |id: usize| NodeMessage::ModelCancel {
+            request_id: id.to_string(),
+        };
+        for id in 0..40 {
+            assert!(link.send(&cancel(id)));
+        }
+        assert!(
+            link.send_response(queue.id, "snapshot", &oversized, true)
+                .await
+        );
+        assert!(link.send(&cancel(40)));
+        for id in 0..40 {
+            assert_eq!(queue.recv().await.unwrap(), frame(&cancel(id)));
+        }
+        // With all of them written, the parts may go ahead of later frames.
+        let next = queue.recv().await.unwrap();
+        assert!(next.starts_with(r#"{"type":"response""#), "{}", &next[..40]);
     }
 
     #[tokio::test]

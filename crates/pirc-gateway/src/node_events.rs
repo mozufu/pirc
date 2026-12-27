@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::app::App;
 use crate::db::Store;
 use crate::error::ApiResult;
+use crate::events::Cursor;
 use crate::nodes::ConnectedNode;
 
 /// Nodes that registered and have not yet sent their first report of open
@@ -258,12 +259,18 @@ impl App {
         }
         let kind = event.get("type").and_then(Value::as_str);
         let data = event.get("data").cloned();
+        // Where the node's stream had it: a snapshot is matched against this.
+        let origin = event
+            .get("epoch")
+            .and_then(Value::as_i64)
+            .zip(event.get("sequence").and_then(Value::as_u64))
+            .map(|(epoch, sequence)| Cursor { epoch, sequence });
         // `typeof data === 'object'`: arrays too (they carry no name).
         if kind == Some("session_renamed")
             && let Some(data @ (Value::Object(_) | Value::Array(_))) = &data
         {
             if let Value::Object(data) = data {
-                self.apply_session_name(&session_id, session.runner_epoch, data);
+                self.apply_session_name(&session_id, session.runner_epoch, data, origin);
             }
             self.sessions_changed(session.owner_user.as_deref());
         } else if kind == Some(pirc_protocol::run_checks::EVENT) {
@@ -271,11 +278,12 @@ impl App {
             // pass on: the clients are told that a round changed instead.
             crate::run_checks::on_report(self, &session, data);
         } else if kind == Some("checkpoints_changed") {
-            self.events.publish(
+            self.events.publish_at(
                 &session_id,
                 session.runner_epoch,
                 "checkpoints_changed",
-                json!({ "sessionId": session_id }),
+                Some(json!({ "sessionId": session_id })),
+                origin,
             );
         } else if let Some(kind) = kind {
             // A run too short for an activity report to show it still gets its
@@ -291,7 +299,7 @@ impl App {
             }
             // An absent `data` stays absent, as `undefined` did.
             self.events
-                .publish_optional(&session_id, session.runner_epoch, kind, data);
+                .publish_at(&session_id, session.runner_epoch, kind, data, origin);
             // The session may be waiting already, which no activity report
             // shows as a change: a client that reads the questions of the
             // waiting sessions reads them again.
@@ -303,7 +311,13 @@ impl App {
 
     /// Persist a name reported by the agent (or set by the user) and tell
     /// clients. A generated (`auto`) title never replaces a user's name.
-    pub fn apply_session_name(&self, session_id: &str, epoch: i64, data: &Map<String, Value>) {
+    pub fn apply_session_name(
+        &self,
+        session_id: &str,
+        epoch: i64,
+        data: &Map<String, Value>,
+        origin: Option<Cursor>,
+    ) {
         // `name.trim().slice(0, 200)`: JS whitespace, UTF-16 units.
         let trimmed = data
             .get("name")
@@ -334,11 +348,12 @@ impl App {
                 }
             }
         }
-        self.events.publish(
+        self.events.publish_at(
             session_id,
             epoch,
             "session_renamed",
-            json!({ "name": name, "source": if auto { "auto" } else { "user" } }),
+            Some(json!({ "name": name, "source": if auto { "auto" } else { "user" } })),
+            origin,
         );
     }
 

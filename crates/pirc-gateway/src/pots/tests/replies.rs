@@ -286,6 +286,7 @@ fn event(session: &str, data: Value, at: i64) -> GatewayEvent {
         kind: "pi_event".into(),
         data: Some(data),
         timestamp: at,
+        origin: None,
     }
 }
 

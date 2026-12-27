@@ -186,7 +186,7 @@ pub async fn start_session(
         let mut data = Map::new();
         data.insert("name".into(), json!(title));
         data.insert("source".into(), json!("user"));
-        app.apply_session_name(&session.id, session.runner_epoch, &data);
+        app.apply_session_name(&session.id, session.runner_epoch, &data, None);
     }
     app.directory_changed();
     Ok(session)

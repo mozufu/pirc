@@ -769,7 +769,12 @@ pub async fn update_session(
         let mut data = Map::new();
         data.insert("name".into(), json!(name));
         data.insert("source".into(), json!("user"));
-        app.apply_session_name(&claimed.session.id, claimed.session.runner_epoch, &data);
+        app.apply_session_name(
+            &claimed.session.id,
+            claimed.session.runner_epoch,
+            &data,
+            None,
+        );
     }
     let conn = app.db.lock();
     if update.pinned.is_some() || update.settled.is_some() {
@@ -821,6 +826,9 @@ pub async fn snapshot(
     Path(session_id): Path<String>,
 ) -> Handled {
     let claimed = app.claim(&identity, &session_id)?;
+    let since = app
+        .events
+        .watermark(&claimed.session.id, claimed.session.runner_epoch);
     let remote = expect_ok_snapshot(
         &app,
         &claimed.node_id,
@@ -832,8 +840,20 @@ pub async fn snapshot(
         Value::Object(body) => body,
         _ => Map::new(),
     };
-    // Node sequence numbers are not the gateway's: the browser resumes from ours.
-    let mut session = claimed.session.public();
+    // Node sequence numbers are not the gateway's: the browser resumes from
+    // ours, at the place that matches the node's. Events may have arrived
+    // while the node was answering.
+    let taken_at = body.get("watermark").and_then(|watermark| {
+        Some(crate::events::Cursor {
+            epoch: watermark.get("epoch")?.as_i64()?,
+            sequence: watermark.get("sequence")?.as_u64()?,
+        })
+    });
+    let watermark = app
+        .events
+        .resume_point(&claimed.session.id, since, taken_at);
+    // Read again: a name may have changed while the node was answering.
+    let mut session = app.db.lock().get_session(&claimed.session.id)?.public();
     let runner_state = body
         .get("session")
         .and_then(|session| session.get("runnerState"))
@@ -855,13 +875,7 @@ pub async fn snapshot(
     };
     interactions.extend(app.pending_gateway_interactions(&claimed.session.id, &identity.user));
     body.insert("interactions".into(), Value::Array(interactions));
-    body.insert(
-        "watermark".into(),
-        json!(
-            app.events
-                .watermark(&claimed.session.id, claimed.session.runner_epoch)
-        ),
-    );
+    body.insert("watermark".into(), json!(watermark));
     Ok(ok(Value::Object(body)))
 }
 

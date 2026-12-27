@@ -29,6 +29,9 @@ pub struct GatewayEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
     pub timestamp: i64,
+    /// The position in its node's own stream of an event a node sent.
+    #[serde(skip)]
+    pub origin: Option<Cursor>,
 }
 
 /// A position in a session's stream.
@@ -160,6 +163,18 @@ impl EventHub {
         kind: &str,
         data: Option<Value>,
     ) -> GatewayEvent {
+        self.publish_at(session_id, epoch, kind, data, None)
+    }
+
+    /// Publish an event a node sent, at `origin` in the node's own stream.
+    pub fn publish_at(
+        &self,
+        session_id: &str,
+        epoch: i64,
+        kind: &str,
+        data: Option<Value>,
+        origin: Option<Cursor>,
+    ) -> GatewayEvent {
         let mut state = self.lock();
         let (capacity, max_bytes) = (self.capacity, self.max_bytes);
         let stream = stream(&mut state, session_id, epoch);
@@ -171,6 +186,7 @@ impl EventHub {
             kind: kind.to_owned(),
             data,
             timestamp: now_ms(),
+            origin,
         });
         let size = json_size(&event);
         stream.events.push_back(event.clone());
@@ -202,6 +218,50 @@ impl EventHub {
             epoch: stream.epoch,
             sequence: stream.sequence,
         }
+    }
+
+    /// Where a client resumes after a snapshot its node took at `node` in
+    /// the node's stream: just before the first later event of the node.
+    /// `since` is the watermark from before the node was asked. It is the
+    /// answer too when the events since then are no longer all kept, or the
+    /// stream started over; the client then resets or replays them.
+    pub fn resume_point(&self, session_id: &str, since: Cursor, node: Option<Cursor>) -> Cursor {
+        let mut state = self.lock();
+        let stream = stream(&mut state, session_id, since.epoch);
+        let latest = Cursor {
+            epoch: stream.epoch,
+            sequence: stream.sequence,
+        };
+        if stream.epoch != since.epoch {
+            return since;
+        }
+        let Some(node) = node else {
+            return latest;
+        };
+        let newer = |origin: Cursor| (origin.epoch, origin.sequence) > (node.epoch, node.sequence);
+        let dropped = stream
+            .events
+            .front()
+            .is_some_and(|event| event.sequence > since.sequence + 1);
+        let mut kept = stream
+            .events
+            .iter()
+            .filter(|event| event.sequence > since.sequence);
+        // Dropped events may have been newer than the snapshot unless the
+        // oldest of the node's kept ones is not.
+        if dropped
+            && kept
+                .clone()
+                .find_map(|event| event.origin)
+                .is_none_or(newer)
+        {
+            return since;
+        }
+        kept.find(|event| event.origin.is_some_and(newer))
+            .map_or(latest, |event| Cursor {
+                epoch: latest.epoch,
+                sequence: event.sequence - 1,
+            })
     }
 
     fn replay_locked(
@@ -353,6 +413,7 @@ mod tests {
             kind: "e".into(),
             data: Some(json!("x".repeat(100))),
             timestamp: 0,
+            origin: None,
         };
         let size = json_size(&event(1));
         assert_eq!(size, serde_json::to_string(&event(1)).unwrap().len());
@@ -371,6 +432,45 @@ mod tests {
         // One event larger than the limit is still kept.
         hub.publish("s", 0, "e", json!("y".repeat(size * 3)));
         assert_eq!(hub.replay("s", None, 0).events.len(), 1);
+    }
+
+    #[test]
+    fn resume_point_is_before_the_first_event_the_snapshot_lacks() {
+        let at = |epoch, sequence| Cursor { epoch, sequence };
+        let node = |hub: &EventHub, sequence| {
+            hub.publish_at("s", 0, "e", None, Some(at(1, sequence)));
+        };
+        let hub = EventHub::new(10);
+        node(&hub, 1);
+        let since = hub.watermark("s", 0);
+        node(&hub, 2);
+        hub.publish("s", 0, "own", json!(null));
+        node(&hub, 3);
+        assert_eq!(hub.resume_point("s", since, Some(at(1, 1))), since);
+        assert_eq!(hub.resume_point("s", since, Some(at(1, 2))), at(0, 3));
+        assert_eq!(hub.resume_point("s", since, Some(at(1, 3))), at(0, 4));
+        assert_eq!(hub.resume_point("s", since, None), at(0, 4));
+        // A later epoch of the node is newer than any number of an earlier one.
+        hub.publish_at("s", 0, "e", None, Some(at(2, 1)));
+        assert_eq!(hub.resume_point("s", since, Some(at(1, 9))), at(0, 4));
+        // The Gateway's stream started over: the old position makes a reset.
+        hub.publish("s", 1, "node_reconnected", json!(null));
+        assert_eq!(hub.resume_point("s", since, Some(at(1, 1))), since);
+    }
+
+    #[test]
+    fn resume_point_with_events_already_dropped() {
+        let at = |sequence| Cursor { epoch: 0, sequence };
+        let hub = EventHub::new(2);
+        let since = hub.watermark("s", 0);
+        for n in 1..=4 {
+            hub.publish_at("s", 0, "e", None, Some(at(n)));
+        }
+        // The oldest kept one is in the snapshot: the boundary is known.
+        assert_eq!(hub.resume_point("s", since, Some(at(3))), at(3));
+        // A dropped one may be missing from it.
+        assert_eq!(hub.resume_point("s", since, Some(at(1))), since);
+        assert!(hub.replay("s", Some(since), 0).reset);
     }
 
     #[test]
