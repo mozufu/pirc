@@ -5,9 +5,10 @@ use nix::fcntl::{Flock, FlockArg, OFlag, openat};
 use nix::sys::stat::{Mode, mkdirat};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::Path;
 
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -180,6 +181,7 @@ pub fn read(parent: &File, name: &str) -> Result<Vec<u8>, String> {
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "journal_read")?;
+    count_read(bytes.len());
     if bytes.len() as u64 > MAX_BYTES {
         return Err("journal_capacity".into());
     }
@@ -190,6 +192,54 @@ pub struct Journal {
     name: String,
     mutex: File,
     fence: File,
+    /// The content as of the last [`Journal::append_after`], so the next one
+    /// reads no more than its end.
+    seen: RefCell<Option<Seen>>,
+}
+
+/// What a file was when its content was last known.
+struct Seen {
+    stamp: Stamp,
+    hasher: Sha256,
+    /// The last bytes, read again before they are built on.
+    tail: Vec<u8>,
+}
+
+const TAIL: usize = 4096;
+
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    identity: (u64, u64),
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+fn stamp(file: &File) -> Result<Stamp, String> {
+    let m = file.metadata().map_err(|_| "journal_metadata")?;
+    Ok(Stamp {
+        identity: (m.dev(), m.ino()),
+        length: m.len(),
+        modified: (m.mtime(), m.mtime_nsec()),
+        changed: (m.ctime(), m.ctime_nsec()),
+    })
+}
+
+/// Whether the bytes of `file` at `offset` are `expected`.
+pub(crate) fn holds_at(file: &File, offset: u64, expected: &[u8]) -> bool {
+    let mut bytes = vec![0; expected.len()];
+    if file.read_exact_at(&mut bytes, offset).is_err() {
+        return false;
+    }
+    count_read(bytes.len());
+    bytes == expected
+}
+
+#[cfg(test)]
+thread_local! {static READ_BYTES: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
+fn count_read(_bytes: usize) {
+    #[cfg(test)]
+    READ_BYTES.set(READ_BYTES.get() + _bytes);
 }
 impl Journal {
     pub fn at_path(
@@ -297,12 +347,11 @@ impl Journal {
             name: name.into(),
             mutex,
             fence,
+            seen: RefCell::new(None),
         })
     }
-    pub fn transaction<T>(
-        &self,
-        work: impl FnOnce(&[u8]) -> Result<(T, Vec<u8>), String>,
-    ) -> Result<T, String> {
+    /// The writer lock, while the writer this journal opened still holds it.
+    fn exclusive(&self) -> Result<Flock<File>, String> {
         let guard = lock(open(
             &self.parent,
             &format!("{}.writer-mutex", self.name),
@@ -317,6 +366,13 @@ impl Journal {
         {
             return Err("writer_identity_changed_reopen".into());
         }
+        Ok(guard)
+    }
+    pub fn transaction<T>(
+        &self,
+        work: impl FnOnce(&[u8]) -> Result<(T, Vec<u8>), String>,
+    ) -> Result<T, String> {
+        let _guard = self.exclusive()?;
         let raw = read(&self.parent, &self.name)?;
         let (result, delta) = work(&raw)?;
         if !delta.is_empty() {
@@ -340,6 +396,81 @@ impl Journal {
         }
         Ok(result)
     }
+    /// Append `delta` to the content whose digest is `expected`, and return
+    /// the digest after it. While the file is as this journal left it, only
+    /// its end is read. `check` gets the whole content when it had to be read
+    /// again, else `None`, and may refuse the append.
+    pub fn append_after(
+        &self,
+        expected: &str,
+        delta: &[u8],
+        check: impl FnOnce(Option<&[u8]>) -> Result<(), String>,
+    ) -> Result<String, String> {
+        let _guard = self.exclusive()?;
+        let current = match open(&self.parent, &self.name, OFlag::O_RDONLY) {
+            Ok(file) => Some(file),
+            Err(error) if error.ends_with("ENOENT") => None,
+            Err(error) => return Err(error),
+        };
+        let unchanged = self.seen.borrow_mut().take().filter(|seen| {
+            current.as_ref().is_some_and(|file| {
+                stamp(file).is_ok_and(|now| now == seen.stamp)
+                    && holds_at(file, seen.stamp.length - seen.tail.len() as u64, &seen.tail)
+            })
+        });
+        let (mut hasher, length, mut tail, raw) = match unchanged {
+            Some(seen) => (seen.hasher, seen.stamp.length, seen.tail, None),
+            None => {
+                let raw = read(&self.parent, &self.name)?;
+                let tail = raw[raw.len().saturating_sub(TAIL)..].to_vec();
+                (
+                    Sha256::new_with_prefix(&raw),
+                    raw.len() as u64,
+                    tail,
+                    Some(raw),
+                )
+            }
+        };
+        if format!("{:x}", hasher.clone().finalize()) != expected {
+            return Err("writer_stale_reopen".into());
+        }
+        if raw
+            .as_ref()
+            .is_some_and(|raw| !raw.is_empty() && !raw.ends_with(b"\n"))
+        {
+            return Err("journal_repair_required".into());
+        }
+        if length + delta.len() as u64 > MAX_BYTES {
+            return Err("journal_capacity".into());
+        }
+        check(raw.as_deref())?;
+        let mut file = open(
+            &self.parent,
+            &self.name,
+            OFlag::O_RDWR | OFlag::O_APPEND | OFlag::O_CREAT,
+        )?;
+        file.write_all(delta)
+            .and_then(|()| file.sync_all())
+            .map_err(|_| "commit_outcome_unknown_reopen")?;
+        sync_dir(&self.parent).map_err(|_| "commit_outcome_unknown_reopen")?;
+        // The end read back is what was meant to be written.
+        if !holds_at(&file, length, delta) {
+            return Err("commit_outcome_unknown_reopen".into());
+        }
+        hasher.update(delta);
+        let digest = format!("{:x}", hasher.clone().finalize());
+        tail.extend_from_slice(delta);
+        tail.drain(..tail.len().saturating_sub(TAIL));
+        let stamp = stamp(&file)?;
+        if stamp.length == length + delta.len() as u64 {
+            *self.seen.borrow_mut() = Some(Seen {
+                stamp,
+                hasher,
+                tail,
+            });
+        }
+        Ok(digest)
+    }
     pub fn snapshot(&self) -> Result<Vec<u8>, String> {
         self.transaction(|raw| Ok((raw.to_vec(), Vec::new())))
     }
@@ -362,6 +493,54 @@ mod tests {
         }));
         std::fs::write(&p, b"{\"a\":1}\ninvalid\n{}").unwrap();
         assert!(Journal::at_path(&p, |_| Ok(())).is_err());
+    }
+    #[test]
+    fn an_append_reads_only_the_end_of_an_unchanged_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.jsonl");
+        let j = Journal::at_path(&p, |_| Ok(())).unwrap();
+        let mut content = vec![b'x'; 100_000];
+        content.push(b'\n');
+        let mut hash = j.append_after(&digest(b""), &content, |_| Ok(())).unwrap();
+        let before = READ_BYTES.get();
+        for n in 0..10 {
+            let line = format!("{{\"n\":{n}}}\n");
+            hash = j
+                .append_after(&hash, line.as_bytes(), |reloaded| {
+                    assert!(reloaded.is_none());
+                    Ok(())
+                })
+                .unwrap();
+            content.extend_from_slice(line.as_bytes());
+        }
+        assert!(READ_BYTES.get() - before <= 10 * (TAIL + 16));
+        assert_eq!(std::fs::read(&p).unwrap(), content);
+        assert_eq!(hash, digest(&content));
+    }
+    #[test]
+    fn an_append_notices_a_file_changed_underneath() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.jsonl");
+        let j = Journal::at_path(&p, |_| Ok(())).unwrap();
+        let first = j.append_after(&digest(b""), b"{}\n", |_| Ok(())).unwrap();
+        // A lost write: the file is shorter than what was appended.
+        File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_len(1)
+            .unwrap();
+        assert_eq!(
+            j.append_after(&first, b"{}\n", |_| Ok(())).unwrap_err(),
+            "writer_stale_reopen"
+        );
+        // The same length with other bytes.
+        std::fs::write(&p, b"[]\n").unwrap();
+        assert_eq!(
+            j.append_after(&first, b"{}\n", |_| Ok(())).unwrap_err(),
+            "writer_stale_reopen"
+        );
+        assert_eq!(std::fs::read(&p).unwrap(), b"[]\n");
     }
     #[test]
     fn transaction_cas_and_identity_checks() {

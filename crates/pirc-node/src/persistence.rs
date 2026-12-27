@@ -1,6 +1,7 @@
 //! Scoped agent persistence. Tools see state read-only; only the agent's private
 //! configure channel carries this lease. All filesystem changes happen here.
 use base64::Engine;
+use pirc_agent::session_store::Validator;
 use pirc_protocol::InferenceConfig;
 use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, renameat, unlinkat};
 use serde::Deserialize;
@@ -18,7 +19,13 @@ struct Scope {
     spelled: PathBuf,
     root: File,
     ledger: Option<(PathBuf, File)>,
-    serial: Mutex<HashMap<String, pirc_agent::journal::Journal>>,
+    serial: Mutex<HashMap<String, Opened>>,
+}
+/// A session record open for appending, and what its records so far allow the
+/// next one to be.
+struct Opened {
+    journal: pirc_agent::journal::Journal,
+    validator: Validator,
 }
 pub struct Lease {
     pub config: InferenceConfig,
@@ -148,6 +155,7 @@ impl Writes {
             let bytes = serial
                 .get(&path)
                 .ok_or_else(refused)?
+                .journal
                 .snapshot()
                 .map_err(io::Error::other)?;
             Ok(serde_json::json!({"ok":true,"hash":pirc_agent::journal::digest(&bytes)}))
@@ -179,11 +187,7 @@ impl Scope {
         }
         Ok((parent, leaf))
     }
-    fn apply(
-        &self,
-        r: Request,
-        journals: &mut HashMap<String, pirc_agent::journal::Journal>,
-    ) -> io::Result<()> {
+    fn apply(&self, r: Request, journals: &mut HashMap<String, Opened>) -> io::Result<()> {
         let path = Path::new(&r.path);
         let ledger = self.ledger.as_ref().is_some_and(|(p, _)| p == path);
         if ledger {
@@ -216,10 +220,16 @@ impl Scope {
                     pirc_agent::session_store::validate_values,
                 )
                 .map_err(io::Error::other)?;
-                journals.insert(r.path, writer);
+                journals.insert(
+                    r.path,
+                    Opened {
+                        journal: writer,
+                        validator: Validator::default(),
+                    },
+                );
                 return Ok(());
             }
-            let writer = journals.get(&r.path).ok_or_else(refused)?;
+            let Opened { journal, validator } = journals.get_mut(&r.path).ok_or_else(refused)?;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(r.data)
                 .map_err(|_| refused())?;
@@ -233,19 +243,19 @@ impl Scope {
                 entry: Value,
             }
             let append: Append = serde_json::from_slice(&bytes).map_err(|_| refused())?;
-            return writer
-                .transaction(|raw| {
-                    if pirc_agent::journal::digest(raw) != append.expected {
-                        return Err("writer_stale_reopen".into());
+            let line = pirc_agent::session_store::entry_line(&append.entry).into_bytes();
+            return journal
+                .append_after(&append.expected, &line, |reloaded| {
+                    // Read again: the records it holds now are the ones to follow.
+                    if let Some(raw) = reloaded {
+                        *validator = Validator::default();
+                        for record in &pirc_agent::journal::parse(raw)?.values {
+                            validator.add(record)?;
+                        }
                     }
-                    let line = pirc_agent::session_store::entry_line(&append.entry).into_bytes();
-                    let mut next = raw.to_vec();
-                    next.extend_from_slice(&line);
-                    pirc_agent::session_store::validate_values(
-                        &pirc_agent::journal::parse(&next)?.values,
-                    )?;
-                    Ok(((), line))
+                    validator.add(&append.entry)
                 })
+                .map(|_| ())
                 .map_err(io::Error::other);
         }
         if r.op == "mkdir" {

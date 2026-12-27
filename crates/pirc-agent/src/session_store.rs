@@ -5,6 +5,7 @@
 //! Every entry has a stable id and parent id; the active branch is the chain
 //! ending at the most recently appended (or last read) entry.
 
+use sha2::{Digest as _, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -268,8 +269,19 @@ impl<'de> Deserialize<'de> for SessionEntry {
 /// Validate complete records before exposing any source or coverage boundary.
 /// Unknown extension types remain readable; malformed known records fail closed.
 pub fn validate_values(values: &[Value]) -> Result<(), String> {
-    let mut ids = HashSet::new();
-    for (index, value) in values.iter().enumerate() {
+    let mut validator = Validator::default();
+    values.iter().try_for_each(|value| validator.add(value))
+}
+
+/// [`validate_values`] one record at a time.
+#[derive(Default)]
+pub struct Validator(HashSet<String>);
+
+impl Validator {
+    /// Check `value` as the record after those added before.
+    pub fn add(&mut self, value: &Value) -> Result<(), String> {
+        let ids = &mut self.0;
+        let first = ids.is_empty();
         let entry = SessionEntry::from_value(value.clone())?;
         if matches!(&entry.data, EntryData::Other(_))
             && matches!(
@@ -290,7 +302,7 @@ pub fn validate_values(values: &[Value]) -> Result<(), String> {
         if entry.id.is_empty() || !ids.insert(entry.id.clone()) {
             return Err("invalid_session_id".into());
         }
-        if index == 0 {
+        if first {
             if !matches!(entry.data,EntryData::Session{ref session_id,..} if !session_id.is_empty())
                 || entry.parent_id.is_some()
                 || value.get("version").and_then(Value::as_u64) != Some(1)
@@ -305,8 +317,8 @@ pub fn validate_values(values: &[Value]) -> Result<(), String> {
         {
             return Err("invalid_session_parent".into());
         }
+        Ok(())
     }
-    Ok(())
 }
 pub fn parse_entries(text: &str) -> Result<Vec<SessionEntry>, String> {
     let parsed = crate::journal::parse(text.as_bytes())?;
@@ -511,6 +523,8 @@ pub fn read_session_history(dir: &Path) -> Result<Vec<Value>, String> {
     }
     let entries = parse_entries(&js::read_text(&file)?)?;
     let store = SessionStore {
+        disk_length: 0,
+        validator: Validator::default(),
         dir: dir.to_path_buf(),
         file,
         by_id: index_of(&entries),
@@ -518,6 +532,7 @@ pub fn read_session_history(dir: &Path) -> Result<Vec<Value>, String> {
         entries,
         writer: None,
         disk_hash: String::new(),
+        hasher: Sha256::new(),
         write_failed: false,
         unconfirmed: Vec::new(),
     };
@@ -808,6 +823,11 @@ pub struct SessionStore {
     leaf_id: Option<String>,
     writer: Option<crate::journal::Journal>,
     disk_hash: String,
+    /// The hasher of what `disk_hash` is of, and its length.
+    hasher: Sha256,
+    disk_length: u64,
+    /// What the records so far allow the next one to be.
+    validator: Validator,
     write_failed: bool,
     /// Ids of the entries whose append failed: each may be on disk or not.
     unconfirmed: Vec<String>,
@@ -839,6 +859,9 @@ impl SessionStore {
             leaf_id: None,
             writer: None,
             disk_hash: String::new(),
+            hasher: Sha256::new(),
+            disk_length: 0,
+            validator: Validator::default(),
             write_failed: false,
             unconfirmed: Vec::new(),
         };
@@ -851,11 +874,14 @@ impl SessionStore {
             raw
         };
         store.disk_hash = crate::journal::digest(&raw);
+        store.hasher = Sha256::new_with_prefix(&raw);
+        store.disk_length = raw.len() as u64;
         for entry in parse_entries(std::str::from_utf8(&raw).map_err(|_| "invalid_utf8")?)? {
             store.leaf_id = Some(entry.id.clone());
             store.by_id.insert(entry.id.clone(), store.entries.len());
             store.entries.push(entry);
         }
+        store.validator = Validator(store.by_id.keys().cloned().collect());
         Ok(store)
     }
 
@@ -932,39 +958,38 @@ impl SessionStore {
     }
 
     /// One try to put `entry` on disk after what this store last saw there.
+    /// Only the end of the record is read back.
     fn write(&mut self, entry: &SessionEntry) -> Result<(), String> {
-        let line = entry_line(&entry.to_value());
-        let hash = if let Some(writer) = &self.writer {
-            writer.transaction(|raw| {
-                if crate::journal::digest(raw) != self.disk_hash {
-                    return Err("writer_stale_reopen".into());
-                }
-                let mut next = raw.to_vec();
-                next.extend_from_slice(line.as_bytes());
-                let parsed = crate::journal::parse(&next)?;
-                validate_values(&parsed.values)?;
-                Ok((crate::journal::digest(&next), line.as_bytes().to_vec()))
-            })?
-        } else {
-            let raw = std::fs::read(&self.file)
-                .or_else(|e| {
-                    if e.kind() == std::io::ErrorKind::NotFound {
-                        Ok(Vec::new())
-                    } else {
-                        Err(e)
+        let value = entry.to_value();
+        let line = entry_line(&value);
+        if let Some(writer) = &self.writer {
+            let validator = &mut self.validator;
+            writer.append_after(&self.disk_hash, line.as_bytes(), |reloaded| {
+                // The same content as this store's, whoever read it again.
+                if let Some(raw) = reloaded {
+                    let mut again = Validator::default();
+                    for record in &crate::journal::parse(raw)?.values {
+                        again.add(record)?;
                     }
-                })
-                .map_err(|_| "journal_read")?;
-            if crate::journal::digest(&raw) != self.disk_hash {
-                return Err("writer_stale_reopen".into());
+                    *validator = again;
+                }
+                validator.add(&value)
+            })?;
+        } else {
+            // The node compares the digest and appends; then the end of the
+            // file says whether the line is there.
+            crate::state_io::session_append(&self.file, &self.disk_hash, &value)
+                .map_err(|e| e.to_string())?;
+            let written = std::fs::File::open(&self.file).is_ok_and(|file| {
+                crate::journal::holds_at(&file, self.disk_length, line.as_bytes())
+            });
+            if !written {
+                return Err("commit_outcome_unknown_reopen".into());
             }
-            let mut next = raw;
-            next.extend_from_slice(line.as_bytes());
-            crate::state_io::session_append(&self.file, &self.disk_hash, &entry.to_value())
-                .map(|()| crate::journal::digest(&next))
-                .map_err(|e| e.to_string())?
-        };
-        self.disk_hash = hash;
+        }
+        self.hasher.update(line.as_bytes());
+        self.disk_hash = format!("{:x}", self.hasher.clone().finalize());
+        self.disk_length += line.len() as u64;
         Ok(())
     }
 
