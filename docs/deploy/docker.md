@@ -218,6 +218,8 @@ server {
 
 ### Traefik (Authelia forward-auth middleware)
 
+Set `PIRC_IDENTITY_HEADER=remote-user` on the Gateway: it is the header Authelia answers with, and Traefik replaces it on every request it authenticates. Every other router removes it.
+
 Routers on the same host, ordered by priority. What the notes under [the Traefik example](reverse-proxy.md#traefik-authelia-forward-auth-middleware) say about the identity header, Traefik v2 and entry-point middlewares holds here too.
 
 ```yaml
@@ -258,11 +260,11 @@ http:
       forwardAuth:
         address: http://127.0.0.1:9091/api/authz/forward-auth
         trustForwardHeader: true
-        authResponseHeaders: [Remote-User]
+        authResponseHeaders: [Remote-User] # replaces what the client sent
     pirc-strip-identity:
       headers:
         customRequestHeaders:
-          X-Pirc-User: '' # an empty value removes the header
+          Remote-User: '' # an empty value removes the header
     pirc-proxy-secret: # in a file only Traefik can read
       headers:
         customRequestHeaders:
@@ -270,14 +272,14 @@ http:
     pirc-pair-headers: # nothing of the client's identity or login
       headers:
         customRequestHeaders:
-          X-Pirc-User: ''
+          Remote-User: ''
           X-Pirc-Management: ''
           Cookie: ''
     pirc-pair-body:
       buffering:
         maxRequestBodyBytes: 4096
     pirc-pair-request-limit:
-      rateLimit: { average: 1, period: 1m, burst: 6 }
+      rateLimit: { average: 1, period: 5m, burst: 6 }
     pirc-pair-claim-limit:
       rateLimit: { average: 10, period: 1s, burst: 21 }
   services:

@@ -354,6 +354,8 @@ Even with the secret, a node on the gateway host should run its agents network-s
 
 ## Traefik (Authelia forward-auth middleware)
 
+Set `PIRC_IDENTITY_HEADER=remote-user` on the Gateway: it is the header Authelia answers with, and Traefik replaces it on every request it authenticates. Every other router removes it.
+
 Routers on the same host, ordered by priority:
 
 ```yaml
@@ -399,11 +401,11 @@ http:
       forwardAuth:
         address: http://127.0.0.1:9091/api/authz/forward-auth
         trustForwardHeader: true
-        authResponseHeaders: [Remote-User]
+        authResponseHeaders: [Remote-User] # replaces what the client sent
     pirc-strip-identity:
       headers:
         customRequestHeaders:
-          X-Pirc-User: '' # an empty value removes the header
+          Remote-User: '' # an empty value removes the header
     pirc-proxy-secret: # in a file only Traefik can read ("Proxy shared secret")
       headers:
         customRequestHeaders:
@@ -411,14 +413,14 @@ http:
     pirc-pair-headers: # nothing of the client's identity or login
       headers:
         customRequestHeaders:
-          X-Pirc-User: ''
+          Remote-User: ''
           X-Pirc-Management: ''
           Cookie: ''
     pirc-pair-body:
       buffering:
         maxRequestBodyBytes: 4096
     pirc-pair-request-limit:
-      rateLimit: { average: 1, period: 1m, burst: 6 }
+      rateLimit: { average: 1, period: 5m, burst: 6 }
     pirc-pair-claim-limit:
       rateLimit: { average: 10, period: 1s, burst: 21 }
     pirc-security-headers: # static app only
@@ -447,7 +449,8 @@ http:
         servers: [{ url: 'http://127.0.0.1:18788' }] # any static file server
 ```
 
-- Authelia's `Remote-User` must be renamed to the gateway's identity header (`X-Pirc-User` by default). With Traefik that is a second `headers` middleware on `pirc-api`, or configure Authelia to emit the header name you set in `PIRC_IDENTITY_HEADER`.
+- `PIRC_IDENTITY_HEADER` and `authResponseHeaders` must name the same header: it is the only one Traefik takes from Authelia's answer in place of what the client sent. A `headers` middleware cannot rename a header; it only sets a fixed value.
+- Traefik gives an address its whole burst back once it has asked nothing for a little longer than one request takes at the average rate. With `average: 1, period: 5m`, that is 6 new pairing requests in 5 minutes.
 - On Traefik v2 the matcher is `HeadersRegexp`, and the claim rule's path is ``Path(`/api/pairing/requests/{id:[A-Za-z0-9_-]{32}}/claim`)``.
 - A middleware attached to the entry point applies to the pairing routers too: forward auth must not be one of them. No check of this repository runs Traefik; verify the two rules with the commands below.
 - Serve the web bundle from any static server (nginx, Caddy, a plain file server in a pinch) with a fallback to `index.html` and the headers above; it is plain files.
@@ -463,6 +466,7 @@ H=https://pirc.example.ts.net
 curl -s -o /dev/null -w '%{http_code}\n' $H/api/sessions
 
 # 2. Forged identity header from outside: must NOT be accepted (redirect or 401/403; never 200).
+#    Use the name in PIRC_IDENTITY_HEADER if you set one (Traefik: remote-user).
 curl -s -o /dev/null -w '%{http_code}\n' -H 'x-pirc-user: alice@example.com' $H/api/sessions
 
 # 2b. On the gateway host, with PIRC_PROXY_SECRET set: a direct request without the secret is refused (401).

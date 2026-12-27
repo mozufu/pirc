@@ -291,7 +291,7 @@ function reviewNginx(source, parse) {
   return problems;
 }
 
-/** `name: { rule, priority, middlewares }` and the middlewares of the Traefik
+/** `name: { rule, priority, service, middlewares }` and the middlewares of the Traefik
  * example, read line by line (it is block YAML of one shape). */
 function traefik(text) {
   const yaml = /```yaml\n(http:\n[\s\S]*?)```/.exec(text)?.[1] ?? '';
@@ -305,6 +305,7 @@ function traefik(text) {
     name,
     rule: /rule: (.*)/.exec(body)?.[1] ?? '',
     priority: Number(/priority: (\d+)/.exec(body)?.[1]),
+    service: /service: ([\w-]+)/.exec(body)?.[1],
     middlewares: (/middlewares: \[(.*)\]/.exec(body)?.[1] ?? '').split(', ').filter(Boolean),
   }));
   return { routers, middlewares: section('middlewares') };
@@ -332,6 +333,18 @@ function reviewTraefik(source) {
   const others = routers.filter(
     (r) => !rules.includes(r) && r.rule.includes('PathPrefix(`/api/`)'),
   );
+  // Forward auth replaces only the headers it is told to take from the answer,
+  // so that is the Gateway's identity header, and every router to the Gateway
+  // without forward auth removes it.
+  const identity = /authResponseHeaders: \[([\w-]+)\]/.exec(middlewares.authelia ?? '')?.[1];
+  if (!identity) return ['forward auth names no single identity header'];
+  if (!source.includes(`\`PIRC_IDENTITY_HEADER=${identity.toLowerCase()}\``))
+    problems.push(`the Gateway is not told that ${identity} is the identity header`);
+  for (const { name, service, middlewares: used } of routers) {
+    if (service !== 'pirc-gateway' || used.includes('authelia')) continue;
+    if (!used.some((m) => middlewares[m]?.includes(`${identity}: ''`)))
+      problems.push(`${name}: the identity header is passed on`);
+  }
   for (const rule of rules) {
     const need = (ok, what) => ok || problems.push(`${rule.name}: ${what}`);
     const all = rule.middlewares.map((name) => middlewares[name] ?? '').join('');
@@ -344,7 +357,6 @@ function reviewTraefik(source) {
       others.every((other) => rule.priority > other.priority),
       'not above the other /api/ routers',
     );
-    need(/X-Pirc-User: ''/.test(all), 'the identity header is passed on');
     need(/X-Pirc-Management: ''/.test(all), 'X-Pirc-Management is passed on');
     need(/Cookie: ''/.test(all), 'Cookie is passed on');
     need(/X-Pirc-Proxy-Secret: '<secret>'/.test(all), 'no proxy secret');
@@ -356,7 +368,8 @@ function reviewTraefik(source) {
   return problems;
 }
 
-/** The limits of the Traefik example, as `nginxLimits` states nginx's. */
+/** The limits of the Traefik example, as `nginxLimits` states nginx's:
+ * `[requests a second, burst]`. */
 function traefikLimits(source) {
   const { middlewares } = traefik(source);
   return Object.fromEntries(
@@ -364,8 +377,9 @@ function traefikLimits(source) {
       ['create', 'pirc-pair-request-limit'],
       ['claim', 'pirc-pair-claim-limit'],
     ].map(([route, name]) => {
-      const m = /average: (\d+), period: 1([sm]), burst: (\d+)/.exec(middlewares[name] ?? '');
-      return [route, m ? [`${m[1]}r/${m[2]}`, Number(m[3])] : undefined];
+      const m = /average: (\d+), period: (\d+)([sm]), burst: (\d+)/.exec(middlewares[name] ?? '');
+      const seconds = m && Number(m[2]) * (m[3] === 'm' ? 60 : 1);
+      return [route, m ? [Number(m[1]) / seconds, Number(m[4])] : undefined];
     }),
   );
 }
@@ -419,15 +433,25 @@ function reviewPairingRules() {
     module: nginxLimits(moduleLocations(module)),
     nginx: nginxLimits(docLocations(doc)),
     quickstart: nginxLimits(docLocations(quickstart)),
-    traefik: traefikLimits(doc),
     composeNginx: nginxLimits(docLocations(compose)),
-    composeTraefik: traefikLimits(compose),
   };
   results.check(
-    'all sources state the same rate limits',
+    'all nginx sources state the same rate limits',
     new Set(Object.values(stated).map((limits) => JSON.stringify([limits.create, limits.claim])))
       .size === 1,
     JSON.stringify(stated.module),
+  );
+  // Traefik gives an idle address its whole burst back, so its rate for new
+  // requests is lower: a burst has to last for five minutes.
+  const wanted = { create: [1 / 300, 6], claim: [10, 21] };
+  results.check(
+    'both Traefik examples state its rate limits, with the bursts of nginx',
+    [traefikLimits(doc), traefikLimits(compose)].every(
+      (limits) => JSON.stringify(limits) === JSON.stringify(wanted),
+    ) &&
+      stated.module.create?.[1] === wanted.create[1] &&
+      stated.module.claim?.[1] === wanted.claim[1],
+    '6 new requests, then 1 in 5 minutes; 21 claims, then 10 a second',
   );
 
   // Negative cases: the review must catch each of these planted faults.
@@ -454,11 +478,21 @@ function reviewPairingRules() {
     ['prefix match', /Path\(`\/api\/pairing\/requests`\)/, 'PathPrefix(`/api/pairing/requests`)'],
     ['regex without an end', /claim\$`/, 'claim`'],
     ['missing secret', /pirc-pair-headers, pirc-proxy-secret/, 'pirc-pair-headers'],
-    ['identity passed through', /(pirc-pair-headers:[\s\S]*?)X-Pirc-User: ''\n/, '$1\n'],
+    ['identity passed through', /(pirc-pair-headers:[\s\S]*?)Remote-User: ''\n/, '$1\n'],
+    [
+      'identity passed through for devices',
+      /(pirc-strip-identity:\n[\s\S]*?)Remote-User: ''/,
+      "$1X-Pirc-User: ''",
+    ],
+    [
+      'another identity header',
+      /authResponseHeaders: \[Remote-User\]/,
+      'authResponseHeaders: [X-User]',
+    ],
     ['forward auth', /\[pirc-pair-claim-limit, /, '[authelia, pirc-pair-claim-limit, '],
     [
       'address overwritten',
-      /(pirc-pair-headers:[\s\S]*?)(X-Pirc-User: '')/,
+      /(pirc-pair-headers:[\s\S]*?)(Remote-User: '')/,
       "$1X-Real-Ip: ''\n          $2",
     ],
   ];
