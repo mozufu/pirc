@@ -2059,27 +2059,37 @@ impl Agent {
         Ok(())
     }
 
-    /// `sendNow`: deliver the `index`th queued user message now.
-    pub fn send_now(self: &Rc<Self>, queue: Queue, index: usize, text: &str) -> Result<(), String> {
+    /// Take the `index`th queued user message out without sending it.
+    pub fn remove_queued(&self, queue: Queue, index: usize, text: &str) -> Result<(), String> {
+        self.take_queued(queue, index, text)?;
+        self.emit_queue();
+        self.completion_changed();
+        Ok(())
+    }
+
+    fn take_queued(&self, queue: Queue, index: usize, text: &str) -> Result<QueueItem, String> {
         let list = match queue {
             Queue::Steering => &self.steering,
             Queue::FollowUp => &self.follow_ups,
         };
-        let item = {
-            let mut list = list.borrow_mut();
-            let at = list
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| matches!(item, QueueItem::User { .. }))
-                .map(|(i, _)| i)
-                .nth(index);
-            match at.map(|at| (at, &list[at])) {
-                Some((at, QueueItem::User { text: queued, .. })) if queued == text => {
-                    list.remove(at)
-                }
-                _ => return Err("That message is no longer queued".to_owned()),
+        let mut list = list.borrow_mut();
+        let at = list
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| matches!(item, QueueItem::User { .. }))
+            .map(|(i, _)| i)
+            .nth(index);
+        match at.map(|at| (at, &list[at])) {
+            Some((at, QueueItem::User { text: queued, .. })) if queued == text => {
+                Ok(list.remove(at))
             }
-        };
+            _ => Err("That message is no longer queued".to_owned()),
+        }
+    }
+
+    /// `sendNow`: deliver the `index`th queued user message now.
+    pub fn send_now(self: &Rc<Self>, queue: Queue, index: usize, text: &str) -> Result<(), String> {
+        let item = self.take_queued(queue, index, text)?;
         if !self.running.get() {
             self.emit_queue();
             self.start_run(vec![item]);

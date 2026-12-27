@@ -367,6 +367,10 @@ impl Commands for Fake {
         self.call(format!("send_now {queue:?} {index} {text}"));
         Err("That message is no longer queued".to_owned())
     }
+    fn remove_queued(&self, queue: Queue, index: usize, text: &str) -> Result<(), String> {
+        self.call(format!("remove_queued {queue:?} {index} {text}"));
+        Ok(())
+    }
     fn clear_queue(self: &Rc<Self>) -> Value {
         json!({ "steering": [], "followUp": [] })
     }

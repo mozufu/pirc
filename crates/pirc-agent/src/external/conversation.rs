@@ -555,6 +555,19 @@ impl<B: Backend> Commands for Adapter<B> {
         ))
     }
 
+    fn remove_queued(&self, queue: Queue, index: usize, text: &str) -> Result<(), String> {
+        let mut waiting = self.conversation.queue.borrow_mut();
+        if !matches!(queue, Queue::FollowUp)
+            || waiting.get(index).is_none_or(|input| input.text != text)
+        {
+            return Err("That message is no longer queued".to_owned());
+        }
+        waiting.remove(index);
+        drop(waiting);
+        self.conversation.queue_update();
+        Ok(())
+    }
+
     fn clear_queue(self: &Rc<Self>) -> Value {
         let follow_up: Vec<String> = self
             .conversation

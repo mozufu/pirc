@@ -459,6 +459,8 @@ pub(crate) trait Commands: 'static {
     }
     fn idle(&self) -> LocalBoxFuture<'_, ()>;
     fn send_now(self: &Rc<Self>, queue: Queue, index: usize, text: &str) -> Result<(), String>;
+    /// Take a queued message back without sending it.
+    fn remove_queued(&self, queue: Queue, index: usize, text: &str) -> Result<(), String>;
     fn clear_queue(self: &Rc<Self>) -> Value;
     fn state(&self) -> Value;
     fn all_messages(&self) -> Vec<Message>;
@@ -543,6 +545,10 @@ impl Commands for Agent {
     fn idle(&self) -> LocalBoxFuture<'_, ()> {
         Box::pin(Agent::idle(self))
     }
+    fn remove_queued(&self, queue: Queue, index: usize, text: &str) -> Result<(), String> {
+        Agent::remove_queued(self, queue, index, text)
+    }
+
     fn send_now(self: &Rc<Self>, queue: Queue, index: usize, text: &str) -> Result<(), String> {
         Agent::send_now(self, queue, index, text)
     }
@@ -690,19 +696,14 @@ pub(crate) async fn dispatch<A: Commands>(
             agent.abort_at_tool_boundary();
             Ok(None)
         }
+        Some("remove_queued") => {
+            let (queue, index) = queued_place(command, "remove_queued")?;
+            agent.remove_queued(queue, index, &message)?;
+            Ok(None)
+        }
         Some("send_now") => {
-            let queue = match command.get("queue").and_then(Value::as_str) {
-                Some("steering") => Queue::Steering,
-                Some("followUp") => Queue::FollowUp,
-                _ => return Err("send_now needs queue: steering or followUp".to_owned()),
-            };
-            let index = command
-                .get("index")
-                .and_then(Value::as_f64)
-                .filter(|index| index.fract() == 0.0 && *index >= 0.0)
-                .ok_or("send_now needs a non-negative integer index")?;
-            // Saturates: an index past the queue is "no longer queued".
-            agent.send_now(queue, index as usize, &message)?;
+            let (queue, index) = queued_place(command, "send_now")?;
+            agent.send_now(queue, index, &message)?;
             Ok(None)
         }
         Some("clear_queue") => Ok(Some(agent.clear_queue())),
@@ -914,6 +915,22 @@ pub(crate) fn response(command: &Value, outcome: Result<Option<Value>, String>) 
         }
     }
     Value::Object(out)
+}
+
+/// The `queue` and `index` that name one queued message.
+fn queued_place(command: &Value, name: &str) -> Result<(Queue, usize), String> {
+    let queue = match command.get("queue").and_then(Value::as_str) {
+        Some("steering") => Queue::Steering,
+        Some("followUp") => Queue::FollowUp,
+        _ => return Err(format!("{name} needs queue: steering or followUp")),
+    };
+    let index = command
+        .get("index")
+        .and_then(Value::as_f64)
+        .filter(|index| index.fract() == 0.0 && *index >= 0.0)
+        .ok_or_else(|| format!("{name} needs a non-negative integer index"))?;
+    // Saturates: an index past the queue is "no longer queued".
+    Ok((queue, index as usize))
 }
 
 #[cfg(test)]
