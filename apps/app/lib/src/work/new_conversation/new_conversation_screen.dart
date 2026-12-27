@@ -145,12 +145,18 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     _text.addListener(_rememberText);
     _drafts.addListener(_onDraftsCleared);
     // A send that finished while this page was closed: its draft is gone, and
-    // this is a new conversation again.
-    if (ref.read(firstSendProvider).phase == FirstSendPhase.done) {
-      scheduleMicrotask(() {
-        if (mounted) ref.read(firstSendProvider.notifier).reset();
-      });
-    }
+    // this is a new conversation again. An open one is asked about.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      final actions = ref.read(firstSendProvider.notifier);
+      switch (ref.read(firstSendProvider).phase) {
+        case FirstSendPhase.done:
+          actions.reset();
+        case FirstSendPhase.uncertain:
+          actions.checkStatus();
+        default:
+      }
+    });
   }
 
   void _rememberText() {
@@ -394,6 +400,14 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     _setAttachments(const []);
   }
 
+  void _setAside() {
+    final held = ref.read(firstSendProvider).sessionId != null;
+    ref.read(firstSendProvider.notifier).setAside();
+    if (!held) return;
+    _text.clear();
+    _setAttachments(const []);
+  }
+
   Future<void> _attach() async {
     if (!mounted) return;
     setState(() => _attachmentNotice = null);
@@ -486,6 +500,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       state: first,
       onEdit: _editRefused,
       onDiscard: _discardRefused,
+      onSetAside: _setAside,
     );
     // Asks the chosen folder's node once, so the model sheet knows whether to
     // offer Claude Code and Antigravity.
@@ -537,7 +552,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               ),
             )
           // A short window keeps the actions of a locked page within reach.
-          else if (first.phase == FirstSendPhase.refused)
+          else if (first.phase == FirstSendPhase.refused ||
+              first.phase == FirstSendPhase.uncertain)
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(PircSpacing.stackMd),
@@ -792,10 +808,12 @@ class _Status extends ConsumerWidget {
     required this.state,
     required this.onEdit,
     required this.onDiscard,
+    required this.onSetAside,
   });
   final FirstSendState state;
   final VoidCallback onEdit;
   final VoidCallback onDiscard;
+  final VoidCallback onSetAside;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -808,9 +826,20 @@ class _Status extends ConsumerWidget {
       FirstSendPhase.sending => (l10n.firstSending, null),
       FirstSendPhase.uncertain => (
         l10n.notSureArrived,
-        OutlinedButton(
-          onPressed: actions.checkStatus,
-          child: Text(l10n.checkStatus),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: PircSpacing.stackSm,
+          runSpacing: PircSpacing.stackSm,
+          children: [
+            OutlinedButton(
+              onPressed: actions.checkStatus,
+              child: Text(l10n.checkStatus),
+            ),
+            TextButton(
+              onPressed: onSetAside,
+              child: Text(l10n.firstStartAnother),
+            ),
+          ],
         ),
       ),
       FirstSendPhase.refused => (

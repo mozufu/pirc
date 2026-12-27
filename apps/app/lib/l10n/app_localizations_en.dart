@@ -1009,6 +1009,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The Gateway may still hold the earlier message, so the changed one was not sent.';
 
   @override
+  String get firstStartAnother => 'Start another conversation';
+
+  @override
   String get firstEdit => 'Edit message';
 
   @override

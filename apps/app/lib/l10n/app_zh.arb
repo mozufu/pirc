@@ -311,6 +311,7 @@
   "sendAgain": "再送一次",
   "firstNotSent": "沒有送出。",
   "firstEarlierHeld": "Gateway 可能仍保留先前那則訊息，所以改過的這則沒有送出。",
+  "firstStartAnother": "開始另一個對話",
   "firstEdit": "編輯訊息",
   "firstDiscard": "捨棄",
   "firstDiscardTitle": "要捨棄這則訊息嗎？",

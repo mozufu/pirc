@@ -1820,6 +1820,12 @@ abstract class AppLocalizations {
   /// **'The Gateway may still hold the earlier message, so the changed one was not sent.'**
   String get firstEarlierHeld;
 
+  /// No description provided for @firstStartAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'Start another conversation'**
+  String get firstStartAnother;
+
   /// No description provided for @firstEdit.
   ///
   /// In en, this message translates to:

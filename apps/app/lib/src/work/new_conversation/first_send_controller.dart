@@ -127,18 +127,33 @@ class FirstSendController extends Notifier<FirstSendState> {
 
   bool _isCurrent(int epoch) => ref.mounted && epoch == _epoch;
 
+  /// Asks about an open operation by itself, less often each time.
+  Timer? _poll;
+  var _pollDelay = _firstPoll;
+  static const _firstPoll = Duration(seconds: 2);
+  static const _lastPoll = Duration(seconds: 30);
+
   @override
   FirstSendState build() {
+    ref.onDispose(() => _poll?.cancel());
     ref.listen(snapshotIdentityProvider, (previous, next) {
-      if (previous == null || previous == next) return;
-      _epoch++;
-      state = const FirstSendState();
+      if (previous == next) return;
+      // The first connection of a new start finds the journal already read.
+      if (previous == null && state.phase != FirstSendPhase.idle) return;
+      if (previous != null) _epoch++;
+      _poll?.cancel();
+      // The journal follows the sign-in: what this one left open comes back.
+      state = next == null ? const FirstSendState() : _restored();
     });
     // The app may connect only after this is built: an open operation is
     // asked about then.
     ref.listen(apiProvider, (_, api) {
       if (api != null && state.phase == FirstSendPhase.uncertain) checkStatus();
     });
+    return _restored();
+  }
+
+  FirstSendState _restored() {
     final raw = _storage.firstSendJournal;
     if (raw == null) return const FirstSendState();
     final json = jsonDecode(raw);
@@ -160,6 +175,17 @@ class FirstSendController extends Notifier<FirstSendState> {
     );
   }
 
+  void _pollLater() {
+    _poll?.cancel();
+    _poll = Timer(_pollDelay, () async {
+      if (!ref.mounted || state.phase != FirstSendPhase.uncertain) return;
+      final next = _pollDelay * 2;
+      _pollDelay = next > _lastPoll ? _lastPoll : next;
+      await checkStatus();
+      if (ref.mounted && state.phase == FirstSendPhase.uncertain) _pollLater();
+    });
+  }
+
   FirstSendClient? get _client {
     final api = ref.read(apiProvider);
     return api == null ? null : FirstSendClient(api);
@@ -169,6 +195,12 @@ class FirstSendController extends Notifier<FirstSendState> {
     if (!ref.mounted) return;
     state = next;
     if (next.phase == FirstSendPhase.done) _clearDraft(next);
+    if (next.phase != FirstSendPhase.uncertain) {
+      _poll?.cancel();
+      _pollDelay = _firstPoll;
+    } else if (!(_poll?.isActive ?? false)) {
+      _pollLater();
+    }
     if (next.operationId == null ||
         next.phase == FirstSendPhase.done ||
         next.phase == FirstSendPhase.idle) {
@@ -321,8 +353,10 @@ class FirstSendController extends Notifier<FirstSendState> {
       }
     } on PircException catch (error) {
       if (!_isCurrent(epoch)) return;
-      if (ref.read(connectionProvider.notifier).report(error)) return;
+      final fatal = ref.read(connectionProvider.notifier).report(error);
       if (!_isCurrent(epoch)) return;
+      // The app deals with the sign-in; the page must not stay at "Sending".
+      if (fatal) return _interrupted();
       // The conversation this operation made was deleted, so it can never be
       // sent: the message goes out as a new one.
       if (again && error is ApiError && error.code == 'submission_cancelled') {
@@ -353,7 +387,26 @@ class FirstSendController extends Notifier<FirstSendState> {
           errorId: shownRequestId(error),
         ),
       );
+    } on Object {
+      if (_isCurrent(epoch)) _interrupted();
+      rethrow;
     }
+  }
+
+  /// A send that ended without an answer about the message.
+  void _interrupted() => _journal(
+    _copy(
+      state.acceptRequested ? FirstSendPhase.uncertain : FirstSendPhase.notSent,
+    ),
+  );
+
+  /// "Start another conversation" while nobody can say whether the message
+  /// arrived. A conversation that exists keeps the message and offers it
+  /// there, so it leaves this draft; otherwise the draft stays.
+  void setAside() {
+    if (state.phase != FirstSendPhase.uncertain) return;
+    if (state.sessionId != null) _clearDraft(state);
+    _journal(const FirstSendState());
   }
 
   /// Gives up [earlier], whose content the user has changed. Null when a new
@@ -431,6 +484,10 @@ class FirstSendController extends Notifier<FirstSendState> {
         : error.message;
   }
 
+  /// Whether an answer about [operationId] still has something to say.
+  bool _asked(String operationId) =>
+      state.operationId == operationId && state.phase != FirstSendPhase.sending;
+
   /// "Check status": reads the admission receipt; never resends.
   Future<void> checkStatus() async {
     final client = _client;
@@ -439,10 +496,10 @@ class FirstSendController extends Notifier<FirstSendState> {
     final epoch = _epoch;
     try {
       final found = await client.receipt(operationId);
-      if (!_isCurrent(epoch)) return;
+      if (!_isCurrent(epoch) || !_asked(operationId)) return;
       _journal(_from(found));
     } on ApiError catch (error) {
-      if (!_isCurrent(epoch)) return;
+      if (!_isCurrent(epoch) || !_asked(operationId)) return;
       if (error.status == 404) {
         // The Gateway never prepared it: nothing was created or sent.
         _journal(
