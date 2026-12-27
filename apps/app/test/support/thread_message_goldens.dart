@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 
+import 'activity_fixtures.dart';
 import 'chat_fixtures.dart';
 import 'fonts.dart';
 import 'harness.dart';
@@ -64,6 +65,54 @@ void runThreadMessageGoldens({required bool chinese}) {
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/thread_cut_full$suffix.png'),
+      );
+    });
+  }
+
+  for (final (width, mode) in [
+    (375.0, ThemeMode.light),
+    (375.0, ThemeMode.dark),
+    (1300.0, ThemeMode.light),
+    (1300.0, ThemeMode.dark),
+  ]) {
+    final suffix = '${chinese ? '_zh' : ''}_${width.toInt()}_${mode.name}';
+    appTest('activity older page failed$suffix', (tester) async {
+      await tester.runAsync(
+        () => chinese
+            ? loadGoldenFonts(textFont: cjkGoldenFont)
+            : loadGoldenFonts(),
+      );
+      final gateway = ActivityFixture().install();
+      gateway.json['GET /api/activity'] = (request) =>
+          request.query['before'] == null
+          ? {
+              'activity': [
+                activityJson(
+                  'x1',
+                  'review',
+                  'p-butler',
+                  chinese ? '檢查了自己的工作' : 'Looked at its duties',
+                  at(9),
+                ),
+              ],
+              'nextBefore': 'x1',
+            }
+          : apiError(503, 'unavailable', 'The database is busy');
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: width,
+        height: goldenHeight(width),
+        location: '/activity?kind=review',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      container.read(themeModeProvider.notifier).select(mode);
+      if (chinese) container.read(languageProvider.notifier).select('zh-TW');
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/activity_older_failed$suffix.png'),
       );
     });
   }
