@@ -833,10 +833,32 @@ class ComposerController extends Notifier<ComposerState> {
     final generation = _generation;
     final connection = _connection;
     if (connection == null || !_isCurrent(generation, connection)) return null;
-    final lease = await _session.leaseForSend(confirm: confirmTakeover);
-    if (lease == null || !_isCurrent(generation, connection)) return null;
-    final outcome = await _send(payload, lease: lease);
-    if (!_isCurrent(generation, connection)) return null;
+    state = state.copyWith(clearError: true);
+    CommandOutcome? outcome;
+    // Like a message: when the lease was gone the action did not happen, so
+    // control is taken and it is sent once more.
+    for (final again in const [false, true]) {
+      final control = await _leaseForSend(confirmTakeover);
+      if (!_isCurrent(generation, connection)) return null;
+      if (control is! LeaseGranted) {
+        if (control is LeaseRefused) _refuseControl(control);
+        return null;
+      }
+      var lost = false;
+      outcome = await _send(
+        payload,
+        lease: control.lease,
+        onLostControl: () => lost = true,
+      );
+      if (!_isCurrent(generation, connection)) return null;
+      if (!lost) break;
+      if (again) {
+        _session.lostControl();
+        _refuseControl(const LeaseRefused());
+      } else {
+        _session.dropControl();
+      }
+    }
     return outcome is CommandAccepted ? outcome : null;
   }
 
