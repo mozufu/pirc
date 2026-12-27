@@ -101,6 +101,7 @@ class PushRegistrationTest {
     private val gateway = FakePushGateway()
     private val config = BackgroundConfig(context.getSharedPreferences("background-test", Context.MODE_PRIVATE))
     private var token: String? = "pirc_dev_token"
+    private var onToken: () -> Unit = {}
     private var zone = "Asia/Taipei"
 
     private class Distributors : PushDistributors {
@@ -139,7 +140,10 @@ class PushRegistrationTest {
             prefs = context.getSharedPreferences("push-test", Context.MODE_PRIVATE),
             config = config,
             distributors = distributors,
-            gatewayFor = { PushGateway(it.gateway, { token }) },
+            tokens = {
+                onToken()
+                token
+            },
             work = direct,
             deviceName = "Pixel 9",
             timeZone = { zone },
@@ -316,6 +320,31 @@ class PushRegistrationTest {
         gateway.failDelete = false
         registration.disable()
         assertTrue(gateway.targets.isEmpty())
+    }
+
+    @Test fun workOfAnEndedPairingSendsNothing() {
+        registration.enable("io.heckel.ntfy")
+        val instance = lastInstance()
+        gateway.log.clear()
+        // The phone is paired again between reading the pairing and the token.
+        onToken = {
+            onToken = {}
+            config.clear()
+            config.save(server.url("/").toString(), "client-2")
+            token = "pirc_dev_other"
+        }
+        registration.onEndpoint(instance, "https://push.example/e1", p256dh, auth)
+        assertEquals(emptyList<String>(), gateway.log)
+        assertTrue(gateway.targets.isEmpty())
+    }
+
+    @Test fun aRequestKeepsTheTokenOfItsPairing() {
+        val instance = connect("https://push.example/e1")
+        // Paired again while the Gateway answers the first request of the work.
+        var reads = 0
+        onToken = { reads++ }
+        registration.onEndpoint(instance, "https://push.example/e1b", p256dh, auth)
+        assertEquals(1, reads)
     }
 
     @Test fun aDistributorWithoutWebPushKeysFails() {

@@ -90,12 +90,21 @@ class PushRegistration internal constructor(
     private val prefs: SharedPreferences,
     private val config: BackgroundConfig,
     private val distributors: PushDistributors,
-    private val gatewayFor: (BackgroundTarget) -> PushGateway,
+    private val tokens: () -> String?,
     private val work: Executor,
     private val deviceName: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
     private val timeZone: () -> String = { TimeZone.getDefault().id },
 ) {
     private val lock = Any()
+
+    /**
+     * The Gateway of [target], with the token of that pairing: read once, and only while
+     * the pairing is still the one [target] names. Work that outlives it sends nothing.
+     */
+    private fun gatewayFor(target: BackgroundTarget): PushGateway {
+        val token by lazy { tokens().takeIf { config.read()?.pairingStamp == target.pairingStamp } }
+        return PushGateway(target.gateway, { token })
+    }
 
     /** Told after every change, on any thread. */
     @Volatile var onChange: ((PushStatus) -> Unit)? = null
@@ -516,7 +525,7 @@ class PushRegistration internal constructor(
                     prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE),
                     config = BackgroundConfig.of(app),
                     distributors = UnifiedPushDistributors(app),
-                    gatewayFor = { target -> PushGateway(target.gateway, store::read) },
+                    tokens = store::read,
                     work = Executors.newSingleThreadExecutor(),
                 ).also { shared = it }
             }
