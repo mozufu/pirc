@@ -616,6 +616,53 @@ mod switching {
         assert_eq!(late.status, 409, "{}", late.body);
     }
 
+    /// The Agent is alive when the switch is confirmed and cancelled before
+    /// any drain: the next message still reaches the model.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_immediate_cancel_leaves_the_conversation_answering() {
+        let Some(cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let api = cluster.api();
+        let (id, generation) = conversation(&api, &headers).await;
+        cluster.llm.push([Reply::Text("Replied.".into())]);
+        settle_prompt(&api, &headers, &id, &generation, "before-cancel").await;
+        confirm(&api, &headers, &id, &generation, "move-undo").await;
+        let released = ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/move-undo/cancel"),
+            json!({"clientId":"web","generation":generation}),
+        )
+        .await;
+        assert_eq!(released["transition"]["state"], "released", "{released}");
+        cluster.llm.push([Reply::Text("Still here.".into())]);
+        let binding =
+            get(&api, &headers, &format!("/api/sessions/{id}/environment")).await["binding"]
+                .clone();
+        ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/commands"),
+            json!({"commandId":"after-undo","clientId":"web","generation":generation,
+                "expectedBinding":binding,"payload":{"type":"prompt","message":"after"}}),
+        )
+        .await;
+        let mut snapshot = Value::Null;
+        for _ in 0..200 {
+            snapshot = get(&api, &headers, &format!("/api/sessions/{id}/snapshot")).await;
+            if snapshot.to_string().contains("Still here.") {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the message after the cancel got no answer: {snapshot}");
+    }
+
     /// Switching with C1 operation authority and a short device lease.
     fn with_authority(secs: &str, lease_ms: &str) -> GatewayOptions {
         GatewayOptions {

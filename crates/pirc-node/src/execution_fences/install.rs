@@ -368,8 +368,14 @@ pub(super) fn try_release(
     let saved = receipt(db, owner, session, op)?.ok_or_else(ApiError::internal)?;
     let fresh_epoch = match saved.state.as_str() {
         "released" => return Ok(None),
-        // Nothing was stopped: the original runner and epoch stay valid.
-        "fenced" => false,
+        // No drain ran, so the original epoch stays valid. Acceptance revoked
+        // a live Agent's model access, so it must have ended first.
+        "fenced" => {
+            if node.runners.get(session).is_some_and(|r| r.alive()) {
+                return Ok(Some("drain_active"));
+            }
+            false
+        }
         "stopping" => return Ok(Some("drain_active")),
         "blocked" => return Ok(Some("resources_unresolved")),
         "supervisor_drained" => {
@@ -405,6 +411,15 @@ pub(super) fn try_release(
     }
     Ok(None)
 }
+/// Acceptance revoked the model and network access of a live Agent. A release
+/// without a drain ends that Agent first; the next message starts a new one.
+/// The fence keeps another from starting meanwhile.
+async fn retire_fenced_runner(node: &Node, session: &str, state: &str) {
+    if state == "fenced" && node.runners.get(session).is_some_and(|r| r.alive()) {
+        // `try_release` checks the outcome; a failure leaves the fence.
+        let _ = node.runners.stop_session(session).await;
+    }
+}
 /// Explicit cancel (C3): record the request durably, then release only when
 /// the source state allows it. Otherwise it stays pending with a reason and
 /// installation is refused; the drain completes the release when it settles.
@@ -412,7 +427,7 @@ pub async fn release(node: Node, request: Request) -> ApiResult<Response> {
     let body: Release = request.parse_body()?;
     let session = request.param("id").unwrap_or_default();
     let op = request.param("operation").unwrap_or_default();
-    {
+    let state = {
         let db = node.db.lock();
         let saved = fence(
             &db,
@@ -432,14 +447,34 @@ pub async fn release(node: Node, request: Request) -> ApiResult<Response> {
             }
             _ => {
                 db.execute("UPDATE execution_fences SET cancel_requested_at=?3 WHERE owner_user=?1 AND operation_id=?2 AND cancel_requested_at IS NULL",params![request.user,op,now_ms()])?;
-                let pending = try_release(&node, &db, &request.user, session, op)?;
-                if let Some(reason) = pending {
-                    db.execute("UPDATE execution_fences SET cancel_reason=?3 WHERE owner_user=?1 AND operation_id=?2",params![request.user,op,reason])?;
-                }
             }
         }
-    }
+        saved.state
+    };
+    finish_release(&node, &request.user, session, op, &state).await?;
     reply(&node, session, &request.user, op)
+}
+
+/// Complete a recorded cancellation if C3 allows it now, or keep why not.
+async fn finish_release(
+    node: &Node,
+    owner: &str,
+    session: &str,
+    op: &str,
+    state: &str,
+) -> ApiResult<()> {
+    if state == "released" {
+        return Ok(());
+    }
+    retire_fenced_runner(node, session, state).await;
+    let db = node.db.lock();
+    if let Some(reason) = try_release(node, &db, owner, session, op)? {
+        db.execute(
+            "UPDATE execution_fences SET cancel_reason=?3 WHERE owner_user=?1 AND operation_id=?2",
+            params![owner, op, reason],
+        )?;
+    }
+    Ok(())
 }
 
 /// Owner, operation and the agent `deliver` command of a claimed notice.
