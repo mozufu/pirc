@@ -1,6 +1,6 @@
 # 06 Sending takes control, on every device and tab
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 05
 
@@ -89,3 +89,30 @@ can remove control just taken on the new one.
 clean-up touches only its own link.
 
 **Done when.** One test for each.
+
+## Comments
+
+1. A page knows it holds control only while its own lease and generation are current.
+   A command refused with `lost_control` takes control again and is sent once more as a
+   new command. A terminal that is refused offers "Take control".
+2. Send takes control, also when the Gateway no longer knows the holder the Node has.
+   After half a second it says "Taking control…". When it cannot, it names the holder
+   where known, keeps the text and marks the row "Not sent".
+3. The Gateway drops a Node answer that arrives after a later one (`409 lost_control`),
+   clears only the released lease, and publishes `control_changed` under the lock with
+   the lease's `generation`.
+4. A page that comes back reads who has control. The lease length is unchanged.
+5. A schedule, calendar or memory confirmation answered elsewhere says "Approved on …"
+   or "Declined on …", whether the event or the press comes first. Gateway schema 1142
+   adds `gateway_interaction_answers`; `interaction_answered` and the snapshot carry
+   `answeredBy`, `resolvedAt` and `confirmed`. A confirmation that expires or is
+   withdrawn still disappears without a line.
+6. Done: the take-over buttons stay usable after a failure, and the clean-up of a lost
+   Node link leaves control taken after it. Not done: lease expiry and "used just now"
+   still compare clocks of different hosts. A fix needs the Node to answer with a
+   duration and the Gateway to report how long the holder has been idle, which changes
+   recorded Node and Gateway replies.
+
+Owner checks: two tabs of one browser; a phone quick reply followed by a send in the
+app; a browser tab left hidden for some minutes; a memory confirmation answered on a
+second device.
