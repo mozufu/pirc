@@ -592,6 +592,13 @@ void main() {
       expect(jsonDecode(shown), jsonDecode(hidden));
     });
 
+    test('control characters show as escapes', () {
+      const raw = '{"to":"a\u007fb\u0085c\u009bd"}';
+      final shown = prettyArgs(raw);
+      expect(shown, contains(r'"a\u007fb\u0085c\u009bd"'));
+      expect(jsonDecode(shown), jsonDecode(raw));
+    });
+
     appTest('the sheet shows big numbers, -0 and exponents as sent', (
       tester,
     ) async {

@@ -85,8 +85,8 @@ String effectScopeWords(
 /// string and literal shows exactly as the digest covers it
 /// (`18446744073709551615`, `-0`, `1e21`), and nothing is cut.
 ///
-/// Inside strings, characters that are invisible or change the direction of
-/// the text are shown as their JSON escape (`\u202e`), so an argument cannot
+/// Inside strings, control characters and characters that are invisible or
+/// change the direction of the text are shown as their JSON escape (`\u202e`), so an argument cannot
 /// read differently from what it holds. This changes only what is shown: the
 /// digest is checked against the Gateway's text.
 String prettyArgs(String args) {
@@ -102,7 +102,7 @@ String prettyArgs(String args) {
     final c = args[i];
     if (inString) {
       final unit = c.codeUnitAt(0);
-      if (!escaped && hiddenUnit(unit)) {
+      if (!escaped && (hiddenUnit(unit) || (unit >= 0x7f && unit <= 0x9f))) {
         out.write(unitEscape(unit));
         continue;
       }
