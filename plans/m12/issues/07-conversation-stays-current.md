@@ -1,6 +1,6 @@
 # 07 A conversation shows what the Gateway has
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -99,3 +99,23 @@ reply.
 **Want.** The failed request ends its reply with the reason.
 
 **Done when.** A test sees the reason and can edit at once.
+
+## Comments
+
+1. A snapshot's watermark is now the Gateway position that matches the Node's own
+   watermark, and a Node no longer sends part of a chunked answer ahead of events it
+   queued before it. Test: `pirc-conformance` `snapshot_event_gap`.
+2. A failed read of an open conversation is repeated with back-off, and the page says
+   it is not up to date.
+3. An accepted model or thinking change is read back; a refused model change leaves
+   the level; the thinking row works with the default model; a level chosen first is
+   fitted to the chosen model.
+4. Older messages of a Chat conversation stay when the saved page is read late. Custom
+   messages are identified by their record. A failed append opens the record again and
+   is tried once more; a record another writer added to stays refused.
+5. The Gateway moves every session's epoch on when it starts, so an earlier position
+   is reset. No new cursor form.
+6. A deleted conversation says so, stops its requests and offers to go back.
+7. A request that does not fit ends its reply with the reason.
+
+Owner check: delete an open conversation from a second device.
