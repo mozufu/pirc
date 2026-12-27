@@ -899,6 +899,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commandRejected => '工作拒絕了這則訊息。';
 
   @override
+  String refusedBecause(String reason) {
+    return '工作拒絕了這則訊息：$reason';
+  }
+
+  @override
+  String get refusedHostOffline => '主機離線，訊息沒有送出。';
+
+  @override
+  String get refusedAuthority => 'pirc 無法確認這台裝置的控制權，agent 沒有收到這則訊息。';
+
+  @override
+  String get refusedSettings => '模型設定被拒絕，訊息沒有送出。';
+
+  @override
+  String get refusedGatewayRestart => 'Gateway 在轉交訊息前重新啟動了。';
+
+  @override
+  String get refusedControlMoved => '另一台裝置接手了控制權，訊息沒有送出。';
+
+  @override
+  String get refusedModel => '選定的模型無法使用。';
+
+  @override
   String get staleEnvironment => '工作的環境已變更，草稿已保留。';
 
   @override

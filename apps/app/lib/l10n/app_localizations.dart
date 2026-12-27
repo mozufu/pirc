@@ -1700,6 +1700,48 @@ abstract class AppLocalizations {
   /// **'The work refused this message.'**
   String get commandRejected;
 
+  /// No description provided for @refusedBecause.
+  ///
+  /// In en, this message translates to:
+  /// **'The work refused this message: {reason}'**
+  String refusedBecause(String reason);
+
+  /// No description provided for @refusedHostOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'The host is offline, so the message was not sent.'**
+  String get refusedHostOffline;
+
+  /// No description provided for @refusedAuthority.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc could not confirm this device\'s control, so the agent did not get the message.'**
+  String get refusedAuthority;
+
+  /// No description provided for @refusedSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'The model settings were refused, so the message was not sent.'**
+  String get refusedSettings;
+
+  /// No description provided for @refusedGatewayRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway restarted before it could pass the message on.'**
+  String get refusedGatewayRestart;
+
+  /// No description provided for @refusedControlMoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Another device took control, so the message was not sent.'**
+  String get refusedControlMoved;
+
+  /// No description provided for @refusedModel.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected model is unavailable.'**
+  String get refusedModel;
+
   /// No description provided for @staleEnvironment.
   ///
   /// In en, this message translates to:

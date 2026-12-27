@@ -23,6 +23,7 @@ import '../questions.dart';
 import '../session_controller.dart';
 import 'attachment_input.dart';
 import 'attachments.dart';
+import '../refusal.dart';
 import 'composer_controller.dart';
 import 'dock.dart';
 import 'model_sheet.dart';
@@ -287,6 +288,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       checkingIds,
       error,
       errorId,
+      refused,
     ) = ref.watch(
       composerProvider(widget.sessionId).select(
         (s) => (
@@ -298,6 +300,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
           s.checkingIds,
           s.error,
           s.errorId,
+          s.refused,
         ),
       ),
     );
@@ -363,6 +366,8 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       'rejected' => l10n.commandRejected,
       'stale_environment' => l10n.staleEnvironment,
       updateDrainingError => l10n.composerUpdateDraining,
+      final reason when refused =>
+        knownRefusal(l10n, reason) ?? l10n.refusedBecause(reason),
       final message => message,
     };
     return SafeArea(

@@ -11,6 +11,7 @@ import '../../installed_program.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
 import '../../diagnostics/shown_error.dart';
+import '../refusal.dart';
 import '../session_controller.dart';
 import 'attachments.dart';
 import 'model_sheet.dart';
@@ -66,6 +67,7 @@ class ComposerState {
     this.checkingIds = const {},
     this.error,
     this.errorId,
+    this.refused = false,
   });
 
   final String draft;
@@ -100,6 +102,9 @@ class ComposerState {
   /// The ID of the request behind [error], when it helps.
   final String? errorId;
 
+  /// [error] is why the work refused a message (see `refusal.dart`).
+  final bool refused;
+
   ComposerState copyWith({
     String? draft,
     SendWhen? when,
@@ -111,6 +116,7 @@ class ComposerState {
     Set<String>? checkingIds,
     String? error,
     String? errorId,
+    bool? refused,
     bool clearError = false,
   }) => ComposerState(
     draft: draft ?? this.draft,
@@ -122,6 +128,7 @@ class ComposerState {
     uncertainSends: uncertainSends ?? this.uncertainSends,
     checkingIds: checkingIds ?? this.checkingIds,
     error: clearError ? null : error ?? this.error,
+    refused: !clearError && (refused ?? (error == null ? this.refused : false)),
     // The ID goes with the words it came with.
     errorId: clearError
         ? null
@@ -442,6 +449,7 @@ class ComposerController extends Notifier<ComposerState> {
         uncertainSends: retained,
         checkingIds: checking,
         error: error,
+        refused: error != null,
         clearError: clearError,
       );
       return;
@@ -456,6 +464,7 @@ class ComposerController extends Notifier<ComposerState> {
       uncertainSends: pending,
       checkingIds: checking,
       error: error,
+      refused: error != null,
       clearError: clearError,
     );
   }
@@ -726,7 +735,7 @@ class ComposerController extends Notifier<ComposerState> {
         case CommandAccepted() || CommandDuplicate():
           _removeUncertain(commandId);
         case CommandRejected():
-          _returnUncertain(uncertain, error: _rejected);
+          _returnUncertain(uncertain, error: refusalReason(outcome.command));
         case CommandNotReceived():
           // It never arrived, so it did not run: the text is the user's again
           // when the draft is empty; otherwise it stays for manual restore.
@@ -749,8 +758,6 @@ class ComposerController extends Notifier<ComposerState> {
       keepAlive.close();
     }
   }
-
-  static const _rejected = 'rejected';
 
   /// Sends [payload] under [lease]; a plain Stop needs no lease and goes
   /// with this device's client ID alone.
@@ -792,12 +799,8 @@ class ComposerController extends Notifier<ComposerState> {
       if (outcome is CommandRejected) {
         if (!transportCurrent()) return null;
         state = state.copyWith(
-          error: switch (outcome.command?.error) {
-            {'code': updateDrainingError} => updateDrainingError,
-            final Map<Object?, Object?> error =>
-              '${error['message'] ?? _rejected}',
-            _ => _rejected,
-          },
+          error: refusalReason(outcome.command),
+          refused: true,
         );
       }
       return outcome;
@@ -818,9 +821,12 @@ class ComposerController extends Notifier<ComposerState> {
         return null;
       }
       if (!ref.read(connectionProvider.notifier).report(error)) {
+        final code = error is ApiError ? error.code : null;
+        final known = code != null && isKnownRefusal(code);
         state = state.copyWith(
-          error: error.message,
+          error: known ? code : error.message,
           errorId: shownRequestId(error),
+          refused: known,
         );
       }
     } on ArgumentError {

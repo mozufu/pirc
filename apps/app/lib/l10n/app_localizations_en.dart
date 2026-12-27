@@ -939,6 +939,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commandRejected => 'The work refused this message.';
 
   @override
+  String refusedBecause(String reason) {
+    return 'The work refused this message: $reason';
+  }
+
+  @override
+  String get refusedHostOffline =>
+      'The host is offline, so the message was not sent.';
+
+  @override
+  String get refusedAuthority =>
+      'pirc could not confirm this device\'s control, so the agent did not get the message.';
+
+  @override
+  String get refusedSettings =>
+      'The model settings were refused, so the message was not sent.';
+
+  @override
+  String get refusedGatewayRestart =>
+      'The Gateway restarted before it could pass the message on.';
+
+  @override
+  String get refusedControlMoved =>
+      'Another device took control, so the message was not sent.';
+
+  @override
+  String get refusedModel => 'The selected model is unavailable.';
+
+  @override
   String get staleEnvironment =>
       'The work\'s environment changed. Your draft is kept.';
 

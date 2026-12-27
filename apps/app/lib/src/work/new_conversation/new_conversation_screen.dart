@@ -20,7 +20,6 @@ import '../../expanded_draft.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
-import '../../connection/storage.dart';
 import '../../platform/files.dart';
 import '../composer/attachment_input.dart';
 import '../composer/attachments.dart';

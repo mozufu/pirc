@@ -567,6 +567,20 @@
   "composerHint": "Message…",
   "expandDraft": "Expand draft",
   "commandRejected": "The work refused this message.",
+  "refusedBecause": "The work refused this message: {reason}",
+  "@refusedBecause": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "refusedHostOffline": "The host is offline, so the message was not sent.",
+  "refusedAuthority": "pirc could not confirm this device's control, so the agent did not get the message.",
+  "refusedSettings": "The model settings were refused, so the message was not sent.",
+  "refusedGatewayRestart": "The Gateway restarted before it could pass the message on.",
+  "refusedControlMoved": "Another device took control, so the message was not sent.",
+  "refusedModel": "The selected model is unavailable.",
   "staleEnvironment": "The work's environment changed. Your draft is kept.",
   "attach": "Attach files",
   "stopWork": "Stop this work",
