@@ -1,6 +1,6 @@
 # 01 Stop ends the work, and nothing starts again by itself
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -117,3 +117,30 @@ find the text and the mark in the next request.
 
 - Pots stop through their own route: see "Messages to a pot are delivered once and never
   dropped".
+
+## Comments
+
+1. A message still on its way when Stop arrives is refused ("Stopped before the
+   message was sent"): it stays in the composer, the run it opened ends as
+   `interrupted`, and the model is not asked. This also replaces the "admission could
+   not be confirmed" answer for a stop before anything was written.
+2. Confirmed for one order: an agent that settled before it answered `clear_queue`
+   left the run `succeeded`. The run is now marked stopped before the agent hears of
+   it.
+3. After a stop the agent holds: a finished background command is recorded in the
+   conversation without a run, subagent reports stay deferred as before, and on the
+   Node a message still waiting for its turn is not sent. Clearing the queue keeps
+   background results.
+4. A stop between two rounds pauses the goal as well.
+5. `/goal resume`, `/goal set` and `/goal edit` of an active goal lift the hold.
+6. A notice whose run was stopped while starting is written to the conversation.
+7. Done with 6: hidden messages due at that start are written too.
+8. The request sends the stopped text as a reply of its own, followed by a note.
+   Reasoning and tool calls of that reply are left out, as before.
+
+Not covered: a scheduled run or other message the Gateway delivers after a stop still
+starts a run (an owner question). An update's stop at a tool boundary is not the user's
+Stop and behaves as before.
+
+Recorded traces that change (accept from Linux CI only): `agent_queues` (agent_core)
+and `agent_goal_interrupted` (agent_goal).
