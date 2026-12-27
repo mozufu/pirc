@@ -48,6 +48,7 @@ class SessionView {
     this.events = EventConnectionState.idle,
     this.partialOutputLost = false,
     this.transcriptMissing,
+    this.stale = false,
     this.deleted = false,
     this.panels = const {},
     this.continuedOn,
@@ -65,6 +66,9 @@ class SessionView {
 
   /// Where the missing transcript was; null when the history is there.
   final String? transcriptMissing;
+  /// The last read of an open page failed: what it shows may be behind the
+  /// Gateway. It is read again until a read succeeds.
+  final bool stale;
 
   /// The session was deleted elsewhere.
   final bool deleted;
@@ -88,6 +92,7 @@ class SessionView {
     bool? partialOutputLost,
     String? transcriptMissing,
     bool clearTranscriptMissing = false,
+    bool? stale,
     bool? deleted,
     Map<String, int>? panels,
     String? continuedOn,
@@ -102,6 +107,7 @@ class SessionView {
     transcriptMissing: clearTranscriptMissing
         ? null
         : transcriptMissing ?? this.transcriptMissing,
+    stale: stale ?? this.stale,
     deleted: deleted ?? this.deleted,
     panels: panels ?? this.panels,
     continuedOn: clearContinuedOn ? null : continuedOn ?? this.continuedOn,
@@ -129,6 +135,10 @@ class SessionController extends Notifier<SessionView> {
   bool _reloadAgain = false;
   bool _refreshAgain = false;
   bool _disposed = false;
+
+  /// The next read after a failed one, and how many failed in a row.
+  Timer? _retry;
+  int _retries = 0;
 
   /// The last view emitted by [build] or the controllers, kept across a
   /// same-identity transport replacement so the reading position and composer
@@ -164,6 +174,7 @@ class SessionController extends Notifier<SessionView> {
     _reloading = false;
     _reloadAgain = false;
     _refreshAgain = false;
+    _retries = 0;
     listenSelf((_, next) => _view = next);
     ref.listen(
       webClientNameProvider,
@@ -283,25 +294,41 @@ class SessionController extends Notifier<SessionView> {
         return null;
       }
       final snapshot = SessionSnapshot.fromJson(raw);
+      _retry?.cancel();
+      _retry = null;
+      _retries = 0;
       state = _view.copyWith(
         state: snapshotState(raw),
         partialOutputLost: snapshot.partialOutputLost,
         transcriptMissing: snapshot.transcriptMissing,
         clearTranscriptMissing: snapshot.transcriptMissing == null,
+        stale: false,
       );
       return snapshot;
     } on PircException catch (error) {
       if (_disposed || (generation != null && generation != _generation)) {
         return null;
       }
-      if (ref.read(connectionProvider.notifier).report(error)) return null;
+      final handled = ref.read(connectionProvider.notifier).report(error);
       if (error is ApiError && error.status == 404) {
         state = _view.copyWith(deleted: true);
-      } else if (_view.state == null) {
+      } else if (_view.state != null) {
+        _readAgainLater();
+      } else if (!handled) {
         state = _view.copyWith(error: error);
       }
       return null;
     }
+  }
+
+  /// A shown page is now behind: says so and reads again, backing off.
+  void _readAgainLater() {
+    state = _view.copyWith(stale: true);
+    _retry?.cancel();
+    _retry = Timer(reconnectDelay(_retries++, 0), () {
+      _retry = null;
+      unawaited(reload());
+    });
   }
 
   /// Loads a new snapshot and continues the stream from its watermark; opens
@@ -447,7 +474,8 @@ class SessionController extends Notifier<SessionView> {
         }
         final next = reduceEvent(current, envelope);
         state = state.copyWith(state: next);
-        if (next.needsSnapshot) unawaited(reload());
+        // A failed read is already waiting for its next try.
+        if (next.needsSnapshot && _retry == null) unawaited(reload());
       case SnapshotNeeded():
         unawaited(reload());
       case ConnectionChanged(state: final events):
@@ -764,6 +792,8 @@ class SessionController extends Notifier<SessionView> {
     _reloading = false;
     _reloadAgain = false;
     _refreshAgain = false;
+    _retry?.cancel();
+    _retry = null;
     _detachStream();
     final heartbeat = _heartbeat;
     _heartbeat = null;

@@ -783,6 +783,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionFailed => 'This work could not be loaded.';
 
   @override
+  String get conversationStale => 'Not up to date. Trying again.';
+
+  @override
   String get partialOutputLost => 'Some output was lost while reconnecting.';
 
   @override

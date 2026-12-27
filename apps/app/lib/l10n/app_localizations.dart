@@ -1442,6 +1442,12 @@ abstract class AppLocalizations {
   /// **'This work could not be loaded.'**
   String get sessionFailed;
 
+  /// No description provided for @conversationStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Not up to date. Trying again.'**
+  String get conversationStale;
+
   /// No description provided for @partialOutputLost.
   ///
   /// In en, this message translates to:

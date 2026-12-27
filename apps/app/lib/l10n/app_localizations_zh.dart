@@ -750,6 +750,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionFailed => '無法載入這個工作。';
 
   @override
+  String get conversationStale => '內容不是最新的，正在重新讀取。';
+
+  @override
   String get partialOutputLost => '重新連線時遺失了部分輸出。';
 
   @override

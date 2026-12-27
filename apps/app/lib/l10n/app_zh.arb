@@ -248,6 +248,7 @@
   "stepDone": "完成",
   "sessionDeleted": "這個工作已被刪除。",
   "sessionFailed": "無法載入這個工作。",
+  "conversationStale": "內容不是最新的，正在重新讀取。",
   "partialOutputLost": "重新連線時遺失了部分輸出。",
   "transcriptMissing": "這段對話的紀錄檔不見了：{path}。在你選擇繼續之前，不會寫入任何內容。",
   "transcriptContinue": "不帶舊紀錄繼續",

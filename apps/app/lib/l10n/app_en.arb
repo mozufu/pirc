@@ -453,6 +453,7 @@
   "stepDone": "Done",
   "sessionDeleted": "This work was deleted.",
   "sessionFailed": "This work could not be loaded.",
+  "conversationStale": "Not up to date. Trying again.",
   "partialOutputLost": "Some output was lost while reconnecting.",
   "transcriptMissing": "The transcript of this conversation is missing: {path}. Nothing is written until you continue.",
   "@transcriptMissing": {

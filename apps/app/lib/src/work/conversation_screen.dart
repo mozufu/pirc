@@ -138,15 +138,8 @@ class ConversationScreen extends ConsumerWidget {
           ?banner,
           if (view.transcriptMissing case final path?)
             _TranscriptMissingNotice(sessionId: sessionId, path: path),
-          if (view.partialOutputLost)
-            Padding(
-              padding: const EdgeInsets.all(PircSpacing.stackSm),
-              child: Text(
-                l10n.partialOutputLost,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
+          if (view.stale && !view.deleted) _Line(text: l10n.conversationStale),
+          if (view.partialOutputLost) _Line(text: l10n.partialOutputLost),
           Expanded(child: body),
           if (state != null && !view.deleted)
             ?parts.bottom?.call(context, view),
@@ -169,6 +162,7 @@ Object _conversationChrome(SessionView view) {
     view.events,
     view.partialOutputLost,
     view.transcriptMissing,
+    view.stale,
     view.deleted,
     view.panels,
     view.continuedOn,
@@ -380,6 +374,22 @@ class _ContinuedNotice extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A quiet line above the timeline.
+class _Line extends StatelessWidget {
+  const _Line({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(PircSpacing.stackSm),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodySmall,
+    ),
+  );
 }
 
 class _Note extends StatelessWidget {
