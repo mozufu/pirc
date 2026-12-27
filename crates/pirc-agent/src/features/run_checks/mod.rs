@@ -189,6 +189,7 @@ async fn run_one(
             env,
             timeout_ms: u64::from(timeout_seconds) * 1000,
             max_bytes: CAPTURE_BYTES,
+            max_escaped_bytes: usize::MAX,
             signal,
             on_output: None,
         },

@@ -1,6 +1,7 @@
 //! `bash` and the shell runner (`agent/tools/bash.ts`).
 
 use crate::child_signals::DefaultSignals as _;
+use std::borrow::Cow;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -120,6 +121,10 @@ pub struct ShellOptions<'a> {
     pub env: &'a [(String, String)],
     pub timeout_ms: u64,
     pub max_bytes: usize,
+    /// The most the output may take once escaped as a JSON string: the node
+    /// ends an agent whose line is too long, and a control character takes
+    /// six bytes there.
+    pub max_escaped_bytes: usize,
     pub signal: &'a AbortSignal,
     pub on_output: Option<&'a dyn Fn(&str)>,
 }
@@ -292,18 +297,45 @@ pub async fn run_shell(
                 units = js::len16(&output);
             }
             if let Some(on_output) = options.on_output {
-                on_output(&output);
+                on_output(&fit(&output, output.len(), options.max_escaped_bytes).0);
             }
         }
     }
-    let (text, cut) = truncate_output(&output, options.max_bytes);
+    let (text, cut) = fit(&output, options.max_bytes, options.max_escaped_bytes);
     Ok(ShellResult {
-        output: text,
+        output: text.into_owned(),
         exit_code: if timed_out || aborted { None } else { status },
         timed_out,
         aborted,
         truncated: cut || captured > output.len(),
     })
+}
+
+/// `text` as [`truncate_output`] cuts it to `max_bytes`, and further until
+/// its JSON string is at most `max_escaped` bytes.
+fn fit(text: &str, mut max_bytes: usize, max_escaped: usize) -> (Cow<'_, str>, bool) {
+    if text.len() <= max_bytes && text.len().saturating_mul(6) <= max_escaped {
+        return (Cow::Borrowed(text), false);
+    }
+    loop {
+        let (cut, was_cut) = truncate_output(text, max_bytes);
+        let escaped = escaped_len(&cut);
+        if escaped <= max_escaped || max_bytes == 0 {
+            return (Cow::Owned(cut), was_cut);
+        }
+        max_bytes = (max_bytes as u128 * max_escaped as u128 / escaped as u128) as usize;
+    }
+}
+
+/// The length of `text` inside a JSON string, as `serde_json` writes it.
+fn escaped_len(text: &str) -> usize {
+    text.bytes()
+        .map(|byte| match byte {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 2,
+            0..=31 => 6,
+            _ => 1,
+        })
+        .sum()
 }
 
 /// Bun's `exited`: the code, or 128 + the signal that ended the process.
@@ -380,6 +412,8 @@ impl BashTool {
                 env: &ctx.env,
                 timeout_ms,
                 max_bytes: ctx.config.limits.tool_output_bytes as usize,
+                // A line may carry the output twice, and more beside it.
+                max_escaped_bytes: ctx.config.limits.rpc_max_line_bytes / 8,
                 signal: &ctx.signal,
                 on_output: Some(&on_output),
             },
