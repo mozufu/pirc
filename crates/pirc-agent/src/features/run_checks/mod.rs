@@ -190,6 +190,8 @@ async fn run_one(
             timeout_ms: u64::from(timeout_seconds) * 1000,
             max_bytes: CAPTURE_BYTES,
             max_escaped_bytes: usize::MAX,
+            // A check is over when its command is.
+            ends_with_shell: true,
             signal,
             on_output: None,
         },

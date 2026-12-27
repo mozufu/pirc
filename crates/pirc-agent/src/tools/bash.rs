@@ -125,6 +125,11 @@ pub struct ShellOptions<'a> {
     /// ends an agent whose line is too long, and a control character takes
     /// six bytes there.
     pub max_escaped_bytes: usize,
+    /// End the run when the shell has exited, although something it left
+    /// behind still holds the output: what arrives within [`KILL_DRAIN`] is
+    /// read and the shell's status is the result. Otherwise the run lasts as
+    /// long as the output is held, up to the time limit.
+    pub ends_with_shell: bool,
     pub signal: &'a AbortSignal,
     pub on_output: Option<&'a dyn Fn(&str)>,
 }
@@ -250,11 +255,19 @@ pub async fn run_shell(
             // `await child.exited` after the pumps; after the group is killed,
             // wait even while a process outside the group holds them.
             exit = child.wait(), if status.is_none()
-                && (drain_at.is_some() || (stdout.is_none() && stderr.is_none())) => {
+                && (options.ends_with_shell
+                    || drain_at.is_some()
+                    || (stdout.is_none() && stderr.is_none())) => {
                 status = Some(match exit {
                     Ok(exit) => exit_code(exit),
                     Err(_) => -1,
                 });
+                // The shell ended in time: the limit no longer applies to
+                // what it left behind, which the group guard then ends.
+                if options.ends_with_shell && !timed_out && !aborted {
+                    timer_armed = false;
+                    drain_at = Some(Instant::now() + KILL_DRAIN);
+                }
             }
             () = &mut timer, if timer_armed => {
                 timer_armed = false;
@@ -413,6 +426,7 @@ impl BashTool {
                 timeout_ms,
                 max_bytes: ctx.config.limits.tool_output_bytes as usize,
                 // A line may carry the output twice, and more beside it.
+                ends_with_shell: false,
                 max_escaped_bytes: ctx.config.limits.rpc_max_line_bytes / 8,
                 signal: &ctx.signal,
                 on_output: Some(&on_output),

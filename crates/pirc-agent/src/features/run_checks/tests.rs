@@ -82,6 +82,61 @@ async fn a_check_that_runs_past_the_timeout_is_stopped() {
     assert!(result.duration_ms >= 1000 && result.duration_ms < 20_000);
 }
 
+/// Runs `command` as a check in a directory of its own, and ends whatever
+/// wrote `child.pid` there.
+async fn run_leaving_a_process(command: &str, limit: u32) -> CheckResult {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap().display().to_string();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        run_one(
+            sh(),
+            &check("c", command),
+            limit,
+            &cwd,
+            &[],
+            &AbortSignal::never(),
+        ),
+    )
+    .await;
+    if let Some(pid) = std::fs::read_to_string(dir.path().join("child.pid"))
+        .ok()
+        .and_then(|pid| pid.trim().parse().ok())
+    {
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+    result.expect("the round ends although something still holds the output")
+}
+
+/// Leaves a process in a session of its own that holds the check's output.
+const OWN_SESSION: &str = "python3 -c 'import os, time; os.setsid(); \
+f=open(\"child.pid\", \"w\"); f.write(str(os.getpid())); f.close(); time.sleep(60)' &\n\
+while [ ! -s child.pid ]; do sleep 0.01; done\n";
+
+#[tokio::test]
+async fn a_process_in_its_own_session_does_not_outlast_the_time_limit() {
+    let result = run_leaving_a_process(&format!("{OWN_SESSION}sleep 30"), 3).await;
+    assert_eq!(result.state, CheckState::TimedOut);
+    assert!(result.duration_ms < 15_000);
+}
+
+#[tokio::test]
+async fn a_check_that_exited_0_passed_whatever_it_left_behind() {
+    for command in [
+        "echo ok; sleep 60 & echo $! > child.pid".to_owned(),
+        format!("{OWN_SESSION}echo ok"),
+    ] {
+        let result = run_leaving_a_process(&command, 30).await;
+        assert_eq!(result.state, CheckState::Passed, "{command}");
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.output, "ok\n");
+        assert!(result.duration_ms < 15_000, "not held until the limit");
+    }
+}
+
 #[tokio::test]
 async fn a_shell_that_cannot_start_is_an_error_not_a_pass() {
     let dir = tempfile::tempdir().unwrap();
