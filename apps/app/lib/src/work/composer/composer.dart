@@ -31,6 +31,11 @@ import 'model_sheet.dart';
 bool runActive(SessionState state) =>
     const {'queued', 'running', 'waiting_input'}.contains(state.run?.status);
 
+/// Whether the checks of the run that ended are running: Stop ends them.
+bool checksRunning(SessionState state) =>
+    state.run?.status == 'succeeded' &&
+    state.run?.verification?.outcome == CheckOutcome.checking;
+
 /// Keeps an active input-method composition through the temporary blur of a
 /// transient menu or sheet, while a real IME update or commit still replaces
 /// it. The composer field stays mounted, so its selection and cursor are
@@ -928,7 +933,10 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                 ),
               ),
             );
-            final stopVisible = widget.active || widget.serverStopping;
+            final stopVisible =
+                widget.active ||
+                widget.serverStopping ||
+                checksRunning(widget.state);
             final stop = _StopAction(
               visible: stopVisible,
               enabled: widget.online && !widget.stopping,

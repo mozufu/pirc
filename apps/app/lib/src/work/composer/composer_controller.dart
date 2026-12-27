@@ -629,7 +629,16 @@ class ComposerController extends Notifier<ComposerState> {
         !_isCurrent(generation, connection)) {
       return;
     }
-    state = state.copyWith(stopRequested: true);
+    // Only an open run is waited for: stopping the checks of an ended one
+    // changes nothing about the run.
+    final status = ref
+        .read(sessionControllerProvider(sessionId))
+        .state
+        ?.run
+        ?.status;
+    if (const {'queued', 'running', 'waiting_input'}.contains(status)) {
+      state = state.copyWith(stopRequested: true);
+    }
     final outcome = await _send(
       CommandPayload.stop(),
       sender: sender,

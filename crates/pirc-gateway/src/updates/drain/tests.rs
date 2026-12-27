@@ -219,6 +219,35 @@ async fn runs_and_recent_sends_are_in_progress_and_a_question_is_not() {
 }
 
 #[tokio::test]
+async fn a_round_of_checks_under_way_is_in_progress() {
+    use crate::db::Store as _;
+    let f = fixture(false).await;
+    {
+        let conn = f.app.db.lock();
+        let mode = pirc_protocol::ModeId::new("directory").unwrap();
+        conn.sync_remote_workspaces("node", &[("repo".into(), "Repo".into(), mode)])
+            .unwrap();
+        let session = conn
+            .create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+            .unwrap()
+            .id;
+        conn.execute(
+            "INSERT INTO run_check_rounds(id,session_id,run_id,seq,trigger,outcome,settings_revision,timeout_seconds,checks_json,started_at,deadline_at)
+             VALUES('chk_1',?1,'run_1',1,'run_ended','checking',1,600,'[]',0,0)",
+            [&session],
+        )
+        .unwrap();
+    }
+    assert!(in_progress(&f.app).unwrap());
+    f.app
+        .db
+        .lock()
+        .execute("UPDATE run_check_rounds SET outcome='verified'", [])
+        .unwrap();
+    assert!(!in_progress(&f.app).unwrap());
+}
+
+#[tokio::test]
 async fn a_plan_waiting_for_idle_hears_once_nothing_runs() {
     let f = fixture(true).await;
     let mut watch = settled();

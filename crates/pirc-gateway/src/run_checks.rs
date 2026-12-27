@@ -408,6 +408,10 @@ async fn begin(
     }
     let round = {
         let conn = app.db.lock();
+        // An update that is draining waits for no new round.
+        if again {
+            crate::updates::drain::require_unfenced(&conn)?;
+        }
         if again && store::has_open(&conn, &session.id)? {
             return Err(ApiError::new(
                 409,
@@ -541,6 +545,11 @@ pub fn on_report(app: &App, session: &Session, data: Option<Value>) {
 /// The link to `node_id` dropped: its rounds in flight end `unknown`.
 pub fn node_lost(app: &App, node_id: &str) {
     let lost = store::lose_node(&app.db.lock(), node_id, now_ms());
+    // The checks may go on at the node: an update's drain waits for them as
+    // for a run.
+    if lost.as_ref().is_ok_and(|rounds| !rounds.is_empty()) {
+        crate::updates::drain::note_lost_runs(app);
+    }
     notify_lost(app, lost);
 }
 

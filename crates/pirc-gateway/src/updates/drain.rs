@@ -10,7 +10,8 @@
 //! The Gateway reports to the updater: `idle` when a plan waits for **Update
 //! when idle** and nothing runs, `drained` when it is fenced and nothing
 //! runs. A run waiting for the owner's input has ended its reply and does not
-//! hold the drain; the restart ends the question.
+//! hold the drain; the restart ends the question. A round of verification
+//! checks under way holds it until it ends.
 //!
 //! Runs are known from what the nodes report, held in memory. So the
 //! Gateway reports nothing for a while after it starts (the nodes reconnect
@@ -158,8 +159,8 @@ fn fences(state: PlanState) -> bool {
     )
 }
 
-/// A run is in progress on a node, or a send that may start one has no
-/// outcome yet.
+/// A run or a round of checks is in progress on a node, or a send that may
+/// start a run has no outcome yet.
 pub fn in_progress(app: &App) -> ApiResult<bool> {
     let running = app
         .activity
@@ -187,7 +188,8 @@ pub fn in_progress(app: &App) -> ApiResult<bool> {
           OR EXISTS(SELECT 1 FROM pot_wakes WHERE state='delivering'
                     OR (state='delivered' AND COALESCE(delivered_at,created_at)>?1))
           OR EXISTS(SELECT 1 FROM schedule_runs WHERE status='running'
-                    AND COALESCE(started_at,created_at)>?1)",
+                    AND COALESCE(started_at,created_at)>?1)
+          OR EXISTS(SELECT 1 FROM run_check_rounds WHERE outcome='checking')",
         [recent],
         |row| row.get(0),
     )?)

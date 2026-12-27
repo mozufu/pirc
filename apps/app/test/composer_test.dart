@@ -69,6 +69,7 @@ class _Composer {
     bool running = false,
     List<String> queue = const [],
     Map<String, Object?>? lease,
+    bool checking = false,
   }) {
     final snapshot = session.snapshot;
     (snapshot['session']! as Map)['binding'] = _binding;
@@ -77,6 +78,22 @@ class _Composer {
       'thinkingLevel': 'medium',
     };
     if (running) snapshot['run'] = {'id': 'r1', 'status': 'running'};
+    if (checking) {
+      snapshot['run'] = {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': {
+          'roundId': 'chk_1',
+          'runId': 'r1',
+          'seq': 1,
+          'outcome': 'checking',
+          'checks': [
+            {'name': 'Tests', 'command': 'cargo test'},
+          ],
+          'results': <Object?>[],
+        },
+      };
+    }
     snapshot['queue'] = {'steering': queue, 'followUp': <String>[]};
     session.lease = lease;
     gateway = session.install();
@@ -110,10 +127,16 @@ Future<_Composer> _open(
   bool running = false,
   List<String> queue = const [],
   Map<String, Object?>? lease,
+  bool checking = false,
   List overrides = const [],
   double width = 1300,
 }) async {
-  final composer = _Composer(running: running, queue: queue, lease: lease);
+  final composer = _Composer(
+    running: running,
+    queue: queue,
+    lease: lease,
+    checking: checking,
+  );
   await pumpApp(
     tester,
     gateway: composer.gateway,
@@ -199,6 +222,20 @@ void main() {
         tester.getSize(find.byKey(const Key('stop-button'))),
         const Size.square(48),
       );
+    });
+
+    appTest('running checks can be stopped, and sending stays open', (
+      tester,
+    ) async {
+      final c = await _open(tester, checking: true);
+      await tester.tap(find.byTooltip('Stop this work'));
+      await tester.pumpAndSettle();
+      expect(c.payloads, [
+        {'type': 'stop'},
+      ]);
+      await _type(tester, 'Next');
+      await _send(tester);
+      expect(c.payloads.last, {'type': 'prompt', 'message': 'Next'});
     });
 
     appTest('a running work offers send and stop at the same time', (
