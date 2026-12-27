@@ -13,11 +13,16 @@ and Open session actions.
 New defaults to a personal event. Choose Agent task explicitly to create an
 existing workspace schedule. Personal events have a title, description,
 location, start/end, event time zone, all-day dates, recurrence and optional
-reminders. An all-day end date is exclusive: October 20 to October 23 covers
-October 20, 21 and 22.
+reminders. In the API an all-day end date is exclusive: October 20 to October 23
+covers October 20, 21 and 22. The app shows and asks for the last day included.
+An event of several days appears on each of its days.
 
 The selected display time zone does not reschedule events or tasks. Timed events
-are displayed in that zone; an all-day event retains its calendar dates. General
+are displayed in that zone; an all-day event retains its calendar dates. The app
+takes the device's IANA zone name, and names the zone of an event that is not in
+the calendar's own. Editing keeps the stored zone. For something saved with a
+fixed offset of the device's zone, the form offers the zone's name instead; the
+times on the clock stay. General
 recurrence supports daily, weekly, monthly and yearly rules, an interval,
 optional final date/count, and selected weekly weekdays (Sunday is 0). A missing
 month day is skipped: January 31 repeats next on March 31, not February 28.
@@ -29,8 +34,10 @@ Edit/delete scope is explicit for repeating events: this occurrence, this and
 following, or the whole series. A moved occurrence keeps its original identity;
 cancelling it does not create a second event. Splits are atomic, preserve the
 remaining repetition count and carry applicable single-occurrence exceptions.
-Changing a whole series' starting time, time zone or recurrence resets its
-previous exceptions. A concurrent edit returns a conflict with the current
+Changing a whole series' start, all-day setting or recurrence resets its
+previous exceptions. Other edits keep them: a new title, description, location,
+reminders or length also reaches the occurrences changed before, and another
+time zone alone keeps the same days and clock times. A concurrent edit returns a conflict with the current
 version; the client keeps the draft for review.
 
 In Week/Day, drag a timed event to change its time or use its bottom edge to
