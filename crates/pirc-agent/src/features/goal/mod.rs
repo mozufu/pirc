@@ -308,6 +308,22 @@ impl State {
         );
     }
 
+    /// The pause after a stopped or failed run.
+    fn pause_stopped(&self, agent: &Agent, goal: &Goal) {
+        let paused = auto_pause(goal, "The last run was interrupted or failed.", now_ms());
+        if let Err(error) = self.save(agent, Some(paused)) {
+            agent
+                .ui()
+                .notify(&format!("goal: {error}"), NotifyLevel::Warning);
+            return;
+        }
+        self.needs_snapshot.set(true);
+        agent.ui().notify(
+            "Goal paused: the last run was interrupted or failed.",
+            NotifyLevel::Warning,
+        );
+    }
+
     /// `schedule`: after the other features settled.
     fn schedule(self: &Rc<Self>, agent: &Rc<Agent>) {
         if self.scheduled.get() {
@@ -606,6 +622,23 @@ impl Feature for GoalFeature {
         self.state.human_pending.set(true);
     }
 
+    // A stop at any moment pauses the goal. A run's own end tells of a stop
+    // during it; between two rounds there is no run, so it pauses here.
+    fn abort(&self, agent: &Rc<Agent>) {
+        let state = &self.state;
+        if agent.is_running()
+            || agent.is_shutting_down()
+            || !state.enabled(agent)
+            || !state.active_and_armed()
+        {
+            return;
+        }
+        let Some(goal) = state.goal() else {
+            return;
+        };
+        state.pause_stopped(agent, &goal);
+    }
+
     fn will_continue(&self, agent: &Rc<Agent>) -> bool {
         let state = &self.state;
         state.enabled(agent)
@@ -683,6 +716,8 @@ impl Feature for GoalFeature {
                     None => false,
                 }
             };
+            // A stop after the run's last reply still counts.
+            let clean = clean && !signal.aborted();
             // Another feature (e.g. a background notice) already started the
             // next run while settling. A clean round lets that run decide the
             // next step; an interrupted or failed round still pauses the goal.
@@ -700,19 +735,7 @@ impl Feature for GoalFeature {
                 let Some(goal) = state.goal() else {
                     return Ok(());
                 };
-                state.save(
-                    agent,
-                    Some(auto_pause(
-                        &goal,
-                        "The last run was interrupted or failed.",
-                        now_ms(),
-                    )),
-                )?;
-                state.needs_snapshot.set(true);
-                agent.ui().notify(
-                    "Goal paused: the last run was interrupted or failed.",
-                    NotifyLevel::Warning,
-                );
+                state.pause_stopped(agent, &goal);
                 return Ok(());
             }
             state.schedule(agent);

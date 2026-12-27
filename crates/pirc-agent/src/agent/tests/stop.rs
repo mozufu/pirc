@@ -251,6 +251,68 @@ async fn a_todo_list_due_at_a_stopped_start_is_sent_with_the_next_run() {
         .await;
 }
 
+fn goal(agent: &Rc<Agent>) -> Value {
+    agent
+        .custom_entries("goal-state-v1")
+        .into_iter()
+        .rev()
+        .find_map(|entry| match entry.data {
+            EntryData::Custom { data, .. } => Some(data),
+            _ => None,
+        })
+        .unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn a_stop_while_the_next_round_starts_pauses_the_goal() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let dir = tempfile::tempdir().unwrap();
+            let held = Rc::new(HeldStart::default());
+            held.hold.set(true);
+            let (run, agent) = setup(
+                dir.path(),
+                1,
+                vec![crate::features::goal::feature(), held.clone()],
+            );
+            agent.init().await.unwrap();
+            agent
+                .prompt("/goal set Ship it".to_owned(), Vec::new())
+                .unwrap();
+            until("the round's start", || held.entered.get()).await;
+            agent.abort();
+            agent.idle().await;
+            assert_eq!(goal(&agent)["phase"], "paused");
+            stays_idle(&agent, &run, 0).await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_stop_after_a_round_ended_pauses_the_goal() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let dir = tempfile::tempdir().unwrap();
+            let settling = Rc::new(HeldSettle::default());
+            settling.hold.set(true);
+            let (run, agent) = setup(
+                dir.path(),
+                1,
+                vec![settling.clone(), crate::features::goal::feature()],
+            );
+            agent.init().await.unwrap();
+            agent
+                .prompt("/goal set Ship it".to_owned(), Vec::new())
+                .unwrap();
+            until("the round's end", || settling.entered.get()).await;
+            agent.abort();
+            settling.release.notify_one();
+            stays_idle(&agent, &run, 1).await;
+            assert_eq!(goal(&agent)["phase"], "paused");
+        })
+        .await;
+}
+
 /// The node's model catalog, answered only once released.
 fn held_catalog(path: &std::path::Path) -> (Rc<Cell<bool>>, Rc<tokio::sync::Notify>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
