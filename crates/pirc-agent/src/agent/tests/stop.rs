@@ -514,3 +514,38 @@ async fn a_stop_finds_a_queued_message_that_is_being_admitted() {
             .await;
     }
 }
+
+/// Messages run in the order they were sent, also when one arrives between a
+/// failed run and the run of what was queued during it.
+#[tokio::test]
+async fn a_later_message_does_not_overtake_queued_ones() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let dir = tempfile::tempdir().unwrap();
+            let settling = Rc::new(HeldSettle::default());
+            settling.hold.set(true);
+            let workspace = dir.path().join("workspace");
+            std::fs::create_dir_all(&workspace).unwrap();
+            let config = crate::tools::testing::config(&workspace.display().to_string(), json!({}));
+            let mut run = ScriptedRun::new(vec![
+                (vec![reply_text("no")], StopReason::Error),
+                (vec![reply_text("Done.")], StopReason::Stop),
+                (vec![reply_text("Done.")], StopReason::Stop),
+            ]);
+            run.features = vec![settling.clone()];
+            let agent = run.agent(dir.path(), config);
+            agent.prompt("message 0".to_owned(), Vec::new()).unwrap();
+            agent.follow_up("message 1".to_owned(), Vec::new()).unwrap();
+            agent.follow_up("message 2".to_owned(), Vec::new()).unwrap();
+            until("the run's end", || settling.entered.get()).await;
+            run_prompt(&agent, "message 3").await;
+            settling.release.notify_one();
+            agent.idle().await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            agent.idle().await;
+            let history = history(&agent);
+            let at = |n: u32| history.find(&format!("message {n}")).unwrap();
+            assert!(at(1) < at(2) && at(2) < at(3), "{history}");
+        })
+        .await;
+}

@@ -2003,8 +2003,22 @@ impl Agent {
         }
         self.check_user_message(&text, &images, false, false)?;
         self.user_input(&text);
-        self.start_run_receipted(vec![Self::user_item(text, images, false)], receipt);
+        let initial = self.after_queued(Self::user_item(text, images, false));
+        self.start_run_receipted(initial, receipt);
         Ok(())
+    }
+
+    /// A new message and, before it, those still queued: a run that failed
+    /// is over before the run of its queue starts. After a stop they wait.
+    fn after_queued(&self, item: QueueItem) -> Vec<QueueItem> {
+        if self.held.get() || self.pending_count() == 0 {
+            return vec![item];
+        }
+        let mut initial = std::mem::take(&mut *self.steering.borrow_mut());
+        initial.append(&mut self.follow_ups.borrow_mut());
+        self.emit_queue();
+        initial.push(item);
+        initial
     }
 
     pub fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>) -> Result<(), String> {
@@ -2024,7 +2038,8 @@ impl Agent {
         self.user_input(&text);
         let item = Self::user_item(text, images, self.running.get());
         if !self.running.get() {
-            self.start_run(vec![item]);
+            let initial = self.after_queued(item);
+            self.start_run(initial);
             return Ok(());
         }
         self.steering.borrow_mut().push(item);
@@ -2050,7 +2065,8 @@ impl Agent {
         self.user_input(&text);
         let item = Self::user_item(text, images, self.running.get());
         if !self.running.get() {
-            self.start_run(vec![item]);
+            let initial = self.after_queued(item);
+            self.start_run(initial);
             return Ok(());
         }
         self.follow_ups.borrow_mut().push(item);
