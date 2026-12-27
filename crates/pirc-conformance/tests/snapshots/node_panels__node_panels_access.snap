@@ -36,6 +36,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/conversation-submissions/:id/dispatch",
@@ -51,6 +52,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire",
@@ -62,6 +64,7 @@ expression: p.into_value()
       "repo": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/status",
@@ -76,6 +79,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/status (as other@example.com)",
@@ -90,6 +94,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/status (no identity)",
@@ -104,6 +109,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/git/status",
@@ -118,6 +124,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/diff?path=README.md",
@@ -132,6 +139,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/diff?path=README.md (as other@example.com)",
@@ -146,6 +154,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/diff?path=README.md (no identity)",
@@ -160,6 +169,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/git/diff?path=README.md",
@@ -172,6 +182,7 @@ expression: p.into_value()
       "more": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/log",
@@ -186,6 +197,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/log (as other@example.com)",
@@ -200,6 +212,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/log (no identity)",
@@ -214,6 +227,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/git/log",
@@ -228,6 +242,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/commits/abcd1234",
@@ -242,6 +257,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/commits/abcd1234 (as other@example.com)",
@@ -256,6 +272,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/commits/abcd1234 (no identity)",
@@ -270,6 +287,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/git/commits/abcd1234",
@@ -289,6 +307,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files",
@@ -303,6 +322,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files (as other@example.com)",
@@ -317,6 +337,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files (no identity)",
@@ -331,6 +352,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/files",
@@ -347,6 +369,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=README.md",
@@ -361,6 +384,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=README.md (as other@example.com)",
@@ -375,6 +399,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=README.md (no identity)",
@@ -389,6 +414,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/files/content?path=README.md",
@@ -405,6 +431,7 @@ expression: p.into_value()
       "workspaceMemory": null
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state",
@@ -419,6 +446,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state (as other@example.com)",
@@ -433,6 +461,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state (no identity)",
@@ -447,6 +476,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/panel/state",
@@ -461,6 +491,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/context",
@@ -475,6 +506,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/context (as other@example.com)",
@@ -489,6 +521,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/context (no identity)",
@@ -503,6 +536,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/panel/context",
@@ -517,6 +551,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/abc",
@@ -531,6 +566,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/abc (as other@example.com)",
@@ -545,6 +581,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/abc (no identity)",
@@ -559,6 +596,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/panel/background/abc",
@@ -573,6 +611,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -587,6 +626,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop (as other@example.com)",
@@ -601,6 +641,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop (no identity)",
@@ -615,6 +656,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_unknown/panel/background/abc/stop",
@@ -629,6 +671,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/a.webm",
@@ -643,6 +686,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/a.webm (as other@example.com)",
@@ -657,6 +701,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/a.webm (no identity)",
@@ -671,6 +716,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_unknown/browser/recording?path=.pirc/recordings/a.webm",
@@ -685,6 +731,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire (as other@example.com)",

@@ -25,6 +25,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/commands",

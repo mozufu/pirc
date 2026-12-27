@@ -2057,10 +2057,6 @@ pub async fn recording(
     headers.insert(header::CONTENT_TYPE, "video/webm".parse().expect("header"));
     headers.insert(header::ACCEPT_RANGES, "bytes".parse().expect("header"));
     headers.insert(
-        header::CACHE_CONTROL,
-        "private, max-age=3600".parse().expect("header"),
-    );
-    headers.insert(
         header::CONTENT_LENGTH,
         length.to_string().parse().expect("header"),
     );

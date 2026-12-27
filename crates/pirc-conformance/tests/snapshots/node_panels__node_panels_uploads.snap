@@ -36,6 +36,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/conversation-submissions/:id/dispatch",
@@ -53,6 +54,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/png)",
@@ -70,6 +72,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/jpeg)",
@@ -87,6 +90,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/gif)",
@@ -104,6 +108,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/webp)",
@@ -118,6 +123,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/jpeg)",
@@ -132,6 +138,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (text/plain)",
@@ -149,6 +156,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (application/octet-stream)",
@@ -166,6 +174,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/png; charset=binary)",
@@ -183,6 +192,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=shot.png (image/png)",
@@ -200,6 +210,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (no content type)",
@@ -217,6 +228,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=notes.txt (text/plain)",
@@ -234,6 +246,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=data.bin (no content type)",
@@ -251,6 +264,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=a.xyz (application/x-custom)",
@@ -268,6 +282,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=..%2F..%2Fdir%2Fevil.txt (text/plain)",
@@ -285,6 +300,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=%20padded.txt%20 (text/plain)",
@@ -299,6 +315,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=%20%20 (text/plain)",
@@ -316,6 +333,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=.. (text/plain)",
@@ -330,6 +348,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn (text/plain)",
@@ -344,6 +363,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (text/plain)",
@@ -358,6 +378,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=a.json (application/json)",
@@ -372,6 +393,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=empty.txt (text/plain)",
@@ -389,6 +411,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=limit.txt (text/plain)",
@@ -403,6 +426,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=over.txt (text/plain)",
@@ -417,6 +441,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/png)",
@@ -431,6 +456,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads (image/png, as other@example.com)",
@@ -445,6 +471,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_unknown/uploads",
@@ -460,6 +487,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire",
@@ -474,6 +502,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -488,6 +517,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -523,6 +553,7 @@ expression: p.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -576,6 +607,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=.pirc/uploads",
@@ -591,6 +623,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=.pirc/uploads/upload_<uuid:11>-data.bin",
@@ -607,6 +640,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=.pirc/uploads/upload_<uuid:13>-evil.txt",
@@ -623,6 +657,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=.pirc/uploads/upload_<uuid:10>-notes.txt",
@@ -641,6 +676,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=.pirc",
@@ -672,6 +708,7 @@ expression: p.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",

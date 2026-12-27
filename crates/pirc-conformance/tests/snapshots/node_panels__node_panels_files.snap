@@ -36,6 +36,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/conversation-submissions/:id/dispatch",
@@ -190,6 +191,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files",
@@ -344,6 +346,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=",
@@ -367,6 +370,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=src",
@@ -390,6 +394,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=src/",
@@ -413,6 +418,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=./src",
@@ -436,6 +442,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=/src",
@@ -455,6 +462,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=src/nested",
@@ -478,6 +486,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=dir-link",
@@ -497,6 +506,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=.git",
@@ -651,6 +661,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=<tmp>%2Fworkspace",
@@ -674,6 +685,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=<tmp>%2Fworkspace%2Fsrc",
@@ -688,6 +700,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=<tmp>",
@@ -702,6 +715,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=/etc",
@@ -716,6 +730,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=README.md",
@@ -730,6 +745,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=missing",
@@ -744,6 +760,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=..",
@@ -758,6 +775,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=../",
@@ -772,6 +790,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=src/../../outside",
@@ -786,6 +805,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=outside-dir",
@@ -800,6 +820,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=src%00",
@@ -814,6 +835,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -830,6 +852,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=README.md",
@@ -846,6 +869,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=src/nested/deep.txt",
@@ -862,6 +886,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=src/../README.md",
@@ -878,6 +903,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=<tmp>%2Fworkspace%2Fsrc%2Fmain.ts",
@@ -892,6 +918,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=<tmp>%2Fsecret.txt",
@@ -907,6 +934,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=bin.dat",
@@ -923,6 +951,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=empty.txt",
@@ -939,6 +968,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=utf8.txt",
@@ -958,6 +988,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=shot.png",
@@ -977,6 +1008,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=upper.PNG",
@@ -996,6 +1028,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=photo.jpeg",
@@ -1016,6 +1049,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=fake.gif",
@@ -1036,6 +1070,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=icon.svg",
@@ -1052,6 +1087,7 @@ expression: p.into_value()
       "truncated": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=huge.jpg",
@@ -1075,6 +1111,7 @@ expression: p.into_value()
       "truncated": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=big.txt",
@@ -1098,6 +1135,7 @@ expression: p.into_value()
       "truncated": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=big-utf8.txt",
@@ -1114,6 +1152,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=.git/HEAD",
@@ -1130,6 +1169,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=.hidden",
@@ -1146,6 +1186,7 @@ expression: p.into_value()
       "truncated": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=inner-link",
@@ -1160,6 +1201,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=leak",
@@ -1174,6 +1216,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=dir-link",
@@ -1188,6 +1231,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=dangling",
@@ -1202,6 +1246,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=src",
@@ -1216,6 +1261,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=pipe",
@@ -1230,6 +1276,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=unreadable.txt",
@@ -1244,6 +1291,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=missing.txt",
@@ -1258,6 +1306,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=../secret.txt",
@@ -1272,6 +1321,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=README.md%00",
@@ -1286,6 +1336,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=",
@@ -1300,6 +1351,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1314,6 +1366,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content",

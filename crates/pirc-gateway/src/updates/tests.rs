@@ -800,6 +800,8 @@ async fn reading_needs_authentication_but_no_client_version() {
         .await
         .unwrap();
     assert_eq!(response.status(), 426);
+    // Every answer of the API is private, a refusal too.
+    assert_eq!(response.headers()["cache-control"], "no-store");
     // An app of another API version can see that the route exists.
     let response = crate::app::router(app.clone())
         .oneshot(request("/api/capabilities"))

@@ -11,6 +11,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/:id/terminals",
@@ -25,6 +26,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/terminals",
@@ -39,6 +41,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/terminals",
@@ -53,6 +56,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/terminals/nope/close",

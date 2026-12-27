@@ -18,6 +18,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces",
@@ -37,6 +38,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -56,6 +58,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -75,6 +78,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -89,6 +93,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -103,6 +108,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -117,6 +123,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -131,6 +138,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -145,6 +153,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -159,6 +168,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -173,6 +183,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -187,6 +198,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -201,6 +213,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -215,6 +228,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -229,6 +243,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -243,6 +258,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -257,6 +273,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -271,6 +288,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -319,6 +337,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces",
@@ -421,6 +440,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3A<workspace:1>/project-config",
@@ -451,6 +471,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3Atest/project-config",
@@ -474,6 +495,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test%3A<workspace:1>/project-trust",
@@ -488,6 +510,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test%3A<workspace:1>/project-trust",
@@ -502,6 +525,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test%3A<workspace:1>/project-trust",
@@ -537,6 +561,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test%3A<workspace:1>/project-trust",
@@ -574,6 +599,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3A<workspace:1>/project-config",
@@ -602,6 +628,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test%3A<workspace:1>/project-trust",
@@ -619,6 +646,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3A<workspace:1>/project-config",
@@ -633,6 +661,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test%3A<workspace:1>/project-trust",
@@ -650,6 +679,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3A<workspace:1>/project-config",
@@ -679,6 +709,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3A<workspace:1>/project-config",
@@ -693,6 +724,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3Anope/project-config",
@@ -707,6 +739,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test%3Atest/instructions",
@@ -721,6 +754,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/assistant/prompts",
@@ -729,6 +763,9 @@ expression: t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "DELETE /api/sessions/session_<uuid:1>",
     "status": 204,
     "step": "deleting a session of a directory workspace: 204"

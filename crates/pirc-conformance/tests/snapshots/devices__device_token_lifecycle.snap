@@ -84,6 +84,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions",
@@ -128,6 +129,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/provider-auth/sessions",
@@ -173,6 +175,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions",

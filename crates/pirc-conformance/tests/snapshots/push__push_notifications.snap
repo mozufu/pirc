@@ -9,6 +9,7 @@ expression: t.into_value()
       "subscriptions": []
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/push",
@@ -23,6 +24,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -37,6 +39,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -51,6 +54,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -65,6 +69,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -79,6 +84,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -93,6 +99,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -107,6 +114,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -121,6 +129,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -135,6 +144,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -149,6 +159,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -163,6 +174,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -177,6 +189,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -191,6 +204,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -221,6 +235,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -251,6 +266,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -384,6 +400,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/push",
@@ -395,6 +412,7 @@ expression: t.into_value()
       "delivered": 1
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/test",
@@ -688,6 +706,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/push",
@@ -718,6 +737,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -831,6 +851,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/push",
@@ -924,6 +945,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/push",
@@ -1218,6 +1240,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "DELETE /api/push/subscriptions",
@@ -1232,6 +1255,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "DELETE /api/push/subscriptions",
@@ -1246,6 +1270,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "DELETE /api/push/subscriptions",
@@ -1260,6 +1285,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "DELETE /api/push/subscriptions",
@@ -1274,6 +1300,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "DELETE /api/push/subscriptions",
@@ -1282,18 +1309,27 @@ expression: t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "DELETE /api/push/subscriptions",
     "status": 204,
     "step": "unsubscribe: an unknown id"
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "DELETE /api/push/subscriptions",
     "status": 204,
     "step": "unsubscribe: the browser's endpoint"
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "DELETE /api/push/subscriptions",
     "status": 204,
     "step": "unsubscribe: an id"
@@ -1345,6 +1381,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/push",
@@ -1356,6 +1393,7 @@ expression: t.into_value()
       "delivered": 0
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/test",

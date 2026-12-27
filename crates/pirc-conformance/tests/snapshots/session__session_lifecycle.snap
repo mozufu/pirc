@@ -18,6 +18,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces",
@@ -57,6 +58,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/conversation-submissions/:id/dispatch",
@@ -97,6 +99,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions",
@@ -112,6 +115,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire",
@@ -177,6 +181,7 @@ expression: t.into_value()
       "widgets": {}
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/snapshot",
@@ -205,6 +210,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -258,6 +264,7 @@ expression: t.into_value()
       "duplicate": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -370,6 +377,7 @@ expression: t.into_value()
       "widgets": {}
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/snapshot",
@@ -404,6 +412,9 @@ expression: t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "POST /api/sessions/session_<uuid:1>/control/release",
     "status": 204,
     "step": "release control"

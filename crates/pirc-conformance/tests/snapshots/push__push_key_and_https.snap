@@ -26,6 +26,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/subscriptions",
@@ -37,6 +38,7 @@ expression: t.into_value()
       "delivered": 0
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/push/test",

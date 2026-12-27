@@ -1878,6 +1878,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models",
@@ -4534,6 +4535,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models",
@@ -5376,6 +5378,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models",
@@ -5519,6 +5522,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -5886,6 +5890,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models",
@@ -7322,6 +7327,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/providers/test",

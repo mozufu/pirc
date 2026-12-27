@@ -16,6 +16,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -54,6 +55,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -68,6 +70,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
@@ -98,6 +101,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces",
@@ -115,6 +119,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test:ws/capabilities",
@@ -132,6 +137,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/workspaces/test:ws/capabilities",
@@ -146,6 +152,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test:ws/instructions",
@@ -157,6 +164,7 @@ expression: t.into_value()
       "relayed": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/workspaces/test:ws/project-config",
@@ -181,6 +189,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test:ws/project-trust",
@@ -192,6 +201,7 @@ expression: t.into_value()
       "relayed": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces/test:ws/project-trust",
@@ -244,6 +254,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/sessions/session_<uuid:1>",
@@ -271,6 +282,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/sessions/session_<uuid:1>",
@@ -309,6 +321,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/sessions/session_<uuid:1>",
@@ -357,6 +370,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/snapshot",
@@ -378,6 +392,7 @@ expression: t.into_value()
       "lease": null
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/control",
@@ -392,6 +407,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -407,6 +423,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire",
@@ -441,6 +458,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/control",
@@ -455,6 +473,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/heartbeat",
@@ -470,6 +489,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/heartbeat",
@@ -509,6 +529,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -571,6 +592,7 @@ expression: t.into_value()
       "duplicate": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -585,6 +607,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -599,6 +622,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -657,6 +681,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -707,6 +732,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -718,6 +744,7 @@ expression: t.into_value()
       "answered": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/interactions/node-interaction/answer",
@@ -752,6 +779,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads?filename=a%20b.png",
@@ -778,6 +806,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/uploads",
@@ -787,6 +816,7 @@ expression: t.into_value()
   {
     "body": "plain text",
     "headers": {
+      "cache-control": "no-store",
       "content-type": "text/plain"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files?path=README.md",
@@ -811,6 +841,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/status",
@@ -832,6 +863,7 @@ expression: t.into_value()
       "relayed": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/commits/abcd1234",
@@ -856,6 +888,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/secrets",
@@ -864,6 +897,9 @@ expression: t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "POST /api/sessions/session_<uuid:1>/terminals",
     "status": 204,
     "step": "open a terminal"
@@ -886,6 +922,7 @@ expression: t.into_value()
       "relayed": true
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/task-1/stop",
@@ -905,6 +942,9 @@ expression: t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "POST /api/sessions/session_<uuid:1>/control/release",
     "status": 204,
     "step": "release control"
@@ -951,6 +991,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models",
@@ -985,6 +1026,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models?sessionId=session_<uuid:1>",
@@ -999,6 +1041,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/models?sessionId=nope",
@@ -1039,6 +1082,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions",
@@ -1075,6 +1119,7 @@ expression: t.into_value()
       ]
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/nodes",
@@ -1087,6 +1132,7 @@ expression: t.into_value()
       "online": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/assistant/node",
@@ -1102,6 +1148,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "DELETE /api/sessions/session_<uuid:1>",

@@ -9,6 +9,7 @@ expression: s.t.into_value()
       "timezone": "UTC"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules",
@@ -23,6 +24,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -37,6 +39,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -51,6 +54,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -65,6 +69,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -79,6 +84,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -93,6 +99,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -107,6 +114,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -121,6 +129,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -135,6 +144,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -149,6 +159,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -163,6 +174,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -177,6 +189,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -191,6 +204,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -205,6 +219,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -219,6 +234,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -233,6 +249,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -247,6 +264,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -261,6 +279,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -275,6 +294,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -289,6 +309,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -303,6 +324,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -317,6 +339,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -398,6 +421,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -453,6 +477,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -527,6 +552,7 @@ expression: s.t.into_value()
       "timezone": "UTC"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules",
@@ -570,6 +596,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:1>",
@@ -584,6 +611,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:3>",
@@ -598,6 +626,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/sssssssssssssssssssssssssssssssssssssssss",
@@ -640,6 +669,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:1>",
@@ -654,6 +684,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:2>",
@@ -696,6 +727,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:1>",
@@ -738,6 +770,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:1>",
@@ -780,6 +813,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:1>",
@@ -794,6 +828,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:1>",
@@ -833,6 +868,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "PATCH /api/schedules/<schedule:2>",
@@ -869,6 +905,9 @@ expression: s.t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "DELETE /api/schedules/<schedule:2>",
     "status": 204,
     "step": "delete"
@@ -881,6 +920,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:2>",
@@ -911,6 +951,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:1>/runs/<run:1>/dismiss",
@@ -925,6 +966,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:1>/run",
@@ -939,6 +981,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:1>/run",
@@ -975,6 +1018,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:1>/run",
@@ -1086,6 +1130,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:1>",
@@ -1165,6 +1210,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:1>",
@@ -1188,6 +1234,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:1>/run",
@@ -1245,6 +1292,7 @@ expression: s.t.into_value()
       "timezone": "UTC"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules",
@@ -1259,6 +1307,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:1>/run",
@@ -1341,6 +1390,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:1>",
@@ -1380,6 +1430,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -1403,6 +1454,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:4>/run",
@@ -1469,6 +1521,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:4>",
@@ -1508,6 +1561,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -1574,6 +1628,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:5>",
@@ -1613,6 +1668,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules",
@@ -1793,6 +1849,7 @@ expression: s.t.into_value()
       "timezone": "UTC"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules",
@@ -1807,6 +1864,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:6>/run",
@@ -1830,6 +1888,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:6>/runs/<run:6>/dismiss",
@@ -1844,6 +1903,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/schedules/<schedule:6>/runs/<run:6>/dismiss",
@@ -2094,6 +2154,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/snapshot",
@@ -2109,6 +2170,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire",
@@ -2122,6 +2184,7 @@ expression: s.t.into_value()
       "status": "answered"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/interactions/<proposal:1>/answer",
@@ -2178,6 +2241,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/interactions/<proposal:1>/answer",
@@ -2218,6 +2282,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:7>",
@@ -2244,6 +2309,7 @@ expression: s.t.into_value()
       "status": "answered"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/interactions/<proposal:2>/answer",
@@ -2623,6 +2689,7 @@ expression: s.t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules/<schedule:7>",
@@ -2637,6 +2704,7 @@ expression: s.t.into_value()
       "status": "answered"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/interactions/<proposal:3>/answer",
@@ -2645,6 +2713,9 @@ expression: s.t.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "DELETE /api/schedules/<schedule:1>",
     "status": 204,
     "step": "delete the rest"
@@ -2779,6 +2850,7 @@ expression: s.t.into_value()
       "timezone": "UTC"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/schedules",

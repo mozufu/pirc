@@ -4,7 +4,7 @@
 
 use axum::Router;
 use axum::extract::{Extension, Path, State};
-use axum::http::{HeaderValue, Method, header};
+use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::{delete, get};
@@ -33,58 +33,14 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::updates::routes())
 }
 
-/// The routes of the TS gateway's device, memory and model-backend scopes, whose
-/// replies (authentication failures included) are never cached.
-fn no_store_route(method: &Method, path: &str) -> bool {
-    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    let one = |s: &str| !s.is_empty();
-    match (method.as_str(), segments.as_slice()) {
-        (
-            _,
-            [
-                "api",
-                "calendar"
-                | "pots"
-                | "threads"
-                | "model-approvals"
-                | "activity"
-                | "pot-works"
-                | "observation-notifications"
-                | "handovers",
-                ..,
-            ],
-        ) => true,
-        // Checkpoint manifests and file previews contain private workspace data;
-        // deny caching for authentication/stale/invalid responses as well.
-        (_, ["api", "sessions", id, "checkpoints", ..]) => one(id),
-        ("GET", ["api", "sessions", id, "environment"]) => one(id),
-        ("GET", ["api", "devices"]) => true,
-        (_, ["api", "updates", ..]) => true,
-        // A rotated device token is shown once.
-        ("POST", ["api", "device", "rotate"]) => true,
-        ("DELETE", ["api", "devices", id]) => one(id),
-        ("GET" | "POST", ["api", "providers"]) => true,
-        ("GET", ["api", "providers", "presets"]) => true,
-        ("POST", ["api", "providers", "discover" | "test"]) => true,
-        ("PUT" | "DELETE", ["api", "providers", id]) => one(id),
-        ("POST", ["api", "provider-auth", "sessions"]) => true,
-        ("GET" | "DELETE", ["api", "provider-auth", "sessions", id]) => one(id),
-        ("POST", ["api", "provider-auth", "sessions", id, "input"]) => one(id),
-        ("GET", ["api", "memory"]) => true,
-        ("GET", ["api", "memory", "entries", id, "history"]) => one(id),
-        ("POST", ["api", "memory", "proposals", id, "approve" | "reject"]) => one(id),
-        ("POST", ["api", "memory", "entries", id, "forget" | "restore"]) => one(id),
-        // A project deletion's preview lists memory entries.
-        ("GET" | "POST", ["api", "workspaces", id, "deletion"]) => one(id),
-        _ => false,
-    }
-}
-
-/// Adds `cache-control: no-store` to the replies of [`no_store_route`]s.
+/// Adds `cache-control: no-store` to every answer of the API, refusals
+/// included: they hold the account's private data, and a browser must not keep
+/// them after the sign-in ends. What the app may keep it saves itself
+/// (`plans/client.md`, "Cached first paint").
 pub async fn no_store(request: axum::extract::Request, next: Next) -> Response {
-    let cached = !no_store_route(request.method(), request.uri().path());
+    let api = request.uri().path().starts_with("/api/");
     let mut response = next.run(request).await;
-    if !cached {
+    if api {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

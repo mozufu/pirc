@@ -36,6 +36,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/conversation-submissions/:id/dispatch",
@@ -52,6 +53,7 @@ expression: p.into_value()
       "workspaceMemory": null
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state",
@@ -66,6 +68,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/context",
@@ -80,6 +83,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/abc",
@@ -94,6 +98,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/abc?lines=0",
@@ -108,6 +113,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -122,6 +128,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -136,6 +143,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -150,6 +158,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -165,6 +174,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/control/acquire",
@@ -179,6 +189,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -193,6 +204,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -207,6 +219,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -221,6 +234,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/missing.webm",
@@ -235,6 +249,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/dir.webm",
@@ -249,6 +264,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.mp4",
@@ -263,6 +279,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/sub/r-1.webm",
@@ -277,6 +294,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/../../README.md",
@@ -286,7 +304,7 @@ expression: p.into_value()
   {
     "body": "0123456789",
     "headers": {
-      "cache-control": "private, max-age=3600",
+      "cache-control": "no-store",
       "content-type": "video/webm"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm",
@@ -296,7 +314,7 @@ expression: p.into_value()
   {
     "body": 456789,
     "headers": {
-      "cache-control": "private, max-age=3600",
+      "cache-control": "no-store",
       "content-type": "video/webm"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm (range: bytes=4-)",
@@ -306,7 +324,7 @@ expression: p.into_value()
   {
     "body": 234,
     "headers": {
-      "cache-control": "private, max-age=3600",
+      "cache-control": "no-store",
       "content-type": "video/webm"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm (range: bytes=2-4)",
@@ -316,7 +334,7 @@ expression: p.into_value()
   {
     "body": 789,
     "headers": {
-      "cache-control": "private, max-age=3600",
+      "cache-control": "no-store",
       "content-type": "video/webm"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm (range: bytes=-3)",
@@ -326,7 +344,7 @@ expression: p.into_value()
   {
     "body": 23456789,
     "headers": {
-      "cache-control": "private, max-age=3600",
+      "cache-control": "no-store",
       "content-type": "video/webm"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm (range: bytes=2-100)",
@@ -335,6 +353,9 @@ expression: p.into_value()
   },
   {
     "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm (range: bytes=50-)",
     "status": 416,
     "step": "recording: range bytes=50-"
@@ -342,7 +363,7 @@ expression: p.into_value()
   {
     "body": "0123456789",
     "headers": {
-      "cache-control": "private, max-age=3600",
+      "cache-control": "no-store",
       "content-type": "video/webm"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=.pirc/recordings/r-1.webm (range: bytes=x)",
@@ -357,6 +378,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording?path=r-1.webm",
@@ -371,6 +393,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/browser/recording",
@@ -399,6 +422,7 @@ expression: p.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -423,6 +447,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state",
@@ -615,6 +640,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/abc",
@@ -629,6 +655,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/abc/stop",
@@ -657,6 +684,7 @@ expression: p.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/commands",
@@ -690,6 +718,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state",
@@ -709,6 +738,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/<task>",
@@ -728,6 +758,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/<task>?lines=1",
@@ -742,6 +773,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/<task>/stop",
@@ -760,6 +792,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/<task>/stop",
@@ -799,6 +832,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/background/<task>",
@@ -835,6 +869,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/panel/state",
@@ -856,6 +891,7 @@ expression: p.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/session_<uuid:1>/panel/background/<task>/stop",

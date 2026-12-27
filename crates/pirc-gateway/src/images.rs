@@ -336,18 +336,9 @@ async fn download(
         )
         .optional()?;
     let (mime, bytes) = found.ok_or_else(|| ApiError::not_found("Picture not found"))?;
-    // An id never changes its bytes: a new picture gets a new id.
-    Ok((
-        [
-            (header::CONTENT_TYPE, mime),
-            (
-                header::CACHE_CONTROL,
-                "private, max-age=31536000, immutable".to_owned(),
-            ),
-        ],
-        bytes,
-    )
-        .into_response())
+    // An id never changes its bytes: a new picture gets a new id, so the app
+    // keeps the ones it saved.
+    Ok(([(header::CONTENT_TYPE, mime)], bytes).into_response())
 }
 
 #[cfg(test)]

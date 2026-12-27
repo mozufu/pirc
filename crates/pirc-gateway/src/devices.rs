@@ -293,6 +293,17 @@ impl DeviceTokens {
             .collect())
     }
 
+    /// Whether one of `users` has a paired device.
+    pub fn any<'a>(&self, users: impl IntoIterator<Item = &'a String>) -> ApiResult<bool> {
+        self.sweep()?;
+        for user in users {
+            if !self.rows(user)?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Pair a device; the token is returned this once and never again.
     pub fn create(&self, user: &str, name: &str) -> ApiResult<(DeviceSummary, String)> {
         self.sweep()?;

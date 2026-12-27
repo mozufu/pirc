@@ -826,6 +826,11 @@ async fn a_web_only_owner_consents_in_the_browser() {
     for device in f.app.devices.list("alice").unwrap() {
         f.app.devices.revoke("alice", &device.id).unwrap();
     }
+    // Nor while the owner has one under their other name.
+    let (other, _) = f.app.devices.create("bob", "Phone").unwrap();
+    let (code, refused) = f.browser("POST", path, Some(body(&digest, "0.11.1"))).await;
+    assert_eq!(code, 409, "{refused}");
+    f.app.devices.revoke("bob", &other.id).unwrap();
     // Another site's page, or a request a plain form could send (no request
     // header, no JSON content type), is refused before anything is read.
     for (origin, shaped) in [("https://evil.example", true), ("https://a.example", false)] {

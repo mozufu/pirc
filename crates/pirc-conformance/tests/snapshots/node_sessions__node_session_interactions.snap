@@ -11,6 +11,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/interaction_missing/answer",
@@ -39,6 +40,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/commands",
@@ -239,6 +241,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -253,6 +256,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -267,6 +271,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -279,6 +284,7 @@ expression: t.into_value()
       "status": "answered"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -293,6 +299,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -307,6 +314,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -370,6 +378,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -424,6 +433,7 @@ expression: t.into_value()
       "duplicate": false
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/commands",
@@ -517,6 +527,7 @@ expression: t.into_value()
       }
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
@@ -529,6 +540,7 @@ expression: t.into_value()
       "status": "answered"
     },
     "headers": {
+      "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "POST /api/sessions/:id/interactions/:interactionId/answer",
