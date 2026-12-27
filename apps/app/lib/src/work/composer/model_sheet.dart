@@ -189,17 +189,20 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     final colors = PircColorTokens.of(context);
     final models = ref.watch(modelsProvider);
     final list = models.value ?? const <ModelInfo>[];
-    final current = currentModel(list, widget.provider, widget.modelId);
+    // Without a choice the Gateway's default model answers.
+    final fallback = ref.watch(modelCatalogProvider).value?.defaultModel;
+    final current = widget.modelId == null
+        ? currentModel(list, fallback?.provider, fallback?.id)
+        : currentModel(list, widget.provider, widget.modelId);
     final levels = thinkingLevelsFor(current);
     final thinkingEnabled = levels.isNotEmpty;
     final modelId = widget.modelId;
     final provider = widget.provider;
     final gone = modelGone(provider, modelId, readModels(models));
     final program = installedProgramName(provider, modelId);
-    // Without a choice the Gateway's default model answers.
     final answering = modelId != null
         ? provider ?? current?.provider
-        : ref.watch(modelCatalogProvider).value?.defaultModel?.provider;
+        : fallback?.provider;
     final node = widget.programNode;
     final offered = node != null && ref.watch(claudeCodeOfferedProvider(node));
     final antigravity =
@@ -217,7 +220,9 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
             program ??
                 (gone != null && modelId != null
                     ? goneModelLabel(l10n, gone, modelId)
-                    : current?.name ?? modelId ?? l10n.modelDefault),
+                    : modelId == null
+                    ? l10n.modelDefault
+                    : current?.name ?? modelId),
           ),
           trailing: Icon(
             _open == 'model' ? LucideIcons.chevronUp : LucideIcons.chevronDown,
@@ -248,7 +253,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
                 contentPadding: const EdgeInsets.only(left: 32, right: 16),
                 title: Text(model.name),
                 subtitle: Text(providerLabel(model.provider)),
-                trailing: check(identical(model, current)),
+                trailing: check(modelId != null && identical(model, current)),
                 onTap: () {
                   Navigator.pop(context);
                   widget.onModel(model);

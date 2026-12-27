@@ -663,7 +663,20 @@ class ComposerController extends Notifier<ComposerState> {
   }
 
   Future<CommandOutcome?> setModel(ModelInfo model) =>
-      _send(CommandPayload.setModel(model.provider, model.id));
+      _setting(CommandPayload.setModel(model.provider, model.id));
+
+  /// A setting has no event of its own: an accepted one is read back, so the
+  /// composer shows what the next run uses.
+  Future<CommandOutcome?> _setting(CommandPayload payload) async {
+    final outcome = await _send(payload);
+    if (ref.mounted && _accepted(outcome)) {
+      await ref.read(sessionControllerProvider(sessionId).notifier).reload();
+    }
+    return outcome;
+  }
+
+  static bool _accepted(CommandOutcome? outcome) =>
+      outcome is CommandAccepted || outcome is CommandDuplicate;
 
   /// Sets [model] and, when its levels no longer accept the chosen thinking
   /// level, the nearest lower one the model accepts (the pot forms' rule).
@@ -678,13 +691,13 @@ class ComposerController extends Notifier<ComposerState> {
     final generation = _generation;
     final connection = _connection;
     if (connection == null || !_isCurrent(generation, connection)) return;
-    await setModel(model);
-    if (!_isCurrent(generation, connection)) return;
+    final outcome = await setModel(model);
+    if (!_accepted(outcome) || !_isCurrent(generation, connection)) return;
     if (next != null && next != before) await setThinking(next);
   }
 
   Future<CommandOutcome?> setThinking(String level) =>
-      _send(CommandPayload.setThinking(level));
+      _setting(CommandPayload.setThinking(level));
 
   Future<CommandOutcome?> setApprovalMode(String mode) =>
       _send(CommandPayload.setApprovalMode(mode));

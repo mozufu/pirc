@@ -797,6 +797,56 @@ void main() {
       ]);
     });
 
+    /// Commands are applied to the snapshot, as a Node applies them.
+    void apply(_Composer c) => c.commandReply = (request) {
+      final payload = (request.json! as Map)['payload'] as Map;
+      final agent = c.session.snapshot['agent']! as Map<String, Object?>;
+      if (payload['type'] == 'set_thinking') {
+        agent['thinkingLevel'] = payload['level'];
+      } else if (payload['type'] == 'set_model') {
+        agent['model'] = {
+          'provider': payload['provider'],
+          'id': payload['modelId'],
+        };
+      }
+      return null;
+    };
+
+    Future<void> pick(WidgetTester tester, String row, String choice) async {
+      await tester.tap(find.byKey(const Key('model-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, row));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, choice).last);
+      await tester.pumpAndSettle();
+    }
+
+    appTest('the composer shows an accepted change at once', (tester) async {
+      final c = await _open(tester);
+      apply(c);
+      await _expand(tester);
+      await pick(tester, 'Thinking', 'High');
+      expect(find.text('Opus · High'), findsOneWidget);
+      // A second change keeps the level just chosen: the new model has it.
+      await pick(tester, 'Model', 'Small');
+      expect(find.text('Small · High'), findsOneWidget);
+      expect(c.payloads, [
+        {'type': 'set_thinking', 'level': 'high'},
+        {'type': 'set_model', 'provider': 'local', 'modelId': 'small'},
+      ]);
+    });
+
+    appTest('a refused model change leaves the thinking level', (tester) async {
+      final c = await _open(tester);
+      c.commandReply = (_) => apiError(400, 'invalid_input', 'Unknown model');
+      await _expand(tester);
+      await pick(tester, 'Model', 'Small');
+      expect(c.payloads, [
+        {'type': 'set_model', 'provider': 'local', 'modelId': 'small'},
+      ]);
+      expect(find.text('Opus · Medium'), findsOneWidget);
+    });
+
     appTest('a model without thinking disables the Thinking row', (
       tester,
     ) async {

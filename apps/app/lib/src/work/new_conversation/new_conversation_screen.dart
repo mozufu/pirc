@@ -269,8 +269,20 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         programNode: _workspace?.nodeId,
         onModel: (model) {
           if (!mounted) return;
-          setState(() => _model = model);
+          // A level chosen before is fitted to what this model accepts.
+          var thinking = _thinking;
+          if (thinking != null &&
+              installedProgramName(model.provider, model.id) == null) {
+            thinking = thinkingLevelsFor(model).isEmpty
+                ? null
+                : fitThinkingToLevels(thinking, model.thinkingLevels);
+          }
+          setState(() {
+            _model = model;
+            _thinking = thinking;
+          });
           _rememberExtra('model', model);
+          _rememberExtra('thinking', thinking);
         },
         onThinking: (level) {
           if (!mounted) return;
