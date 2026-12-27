@@ -493,6 +493,9 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     }
     let canonical = match requested.canonicalize() {
         Ok(canonical) => canonical,
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidFilename => {
+            return Err(ApiError::bad_request("The path is too long"));
+        }
         Err(_) => {
             return Err(ApiError::bad_request(
                 "Workspace directory must already exist",
