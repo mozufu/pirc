@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import '../api_client.dart';
+import '../errors.dart';
 import '../json.dart';
 import '../timeline/snapshot_state.dart' show interactionFromJson;
 import '../timeline/types.dart' show Interaction;
@@ -329,6 +330,7 @@ class ThreadMessage {
     this.authorName,
     this.authorAppearance,
     this.body = '',
+    this.cut = false,
     this.mentions = const [],
     this.all = false,
     this.createdAt = 0,
@@ -347,6 +349,7 @@ class ThreadMessage {
     authorName: str(field(json, 'authorName')),
     authorAppearance: PotAppearance.fromJson(field(json, 'authorAppearance')),
     body: str(field(json, 'body')) ?? '',
+    cut: field(json, 'cut') == true,
     mentions: [
       for (final pot in array(field(json, 'mentions')) ?? const []) ?text(pot),
     ],
@@ -378,6 +381,10 @@ class ThreadMessage {
   /// solid colour as it was, or the default creature when it had a picture).
   final PotAppearance? authorAppearance;
   final String body;
+
+  /// [body] is the first part of a longer answer; [ThreadsApi.fullText] has
+  /// all of it. False on a Gateway without `features.messageFullText`.
+  final bool cut;
 
   /// Pot IDs the user mentioned.
   final List<String> mentions;
@@ -725,6 +732,18 @@ class ThreadsApi {
   /// Moves the read position to [seq]. Provisional, step 0.
   Future<void> markRead(String id, int seq) =>
       api.post('${path(id)}/read', {'seq': seq});
+
+  /// All of a message that was [ThreadMessage.cut].
+  Future<String> fullText(String id, String messageId) async =>
+      str(
+        field(
+          await api.get(
+            '${path(id)}/messages/${Uri.encodeComponent(messageId)}/full',
+          ),
+          'body',
+        ),
+      ) ??
+      (throw TransportException('The Gateway sent no text'));
 
   /// 50 messages, newest last; [before] is a `seq` to page back from.
   Future<List<ThreadMessage>> messages(String id, {int? before}) async => [

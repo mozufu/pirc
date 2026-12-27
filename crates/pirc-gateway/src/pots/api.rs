@@ -57,6 +57,10 @@ pub fn routes() -> Router<AppState> {
             "/api/threads/{id}/messages",
             get(list_messages).post(post_message),
         )
+        .route(
+            "/api/threads/{id}/messages/{message}/full",
+            get(read_full_message),
+        )
         .route("/api/activity", get(list_activity))
         .route("/api/pots/{id}/held", get(held_items))
         .route("/api/pots/{id}/memory", get(pot_memory))
@@ -731,6 +735,15 @@ async fn answer_approval(
     app.causal_roots_changed(&identity.user);
     super::runtime::kick(&app, &identity.user, &approval.pot_id);
     Ok(axum::Json(json!({ "approval": approval })))
+}
+
+async fn read_full_message(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path((id, message)): Path<(String, String)>,
+) -> ApiResult<axum::Json<Value>> {
+    let body = threads::full_body(&app.db.lock(), &identity.user, &id, &message)?;
+    Ok(axum::Json(json!({ "body": body })))
 }
 
 async fn list_activity(

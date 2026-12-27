@@ -19,6 +19,7 @@ mod replies;
 mod results;
 mod self_settings;
 mod session_ops;
+mod thread_messages;
 mod tombstones;
 mod tool_gate;
 mod trust;
@@ -422,6 +423,7 @@ mod budget {
             author_id: Some(pot.id.clone()),
             author_name: None,
             author_appearance: None,
+            cut: false,
             body: "The secret plan".into(),
             mentions: vec![],
             all: false,

@@ -95,6 +95,10 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_appearance: Option<Appearance>,
     pub body: String,
+    /// The body is the first part of a longer answer
+    /// (`GET /api/threads/{id}/messages/{messageId}/full`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
     pub mentions: Vec<String>,
     pub all: bool,
     pub created_at: i64,
@@ -172,8 +176,32 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
 /// author pot last.
 fn message_columns() -> String {
     format!(
-        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{},wake_id",
-        appearance::retained_json("pot_id", "messages.author_id")
+        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{},wake_id,{}",
+        appearance::retained_json("pot_id", "messages.author_id"),
+        cut_column()
+    )
+}
+
+/// Whether a row of `messages` is a pot's own answer cut short: the beginning
+/// of its wake's reply, at a length replies are cut at (8,192 characters in
+/// older versions, [`MAX_BODY`] bytes now). Only such a row reads its reply.
+fn cut_column() -> String {
+    // The characters `str::trim` takes off.
+    const SPACE: &str = "char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,\
+                         8199,8200,8201,8202,8232,8233,8239,8287,12288)";
+    format!(
+        "CASE WHEN messages.author_kind='pot' AND messages.card_json IS NULL
+              AND messages.wake_id IS NOT NULL
+              AND (octet_length(messages.body)>={near} OR length(messages.body)=8192)
+         THEN EXISTS(SELECT 1 FROM pot_wakes w
+              WHERE w.id=messages.wake_id AND w.pot_id=messages.author_id
+                AND length(w.reply)>length(messages.body)
+                AND (substr(w.reply,1,length(messages.body))=messages.body
+                  OR (substr(trim(w.reply,{SPACE}),1,length(messages.body))=messages.body
+                      AND length(trim(w.reply,{SPACE}))>length(messages.body))))
+         ELSE 0 END",
+        // A character is at most 4 bytes, so a cut ends within 3 of the limit.
+        near = MAX_BODY - 3
     )
 }
 
@@ -495,8 +523,31 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
         sender_trust: row.get(11)?,
         author_appearance: appearance::parse_retained(row.get(12)?),
         wake_id: row.get(13)?,
+        cut: row.get(14)?,
         handovers: Vec::new(),
     })
+}
+
+/// The whole text of a message that was cut to what a message holds.
+pub fn full_body(
+    conn: &Connection,
+    owner: &str,
+    thread_id: &str,
+    message_id: &str,
+) -> ApiResult<String> {
+    conn.query_row(
+        &format!(
+            "SELECT (SELECT reply FROM pot_wakes WHERE id=messages.wake_id)
+             FROM messages JOIN threads t ON t.id=messages.thread_id
+             WHERE messages.id=?1 AND t.id=?2 AND t.owner_user=?3 AND {}",
+            cut_column()
+        ),
+        params![message_id, thread_id, owner],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()?
+    .map(|reply| reply.trim().to_owned())
+    .ok_or_else(|| ApiError::not_found("Message not found"))
 }
 
 /// The user has read up to `seq` (never past what the thread has).
@@ -1598,7 +1649,8 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         )?;
         return Ok(None);
     }
-    let reply: String = reply.chars().take(MAX_BODY / 4).collect();
+    let full = reply.trim();
+    let shown = full.floor_char_boundary(MAX_BODY);
     // The run's trust, lowered by anything its context admitted since.
     let sender_trust =
         super::trust::stored(run_trust).and(super::trust::context(conn, &pot)?.trust);
@@ -1606,14 +1658,16 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         conn,
         &thread,
         &Author::Pot(&pot),
-        &reply,
+        &full[..shown],
         &[],
         false,
         root.as_deref(),
         None,
         Some(sender_trust),
     )?;
-    let message = link_wake(conn, message, wake_id)?;
+    let mut message = link_wake(conn, message, wake_id)?;
+    // As a later read of the row says it (`cut_column`).
+    message.cut = shown < full.len();
     // A reply the user reads is progress. A reply into a pot DM wakes nobody,
     // so it cannot keep a loop going.
     if let Some(root_id) = &root

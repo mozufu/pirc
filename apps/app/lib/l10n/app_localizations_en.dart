@@ -6438,6 +6438,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stopThisReply => 'Stop this reply';
 
   @override
+  String get messageCut => 'Only the first part of this answer is shown here.';
+
+  @override
+  String get messageOpenFull => 'Open full text';
+
+  @override
+  String get messageFullTitle => 'Full answer';
+
+  @override
   String get showFullMessage => 'Show full message';
 
   @override

@@ -17,6 +17,7 @@ import '../format.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
+import 'cut_message.dart';
 import 'handoff_label.dart';
 import 'reply_indicator.dart';
 import 'reply_presentation.dart';
@@ -959,10 +960,22 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         : content(null);
   }
 
-  Widget _handoffFooter(ThreadMessage message) => MessageHandoffLabels(
-    key: ValueKey('handoff-slot-${message.id}'),
-    message: message,
-  );
+  /// Under a bubble: that the answer was cut, and the handoff labels.
+  Widget _footer(ThreadMessage message) {
+    final handoffs = MessageHandoffLabels(
+      key: ValueKey('handoff-slot-${message.id}'),
+      message: message,
+    );
+    if (!message.cut) return handoffs;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CutMessageNote(message: message),
+        handoffs,
+      ],
+    );
+  }
 
   Widget _messageFor(
     BuildContext context,
@@ -974,9 +987,9 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     final bubbleOf = widget.bubbleOf;
     if (bubbleOf != null) {
       if (message.fromUser || message.fromPot) {
-        final footer = message.handovers.isEmpty
+        final footer = message.handovers.isEmpty && !message.cut
             ? null
-            : _handoffFooter(message);
+            : _footer(message);
         return _bubbleRow(
           context,
           message,
@@ -994,7 +1007,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         message,
         Bubble.mine(
           text: widget.mineTextOf?.call(message) ?? message.body,
-          footer: _handoffFooter(message),
+          footer: _footer(message),
           footerGap: 0,
         ),
         animate: animate,
@@ -1011,7 +1024,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
           avatar: widget.avatarOf(message),
           name: widget.nameOf?.call(message),
           hostLabel: widget.hostLabelOf?.call(message),
-          footer: _handoffFooter(message),
+          footer: _footer(message),
           footerGap: 0,
         ),
         animate: animate,

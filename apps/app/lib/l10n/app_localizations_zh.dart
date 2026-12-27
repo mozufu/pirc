@@ -6076,6 +6076,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stopThisReply => '停止這次回覆';
 
   @override
+  String get messageCut => '這裡只顯示回答的前段。';
+
+  @override
+  String get messageOpenFull => '開啟全文';
+
+  @override
+  String get messageFullTitle => '完整回答';
+
+  @override
   String get showFullMessage => '顯示完整訊息';
 
   @override

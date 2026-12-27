@@ -1,0 +1,70 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
+
+import 'chat_fixtures.dart';
+import 'fonts.dart';
+import 'harness.dart';
+import 'work_fixtures.dart';
+
+/// The pictures of a thread's messages. One language for each test file: the
+/// fonts stay loaded.
+void runThreadMessageGoldens({required bool chinese}) {
+  for (final (width, mode) in [
+    (375.0, ThemeMode.light),
+    (375.0, ThemeMode.dark),
+    (1300.0, ThemeMode.light),
+    (1300.0, ThemeMode.dark),
+  ]) {
+    final suffix = '${chinese ? '_zh' : ''}_${width.toInt()}_${mode.name}';
+    appTest('thread cut answer$suffix', (tester) async {
+      await tester.runAsync(
+        () => chinese
+            ? loadGoldenFonts(textFont: cjkGoldenFont)
+            : loadGoldenFonts(),
+      );
+      final answer = chinese
+          ? '夜間測試有三個失敗，以下是每一項的紀錄。'
+          : 'The nightly run had three failures. Here is each one in turn.';
+      final fixture = ConversationFixture()
+        ..messages = [
+          messageJson(
+            1,
+            chinese ? '把夜間測試的紀錄給我。' : 'Give me the log of the nightly.',
+            authorKind: 'user',
+            createdAt: at(8, 58),
+          ),
+          messageJson(2, answer, authorId: 'p-butler')..['cut'] = true,
+        ];
+      final gateway = fixture.install();
+      gateway.json['GET /api/threads/t-butler/messages/m2/full'] = (_) => {
+        'body':
+            '$answer\n\n1. upload_test: timeout\n2. sync_test: assertion\n'
+            '3. golden_test: 2 px',
+      };
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: width,
+        height: goldenHeight(width),
+        location: '/chat?open=t-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      container.read(themeModeProvider.notifier).select(mode);
+      if (chinese) container.read(languageProvider.notifier).select('zh-TW');
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/thread_cut$suffix.png'),
+      );
+      await tester.tap(find.byKey(const ValueKey('open-full-m2')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/thread_cut_full$suffix.png'),
+      );
+    });
+  }
+}

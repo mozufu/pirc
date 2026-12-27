@@ -128,6 +128,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a message with `cut` holds the first part of a longer
+            // answer, and `GET /api/threads/{id}/messages/{messageId}/full`
+            // has all of it (pots/threads.rs, `full_body`).
+            "messageFullText": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: the owner's command domains
             // (`/api/pots/settings/command-domains`, pots/command_domains.rs).
             "potCommandDomains": {

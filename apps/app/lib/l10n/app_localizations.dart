@@ -10808,6 +10808,24 @@ abstract class AppLocalizations {
   /// **'Stop this reply'**
   String get stopThisReply;
 
+  /// No description provided for @messageCut.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the first part of this answer is shown here.'**
+  String get messageCut;
+
+  /// No description provided for @messageOpenFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Open full text'**
+  String get messageOpenFull;
+
+  /// No description provided for @messageFullTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Full answer'**
+  String get messageFullTitle;
+
   /// No description provided for @showFullMessage.
   ///
   /// In en, this message translates to:

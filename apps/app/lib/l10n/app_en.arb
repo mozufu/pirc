@@ -4151,6 +4151,9 @@
     }
   },
   "stopThisReply": "Stop this reply",
+  "messageCut": "Only the first part of this answer is shown here.",
+  "messageOpenFull": "Open full text",
+  "messageFullTitle": "Full answer",
   "showFullMessage": "Show full message",
   "collapseMessage": "Collapse",
   "copyWholeMessage": "Copy whole message",
