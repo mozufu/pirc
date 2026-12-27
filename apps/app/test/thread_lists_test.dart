@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/activity/activity_data.dart';
 import 'package:pirc_app/src/chat/thread_data.dart';
 import 'package:pirc_client/pirc_client.dart';
 
@@ -13,6 +14,19 @@ import 'support/work_fixtures.dart';
 List<Map<String, Object?>> _messages(int first, int last) => [
   for (var seq = first; seq <= last; seq++)
     messageJson(seq, 'Message $seq', authorId: 'p-butler'),
+];
+
+Map<String, Object?> _entry(int n) => activityJson(
+  'x$n',
+  'review',
+  'p-butler',
+  'Looked at its duties $n',
+  at(9) + n * 60000,
+);
+
+/// Rows newest first, from [last] down to [first].
+List<Map<String, Object?>> _entries(int first, int last) => [
+  for (var n = last; n >= first; n--) _entry(n),
 ];
 
 Map<String, Object?> _sent(String id, int minute) =>
@@ -59,6 +73,52 @@ void main() {
     );
   });
 
+  appTest('an older page of the activity that was read anew is read again', (
+    tester,
+  ) async {
+    final fixture = ActivityFixture();
+    final gateway = fixture.install();
+    var newest = _entries(71, 120);
+    final held = Completer<void>();
+    gateway.json.remove('GET /api/activity');
+    gateway.routes.add((request) async {
+      if (request.path != '/api/activity') return null;
+      final before = request.query['before'];
+      if (before == null) {
+        final oldest = newest.last['id']! as String;
+        return reply(200, {'activity': newest, 'nextBefore': oldest});
+      }
+      final cursor = int.parse(before.substring(1));
+      if (cursor == 71) await held.future;
+      return reply(200, {
+        'activity': _entries(cursor - 50, cursor - 1),
+        'nextBefore': 'x${cursor - 50}',
+      });
+    });
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      location: '/chat',
+      reduceMotion: true,
+    );
+    const query = (potId: null, kind: null);
+    final provider = activityFeedProvider(query);
+    final watch = container.listen(provider, (_, _) {});
+    addTearDown(watch.close);
+    await tester.pumpAndSettle();
+    final controller = container.read(provider.notifier);
+    final older = controller.loadOlder();
+    newest = _entries(171, 220);
+    await controller.refresh();
+    held.complete();
+    await older;
+
+    expect(
+      [for (final e in container.read(provider).entries) e.id],
+      [for (var n = 220; n >= 121; n--) 'x$n'],
+    );
+  });
+
   appTest('a new message keeps every row of a point of view', (tester) async {
     final fixture = ActivityFixture();
     final gateway = fixture.install();
@@ -96,5 +156,41 @@ void main() {
       expect(find.byKey(ValueKey('pov-sent-$id')), findsOneWidget, reason: id);
     }
     expect(find.byKey(const ValueKey('pov-sent-older')), findsNothing);
+  });
+
+  appTest('a failed older page of the activity waits for Try again', (
+    tester,
+  ) async {
+    final fixture = ActivityFixture();
+    final gateway = fixture.install();
+    var fail = true;
+    var older = 0;
+    gateway.json['GET /api/activity'] = (request) {
+      if (request.query['before'] == null) {
+        return {'activity': _entries(1, 3), 'nextBefore': 'x1'};
+      }
+      older++;
+      return fail
+          ? apiError(503, 'unavailable', 'The database is busy')
+          : {'activity': _entries(0, 0)};
+    };
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 1400,
+      location: '/activity',
+      reduceMotion: true,
+    );
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(older, 1);
+    expect(find.text('The database is busy'), findsOneWidget);
+    fail = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(older, 2);
+    expect(find.byKey(const ValueKey('activity-x0')), findsOneWidget);
   });
 }

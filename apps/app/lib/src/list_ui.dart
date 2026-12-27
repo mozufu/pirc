@@ -305,12 +305,20 @@ class PircListEmpty extends StatelessWidget {
 
 /// The shared list read-failure state with one retry action.
 class PircListError extends StatelessWidget {
-  const PircListError({super.key, required this.onRetry, this.error});
+  const PircListError({
+    super.key,
+    required this.onRetry,
+    this.error,
+    this.reason,
+  });
 
   final VoidCallback onRetry;
 
   /// What the read failed with; its request ID is shown when it helps.
   final Object? error;
+
+  /// Why, in words, under the sentence that says it failed.
+  final String? reason;
 
   @override
   Widget build(BuildContext context) {
@@ -320,6 +328,12 @@ class PircListError extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(l10n.listFailed, style: Theme.of(context).textTheme.bodySmall),
+          if (reason case final reason?)
+            Text(
+              reason,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ...requestIdLines(shownRequestId(error)),
           const SizedBox(height: PircSpacing.stackSm),
           OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),

@@ -91,6 +91,7 @@ class ActivityFeed {
     this.loaded = false,
     this.loadingOlder = false,
     this.error,
+    this.olderError,
   });
 
   final List<ActivityEntry> entries;
@@ -98,6 +99,10 @@ class ActivityFeed {
   final bool loaded;
   final bool loadingOlder;
   final Object? error;
+
+  /// The last older page failed: none is asked for until the user tries
+  /// again.
+  final Object? olderError;
 
   ActivityFeed copyWith({
     List<ActivityEntry>? entries,
@@ -107,12 +112,15 @@ class ActivityFeed {
     bool? loadingOlder,
     Object? error,
     bool clearError = false,
+    Object? olderError,
+    bool clearOlderError = false,
   }) => ActivityFeed(
     entries: entries ?? this.entries,
     nextBefore: clearNext ? null : nextBefore ?? this.nextBefore,
     loaded: loaded ?? this.loaded,
     loadingOlder: loadingOlder ?? this.loadingOlder,
     error: clearError ? null : error ?? this.error,
+    olderError: clearOlderError ? null : olderError ?? this.olderError,
   );
 }
 
@@ -199,14 +207,12 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
       if (!ref.mounted) return;
       final had = state.entries;
       final pageIds = {for (final e in page.entries) e.id};
-      // Only the first page loaded, or more than a page arrived: start
-      // again from here; else keep the older pages under the new one.
+      // Only the first page loaded, or the new page does not reach what was
+      // loaded: start again from here; else keep the older pages under it.
       final restart =
           _pages <= 1 ||
           page.nextBefore == null ||
-          (page.entries.isNotEmpty &&
-              had.isNotEmpty &&
-              page.entries.last.at > had.first.at);
+          !had.any((e) => pageIds.contains(e.id));
       if (restart) _pages = 1;
       state = restart
           ? ActivityFeed(
@@ -238,29 +244,43 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
   /// Loads the page before the oldest row.
   Future<void> loadOlder() async {
     final feed = state;
-    final before = feed.nextBefore;
+    var before = feed.nextBefore;
     final api = ref.read(apiProvider);
     if (before == null || api == null || feed.loadingOlder) return;
-    state = feed.copyWith(loadingOlder: true);
+    state = feed.copyWith(loadingOlder: true, clearOlderError: true);
     try {
-      final page = await ActivityApi(
-        api,
-      ).activity(potId: query.potId, kinds: _kinds, before: before);
-      if (!ref.mounted) return;
-      final ids = {for (final e in state.entries) e.id};
-      _pages++;
-      state = state.copyWith(
-        entries: [
-          ...state.entries,
-          for (final e in page.entries)
-            if (!ids.contains(e.id)) e,
-        ],
-        nextBefore: page.nextBefore,
-        clearNext: page.nextBefore == null,
-        loadingOlder: false,
-      );
-    } on PircException {
-      if (ref.mounted) state = state.copyWith(loadingOlder: false);
+      while (true) {
+        final page = await ActivityApi(
+          api,
+        ).activity(potId: query.potId, kinds: _kinds, before: before);
+        if (!ref.mounted) return;
+        // The list was read anew meanwhile: this page does not connect to
+        // it, so the one after its new cursor is read.
+        final cursor = state.nextBefore;
+        if (cursor != before) {
+          if (cursor == null) break;
+          before = cursor;
+          continue;
+        }
+        final ids = {for (final e in state.entries) e.id};
+        _pages++;
+        state = state.copyWith(
+          entries: [
+            ...state.entries,
+            for (final e in page.entries)
+              if (!ids.contains(e.id)) e,
+          ],
+          nextBefore: page.nextBefore,
+          clearNext: page.nextBefore == null,
+          loadingOlder: false,
+        );
+        return;
+      }
+      state = state.copyWith(loadingOlder: false);
+    } on PircException catch (error) {
+      if (ref.mounted) {
+        state = state.copyWith(loadingOlder: false, olderError: error);
+      }
     }
   }
 }

@@ -109,7 +109,12 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     final position = _scroll.position;
     if (position.pixels < position.maxScrollExtent - 300) return;
     final feed = ref.read(activityFeedProvider(_query));
-    if (!feed.loaded || feed.nextBefore == null || feed.loadingOlder) return;
+    if (!feed.loaded ||
+        feed.nextBefore == null ||
+        feed.loadingOlder ||
+        feed.olderError != null) {
+      return;
+    }
     _suppressNewRows = true;
     ref.read(activityFeedProvider(_query).notifier).loadOlder();
   }
@@ -441,7 +446,24 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
           ),
         );
       }
-      if (feed.nextBefore != null) {
+      if (feed.nextBefore != null && feed.olderError != null) {
+        rows.add(
+          PircListRow(
+            'more',
+            (context) => Padding(
+              key: const ValueKey('activity-older-failed'),
+              padding: const EdgeInsets.all(12),
+              child: PircListError(
+                error: feed.olderError,
+                reason: ShownError.of(feed.olderError).text,
+                onRetry: ref
+                    .read(activityFeedProvider(_query).notifier)
+                    .loadOlder,
+              ),
+            ),
+          ),
+        );
+      } else if (feed.nextBefore != null) {
         rows.add(
           PircListRow(
             'more',
