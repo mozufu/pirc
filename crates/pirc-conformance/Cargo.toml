@@ -30,6 +30,8 @@ pirc-update-plan = { path = "../pirc-update-plan" }
 
 [dev-dependencies]
 insta = { version = "1", features = ["json"] }
+# Some tests leave a crashed process's records in a stopped Node's store.
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 # `cargo test --workspace` unifies reqwest with pirc-providers' `rustls-no-provider`:
 # a unit test that builds a client installs the provider first.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

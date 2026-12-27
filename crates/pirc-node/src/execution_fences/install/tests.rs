@@ -672,7 +672,7 @@ fn state(f: &Fixture) -> (String, Option<String>) {
 #[tokio::test]
 async fn x1_cancel_with_unresolved_evidence_waits_and_blocks_installation() {
     let mut f = Fixture::new("move", false, true).await;
-    f.node.db.lock().execute("INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages',?1,'repo','/repo','n','active',6,6)",[&f.session]).unwrap();
+    f.node.db.lock().execute("INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages',?1,'repo','/repo',?2,'active',6,6)",params![f.session,f.node.incarnation]).unwrap();
     let before = f.epoch();
     let (status, pending) = f.op("move", "release", json!({})).await;
     assert_eq!(status, 200, "{pending}");
@@ -964,5 +964,38 @@ async fn r5_an_acknowledged_switch_never_makes_a_deny_enforced_under_the_same_ho
         None,
     );
     assert_eq!(host.unwrap_err().code, "folder_deny_unenforceable_on_host");
+    f.node.close().await;
+}
+
+/// The Node restarted while a browser and an approved host command ran: the
+/// drain ends, and the owner can confirm what nothing watches any more.
+#[tokio::test]
+async fn a_drain_after_a_node_crash_ends_and_can_be_confirmed() {
+    let mut f = Fixture::new("move", false, false).await;
+    {
+        let db = f.node.db.lock();
+        db.execute("INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages',?1,'repo','/repo','old','active',6,6)",[&f.session]).unwrap();
+        db.execute("INSERT INTO host_command_runs(id,session_id,workspace_id,runner_epoch,incarnation,request_id,state,created_at,updated_at) VALUES('hc',?1,'repo',0,'old','r1','running',5,5)",[&f.session]).unwrap();
+    }
+    let (status, drained) = f.op("move", "drain", json!({})).await;
+    assert_eq!(status, 200, "{drained}");
+    assert_eq!(drained["transition"]["state"], "supervisor_drained");
+    let revocation = &drained["transition"]["revocation"];
+    assert_eq!(revocation["status"], "unproven", "{drained}");
+    let (status, refused) = f.install("move").await;
+    assert_eq!(
+        (status, refused["error"]["code"].clone()),
+        (409, json!("revocation_unconfirmed"))
+    );
+    let (status, _) = f
+        .op(
+            "move",
+            "acknowledge",
+            json!({"digest":revocation["digest"]}),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, installed) = f.install("move").await;
+    assert_eq!(status, 200, "{installed}");
     f.node.close().await;
 }

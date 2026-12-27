@@ -123,12 +123,24 @@ async fn review_is_not_authority_and_only_one_confirmed_terminal_is_created() {
     let receipt = crate::execution_fences::drain(&f.node, "alice", &f.current, "stop-host-source")
         .await
         .unwrap();
-    assert_eq!(receipt.state, "blocked");
-    assert_eq!(
-        receipt.error_code.as_deref(),
-        Some("terminal_stop_unconfirmed")
-    );
+    // The shell was stopped but its effects cannot be proven gone: the drain
+    // ends and the terminal waits for the owner.
+    assert_eq!(receipt.state, "supervisor_drained");
     assert!(!receipt.revocation_confirmed && !receipt.target_installed);
+    let evaluation = crate::execution_fences::revocation::evaluate(
+        &f.node,
+        &f.node.db.lock(),
+        &f.current,
+        "supervisor_drained",
+    )
+    .unwrap();
+    assert_eq!(evaluation.status, "unproven");
+    assert!(
+        evaluation
+            .all_items
+            .iter()
+            .any(|item| item.kind == "host_terminal")
+    );
     f.node.close().await;
 }
 

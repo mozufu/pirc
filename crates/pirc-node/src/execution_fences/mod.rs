@@ -315,17 +315,30 @@ async fn stop_resources(node: &Node, session: &str) -> ApiResult<()> {
         .boxed()
         .shared();
     let terminal_kernel = kernel.clone();
+    // Records nothing watches any more (an earlier Node process, a failed
+    // close) do not fail the drain: the evaluation lists them.
+    let observed = |result: ApiResult<()>| match result {
+        Err(error) if revocation::only_unobserved(node, session, &error.code) => Ok(()),
+        other => other,
+    };
     settle_all([
-        node.runners.stop_session(session).boxed(),
+        async {
+            let stopped = observed(node.runners.stop_session(session).await);
+            if stopped.is_ok() {
+                node.writes.release(session);
+            }
+            stopped
+        }
+        .boxed(),
         kernel.boxed(),
-        node.host_commands.wait_session(node, session).boxed(),
+        async { observed(node.host_commands.wait_session(node, session).await) }.boxed(),
         async {
             let live = node.terminals.stop_live(session).await;
             let _ = terminal_kernel.await; // Its result is retained by the sibling participant.
             let recovered = crate::terminals::io_owners::recover(node, session).await;
             live?;
             recovered?;
-            node.terminals.require_settled(session)
+            observed(node.terminals.require_settled(session))
         }
         .boxed(),
         async {
@@ -337,7 +350,7 @@ async fn stop_resources(node: &Node, session: &str) -> ApiResult<()> {
         .boxed(),
         // Construct inside the observed future so a synchronous service panic
         // cannot prevent the other cleanup branches from being polled.
-        async { node.browser.close_session(session).await }.boxed(),
+        async { observed(node.browser.close_session(session).await) }.boxed(),
     ])
     .await
 }

@@ -6,6 +6,7 @@ use crate::{error::ApiResult, services::Node, util::payload_hash};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::json;
+use std::collections::HashSet;
 
 /// Items returned in a receipt; the digest still covers every item.
 const SHOWN: usize = 100;
@@ -109,6 +110,59 @@ fn status_of(fence_state: &str, items: &[Item]) -> &'static str {
     } else {
         "unproven"
     }
+}
+
+/// Records an earlier Node process wrote: nothing watches them any more.
+fn earlier(node: &Node, db: &Connection, table: &str, session: &str) -> ApiResult<HashSet<String>> {
+    Ok(db
+        .prepare(&format!(
+            "SELECT id FROM {table} WHERE session_id=?1 AND incarnation!=?2"
+        ))?
+        .query_map([session, node.incarnation.as_str()], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Items nothing watches any more: they can end only by the owner confirming
+/// each one.
+pub(crate) fn unobserved(node: &Node, db: &Connection, session: &str) -> ApiResult<usize> {
+    Ok(evaluate(node, db, session, "supervisor_drained")?
+        .all_items
+        .iter()
+        .filter(|item| matches!(item.reason, "observer_lost" | "stop_unconfirmed"))
+        .count())
+}
+
+/// Whether a participant's "not confirmed stopped" rests only on records
+/// nothing watches any more. A drain then finishes, and the evaluation lists
+/// them for the owner. A live observer, or a kernel scope that can still be
+/// observed, keeps the fence blocked.
+pub(super) fn only_unobserved(node: &Node, session: &str, code: &str) -> bool {
+    let db = node.db.lock();
+    let check = || -> ApiResult<bool> {
+        let remaining = |sql: &str| -> ApiResult<bool> {
+            Ok(db.query_row(sql, [session, node.incarnation.as_str()], |r| r.get(0))?)
+        };
+        Ok(match code {
+            "host_stop_unconfirmed" => {
+                let live = node.host_commands.active_runs();
+                !node.runners.get(session).is_some_and(|r| r.alive())
+                    && db
+                        .prepare("SELECT id FROM host_command_runs WHERE session_id=?1")?
+                        .query_map([session], |r| r.get::<_, String>(0))?
+                        .collect::<Result<Vec<_>, _>>()?
+                        .iter()
+                        .all(|id| !live.contains(id))
+            }
+            "browser_stop_unconfirmed" => !remaining(
+                "SELECT EXISTS(SELECT 1 FROM browser_groups WHERE session_id=?1 AND state='active' AND incarnation=?2)",
+            )?,
+            "terminal_stop_unconfirmed" => !remaining(
+                "SELECT EXISTS(SELECT 1 FROM terminal_runs t WHERE t.session_id=?1 AND t.state NOT IN ('not_started','settled') AND (EXISTS(SELECT 1 FROM sandbox_launches l WHERE l.launch_id=t.id AND l.resource_kind='terminal') OR (t.state!='unconfirmed' AND t.incarnation=?2)))",
+            )?,
+            _ => false,
+        })
+    };
+    check().unwrap_or(false)
 }
 
 /// Evaluate the current generation plus every risk inherited from earlier
@@ -217,6 +271,8 @@ pub(crate) fn evaluate(
         }
     }
     // Approved host commands run outside the sandbox: never positively closed.
+    let lost = earlier(node, db, "host_command_runs", session)?;
+    let live = node.host_commands.active_runs();
     for (id, workspace, state, g) in rows(
         db,
         "SELECT id,workspace_id,state,binding_generation FROM host_command_runs WHERE session_id=?1",
@@ -224,6 +280,9 @@ pub(crate) fn evaluate(
     )? {
         match state.as_str() {
             "not_started" => {}
+            "launching" | "running" if lost.contains(&id) || !live.contains(&id) => {
+                items.push(item("host_command", id, "observer_lost", true, g))
+            }
             "launching" | "running" => items.push(item("host_command", id, "unresolved", false, g)),
             _ if foreign(&workspace, g) => {
                 items.push(item("unattributed", id, "other_workspace", true, g))
@@ -239,6 +298,7 @@ pub(crate) fn evaluate(
     }
     // Terminals: a kernel-scoped run settles through its scope; any other run
     // (host management or the compatibility path) is a host shell.
+    let lost = earlier(node, db, "terminal_runs", session)?;
     for (id, workspace, state, g) in rows(
         db,
         "SELECT t.id,t.workspace_id,t.state||CASE WHEN EXISTS(SELECT 1 FROM sandbox_launches l WHERE l.launch_id=t.id AND l.resource_kind='terminal') THEN ':scoped' ELSE ':host' END,t.binding_generation FROM terminal_runs t WHERE t.session_id=?1",
@@ -247,6 +307,9 @@ pub(crate) fn evaluate(
         let (state, scope) = state.split_once(':').unwrap_or((state.as_str(), "host"));
         match (state, scope) {
             ("not_started", _) => {}
+            ("launching" | "running", "host") if lost.contains(&id) => {
+                items.push(item("host_terminal", id, "observer_lost", true, g))
+            }
             ("launching" | "running", _) | ("unconfirmed", "scoped") => {
                 items.push(item("terminal", id, "unresolved", false, g))
             }
@@ -263,13 +326,18 @@ pub(crate) fn evaluate(
             )),
         }
     }
+    let lost = earlier(node, db, "browser_groups", session)?;
     for (id, _, state, g) in rows(
         db,
         "SELECT id,workspace_id,state,binding_generation FROM browser_groups WHERE session_id=?1",
         session,
     )? {
-        if state != "settled" {
-            items.push(item("browser", id, "unresolved", false, g));
+        match state.as_str() {
+            "settled" => {}
+            _ if lost.contains(&id) => items.push(item("browser", id, "observer_lost", true, g)),
+            // A failed close is not tried again.
+            "unconfirmed" => items.push(item("browser", id, "stop_unconfirmed", true, g)),
+            _ => items.push(item("browser", id, "unresolved", false, g)),
         }
     }
     if let Some(scopes) = node.sandbox.network_scopes() {

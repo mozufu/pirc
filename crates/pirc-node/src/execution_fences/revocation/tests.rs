@@ -81,10 +81,13 @@ async fn host_effects_are_acknowledgeable_and_unresolved_resources_block() {
             ("host_terminal", "host_effects_may_survive", true)
         ]
     );
-    // A browser group left open cannot be acknowledged away.
+    // A browser group this Node still watches cannot be acknowledged away.
     exec(
         &f,
-        "INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages','$S','repo','/repo','n','active',6,6)",
+        &format!(
+            "INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages','$S','repo','/repo','{}','active',6,6)",
+            f.node.incarnation
+        ),
     );
     let blocked = eval(&f, "supervisor_drained");
     assert_eq!(blocked.status, "blocked");
@@ -349,6 +352,38 @@ async fn r2_attribution_follows_the_recorded_generation_not_clocks() {
                 []
             )
             .is_err()
+    );
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn records_nothing_watches_are_listed_for_the_owner() {
+    let f = Fixture::new().await;
+    exec(
+        &f,
+        "INSERT INTO host_command_runs(id,session_id,workspace_id,runner_epoch,incarnation,request_id,state,created_at,updated_at) VALUES('hc','$S','repo',0,'old','r1','running',5,5)",
+    );
+    exec(
+        &f,
+        "INSERT INTO terminal_runs(id,session_id,workspace_id,cwd,incarnation,state,created_at,updated_at) VALUES('shell','$S','repo','/repo','old','running',5,5)",
+    );
+    exec(
+        &f,
+        "INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages','$S','repo','/repo','old','active',6,6)",
+    );
+    let evaluation = eval(&f, "supervisor_drained");
+    assert_eq!(evaluation.status, "unproven");
+    assert_eq!(
+        kinds(&evaluation),
+        [
+            ("browser", "observer_lost", true),
+            ("host_command", "observer_lost", true),
+            ("host_terminal", "observer_lost", true)
+        ]
+    );
+    assert_eq!(
+        unobserved(&f.node, &f.node.db.lock(), &f.current).unwrap(),
+        3
     );
     f.node.close().await;
 }

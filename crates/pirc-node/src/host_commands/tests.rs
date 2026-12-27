@@ -273,7 +273,7 @@ async fn initial_stop_without_a_runner_still_joins_host_supervision() {
     f.node.close().await;
 }
 #[tokio::test]
-async fn previous_node_host_uncertainty_blocks_initial_stop_and_drain() {
+async fn previous_node_host_uncertainty_blocks_initial_stop_and_waits_for_the_owner() {
     let f = Fixture::new().await;
     let generation = creation(&f);
     f.node.db.lock().execute("INSERT INTO host_command_runs(id,session_id,workspace_id,runner_epoch,incarnation,request_id,state,created_at,updated_at) VALUES('old',?1,'repo',0,'previous-incarnation','request','running',1,1)",[&f.current]).unwrap();
@@ -311,9 +311,11 @@ async fn previous_node_host_uncertainty_blocks_initial_stop_and_drain() {
         .await
         .unwrap();
     let result = serde_json::to_value(drained).unwrap();
-    assert_eq!(result["state"], "blocked");
-    assert_eq!(result["errorCode"], "host_stop_unconfirmed");
+    // Nothing watches the old record: the drain ends and it waits for the
+    // owner, still unresolved and nothing installed.
+    assert_eq!(result["state"], "supervisor_drained");
     assert_eq!(result["hostCommands"]["unresolved"], 1);
     assert_eq!(result["revocationConfirmed"], false);
+    assert_eq!(result["targetInstalled"], false);
     f.node.close().await;
 }

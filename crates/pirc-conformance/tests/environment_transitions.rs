@@ -663,6 +663,122 @@ mod switching {
         panic!("the message after the cancel got no answer: {snapshot}");
     }
 
+    /// The Node's session id of the only conversation, and records a crashed
+    /// Node process left behind: an open browser group and a running approved
+    /// host command.
+    fn leave_crash_records(root: &std::path::Path) {
+        let db = rusqlite::Connection::open(root.join("node-state/gateway.sqlite")).unwrap();
+        let session: String = db
+            .query_row("SELECT id FROM sessions", [], |r| r.get(0))
+            .unwrap();
+        let workspace = root.join("workspace").display().to_string();
+        db.execute(
+            "INSERT INTO browser_groups(id,session_id,workspace_id,root,incarnation,state,created_at,updated_at) VALUES('pages',?1,'test',?2,'gone','active',1,1)",
+            [&session, &workspace],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO host_command_runs(id,session_id,workspace_id,runner_epoch,incarnation,request_id,state,created_at,updated_at) VALUES('command',?1,'test',1,'gone','request','running',1,1)",
+            [&session],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO host_command_resources(run_id,paths_json) VALUES('command',?1)",
+            [json!([workspace]).to_string()],
+        )
+        .unwrap();
+    }
+
+    /// The Node crashed while the conversation used a browser and an approved
+    /// host command: the preview says so, and the owner ends the switch by
+    /// confirming what nothing watches any more.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_after_a_node_crash_ends_with_the_owners_confirmation() {
+        let Some(mut cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let api = cluster.api();
+        let (id, _) = conversation(&api, &headers).await;
+        cluster.stop_node(true).await;
+        leave_crash_records(&cluster.dir.path().canonicalize().unwrap());
+        cluster.resume_node().await;
+        let generation = acquire(&api, &headers, &id, "web").await;
+        let binding =
+            get(&api, &headers, &format!("/api/sessions/{id}/environment")).await["binding"]
+                .clone();
+        let preview = ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/previews"),
+            json!({"operationId":"move-crashed","targetWorkspaceId":TARGET_WORKSPACE_ID,"expectedBinding":binding}),
+        )
+        .await;
+        assert_eq!(preview["canConfirm"], true, "{preview}");
+        assert_eq!(
+            preview["resourcePreflight"]["observation"]["unobservedRecords"], 2,
+            "{preview}"
+        );
+        confirm(&api, &headers, &id, &generation, "move-crashed").await;
+        let waiting = advance(&api, &headers, &id, "move-crashed", &generation).await;
+        let revocation = &waiting["progress"]["revocation"];
+        assert_eq!(revocation["status"], "unproven", "{waiting}");
+        let lost = revocation["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["reason"] == "observer_lost")
+            .count();
+        assert_eq!(lost, 2, "{waiting}");
+        assert_eq!(
+            workspace(&api, &headers, &id).await["workspaceId"],
+            WORKSPACE_ID,
+            "nothing is installed before the owner confirms"
+        );
+        let installed = ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/move-crashed/acknowledge"),
+            json!({"digest":revocation["digest"],"clientId":"web","generation":generation}),
+        )
+        .await;
+        assert_eq!(installed["transition"]["state"], "installed", "{installed}");
+    }
+
+    /// Switching is turned off while a switch waits: it can still be ended.
+    #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_under_way_can_be_cancelled_while_the_feature_is_off() {
+        let Some(mut cluster) = Cluster::start_with(switching()).await else {
+            return;
+        };
+        let headers = browser_headers();
+        let (id, generation) = conversation(&cluster.api(), &headers).await;
+        confirm(&cluster.api(), &headers, &id, &generation, "move-off").await;
+        cluster
+            .restart_gateway_with(vec![("PIRC_ENVIRONMENT_SWITCHING", "0".to_owned())])
+            .await;
+        let api = cluster.api();
+        let generation = acquire(&api, &headers, &id, "web").await;
+        let released = ok(
+            &api,
+            &headers,
+            "POST",
+            &format!("/api/sessions/{id}/environment-transitions/move-off/cancel"),
+            json!({"clientId":"web","generation":generation}),
+        )
+        .await;
+        assert_eq!(released["transition"]["state"], "released", "{released}");
+        assert!(
+            get(&api, &headers, &format!("/api/sessions/{id}/environment")).await
+                ["activeTransition"]
+                .is_null()
+        );
+    }
+
     /// Switching with C1 operation authority and a short device lease.
     fn with_authority(secs: &str, lease_ms: &str) -> GatewayOptions {
         GatewayOptions {

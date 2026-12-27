@@ -66,9 +66,14 @@ fn sanitized(
         == payload_hash(&row.plan["source"]["environment"]["modePolicy"]["definition"])
         && e["targetMode"]["definitionHash"]
             == payload_hash(&row.plan["target"]["modePolicy"]["definition"]);
-    let observation = json!({"nodeEvidenceHash":body["evidenceHash"],"nodeRunnerEpoch":e["runnerEpoch"],"sourceResource":resource(&e["sourceResource"])?,"targetResource":resource(&e["targetResource"])?,
+    let mut observation = json!({"nodeEvidenceHash":body["evidenceHash"],"nodeRunnerEpoch":e["runnerEpoch"],"sourceResource":resource(&e["sourceResource"])?,"targetResource":resource(&e["targetResource"])?,
         "sourceModeHash":e["sourceMode"]["definitionHash"],"targetModeHash":e["targetMode"]["definitionHash"],
         "policiesMatch":policies_match,"overlap":e["overlap"],"activity":activity});
+    // Records the owner will have to confirm one by one (an older Node does
+    // not count them).
+    if let Some(count) = e["unobservedRecords"].as_u64() {
+        observation["unobservedRecords"] = json!(count);
+    }
     Some(
         json!({"status":"observed","observationHash":payload_hash(&json!({"planHash":row.plan_hash,"observation":observation})),
         "observation":observation,"canConfirm":false,"historyComplete":false}),

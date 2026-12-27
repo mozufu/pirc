@@ -175,7 +175,7 @@ async fn failed_outcome_remains_unconfirmed_even_without_live_entries() {
 }
 
 #[tokio::test]
-async fn saved_unresolved_terminal_blocks_drain_and_deletion_without_erasing_files() {
+async fn saved_unresolved_terminal_is_never_settled_by_drain_or_deletion() {
     for state in ["launching", "running", "unconfirmed"] {
         let f = Fixture::new().await;
         pending(&f, state);
@@ -206,11 +206,17 @@ async fn saved_unresolved_terminal_blocks_drain_and_deletion_without_erasing_fil
         let receipt = crate::execution_fences::drain(&f.node, "alice", &f.current, "move")
             .await
             .unwrap();
-        assert_eq!(receipt.state, "blocked");
-        assert_eq!(
-            receipt.error_code.as_deref(),
-            Some("terminal_stop_unconfirmed")
-        );
+        // A recorded "unconfirmed" outcome waits for the owner; a run still
+        // recorded as going blocks.
+        if state == "unconfirmed" {
+            assert_eq!(receipt.state, "supervisor_drained");
+        } else {
+            assert_eq!(receipt.state, "blocked");
+            assert_eq!(
+                receipt.error_code.as_deref(),
+                Some("terminal_stop_unconfirmed")
+            );
+        }
         assert!(!receipt.revocation_confirmed && !receipt.target_installed);
         assert_eq!(
             serde_json::to_value(receipt.terminals).unwrap()["unresolved"],

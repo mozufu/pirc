@@ -370,6 +370,12 @@ impl Cluster {
         self.resume_node().await;
     }
 
+    /// [`Cluster::restart_gateway`] with some environment variables changed.
+    pub async fn restart_gateway_with(&mut self, env: Vec<(&'static str, String)>) {
+        override_env(&mut self.gateway.launch.env, env);
+        self.restart_gateway(false).await;
+    }
+
     /// Stop only this fixture's Node, retaining its launch/state for recovery tests.
     pub async fn stop_node(&mut self, crash: bool) {
         self.node

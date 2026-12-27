@@ -196,7 +196,8 @@ fn observe_at(
         "sandboxProcesses":crate::process_journal::summary(db,id)?,
         "hostCommands":crate::host_commands::summary(db,id)?,
         "terminals":crate::terminals::journal::summary(db,id)?,
-        "browser":crate::browser::journal::summary(db,id)?});
+        "browser":crate::browser::journal::summary(db,id)?,
+        "unobservedRecords":revocation::unobserved(node,db,id)?});
     if let Some(grants) = crate::grants::frozen(db, id)? {
         evidence["folderGrants"] = grants;
     }

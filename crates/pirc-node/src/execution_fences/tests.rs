@@ -351,10 +351,20 @@ async fn unknown_host_history_does_not_leave_live_terminals_running() {
         let result = drain(&f.node, "alice", &f.current, "unknown-host")
             .await
             .unwrap();
-        assert_eq!(result.state, "blocked");
-        assert_eq!(result.error_code.as_deref(), Some("host_stop_unconfirmed"));
+        // The record stays unresolved and is left for the owner to confirm.
+        assert_eq!(result.state, "supervisor_drained");
         assert!(!result.revocation_confirmed && !result.target_installed);
         let receipt = serde_json::to_value(result).unwrap();
+        let evaluation =
+            revocation::evaluate(&f.node, &f.node.db.lock(), &f.current, "supervisor_drained")
+                .unwrap();
+        assert_eq!(evaluation.status, "unproven");
+        assert!(
+            evaluation
+                .all_items
+                .iter()
+                .any(|item| item.reason == "observer_lost")
+        );
         assert_eq!(receipt["hostCommands"]["unresolved"], 1);
         assert_eq!(receipt["terminals"]["observersSettled"], 1);
         assert_eq!(receipt["terminals"]["unresolved"], 0);
