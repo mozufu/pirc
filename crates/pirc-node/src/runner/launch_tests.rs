@@ -199,3 +199,37 @@ async fn changed_workspace_and_node_shutdown_both_refuse_release() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_wrapper_that_cannot_start_says_why() {
+    let f = Fixture::new().await;
+    let launch = reserve(&f);
+    let workspace = f.node.db.lock().get_workspace("repo").unwrap();
+    let prepared = prepared(Arc::new(Scope {
+        ready: AtomicBool::new(false),
+        reads: AtomicUsize::new(0),
+    }));
+    let mut child = tokio::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "echo 'bwrap: No permissions to create new namespace, /home/someone' >&2; exit 1",
+        ])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let error =
+        release_guarded_launch(&f.node, &prepared, &launch, &workspace, &f.mode, &mut child)
+            .await
+            .unwrap_err();
+    let _ = child.wait().await;
+    let shown = wrapper_said(&f.current, &mut child, error).await;
+    assert_eq!(
+        shown.message,
+        "The sandbox could not start: this host does not let the sandbox create user namespaces"
+    );
+    let (lines, _) = super::super::stderr::wrapper_failure("bwrap: Can't read /home/someone/x: no");
+    assert_eq!(lines, ["bwrap: Can't read <path>: no"]);
+    f.node.close().await;
+}

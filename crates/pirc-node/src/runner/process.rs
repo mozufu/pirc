@@ -1537,6 +1537,7 @@ pub(super) async fn spawn(node: &Node, spawn: Spawn) -> ApiResult<Arc<Runner>> {
         let _ =
             crate::process_journal::observe(&node.db.lock(), &launch, &prepared.process_snapshot());
         prepared.cleanup();
+        let error = wrapper_said(&session.id, &mut child, error).await;
         start_failed(&session.id, &error);
         return Err(error);
     }
@@ -1706,6 +1707,34 @@ async fn release_guarded_launch(
             }
         }
     }
+}
+
+/// `error`, or why the sandbox wrapper says it could not start; what it said
+/// goes to the log. The wrapper has exited or was killed.
+async fn wrapper_said(
+    session_id: &str,
+    child: &mut tokio::process::Child,
+    error: ApiError,
+) -> ApiError {
+    let Some(stderr) = child.stderr.take() else {
+        return error;
+    };
+    let mut said = Vec::new();
+    // A process left behind may hold the pipe: what came in time counts.
+    let _ = tokio::time::timeout(
+        Duration::from_secs(1),
+        stderr.take(16 * 1024).read_to_end(&mut said),
+    )
+    .await;
+    let (lines, cause) = super::stderr::wrapper_failure(&String::from_utf8_lossy(&said));
+    if lines.is_empty() {
+        return error;
+    }
+    crate::log::error_event("sandbox_start_failed", "the sandbox could not start")
+        .id("nodeSession", session_id)
+        .field("stderr", lines)
+        .emit();
+    ApiError::runner_unavailable(format!("The sandbox could not start: {cause}"))
 }
 
 async fn observe_process_scope(runner: Arc<Runner>) {

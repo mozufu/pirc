@@ -162,6 +162,41 @@ pub(super) fn filtered(text: &str) -> (Vec<String>, usize) {
     (kept, left_out)
 }
 
+/// A path in a wrapper's line.
+static PATHS: LazyLock<Regex> = LazyLock::new(|| regex(r#"/[^\s:'",]+"#));
+
+/// What a sandbox wrapper that could not start said: its own lines, without
+/// paths, and the cause in words when it is a known one. Empty when the
+/// wrapper said nothing.
+pub(super) fn wrapper_failure(text: &str) -> (Vec<String>, &'static str) {
+    let lines: Vec<String> = text
+        .lines()
+        .filter(|line| line.starts_with("bwrap: ") || line.starts_with("sandbox-exec: "))
+        .take(MAX_LINES)
+        .map(|line| {
+            let line: String = line.chars().filter(|c| !c.is_control()).collect();
+            redact_secrets(&PATHS.replace_all(&line, "<path>"))
+                .chars()
+                .take(MAX_LINE_CHARS)
+                .collect()
+        })
+        .collect();
+    let said = |part: &str| lines.iter().any(|line| line.contains(part));
+    let cause = if said("No permissions to create")
+        || said("Creating new namespace failed")
+        || said("setting up uid map")
+        || said("RTM_NEWADDR")
+        || said("user namespaces")
+    {
+        "this host does not let the sandbox create user namespaces"
+    } else if said("execvp ") && said("No such file or directory") {
+        "a program the sandbox has to run is missing on this host"
+    } else {
+        "the sandbox program failed; the host's log has what it said"
+    };
+    (lines, cause)
+}
+
 /// The end of what one agent wrote on stderr.
 #[derive(Default)]
 pub(super) struct StderrTail {
