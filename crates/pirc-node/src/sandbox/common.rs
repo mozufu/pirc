@@ -548,7 +548,10 @@ pub fn session(
             .map_err(ApiError::bad_request)?;
     }
     let policy = match session_policy(&policy_input) {
-        Ok(policy) => policy,
+        Ok(mut policy) => {
+            close_denied_folders(&mut policy.paths, input, &tmp);
+            policy
+        }
         Err(error) => {
             // TS threw here (and left the temp directory behind).
             Session::remove_tmp(&tmp);
@@ -730,6 +733,35 @@ pub(super) mod test_support {
     }
 }
 
+/// Read rules let the innermost rule decide, and opening wins a tie: right for
+/// the node's own directories, wrong for a folder the user closed for the
+/// conversation. Nothing inside such a folder is opened again, neither by
+/// another grant nor as the workspace, but for what the session itself runs on.
+fn close_denied_folders(paths: &mut pirc_policy::PathPolicy, input: &PrepareInput, tmp: &Path) {
+    let real = |path: &Path| real_resolve(&path.display().to_string());
+    let denied: Vec<String> = input
+        .grants
+        .iter()
+        .filter(|grant| grant.access == crate::grants::Access::Deny)
+        .map(|grant| real(&grant.path))
+        .collect();
+    if denied.is_empty() {
+        return;
+    }
+    let own: Vec<String> = [Some(input.session_dir.as_path()), Some(tmp)]
+        .into_iter()
+        .chain([
+            input.workspace_memory_file.as_deref(),
+            input.inference_socket.as_deref().and_then(Path::parent),
+        ])
+        .flatten()
+        .map(real)
+        .collect();
+    paths
+        .allow_read
+        .retain(|open| own.contains(open) || !denied.iter().any(|closed| is_inside(open, closed)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,6 +870,69 @@ mod tests {
             policy.paths.deny_write
         );
         Session::remove_tmp(&tmp);
+    }
+
+    #[test]
+    fn a_denied_folder_stays_closed_whatever_else_opens_it() {
+        use crate::grants::Access::{Deny, Read, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (config, env) = test_support::node(&root, &[]);
+        let node_tmp = NodeTmp::new(&config, &env);
+        let workspace = root.join("projects/workspace");
+        let shared = root.join("shared");
+        let inner = shared.join("inner");
+        for path in [&workspace, &inner] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let paths = |grants: &[(&Path, crate::grants::Access)]| {
+            let input = PrepareInput {
+                grants: grants
+                    .iter()
+                    .map(|(path, access)| crate::grants::FolderGrant {
+                        grant_id: "g".into(),
+                        path: path.to_path_buf(),
+                        access: *access,
+                        created_at: 1,
+                    })
+                    .collect(),
+                recovery: None,
+                network_scope: Default::default(),
+                command_domains: Vec::new(),
+                session_id: "s".into(),
+                workspace_root: workspace.clone(),
+                session_dir: root.join("state/sessions/s"),
+                inference_socket: None,
+                protected_paths: Vec::new(),
+                workspace_memory_file: None,
+            };
+            let Session { tmp, policy, .. } = session(&config, &env, &node_tmp, &input).unwrap();
+            Session::remove_tmp(&tmp);
+            for own in [input.session_dir.as_path(), &tmp] {
+                let own = own.join("x").display().to_string();
+                assert!(pirc_policy::read_allowed(&policy.paths, &own), "{own}");
+            }
+            policy.paths
+        };
+        let projects = root.join("projects");
+        for (grants, closed) in [
+            (vec![(&*shared, Read), (&*shared, Deny)], &shared),
+            (vec![(&*shared, Deny), (&*inner, Read)], &inner),
+            (vec![(&*shared, Deny), (&*inner, Write)], &inner),
+            (vec![(&*workspace, Deny)], &workspace),
+            (vec![(&*projects, Deny)], &workspace),
+        ] {
+            let paths = paths(&grants);
+            let file = closed.join("file").display().to_string();
+            assert!(!pirc_policy::read_allowed(&paths, &file), "{grants:?}");
+            assert!(!pirc_policy::write_allowed(&paths, &file), "{grants:?}");
+        }
+        // A closed folder inside an open one closes only itself.
+        let paths = paths(&[(&shared, Write), (&inner, Deny)]);
+        let file = |dir: &Path| dir.join("file").display().to_string();
+        assert!(pirc_policy::write_allowed(&paths, &file(&shared)));
+        assert!(pirc_policy::read_allowed(&paths, &file(&shared)));
+        assert!(!pirc_policy::read_allowed(&paths, &file(&inner)));
     }
 
     /// The sandbox a pot's own session or a pot's work is prepared with
