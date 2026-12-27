@@ -5,7 +5,8 @@
 //! by the Rust `croner` crate: croner's error messages reach users
 //! (`Invalid cron "...": <message>`), and its daylight-saving behavior (a
 //! wall time in a gap moves past it, one in an overlap takes the first
-//! occurrence) must not drift.
+//! occurrence) must not drift. Unlike croner, the next run is always later
+//! than the time asked about.
 
 use chrono::{DateTime, Offset, TimeZone};
 
@@ -1144,10 +1145,20 @@ impl Cron {
 
     /// `nextRun(new Date(from))`: strictly after `from`, whole seconds.
     pub fn next_run(&self, from: i64, zone: Zone) -> Option<i64> {
-        let previous = CronDate::from_ms(from, zone);
         match self {
-            Self::Once(at) => (*at > previous.time()).then_some(*at),
-            Self::Pattern(pattern) => previous.increment(pattern).map(|next| next.time()),
+            Self::Once(at) => (*at > CronDate::from_ms(from, zone).time()).then_some(*at),
+            Self::Pattern(pattern) => {
+                let mut date = CronDate::from_ms(from, zone);
+                // A wall time of a repeated hour names its first pass, which
+                // `from` may be past already.
+                loop {
+                    date = date.increment(pattern)?;
+                    let at = date.time();
+                    if at > from {
+                        return Some(at);
+                    }
+                }
+            }
         }
     }
 }

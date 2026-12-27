@@ -80,7 +80,8 @@ fn fire_times_across_dst() {
     );
 }
 
-/// Recorded from croner 10.0.1 under Bun.
+/// Recorded from croner 10.0.1 under Bun, except the time after a second
+/// pass: croner names one that is over already.
 #[test]
 fn dst_gaps_and_overlaps() {
     // 02:30 does not exist on 2026-03-08 in New York: the time after the gap.
@@ -98,10 +99,11 @@ fn dst_gaps_and_overlaps() {
         next("30 1 * * *", "America/New_York", "2026-11-01T05:30:00Z").as_deref(),
         Some("2026-11-02T06:30:00.000Z")
     );
-    // Every 15 minutes through the overlap: croner's wall-clock walk.
+    // Every 15 minutes from the second pass of the overlap: the walk goes on
+    // to the first wall time that lies ahead.
     assert_eq!(
         next("*/15 * * * *", "America/New_York", "2026-11-01T06:30:00Z").as_deref(),
-        Some("2026-11-01T05:45:00.000Z")
+        Some("2026-11-01T07:00:00.000Z")
     );
     assert_eq!(
         next("0 * * * *", "Europe/Berlin", "2026-03-29T00:30:00Z").as_deref(),
@@ -375,5 +377,19 @@ fn iso_times() {
     assert_eq!(
         at("0080-01-01T00:00", "UTC").as_deref(),
         Some("1980-01-01T00:00:00.000Z")
+    );
+}
+
+#[test]
+fn a_repeated_hour_runs_once_and_the_next_time_is_ahead() {
+    // New York goes back from 02:00 to 01:00 on 7 November 2027: 01:10 for
+    // the second time is 06:10Z, after the 01:30 of the first pass.
+    assert_eq!(
+        next("30 1 * * *", "America/New_York", "2027-11-07T06:10:00Z").as_deref(),
+        Some("2027-11-08T06:30:00.000Z")
+    );
+    assert_eq!(
+        next("* * * * *", "America/New_York", "2027-11-07T06:10:00Z").as_deref(),
+        Some("2027-11-07T07:00:00.000Z")
     );
 }

@@ -1711,7 +1711,11 @@ impl Ctx<'_> {
 
     /// Handle every schedule that is due now.
     fn tick(&mut self, grace: i64) -> ApiResult<()> {
-        let at = now_ms();
+        self.tick_at(now_ms(), grace)
+    }
+
+    /// [`Ctx::tick`] with `at` as the present time.
+    fn tick_at(&mut self, at: i64, grace: i64) -> ApiResult<()> {
         let due: Vec<Schedule> = {
             let mut statement = self.conn.prepare(
                 "SELECT * FROM schedules WHERE status='active' AND next_run_at IS NOT NULL AND next_run_at<=? ORDER BY next_run_at",

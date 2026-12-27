@@ -1586,3 +1586,54 @@ async fn the_timer_counts_its_wait_from_waking() {
     let late = fired.get().expect("fired") - due;
     assert!((0..=30_000).contains(&late), "{late} ms late");
 }
+
+fn ms(text: &str) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .unwrap()
+        .timestamp_millis()
+}
+
+#[tokio::test]
+async fn a_start_in_the_repeated_hour_records_one_missed_run() {
+    let f = fixture();
+    let schedule = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Summarize.", "cron": "30 1 * * *",
+                "timezone": "America/New_York" }),
+    )
+    .unwrap();
+    // Due at the first 01:30; the Gateway starts at the second 01:10.
+    let now = ms("2027-11-07T06:10:00Z");
+    sql(
+        &f.app,
+        "UPDATE schedules SET next_run_at=? WHERE id=?",
+        rusqlite::params![ms("2027-11-07T05:30:00Z"), schedule.id],
+    );
+    // The timer ticks again for as long as something is due.
+    for _ in 0..5 {
+        with(&f.app, |ctx| ctx.tick_at(now, super::DEFAULT_GRACE_MS)).unwrap();
+    }
+    assert_eq!(runs(&f.app, &schedule.id).len(), 1);
+    let current = with(&f.app, |ctx| ctx.get(USER, &schedule.id)).unwrap();
+    assert_eq!(current.next_run_at, Some(ms("2027-11-08T06:30:00Z")));
+}
+
+#[tokio::test]
+async fn a_task_keeps_its_wall_time_across_a_clock_change() {
+    let f = fixture();
+    let schedule = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Summarize.", "cron": "0 9 * * *",
+                "timezone": "America/New_York" }),
+    )
+    .unwrap();
+    for (from, at) in [
+        ("2027-11-05T14:00:00Z", "2027-11-06T13:00:00Z"),
+        ("2027-11-06T14:00:00Z", "2027-11-07T14:00:00Z"),
+    ] {
+        assert_eq!(
+            super::next_fire(&schedule.spec, ms(from)).unwrap(),
+            Some(ms(at))
+        );
+    }
+}

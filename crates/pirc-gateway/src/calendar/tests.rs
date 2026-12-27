@@ -1217,3 +1217,43 @@ fn a_title_changed_on_the_fourth_day_keeps_every_day_in_place() {
         assert_eq!(days(&c), expected, "{scope}");
     }
 }
+
+#[test]
+fn an_event_keeps_its_wall_time_across_a_clock_change() {
+    let db = Db::memory();
+    let c = db.lock();
+    let mut s = daily("2027-11-06", Some(2));
+    s.timezone = "America/New_York".into();
+    create(&c, "alice", "k", &s, 0).unwrap();
+    let found = range(&c, "2027-11-01T00:00:00Z", "2027-11-10T00:00:00Z");
+    let starts: Vec<_> = found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["startAt"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        starts,
+        [ms("2027-11-06T13:00:00Z"), ms("2027-11-07T14:00:00Z")]
+    );
+}
+
+#[test]
+fn a_daily_task_in_a_repeated_hour_leaves_the_calendar_readable() {
+    let db = Db::memory();
+    let c = db.lock();
+    schedule(&c, "30 1 * * *");
+    c.execute("UPDATE schedules SET timezone='America/New_York'", [])
+        .unwrap();
+    let found = query(
+        &c,
+        "alice",
+        ms("2027-11-06T00:00:00Z"),
+        ms("2027-11-10T00:00:00Z"),
+        "UTC",
+        None,
+        ms("2027-11-07T06:10:00Z"),
+    )
+    .unwrap();
+    assert_eq!(found["items"].as_array().unwrap().len(), 2);
+}
