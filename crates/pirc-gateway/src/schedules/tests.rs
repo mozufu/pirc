@@ -1391,3 +1391,30 @@ async fn a_pot_proposed_schedule_runs_at_the_trust_recorded_at_the_proposal() {
     assert_eq!(details["trust"], "external", "{details}");
     assert_eq!(details["potId"], "pot-2");
 }
+
+fn every(app: &AppState, cron: &str) -> String {
+    create(
+        app,
+        json!({ "workspace": "work:test", "prompt": "Check.", "cron": cron, "timezone": "UTC" }),
+    )
+    .unwrap()
+    .id
+}
+
+#[tokio::test]
+async fn a_run_left_without_a_session_fails_at_the_next_start() {
+    let f = fixture();
+    let id = every(&f.app, &hourly());
+    sql(
+        &f.app,
+        "INSERT INTO schedule_runs (id,schedule_id,owner_user,due_at,status,started_at,created_at,origin) VALUES ('r1',?1,?2,1,'running',1,1,'scheduled')",
+        rusqlite::params![id, USER],
+    );
+    super::timer::start(&f.app);
+    let run = &runs(&f.app, &id)[0];
+    assert_eq!(run.status, RunStatus::Failed);
+    assert_eq!(
+        run.result.as_deref(),
+        Some("The Gateway stopped while it was starting the run")
+    );
+}

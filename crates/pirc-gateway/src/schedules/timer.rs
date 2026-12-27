@@ -7,7 +7,7 @@
 //! `App` has none for them, so they live in a registry keyed by the app.
 
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,12 +27,28 @@ use crate::util::now_ms;
 const MAX_SLEEP_MS: i64 = 3_600_000;
 /// Events of a run session are read after this quiet time, once.
 const CHECK_DELAY: Duration = Duration::from_millis(150);
+/// How long an interrupted run's task may still arrive after its node
+/// is back: an agent takes this long to start at the very most.
+const DELIVERY_WAIT: Duration = Duration::from_secs(30);
+
+/// What is known of an interrupted run's task that is not in its session.
+#[derive(Clone, Copy, PartialEq)]
+enum Delivery {
+    /// The session was not read since the Gateway started.
+    Unread,
+    /// It may still be on its way.
+    Awaited,
+    /// The wait is over: it is lost.
+    Lost,
+}
 
 struct Runtime {
     /// Wakes the timer to look at the schedules again (`arm`).
     arm: Notify,
     /// Runs with a check pending.
     checks: Mutex<HashSet<String>>,
+    /// Runs an earlier Gateway left open: their task may never have arrived.
+    interrupted: Mutex<HashMap<String, Delivery>>,
     _events: Mutex<Option<Subscription>>,
 }
 
@@ -52,6 +68,7 @@ pub fn start(app: &AppState) {
     let runtime = Arc::new(Runtime {
         arm: Notify::new(),
         checks: Mutex::new(HashSet::new()),
+        interrupted: Mutex::new(HashMap::new()),
         _events: Mutex::new(None),
     });
     app.slots.set(runtime.clone());
@@ -67,6 +84,7 @@ pub fn start(app: &AppState) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(subscription);
 
+    settle_interrupted(app, &runtime);
     sweep(app);
     tick(app);
 
@@ -95,6 +113,47 @@ pub fn start(app: &AppState) {
             }
         }
     });
+}
+
+/// Settle what an earlier Gateway was doing when it stopped. A run without a
+/// session never reached a node and fails now. The others are followed: their
+/// node says how they stand once it is connected.
+fn settle_interrupted(app: &AppState, runtime: &Runtime) {
+    let settled = with(app, |ctx| {
+        let open: Vec<(String, bool)> = {
+            let mut statement = ctx.conn.prepare(&format!(
+                "SELECT id, session_id IS NULL FROM schedule_runs WHERE status IN {OPEN_RUNS}"
+            ))?;
+            let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for (id, without_session) in open {
+            if without_session {
+                ctx.finish(
+                    &id,
+                    RunStatus::Failed,
+                    "The Gateway stopped while it was starting the run",
+                )?;
+            } else {
+                lock(&runtime.interrupted).insert(id, Delivery::Unread);
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) = settled {
+        crate::log::warn_event(
+            "schedule_failed",
+            "schedules: could not settle interrupted runs",
+        )
+        .code(error.code)
+        .emit();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn sweep(app: &AppState) {
@@ -282,6 +341,30 @@ fn schedule_check(app: &AppState, runtime: &Arc<Runtime>, id: String) {
     });
 }
 
+/// Whether an interrupted run's task, not in its new session, is known to
+/// be lost: the first such read only starts the wait for a delivery that may
+/// still be on its way.
+fn lost_before_delivery(app: &AppState, id: &str) -> bool {
+    let Some(runtime) = runtime(app) else {
+        return false;
+    };
+    match lock(&runtime.interrupted).get_mut(id) {
+        None | Some(Delivery::Awaited) => return false,
+        Some(Delivery::Lost) => return true,
+        Some(state) => *state = Delivery::Awaited,
+    }
+    let app = app.clone();
+    let id = id.to_owned();
+    tokio::spawn(async move {
+        tokio::time::sleep(DELIVERY_WAIT).await;
+        if let Some(runtime) = self::runtime(&app) {
+            lock(&runtime.interrupted).insert(id.clone(), Delivery::Lost);
+            schedule_check(&app, &runtime, id);
+        }
+    });
+    false
+}
+
 /// Where a run's session stands: finished, failed or waiting for the user.
 pub(super) async fn check(app: &AppState, id: &str) -> Result<(), String> {
     let found = read(app, |ctx| {
@@ -316,7 +399,13 @@ pub(super) async fn check(app: &AppState, id: &str) -> Result<(), String> {
     )
     .await
     .map_err(|_| "node_request_failed".to_owned())?;
+    let lost = progress == Progress::Queued && lost_before_delivery(app, id);
     let outcome: ApiResult<()> = with(app, |ctx| match progress {
+        Progress::Queued if lost => ctx.finish(
+            id,
+            RunStatus::Failed,
+            "The Gateway stopped before the task reached the agent",
+        ),
         Progress::Dropped => ctx.finish(
             id,
             RunStatus::Failed,
@@ -339,13 +428,14 @@ pub(super) async fn check(app: &AppState, id: &str) -> Result<(), String> {
             failure_reason,
             answer,
         } => {
-            if status == "succeeded" {
-                let answer = if answer.is_empty() {
-                    "(no final answer)".to_owned()
-                } else {
-                    answer
-                };
+            if status == "succeeded" && !answer.is_empty() {
                 ctx.finish(id, RunStatus::Completed, &answer)
+            } else if status == "succeeded" {
+                ctx.finish(
+                    id,
+                    RunStatus::Failed,
+                    "The run ended without a final answer",
+                )
             } else {
                 let reason = failure_reason
                     .filter(|reason| !reason.is_empty())
