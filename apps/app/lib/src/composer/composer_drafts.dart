@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../cache/snapshot_reads.dart';
+import '../connection/storage.dart';
 import '../work/composer/attachments.dart';
+import 'draft_storage.dart';
 
 /// Identifies one draft value inside one account epoch.
 ///
@@ -33,7 +35,8 @@ class ComposerDraftVersion {
   String toString() => 'ComposerDraftVersion($epoch, $revision)';
 }
 
-/// In-memory composer work for one signed-in Gateway account.
+/// Composer work for one signed-in Gateway account, held in memory; the text
+/// of a chat's draft is also kept on the device.
 ///
 /// Values are plain data (text with its cursor, selection and IME
 /// composition, staged attachments and small per-composer extras). No session
@@ -43,6 +46,16 @@ class ComposerDraftVersion {
 /// The store is cleared whenever the Gateway/account identity changes, so one
 /// account's unsaved input is never shown to another.
 class ComposerDrafts extends ChangeNotifier {
+  ComposerDrafts({this.readKept, this.keep});
+
+  /// The text kept on the device for a key, or null.
+  final String? Function(String key)? readKept;
+
+  /// Keeps a key's text on the device; empty removes it. Not called when
+  /// the account scope ends: what is kept then belongs to that account and
+  /// is put aside or deleted by the sign-in's own rules.
+  final void Function(String key, String text)? keep;
+
   final _text = <String, TextEditingValue>{};
   final _textRevision = <String, int>{};
   final _attachments = <String, List<PendingAttachment>>{};
@@ -54,7 +67,17 @@ class ComposerDrafts extends ChangeNotifier {
   /// Bumped whenever the account scope ends and all drafts are dropped.
   int get epoch => _epoch;
 
-  TextEditingValue? text(String key) => _text[key];
+  TextEditingValue? text(String key) => _text[key] ?? _restore(key);
+
+  TextEditingValue? _restore(String key) {
+    final kept = readKept?.call(key);
+    if (kept == null || kept.isEmpty) return null;
+    _textRevision[key] = ++_revision;
+    return _text[key] = TextEditingValue(
+      text: kept,
+      selection: TextSelection.collapsed(offset: kept.length),
+    );
+  }
 
   /// The current version of [key]'s text draft in this account epoch.
   ComposerDraftVersion textVersion(String key) =>
@@ -62,7 +85,7 @@ class ComposerDrafts extends ChangeNotifier {
 
   void setText(String key, TextEditingValue value) {
     if (value.text.isEmpty && value.composing == TextRange.empty) {
-      _text.remove(key);
+      if (_text.remove(key) != null) keep?.call(key, '');
       _textRevision.remove(key);
       return;
     }
@@ -72,6 +95,7 @@ class ComposerDrafts extends ChangeNotifier {
         previous.composing != value.composing) {
       _textRevision[key] = ++_revision;
     }
+    if (previous?.text != value.text) keep?.call(key, value.text);
     _text[key] = value;
   }
 
@@ -84,7 +108,10 @@ class ComposerDrafts extends ChangeNotifier {
     }
     final removed = _text.remove(key) != null;
     _textRevision.remove(key);
-    if (removed) notifyListeners();
+    if (removed) {
+      keep?.call(key, '');
+      notifyListeners();
+    }
     return true;
   }
 
@@ -145,7 +172,7 @@ class ComposerDrafts extends ChangeNotifier {
   /// Drops everything remembered for one composer (for example after its new
   /// conversation was created).
   void remove(String key) {
-    _text.remove(key);
+    if (_text.remove(key) != null) keep?.call(key, '');
     _textRevision.remove(key);
     _attachments.remove(key);
     _extra.removeWhere((slot, _) => slot.startsWith('$key\u0000'));
@@ -169,7 +196,19 @@ class ComposerDrafts extends ChangeNotifier {
 /// account or Gateway, or when the pairing/sign-in ends. Offline retries of
 /// the same account keep the identity, so their in-memory drafts survive.
 final composerDraftsProvider = Provider<ComposerDrafts>((ref) {
-  final drafts = ComposerDrafts();
+  // Work drafts are kept by their composer (`DraftStorage`); the drafts of
+  // pot conversations and groups are kept here.
+  bool chat(String key) => key.startsWith('pot:') || key.startsWith('group:');
+  String stored(String key) => '${PrefKeys.draftPrefix}$key';
+  final drafts = ComposerDrafts(
+    readKept: (key) =>
+        chat(key) ? ref.read(draftStorageProvider).read(stored(key)) : null,
+    keep: (key, text) {
+      if (chat(key)) {
+        ref.read(draftStorageProvider).write(stored(key), text);
+      }
+    },
+  );
   ref.listen<Object?>(snapshotIdentityProvider, (previous, next) {
     if (previous != next) drafts.clearAll();
   });

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/cut_message.dart';
 import 'package:pirc_app/src/chat/thread_cards.dart';
 import 'package:pirc_app/src/chat/thread_view.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
@@ -125,4 +127,55 @@ void main() {
     expect(stopped, 1);
     await tester.pumpAndSettle();
   });
+
+  for (final shared in [false, true]) {
+    appTest(
+      shared
+          ? 'a shared computer keeps no chat draft'
+          : 'a chat draft is there after a restart',
+      (tester) async {
+        final gateway = ConversationFixture().install();
+        final web = shared;
+        Future<ProviderContainer> open(Saved saved) => pumpApp(
+          tester,
+          gateway: gateway,
+          web: web,
+          saved: saved,
+          location: '/chat?open=pot:p-butler',
+          reduceMotion: true,
+        );
+        final field = find.byKey(const ValueKey('thread-composer-field'));
+        final saved = Saved();
+        if (shared) saved.prefs[PrefKeys.sharedComputer] = true;
+        final first = await open(saved);
+        await tester.enterText(field, 'Half a thought');
+        await tester.pumpAndSettle();
+        final prefs = first.read(sharedPreferencesProvider);
+        final kept = {for (final key in prefs.getKeys()) key: prefs.get(key)!};
+        await disposeApp(tester);
+
+        final again = await open(Saved(prefs: kept));
+        expect(
+          find.text('Half a thought'),
+          shared ? findsNothing : findsOneWidget,
+        );
+        if (shared) {
+          expect(kept.keys.where(isStoredDraftKey), isEmpty);
+          return;
+        }
+        // A sent draft is not kept.
+        await tester.tap(find.byKey(const ValueKey('thread-send')));
+        await tester.pumpAndSettle();
+        final after = tester.widget<TextField>(field).controller!;
+        expect(after.text, isEmpty);
+        expect(
+          again
+              .read(sharedPreferencesProvider)
+              .getKeys()
+              .where(isStoredDraftKey),
+          isEmpty,
+        );
+      },
+    );
+  }
 }
