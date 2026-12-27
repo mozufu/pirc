@@ -214,12 +214,11 @@ pub fn calendar_projection(
             .max(after.map_or(from, |v| v.0))
             .saturating_sub(1);
         let mut emitted = 0;
-        while let Some(at) = fire(&schedule.spec, last)? {
+        // A schedule that cannot be read any more (its zone, say) has no
+        // forecast; it does not fail everyone else's.
+        while let Ok(Some(at)) = fire(&schedule.spec, last) {
             if at >= to {
                 break;
-            }
-            if at <= last {
-                return Err(ApiError::internal());
             }
             last = at;
             if recorded.contains(&at) {

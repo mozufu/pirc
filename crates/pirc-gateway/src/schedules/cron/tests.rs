@@ -338,14 +338,14 @@ fn iso_times() {
         at("2026-10-01T24:00", "UTC").as_deref(),
         Some("2026-10-02T00:00:00.000Z")
     );
-    // In a gap: after it; an offset in an overlap: the first one.
+    // In a gap: after it; an offset in an overlap: the instant it names.
     assert_eq!(
         at("2026-03-08T02:30", "America/New_York").as_deref(),
         Some("2026-03-08T07:30:00.000Z")
     );
     assert_eq!(
         at("2026-11-01T01:30-05:00", "America/New_York").as_deref(),
-        Some("2026-11-01T05:30:00.000Z")
+        Some("2026-11-01T06:30:00.000Z")
     );
     assert_eq!(at("1969-12-31T23:59", "UTC"), None);
     assert_eq!(at("2026-10-01T9:00", "UTC"), None);
@@ -392,4 +392,45 @@ fn a_repeated_hour_runs_once_and_the_next_time_is_ahead() {
         next("* * * * *", "America/New_York", "2027-11-07T06:10:00Z").as_deref(),
         Some("2027-11-07T07:00:00.000Z")
     );
+}
+
+#[test]
+fn a_time_that_happens_twice_is_the_first_one_in_every_zone() {
+    for (name, wall, first) in [
+        (
+            "America/New_York",
+            "2027-11-07T01:30",
+            "2027-11-07T05:30:00.000Z",
+        ),
+        // Half an hour back.
+        (
+            "Australia/Lord_Howe",
+            "2027-04-04T01:45",
+            "2027-04-03T14:45:00.000Z",
+        ),
+        // Two hours back.
+        (
+            "Antarctica/Troll",
+            "2027-10-31T01:30",
+            "2027-10-30T23:30:00.000Z",
+        ),
+        (
+            "Antarctica/Troll",
+            "2027-10-31T02:30",
+            "2027-10-31T00:30:00.000Z",
+        ),
+    ] {
+        let once = Cron::new(wall, zone(name)).unwrap().next_run(0, zone(name));
+        assert_eq!(once.map(iso).as_deref(), Some(first), "{name} {wall}");
+    }
+}
+
+#[test]
+fn an_explicit_offset_keeps_its_instant_in_a_repeated_hour() {
+    let second = next(
+        "2027-11-07T01:30:00-05:00",
+        "America/New_York",
+        "2027-11-07T05:00:00Z",
+    );
+    assert_eq!(second.as_deref(), Some("2027-11-07T06:30:00.000Z"));
 }

@@ -1257,3 +1257,22 @@ fn a_daily_task_in_a_repeated_hour_leaves_the_calendar_readable() {
     .unwrap();
     assert_eq!(found["items"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn one_entry_that_cannot_be_read_does_not_fail_the_calendar() {
+    let db = Db::memory();
+    let c = db.lock();
+    create(&c, "alice", "good", &spec(), 0).unwrap();
+    let bad = create(&c, "alice", "bad", &spec(), 0).unwrap();
+    // A zone name this build does not know.
+    c.execute(
+        "UPDATE calendar_events SET spec_json=replace(spec_json,'Asia/Taipei','Mars/Base') WHERE id=?",
+        [&bad.id],
+    )
+    .unwrap();
+    schedule(&c, "0 9 * * *");
+    c.execute("UPDATE schedules SET timezone='Mars/Base'", [])
+        .unwrap();
+    let found = range(&c, "2026-10-20T00:00:00Z", "2026-10-23T00:00:00Z");
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+}

@@ -6,7 +6,7 @@
 //! (`Invalid cron "...": <message>`), and its daylight-saving behavior (a
 //! wall time in a gap moves past it, one in an overlap takes the first
 //! occurrence) must not drift. Unlike croner, the next run is always later
-//! than the time asked about.
+//! than the time asked about, and a time given with its offset is kept.
 
 use chrono::{DateTime, Offset, TimeZone};
 
@@ -155,24 +155,19 @@ pub fn to_tz(ms: i64, zone: Zone) -> Wall {
 }
 
 /// The instant a wall time in `zone` names (croner's `fromTZ`, never
-/// throwing): in a gap, the time after it; in an overlap, the first.
+/// throwing): in a gap, the time after it; in an overlap, the first, however
+/// far the clock goes back.
 pub fn from_tz(tp: Wall, zone: Zone) -> i64 {
     let target = tp.ms();
-    let check0 = to_tz(target, zone);
-    let guess = target + (target - check0.ms());
-    let check1 = to_tz(guess, zone);
-    if check1 == tp {
-        let alt = guess - 3_600_000;
-        if to_tz(alt, zone) == tp {
-            return alt;
-        }
-        return guess;
-    }
-    let guess2 = guess + target - check1.ms();
-    if to_tz(guess2, zone) == tp {
-        return guess2;
-    }
-    guess.max(guess2)
+    // With the offsets in force before and after a clock change near it.
+    let instants =
+        [target - DAY_MS, target, target + DAY_MS].map(|near| target - zone.offset_at(near) * 1000);
+    instants
+        .into_iter()
+        .filter(|at| to_tz(*at, zone) == tp)
+        .min()
+        // No instant shows it: the latest of them lies after the gap.
+        .unwrap_or_else(|| instants[0].max(instants[1]).max(instants[2]))
 }
 
 /// `formatTime`: `2026-10-01 09:00 (Asia/Taipei)` (`Intl.DateTimeFormat`
@@ -1137,8 +1132,9 @@ impl Cron {
         if text.find(':').is_some_and(|at| at > 0) {
             let once = parse_iso_local(text, zone)
                 .ok_or_else(|| CronError("Invalid ISO8601 passed to timezone parser.".into()))?;
-            // `new CronDate(string, tz)` keeps the wall time in the zone.
-            return Ok(Self::Once(CronDate::from_ms(once, zone).time()));
+            // Whole seconds. The instant is kept as it is: an explicit offset
+            // may name the second pass of a repeated hour.
+            return Ok(Self::Once(once - once.rem_euclid(1000)));
         }
         Pattern::parse(text).map(|pattern| Self::Pattern(Box::new(pattern)))
     }
@@ -1146,7 +1142,7 @@ impl Cron {
     /// `nextRun(new Date(from))`: strictly after `from`, whole seconds.
     pub fn next_run(&self, from: i64, zone: Zone) -> Option<i64> {
         match self {
-            Self::Once(at) => (*at > CronDate::from_ms(from, zone).time()).then_some(*at),
+            Self::Once(at) => (*at > from).then_some(*at),
             Self::Pattern(pattern) => {
                 let mut date = CronDate::from_ms(from, zone);
                 // A wall time of a repeated hour names its first pass, which
