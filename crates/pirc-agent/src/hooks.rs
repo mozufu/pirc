@@ -59,6 +59,13 @@ pub struct HookResult {
     pub command: String,
 }
 
+impl HookResult {
+    /// It ended in time and exited 0.
+    pub fn succeeded(&self) -> bool {
+        !self.timed_out && self.exit_code == Some(0)
+    }
+}
+
 /// `HookRunner`.
 pub struct HookRunner {
     hooks: HooksConfig,
@@ -188,29 +195,28 @@ impl HookRunner {
             }
             drop(stdin);
         };
-        let read_out = async move {
-            let mut out = Vec::new();
-            let _ = stdout.read_to_end(&mut out).await;
-            out
-        };
-        let read_err = async move {
-            let mut out = Vec::new();
-            let _ = stderr.read_to_end(&mut out).await;
-            out
-        };
         let pid = child.id();
-        let mut timed_out = false;
-        let exited = async {
-            tokio::select! {
-                status = child.wait() => status,
-                () = tokio::time::sleep(Duration::from_millis(hook.timeout_ms)) => {
-                    timed_out = true;
-                    crate::tools::bash::kill_group(pid, nix::sys::signal::Signal::SIGKILL);
-                    child.wait().await
-                }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        // The time limit covers the whole hook: it has ended only once
+        // nothing holds its output any more.
+        let finished = tokio::time::timeout(Duration::from_millis(hook.timeout_ms), async {
+            tokio::join!(
+                feed,
+                stdout.read_to_end(&mut out),
+                stderr.read_to_end(&mut err),
+                child.wait()
+            )
+            .3
+        })
+        .await;
+        let timed_out = finished.is_err();
+        let status = match finished {
+            Ok(status) => status,
+            Err(_) => {
+                crate::tools::bash::kill_group(pid, nix::sys::signal::Signal::SIGKILL);
+                child.wait().await
             }
         };
-        let ((), out, err, status) = tokio::join!(feed, read_out, read_err, exited);
         let exit_code = status.ok().map(|status| {
             use std::os::unix::process::ExitStatusExt;
             status
@@ -301,7 +307,7 @@ impl HookRunner {
         self.run(name, data, None)
             .await
             .iter()
-            .filter(|result| result.exit_code == Some(0) && !js::trim(&result.stdout).is_empty())
+            .filter(|result| result.succeeded() && !js::trim(&result.stdout).is_empty())
             .map(|result| js::trim(&result.stdout))
             .collect::<Vec<_>>()
             .join("\n\n")
@@ -542,6 +548,53 @@ mod tests {
             timeout.before_tool("bash", Map::new()).await,
             Err("beforeTool hook timed out: sleep 5".to_owned())
         );
+    }
+
+    /// The hook has exited, but what it started still holds its output.
+    #[tokio::test]
+    async fn the_time_limit_covers_output_held_by_what_a_hook_started() {
+        let held = || HookConfig {
+            timeout_ms: 200,
+            ..hook("echo context; sleep 30 & echo $! >> children", None)
+        };
+        let (runner, warnings, dir) = runner(HooksConfig {
+            session_start: vec![held()],
+            before_tool: vec![held()],
+            after_tool: vec![held()],
+            ..HooksConfig::default()
+        });
+        let within = |started: std::time::Instant| {
+            assert!(started.elapsed() < Duration::from_secs(5), "not ended");
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(runner.collect(HookName::SessionStart, Map::new()).await, "");
+        within(started);
+        let started = std::time::Instant::now();
+        assert!(
+            runner
+                .before_tool("bash", Map::new())
+                .await
+                .unwrap_err()
+                .starts_with("beforeTool hook timed out")
+        );
+        within(started);
+        let started = std::time::Instant::now();
+        let after = runner.run(HookName::AfterTool, Map::new(), None).await;
+        within(started);
+        assert!(after[0].timed_out && !after[0].succeeded());
+        assert_eq!(warnings.borrow().len(), 2);
+        // The hooks' process groups ended with them.
+        let children = std::fs::read_to_string(dir.path().join("children")).unwrap();
+        for pid in children.lines() {
+            let pid = nix::unistd::Pid::from_raw(pid.parse().unwrap());
+            for _ in 0..200 {
+                if nix::sys::signal::kill(pid, None).is_err() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(nix::sys::signal::kill(pid, None).is_err(), "still running");
+        }
     }
 
     fn runner_with_before(

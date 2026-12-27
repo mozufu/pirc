@@ -4010,7 +4010,7 @@ impl Agent {
                 .run(HookName::AfterTool, data, Some(&name))
                 .await
                 .into_iter()
-                .filter(|item| item.exit_code == Some(0) && !js_trim(&item.stdout).is_empty())
+                .filter(|item| item.succeeded() && !js_trim(&item.stdout).is_empty())
                 .map(|item| js_trim(&item.stdout).to_owned())
                 .collect();
             if !printed.is_empty() {
