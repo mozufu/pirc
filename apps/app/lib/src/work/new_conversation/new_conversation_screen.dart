@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -27,10 +28,7 @@ import '../composer/model_sheet.dart';
 import '../composer/composer_controller.dart' show updateDrainingError;
 import 'first_send_controller.dart';
 
-/// The `open` value of the Work tab that shows a new conversation draft.
-const newConversationKey = 'new';
-
-const _draftKey = '${PrefKeys.draftPrefix}new';
+export 'first_send_controller.dart' show newConversationKey;
 
 /// A workspace the sheet offers, with why it cannot be picked.
 class WorkspaceChoice {
@@ -120,9 +118,15 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       final first = ref.read(firstSendProvider);
       // The saved draft is the newer one: it may have been changed since the
       // message the journal holds.
+      // A message still on its way shows where it was typed, also on a shared
+      // computer, which stores no draft.
+      final locked =
+          first.phase == FirstSendPhase.sending ||
+          first.phase == FirstSendPhase.uncertain ||
+          first.phase == FirstSendPhase.refused;
       final text =
-          ref.read(draftStorageProvider).read(_draftKey) ??
-          (first.phase != FirstSendPhase.idle ? first.message : '');
+          ref.read(draftStorageProvider).read(newConversationDraftKey) ??
+          (locked ? first.message : '');
       initial = TextEditingValue(
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
@@ -141,6 +145,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (thinking is String) _thinking = thinking;
     _text.addListener(_rememberText);
     _drafts.addListener(_onDraftsCleared);
+    // A send that finished while this page was closed: its draft is gone, and
+    // this is a new conversation again.
+    if (ref.read(firstSendProvider).phase == FirstSendPhase.done) {
+      scheduleMicrotask(() {
+        if (mounted) ref.read(firstSendProvider.notifier).reset();
+      });
+    }
   }
 
   void _rememberText() {
@@ -314,7 +325,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   void _saveDraft(String text) {
     if (!mounted) return;
-    ref.read(draftStorageProvider).write(_draftKey, text);
+    ref.read(draftStorageProvider).write(newConversationDraftKey, text);
     setState(() {});
   }
 
@@ -412,10 +423,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     final first = ref.watch(firstSendProvider);
     ref.listen(firstSendProvider, (_, next) {
       if (next.phase == FirstSendPhase.done && next.sessionId != null) {
-        if (!next.draftKept) {
-          ref.read(draftStorageProvider).remove(_draftKey);
-          _drafts.remove(newConversationKey);
-        }
         ref.read(firstSendProvider.notifier).reset();
         context.go(
           Uri(

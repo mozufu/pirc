@@ -1,0 +1,124 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/first_send.dart';
+import 'support/harness.dart';
+
+/// A Gateway that holds the dispatch of the first message until [release].
+(FakeGateway, FakeSubmissions, Completer<void> release) _gateway() {
+  final release = Completer<void>();
+  final gateway = FakeGateway();
+  gateway.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+  gateway.routes.add((request) async {
+    if (request.path.endsWith('/dispatch')) await release.future;
+    return null;
+  });
+  return (gateway, FakeSubmissions(gateway), release);
+}
+
+/// A second of frames, without waiting for the progress indicator to end.
+Future<void> _frames(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Sends "First" on a phone and goes back to the list while it is on its way.
+Future<void> _sendAndLeave(WidgetTester tester, FakeGateway gateway) async {
+  await pumpApp(
+    tester,
+    gateway: gateway,
+    width: 400,
+    location: '/work?open=new',
+    reduceMotion: true,
+  );
+  await pickWorkspace(tester);
+  await tester.enterText(newConversationField, 'First');
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Send'));
+  await tester.pump();
+  await tester.tap(find.byTooltip('Back'));
+  await _frames(tester);
+  expect(newConversationField, findsNothing);
+}
+
+Future<void> _openNew(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('New conversation'));
+  await tester.pumpAndSettle();
+}
+
+String _fieldText(WidgetTester tester) =>
+    tester.widget<TextField>(newConversationField).controller!.text;
+
+Future<String?> _storedDraft() async =>
+    (await SharedPreferences.getInstance()).getString(
+      '${PrefKeys.draftPrefix}new',
+    );
+
+void main() {
+  appTest('leaving during the send: the accepted message is no longer a draft', (
+    tester,
+  ) async {
+    final (gateway, submissions, release) = _gateway();
+    await _sendAndLeave(tester, gateway);
+
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(submissions.delivered, ['First']);
+    expect(await _storedDraft(), isNull);
+
+    await _openNew(tester);
+    expect(_fieldText(tester), isEmpty);
+    expect(find.text('Sending…'), findsNothing);
+  });
+
+  appTest('while the send is undecided the page shows it as being sent', (
+    tester,
+  ) async {
+    final (gateway, _, release) = _gateway();
+    await _sendAndLeave(tester, gateway);
+
+    await tester.tap(find.byTooltip('New conversation'));
+    await _frames(tester);
+    expect(find.text('Sending…'), findsOneWidget);
+    expect(_fieldText(tester), 'First');
+    release.complete();
+    await tester.pumpAndSettle();
+  });
+
+  appTest('a restart during the send: the draft goes once it is accepted', (
+    tester,
+  ) async {
+    final (gateway, submissions, release) = _gateway();
+    await _sendAndLeave(tester, gateway);
+    final prefs = await SharedPreferences.getInstance();
+    final saved = Saved(
+      prefs: {
+        for (final key in prefs.getKeys()) key: prefs.get(key)!,
+      },
+    );
+    await disposeApp(tester);
+    // The Gateway got the message; the app never read its answer.
+    release.complete();
+    await tester.pump();
+    expect(submissions.delivered, ['First']);
+
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 400,
+      location: '/work?open=new',
+      reduceMotion: true,
+      saved: saved,
+    );
+    expect(await _storedDraft(), isNull);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await _openNew(tester);
+    expect(_fieldText(tester), isEmpty);
+  });
+}

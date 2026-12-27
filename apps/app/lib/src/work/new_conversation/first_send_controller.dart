@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../cache/snapshot_reads.dart';
+import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
+import '../../connection/storage.dart';
 import '../../diagnostics/shown_error.dart';
 import '../client_names.dart';
 import '../composer/composer_controller.dart' show updateDrainingError;
@@ -100,6 +102,12 @@ FirstSendPhase phaseOf(Preparation preparation) => switch (preparation.state) {
   _ => FirstSendPhase.notSent,
 };
 
+/// The `open` value of the Work tab that shows a new conversation draft.
+const newConversationKey = 'new';
+
+/// Where the new conversation draft's text is kept.
+const newConversationDraftKey = '${PrefKeys.draftPrefix}$newConversationKey';
+
 final firstSendProvider = NotifierProvider<FirstSendController, FirstSendState>(
   FirstSendController.new,
 );
@@ -121,6 +129,11 @@ class FirstSendController extends Notifier<FirstSendState> {
       if (previous == null || previous == next) return;
       _epoch++;
       state = const FirstSendState();
+    });
+    // The app may connect only after this is built: an open operation is
+    // asked about then.
+    ref.listen(apiProvider, (_, api) {
+      if (api != null && state.phase == FirstSendPhase.uncertain) checkStatus();
     });
     final raw = _storage.firstSendJournal;
     if (raw == null) return const FirstSendState();
@@ -151,6 +164,7 @@ class FirstSendController extends Notifier<FirstSendState> {
   void _journal(FirstSendState next) {
     if (!ref.mounted) return;
     state = next;
+    if (next.phase == FirstSendPhase.done) _clearDraft(next);
     if (next.operationId == null ||
         next.phase == FirstSendPhase.done ||
         next.phase == FirstSendPhase.idle) {
@@ -158,6 +172,20 @@ class FirstSendController extends Notifier<FirstSendState> {
     } else {
       _storage.writeFirstSendJournal(jsonEncode(next.toJson()));
     }
+  }
+
+  /// The accepted message is no longer a draft, whatever page is open. A
+  /// draft changed since that message stays.
+  void _clearDraft(FirstSendState accepted) {
+    if (accepted.draftKept) return;
+    final drafts = ref.read(composerDraftsProvider);
+    final draft =
+        drafts.text(newConversationKey)?.text ??
+        _storage.read(newConversationDraftKey) ??
+        '';
+    if (draft.isNotEmpty && draft.trim() != accepted.message) return;
+    _storage.remove(newConversationDraftKey);
+    drafts.remove(newConversationKey);
   }
 
   /// [preparation] as the state of the operation [earlier] describes.
