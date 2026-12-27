@@ -1631,6 +1631,9 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
             Some(External::Antigravity) => Some(crate::antigravity::starting().await),
             _ => None,
         };
+        if external.is_none() {
+            make_project_dir(&root);
+        }
         let launch = match external {
             Some(External::ClaudeCode) => Some(Launch::Claude(crate::claude_code::launch(
                 node,
@@ -1921,6 +1924,16 @@ fn image_contents(
     Ok((!images.is_empty()).then_some(images))
 }
 
+/// The session root's `.pirc`, before its sandbox exists. Where the folder is
+/// missing the sandbox puts a read-only stand-in over its name for as long as
+/// the agent runs, and a file attached to a later message could not be copied
+/// into `.pirc/uploads`. A link or a file of that name is left as it is.
+fn make_project_dir(root: &Path) {
+    if root.is_dir() {
+        let _ = crate::private_dir::open_dir(root, &[".pirc"]);
+    }
+}
+
 /// `fileAttachments`: non-image uploads are not sent to the model: each is
 /// copied into the session's workspace (under `.pirc/uploads`, already an
 /// allowed root for the agent's file tools), and the prompt points at it.
@@ -1988,6 +2001,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn the_project_folder_is_made_only_inside_an_existing_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        make_project_dir(&root);
+        assert!(!root.exists());
+
+        std::fs::create_dir(&root).unwrap();
+        make_project_dir(&root);
+        assert!(root.join(".pirc").is_dir());
+
+        std::fs::remove_dir(root.join(".pirc")).unwrap();
+        std::fs::write(root.join(".pirc"), "kept").unwrap();
+        make_project_dir(&root);
+        assert_eq!(std::fs::read_to_string(root.join(".pirc")).unwrap(), "kept");
+    }
 
     #[tokio::test]
     async fn first_send_uploads_are_session_bound_while_legacy_scope_is_preserved() {
