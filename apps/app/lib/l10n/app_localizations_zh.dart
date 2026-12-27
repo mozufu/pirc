@@ -2777,6 +2777,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get projectRemove => '移除專案…';
 
   @override
+  String get projectStillLoading => '正在等待專案載入。';
+
+  @override
   String projectRemoveTitle(String name) {
     return '移除 $name？';
   }
@@ -6309,6 +6312,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get calendarActionUnknown => '不確定變更是否送達 Gateway。請確認行事曆；沒有再次送出。';
+
+  @override
+  String get needsGateway => '尚未連上 Gateway，這個動作需要連線。';
+
+  @override
+  String get calendarStillLoading => '正在等待行事曆載入。';
+
+  @override
+  String get calendarAlreadySaved => '先前儲存的內容已經在行事曆中。請關閉表單，再編輯該活動。';
 
   @override
   String get memoryChangeFailed => '記憶變更沒有完成。已顯示目前的項目；請檢查後再試。';

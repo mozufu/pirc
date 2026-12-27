@@ -2932,6 +2932,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get projectRemove => 'Remove project…';
 
   @override
+  String get projectStillLoading => 'Waiting for the project to load.';
+
+  @override
   String projectRemoveTitle(String name) {
     return 'Remove $name?';
   }
@@ -6680,6 +6683,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get calendarActionUnknown =>
       'Not sure the change reached the Gateway. Check the calendar; it was not sent again.';
+
+  @override
+  String get needsGateway =>
+      'Not connected to the Gateway. This needs a connection.';
+
+  @override
+  String get calendarStillLoading => 'Waiting for the calendar to load.';
+
+  @override
+  String get calendarAlreadySaved =>
+      'What you saved first is already in the calendar. Close this form and edit the event.';
 
   @override
   String get memoryChangeFailed =>

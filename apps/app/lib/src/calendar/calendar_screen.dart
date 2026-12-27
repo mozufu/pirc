@@ -54,53 +54,94 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   /// Starts a new personal event at [day] (and [hour], from a long press);
-  /// only Save creates it. A failure stays on the still-mounted page.
+  /// only Save creates it.
   Future<void> _newEvent(DateTime day, {int? hour, int? endHour}) async {
     if (!mounted || _actionBlocked) return;
+    final block = ref.read(calendarBlockProvider);
+    if (block != null) {
+      setState(
+        () => _failure = CalendarActionFailure(
+          message: _blockText(AppLocalizations.of(context), block),
+          unknown: false,
+        ),
+      );
+      return;
+    }
     final start = DateTime(day.year, day.month, day.day, hour ?? 9);
     // A drag gives the end; 24 is the next midnight.
     final end = endHour != null && hour != null && endHour > hour
         ? DateTime(day.year, day.month, day.day, endHour)
         : start.add(const Duration(hours: 1));
     final timezone = ref.read(calendarZoneProvider).name;
-    final change = await showDialog<EventChange>(
-      context: context,
-      builder: (_) => EventForm(
+    // One key for this form, so that saving again after a lost answer makes
+    // no second event.
+    final key = randomId();
+    CalendarActionFailure? unknown;
+    await _showForm(
+      () => unknown,
+      EventForm(
         timezone: timezone,
         initial: {
           'start': '${dateText(start)}T${timeText(start)}',
           'end': '${dateText(end)}T${timeText(end)}',
         },
+        onSubmit: (form, change) async {
+          var failure = await formAction(
+            context,
+            (api) => api.createEvent(key, change.after),
+            ref,
+          );
+          if (failure != null) {
+            if (failure.unknown) unknown = failure;
+            if (failure.code == 'idempotency_conflict' && mounted) {
+              failure = CalendarActionFailure(
+                message: AppLocalizations.of(context).calendarAlreadySaved,
+                unknown: false,
+              );
+            }
+          }
+          return (saved: failure == null, failure: failure);
+        },
       ),
     );
-    if (change == null || !mounted || _actionBlocked) return;
-    _clearFailure();
-    final failure = await calendarAction(
-      context,
-      (api) => api.createEvent(randomId(), change.after),
-      ref,
-    );
-    if (!mounted) return;
-    ref.invalidate(calendarItemsProvider);
-    if (failure != null) setState(() => _failure = failure);
   }
 
   Future<void> _newTask() async {
     if (!mounted || _actionBlocked) return;
-    final body = await showDialog<Map<String, Object?>>(
-      context: context,
-      builder: (_) => TaskForm(timezone: ref.read(calendarZoneProvider).name),
+    CalendarActionFailure? unknown;
+    await _showForm(
+      () => unknown,
+      TaskForm(
+        timezone: ref.read(calendarZoneProvider).name,
+        onSubmit: (body) async {
+          final failure = await formAction(
+            context,
+            (api) => api.createSchedule(body),
+            ref,
+          );
+          if (failure?.unknown ?? false) unknown = failure;
+          return (saved: failure == null, failure: failure);
+        },
+      ),
     );
-    if (body == null || !mounted || _actionBlocked) return;
+  }
+
+  /// Shows [form] until it has saved or the user leaves it, then reads the
+  /// calendar again. A form left with an [unknown] outcome leaves its notice
+  /// on the page.
+  Future<void> _showForm(
+    CalendarActionFailure? Function() unknown,
+    Widget form,
+  ) async {
     _clearFailure();
-    final failure = await calendarAction(
-      context,
-      (api) => api.createSchedule(body),
-      ref,
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => form,
     );
     if (!mounted) return;
     ref.invalidate(calendarItemsProvider);
-    if (failure != null) setState(() => _failure = failure);
+    if (saved != true) setState(() => _failure = unknown());
   }
 
   /// Only reads the calendar again; never repeats the failed write. The
@@ -142,6 +183,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final moves = ref.read(calendarPositionProvider.notifier);
     final items = ref.watch(calendarItemsProvider);
     final zone = ref.watch(calendarZoneProvider);
+    final block = ref.watch(calendarBlockProvider);
+    final blockReason = block == null ? null : _blockText(l10n, block);
     final (rangeFrom, rangeTo) = viewRange(position);
     final rangeKey =
         '${zone.epoch(rangeFrom)}:${zone.epoch(rangeTo)}:${zone.name}';
@@ -162,8 +205,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             icon: LucideIcons.plus,
             enabled: !_actionBlocked,
             items: [
-              PircSelectOption(value: 'event', label: l10n.eventNew),
-              PircSelectOption(value: 'task', label: l10n.taskNew),
+              for (final (value, label) in [
+                ('event', l10n.eventNew),
+                ('task', l10n.taskNew),
+              ])
+                PircSelectOption(
+                  value: value,
+                  label: label,
+                  enabled: blockReason == null,
+                  subtitle: blockReason,
+                ),
             ],
             onSelected: (what) =>
                 what == 'event' ? _newEvent(position.anchor) : _newTask(),
@@ -395,6 +446,12 @@ class _ItemRow extends ConsumerWidget {
     );
   }
 }
+
+String _blockText(AppLocalizations l10n, CalendarBlock block) =>
+    switch (block) {
+      CalendarBlock.offline => l10n.needsGateway,
+      CalendarBlock.loading => l10n.calendarStillLoading,
+    };
 
 String _stateLabel(AppLocalizations l10n, String? state) => switch (state) {
   'missed' => l10n.taskMissed,

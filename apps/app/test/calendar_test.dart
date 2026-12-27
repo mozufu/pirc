@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
@@ -12,6 +13,7 @@ import 'package:pirc_app/src/calendar/calendar_edit.dart';
 import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
+import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -188,6 +190,17 @@ Map<String, Object?> _fourthDay({String? moved}) => {
 
 String _field(WidgetTester tester, String key) =>
     tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
+
+/// The Gateway stops answering and the app reconnects in vain.
+Future<void> _goOffline(WidgetTester tester, FakeGateway g) async {
+  g.sendError = const TransportException('gone');
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(CalendarScreen)),
+  );
+  unawaited(container.read(connectionProvider.notifier).start());
+  await tester.pumpAndSettle();
+  expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+}
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
@@ -980,7 +993,7 @@ void main() {
     semantics.dispose();
   });
 
-  appTest('a refused new event stays on the calendar and reads it again', (
+  appTest('a refused new event keeps the form, its text and the reason', (
     tester,
   ) async {
     final g = await _calendar(tester);
@@ -990,12 +1003,212 @@ void main() {
     await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
     await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
     await _tap(tester, find.text('Save'));
-    expect(find.byKey(const ValueKey('calendar-action-error')), findsOneWidget);
+    expect(find.byKey(const ValueKey('event-form')), findsOneWidget);
     expect(find.text('That did not work: Bad event'), findsOneWidget);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(_field(tester, 'event-title'), 'Lunch');
     expect(g.sent('POST', '/api/calendar/events'), hasLength(1));
+    await _tap(tester, find.byKey(const ValueKey('event-cancel')));
+    // A known refusal leaves nothing to check on the page.
+    expect(find.byKey(const ValueKey('calendar-action-error')), findsNothing);
     expect(g.sent('GET', '/api/calendar').length, greaterThan(1));
+  });
+
+  appTest('saving again after a lost answer makes no second event', (
+    tester,
+  ) async {
+    final g = await _calendar(tester);
+    var lost = true;
+    g.json['POST /api/calendar/events'] = (_) {
+      if (lost) throw const TransportException('response lost');
+      return {
+        'event': {'id': 'e9'},
+      };
+    };
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+    await _tap(tester, find.text('Save'));
+    expect(find.byKey(const ValueKey('event-form')), findsOneWidget);
+    lost = false;
+    await _tap(tester, find.text('Save'));
+    expect(find.byKey(const ValueKey('event-form')), findsNothing);
+    final keys = [
+      for (final post in g.sent('POST', '/api/calendar/events'))
+        (post.json! as Map)['idempotencyKey'],
+    ];
+    expect(keys, hasLength(2));
+    expect(keys.toSet(), hasLength(1));
+  });
+
+  appTest('a conflicting edit keeps the text and saves on the latest', (
+    tester,
+  ) async {
+    final g = await _calendar(
+      tester,
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    var revision = 3;
+    g.json['GET /api/calendar/events/e1'] = (_) => {
+      'event': {..._event()['event']! as Map, 'revision': revision},
+    };
+    g.json['PATCH /api/calendar/events/e1'] = (r) {
+      if ((r.json! as Map)['revision'] != revision) {
+        return apiError(409, 'calendar_conflict', 'Changed');
+      }
+      return {
+        'event': {'id': 'e1'},
+      };
+    };
+    await _tap(tester, find.text('Edit'));
+    revision = 4;
+    await tester.enterText(find.byKey(const Key('event-title')), 'Renamed');
+    await _tap(tester, find.text('Save'));
+    expect(find.byKey(const ValueKey('event-form')), findsOneWidget);
+    expect(_field(tester, 'event-title'), 'Renamed');
+    expect(
+      find.text(
+        'The calendar changed elsewhere. The latest calendar is shown; try '
+        'again.',
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Save'));
+    expect(find.byKey(const ValueKey('event-form')), findsNothing);
+    expect(
+      (g.sent('PATCH', '/api/calendar/events/e1').last.json!
+          as Map)['revision'],
+      4,
+    );
+  });
+
+  appTest('an all-day event is one full day, its last day included', (
+    tester,
+  ) async {
+    final g = await _calendar(tester);
+    g.json['POST /api/calendar/events'] = (_) => {
+      'event': {'id': 'e9'},
+    };
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Holiday');
+    await _tap(tester, find.byKey(const ValueKey('event-all-day')));
+    expect(_field(tester, 'event-end-date'), '2026-11-25');
+    await _tap(tester, find.text('Save'));
+    final event =
+        (g.sent('POST', '/api/calendar/events').single.json! as Map)['event']
+            as Map;
+    expect((event['start'], event['end']), ('2026-11-25', '2026-11-26'));
+  });
+
+  appTest('an all-day event is edited with its last day', (tester) async {
+    await _calendar(
+      tester,
+      items: [
+        {
+          ..._allDay,
+          'start': '2026-11-26',
+          'end': '2026-11-29',
+          'event': {
+            'id': 'e2',
+            'title': 'Holiday',
+            'start': '2026-11-26',
+            'end': '2026-11-29',
+            'allDay': true,
+          },
+        },
+      ],
+      location: '/calendar?open=event:e2:2026-11-26',
+    ).then((g) {
+      g.json['GET /api/calendar/events/e2'] = (_) => {
+        'event': {'id': 'e2', 'title': 'Holiday', 'allDay': true},
+      };
+    });
+    await _tap(tester, find.text('Edit'));
+    expect(_field(tester, 'event-end-date'), '2026-11-28');
+  });
+
+  appTest('a new task whose answer was lost is not sent again', (tester) async {
+    final g = await _calendar(tester);
+    g.json['POST /api/schedules'] = (_) =>
+        throw const TransportException('response lost');
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New agent task'));
+    await tester.enterText(find.byKey(const Key('task-prompt')), 'Run tests');
+    await _tap(tester, find.byKey(const Key('task-target')));
+    await _tap(tester, find.textContaining('pirc ·').last);
+    await _tap(tester, find.byKey(const Key('task-save')));
+    expect(find.byKey(const ValueKey('task-form')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('task-save')));
+    expect(g.sent('POST', '/api/schedules'), hasLength(1));
+    await _tap(tester, find.byKey(const ValueKey('task-cancel')));
     expect(find.byKey(const ValueKey('calendar-action-check')), findsOneWidget);
+  });
+
+  appTest('before the calendar has loaded, nothing is offered to change', (
+    tester,
+  ) async {
+    final pending = Completer<ApiResponse?>();
+    await _calendar(
+      tester,
+      calendarResponse: (_) => pending.future,
+      settle: false,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byTooltip('New'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final menu = find.byKey(_menuKey);
+    expect(menu, findsOneWidget);
+    expect(find.text('Waiting for the calendar to load.'), findsNWidgets(2));
+    pending.complete(reply(200, {'items': <Object?>[], 'nextCursor': null}));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+  });
+
+  appTest('offline, the buttons of an event are off and say why', (
+    tester,
+  ) async {
+    final g = await _calendar(
+      tester,
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    await _goOffline(tester, g);
+    expect(
+      find.text('Not connected to the Gateway. This needs a connection.'),
+      findsOneWidget,
+    );
+    for (final label in ['Edit', 'Delete']) {
+      expect(
+        tester
+            .widget<ButtonStyleButton>(
+              find.ancestor(
+                of: find.text(label),
+                matching: find.bySubtype<ButtonStyleButton>(),
+              ),
+            )
+            .enabled,
+        isFalse,
+        reason: label,
+      );
+    }
+  });
+
+  appTest('a form saved while offline keeps its text and says why', (
+    tester,
+  ) async {
+    final g = await _calendar(tester);
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+    await _goOffline(tester, g);
+    await _tap(tester, find.text('Save'));
+    expect(_field(tester, 'event-title'), 'Lunch');
+    expect(
+      find.text('Not connected to the Gateway. This needs a connection.'),
+      findsOneWidget,
+    );
+    expect(g.sent('POST', '/api/calendar/events'), isEmpty);
   });
 
   appTest(
@@ -1008,6 +1221,7 @@ void main() {
       await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
       await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
       await _tap(tester, find.text('Save'));
+      await _tap(tester, find.byKey(const ValueKey('event-cancel')));
       expect(
         find.byKey(const ValueKey('calendar-action-error')),
         findsOneWidget,
@@ -1087,6 +1301,7 @@ void main() {
       await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
       await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
       await _tap(tester, find.text('Save'));
+      await _tap(tester, find.byKey(const ValueKey('event-cancel')));
       expect(
         find.byKey(const ValueKey('calendar-action-error')),
         findsOneWidget,
@@ -1272,8 +1487,9 @@ void main() {
     await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
     await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
     await _tap(tester, find.text('Save'));
-    expect(find.byKey(const ValueKey('calendar-action-error')), findsOneWidget);
     expect(calls, isEmpty);
+    await _tap(tester, find.byKey(const ValueKey('event-cancel')));
+    expect(find.byKey(const ValueKey('calendar-action-error')), findsOneWidget);
   });
 
   appTest(

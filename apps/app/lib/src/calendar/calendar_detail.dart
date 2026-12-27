@@ -89,7 +89,13 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
     final blocked = _blocked;
     void close() => context.go('/calendar');
     final content = item == null
-        ? Center(child: Text(l10n.calendarItemGone))
+        ? Center(
+            child: Text(
+              ref.watch(calendarItemsProvider).hasValue
+                  ? l10n.calendarItemGone
+                  : l10n.calendarStillLoading,
+            ),
+          )
         : item.isEvent
         ? _EventDetail(
             item: item,
@@ -100,7 +106,7 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
         : _SkipAsker(
             item: item,
             ask: widget.askSkip && item.missed,
-            blocked: blocked,
+            blocked: blocked || ref.watch(calendarBlockProvider) != null,
             onFailure: _showFailure,
             child: _TaskDetail(
               item: item,
@@ -159,40 +165,86 @@ class _EventDetail extends ConsumerWidget {
 
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
     if (blocked || !context.mounted) return;
-    final api = CalendarApi(ref.read(apiProvider)!);
     // The item holds this occurrence; the series comes from the event.
-    final event = await api.event(item.sourceId);
-    if (!context.mounted) return;
-    final occurrence = item.event == null ? event : item.occurrenceEvent;
-    final change = await showDialog<EventChange>(
-      context: context,
-      builder: (_) => EventForm(
-        timezone: '${event['timezone'] ?? ref.read(calendarZoneProvider).name}',
-        initial: {...occurrence, 'recurrence': event['recurrence']},
-      ),
-    );
-    if (change == null || !context.mounted) return;
-    final scope = event['recurrence'] == null
-        ? 'series'
-        : await askRepeatScope(context);
-    if (scope == null || !context.mounted) return;
-    final spec = _edited(event, occurrence, change, scope);
-    onFailure(null);
-    final failure = await calendarAction(
+    var event = <String, Object?>{};
+    final read = await calendarAction(
       context,
-      (api) => api.updateEvent(
-        item.sourceId,
-        revision: (event['revision'] as num?)?.toInt() ?? item.revision ?? 0,
-        spec: spec,
-        scope: scope,
-        occurrence: scope == 'series' ? null : item.originalStart,
-      ),
+      (api) async => event = await api.event(item.sourceId),
       ref,
     );
     if (!context.mounted) return;
+    if (read != null) return onFailure(read);
+    final occurrence = item.event == null ? event : item.occurrenceEvent;
+    var conflicted = false;
+    var sent = <String, Object?>{};
+    CalendarActionFailure? unknown;
+    onFailure(null);
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EventForm(
+        timezone: '${event['timezone'] ?? ref.read(calendarZoneProvider).name}',
+        initial: {...occurrence, 'recurrence': event['recurrence']},
+        onSubmit: (form, change) async {
+          final scope = event['recurrence'] == null
+              ? 'series'
+              : await askRepeatScope(form);
+          if (scope == null || !context.mounted) {
+            return (saved: false, failure: null);
+          }
+          // After a conflict the change goes on top of the latest version,
+          // when the user saves again.
+          if (conflicted) {
+            final failure = await formAction(
+              context,
+              (api) async => event = await api.event(item.sourceId),
+              ref,
+            );
+            if (failure != null || !context.mounted) {
+              return (saved: false, failure: failure);
+            }
+            conflicted = false;
+            // A lost answer may have been a success: the latest version
+            // then holds what was sent.
+            if (unknown != null && _holds(event, sent)) {
+              return (saved: true, failure: null);
+            }
+          }
+          sent = _edited(event, occurrence, change, scope);
+          final failure = await formAction(
+            context,
+            (api) => api.updateEvent(
+              item.sourceId,
+              revision:
+                  (event['revision'] as num?)?.toInt() ?? item.revision ?? 0,
+              spec: sent,
+              scope: scope,
+              occurrence: scope == 'series' ? null : item.originalStart,
+            ),
+            ref,
+          );
+          if (failure?.unknown ?? false) unknown = failure;
+          conflicted = failure?.conflict ?? false;
+          return (saved: failure == null, failure: failure);
+        },
+      ),
+    );
+    if (!context.mounted) return;
     ref.invalidate(calendarItemsProvider);
-    onFailure(failure);
+    onFailure(saved == true ? null : unknown);
   }
+
+  /// Whether the series [event] already has the content of [sent].
+  static bool _holds(Map<String, Object?> event, Map<String, Object?> sent) => [
+    'title',
+    'description',
+    'location',
+    'start',
+    'end',
+    'timezone',
+    'allDay',
+    'reminderMinutes',
+  ].every((field) => '${event[field]}' == '${sent[field]}');
 
   /// Only what the user changed, on top of what [scope] edits: the series,
   /// the series from this occurrence on, or this occurrence alone.
@@ -214,10 +266,14 @@ class _EventDetail extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     if (blocked || !context.mounted) return;
     final l10n = AppLocalizations.of(context);
-    final event = await CalendarApi(
-      ref.read(apiProvider)!,
-    ).event(item.sourceId);
+    var event = <String, Object?>{};
+    final read = await calendarAction(
+      context,
+      (api) async => event = await api.event(item.sourceId),
+      ref,
+    );
     if (!context.mounted) return;
+    if (read != null) return onFailure(read);
     String? scope;
     if (event['recurrence'] != null) {
       scope = await askRepeatScope(context);
@@ -258,6 +314,8 @@ class _EventDetail extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final event = item.event ?? const {};
+    final block = ref.watch(calendarBlockProvider);
+    final off = blocked || block != null;
     final time = item.allDay
         ? l10n.eventAllDay
         : '${DateFormat.MMMEd(locale).add_Hm().format(item.start)} – '
@@ -281,20 +339,42 @@ class _EventDetail extends ConsumerWidget {
             padding: const EdgeInsets.all(16),
             child: Text('${event['description']}'),
           ),
+        if (block != null) _BlockReason(block),
         Wrap(
           spacing: 8,
           children: [
             FilledButton.tonal(
-              onPressed: blocked ? null : () => _edit(context, ref),
+              onPressed: off ? null : () => _edit(context, ref),
               child: Text(l10n.eventEdit),
             ),
             TextButton(
-              onPressed: blocked ? null : () => _delete(context, ref),
+              onPressed: off ? null : () => _delete(context, ref),
               child: Text(l10n.delete),
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Why the buttons below it are off.
+class _BlockReason extends StatelessWidget {
+  const _BlockReason(this.block);
+  final CalendarBlock block;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+      child: PircInlineNotice(
+        tone: PircInlineNoticeTone.warning,
+        text: switch (block) {
+          CalendarBlock.offline => l10n.needsGateway,
+          CalendarBlock.loading => l10n.calendarStillLoading,
+        },
+      ),
     );
   }
 }
@@ -322,12 +402,24 @@ class _SkipAsker extends ConsumerStatefulWidget {
 }
 
 class _SkipAskerState extends ConsumerState<_SkipAsker> {
+  var _asked = false;
+
   @override
   void initState() {
     super.initState();
-    if (widget.ask) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
-    }
+    _askWhenPossible();
+  }
+
+  @override
+  void didUpdateWidget(_SkipAsker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _askWhenPossible();
+  }
+
+  void _askWhenPossible() {
+    if (_asked || !widget.ask || widget.blocked) return;
+    _asked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
   }
 
   Future<void> _ask() async {
@@ -389,6 +481,8 @@ class _TaskDetail extends ConsumerWidget {
     final status = schedule?['status'];
     final gone = value.hasValue && targetGone(schedule);
     final run = item.run;
+    final block = ref.watch(calendarBlockProvider);
+    final off = blocked || block != null;
     Future<CalendarActionFailure?> act(
       Future<Object?> Function(CalendarApi api) action,
     ) async {
@@ -405,6 +499,7 @@ class _TaskDetail extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (block != null) _BlockReason(block),
         if (item.missed) ...[
           // A missed run never runs again without a choice.
           ListTile(
@@ -415,7 +510,7 @@ class _TaskDetail extends ConsumerWidget {
             spacing: 8,
             children: [
               FilledButton(
-                onPressed: blocked
+                onPressed: off
                     ? null
                     : () => act(
                         (api) => api.run(item.sourceId, runId: '${run?['id']}'),
@@ -423,7 +518,7 @@ class _TaskDetail extends ConsumerWidget {
                 child: Text(l10n.taskAllowRun),
               ),
               TextButton(
-                onPressed: blocked
+                onPressed: off
                     ? null
                     : () => act(
                         (api) => api.dismiss(item.sourceId, '${run?['id']}'),
@@ -468,14 +563,14 @@ class _TaskDetail extends ConsumerWidget {
           children: [
             if (!gone && status == 'active')
               FilledButton.tonal(
-                onPressed: blocked
+                onPressed: off
                     ? null
                     : () => act((api) => api.run(item.sourceId)),
                 child: Text(l10n.taskRunNow),
               ),
             if (!gone)
               TextButton(
-                onPressed: blocked
+                onPressed: off
                     ? null
                     : () => act(
                         (api) => api.updateSchedule(item.sourceId, {
@@ -487,30 +582,42 @@ class _TaskDetail extends ConsumerWidget {
                 ),
               ),
             TextButton(
-              onPressed: blocked || !value.hasValue
+              onPressed: off || !value.hasValue
                   ? null
                   : () async {
-                      final body = await showDialog<Map<String, Object?>>(
+                      CalendarActionFailure? unknown;
+                      onFailure(null);
+                      final saved = await showDialog<bool>(
                         context: context,
+                        barrierDismissible: false,
                         builder: (_) => TaskForm(
                           schedule: schedule,
                           timezone: ref.read(calendarZoneProvider).name,
+                          onSubmit: (body) async {
+                            final failure = await formAction(
+                              context,
+                              (api) => api.updateSchedule(item.sourceId, {
+                                ...body,
+                                // A task paused by a gone target resumes
+                                // with a new one.
+                                if (gone) 'status': 'active',
+                              }),
+                              ref,
+                            );
+                            if (failure?.unknown ?? false) unknown = failure;
+                            return (saved: failure == null, failure: failure);
+                          },
                         ),
                       );
-                      if (body == null || !context.mounted) return;
-                      await act(
-                        (api) => api.updateSchedule(item.sourceId, {
-                          ...body,
-                          // A task paused by a gone target resumes with a
-                          // new one.
-                          if (gone) 'status': 'active',
-                        }),
-                      );
+                      if (!context.mounted) return;
+                      ref.invalidate(calendarItemsProvider);
+                      ref.invalidate(schedulesProvider);
+                      onFailure(saved == true ? null : unknown);
                     },
               child: Text(l10n.taskEdit),
             ),
             TextButton(
-              onPressed: blocked
+              onPressed: off
                   ? null
                   : () async {
                       final failure = await act(

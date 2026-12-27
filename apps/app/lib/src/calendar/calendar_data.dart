@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../cache/snapshot_reads.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
@@ -241,6 +242,27 @@ final calendarItemsProvider = FutureProvider<List<CalendarItem>>((ref) async {
     ).items(from: zone.epoch(from), to: zone.epoch(to), timezone: zone.name),
   );
   return [for (final item in items) CalendarItem(item, zone)];
+});
+
+/// Why nothing in the calendar can be changed now; null when it can.
+enum CalendarBlock { offline, loading }
+
+/// The calendar takes changes while the Gateway is reachable and the shown
+/// range is its live answer.
+final calendarBlockProvider = Provider<CalendarBlock?>((ref) {
+  final online = ref.watch(
+    connectionProvider.select((s) => s.phase == ConnectionPhase.online),
+  );
+  if (!online) return CalendarBlock.offline;
+  final (from, to) = ref.watch(calendarPositionProvider.select(viewRange));
+  final zone = ref.watch(calendarZoneProvider);
+  final loaded = ref.watch(calendarItemsProvider.select((v) => v.hasValue));
+  final stale = ref.watch(
+    snapshotStaleProvider(
+      SnapshotKeys.calendar(zone.epoch(from), zone.epoch(to), zone.name),
+    ),
+  );
+  return !loaded || stale ? CalendarBlock.loading : null;
 });
 
 /// Agent tasks, for the task list and forms; read again on

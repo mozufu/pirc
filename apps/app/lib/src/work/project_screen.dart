@@ -101,6 +101,17 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
         ?.where((m) => m['id'] == workspace?.mode)
         .firstOrNull;
     final rules = mode?['project_config'] == true;
+    final online = ref.watch(
+      connectionProvider.select((s) => s.phase == ConnectionPhase.online),
+    );
+    final loaded =
+        workspace != null &&
+        !ref.watch(snapshotStaleProvider(SnapshotKeys.workspaces));
+    final blockReason = !online
+        ? l10n.needsGateway
+        : loaded
+        ? null
+        : l10n.projectStillLoading;
     final connection = ref.watch(
       connectionProvider.select((status) => status.connection),
     );
@@ -137,6 +148,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                   value: 'remove',
                   label: l10n.projectRemove,
                   danger: true,
+                  enabled: blockReason == null,
+                  subtitle: blockReason,
                 ),
               ],
               onSelected: (_) => _remove(workspace),

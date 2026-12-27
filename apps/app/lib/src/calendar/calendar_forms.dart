@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
+import 'calendar_edit.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String dateText(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
@@ -46,20 +47,35 @@ typedef EventChange = ({
   Map<String, Object?> after,
 });
 
-/// A personal event form (D25). Only Save changes the event; [initial] is
-/// the event (edit) or a draft from a long press (new).
-class EventForm extends StatefulWidget {
-  const EventForm({super.key, required this.initial, required this.timezone});
+/// How a form's Save ended: written, left as it was (no scope chosen) when
+/// both are absent, or failed.
+typedef FormResult = ({bool saved, CalendarActionFailure? failure});
 
-  /// A spec: title, start, end, allDay, recurrence, location, description.
+/// Writes what the event form holds. [form] is where to ask further questions.
+typedef EventSubmit =
+    Future<FormResult> Function(BuildContext form, EventChange change);
+
+/// A personal event form (D25). Only Save changes the event; [initial] is
+/// the event (edit) or a draft from a long press (new). The form closes once
+/// the write is confirmed and stays with its content otherwise.
+class EventForm extends StatefulWidget {
+  const EventForm({
+    super.key,
+    required this.initial,
+    required this.timezone,
+    required this.onSubmit,
+  });
+
+  /// A spec as the Gateway takes it; an all-day `end` is exclusive.
   final Map<String, Object?> initial;
+  final EventSubmit onSubmit;
   final String timezone;
 
   @override
   State<EventForm> createState() => _EventFormState();
 }
 
-class _EventFormState extends State<EventForm> {
+class _EventFormState extends State<EventForm> with _SubmitsForm {
   late final _title = TextEditingController(
     text: '${widget.initial['title'] ?? ''}',
   );
@@ -74,13 +90,17 @@ class _EventFormState extends State<EventForm> {
     text: _part(widget.initial['start'], 0),
   );
   late final _startTime = TextEditingController(
-    text: _part(widget.initial['start'], 1),
+    text: _allDay ? '09:00' : _part(widget.initial['start'], 1),
   );
+  // The form shows the last day of an all-day event, the Gateway keeps the
+  // day after it.
   late final _endDate = TextEditingController(
-    text: _part(widget.initial['end'], 0),
+    text: _allDay
+        ? shiftDays(_part(widget.initial['end'], 0), -1)
+        : _part(widget.initial['end'], 0),
   );
   late final _endTime = TextEditingController(
-    text: _part(widget.initial['end'], 1),
+    text: _allDay ? '10:00' : _part(widget.initial['end'], 1),
   );
   late String _repeat =
       ((widget.initial['recurrence'] as Map?)?['frequency'] as String?) ??
@@ -104,7 +124,7 @@ class _EventFormState extends State<EventForm> {
 
   static String _part(Object? value, int index) {
     final parts = '${value ?? ''}'.split('T');
-    return index < parts.length ? parts[index] : (index == 1 ? '09:00' : '');
+    return index < parts.length ? parts[index] : '';
   }
 
   @override
@@ -129,7 +149,9 @@ class _EventFormState extends State<EventForm> {
     'start': _allDay
         ? _startDate.text
         : '${_startDate.text}T${_startTime.text}',
-    'end': _allDay ? _endDate.text : '${_endDate.text}T${_endTime.text}',
+    'end': _allDay
+        ? shiftDays(_endDate.text, 1)
+        : '${_endDate.text}T${_endTime.text}',
     'timezone': widget.timezone,
     'allDay': _allDay,
     'recurrence': _repeat == 'none'
@@ -219,82 +241,134 @@ class _EventFormState extends State<EventForm> {
       timeLabel: l10n.eventTime,
       allDay: _allDay,
     );
-    return PircFormDialog(
-      key: const ValueKey('event-form'),
-      title: widget.initial['title'] == null ? l10n.eventNew : l10n.eventEdit,
-      cancelLabel: l10n.cancel,
-      saveLabel: l10n.save,
-      cancelKey: const ValueKey('event-cancel'),
-      saveKey: const ValueKey('event-save'),
-      onCancel: () => Navigator.pop(context),
-      onSave: () {
-        if (_title.text.trim().isEmpty) return;
-        final invalid = _reminders.any((r) => !r.valid);
-        setState(() => _reminderInvalid = invalid);
-        if (invalid) return;
-        Navigator.pop<EventChange>(context, (before: _before, after: _spec));
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: PircSpacing.stackMd,
-        children: [
-          TextField(
-            key: const Key('event-title'),
-            controller: _title,
-            decoration: InputDecoration(labelText: l10n.eventTitle),
-          ),
-          GroupedSwitchRow(
-            key: const ValueKey('event-all-day'),
-            title: l10n.eventAllDay,
-            value: _allDay,
-            onChanged: (v) => setState(() => _allDay = v),
-          ),
-          whenRow(
-            dateKey: 'event-start-date',
-            dateController: _startDate,
-            dateLabel: l10n.eventStart,
-            timeKey: 'event-start-time',
-            timeController: _startTime,
-          ),
-          whenRow(
-            dateKey: 'event-end-date',
-            dateController: _endDate,
-            dateLabel: l10n.eventEnd,
-            timeKey: 'event-end-time',
-            timeController: _endTime,
-          ),
-          PircSelectFormField<String>(
-            key: const Key('event-repeat'),
-            initialValue: _repeat,
-            label: l10n.eventRepeat,
-            options: [
-              for (final (value, label) in [
-                ('none', l10n.repeatNone),
-                ('daily', l10n.repeatDaily),
-                ('weekly', l10n.repeatWeekly),
-                ('monthly', l10n.repeatMonthly),
-                ('yearly', l10n.repeatYearly),
-              ])
-                PircSelectOption(value: value, label: label),
-            ],
-            onChanged: (v) => setState(() => _repeat = v),
-          ),
-          ..._reminderRows(l10n),
-          TextField(
-            key: const ValueKey('event-location'),
-            controller: _location,
-            decoration: InputDecoration(labelText: l10n.eventLocation),
-          ),
-          TextField(
-            key: const ValueKey('event-notes'),
-            controller: _description,
-            maxLines: 3,
-            decoration: InputDecoration(labelText: l10n.eventNotes),
-          ),
-        ],
+    return PopScope(
+      canPop: !_saving,
+      child: PircFormDialog(
+        key: const ValueKey('event-form'),
+        title: widget.initial['title'] == null ? l10n.eventNew : l10n.eventEdit,
+        cancelLabel: l10n.cancel,
+        saveLabel: l10n.save,
+        cancelKey: const ValueKey('event-cancel'),
+        saveKey: const ValueKey('event-save'),
+        onCancel: _saving ? null : () => Navigator.pop(context, false),
+        onSave: _saving
+            ? null
+            : () {
+                if (_title.text.trim().isEmpty) return;
+                final invalid = _reminders.any((r) => !r.valid);
+                setState(() => _reminderInvalid = invalid);
+                if (invalid) return;
+                _submit(
+                  () =>
+                      widget.onSubmit(context, (before: _before, after: _spec)),
+                );
+              },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: PircSpacing.stackMd,
+          children: [
+            ...failureNotice(context),
+            TextField(
+              key: const Key('event-title'),
+              controller: _title,
+              decoration: InputDecoration(labelText: l10n.eventTitle),
+            ),
+            GroupedSwitchRow(
+              key: const ValueKey('event-all-day'),
+              title: l10n.eventAllDay,
+              value: _allDay,
+              onChanged: (v) => setState(() => _allDay = v),
+            ),
+            whenRow(
+              dateKey: 'event-start-date',
+              dateController: _startDate,
+              dateLabel: l10n.eventStart,
+              timeKey: 'event-start-time',
+              timeController: _startTime,
+            ),
+            whenRow(
+              dateKey: 'event-end-date',
+              dateController: _endDate,
+              dateLabel: l10n.eventEnd,
+              timeKey: 'event-end-time',
+              timeController: _endTime,
+            ),
+            PircSelectFormField<String>(
+              key: const Key('event-repeat'),
+              initialValue: _repeat,
+              label: l10n.eventRepeat,
+              options: [
+                for (final (value, label) in [
+                  ('none', l10n.repeatNone),
+                  ('daily', l10n.repeatDaily),
+                  ('weekly', l10n.repeatWeekly),
+                  ('monthly', l10n.repeatMonthly),
+                  ('yearly', l10n.repeatYearly),
+                ])
+                  PircSelectOption(value: value, label: label),
+              ],
+              onChanged: (v) => setState(() => _repeat = v),
+            ),
+            ..._reminderRows(l10n),
+            TextField(
+              key: const ValueKey('event-location'),
+              controller: _location,
+              decoration: InputDecoration(labelText: l10n.eventLocation),
+            ),
+            TextField(
+              key: const ValueKey('event-notes'),
+              controller: _description,
+              maxLines: 3,
+              decoration: InputDecoration(labelText: l10n.eventNotes),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// A form that writes while it stays open, and closes once that is confirmed.
+mixin _SubmitsForm<T extends StatefulWidget> on State<T> {
+  final _noticeKey = GlobalKey();
+  CalendarActionFailure? _failure;
+  var _saving = false;
+
+  Future<void> _submit(Future<FormResult> Function() write) async {
+    setState(() {
+      _saving = true;
+      _failure = null;
+    });
+    final result = await write();
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _failure = result.failure;
+    });
+    if (result.saved) {
+      // The route refuses to pop while it saves; let it rebuild first.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.pop(context, true);
+      });
+    } else if (result.failure != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final notice = _noticeKey.currentContext;
+        if (notice != null) Scrollable.ensureVisible(notice);
+      });
+    }
+  }
+
+  List<Widget> failureNotice(BuildContext context) => [
+    if (_failure case final failure?)
+      PircInlineNotice(
+        key: _noticeKey,
+        tone: failure.unknown
+            ? PircInlineNoticeTone.warning
+            : PircInlineNoticeTone.danger,
+        text: failure.message,
+        reference: requestReference(context, failure.requestId),
+      ),
+  ];
 }
 
 /// One reminder row: a choice, and the minutes of an own value.
@@ -382,17 +456,25 @@ class _EventWhenRow extends StatelessWidget {
 /// An agent task form (D27): what to do, where, and when. A task whose
 /// target is gone keeps Save disabled until a new target is picked.
 class TaskForm extends ConsumerStatefulWidget {
-  const TaskForm({super.key, this.schedule, required this.timezone});
+  const TaskForm({
+    super.key,
+    this.schedule,
+    required this.timezone,
+    required this.onSubmit,
+  });
 
   /// The task to edit (a `/api/schedules` view), or null for a new one.
   final Map<String, Object?>? schedule;
   final String timezone;
 
+  /// Writes the body of a new task or of an edit.
+  final Future<FormResult> Function(Map<String, Object?> body) onSubmit;
+
   @override
   ConsumerState<TaskForm> createState() => _TaskFormState();
 }
 
-class _TaskFormState extends ConsumerState<TaskForm> {
+class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
   late final _title = TextEditingController(
     text: '${widget.schedule?['title'] ?? ''}',
   );
@@ -430,84 +512,99 @@ class _TaskFormState extends ConsumerState<TaskForm> {
     final l10n = AppLocalizations.of(context);
     final workspaces =
         ref.watch(workspacesProvider).value ?? const <WorkspaceInfo>[];
+    // A new task whose answer was lost may exist: sending it again could make
+    // a second one.
+    final sent = widget.schedule == null && (_failure?.unknown ?? false);
     final canSave =
+        !_saving &&
+        !sent &&
         _workspace != null &&
         _prompt.text.trim().isNotEmpty &&
         (_repeat ? _cron.text.trim().isNotEmpty : _at.text.trim().isNotEmpty);
-    return PircFormDialog(
-      key: const ValueKey('task-form'),
-      title: widget.schedule == null ? l10n.taskNew : l10n.taskEdit,
-      cancelLabel: l10n.cancel,
-      saveLabel: l10n.save,
-      cancelKey: const ValueKey('task-cancel'),
-      saveKey: const Key('task-save'),
-      onCancel: () => Navigator.pop(context),
-      onSave: canSave
-          ? () => Navigator.pop(context, {
-              'workspaceId': _workspace,
-              'prompt': _prompt.text.trim(),
-              if (_title.text.trim().isNotEmpty) 'title': _title.text.trim(),
-              'timezone': widget.timezone,
-              if (_repeat) 'cron': _cron.text.trim() else 'at': _at.text.trim(),
-            })
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: PircSpacing.stackMd,
-        children: [
-          TextField(
-            key: const Key('task-title'),
-            controller: _title,
-            decoration: InputDecoration(labelText: l10n.eventTitle),
-          ),
-          TextField(
-            key: const Key('task-prompt'),
-            controller: _prompt,
-            maxLines: 4,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: l10n.taskPrompt),
-          ),
-          PircSelectFormField<String>(
-            key: const Key('task-target'),
-            initialValue: _workspace,
-            hint: l10n.taskPickTarget,
-            semanticLabel: l10n.taskPickTarget,
-            options: [
-              for (final w in workspaces)
-                PircSelectOption(
-                  value: w.id,
-                  label: '${w.displayName} · ${w.nodeId}',
-                ),
-            ],
-            onChanged: (v) => setState(() => _workspace = v),
-          ),
-          GroupedSwitchRow(
-            key: const ValueKey('task-repeats'),
-            title: l10n.taskRepeats,
-            value: _repeat,
-            onChanged: (v) => setState(() => _repeat = v),
-          ),
-          if (_repeat)
+    return PopScope(
+      canPop: !_saving,
+      child: PircFormDialog(
+        key: const ValueKey('task-form'),
+        title: widget.schedule == null ? l10n.taskNew : l10n.taskEdit,
+        cancelLabel: l10n.cancel,
+        saveLabel: l10n.save,
+        cancelKey: const ValueKey('task-cancel'),
+        saveKey: const Key('task-save'),
+        onCancel: _saving ? null : () => Navigator.pop(context, false),
+        onSave: canSave
+            ? () => _submit(
+                () => widget.onSubmit({
+                  'workspaceId': _workspace,
+                  'prompt': _prompt.text.trim(),
+                  if (_title.text.trim().isNotEmpty)
+                    'title': _title.text.trim(),
+                  'timezone': widget.timezone,
+                  if (_repeat)
+                    'cron': _cron.text.trim()
+                  else
+                    'at': _at.text.trim(),
+                }),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: PircSpacing.stackMd,
+          children: [
+            ...failureNotice(context),
             TextField(
-              key: const Key('task-cron'),
-              controller: _cron,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: l10n.taskCron,
-                helperText: l10n.taskCronHelp,
-              ),
-            )
-          else
-            TextField(
-              key: const Key('task-at'),
-              controller: _at,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: l10n.taskAt,
-                hintText: 'YYYY-MM-DDTHH:mm',
-              ),
+              key: const Key('task-title'),
+              controller: _title,
+              decoration: InputDecoration(labelText: l10n.eventTitle),
             ),
-        ],
+            TextField(
+              key: const Key('task-prompt'),
+              controller: _prompt,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(labelText: l10n.taskPrompt),
+            ),
+            PircSelectFormField<String>(
+              key: const Key('task-target'),
+              initialValue: _workspace,
+              hint: l10n.taskPickTarget,
+              semanticLabel: l10n.taskPickTarget,
+              options: [
+                for (final w in workspaces)
+                  PircSelectOption(
+                    value: w.id,
+                    label: '${w.displayName} · ${w.nodeId}',
+                  ),
+              ],
+              onChanged: (v) => setState(() => _workspace = v),
+            ),
+            GroupedSwitchRow(
+              key: const ValueKey('task-repeats'),
+              title: l10n.taskRepeats,
+              value: _repeat,
+              onChanged: (v) => setState(() => _repeat = v),
+            ),
+            if (_repeat)
+              TextField(
+                key: const Key('task-cron'),
+                controller: _cron,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: l10n.taskCron,
+                  helperText: l10n.taskCronHelp,
+                ),
+              )
+            else
+              TextField(
+                key: const Key('task-at'),
+                controller: _at,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: l10n.taskAt,
+                  hintText: 'YYYY-MM-DDTHH:mm',
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -522,10 +619,12 @@ class CalendarActionFailure {
     required this.message,
     required this.unknown,
     this.conflict = false,
+    this.code,
     this.requestId,
   });
 
   final String message;
+  final String? code;
   final String? requestId;
   final bool unknown;
   final bool conflict;
@@ -561,7 +660,24 @@ Future<CalendarActionFailure?> calendarAction(
           : l10n.actionFailed(error.message),
       unknown: unknown,
       conflict: conflict,
+      code: error is ApiError ? error.code : null,
       requestId: shownRequestId(error),
     );
   }
+}
+
+/// [calendarAction] for a form, which keeps its content and says why when
+/// there is no Gateway to send it to.
+Future<CalendarActionFailure?> formAction(
+  BuildContext context,
+  Future<Object?> Function(CalendarApi api) run,
+  WidgetRef ref,
+) async {
+  if (ref.read(connectionProvider).phase != ConnectionPhase.online) {
+    return CalendarActionFailure(
+      message: AppLocalizations.of(context).needsGateway,
+      unknown: false,
+    );
+  }
+  return calendarAction(context, run, ref);
 }

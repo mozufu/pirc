@@ -5144,6 +5144,12 @@ abstract class AppLocalizations {
   /// **'Remove project…'**
   String get projectRemove;
 
+  /// No description provided for @projectStillLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the project to load.'**
+  String get projectStillLoading;
+
   /// No description provided for @projectRemoveTitle.
   ///
   /// In en, this message translates to:
@@ -11293,6 +11299,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure the change reached the Gateway. Check the calendar; it was not sent again.'**
   String get calendarActionUnknown;
+
+  /// No description provided for @needsGateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected to the Gateway. This needs a connection.'**
+  String get needsGateway;
+
+  /// No description provided for @calendarStillLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the calendar to load.'**
+  String get calendarStillLoading;
+
+  /// No description provided for @calendarAlreadySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'What you saved first is already in the calendar. Close this form and edit the event.'**
+  String get calendarAlreadySaved;
 
   /// No description provided for @memoryChangeFailed.
   ///

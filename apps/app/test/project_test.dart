@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -215,6 +217,26 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(ProjectScreen), findsOneWidget);
+  });
+
+  appTest('offline, Remove project is off and says why', (tester) async {
+    final g = await _project(tester);
+    g.sendError = const TransportException('gone');
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ProjectScreen)),
+    );
+    unawaited(container.read(connectionProvider.notifier).start());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More actions').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Not connected to the Gateway. This needs a connection.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Remove project…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove pirc mobile?'), findsNothing);
+    expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc'), isEmpty);
   });
 
   appTest('an unknown project removal checks the list and never removes twice', (

@@ -1600,6 +1600,7 @@
   "calendarYearLabel": "Year",
   "calendarMonthLabel": "Month",
   "projectRemove": "Remove project…",
+  "projectStillLoading": "Waiting for the project to load.",
   "projectRemoveTitle": "Remove {name}?",
   "@projectRemoveTitle": {
     "placeholders": {
@@ -4186,6 +4187,9 @@
   "potResumeUnknown": "Not sure the pot resumed. Check its current state; it was not resumed again.",
   "calendarChanged": "The calendar changed elsewhere. The latest calendar is shown; try again.",
   "calendarActionUnknown": "Not sure the change reached the Gateway. Check the calendar; it was not sent again.",
+  "needsGateway": "Not connected to the Gateway. This needs a connection.",
+  "calendarStillLoading": "Waiting for the calendar to load.",
+  "calendarAlreadySaved": "What you saved first is already in the calendar. Close this form and edit the event.",
   "memoryChangeFailed": "The memory change did not go through. The current entries are shown; check them and try again.",
   "memoryChangeUnknown": "Not sure the memory change reached the Gateway. The current entries were read again.",
   "settingChangeUnknown": "Not sure the setting change reached the Gateway. The current values were read again.",
