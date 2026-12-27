@@ -51,6 +51,23 @@ final pendingEffectApprovalsProvider = FutureProvider<List<EffectApproval>>((
   );
 });
 
+/// The confirmations the Gateway itself asks for (a schedule, a calendar
+/// change, a memory), of every chat: they put no session in `waiting_input`.
+/// Null while the Gateway does not list them. Read again on
+/// `proposals_changed`, and on `sessions_changed` because a deleted chat takes
+/// its own with it.
+final pendingProposalsProvider = FutureProvider<List<PendingProposal>?>((ref) {
+  final listed = ref.watch(
+    knownCapabilitiesProvider.select(
+      (capabilities) => capabilities?.listsPendingProposals ?? false,
+    ),
+  );
+  if (!listed) return null;
+  watchHint(ref, 'proposals_changed');
+  watchHint(ref, 'sessions_changed');
+  return DecisionsApi(requireApi(ref)).pendingProposals();
+});
+
 enum WorkFilter { all, needsYou, running, mine, pots }
 
 /// Who started a session, for line 1 of its row.
@@ -87,13 +104,21 @@ sealed class WorkItem {
 }
 
 class SessionItem extends WorkItem {
-  const SessionItem(this.session, this.source, {this.host});
+  const SessionItem(
+    this.session,
+    this.source, {
+    this.host,
+    this.proposes = false,
+  });
 
   final Session session;
   final WorkSource source;
 
   /// The node's name, when the session has one.
   final String? host;
+
+  /// A schedule or calendar change its chat proposed waits for the user.
+  final bool proposes;
 
   @override
   String get title => session.name;
@@ -102,7 +127,7 @@ class SessionItem extends WorkItem {
   @override
   int get time => session.updatedAt;
   @override
-  bool get needsYou => session.runStatus == 'waiting_input';
+  bool get needsYou => session.runStatus == 'waiting_input' || proposes;
   @override
   String get key => 'session:${session.id}';
 
@@ -197,6 +222,7 @@ WorkList buildWorkList({
   required List<PotSummary> pots,
   required List<ModelApproval> approvals,
   List<EffectApproval> effectApprovals = const [],
+  List<PendingProposal> proposals = const [],
   WorkFilter filter = WorkFilter.all,
   String query = '',
 }) {
@@ -205,16 +231,23 @@ WorkList buildWorkList({
   final workspaceNames = {
     for (final workspace in workspaces) workspace.id: workspace.displayName,
   };
+  final proposing = {
+    for (final proposal in proposals)
+      if (proposal.kind == 'schedule' || proposal.kind == 'calendar')
+        proposal.sessionId,
+  };
   final items = <WorkItem>[
     for (final session in sessions)
-      SessionItem(session, switch ((
-        workBySession[session.id],
-        session.origin,
-      )) {
-        (final PotWork work, _) => FromPot(potNames[work.potId] ?? '', work),
-        (null, final SessionOrigin origin) => FromSchedule(origin.title),
-        (null, null) => const FromUser(),
-      }, host: session.nodeId),
+      SessionItem(
+        session,
+        switch ((workBySession[session.id], session.origin)) {
+          (final PotWork work, _) => FromPot(potNames[work.potId] ?? '', work),
+          (null, final SessionOrigin origin) => FromSchedule(origin.title),
+          (null, null) => const FromUser(),
+        },
+        host: session.nodeId,
+        proposes: proposing.contains(session.id),
+      ),
     for (final approval in approvals)
       if (approval.state == 'pending')
         ApprovalItem(approval, potNames[approval.potId] ?? ''),
@@ -348,6 +381,7 @@ final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
     approvals: ref.watch(pendingApprovalsProvider).value ?? const [],
     effectApprovals:
         ref.watch(pendingEffectApprovalsProvider).value ?? const [],
+    proposals: ref.watch(pendingProposalsProvider).value ?? const [],
     filter: ref.watch(workFilterProvider),
     query: ref.watch(workQueryProvider),
   );
@@ -376,7 +410,18 @@ final workBadgeProvider = Provider<int>((ref) {
   final effects =
       ref.watch(pendingEffectApprovalsProvider).value ??
       const <EffectApproval>[];
-  return sessions.where((s) => s.runStatus == 'waiting_input').length +
+  final proposals =
+      ref.watch(pendingProposalsProvider).value ?? const <PendingProposal>[];
+  final proposing = {
+    for (final proposal in proposals)
+      if (proposal.kind == 'schedule' || proposal.kind == 'calendar')
+        proposal.sessionId,
+  };
+  return sessions
+          .where(
+            (s) => s.runStatus == 'waiting_input' || proposing.contains(s.id),
+          )
+          .length +
       approvals.where((a) => a.state == 'pending').length +
       effects.where((a) => a.pending).length;
 });

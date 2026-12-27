@@ -52,6 +52,49 @@ Future<FakeGateway> _pumpWork(
   return gateway;
 }
 
+void _proposalTests() {
+  testWidgets('a proposed schedule or calendar change needs you', (
+    tester,
+  ) async {
+    final fixture = WorkFixture();
+    final gateway = fixture.install();
+    gateway.capabilities = capabilitiesJson(pendingProposals: true);
+    final before = _build(fixture).needsYou;
+    final quiet = fixture.parsedSessions
+        .firstWhere((s) => s.runStatus != 'waiting_input')
+        .id;
+    gateway.json['GET /api/pending-proposals'] = (_) => {
+      'proposals': [
+        for (final kind in ['schedule', 'memory'])
+          {
+            'sessionId': kind == 'schedule' ? quiet : 'elsewhere',
+            'interactionId': 'p-$kind',
+            'epoch': '0',
+            'kind': kind,
+            'title': 'Schedule this task?',
+          },
+      ],
+    };
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 2000,
+      location: '/work',
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(workBadgeProvider), before + 1);
+    final list = container.read(workListProvider).value!;
+    final row = list.groups
+        .expand((group) => group.items)
+        .whereType<SessionItem>()
+        .firstWhere((item) => item.session.id == quiet);
+    expect(row.needsYou, isTrue);
+    expect(find.byType(NeedsYouIcon), findsNWidgets(before + 1));
+  });
+}
+
 void _placeholderNameTests() {
   testWidgets('a new session\'s placeholder name is in the app\'s language', (
     tester,
@@ -135,6 +178,7 @@ Future<void> _chip(WidgetTester tester, String label) async {
 
 void main() {
   _placeholderNameTests();
+  _proposalTests();
   group('the list', () {
     test('rows are grouped by project, newest group first; '
         'unknown projects are "No project", last', () {

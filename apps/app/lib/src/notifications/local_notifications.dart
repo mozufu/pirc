@@ -70,23 +70,6 @@ final _proposedHandoversProvider = FutureProvider<List<Handover>>((ref) {
   return DecisionsApi(requireApi(ref)).handovers(state: 'proposed');
 });
 
-/// The confirmations the Gateway itself asks for (a schedule, a calendar
-/// change, a memory), of every chat: they put no session in `waiting_input`.
-/// Null while the Gateway does not list them. Read again on
-/// `proposals_changed`, and on `sessions_changed` because a deleted chat takes
-/// its own with it.
-final _pendingProposalsProvider = FutureProvider<List<PendingProposal>?>((ref) {
-  final listed = ref.watch(
-    knownCapabilitiesProvider.select(
-      (capabilities) => capabilities?.listsPendingProposals ?? false,
-    ),
-  );
-  if (!listed) return null;
-  watchHint(ref, 'proposals_changed');
-  watchHint(ref, 'sessions_changed');
-  return DecisionsApi(requireApi(ref)).pendingProposals();
-});
-
 /// While the app runs and its window is not in front, notifies what newly
 /// waits for the user (macOS, which has no push). The items are those Android
 /// and the Web are pushed as "needs you" and missed schedule runs, in the same
@@ -189,7 +172,7 @@ class _Monitor {
     ref.listen(potsProvider, (_, _) {});
     ref.listen(sessionsProvider, (_, _) => unawaited(_readQuestions()));
     ref.listen(
-      _pendingProposalsProvider,
+      pendingProposalsProvider,
       (_, value) => _onProposals(value),
       fireImmediately: true,
     );
