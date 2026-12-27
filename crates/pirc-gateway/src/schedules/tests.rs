@@ -1401,6 +1401,10 @@ fn every(app: &AppState, cron: &str) -> String {
     .id
 }
 
+fn next_run_at(app: &AppState, id: &str) -> Option<i64> {
+    with(app, |ctx| ctx.must_row(id)).unwrap().next_run_at
+}
+
 fn due_at(app: &AppState, id: &str, at: i64) {
     sql(
         app,
@@ -1486,4 +1490,34 @@ async fn a_paused_schedule_stays_in_the_calendar() {
     let count = |id: &str| items.iter().filter(|item| item["sourceId"] == id).count();
     assert!(count(&repeating) >= 2, "{items:?}");
     assert_eq!(count(&once), 1, "{items:?}");
+}
+
+#[tokio::test]
+async fn an_edit_keeps_a_time_that_came_and_still_waits() {
+    let f = fixture();
+    let id = every(&f.app, &hourly());
+    let came = now_ms() - 1_000;
+    due_at(&f.app, &id, came);
+    with(&f.app, |ctx| {
+        ctx.update(USER, &id, &input(json!({ "title": "Renamed" })), &route)
+    })
+    .unwrap();
+    assert_eq!(next_run_at(&f.app, &id), Some(came));
+    // New times replace it.
+    with(&f.app, |ctx| {
+        ctx.update(USER, &id, &input(json!({ "cron": "0 9 * * *" })), &route)
+    })
+    .unwrap();
+    assert!(next_run_at(&f.app, &id).unwrap() > now_ms());
+}
+
+#[tokio::test]
+async fn a_long_absence_records_the_latest_time_of_a_frequent_schedule() {
+    let f = fixture();
+    let id = every(&f.app, "* * * * *");
+    due_at(&f.app, &id, now_ms() - 8 * 86_400_000);
+    tick(&f.app);
+    let runs = runs(&f.app, &id);
+    assert_eq!(runs.len(), 1);
+    assert!(now_ms() - runs[0].due_at <= 61_000, "{}", runs[0].due_at);
 }

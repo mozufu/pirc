@@ -497,6 +497,31 @@ fn fire(spec: &Spec, from: i64) -> ApiResult<Option<i64>> {
     })
 }
 
+/// The last fire time in `due..=at`, or `due`. Looks back from `at` in
+/// growing windows, so a long absence of a frequent schedule costs no more.
+fn latest_fire(spec: &Spec, due: i64, at: i64) -> ApiResult<i64> {
+    const HOUR: i64 = 3_600_000;
+    for window in [HOUR, 24 * HOUR, 32 * 24 * HOUR, 400 * 24 * HOUR, i64::MAX] {
+        let from = at.saturating_sub(window).max(due);
+        let mut latest = None;
+        let mut next = fire(spec, from)?;
+        for _ in 0..50_000 {
+            let Some(time) = next.filter(|time| *time <= at) else {
+                break;
+            };
+            latest = Some(time);
+            next = fire(spec, time)?;
+        }
+        if let Some(latest) = latest {
+            return Ok(latest);
+        }
+        if from == due {
+            break;
+        }
+    }
+    Ok(due)
+}
+
 /// `formatTime` with the spec's zone (UTC if it no longer parses).
 fn format_in(at: i64, timezone: &str) -> String {
     format_time(at, zone_of(timezone).unwrap_or(Zone::Fixed(0)), timezone)
@@ -1210,6 +1235,18 @@ impl Ctx<'_> {
         } else {
             schedule.status
         };
+        // An edit that leaves the times alone keeps a time that already came
+        // and still waits (the update drain holds it).
+        let timing = |spec: &Spec| (spec.cron.clone(), spec.run_at, spec.timezone.clone());
+        let next_run_at = match schedule.next_run_at {
+            Some(next)
+                if schedule.status == ScheduleStatus::Active
+                    && timing(spec) == timing(&schedule.spec) =>
+            {
+                Some(next)
+            }
+            _ => fire(spec, now_ms())?,
+        };
         self.conn.execute(
             "UPDATE schedules SET workspace_id=?,title=?,prompt=?,cron=?,run_at=?,timezone=?,model_json=?,thinking=?,notify=?,status=?,next_run_at=?,updated_at=?,proposer_kind=?,proposer_pot=?,proposer_trust=? WHERE id=?",
             params![
@@ -1223,7 +1260,7 @@ impl Ctx<'_> {
                 spec.thinking,
                 spec.notify,
                 status,
-                fire(spec, now_ms())?,
+                next_run_at,
                 now_ms(),
                 if proposer.is_some() { "pot" } else { "user" },
                 proposer.as_ref().and_then(|proposer| proposer.pot.as_deref()),
@@ -1706,15 +1743,8 @@ impl Ctx<'_> {
             return Ok(());
         }
         let due_at = schedule.next_run_at.unwrap_or(at);
-        // The latest fire time that has passed: several slept through count once.
-        let mut latest = due_at;
-        let mut next = fire(&schedule.spec, due_at)?;
-        let mut i = 0;
-        while let Some(time) = next.filter(|time| *time <= at && i < 10_000) {
-            latest = time;
-            next = fire(&schedule.spec, time)?;
-            i += 1;
-        }
+        // Several fire times slept through count once, as the latest of them.
+        let latest = latest_fire(&schedule.spec, due_at, at)?;
         let next = fire(&schedule.spec, at)?;
         self.conn.execute(
             "UPDATE schedules SET next_run_at=?, status=?, updated_at=? WHERE id=?",
