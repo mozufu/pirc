@@ -24,6 +24,7 @@ class _GitPanelState extends ConsumerState<GitPanel> {
   /// The open diff: a changed file or a commit.
   PanelKey? _detail;
   String? _detailTitle;
+  int? _generation;
 
   void _open(PanelKey key, String title) => setState(() {
     _detail = key;
@@ -34,6 +35,10 @@ class _GitPanelState extends ConsumerState<GitPanel> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final id = widget.sessionId;
+    final generation = bindingGeneration(ref, id);
+    // Another folder since the last build: an open diff belongs to the old one.
+    if (_generation != null && _generation != generation) _detail = null;
+    _generation = generation;
     final detail = _detail;
     if (detail != null) {
       return Column(
@@ -82,8 +87,14 @@ class _GitPanelState extends ConsumerState<GitPanel> {
             'git/log',
             query: {'limit': '50'},
             sections: const [anyPanelChange],
+            generation: generation,
           )
-        : panelKey(id, 'git/status', sections: const [anyPanelChange]);
+        : panelKey(
+            id,
+            'git/status',
+            sections: const [anyPanelChange],
+            generation: generation,
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -133,8 +144,14 @@ class _GitPanelState extends ConsumerState<GitPanel> {
               return _history
                   ? _Log(
                       data: data,
-                      onOpen: (sha, subject) =>
-                          _open(panelKey(id, 'git/commits/$sha'), subject),
+                      onOpen: (sha, subject) => _open(
+                        panelKey(
+                          id,
+                          'git/commits/$sha',
+                          generation: generation,
+                        ),
+                        subject,
+                      ),
                     )
                   : _Status(
                       data: data,
@@ -145,6 +162,7 @@ class _GitPanelState extends ConsumerState<GitPanel> {
                           panelKey(
                             id,
                             'git/diff',
+                            generation: generation,
                             query: {
                               'path': '${file['path']}',
                               if (index == '?') 'untracked': '1',

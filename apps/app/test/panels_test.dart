@@ -16,6 +16,7 @@ import 'package:pirc_app/src/work/panels/files_panel.dart';
 import 'package:pirc_app/src/work/panels/panel_container.dart';
 import 'package:pirc_app/src/work/panels/terminal_panel.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
+import 'package:pirc_app/src/work/session_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -276,6 +277,7 @@ Future<(FixtureSession, ProviderContainer)> _openFiles(
 }) async {
   final s = FixtureSession('joined-mid-stream.json');
   final gateway = s.install();
+  s.gateway = gateway;
   _installFiles(gateway, extraFiles);
   final container = await pumpApp(
     tester,
@@ -388,6 +390,46 @@ void main() {
         );
       });
     }
+
+    appTest('files read the new folder after an environment switch', (
+      tester,
+    ) async {
+      final (fixture, container) = await _openFiles(
+        tester,
+        width: 1300,
+        height: 900,
+        extraFiles: 0,
+      );
+      Map<String, Object?> binding(int generation) => {
+        'version': 1,
+        'membership': {'revision': 1, 'legacyWorkspaceId': 'laptop:pirc'},
+        'execution': {
+          'generation': generation,
+          'workspaceId': 'laptop:pirc',
+          'nodeId': 'laptop',
+          'modeId': 'default',
+        },
+      };
+      final session = fixture.snapshot['session']! as Map<String, Object?>;
+      Future<void> reload(int generation) async {
+        session['binding'] = binding(generation);
+        await container.read(sessionControllerProvider('s2').notifier).reload();
+        await tester.pumpAndSettle();
+      }
+
+      await reload(1);
+      await tester.tap(find.text('lib'));
+      await tester.pumpAndSettle();
+      expect(find.text('/ lib'), findsOneWidget);
+      final gateway = fixture.gateway!;
+      int roots() => gateway.requests
+          .where((r) => r.path == '$_base/files' && r.query['path'] == null)
+          .length;
+      final before = roots();
+      await reload(2);
+      expect(find.text('/ lib'), findsNothing);
+      expect(roots(), greaterThan(before));
+    });
 
     appTest('files: folder path, listing scroll, opened file and content '
         'survive 700→1000→1300→700', (tester) async {

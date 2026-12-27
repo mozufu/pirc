@@ -174,6 +174,7 @@ class ReadOnlyNote extends ConsumerWidget {
 /// `panel_changed` names one of [sections] (comma-separated).
 typedef PanelKey = ({
   String sessionId,
+  int generation,
   String rest,
   String query,
   String sections,
@@ -184,11 +185,21 @@ PanelKey panelKey(
   String rest, {
   Map<String, String> query = const {},
   List<String> sections = const [],
+  int generation = 0,
 }) => (
   sessionId: sessionId,
+  generation: generation,
   rest: rest,
   query: Uri(queryParameters: query.isEmpty ? null : query).query,
   sections: sections.join(','),
+);
+
+/// The conversation's execution generation. It moves with an environment
+/// switch, after which nothing read from the folder before still applies.
+int bindingGeneration(WidgetRef ref, String sessionId) => ref.watch(
+  sessionControllerProvider(
+    sessionId,
+  ).select((view) => view.state?.session.binding?.execution.generation ?? 0),
 );
 
 final panelReadProvider = FutureProvider.autoDispose.family<Object?, PanelKey>(

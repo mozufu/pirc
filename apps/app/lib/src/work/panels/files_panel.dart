@@ -25,22 +25,32 @@ class FilesPanel extends ConsumerStatefulWidget {
 class _FilesPanelState extends ConsumerState<FilesPanel> {
   String _dir = '';
   String? _file;
+  int? _generation;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final generation = bindingGeneration(ref, widget.sessionId);
+    // Another folder since the last build: start at its root.
+    if (_generation != null && _generation != generation) {
+      _dir = '';
+      _file = null;
+    }
+    _generation = generation;
     final key = _file == null
         ? panelKey(
             widget.sessionId,
             'files',
             query: {if (_dir.isNotEmpty) 'path': _dir},
             sections: const [anyPanelChange],
+            generation: generation,
           )
         : panelKey(
             widget.sessionId,
             'files/content',
             query: {'path': _file!},
             sections: const [anyPanelChange],
+            generation: generation,
           );
     final value = ref.watch(panelReadProvider(key));
     final parts = [
