@@ -519,6 +519,7 @@ pub fn read_session_history(dir: &Path) -> Result<Vec<Value>, String> {
         writer: None,
         disk_hash: String::new(),
         write_failed: false,
+        unconfirmed: Vec::new(),
     };
     let mut siblings: HashMap<Option<String>, Vec<Value>> = HashMap::new();
     for entry in &store.entries {
@@ -808,11 +809,25 @@ pub struct SessionStore {
     writer: Option<crate::journal::Journal>,
     disk_hash: String,
     write_failed: bool,
+    /// Ids of the entries whose append failed: each may be on disk or not.
+    unconfirmed: Vec<String>,
 }
 
 impl SessionStore {
     /// Open (or create, 0700) the directory and read its session.
     pub fn open(dir: PathBuf, cwd: &str) -> Result<Self, String> {
+        let mut store = Self::load(dir)?;
+        if store.entries.is_empty() {
+            store.append(EntryData::Session {
+                session_id: crate::random_hex(8),
+                cwd: cwd.to_owned(),
+            })?;
+        }
+        Ok(store)
+    }
+
+    /// What is on disk, ready to be appended to.
+    fn load(dir: PathBuf) -> Result<Self, String> {
         crate::state_io::create_dir_all(&dir)
             .map_err(|error| js::node_error(&error, "mkdir", Some(&dir)))?;
         let file = dir.join(SESSION_FILE);
@@ -825,6 +840,7 @@ impl SessionStore {
             writer: None,
             disk_hash: String::new(),
             write_failed: false,
+            unconfirmed: Vec::new(),
         };
         let raw = if crate::state_io::config().is_some() {
             crate::state_io::session_open(&store.file).map_err(|e| e.to_string())?
@@ -840,12 +856,6 @@ impl SessionStore {
             store.by_id.insert(entry.id.clone(), store.entries.len());
             store.entries.push(entry);
         }
-        if store.entries.is_empty() {
-            store.append(EntryData::Session {
-                session_id: crate::random_hex(8),
-                cwd: cwd.to_owned(),
-            })?;
-        }
         Ok(store)
     }
 
@@ -856,8 +866,8 @@ impl SessionStore {
         }
     }
 
-    /// A write failed: every later append is refused until the session is
-    /// reopened.
+    /// A write failed and the record could not be taken up again yet: the
+    /// next append opens it again first.
     pub fn write_failed(&self) -> bool {
         self.write_failed
     }
@@ -867,26 +877,64 @@ impl SessionStore {
         self.entries.len() <= 1
     }
 
-    /// `append(entry)`: written (0600) before it is returned.
+    /// `append(entry)`: written (0600) before it is returned. A failed write
+    /// is tried once more on the record as it is on disk, which also tells
+    /// whether the first try reached it.
     pub fn append(&mut self, data: EntryData) -> Result<SessionEntry, String> {
+        if self.write_failed && self.reopen().is_err() {
+            return Err("commit_outcome_unknown_reopen".into());
+        }
         let id = loop {
             let id = crate::random_hex(4);
             if !self.by_id.contains_key(&id) {
                 break id;
             }
         };
-        let entry = SessionEntry {
-            id: id.clone(),
-            // An empty leaf id (a line without one) is TS's `undefined`.
-            parent_id: self.leaf_id.clone().filter(|leaf| !leaf.is_empty()),
+        let mut entry = SessionEntry {
+            id,
+            parent_id: None,
             timestamp: crate::now_ms(),
             data,
         };
-        let line = entry_line(&entry.to_value());
-        if self.write_failed {
-            return Err("commit_outcome_unknown_reopen".into());
+        let mut first = None;
+        loop {
+            // An empty leaf id (a line without one) is TS's `undefined`.
+            entry.parent_id = self.leaf_id.clone().filter(|leaf| !leaf.is_empty());
+            let error = match self.write(&entry) {
+                Ok(()) => break,
+                Err(error) if crate::state_io::is_record_too_large(&error) => return Err(error),
+                Err(error) => error,
+            };
+            self.write_failed = true;
+            // Changed by someone else, with no write of this store's still
+            // under way: not for this append to take up.
+            if error == "writer_stale_reopen" && self.unconfirmed.is_empty() {
+                return Err(error);
+            }
+            self.unconfirmed.push(entry.id.clone());
+            let error = first.get_or_insert(error).clone();
+            if self
+                .unconfirmed
+                .iter()
+                .filter(|id| **id == entry.id)
+                .count()
+                > 1
+                || self.reopen().is_err()
+            {
+                return Err(error);
+            }
+            if let Some(written) = self.get(&entry.id) {
+                return Ok(written.clone());
+            }
         }
-        let result = if let Some(writer) = &self.writer {
+        self.push(entry.clone());
+        Ok(entry)
+    }
+
+    /// One try to put `entry` on disk after what this store last saw there.
+    fn write(&mut self, entry: &SessionEntry) -> Result<(), String> {
+        let line = entry_line(&entry.to_value());
+        let hash = if let Some(writer) = &self.writer {
             writer.transaction(|raw| {
                 if crate::journal::digest(raw) != self.disk_hash {
                     return Err("writer_stale_reopen".into());
@@ -896,7 +944,7 @@ impl SessionStore {
                 let parsed = crate::journal::parse(&next)?;
                 validate_values(&parsed.values)?;
                 Ok((crate::journal::digest(&next), line.as_bytes().to_vec()))
-            })
+            })?
         } else {
             let raw = std::fs::read(&self.file)
                 .or_else(|e| {
@@ -914,20 +962,41 @@ impl SessionStore {
             next.extend_from_slice(line.as_bytes());
             crate::state_io::session_append(&self.file, &self.disk_hash, &entry.to_value())
                 .map(|()| crate::journal::digest(&next))
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?
         };
-        match result {
-            Ok(hash) => self.disk_hash = hash,
-            Err(error) if crate::state_io::is_record_too_large(&error) => return Err(error),
-            Err(error) => {
-                self.write_failed = true;
-                return Err(error);
-            }
+        self.disk_hash = hash;
+        Ok(())
+    }
+
+    fn push(&mut self, entry: SessionEntry) {
+        self.by_id.insert(entry.id.clone(), self.entries.len());
+        self.leaf_id = Some(entry.id.clone());
+        self.entries.push(entry);
+    }
+
+    /// Take up the record again after a failed append. Only what this store
+    /// knows or tried to write may be in it: anything else means another
+    /// writer has it now, and this one stays refused.
+    fn reopen(&mut self) -> Result<(), String> {
+        let fresh = Self::load(self.dir.clone())?;
+        let known = self.entries.len();
+        let ours = fresh.entries.len() >= known
+            && self
+                .entries
+                .iter()
+                .zip(&fresh.entries)
+                .all(|(a, b)| a.id == b.id)
+            && fresh.entries[known..]
+                .iter()
+                .all(|entry| self.unconfirmed.contains(&entry.id));
+        if !ours {
+            return Err("writer_stale_reopen".into());
         }
-        self.by_id.insert(id.clone(), self.entries.len());
-        self.entries.push(entry.clone());
-        self.leaf_id = Some(id);
-        Ok(entry)
+        let unconfirmed = std::mem::take(&mut self.unconfirmed);
+        *self = fresh;
+        // Kept: a write still under way may land later.
+        self.unconfirmed = unconfirmed;
+        Ok(())
     }
 
     pub fn get(&self, id: &str) -> Option<&SessionEntry> {
@@ -1546,25 +1615,53 @@ mod tests {
     }
 
     #[test]
-    fn an_uncertain_write_failure_keeps_the_store_closed_until_reopen() {
+    fn an_uncertain_write_is_resolved_by_opening_the_record_again() {
         let root = tempfile::tempdir().unwrap();
         let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
         store.append(user("before")).unwrap();
-        let before = std::fs::read(&store.file).unwrap();
+        // The transaction writes the line before its directory sync fails.
         crate::journal::fail_directory_sync_once();
-        assert_eq!(
-            store.append(user("uncertain write")).unwrap_err(),
-            "commit_outcome_unknown_reopen"
-        );
-        assert!(store.write_failed());
-        // The transaction wrote the line before its directory sync failed.
-        assert_ne!(std::fs::read(&store.file).unwrap(), before);
-        assert_eq!(
-            store.append(user("later")).unwrap_err(),
-            "commit_outcome_unknown_reopen"
-        );
-        let mut reopened = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
-        reopened.append(user("after reopen")).unwrap();
+        let uncertain = store.append(user("uncertain write")).unwrap();
+        assert!(!store.write_failed());
+        let later = store.append(user("later")).unwrap();
+        assert_eq!(later.parent_id.as_deref(), Some(uncertain.id.as_str()));
+        let reopened = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
         assert_eq!(reopened.all_messages().len(), 3);
+    }
+
+    #[test]
+    fn a_write_that_never_reaches_the_disk_is_reported_and_tried_again_later() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+        store.append(user("before")).unwrap();
+        let file = store.file.clone();
+        let mode = |mode| {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let before = std::fs::read(&store.file).unwrap();
+        mode(0o400);
+        assert!(store.append(user("lost")).is_err());
+        assert!(store.write_failed());
+        assert_eq!(std::fs::read(&store.file).unwrap(), before);
+        mode(0o600);
+        store.append(user("after")).unwrap();
+        assert!(!store.write_failed());
+        assert_eq!(store.all_messages().len(), 2);
+    }
+
+    #[test]
+    fn a_record_another_writer_added_to_stays_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+        store.append(user("before")).unwrap();
+        let mut other = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+        other.append(user("theirs")).unwrap();
+        assert_eq!(
+            store.append(user("late")).unwrap_err(),
+            "writer_stale_reopen"
+        );
+        assert!(store.append(user("later still")).is_err());
+        assert_eq!(other.all_messages().len(), 2);
     }
 }
