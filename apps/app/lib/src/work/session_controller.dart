@@ -33,6 +33,28 @@ enum ControlState {
   other,
 }
 
+/// What became of a send's wish for control.
+sealed class SendLease {
+  const SendLease();
+}
+
+final class LeaseGranted extends SendLease {
+  const LeaseGranted(this.lease);
+  final ControlLease lease;
+}
+
+/// The user left the other device in control, or the page moved on.
+final class LeaseDeclined extends SendLease {
+  const LeaseDeclined();
+}
+
+/// Control could not be had. [holder] names who has it, when known.
+final class LeaseRefused extends SendLease {
+  const LeaseRefused({this.holder, this.error});
+  final String? holder;
+  final PircException? error;
+}
+
 /// The [SessionView.panels] key that moves on every `panel_changed`, whatever
 /// it names, and at the end of each run. Panels the agent never names
 /// (files, Git, terminals) read again on it.
@@ -130,6 +152,7 @@ class SessionController extends Notifier<SessionView> {
   SessionEventStream? _stream;
   StreamSubscription<EventStreamSignal>? _signals;
   LeaseHeartbeat? _heartbeat;
+  Future<ControlLease?>? _acquiring;
   AppLifecycleListener? _lifecycle;
   bool _reloading = false;
   bool _reloadAgain = false;
@@ -528,7 +551,23 @@ class SessionController extends Notifier<SessionView> {
     final holder = raw['holder'] is Map
         ? ControlHolder.fromJson(raw['holder'])
         : null;
-    final mine = clientId == _clientId;
+    // The same client ID can hold a lease this page does not: another window
+    // of the browser, or the phone's quick reply.
+    final held = _heartbeat;
+    final holds = held != null && held.running;
+    final generation = raw['generation'];
+    final replaced =
+        holds && generation is int && generation > held.lease.generation;
+    final mine = clientId == _clientId && holds && !replaced;
+    if (clientId == _clientId && !mine) {
+      held?.stop();
+      state = state.copyWith(
+        control: replaced ? ControlState.other : ControlState.unknown,
+        clearLease: true,
+        clearContinuedOn: true,
+      );
+      return;
+    }
     if (!mine) _heartbeat?.stop();
     final current = state.lease;
     final lease = mine && current != null && current.clientId == clientId
@@ -651,6 +690,32 @@ class SessionController extends Notifier<SessionView> {
     int? generation,
     int? generationGuard,
   }) async {
+    // A second lease of this page would take the first one's place.
+    while (_acquiring != null) {
+      final other = await _acquiring!.then<ControlLease?>(
+        (lease) => lease,
+        onError: (Object _) => null,
+      );
+      if (other != null) return other;
+    }
+    final acquiring = _acquire(
+      force: force,
+      generation: generation,
+      generationGuard: generationGuard,
+    );
+    _acquiring = acquiring;
+    try {
+      return await acquiring;
+    } finally {
+      if (identical(_acquiring, acquiring)) _acquiring = null;
+    }
+  }
+
+  Future<ControlLease?> _acquire({
+    required bool force,
+    int? generation,
+    int? generationGuard,
+  }) async {
     final guard = generationGuard ?? _generation;
     final connection = _connection;
     if (connection == null) return null;
@@ -700,58 +765,75 @@ class SessionController extends Notifier<SessionView> {
   /// The lease a send needs. Without control it reads who holds it: another
   /// client that acted within 30 seconds asks [confirm] first; then control
   /// is taken with `force` and the send goes on.
-  Future<ControlLease?> leaseForSend({
+  Future<SendLease> leaseForSend({
     Future<bool> Function(String name)? confirm,
   }) async {
     final held = heldLease;
-    if (held != null) return held;
+    if (held != null) return LeaseGranted(held);
     final guard = _generation;
     final connection = _connection;
-    if (connection == null) return null;
+    if (connection == null) return const LeaseRefused();
+    bool moved() => _disposed || guard != _generation;
     final leases = ControlLeaseClient(connection.api);
     try {
-      final lease = await leases.read(sessionId);
-      if (_disposed || guard != _generation) return null;
-      final other =
-          lease != null && !lease.expired && lease.clientId != _clientId;
-      if (other) {
-        var holder = lease.holder;
-        if (holder == null || holder.name.isEmpty) {
-          final client = await ref
-              .read(clientNamesProvider.notifier)
-              .resolve(lease.clientId);
-          if (_disposed || guard != _generation) return null;
-          if (client != null) {
-            holder = ControlHolder(
-              name: client.name,
-              kind: client.kind,
-              lastActionAt: holder?.lastActionAt,
-            );
+      // A second round for a holder the first reading did not show: the Node
+      // keeps a lease the Gateway no longer knows about.
+      for (final again in const [false, true]) {
+        final lease = await leases.read(sessionId);
+        if (moved()) return const LeaseDeclined();
+        final other =
+            lease != null && !lease.expired && lease.clientId != _clientId;
+        if (other) {
+          var holder = lease.holder;
+          if (holder == null || holder.name.isEmpty) {
+            final client = await ref
+                .read(clientNamesProvider.notifier)
+                .resolve(lease.clientId);
+            if (moved()) return const LeaseDeclined();
+            if (client != null) {
+              holder = ControlHolder(
+                name: client.name,
+                kind: client.kind,
+                lastActionAt: holder?.lastActionAt,
+              );
+            }
+          }
+          state = state.copyWith(
+            control: ControlState.other,
+            lease: lease.copyWith(holder: holder),
+          );
+          final last = holder?.lastActionAt;
+          final recent =
+              last != null &&
+              ref.read(clockProvider)().millisecondsSinceEpoch - last <
+                  const Duration(seconds: 30).inMilliseconds;
+          if (recent) {
+            final name = holder?.name ?? '';
+            if (confirm == null || !await confirm(name)) {
+              return const LeaseDeclined();
+            }
+            if (moved()) return const LeaseDeclined();
           }
         }
-        state = state.copyWith(
-          control: ControlState.other,
-          lease: lease.copyWith(holder: holder),
-        );
-        final last = holder?.lastActionAt;
-        final recent =
-            last != null &&
-            ref.read(clockProvider)().millisecondsSinceEpoch - last <
-                const Duration(seconds: 30).inMilliseconds;
-        if (recent) {
-          final name = holder?.name ?? '';
-          if (confirm == null || !await confirm(name)) return null;
-        }
-        if (_disposed || guard != _generation) return null;
-        return await takeControl(force: true, generationGuard: guard);
+        final force = other || again;
+        final taken = await takeControl(force: force, generationGuard: guard);
+        if (moved()) return const LeaseDeclined();
+        if (taken != null) return LeaseGranted(taken);
+        if (force) break;
       }
-      return await takeControl(
-        generation: lease?.clientId == _clientId ? lease?.generation : null,
-        generationGuard: guard,
-      );
-    } on PircException {
-      return null;
+      return LeaseRefused(holder: _holderName);
+    } on PircException catch (error) {
+      if (moved()) return const LeaseDeclined();
+      return LeaseRefused(holder: _holderName, error: error);
     }
+  }
+
+  /// The other client that has control, when its name is known.
+  String? get _holderName {
+    final lease = state.lease;
+    if (lease == null || lease.clientId == _clientId) return null;
+    final name = lease.holder?.name;
+    return name == null || name.isEmpty ? null : name;
   }
 
   /// Reads who holds the lease now (after losing it); takes a free lease
@@ -761,11 +843,17 @@ class SessionController extends Notifier<SessionView> {
     final connection = _connection;
     if (connection == null) return;
     final leases = ControlLeaseClient(connection.api);
+    final before = _heartbeat;
     try {
       final lease = await leases.read(sessionId);
-      if (_disposed || guard != _generation) return;
+      // A lease taken while this was read is newer than the reading.
+      if (_disposed || guard != _generation || before != _heartbeat) return;
       final mine =
-          lease != null && !lease.expired && lease.clientId == _clientId;
+          lease != null &&
+          !lease.expired &&
+          lease.clientId == _clientId &&
+          (before?.running ?? false) &&
+          before!.lease.generation == lease.generation;
       if (!mine) _heartbeat?.stop();
       state = state.copyWith(
         control: mine
@@ -790,10 +878,17 @@ class SessionController extends Notifier<SessionView> {
   ControlLease? get heldLease =>
       state.control == ControlState.mine ? _heartbeat?.lease : null;
 
-  /// A command found that another client took control.
+  /// A command found that the lease it named is gone.
   void lostControl() {
-    _heartbeat?.stop();
+    dropControl();
     unawaited(readControl());
+  }
+
+  /// Forgets the lease, so that the next use takes a new one.
+  void dropControl() {
+    _heartbeat?.stop();
+    _heartbeat = null;
+    state = state.copyWith(control: ControlState.unknown, clearLease: true);
   }
 
   // `build` runs again on the same notifier when the connection changes, so

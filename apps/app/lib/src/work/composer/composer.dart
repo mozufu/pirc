@@ -294,6 +294,8 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       errorId,
       refused,
       upload,
+      takingControl,
+      holder,
     ) = ref.watch(
       composerProvider(widget.sessionId).select(
         (s) => (
@@ -307,6 +309,8 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
           s.errorId,
           s.refused,
           s.upload,
+          s.takingControl,
+          s.holder,
         ),
       ),
     );
@@ -372,6 +376,8 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       'rejected' => l10n.commandRejected,
       'stale_environment' => l10n.staleEnvironment,
       NotSentReason.notSent => l10n.firstNotSent,
+      'no_control' =>
+        holder == null ? l10n.noControlNotSent : l10n.heldNotSent(holder),
       updateDrainingError => l10n.composerUpdateDraining,
       final reason when refused =>
         knownRefusal(l10n, reason) ?? l10n.refusedBecause(reason),
@@ -407,6 +413,17 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                     maxHeight: _pendingMaxHeight(context),
                   ),
           ),
+          if (takingControl)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: PircSpacing.stackXs,
+              ),
+              child: Text(
+                l10n.takingControl,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           if (upload != null)
             Padding(
               padding: const EdgeInsets.symmetric(

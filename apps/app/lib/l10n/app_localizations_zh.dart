@@ -969,6 +969,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rowNotSent => '沒有送出';
 
   @override
+  String get takingControl => '正在取得控制權…';
+
+  @override
+  String get noControlNotSent => '無法取得這個對話的控制權，訊息沒有送出。';
+
+  @override
+  String heldNotSent(String name) {
+    return '$name 正在控制這個對話，訊息沒有送出。';
+  }
+
+  @override
   String get firstEarlierHeld => 'Gateway 可能仍保留先前那則訊息，所以改過的這則沒有送出。';
 
   @override

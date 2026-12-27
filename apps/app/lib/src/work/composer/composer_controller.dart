@@ -70,6 +70,8 @@ class ComposerState {
     this.errorId,
     this.refused = false,
     this.upload,
+    this.takingControl = false,
+    this.holder,
   });
 
   final String draft;
@@ -104,6 +106,12 @@ class ComposerState {
   /// The ID of the request behind [error], when it helps.
   final String? errorId;
 
+  /// A send has waited half a second for control.
+  final bool takingControl;
+
+  /// Who has control, where [error] is `no_control`.
+  final String? holder;
+
   /// The file on its way to the Gateway, and how far it is.
   final ({String name, int percent})? upload;
 
@@ -124,9 +132,13 @@ class ComposerState {
     bool? refused,
     ({String name, int percent})? upload,
     bool clearUpload = false,
+    bool? takingControl,
+    String? holder,
     bool clearError = false,
   }) => ComposerState(
     upload: clearUpload ? null : upload ?? this.upload,
+    takingControl: takingControl ?? this.takingControl,
+    holder: clearError ? null : holder ?? this.holder,
     draft: draft ?? this.draft,
     when: when ?? this.when,
     attachments: attachments ?? this.attachments,
@@ -204,6 +216,7 @@ class ComposerController extends Notifier<ComposerState> {
       uncertainSends: _storedUncertain(),
       error: ref.read(notSentProvider)[sessionId]?.error,
       errorId: ref.read(notSentProvider)[sessionId]?.errorId,
+      holder: ref.read(notSentProvider)[sessionId]?.holder,
       refused: ref.read(notSentProvider)[sessionId]?.refused ?? false,
     );
   }
@@ -552,8 +565,10 @@ class ComposerController extends Notifier<ComposerState> {
     int? dispatched;
     var left = false;
     try {
-      final lease = await _session.leaseForSend(confirm: confirmTakeover);
-      if (lease == null || !_isCurrent(generation, connection) || _stopping) {
+      final control = await _leaseForSend(confirmTakeover);
+      if (!_isCurrent(generation, connection) || _stopping) return;
+      if (control is! LeaseGranted) {
+        if (control is LeaseRefused) _refuseControl(control);
         return;
       }
       state = state.copyWith(sending: true);
@@ -613,7 +628,11 @@ class ComposerController extends Notifier<ComposerState> {
       final token = ++_dispatchedSeq;
       _dispatchedSend = token;
       dispatched = token;
-      final outcome = await _send(
+      var lost = false;
+      Future<CommandOutcome?> post(
+        ControlLease lease,
+        void Function() onLost,
+      ) => _send(
         payload,
         lease: lease,
         sender: sender,
@@ -621,8 +640,26 @@ class ComposerController extends Notifier<ComposerState> {
         connection: connection,
         commandId: randomId(),
         stillCurrent: () => _isDispatched(token, identity),
+        onLostControl: onLost,
       );
+      var outcome = await post(control.lease, () => lost = true);
       if (!_isDispatched(token, identity)) return;
+      if (lost) {
+        // The lease was gone and the command did not run: take control and
+        // send it once more, as a command of its own.
+        _session.dropControl();
+        final again = await _leaseForSend(confirmTakeover);
+        if (!_isDispatched(token, identity) || _stopping) return;
+        if (again is LeaseGranted) {
+          outcome = await post(again.lease, () {
+            _session.lostControl();
+            _refuseControl(const LeaseRefused());
+          });
+          if (!_isDispatched(token, identity)) return;
+        } else if (again is LeaseRefused) {
+          _refuseControl(again);
+        }
+      }
       // Settled or refused: a later send uploads anew, so that an upload the
       // host no longer has cannot block the draft.
       if (outcome != null) _drafts.setExtra(sessionId, _uploadsExtra, null);
@@ -660,6 +697,7 @@ class ComposerController extends Notifier<ComposerState> {
               error: state.error ?? NotSentReason.notSent,
               errorId: state.errorId,
               refused: state.refused,
+              holder: state.holder,
             ),
           );
           if (state.error == null) {
@@ -679,6 +717,33 @@ class ComposerController extends Notifier<ComposerState> {
       }
       keepAlive.close();
     }
+  }
+
+  /// [SessionController.leaseForSend], saying so when it takes a while.
+  Future<SendLease> _leaseForSend(
+    Future<bool> Function(String name)? confirm,
+  ) async {
+    final slow = Timer(const Duration(milliseconds: 500), () {
+      if (ref.mounted) state = state.copyWith(takingControl: true);
+    });
+    try {
+      return await _session.leaseForSend(confirm: confirm);
+    } finally {
+      slow.cancel();
+      if (ref.mounted && state.takingControl) {
+        state = state.copyWith(takingControl: false);
+      }
+    }
+  }
+
+  void _refuseControl(LeaseRefused refusal) {
+    final error = refusal.error;
+    state = state.copyWith(
+      error: 'no_control',
+      holder: refusal.holder,
+      errorId: error == null ? null : shownRequestId(error),
+    );
+    if (error != null) ref.read(connectionProvider.notifier).report(error);
   }
 
   static const _uploadsExtra = 'uploads';
@@ -842,6 +907,7 @@ class ComposerController extends Notifier<ComposerState> {
     Connection? connection,
     String? commandId,
     bool Function()? stillCurrent,
+    void Function()? onLostControl,
   }) async {
     final guard = generation ?? _generation;
     final conn = connection ?? ref.read(connectionProvider).connection;
@@ -884,7 +950,11 @@ class ComposerController extends Notifier<ComposerState> {
       state = state.copyWith(error: 'stale_environment');
     } on LostControl {
       if (!transportCurrent()) return null;
-      _session.lostControl();
+      if (onLostControl != null) {
+        onLostControl();
+      } else {
+        _session.lostControl();
+      }
     } on PircException catch (error) {
       if (!transportCurrent()) return null;
       if (error is ApiError && error.code == updateDrainingError) {

@@ -1832,6 +1832,24 @@ abstract class AppLocalizations {
   /// **'Not sent'**
   String get rowNotSent;
 
+  /// No description provided for @takingControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Taking control…'**
+  String get takingControl;
+
+  /// No description provided for @noControlNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t take control of this conversation. Your message was not sent.'**
+  String get noControlNotSent;
+
+  /// No description provided for @heldNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} controls this conversation. Your message was not sent.'**
+  String heldNotSent(String name);
+
   /// No description provided for @firstEarlierHeld.
   ///
   /// In en, this message translates to:

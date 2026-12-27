@@ -1017,6 +1017,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rowNotSent => 'Not sent';
 
   @override
+  String get takingControl => 'Taking control…';
+
+  @override
+  String get noControlNotSent =>
+      'Couldn\'t take control of this conversation. Your message was not sent.';
+
+  @override
+  String heldNotSent(String name) {
+    return '$name controls this conversation. Your message was not sent.';
+  }
+
+  @override
   String get firstEarlierHeld =>
       'The Gateway may still hold the earlier message, so the changed one was not sent.';
 

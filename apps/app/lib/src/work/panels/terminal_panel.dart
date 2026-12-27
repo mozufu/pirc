@@ -358,6 +358,12 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
         });
       case 'error':
         setState(() => _error = ShownError('${frame['message'] ?? ''}'));
+        // The lease this page typed under is gone: offer to take it again.
+        if (frame['code'] == 'lost_control') {
+          ref
+              .read(sessionControllerProvider(widget.sessionId).notifier)
+              .lostControl();
+        }
     }
   }
 

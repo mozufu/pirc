@@ -10,6 +10,7 @@ class NotSentReason {
     this.error = notSent,
     this.errorId,
     this.refused = false,
+    this.holder,
   });
 
   /// The composer's words for a failure that has no other.
@@ -18,6 +19,7 @@ class NotSentReason {
   final String error;
   final String? errorId;
   final bool refused;
+  final String? holder;
 }
 
 /// The conversations whose last message did not go out. Its text is still the

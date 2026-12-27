@@ -96,24 +96,48 @@ class _FirstMessageCardState extends ConsumerState<FirstMessageCard> {
       current = await client.materialize(current.operationId);
     }
     if (!mounted) return;
-    final lease = await session.leaseForSend(confirm: _confirmTakeover);
-    if (lease == null || !mounted) return;
     final previous = current.messageAdmission?.commandId;
-    if (current.state == 'admission_failed' && previous != null) {
-      await client.retry(
-        current.operationId,
-        retryId: _retryId ??= randomId(),
-        previousCommandId: previous,
-        lease: lease,
-      );
-      _retryId = null;
-    } else {
-      await client.dispatch(current.operationId, lease);
+    Future<void> post(ControlLease lease) async {
+      if (current.state == 'admission_failed' && previous != null) {
+        await client.retry(
+          current.operationId,
+          retryId: _retryId ??= randomId(),
+          previousCommandId: previous,
+          lease: lease,
+        );
+        _retryId = null;
+      } else {
+        await client.dispatch(current.operationId, lease);
+      }
+    }
+
+    final lease = await _lease(session);
+    if (lease == null || !mounted) return;
+    try {
+      await post(lease);
+    } on LostControl {
+      if (!mounted) return;
+      session.dropControl();
+      final again = await _lease(session);
+      if (again == null || !mounted) return;
+      await post(again);
     }
     if (!mounted) return;
     ref.read(notSentProvider.notifier).clear(widget.sessionId);
     await session.reload();
   });
+
+  /// The lease to send under; null, with the reason on the card, without one.
+  Future<ControlLease?> _lease(SessionController session) async {
+    switch (await session.leaseForSend(confirm: _confirmTakeover)) {
+      case LeaseGranted(:final lease):
+        return lease;
+      case LeaseRefused():
+        if (mounted) setState(() => _error = 'lost_control');
+      case LeaseDeclined():
+    }
+    return null;
+  }
 
   /// "Check status": the receipt, which never sends.
   Future<void> _check(Preparation found) => _run((client) async {
