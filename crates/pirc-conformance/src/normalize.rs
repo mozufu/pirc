@@ -95,6 +95,9 @@ impl Normalizer {
                 for (key, item) in entries {
                     let item = if key == "pircRouteFingerprint" {
                         json!("<route-fingerprint>")
+                    } else if key == "expiresInMs" && item.is_number() {
+                        // What is left of a lifetime depends on the moment.
+                        json!("<ms-left>")
                     } else if key == "entryId"
                         && item.as_str().is_some_and(|id| {
                             id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
