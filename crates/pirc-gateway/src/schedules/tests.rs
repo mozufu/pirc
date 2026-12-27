@@ -1445,3 +1445,45 @@ async fn a_schedule_outlives_the_chat_that_proposed_it() {
     let schedule = with(&f.app, |ctx| ctx.must_row(&id)).unwrap();
     assert_eq!(schedule.status, ScheduleStatus::Active);
 }
+
+#[tokio::test]
+async fn a_paused_schedule_stays_in_the_calendar() {
+    let f = fixture();
+    let repeating = every(&f.app, "0 9 * * *");
+    let at = chrono::DateTime::from_timestamp_millis(now_ms() + 3_600_000)
+        .unwrap()
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string();
+    let once = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Once.", "at": at, "timezone": "UTC" }),
+    )
+    .unwrap()
+    .id;
+    for id in [&repeating, &once] {
+        with(&f.app, |ctx| ctx.pause(USER, id)).unwrap();
+    }
+    // The one-shot's time passes while it is paused.
+    let past = now_ms() - 3_600_000;
+    sql(
+        &f.app,
+        "UPDATE schedules SET run_at=?1 WHERE id=?2",
+        rusqlite::params![past, once],
+    );
+    let mut items = Vec::new();
+    let now = now_ms();
+    super::calendar_projection(
+        &f.app.db.lock(),
+        USER,
+        now - 86_400_000,
+        now + 3 * 86_400_000,
+        now,
+        None,
+        |item| items.push(item),
+    )
+    .unwrap();
+    assert!(items.iter().all(|item| item["state"] == "paused"));
+    let count = |id: &str| items.iter().filter(|item| item["sourceId"] == id).count();
+    assert!(count(&repeating) >= 2, "{items:?}");
+    assert_eq!(count(&once), 1, "{items:?}");
+}

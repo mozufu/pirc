@@ -197,9 +197,18 @@ pub fn calendar_projection(
                 "schedule":view,"run":run.json(),"origin":origin}),
             );
         }
-        if schedule.status != ScheduleStatus::Active {
-            continue;
-        }
+        // A paused schedule keeps its place in the calendar, marked so (P88).
+        let state = match schedule.status {
+            ScheduleStatus::Active => "planned",
+            ScheduleStatus::Paused => "paused",
+            ScheduleStatus::Done => continue,
+        };
+        // A paused one-shot stays even once its time has passed.
+        let now = if state == "paused" && schedule.spec.cron.is_none() {
+            from
+        } else {
+            now
+        };
         let mut last = from
             .max(now)
             .max(after.map_or(from, |v| v.0))
@@ -222,7 +231,7 @@ pub fn calendar_projection(
             }
             emit(json!({"id":id,"type":"schedule","sourceId":schedule.id,
                 "title":schedule.spec.title,"startAt":at,"endAt":at,"allDay":false,"timezone":schedule.spec.timezone,
-                "originalStart":at.to_string(),"revision":schedule.updated_at,"state":"planned","schedule":view}));
+                "originalStart":at.to_string(),"revision":schedule.updated_at,"state":state,"schedule":view}));
             emitted += 1;
             // One more than a response page per source suffices to merge the
             // next global page. The caller returns an explicit continuation.
