@@ -1801,7 +1801,10 @@ impl Ctx<'_> {
     fn require_capability(&self, schedule: &Schedule) -> ApiResult<()> {
         self.conn
             .require_workspace_capability(&schedule.spec.workspace_id, Capability::Schedules)?;
-        if let Some(session_id) = &schedule.created_by_session {
+        // A schedule outlives the chat that proposed it (P86).
+        if let Some(session_id) = &schedule.created_by_session
+            && self.conn.get_session(session_id).is_ok()
+        {
             self.conn
                 .require_session_capability(session_id, Capability::Schedules)?;
         }

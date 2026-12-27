@@ -1401,6 +1401,14 @@ fn every(app: &AppState, cron: &str) -> String {
     .id
 }
 
+fn due_at(app: &AppState, id: &str, at: i64) {
+    sql(
+        app,
+        "UPDATE schedules SET next_run_at=?1 WHERE id=?2",
+        rusqlite::params![at, id],
+    );
+}
+
 #[tokio::test]
 async fn a_run_left_without_a_session_fails_at_the_next_start() {
     let f = fixture();
@@ -1417,4 +1425,23 @@ async fn a_run_left_without_a_session_fails_at_the_next_start() {
         run.result.as_deref(),
         Some("The Gateway stopped while it was starting the run")
     );
+}
+
+#[tokio::test]
+async fn a_schedule_outlives_the_chat_that_proposed_it() {
+    let f = fixture();
+    let id = every(&f.app, &hourly());
+    let chat = session(&f.app, "work:test", "chat");
+    sql(
+        &f.app,
+        "UPDATE schedules SET created_by_session=?1 WHERE id=?2",
+        rusqlite::params![chat.id, id],
+    );
+    sql(&f.app, "DELETE FROM sessions WHERE id=?1", [&chat.id]);
+    due_at(&f.app, &id, now_ms());
+    tick(&f.app);
+    // No node is connected: missed, not failed, and still active.
+    assert_eq!(runs(&f.app, &id)[0].status, RunStatus::Missed);
+    let schedule = with(&f.app, |ctx| ctx.must_row(&id)).unwrap();
+    assert_eq!(schedule.status, ScheduleStatus::Active);
 }
