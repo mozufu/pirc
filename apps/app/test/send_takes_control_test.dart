@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_client/pirc_client.dart';
 
@@ -95,6 +96,24 @@ void main() {
     expect(s.view.control.name, isNot('mine'));
 
     await _sends(tester, s);
+  });
+
+  appTest('a tab that was hidden has control again on its return', (
+    tester,
+  ) async {
+    final s = await _typed(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    // Its slowed timer let the lease run out.
+    s.node!.expiresAt = s.mirror!.expiresAt = s.now - 1;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await s.elapse(const Duration(seconds: 1));
+    expect(s.mirror!.expiresAt, greaterThan(s.now));
+
+    await _sends(tester, s);
+    expect(s.refused, isEmpty);
   });
 
   appTest('after a dropped socket the first send succeeds', (tester) async {

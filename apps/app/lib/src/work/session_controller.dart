@@ -298,8 +298,14 @@ class SessionController extends Notifier<SessionView> {
     });
     stream.start();
     _lifecycle = AppLifecycleListener(
-      onStateChange: (state) =>
-          _heartbeat?.visible = state == AppLifecycleState.resumed,
+      onStateChange: (app) {
+        final resumed = app == AppLifecycleState.resumed;
+        _heartbeat?.visible = resumed;
+        // A hidden tab's timers can be slowed past the life of the lease.
+        if (resumed && state.control == ControlState.mine) {
+          unawaited(readControl());
+        }
+      },
     );
     await _takeControlIfFree(generation, connection);
   }
