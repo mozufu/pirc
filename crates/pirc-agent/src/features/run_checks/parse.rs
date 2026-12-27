@@ -81,6 +81,23 @@ pub fn detect(command: &str) -> Option<Runner> {
     (same && (found.len() == 1 || adds_up)).then_some(first)
 }
 
+/// Whether all of the runner's output reaches the check. Behind a pipe only
+/// what the next command lets through does, so a summary read there can be a
+/// part of the whole; `tee` passes everything on.
+pub fn whole_output(command: &str) -> bool {
+    let mut after_runner = false;
+    for (at, stage) in command.replace("||", ";").split('|').enumerate() {
+        let next = stage.trim_start_matches('&').split_whitespace().next();
+        if at > 0 && after_runner && next != Some("tee") {
+            return false;
+        }
+        after_runner |= stage
+            .split(['\n', ';', '&'])
+            .any(|segment| runner_of(segment).is_some());
+    }
+    true
+}
+
 /// Terminal control sequences and control characters removed; a carriage
 /// return starts a new line, because progress reporters overwrite one.
 pub fn plain(text: &str) -> String {
@@ -129,8 +146,12 @@ pub fn counts(
 }
 
 /// `test result: ok. 32 passed; 3 failed; 1 ignored; ...`, once for every
-/// test binary and doc-test; the lines are added up.
+/// test binary and doc-test; the lines are added up. A binary that says how
+/// many tests it runs and never gives its result (it crashed) leaves the sum
+/// short, so there is none.
 fn cargo(output: &str) -> Option<Counts> {
+    static STARTED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^running \d+ tests?$").unwrap());
     static LINE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; \d+ measured; \d+ filtered out",
@@ -147,7 +168,11 @@ fn cargo(output: &str) -> Option<Counts> {
             lines += 1;
         }
     }
-    (lines > 0).then_some(total)
+    let started = output
+        .lines()
+        .filter(|line| STARTED.is_match(line.trim()))
+        .count();
+    (lines > 0 && lines >= started).then_some(total)
 }
 
 /// The last progress line of `dart test` and `flutter test`, when it is the

@@ -290,3 +290,45 @@ fn several_runners_in_one_command_name_none_unless_they_add_up() {
     assert_eq!(detect("go test -v ./a; go test -v ./b"), Some(Runner::Go));
     assert_eq!(detect("cargo test && cargo clippy"), Some(Runner::Cargo));
 }
+
+#[test]
+fn cargo_gives_nothing_when_a_test_binary_died_without_its_summary() {
+    let output = "\
+     Running unittests src/lib.rs (target/debug/deps/a-abc)
+
+running 1 test
+test a ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/crash.rs (target/debug/deps/crash-def)
+
+running 3 tests
+
+error: test failed, to rerun pass `--test crash`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/crash-def` (signal: 11, SIGSEGV)
+";
+    assert_eq!(read(Runner::Cargo, output, 101), None);
+}
+
+#[test]
+fn output_cut_by_a_pipe_is_not_whole() {
+    for command in [
+        "cargo test 2>&1 | tail -n 50",
+        "cd app && flutter test | grep -v loading",
+        "cargo test |& head",
+        "pytest | tee log.txt | tail -n 1",
+    ] {
+        assert!(!whole_output(command), "{command}");
+    }
+    for command in [
+        "cargo test --locked",
+        "cargo test || echo failed",
+        "cargo test 2>&1 | tee log.txt",
+        "cat list | xargs true; cargo test",
+    ] {
+        assert!(whole_output(command), "{command}");
+    }
+}

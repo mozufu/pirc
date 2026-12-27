@@ -254,6 +254,20 @@ async fn every_check_runs_in_order_even_after_a_failure() {
     assert_eq!(results[1].output, "1\n2\n");
 }
 
+#[tokio::test]
+async fn a_piped_runner_gets_no_counts() {
+    let summary =
+        "echo 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out'";
+    let piped = run(
+        &format!("cargo() {{ {summary}; }}; cargo test 2>&1 | tail -n 5"),
+        &[],
+    )
+    .await;
+    assert_eq!(piped.state, CheckState::Passed);
+    assert_eq!(piped.runner, Some(Runner::Cargo));
+    assert_eq!(piped.counts, None);
+}
+
 #[test]
 fn the_request_is_checked_again_here() {
     let ok = json!({ "type": "run_checks", "checks": [{ "name": " a ", "command": "true" }],

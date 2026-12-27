@@ -230,6 +230,7 @@ async fn run_one(
                 CheckState::Failed
             };
             let counts = runner
+                .filter(|_| parse::whole_output(&check.command))
                 .and_then(|runner| parse::counts(runner, &plain, ran.truncated, ran.exit_code));
             base(state, ran.exit_code, output, cut || ran.truncated, counts)
         }
