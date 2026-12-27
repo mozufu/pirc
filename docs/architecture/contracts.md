@@ -232,17 +232,20 @@ policies.
   Current-generation settlement and cumulative revocation are reported separately;
   unqualified "revocation confirmed" requires every relevant retained risk closed.
 
-| Status      | Meaning                                                                                                                                                                                                | Allowed                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
-| `pending`   | Drain not finished, or a participant is still being observed                                                                                                                                           | Wait; cannot be acknowledged             |
-| `blocked`   | Unresolved record without a live observer (earlier Node incarnation, failed retirement)                                                                                                                | Reconcile; cannot be acknowledged        |
-| `unproven`  | Only acknowledgeable kinds remain: host-management commands and terminals, a backend without kernel descendant containment, launches without kernel identity on such a backend, unattributable records | Proceed with exact per-operation consent |
-| `confirmed` | No items; reachable only on a backend that proves containment, or when nothing ran                                                                                                                     | Proceed                                  |
+| Status      | Meaning                                                                                                                                                                                                                                                                                    | Allowed                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| `pending`   | Drain not finished, or a participant is still being observed                                                                                                                                                                                                                               | Wait; cannot be acknowledged             |
+| `blocked`   | Something observable has not stopped: a live observer, an open proxy scope or a kernel scope                                                                                                                                                                                               | Reconcile; cannot be acknowledged        |
+| `unproven`  | Only acknowledgeable kinds remain: host-management commands and terminals, records nothing watches any more (an earlier Node process, a failed browser close), a backend without kernel descendant containment, launches without kernel identity on such a backend, unattributable records | Proceed with exact per-operation consent |
+| `confirmed` | No items; reachable only on a backend that proves containment, or when nothing ran                                                                                                                                                                                                         | Proceed                                  |
 
 - The evaluation carries items `{kind, id, reason}`, a digest of the canonical sorted
   set and whether the backend can prove containment. It reads retained evidence and
   changes nothing. Isolated terminals settle through their kernel scopes; browser
-  groups and proxy scopes must be closed, otherwise the status is `blocked`.
+  groups and proxy scopes this Node still watches must be closed, otherwise the status
+  is `blocked`. A browser group, host command or host terminal that no process watches
+  any more is listed for the owner (`observer_lost`, `stop_unconfirmed`) and never
+  counted as stopped; a preview says how many there are.
 - Review uses an immutable evaluation ID, a digest and total over the full set, and
   cursor paging bound to that snapshot. A summary acknowledgement is labelled as
   covering **all N items**; a changed digest requires new review. The server keeps
@@ -278,7 +281,10 @@ generations and coverage, § Node: revocation evaluation.
 | Installation committed                               | Refused (`transition_installed`); going back is a new transition                                        |
 
 - The Gateway persists the cancellation intent and blocks new install phases; the
-  Node serializes install and release in its own fence transaction. No transaction
+  Node serializes install and release in its own fence transaction. While the source
+  Node is offline, the owner's device needs no control lease to cancel: nobody can
+  hold one. The Gateway records the intent and finishes it when the Node returns,
+  taking control for the cancelling device for that one release if nobody holds it. No transaction
   spans both databases: the Node's committed receipt decides the winner and the
   Gateway converges to it after crashes. A local timeout never makes an in-flight
   install safe to forget. Racing cancel, acknowledge and install from two devices
@@ -287,6 +293,10 @@ generations and coverage, § Node: revocation evaluation.
   outcome is unknown; automatic behavior is reconciliation only. There is no
   automatic rollback. Source-return consent authorizes no host command; deletion and
   Stop fences are stronger than a cancelled intent.
+- A release without a drain first ends the running agent, whose model access the
+  acceptance revoked.
+- A project that an unfinished transition leads to cannot be removed, and a removed
+  project is no target.
 - Fence states: `fenced → stopping → supervisor_drained → installed | released`, plus
   `blocked` and `deleted`. `installed` and `released` are terminal; `installed` exists
   only together with a new binding generation.
@@ -298,9 +308,13 @@ generations and coverage, § Node: revocation evaluation.
   (`not_started`, `ready`, `failed`, `unknown`) separately; clients show "switched;
   execution not started" until the runtime is ready. A failed first launch neither
   reverts the binding nor runs in the old workspace.
+- A transition under way can be continued or cancelled while switching is turned
+  off; only confirming a new one is refused. A first message accepted before the
+  switch is sent to the installed workspace.
 - **Trusted notice.** Each installation has one logical environment notice (ID,
   source and target generation, rules revision). It is retransmitted with the same ID
-  until the agent confirms application, including after restart (`sending` and
+  until the agent confirms application, including after restart; a newer notice
+  replaces those the agent has not received (`sending` and
   `uncertain` notices are reconciled). Application is idempotent: duplicates add no
   transcript entry, wake no model turn, resume no task and copy no private context.
   No new effect or model turn is admitted before the notice is applied. A replacement
@@ -327,7 +341,8 @@ and trusted context, § C0 Reliability and gate fixes; `plans/transition-install
   inherited summary, evaluation ID, digest, counts, acknowledgement state); outcomes
   (settlement, readiness, cancellation or install result, uncertainty); ordering
   (snapshot watermark, update revision, final-result identity). Stale evidence
-  triggers a background refresh; a GET never performs a transition.
+  triggers a background refresh; a GET never performs a transition, and a change hint
+  makes clients read, not advance.
 - `activeTransition` is a summary pointer. A last-finished summary and paged history
   let a reload or another device find results. Retention keeps unknown work and
   cleanup references; compaction leaves a tombstone and never frees an unresolved
@@ -441,6 +456,8 @@ implicit migration.
   and readiness. A grant alone never authorizes every effect or removes a writer
   conflict.
 - The effective-access view never implies a restriction the backend does not enforce.
+- A read-only grant around the workspace opens reads and takes no write access away;
+  the folder list says the workspace stays writable.
 - New additional mounts default to read-only; existing explicit grants survive
   switches; nothing is widened implicitly. A read-only alias under a writable parent
   shows the effective writes instead of promising a read-only boundary.

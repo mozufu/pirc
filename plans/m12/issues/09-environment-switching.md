@@ -1,6 +1,6 @@
 # 09 Switching a conversation's host or folder always ends somewhere
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -109,3 +109,35 @@ while the page shows the workspace as writable.
 folder, and the page shows the effective access.
 
 **Done when.** A sandbox test on Linux CI with a read-only grant of the parent.
+
+## Comments
+
+Switching stays off by default. No Node protocol, API version or database change.
+
+1. A release without a drain now ends the running agent first; the next message starts
+   a fresh one. A terminal that was open keeps its network access revoked until it is
+   opened again.
+2. A browser, host command or host terminal that nothing watches any more (an earlier
+   Node process, or a browser whose close failed) no longer blocks the drain. It is
+   listed and confirmed item by item; no proof that the old process is gone is
+   attempted. The preview counts these records. The banner and Cancel stay while the
+   feature is off.
+3. While the source Node is offline, Cancel is recorded without a control lease. When
+   the Node returns, the Gateway uses the current lease, or takes control for the
+   cancelling device for that one release and gives it back.
+4. Removing a project that a switch leads to is refused; a removed project is no
+   target.
+5. Each banner state has one sentence in English and Traditional Chinese, with a widget
+   test and golden images.
+6. The Files and Git panels start again after a switch, only the latest undelivered
+   notice reaches the model, and an unsent first message goes to the new folder.
+7. Hints make the app read only; a switch that waits for review is announced once.
+8. A read-only grant around the workspace only opens reads, and the folder list says
+   the workspace stays writable. It no longer denies writes anywhere else under that
+   folder that something else allows, as section 9 of the contracts describes.
+
+Not verified: the Linux sandbox test for problem 8 (`sandbox_native.rs`) has not been
+compiled or run; it needs Linux CI. No check on a real device.
+
+Owner checks: switch a conversation on a real Node, restart the Node while it uses the
+browser and switch again, and cancel a switch with the Node stopped.
