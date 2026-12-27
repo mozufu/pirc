@@ -295,6 +295,49 @@ void main() {
     expect(times(edit({'start': 'soon'})), 'soon 2026-11-25T17:00');
   });
 
+  appTest('an edit keeps the reminders, and the form sets one', (tester) async {
+    final item = _event();
+    final event = {
+      ...item['event']! as Map<String, Object?>,
+      'reminderMinutes': [30, 1440],
+    };
+    final g = await _calendar(
+      tester,
+      items: [
+        {...item, 'event': event},
+      ],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    Future<List<Object?>> saved() async {
+      await _tap(tester, find.byKey(const ValueKey('event-save')));
+      final sent = g.sent('PATCH', '/api/calendar/events/e1').last.json!;
+      return ((sent as Map)['event'] as Map)['reminderMinutes'] as List;
+    }
+
+    await _tap(tester, find.text('Edit'));
+    expect(_field(tester, 'event-reminder-minutes-0'), '30');
+    await tester.enterText(find.byKey(const Key('event-title')), 'Renamed');
+    expect(await saved(), [30, 1440]);
+
+    await _tap(tester, find.text('Edit'));
+    await _tap(tester, find.byKey(const ValueKey('event-reminder-add')));
+    await _tap(tester, find.text('None'));
+    await _tap(tester, find.text('10 minutes before').last);
+    expect(await saved(), [30, 1440, 10]);
+
+    await _tap(tester, find.text('Edit'));
+    await tester.enterText(
+      find.byKey(const Key('event-reminder-minutes-0')),
+      'soon',
+    );
+    await _tap(tester, find.byKey(const ValueKey('event-save')));
+    expect(
+      find.text('Enter a whole number of minutes from 0 to 43200.'),
+      findsOneWidget,
+    );
+    expect(g.sent('PATCH', '/api/calendar/events/e1'), hasLength(2));
+  });
+
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {
     final day = DateTime(2026, 11, 25);
     final (mFrom, mTo) = viewRange(CalendarPosition(CalendarView.month, day));
@@ -453,6 +496,7 @@ void main() {
       'recurrence': null,
       'location': '',
       'description': '',
+      'reminderMinutes': <Object?>[],
     });
   });
 

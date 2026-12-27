@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -91,8 +92,15 @@ class _EventFormState extends State<EventForm> {
   @override
   void initState() {
     super.initState();
+    if (_reminders.isEmpty) _reminders.add(_Reminder(_Reminder.none));
     _before = _spec;
   }
+
+  late final List<_Reminder> _reminders = [
+    for (final minutes in (widget.initial['reminderMinutes'] as List?) ?? [])
+      _Reminder.of((minutes as num).toInt()),
+  ];
+  var _reminderInvalid = false;
 
   static String _part(Object? value, int index) {
     final parts = '${value ?? ''}'.split('T');
@@ -109,6 +117,7 @@ class _EventFormState extends State<EventForm> {
       _startTime,
       _endDate,
       _endTime,
+      for (final reminder in _reminders) reminder.custom,
     ]) {
       c.dispose();
     }
@@ -133,7 +142,64 @@ class _EventFormState extends State<EventForm> {
           },
     'location': _location.text,
     'description': _description.text,
+    'reminderMinutes': [for (final reminder in _reminders) ?reminder.minutes],
   };
+
+  List<Widget> _reminderRows(AppLocalizations l10n) => [
+    for (final (index, reminder) in _reminders.indexed) ...[
+      PircSelectFormField<int>(
+        key: ObjectKey(reminder),
+        initialValue: reminder.choice,
+        label: l10n.eventReminder,
+        options: [
+          for (final (value, label) in [
+            (_Reminder.none, l10n.reminderNone),
+            (0, l10n.reminderAtStart),
+            (10, l10n.reminder10Minutes),
+            (60, l10n.reminder1Hour),
+            (1440, l10n.reminder1Day),
+            (_Reminder.other, l10n.reminderCustom),
+          ])
+            PircSelectOption(value: value, label: label),
+        ],
+        onChanged: (value) => setState(() {
+          reminder.choice = value;
+          // "None" takes a further reminder away again.
+          if (value == _Reminder.none && _reminders.length > 1) {
+            _reminders.remove(reminder);
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => reminder.custom.dispose(),
+            );
+          }
+        }),
+      ),
+      if (reminder.choice == _Reminder.other)
+        TextField(
+          key: Key('event-reminder-minutes-$index'),
+          controller: reminder.custom,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: l10n.reminderMinutesLabel,
+            errorText: _reminderInvalid && !reminder.valid
+                ? l10n.reminderInvalid
+                : null,
+            errorMaxLines: 3,
+          ),
+        ),
+    ],
+    // The Gateway takes five reminders.
+    if (_reminders.length < 5 && _reminders.last.choice != _Reminder.none)
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          key: const ValueKey('event-reminder-add'),
+          onPressed: () =>
+              setState(() => _reminders.add(_Reminder(_Reminder.none))),
+          icon: const Icon(LucideIcons.plus),
+          label: Text(l10n.reminderAdd),
+        ),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -163,6 +229,9 @@ class _EventFormState extends State<EventForm> {
       onCancel: () => Navigator.pop(context),
       onSave: () {
         if (_title.text.trim().isEmpty) return;
+        final invalid = _reminders.any((r) => !r.valid);
+        setState(() => _reminderInvalid = invalid);
+        if (invalid) return;
         Navigator.pop<EventChange>(context, (before: _before, after: _spec));
       },
       child: Column(
@@ -210,6 +279,7 @@ class _EventFormState extends State<EventForm> {
             ],
             onChanged: (v) => setState(() => _repeat = v),
           ),
+          ..._reminderRows(l10n),
           TextField(
             key: const ValueKey('event-location'),
             controller: _location,
@@ -225,6 +295,32 @@ class _EventFormState extends State<EventForm> {
       ),
     );
   }
+}
+
+/// One reminder row: a choice, and the minutes of an own value.
+class _Reminder {
+  _Reminder(this.choice, [String minutes = ''])
+    : custom = TextEditingController(text: minutes);
+
+  factory _Reminder.of(int minutes) => const [0, 10, 60, 1440].contains(minutes)
+      ? _Reminder(minutes)
+      : _Reminder(other, '$minutes');
+
+  static const none = -1;
+  static const other = -2;
+
+  /// A number of minutes before the start, [none] or [other].
+  int choice;
+  final TextEditingController custom;
+
+  int? get minutes => switch (choice) {
+    none => null,
+    other => int.tryParse(custom.text.trim()),
+    _ => choice,
+  };
+
+  bool get valid =>
+      choice == none || (minutes != null && minutes! >= 0 && minutes! <= 43200);
 }
 
 /// A date (and optional time) row. Stacks under large text or a narrow

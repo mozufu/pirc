@@ -2773,6 +2773,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eventNotes => 'Notes';
 
   @override
+  String get eventReminder => 'Reminder';
+
+  @override
+  String get reminderNone => 'None';
+
+  @override
+  String get reminderAtStart => 'At the start';
+
+  @override
+  String get reminder10Minutes => '10 minutes before';
+
+  @override
+  String get reminder1Hour => '1 hour before';
+
+  @override
+  String get reminder1Day => '1 day before';
+
+  @override
+  String get reminderCustom => 'Another time';
+
+  @override
+  String get reminderMinutesLabel => 'Minutes before';
+
+  @override
+  String get reminderAdd => 'Add reminder';
+
+  @override
+  String get reminderInvalid =>
+      'Enter a whole number of minutes from 0 to 43200.';
+
+  @override
   String get taskNew => 'New agent task';
 
   @override

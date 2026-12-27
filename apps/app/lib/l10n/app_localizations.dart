@@ -4850,6 +4850,66 @@ abstract class AppLocalizations {
   /// **'Notes'**
   String get eventNotes;
 
+  /// No description provided for @eventReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder'**
+  String get eventReminder;
+
+  /// No description provided for @reminderNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get reminderNone;
+
+  /// No description provided for @reminderAtStart.
+  ///
+  /// In en, this message translates to:
+  /// **'At the start'**
+  String get reminderAtStart;
+
+  /// No description provided for @reminder10Minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'10 minutes before'**
+  String get reminder10Minutes;
+
+  /// No description provided for @reminder1Hour.
+  ///
+  /// In en, this message translates to:
+  /// **'1 hour before'**
+  String get reminder1Hour;
+
+  /// No description provided for @reminder1Day.
+  ///
+  /// In en, this message translates to:
+  /// **'1 day before'**
+  String get reminder1Day;
+
+  /// No description provided for @reminderCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Another time'**
+  String get reminderCustom;
+
+  /// No description provided for @reminderMinutesLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Minutes before'**
+  String get reminderMinutesLabel;
+
+  /// No description provided for @reminderAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add reminder'**
+  String get reminderAdd;
+
+  /// No description provided for @reminderInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number of minutes from 0 to 43200.'**
+  String get reminderInvalid;
+
   /// No description provided for @taskNew.
   ///
   /// In en, this message translates to:

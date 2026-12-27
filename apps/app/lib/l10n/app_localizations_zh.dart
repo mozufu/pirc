@@ -2628,6 +2628,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eventNotes => '備註';
 
   @override
+  String get eventReminder => '提醒';
+
+  @override
+  String get reminderNone => '不提醒';
+
+  @override
+  String get reminderAtStart => '開始時';
+
+  @override
+  String get reminder10Minutes => '10 分鐘前';
+
+  @override
+  String get reminder1Hour => '1 小時前';
+
+  @override
+  String get reminder1Day => '1 天前';
+
+  @override
+  String get reminderCustom => '自訂時間';
+
+  @override
+  String get reminderMinutesLabel => '提前分鐘數';
+
+  @override
+  String get reminderAdd => '新增提醒';
+
+  @override
+  String get reminderInvalid => '請輸入 0 到 43200 之間的整數分鐘。';
+
+  @override
   String get taskNew => '新 agent 任務';
 
   @override
