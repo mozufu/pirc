@@ -15,9 +15,13 @@ import 'types.dart';
 
 export 'tools.dart';
 
-String piMessageId(Object? raw) =>
-    '${text(field(raw, 'role')) ?? 'message'}-'
-    '${text(field(raw, 'timestamp')) ?? 'live'}';
+String piMessageId(Object? raw) {
+  final role = text(field(raw, 'role')) ?? 'message';
+  // Several custom messages can be written in one millisecond: the record's
+  // ID tells them apart.
+  final entry = role == 'custom' ? str(field(raw, 'entryId')) : null;
+  return '$role-${entry ?? text(field(raw, 'timestamp')) ?? 'live'}';
+}
 
 List<InlineImage> _images(Object? content) => [
   for (final item in array(content) ?? const [])

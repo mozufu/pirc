@@ -840,6 +840,32 @@ async fn queued_image_steer_and_follow_up_preflight_the_remote_write_limit() {
         .await;
 }
 
+/// A custom message's events name its record, so two of one millisecond
+/// stay two on a client.
+#[tokio::test]
+async fn a_custom_message_is_announced_with_its_record_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::new(Vec::new());
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    let emit: crate::rpc::Write = Rc::new(move |event| recorded.borrow_mut().push(event));
+    let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+    let id = agent
+        .append_message(Message::Custom {
+            custom_type: "note".into(),
+            content: "first".into(),
+            display: true,
+            details: None,
+            timestamp: 5,
+        })
+        .unwrap();
+    for event in events.borrow().iter() {
+        assert_eq!(event["message"]["entryId"], json!(id), "{event}");
+    }
+    assert_eq!(events.borrow().len(), 2);
+}
+
 /// A stopped reply's text reaches both `message_end` and the session, so a
 /// reload shows it beside the stopped marker.
 #[tokio::test]

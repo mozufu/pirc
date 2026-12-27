@@ -124,6 +124,17 @@ SessionState _completed(SessionState base, Message incoming) {
     );
   }
   if (index == -1) {
+    // An older Node sends a custom message without its record's ID, which the
+    // history has: the same one is known by what it says.
+    if (incoming.id == 'custom-${incoming.createdAt}' &&
+        messages.any(
+          (it) =>
+              it.id.startsWith('custom-') &&
+              it.createdAt == incoming.createdAt &&
+              it.content == incoming.content,
+        )) {
+      return base;
+    }
     if (messages.any((it) => it.id == incoming.id && !it.isPartial)) {
       // Delivered twice (replay after reconnect): keep the newest copy.
       return base.copyWith(

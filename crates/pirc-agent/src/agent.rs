@@ -2128,7 +2128,12 @@ impl Agent {
     /// `appendMessage`: written, then announced.
     pub fn append_message(&self, message: Message) -> Result<String, String> {
         let id = self.append(EntryData::Message(message.clone()))?;
-        let value = serde_json::to_value(&message).unwrap_or_default();
+        let mut value = serde_json::to_value(&message).unwrap_or_default();
+        // Custom messages can share a millisecond: clients tell them apart by
+        // their record, as the history does.
+        if matches!(message, Message::Custom { .. }) {
+            value["entryId"] = json!(id);
+        }
         self.emit(json!({ "type": "message_start", "message": value }));
         self.emit(json!({ "type": "message_end", "message": value }));
         Ok(id)
