@@ -10,6 +10,7 @@ import 'src/connection/storage.dart';
 import 'src/diagnostics/diagnostic_storage.dart';
 import 'src/diagnostics/diagnostics.dart';
 import 'src/diagnostics/startup_timings.dart';
+import 'src/platform/time_zone.dart';
 
 Future<void> main() async {
   // Starts the launch clock before anything else runs.
@@ -26,6 +27,7 @@ Future<void> main() async {
   // keeps them in memory.
   final snapshots = await openSnapshotBackend();
   final diagnosticStorage = await openDiagnosticStorage();
+  final timeZone = await readDeviceZone();
   runApp(
     ProviderScope(
       // Lists read again on hints and offer "Try again"; no timed retries.
@@ -35,6 +37,7 @@ Future<void> main() async {
         persistentSnapshotBackendProvider.overrideWithValue(snapshots),
         diagnosticsInstanceProvider.overrideWithValue(diagnostics),
         diagnosticStorageProvider.overrideWithValue(diagnosticStorage),
+        initialDeviceZoneProvider.overrideWithValue(timeZone),
       ],
       child: const PircApp(),
     ),

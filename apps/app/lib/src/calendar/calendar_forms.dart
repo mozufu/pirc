@@ -548,7 +548,8 @@ class _TaskFormState extends ConsumerState<TaskForm> with _SubmitsForm {
                   'prompt': _prompt.text.trim(),
                   if (_title.text.trim().isNotEmpty)
                     'title': _title.text.trim(),
-                  'timezone': widget.timezone,
+                  // An edit keeps the task's own zone.
+                  'timezone': widget.schedule?['timezone'] ?? widget.timezone,
                   if (_repeat)
                     'cron': _cron.text.trim()
                   else

@@ -9,6 +9,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
+import '../platform/time_zone.dart';
 import '../preferences.dart';
 
 enum CalendarView { month, week, day, list }
@@ -123,18 +124,23 @@ Duration? parseOffset(String text) {
 }
 
 /// The calendar's time zone (the general setting): the device's own, or a
-/// fixed offset. Times are shown as "wall" [DateTime]s in that zone: local
+/// fixed offset. The device's own goes by its IANA name, so that what is made
+/// in it follows its clock changes. Times are shown as "wall" [DateTime]s in that zone: local
 /// [DateTime] values whose fields are the zone's date and clock time.
 @immutable
 class CalendarZone {
-  const CalendarZone(this.fixed, this.clock);
+  const CalendarZone(this.fixed, this.clock, [this.device]);
 
   /// The fixed offset, or null for the device's time zone.
   final Duration? fixed;
   final DateTime Function() clock;
 
+  /// The IANA name of the device's zone, where it is known.
+  final String? device;
+
   /// The zone as the Gateway reads it.
-  String get name => fixed == null ? zoneOffset(clock()) : offsetText(fixed!);
+  String get name =>
+      fixed == null ? device ?? zoneOffset(clock()) : offsetText(fixed!);
 
   /// The instant [millis] as a wall time in this zone.
   DateTime wall(int millis) {
@@ -167,6 +173,7 @@ final calendarZoneProvider = Provider<CalendarZone>((ref) {
   return CalendarZone(
     saved == null ? null : parseOffset(saved),
     ref.watch(clockProvider),
+    saved == null ? ref.watch(deviceZoneProvider) : null,
   );
 });
 

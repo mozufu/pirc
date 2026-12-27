@@ -18,6 +18,7 @@ import org.mozufu.pirc.notifications.NotificationsChannel
 import org.mozufu.pirc.push.PushChannel
 import org.mozufu.pirc.scanner.ScannerChannel
 import org.mozufu.pirc.scripts.ScriptsChannel
+import org.mozufu.pirc.timezone.TimeZoneChannel
 
 /**
  * One feature's method channel, named `org.mozufu.pirc/<name>`. Each feature
@@ -118,6 +119,7 @@ class PlatformChannels(private val features: List<PlatformFeature>) {
             ScriptsChannel.create(activity),
             AppUpdateChannel.create(activity),
             AppIconChannel.create(activity),
+            TimeZoneChannel(),
         )
     }
 }

@@ -16,6 +16,7 @@ import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/time_zone.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -90,6 +91,7 @@ Map<String, Object?> _scheduleView({bool gone = false}) => {
     'title': 'Check tests',
     'prompt': 'Run the tests',
     'cron': '0 9 * * *',
+    'timezone': '-05:00',
     'status': gone ? 'paused' : 'active',
     'workspaceId': gone ? 'old:ws' : 'laptop:pirc',
     'workspace': gone
@@ -119,6 +121,7 @@ Future<FakeGateway> _calendar(
   Future<ApiResponse?> Function(ApiRequest request)? calendarResponse,
   bool settle = true,
   bool reduceMotion = false,
+  String? deviceZone,
 }) async {
   final g = FakeGateway();
   if (calendarResponse != null) {
@@ -164,7 +167,10 @@ Future<FakeGateway> _calendar(
     saved: Saved(
       prefs: {PrefKeys.gatewayUrl: 'https://gateway.test/', ...prefs},
     ),
-    overrides: [clockProvider.overrideWithValue(() => _now)],
+    overrides: [
+      clockProvider.overrideWithValue(() => _now),
+      initialDeviceZoneProvider.overrideWithValue(deviceZone),
+    ],
     settle: settle,
     reduceMotion: reduceMotion,
   );
@@ -422,6 +428,36 @@ void main() {
       'The times are in America/New_York.\n'
       'Saved time in your calendar (UTC$zone): Wed, Nov 25 14:00 – 15:00',
     );
+  });
+
+  appTest('the device zone goes by its name in what the app makes', (
+    tester,
+  ) async {
+    final g = await _calendar(tester, deviceZone: 'America/New_York');
+    expect(
+      g.sent('GET', '/api/calendar').first.query['timezone'],
+      'America/New_York',
+    );
+    expect(find.text('America/New_York'), findsOneWidget);
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+    await _tap(tester, find.text('Save'));
+    final sent = g.sent('POST', '/api/calendar/events').single.json! as Map;
+    expect((sent['event'] as Map)['timezone'], 'America/New_York');
+  });
+
+  appTest('editing a task keeps the zone it was made in', (tester) async {
+    final g = await _calendar(
+      tester,
+      deviceZone: 'Europe/London',
+      location: '/calendar?open=schedule:s1:${_at(25, 9)}',
+    );
+    await _tap(tester, find.text('Edit task'));
+    await tester.enterText(find.byKey(const Key('task-title')), 'Renamed');
+    await _tap(tester, find.byKey(const Key('task-save')));
+    final sent = g.sent('PATCH', '/api/schedules/s1').single.json! as Map;
+    expect((sent['title'], sent['timezone']), ('Renamed', '-05:00'));
   });
 
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {

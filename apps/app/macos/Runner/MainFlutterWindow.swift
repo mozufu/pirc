@@ -12,6 +12,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     AppIconChannel.register(with: flutterViewController.engine.binaryMessenger)
     LinksChannel.register(with: flutterViewController.engine.binaryMessenger)
+    TimeZoneChannel.register(with: flutterViewController.engine.binaryMessenger)
     // Before the app finishes launching, so that the click that opened it arrives.
     NotificationsChannel.shared.register(with: flutterViewController.engine.binaryMessenger)
 
@@ -46,6 +47,21 @@ enum AppIconChannel {
       default:
         result(FlutterError(code: "BAD_ARGUMENT", message: "variant is dark or light", details: nil))
       }
+    }
+  }
+}
+
+/// The device's time zone (`org.mozufu.pirc/timezone`): `name` answers its IANA name,
+/// which Dart's `DateTime` does not give.
+enum TimeZoneChannel {
+  static func register(with messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "org.mozufu.pirc/timezone", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "name" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      result(TimeZone.autoupdatingCurrent.identifier)
     }
   }
 }
