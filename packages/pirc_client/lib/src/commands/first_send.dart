@@ -137,6 +137,7 @@ class FirstSendClient {
   /// takes no more uploads. One whose conversation was deleted throws the
   /// `submission_cancelled` [ApiError]. [onAccept] is called before the
   /// Gateway can have accepted the message, after which [cancel] may refuse.
+  /// [onSession] names the conversation once it exists.
   Future<FirstSendOutcome> send({
     required String operationId,
     required Submission submission,
@@ -145,6 +146,7 @@ class FirstSendClient {
     String? expectedOwner,
     String? clientName,
     void Function()? onAccept,
+    void Function(String sessionId)? onSession,
   }) async {
     final prepared = await prepare(
       operationId: operationId,
@@ -178,6 +180,7 @@ class FirstSendClient {
     if (sessionId == null) {
       throw const ApiError(502, 'invalid_preparation', 'No session created');
     }
+    onSession?.call(sessionId);
     final lease = await control.acquire(
       sessionId,
       clientId: clientId,

@@ -1005,6 +1005,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get firstNotSent => 'Not sent.';
 
   @override
+  String get rowNotSent => 'Not sent';
+
+  @override
   String get firstEarlierHeld =>
       'The Gateway may still hold the earlier message, so the changed one was not sent.';
 

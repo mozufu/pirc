@@ -274,7 +274,7 @@ class ControlledSession {
     });
   }
 
-  Future<void> open({double width = 1300}) async {
+  Future<void> open({double width = 1300, List overrides = const []}) async {
     container = await pumpApp(
       tester,
       gateway: gateway,
@@ -288,6 +288,7 @@ class ControlledSession {
       ),
       overrides: [
         clockProvider.overrideWithValue(() => tester.binding.clock.now()),
+        ...overrides,
       ],
     );
   }

@@ -23,6 +23,7 @@ import '../questions.dart';
 import '../session_controller.dart';
 import 'attachment_input.dart';
 import 'attachments.dart';
+import '../not_sent.dart';
 import '../refusal.dart';
 import 'composer_controller.dart';
 import 'dock.dart';
@@ -162,7 +163,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         .send(
           runActive: active,
           when: active ? when : null,
-          confirmTakeover: (name) => _confirmTakeover(context, name),
+          confirmTakeover: _confirmTakeover,
         );
   }
 
@@ -178,7 +179,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         .send(
           runActive: active,
           when: active ? when : null,
-          confirmTakeover: (name) => _confirmTakeover(context, name),
+          confirmTakeover: _confirmTakeover,
         );
   }
 
@@ -207,7 +208,10 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     );
   }
 
-  Future<bool> _confirmTakeover(BuildContext context, String name) async {
+  Future<bool> _confirmTakeover(String name) async {
+    // The page was left while control was read: nobody can be asked, so the
+    // message stays a draft.
+    if (!mounted) return false;
     final l10n = AppLocalizations.of(context);
     final holder = name.isEmpty ? l10n.anotherDevice : name;
     return showPircConfirmSheet(
@@ -365,6 +369,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       null => null,
       'rejected' => l10n.commandRejected,
       'stale_environment' => l10n.staleEnvironment,
+      NotSentReason.notSent => l10n.firstNotSent,
       updateDrainingError => l10n.composerUpdateDraining,
       final reason when refused =>
         knownRefusal(l10n, reason) ?? l10n.refusedBecause(reason),

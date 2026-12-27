@@ -16,6 +16,7 @@ import '../../diagnostics/shown_error.dart';
 import '../client_names.dart';
 import '../composer/composer_controller.dart' show updateDrainingError;
 import '../composer/attachments.dart';
+import '../not_sent.dart';
 import '../session_controller.dart';
 
 enum FirstSendPhase {
@@ -195,6 +196,7 @@ class FirstSendController extends Notifier<FirstSendState> {
     if (!ref.mounted) return;
     state = next;
     if (next.phase == FirstSendPhase.done) _clearDraft(next);
+    _mark(next);
     if (next.phase != FirstSendPhase.uncertain) {
       _poll?.cancel();
       _pollDelay = _firstPoll;
@@ -207,6 +209,21 @@ class FirstSendController extends Notifier<FirstSendState> {
       _storage.writeFirstSendJournal(null);
     } else {
       _storage.writeFirstSendJournal(jsonEncode(next.toJson()));
+    }
+  }
+
+  /// The conversation's row in the list says when its first message did not
+  /// go out.
+  void _mark(FirstSendState next) {
+    final sessionId = next.sessionId;
+    if (sessionId == null) return;
+    final rows = ref.read(notSentProvider.notifier);
+    switch (next.phase) {
+      case FirstSendPhase.notSent || FirstSendPhase.refused:
+        rows.mark(sessionId, const NotSentReason());
+      case FirstSendPhase.sending || FirstSendPhase.done:
+        rows.clear(sessionId);
+      default:
     }
   }
 
@@ -320,6 +337,10 @@ class FirstSendController extends Notifier<FirstSendState> {
             : null,
         submission: submission,
         attachments: {for (final a in attachments) a.id: a.bytes},
+        onSession: (sessionId) {
+          if (!_isCurrent(epoch)) return;
+          _journal(_copy(FirstSendPhase.sending, sessionId: sessionId));
+        },
         onAccept: () {
           if (!_isCurrent(epoch)) return;
           _journal(
@@ -379,6 +400,7 @@ class FirstSendController extends Notifier<FirstSendState> {
         FirstSendState(
           phase: FirstSendPhase.notSent,
           operationId: operationId,
+          sessionId: state.sessionId,
           workspaceId: workspaceId,
           message: message,
           digest: digest,
@@ -577,12 +599,13 @@ class FirstSendController extends Notifier<FirstSendState> {
 
   FirstSendState _copy(
     FirstSendPhase phase, {
+    String? sessionId,
     String? error,
     String? errorId,
   }) => FirstSendState(
     phase: phase,
     operationId: state.operationId,
-    sessionId: state.sessionId,
+    sessionId: sessionId ?? state.sessionId,
     workspaceId: state.workspaceId,
     message: state.message,
     commandId: state.commandId,
@@ -630,6 +653,7 @@ class FirstSendController extends Notifier<FirstSendState> {
         }
       }
       if (!_isCurrent(epoch)) return false;
+      ref.read(notSentProvider.notifier).clear(sessionId);
       ref.invalidate(sessionsProvider);
     }
     _journal(const FirstSendState());

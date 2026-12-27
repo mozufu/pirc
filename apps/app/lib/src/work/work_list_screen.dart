@@ -19,6 +19,7 @@ import '../search_scaffold.dart';
 import '../chat/decision_sheet.dart';
 import '../chat/effect_sheet.dart';
 import '../shell/app_drawer.dart';
+import 'not_sent.dart';
 import 'project_screen.dart';
 import 'work_data.dart';
 import 'work_side.dart';
@@ -454,6 +455,13 @@ class _WorkRowState extends ConsumerState<WorkRow> {
         ],
       ),
     };
+    // A message typed here that did not go out: the draft is in the
+    // conversation.
+    final notSent =
+        item is SessionItem &&
+        ref.watch(
+          notSentProvider.select((m) => m.containsKey(item.session.id)),
+        );
     final unread = item is SessionItem && item.session.unread;
     final settled = item is SessionItem && item.session.settled;
     final pinned = item is SessionItem && item.session.pinned;
@@ -545,7 +553,16 @@ class _WorkRowState extends ConsumerState<WorkRow> {
                 Expanded(
                   child: Text.rich(
                     TextSpan(
-                      children: state,
+                      children: [
+                        if (notSent) ...[
+                          TextSpan(
+                            text: l10n.rowNotSent,
+                            style: TextStyle(color: warning),
+                          ),
+                          const TextSpan(text: ' · '),
+                        ],
+                        ...state,
+                      ],
                       style: TextStyle(
                         fontSize: PircType.bodySmall.size,
                         height:

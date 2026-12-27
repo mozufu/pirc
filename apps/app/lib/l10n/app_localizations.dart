@@ -1814,6 +1814,12 @@ abstract class AppLocalizations {
   /// **'Not sent.'**
   String get firstNotSent;
 
+  /// No description provided for @rowNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent'**
+  String get rowNotSent;
+
   /// No description provided for @firstEarlierHeld.
   ///
   /// In en, this message translates to:

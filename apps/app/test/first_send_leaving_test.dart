@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/first_send.dart';
 import 'support/harness.dart';
+import 'support/work_fixtures.dart';
 
 /// A Gateway that holds the dispatch of the first message until [release].
 (FakeGateway, FakeSubmissions, Completer<void> release) _gateway() {
@@ -201,5 +202,26 @@ void main() {
     ];
     expect(ids.length, greaterThan(1));
     expect(ids.toSet(), hasLength(1));
+  });
+
+  appTest('a first message refused after leaving marks its row', (
+    tester,
+  ) async {
+    final (gateway, submissions, release) = _gateway();
+    gateway.json['GET /api/sessions'] = (_) => {
+      'sessions': [sessionJson('new-1', 'First')],
+    };
+    submissions.faults['dispatch'] = (s) {
+      s!
+        ..state = 'admission_failed'
+        ..admission = {'outcome': 'not_admitted'};
+      return null;
+    };
+    await _sendAndLeave(tester, gateway);
+    expect(find.textContaining('Not sent'), findsNothing);
+
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not sent'), findsOneWidget);
   });
 }

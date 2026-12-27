@@ -11,6 +11,7 @@ import '../../installed_program.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
 import '../../diagnostics/shown_error.dart';
+import '../not_sent.dart';
 import '../refusal.dart';
 import '../session_controller.dart';
 import 'attachments.dart';
@@ -194,6 +195,9 @@ class ComposerController extends Notifier<ComposerState> {
       when: when is SendWhen ? when : SendWhen.steer,
       attachments: _drafts.attachments(sessionId) ?? const [],
       uncertainSends: _storedUncertain(),
+      error: ref.read(notSentProvider)[sessionId]?.error,
+      errorId: ref.read(notSentProvider)[sessionId]?.errorId,
+      refused: ref.read(notSentProvider)[sessionId]?.refused ?? false,
     );
   }
 
@@ -370,7 +374,11 @@ class ComposerController extends Notifier<ComposerState> {
   void setDraft(String text) {
     state = state.copyWith(draft: text, clearError: true);
     _writeDraft(text);
+    // Nothing left to send.
+    if (text.isEmpty && state.attachments.isEmpty) _notSent.clear(sessionId);
   }
+
+  NotSentMessages get _notSent => ref.read(notSentProvider.notifier);
 
   bool _canRestoreDraft() =>
       state.draft.isEmpty && state.attachments.isEmpty && !state.sendInFlight;
@@ -533,7 +541,9 @@ class ComposerController extends Notifier<ComposerState> {
     _preparing = true;
     state = state.copyWith(clearError: true, preparing: true);
     final keepAlive = ref.keepAlive();
+    _notSent.clear(sessionId);
     int? dispatched;
+    var left = false;
     try {
       final lease = await _session.leaseForSend(confirm: confirmTakeover);
       if (lease == null || !_isCurrent(generation, connection) || _stopping) {
@@ -592,8 +602,10 @@ class ComposerController extends Notifier<ComposerState> {
       if (!_isDispatched(token, identity)) return;
       switch (outcome) {
         case CommandAccepted() || CommandDuplicate():
+          left = true;
           _settleSent(submittedDraft, submittedIds);
         case CommandUncertain(:final commandId):
+          left = true;
           _settleSent(
             submittedDraft,
             submittedIds,
@@ -610,6 +622,24 @@ class ComposerController extends Notifier<ComposerState> {
       if (ref.mounted) {
         final owns = dispatched != null && _dispatchedSend == dispatched;
         if (owns) _dispatchedSend = null;
+        // A send cut short by a Stop or another account is not a failure.
+        // Nor is one the page has moved on from without a word.
+        if (!left &&
+            _identity == identity &&
+            !_stopping &&
+            (state.error != null || state.draft == submittedDraft)) {
+          _notSent.mark(
+            sessionId,
+            NotSentReason(
+              error: state.error ?? NotSentReason.notSent,
+              errorId: state.errorId,
+              refused: state.refused,
+            ),
+          );
+          if (state.error == null) {
+            state = state.copyWith(error: NotSentReason.notSent);
+          }
+        }
         if (owns || _isCurrent(generation, connection)) {
           _preparing = false;
           if (state.sending || state.preparing) {
