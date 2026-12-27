@@ -4784,6 +4784,12 @@ abstract class AppLocalizations {
   /// **'All day'**
   String get eventAllDay;
 
+  /// No description provided for @eventAllDaySpan.
+  ///
+  /// In en, this message translates to:
+  /// **'All day, {first} – {last}'**
+  String eventAllDaySpan(String first, String last);
+
   /// No description provided for @eventStart.
   ///
   /// In en, this message translates to:

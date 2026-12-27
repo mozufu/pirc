@@ -2595,6 +2595,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eventAllDay => '整天';
 
   @override
+  String eventAllDaySpan(String first, String last) {
+    return '整天，$first – $last';
+  }
+
+  @override
   String get eventStart => '開始（YYYY-MM-DD）';
 
   @override

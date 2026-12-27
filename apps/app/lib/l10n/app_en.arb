@@ -1530,6 +1530,17 @@
   "eventEdit": "Edit",
   "eventTitle": "Title",
   "eventAllDay": "All day",
+  "eventAllDaySpan": "All day, {first} – {last}",
+  "@eventAllDaySpan": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
   "eventStart": "Starts (YYYY-MM-DD)",
   "eventTime": "Time (HH:mm)",
   "eventEnd": "Ends (YYYY-MM-DD)",

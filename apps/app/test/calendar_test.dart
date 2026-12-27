@@ -351,6 +351,36 @@ void main() {
     expect(g.sent('PATCH', '/api/calendar/events/e1'), hasLength(2));
   });
 
+  appTest('an event of several days heads each of its days', (tester) async {
+    final trip = {
+      ..._event(),
+      'title': 'Trip',
+      'startAt': _at(24, 14),
+      'endAt': _at(26, 10),
+    };
+    final late = {
+      ..._event(),
+      'id': 'event:e3:2026-11-24T22:00',
+      'sourceId': 'e3',
+      'title': 'Late call',
+      'startAt': _at(24, 22),
+      'endAt': _at(25, 0),
+    };
+    final g = await _calendar(tester, items: [trip, late]);
+    await _tap(tester, find.byKey(const ValueKey('calendar-view-day')));
+    // The middle day: the trip stands above the hours, and the call that
+    // ended at midnight belongs to the day before.
+    expect(find.text('Trip'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Trip')).dy,
+      lessThan(tester.getTopLeft(find.byKey(const Key('hour-0'))).dy),
+    );
+    expect(find.text('Late call'), findsNothing);
+    await _tap(tester, find.text('Trip'));
+    expect(find.text('Tue, Nov 24 14:00 – Thu, Nov 26 10:00'), findsWidgets);
+    expect(g.sent('GET', '/api/calendar'), isNotEmpty);
+  });
+
   test('view ranges: a 6-week month, a Sunday week, a day, 30 days', () {
     final day = DateTime(2026, 11, 25);
     final (mFrom, mTo) = viewRange(CalendarPosition(CalendarView.month, day));

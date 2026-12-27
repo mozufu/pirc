@@ -316,8 +316,8 @@ class _EventDetail extends ConsumerWidget {
     final event = item.event ?? const {};
     final block = ref.watch(calendarBlockProvider);
     final off = blocked || block != null;
-    final time = item.allDay
-        ? l10n.eventAllDay
+    final time = item.allDay || item.severalDays
+        ? itemTimeText(l10n, locale, item)
         : '${DateFormat.MMMEd(locale).add_Hm().format(item.start)} – '
               '${DateFormat.Hm(locale).format(item.end)}';
     return ListView(

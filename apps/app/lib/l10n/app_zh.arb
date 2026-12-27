@@ -804,6 +804,7 @@
   "eventEdit": "編輯",
   "eventTitle": "標題",
   "eventAllDay": "整天",
+  "eventAllDaySpan": "整天，{first} – {last}",
   "eventStart": "開始（YYYY-MM-DD）",
   "eventTime": "時間（HH:mm）",
   "eventEnd": "結束（YYYY-MM-DD）",

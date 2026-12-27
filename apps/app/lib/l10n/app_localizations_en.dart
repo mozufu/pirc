@@ -2740,6 +2740,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eventAllDay => 'All day';
 
   @override
+  String eventAllDaySpan(String first, String last) {
+    return 'All day, $first – $last';
+  }
+
+  @override
   String get eventStart => 'Starts (YYYY-MM-DD)';
 
   @override

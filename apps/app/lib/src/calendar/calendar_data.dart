@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -213,18 +215,43 @@ class CalendarItem {
     'end': ?(json['end'] as String?),
   };
 
-  /// The days it covers (all-day `endDate` is exclusive).
-  bool on(DateTime day) {
-    final d = DateUtils.dateOnly(day);
+  /// The first and last day it stands on. An all-day `endDate` is
+  /// exclusive, and midnight belongs to the day before.
+  (DateTime, DateTime) get days {
     if (allDay && json['startDate'] is String && json['endDate'] is String) {
       final s = DateTime.parse('${json['startDate']}');
       final e = DateTime.parse('${json['endDate']}');
-      return !d.isBefore(s) && d.isBefore(e);
+      return (s, DateTime(e.year, e.month, e.day - 1));
     }
-    final s = DateUtils.dateOnly(start);
-    final e = DateUtils.dateOnly(end);
-    return !d.isBefore(s) && !d.isAfter(e);
+    final first = DateUtils.dateOnly(start);
+    final last = end.isAfter(start)
+        ? DateUtils.dateOnly(end.subtract(const Duration(seconds: 1)))
+        : first;
+    return (first, last);
   }
+
+  bool get severalDays => days.$1 != days.$2;
+
+  bool on(DateTime day) {
+    final d = DateUtils.dateOnly(day);
+    final (first, last) = days;
+    return !d.isBefore(first) && !d.isAfter(last);
+  }
+}
+
+/// When [item] happens, with both dates when it lasts several days.
+String itemTimeText(AppLocalizations l10n, String locale, CalendarItem item) {
+  final date = DateFormat.MMMEd(locale);
+  if (item.allDay) {
+    final (first, last) = item.days;
+    return first == last
+        ? l10n.eventAllDay
+        : l10n.eventAllDaySpan(date.format(first), date.format(last));
+  }
+  if (!item.severalDays) return DateFormat.Hm(locale).format(item.start);
+  String at(DateTime t) =>
+      '${date.format(t)} ${DateFormat.Hm(locale).format(t)}';
+  return '${at(item.start)} – ${at(item.end)}';
 }
 
 /// The items of the shown range; read again on `schedules_changed` (which

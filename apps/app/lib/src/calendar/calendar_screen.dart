@@ -407,9 +407,7 @@ class _ItemRow extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final time = item.allDay
-        ? l10n.eventAllDay
-        : DateFormat.Hm(locale).format(item.start);
+    final time = itemTimeText(l10n, locale, item);
     final state = item.isEvent ? '' : _stateLabel(l10n, item.state);
     return ListTile(
       dense: true,
@@ -689,7 +687,7 @@ class _Days extends StatelessWidget {
   }
 }
 
-/// Day: all-day items, then one row per hour. A long press on an hour opens
+/// Day: all-day items and events of several days, then one row per hour. A long press on an hour opens
 /// a draft there; holding and dragging across hours picks the range first
 /// (shown while dragging), and the draft opens when the finger lifts. Only
 /// Save in the draft creates the event.
@@ -754,11 +752,11 @@ class _DayState extends ConsumerState<_Day> {
   Widget build(BuildContext context) {
     final day = widget.day;
     final dayItems = widget.items.where((i) => i.on(day)).toList();
+    bool atTop(CalendarItem item) => item.allDay || item.severalDays;
     final colors = PircColorTokens.of(context);
     return ListView(
       children: [
-        for (final item in dayItems.where((i) => i.allDay))
-          _ItemRow(item: item),
+        for (final item in dayItems.where(atTop)) _ItemRow(item: item),
         for (var hour = 0; hour < 24; hour++)
           GestureDetector(
             key: Key('hour-$hour'),
@@ -793,10 +791,7 @@ class _DayState extends ConsumerState<_Day> {
                     child: Column(
                       children: [
                         for (final item in dayItems.where(
-                          (i) =>
-                              !i.allDay &&
-                              DateUtils.isSameDay(i.start, day) &&
-                              i.start.hour == hour,
+                          (i) => !atTop(i) && i.start.hour == hour,
                         ))
                           _ItemRow(item: item, dense: true),
                       ],
