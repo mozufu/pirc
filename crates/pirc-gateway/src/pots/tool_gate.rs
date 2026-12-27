@@ -743,6 +743,19 @@ impl Allowed {
         kept.push_back(call_id.to_owned());
     }
 
+    /// A call that failed or was cancelled is over too: its record goes, so
+    /// that it cannot push a running call's record out. It is not judged
+    /// ([`ended_call`]).
+    pub fn forget_failed(&self, session_id: &str, data: Option<&Value>) {
+        if let Some(data) = data
+            && data.get("type").and_then(Value::as_str) == Some("tool_execution_end")
+            && data.get("isError").and_then(Value::as_bool) == Some(true)
+            && let Some(call_id) = data.get("toolCallId").and_then(Value::as_str)
+        {
+            self.take(session_id, call_id);
+        }
+    }
+
     /// Whether the gate allowed `call_id`; the record is used up.
     pub fn take(&self, session_id: &str, call_id: &str) -> bool {
         let mut calls = self.calls();

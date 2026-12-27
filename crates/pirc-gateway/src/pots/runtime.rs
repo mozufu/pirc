@@ -932,6 +932,8 @@ pub fn start(app: &AppState) {
     let replying = app.slots.get_or_init(super::replies::Observed::default);
     let (shown, mut shown_signals) =
         tokio::sync::mpsc::unbounded_channel::<super::replies::Signal>();
+    let allowed = app.slots.get_or_init(super::tool_gate::Allowed::default);
+    let finishing = allowed.clone();
     let subscription = app.events.subscribe_all(std::sync::Arc::new(move |event| {
         if crate::dispatch::is_watched_event(event) {
             let _ = sender.send(event.session_id.clone());
@@ -944,6 +946,9 @@ pub fn start(app: &AppState) {
         if let Some(signal) = replying.note(event) {
             let _ = shown.send(signal);
         }
+        if event.kind == "pi_event" {
+            finishing.forget_failed(&event.session_id, event.data.as_ref());
+        }
         // A gated tool's call that ended: it must have been allowed.
         if event.kind == "pi_event"
             && let Some((tool, call)) = super::tool_gate::ended_call(event.data.as_ref())
@@ -953,9 +958,6 @@ pub fn start(app: &AppState) {
     }));
     let checker = app.clone();
     tokio::spawn(async move {
-        let allowed = checker
-            .slots
-            .get_or_init(super::tool_gate::Allowed::default);
         while let Some((session_id, tool, call)) = ended_calls.recv().await {
             let flagged = crate::db::atomic(&checker.db.lock(), |conn| {
                 super::tool_gate::ended_unasked(conn, &allowed, &session_id, &tool, &call)

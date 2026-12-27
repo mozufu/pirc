@@ -934,6 +934,20 @@ fn a_gated_call_the_gate_never_allowed_makes_the_session_external() {
     );
 }
 
+/// Failed and cancelled calls leave the ledger when they end, so any number
+/// of them leaves a running call's record in place.
+#[test]
+fn failed_calls_do_not_push_a_running_call_out() {
+    let allowed = tool_gate::Allowed::default();
+    allowed.record("s", "running");
+    for n in 0..300 {
+        let call = format!("c{n}");
+        allowed.record("s", &call);
+        allowed.forget_failed("s", Some(&ended("bash", &call, true)));
+    }
+    assert!(allowed.take("s", "running"));
+}
+
 /// The ledger keeps a bounded number of calls per session.
 #[test]
 fn the_allowed_calls_are_bounded() {
