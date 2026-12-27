@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/snapshot_reads.dart' show snapshotIdentityProvider;
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -142,12 +143,26 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
   UpdatePlanView? _plan;
   UpdateConsentChoice? _choice;
   Timer? _poll;
-  bool _checking = false;
   bool _approving = false;
+
+  /// Counts what the owner asked for: an approval, a cancellation, the end of
+  /// the pairing. An answer to something asked before the last one is dropped.
+  int _turn = 0;
+
+  /// The turn whose request is being read; null while none is.
+  int? _checking;
+
+  /// The consent was sent: the update may already have begun, so it cannot be
+  /// taken back here.
+  bool _consentSent = false;
 
   @override
   UpdateApprovalState build() {
     ref.onDispose(() => _poll?.cancel());
+    // An approval belongs to the pairing it was made with.
+    ref.listen(snapshotIdentityProvider, (previous, next) {
+      if (previous != null && previous != next) reset();
+    });
     return const UpdateApprovalState();
   }
 
@@ -170,6 +185,8 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     final gateway = ref.read(connectionProvider).connection?.gateway;
     if (api == null || gateway == null) return;
     _approving = true;
+    final turn = ++_turn;
+    _consentSent = false;
     _poll?.cancel();
     final verifier = ManagementAccess.newVerifier();
     _plan = plan;
@@ -186,11 +203,13 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
         replace: true,
       );
       if (!ref.mounted) return;
+      if (turn != _turn) {
+        unawaited(_withdraw(api, created.id));
+        return;
+      }
       if (created.binding?.digest != plan.digest) {
         // Never approve something other than the plan the owner reviewed.
-        unawaited(
-          ManagementApi(api).cancel(created.id).then((_) {}, onError: (_) {}),
-        );
+        unawaited(_withdraw(api, created.id));
         state = UpdateApprovalState(
           phase: ApprovalPhase.failed,
           planId: plan.plan.id,
@@ -210,9 +229,19 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
         unawaited(_check());
       });
     } on PircException catch (error) {
-      if (ref.mounted) _fail(error);
+      if (ref.mounted && turn == _turn) _fail(error);
     } finally {
-      _approving = false;
+      if (turn == _turn) _approving = false;
+    }
+  }
+
+  /// Tells the Gateway that [id] is not wanted any more, which also ends a
+  /// grant that came from it.
+  Future<void> _withdraw(ApiClient api, String id) async {
+    try {
+      await ManagementApi(api).cancel(id);
+    } on PircException {
+      // It expires by itself.
     }
   }
 
@@ -239,7 +268,8 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     final verifier = _verifier;
     final plan = _plan;
     final choice = _choice;
-    if (_checking ||
+    final turn = _turn;
+    if (_checking == turn ||
         api == null ||
         id == null ||
         verifier == null ||
@@ -247,10 +277,10 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
         choice == null) {
       return;
     }
-    _checking = true;
+    _checking = turn;
     try {
       final current = await ManagementApi(api).view(id);
-      if (!ref.mounted) return;
+      if (!ref.mounted || turn != _turn) return;
       switch (current.status) {
         case 'approved':
           _poll?.cancel();
@@ -262,7 +292,8 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
           final grant = await ManagementApi(
             api,
           ).claim(id, verifier, digest: plan.digest);
-          if (!ref.mounted) return;
+          if (!ref.mounted || turn != _turn) return;
+          _consentSent = true;
           await UpdatePlanApi(api).consent(
             planId: plan.plan.id,
             digest: plan.digest,
@@ -273,7 +304,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
                 : null,
             overrun: choice.overrun,
           );
-          if (!ref.mounted) return;
+          if (!ref.mounted || turn != _turn) return;
           state = UpdateApprovalState(
             phase: ApprovalPhase.consented,
             planId: plan.plan.id,
@@ -285,7 +316,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
           _end(ApprovalPhase.expired);
       }
     } on ApiError catch (error) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || turn != _turn) return;
       if (state.phase == ApprovalPhase.consenting) {
         _fail(error);
       } else if (error.status == 404) {
@@ -294,11 +325,13 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     } on PircException catch (error) {
       // A claim or consent that failed is not tried again: the grant may be
       // spent. While waiting, the next tick reads again.
-      if (ref.mounted && state.phase == ApprovalPhase.consenting) {
+      if (ref.mounted &&
+          turn == _turn &&
+          state.phase == ApprovalPhase.consenting) {
         _fail(error);
       }
     } finally {
-      _checking = false;
+      if (_checking == turn) _checking = null;
     }
   }
 
@@ -308,23 +341,23 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     state = UpdateApprovalState(phase: phase, planId: state.planId);
   }
 
-  /// Stops waiting and cancels the request (the plan stays ready).
+  /// Stops waiting and cancels the request (the plan stays ready). Once the
+  /// consent was sent there is nothing left to cancel, and its answer is shown.
   Future<void> cancel() async {
+    if (state.phase == ApprovalPhase.consenting && _consentSent) return;
     final api = ref.read(apiProvider);
     final id = _requestId;
+    _turn++;
+    _approving = false;
     _end(ApprovalPhase.none);
     _requestId = null;
-    if (api != null && id != null) {
-      try {
-        await ManagementApi(api).cancel(id);
-      } on PircException {
-        // It expires by itself.
-      }
-    }
+    if (api != null && id != null) await _withdraw(api, id);
   }
 
   /// Forgets a finished approval, so the sheet starts fresh.
   void reset() {
+    _turn++;
+    _approving = false;
     _poll?.cancel();
     _verifier = null;
     _requestId = null;

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/snapshot_reads.dart' show snapshotIdentityProvider;
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
@@ -67,6 +68,10 @@ class ManagementAccess extends Notifier<AccessState> {
   Timer? _poll;
   Timer? _expiry;
 
+  /// Counts what the user asked for: a new request, a cancellation, the end of
+  /// the pairing. An answer to something asked before the last one is dropped.
+  int _turn = 0;
+
   @override
   AccessState build() {
     if (ref.watch(isWebProvider)) return const AccessState.browser();
@@ -77,6 +82,14 @@ class ManagementAccess extends Notifier<AccessState> {
         _expiry?.cancel();
         state = const AccessState();
       }
+    });
+    // A request belongs to the pairing it was made with.
+    ref.listen(snapshotIdentityProvider, (previous, next) {
+      if (previous == null || previous == next) return;
+      _turn++;
+      _stopTimers();
+      _verifier = null;
+      state = const AccessState();
     });
     return const AccessState();
   }
@@ -108,6 +121,8 @@ class ManagementAccess extends Notifier<AccessState> {
     final gateway = ref.read(connectionProvider).connection?.gateway;
     if (api == null || gateway == null) return;
     _stopTimers();
+    final turn = ++_turn;
+    _verifier = null;
     final verifier = newVerifier();
     state = AccessState(
       phase: AccessPhase.requesting,
@@ -119,6 +134,12 @@ class ManagementAccess extends Notifier<AccessState> {
         capabilities: capabilities,
         replace: true,
       );
+      if (!ref.mounted) return;
+      if (turn != _turn) {
+        // Cancelled, or asked for something else, while the request was sent.
+        unawaited(_withdraw(api, created.id));
+        return;
+      }
       _verifier = verifier;
       state = AccessState(
         phase: AccessPhase.waiting,
@@ -131,6 +152,7 @@ class ManagementAccess extends Notifier<AccessState> {
         unawaited(_check());
       });
     } on PircException catch (error) {
+      if (!ref.mounted || turn != _turn) return;
       if (!ref.read(connectionProvider.notifier).report(error)) {
         state = AccessState(
           phase: AccessPhase.failed,
@@ -140,20 +162,39 @@ class ManagementAccess extends Notifier<AccessState> {
     }
   }
 
-  bool _checking = false;
+  /// Tells the Gateway that [id] is not wanted any more, which also ends a
+  /// grant that came from it.
+  Future<void> _withdraw(ApiClient api, String id) async {
+    try {
+      await ManagementApi(api).cancel(id);
+    } on PircException {
+      // It expires by itself.
+    }
+  }
+
+  /// The turn whose request is being read; null while none is.
+  int? _checking;
 
   Future<void> _check() async {
     final api = ref.read(apiProvider);
     final request = state.request;
     final verifier = _verifier;
-    if (_checking || api == null || request == null || verifier == null) return;
-    _checking = true;
+    final turn = _turn;
+    if (_checking == turn ||
+        api == null ||
+        request == null ||
+        verifier == null) {
+      return;
+    }
+    _checking = turn;
     try {
       final current = await ManagementApi(api).view(request.id);
+      if (!ref.mounted || turn != _turn) return;
       switch (current.status) {
         case 'approved':
           _poll?.cancel();
           final grant = await ManagementApi(api).claim(request.id, verifier);
+          if (!ref.mounted || turn != _turn) return;
           _verifier = null;
           ref.read(managementGrantProvider.notifier).set(grant.token);
           final expires = _local(grant.expiresAt, grant.serverNow);
@@ -173,11 +214,13 @@ class ManagementAccess extends Notifier<AccessState> {
           _end(AccessPhase.expired);
       }
     } on ApiError catch (error) {
-      if (error.status == 404) _end(AccessPhase.expired);
+      if (ref.mounted && turn == _turn && error.status == 404) {
+        _end(AccessPhase.expired);
+      }
     } on PircException {
       // Try again on the next tick.
     } finally {
-      _checking = false;
+      if (_checking == turn) _checking = null;
     }
   }
 
@@ -196,13 +239,8 @@ class ManagementAccess extends Notifier<AccessState> {
   Future<void> cancel() async {
     final api = ref.read(apiProvider);
     final request = state.request;
+    _turn++;
     _end(AccessPhase.none);
-    if (api != null && request != null) {
-      try {
-        await ManagementApi(api).cancel(request.id);
-      } on PircException {
-        // It expires by itself.
-      }
-    }
+    if (api != null && request != null) await _withdraw(api, request.id);
   }
 }
