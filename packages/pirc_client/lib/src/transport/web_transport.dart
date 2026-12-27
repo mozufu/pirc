@@ -71,7 +71,11 @@ class WebTransport implements Transport {
       ..open(request.method, url)
       ..withCredentials = true
       ..responseType = 'arraybuffer';
-    policyHeaders(request, config).forEach(xhr.setRequestHeader);
+    // A member of a JavaScript type cannot be passed as a function.
+    policyHeaders(
+      request,
+      config,
+    ).forEach((name, value) => xhr.setRequestHeader(name, value));
     final total = request.bytes!.length;
     void fail(String reason) {
       if (!done.isCompleted) {
