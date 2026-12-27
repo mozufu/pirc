@@ -90,6 +90,12 @@ impl App {
             preference_writes: Default::default(),
         });
         let weak = Arc::downgrade(&app);
+        crate::pots::threads::watch_messages(&app.db.lock(), move |owner| {
+            if let Some(app) = weak.upgrade() {
+                app.threads_changed(owner);
+            }
+        })?;
+        let weak = Arc::downgrade(&app);
         app.backends.set_on_change(move || {
             if let Some(app) = weak.upgrade() {
                 app.inference.cancel_all();

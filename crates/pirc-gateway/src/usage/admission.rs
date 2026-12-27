@@ -247,8 +247,8 @@ fn note_cap(
         .unwrap_or_default()
     };
     if notice.recorded {
+        // The notice in the thread sends its own hint.
         app.activity_changed(owner);
-        app.threads_changed(owner);
     }
     if let Some(push) = notice.push {
         crate::push::notify(app, owner, push);

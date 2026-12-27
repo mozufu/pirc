@@ -1317,6 +1317,15 @@ async fn read_thread_now(
     ReqBody(body): ReqBody,
 ) -> ApiResult<axum::Json<Value>> {
     let ReadPosition { seq } = body.parse()?;
-    let thread = threads::mark_read(&app.db.lock(), &identity.user, &id, seq)?;
+    let (moved, thread) = {
+        let conn = app.db.lock();
+        let before = threads::get(&conn, &identity.user, &id)?.unread;
+        let thread = threads::mark_read(&conn, &identity.user, &id, seq)?;
+        (thread.unread != before, thread)
+    };
+    // The owner's other devices show the thread as read.
+    if moved {
+        app.threads_changed(&identity.user);
+    }
     Ok(axum::Json(json!({ "thread": thread })))
 }

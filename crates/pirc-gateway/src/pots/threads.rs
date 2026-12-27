@@ -715,6 +715,33 @@ pub(super) fn attach_handovers(
     Ok(())
 }
 
+/// Call `written` with the owner of every message stored from now on, so that
+/// no writer has to remember the `threads_changed` hint: cards and notices are
+/// written deep inside other work. It runs while the database is locked,
+/// before the write is committed; a client's read takes the same lock, so it
+/// sees what was committed.
+pub fn watch_messages(
+    conn: &Connection,
+    written: impl Fn(&str) + Send + 'static,
+) -> rusqlite::Result<()> {
+    let written = std::panic::AssertUnwindSafe(written);
+    conn.create_scalar_function(
+        "pirc_message_written",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        move |context| {
+            let written = &written;
+            written(&context.get::<String>(0)?);
+            Ok(0)
+        },
+    )?;
+    conn.execute_batch(
+        "CREATE TEMP TRIGGER pirc_messages_written AFTER INSERT ON main.messages BEGIN
+           SELECT pirc_message_written(owner_user) FROM threads WHERE id=NEW.thread_id;
+         END;",
+    )
+}
+
 /// Who wrote a message.
 pub enum Author<'a> {
     User,

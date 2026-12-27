@@ -774,8 +774,8 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     }
     if let Some(notice) = claimed.notice {
         if notice.recorded {
+            // The notice in the thread sends its own hint.
             app.activity_changed(owner);
-            app.threads_changed(owner);
         }
         if let Some(push) = notice.push {
             crate::push::notify(app, owner, push);

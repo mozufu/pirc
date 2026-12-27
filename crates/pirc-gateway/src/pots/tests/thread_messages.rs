@@ -1,10 +1,13 @@
-//! What a thread stores of an answer.
+//! What a thread stores of an answer, and who hears that a message was written.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
 use super::*;
 use crate::app::AppState;
-use crate::pots::threads;
+use crate::pots::threads::{self, Card};
 use crate::test_support::{app_with_models, call};
 
 struct World {
@@ -161,4 +164,74 @@ async fn a_deleted_pots_cut_answer_no_longer_says_cut() {
     let listed = threads::messages(&w.app.db.lock(), "alice", &w.thread, None).unwrap();
     assert!(!listed.iter().any(|m| m.id == message.id && m.cut));
     assert_eq!(full(&w, "alice", &message.id).await.0, 404);
+}
+
+/// A counter of the `threads_changed` hints of `alice`.
+fn hints(w: &World) -> (Arc<AtomicUsize>, crate::hints::HintGuard) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    let guard = w.app.hints.threads.add(
+        "alice".to_owned(),
+        Arc::new(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    (count, guard)
+}
+
+#[test]
+fn every_card_and_notice_written_into_a_thread_sends_its_hint() {
+    let w = world();
+    let (count, _guard) = hints(&w);
+    let conn = w.app.db.lock();
+    let card = |card: Card| {
+        threads::post_card(&conn, "alice", &w.pot, "Asks", card).unwrap();
+    };
+    card(Card::ModelApproval {
+        approval_id: "a".into(),
+    });
+    card(Card::Work {
+        work_id: "w".into(),
+        session_id: "s".into(),
+    });
+    card(Card::EffectApproval {
+        approval_id: "e".into(),
+    });
+    threads::post_card_in(
+        &conn,
+        "alice",
+        &w.pot,
+        Some(&w.thread),
+        "Stopped",
+        Card::LoopGuard {
+            root_id: "r".into(),
+        },
+    )
+    .unwrap();
+    // A refusal, such as a denied approval.
+    threads::post_system(&conn, "alice", &w.pot, "Denied").unwrap();
+    assert_eq!(count.load(Ordering::SeqCst), 5);
+}
+
+#[tokio::test]
+async fn reading_on_one_device_sends_the_hint_to_the_others() {
+    let w = world();
+    let message = answered(&w, "All green.");
+    let (count, _guard) = hints(&w);
+    let path = format!("/api/threads/{}/read", w.thread);
+    let read = || {
+        call(
+            &w.app,
+            "POST",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "seq": message.seq })),
+        )
+    };
+    assert_eq!(read().await.0, 200);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    // Nothing changed: no further hint, so clients do not read in a circle.
+    assert_eq!(read().await.0, 200);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
 }
