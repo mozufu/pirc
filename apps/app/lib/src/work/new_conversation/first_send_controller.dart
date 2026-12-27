@@ -526,6 +526,48 @@ class FirstSendController extends Notifier<FirstSendState> {
     draftKept: state.draftKept,
   );
 
+  /// Gives up a first message that was refused or stopped before the agent
+  /// took it. Its conversation holds nothing else and is deleted; the screen
+  /// keeps or clears the draft. False when the conversation could not be
+  /// deleted, and the state says why.
+  Future<bool> giveUp() async {
+    final client = _client;
+    final sessionId = state.sessionId;
+    if (client == null || state.phase != FirstSendPhase.refused) return false;
+    final epoch = _epoch;
+    final refused = state;
+    state = _copy(FirstSendPhase.sending);
+    if (sessionId != null) {
+      try {
+        await SessionsApi(client.api).delete(sessionId);
+      } on PircException catch (error) {
+        if (!_isCurrent(epoch)) return false;
+        ref.read(connectionProvider.notifier).report(error);
+        if (!_isCurrent(epoch)) return false;
+        if (error is! ApiError || error.status != 404) {
+          state = FirstSendState(
+            phase: refused.phase,
+            operationId: refused.operationId,
+            sessionId: refused.sessionId,
+            workspaceId: refused.workspaceId,
+            message: refused.message,
+            commandId: refused.commandId,
+            retryEligible: refused.retryEligible,
+            error: error.message,
+            errorId: shownRequestId(error),
+            digest: refused.digest,
+            acceptRequested: refused.acceptRequested,
+          );
+          return false;
+        }
+      }
+      if (!_isCurrent(epoch)) return false;
+      ref.invalidate(sessionsProvider);
+    }
+    _journal(const FirstSendState());
+    return true;
+  }
+
   /// Back to an empty draft once the conversation opened.
   void reset() => _journal(const FirstSendState());
 }

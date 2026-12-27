@@ -54,27 +54,26 @@ Future<void> _openNew(WidgetTester tester) async {
 String _fieldText(WidgetTester tester) =>
     tester.widget<TextField>(newConversationField).controller!.text;
 
-Future<String?> _storedDraft() async =>
-    (await SharedPreferences.getInstance()).getString(
-      '${PrefKeys.draftPrefix}new',
-    );
+Future<String?> _storedDraft() async => (await SharedPreferences.getInstance())
+    .getString('${PrefKeys.draftPrefix}new');
 
 void main() {
-  appTest('leaving during the send: the accepted message is no longer a draft', (
-    tester,
-  ) async {
-    final (gateway, submissions, release) = _gateway();
-    await _sendAndLeave(tester, gateway);
+  appTest(
+    'leaving during the send: the accepted message is no longer a draft',
+    (tester) async {
+      final (gateway, submissions, release) = _gateway();
+      await _sendAndLeave(tester, gateway);
 
-    release.complete();
-    await tester.pumpAndSettle();
-    expect(submissions.delivered, ['First']);
-    expect(await _storedDraft(), isNull);
+      release.complete();
+      await tester.pumpAndSettle();
+      expect(submissions.delivered, ['First']);
+      expect(await _storedDraft(), isNull);
 
-    await _openNew(tester);
-    expect(_fieldText(tester), isEmpty);
-    expect(find.text('Sending…'), findsNothing);
-  });
+      await _openNew(tester);
+      expect(_fieldText(tester), isEmpty);
+      expect(find.text('Sending…'), findsNothing);
+    },
+  );
 
   appTest('while the send is undecided the page shows it as being sent', (
     tester,
@@ -97,9 +96,7 @@ void main() {
     await _sendAndLeave(tester, gateway);
     final prefs = await SharedPreferences.getInstance();
     final saved = Saved(
-      prefs: {
-        for (final key in prefs.getKeys()) key: prefs.get(key)!,
-      },
+      prefs: {for (final key in prefs.getKeys()) key: prefs.get(key)!},
     );
     await disposeApp(tester);
     // The Gateway got the message; the app never read its answer.
@@ -121,4 +118,46 @@ void main() {
     await _openNew(tester);
     expect(_fieldText(tester), isEmpty);
   });
+
+  for (final (state, admission) in <(String, Map<String, Object?>)>[
+    ('stopped', {'stopRequested': true, 'stopConfirmed': true}),
+    ('admission_failed', {'outcome': 'not_admitted'}),
+    ('admission_failed', {'commandId': 'c-1', 'retryEligible': true}),
+  ]) {
+    for (final action in ['Edit message', 'Discard']) {
+      appTest('a $state first message $admission: $action reaches a usable '
+          'composer', (tester) async {
+        final gateway = FakeGateway();
+        gateway.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+        final submissions = FakeSubmissions(gateway);
+        submissions.faults['dispatch'] = (s) {
+          s!
+            ..state = state
+            ..admission = admission;
+          return null;
+        };
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          location: '/work?open=new',
+          reduceMotion: true,
+        );
+        await pickWorkspace(tester);
+        await sendDraft(tester, 'First');
+        expect(tester.widget<TextField>(newConversationField).enabled, isFalse);
+
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        if (action == 'Discard') {
+          await tester.tap(find.text('Discard').last);
+          await tester.pumpAndSettle();
+        }
+
+        expect(submissions.deleted, ['new-1']);
+        expect(tester.widget<TextField>(newConversationField).enabled, isTrue);
+        expect(_fieldText(tester), action == 'Discard' ? isEmpty : 'First');
+        expect(await _storedDraft(), action == 'Discard' ? isNull : 'First');
+      });
+    }
+  }
 }

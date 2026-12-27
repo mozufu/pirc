@@ -366,6 +366,35 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         );
   }
 
+  /// "Edit message": the refused text becomes an ordinary draft again.
+  Future<void> _editRefused() async {
+    final message = ref.read(firstSendProvider).message;
+    if (!await ref.read(firstSendProvider.notifier).giveUp() || !mounted) {
+      return;
+    }
+    if (_text.text.isEmpty) _text.text = message;
+    _saveDraft(_text.text);
+  }
+
+  Future<void> _discardRefused() async {
+    final l10n = AppLocalizations.of(context);
+    final sure = await showPircConfirmSheet(
+      context,
+      title: l10n.firstDiscardTitle,
+      message: l10n.firstDiscardBody,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.firstDiscard,
+      danger: true,
+    );
+    if (!sure || !mounted) return;
+    if (!await ref.read(firstSendProvider.notifier).giveUp() || !mounted) {
+      return;
+    }
+    _text.clear();
+    _saveDraft('');
+    _setAttachments(const []);
+  }
+
   Future<void> _attach() async {
     if (!mounted) return;
     setState(() => _attachmentNotice = null);
@@ -454,6 +483,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .firstOrNull
             ?.displayName;
     final compactHeight = composerAvailableHeight(context) < 320;
+    final status = _Status(
+      state: first,
+      onEdit: _editRefused,
+      onDiscard: _discardRefused,
+    );
     // Asks the chosen folder's node once, so the model sheet knows whether to
     // offer Claude Code and Antigravity.
     final node = _workspace?.nodeId;
@@ -499,8 +533,16 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(PircSpacing.stackXl),
-                  child: _Status(state: first),
+                  child: status,
                 ),
+              ),
+            )
+          // A short window keeps the actions of a locked page within reach.
+          else if (first.phase == FirstSendPhase.refused)
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(PircSpacing.stackMd),
+                child: status,
               ),
             ),
           SafeArea(
@@ -747,8 +789,14 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 /// What became of the first send: sending, "Not sure it arrived" with
 /// "Check status", refused with "Send again", or not sent.
 class _Status extends ConsumerWidget {
-  const _Status({required this.state});
+  const _Status({
+    required this.state,
+    required this.onEdit,
+    required this.onDiscard,
+  });
   final FirstSendState state;
+  final VoidCallback onEdit;
+  final VoidCallback onDiscard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -768,12 +816,20 @@ class _Status extends ConsumerWidget {
       ),
       FirstSendPhase.refused => (
         l10n.firstRefused,
-        state.commandId != null && state.sessionId != null
-            ? FilledButton(
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: PircSpacing.stackSm,
+          runSpacing: PircSpacing.stackSm,
+          children: [
+            if (state.commandId != null && state.sessionId != null)
+              FilledButton(
                 onPressed: actions.sendAgain,
                 child: Text(l10n.sendAgain),
-              )
-            : null,
+              ),
+            OutlinedButton(onPressed: onEdit, child: Text(l10n.firstEdit)),
+            TextButton(onPressed: onDiscard, child: Text(l10n.firstDiscard)),
+          ],
+        ),
       ),
       FirstSendPhase.notSent => (l10n.firstNotSent, null),
     };

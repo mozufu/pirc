@@ -938,6 +938,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get firstEarlierHeld => 'Gateway 可能仍保留先前那則訊息，所以改過的這則沒有送出。';
 
   @override
+  String get firstEdit => '編輯訊息';
+
+  @override
+  String get firstDiscard => '捨棄';
+
+  @override
+  String get firstDiscardTitle => '要捨棄這則訊息嗎？';
+
+  @override
+  String get firstDiscardBody => '這則訊息沒有送出。它的對話會一併刪除。';
+
+  @override
   String get newConversationEmpty => '選擇專案並寫下第一則訊息。';
 
   @override

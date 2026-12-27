@@ -1778,6 +1778,30 @@ abstract class AppLocalizations {
   /// **'The Gateway may still hold the earlier message, so the changed one was not sent.'**
   String get firstEarlierHeld;
 
+  /// No description provided for @firstEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit message'**
+  String get firstEdit;
+
+  /// No description provided for @firstDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get firstDiscard;
+
+  /// No description provided for @firstDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard this message?'**
+  String get firstDiscardTitle;
+
+  /// No description provided for @firstDiscardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The message was not sent. Its conversation is deleted.'**
+  String get firstDiscardBody;
+
   /// No description provided for @newConversationEmpty.
   ///
   /// In en, this message translates to:
