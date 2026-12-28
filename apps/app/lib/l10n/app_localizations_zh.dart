@@ -4503,6 +4503,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get groupConflict => '群組在別的裝置上改過了。你的修改還在，確認後再儲存一次。';
 
   @override
+  String groupChangedName(String name) {
+    return '名稱現在是「$name」';
+  }
+
+  @override
+  String get groupChangedAvatar => '頭像改過了';
+
+  @override
+  String groupChangedMembers(String names) {
+    return '成員現在是 $names';
+  }
+
+  @override
+  String groupChangedHost(String name) {
+    return '主持現在是 $name';
+  }
+
+  @override
   String get groupGone => '這個群組已刪除。';
 
   @override

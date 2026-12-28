@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +24,7 @@ import 'pot_form.dart';
 /// opening its profile) with "Add or remove members", the host, and
 /// Delete group. Every edit is a `PATCH` with the revision the group had
 /// when the edit started; a 409 reads the group again, keeps the edit and
-/// says so. It sits in the Chat tab's side pane (`side=group-info`).
+/// says what changed. It sits in the Chat tab's side pane (`side=group-info`).
 class GroupInfoScreen extends ConsumerWidget {
   const GroupInfoScreen({
     super.key,
@@ -413,18 +414,53 @@ Future<void> _showSheet(
   builder: builder,
 );
 
-/// Saving an edit of a group: the revision the edit started from, the
-/// refusal or conflict to show, and the sheet around the fields.
+/// Saving an edit of a group: the group the edit started from, the refusal
+/// or conflict to show, and the sheet around the fields.
 abstract class _EditState<T extends ConsumerStatefulWidget>
     extends ConsumerState<T> {
-  PotThread get start;
+  /// The group as the sheet was opened with it. The widget's own thread
+  /// follows other devices' saves whenever the sheet is built again.
+  PotThread get opened;
 
-  /// The revision the next save sends: the group's when the edit started,
-  /// or after a 409 the one read again.
-  late int _revision = start.revision;
+  /// What the edit is compared with: [opened], or after a 409 the group
+  /// read again. The next save sends its revision.
+  late PotThread start;
   bool _busy = false;
   ShownError? _error;
   bool _conflict = false;
+
+  /// What another device changed, one line each.
+  List<String> _changes = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    start = opened;
+  }
+
+  /// Take [now] for every field the user has not edited since [start].
+  void rebase(PotThread now);
+
+  List<String> _describe(PotThread now) {
+    final l10n = AppLocalizations.of(context);
+    final pots = readPots(ref);
+    String name(String? id) =>
+        pots.where((p) => p.id == id).firstOrNull?.name ?? l10n.groupNoHost;
+    return [
+      if (now.name != start.name) l10n.groupChangedName(now.name),
+      if (now.avatarColor != start.avatarColor ||
+          now.avatarImage != start.avatarImage)
+        l10n.groupChangedAvatar,
+      if (!setEquals(now.pots.toSet(), start.pots.toSet()))
+        l10n.groupChangedMembers(
+          [
+            for (final id in inPotOrder(now.pots, pots)) name(id),
+          ].join(l10n.potListSeparator),
+        ),
+      if (now.hostPotId != start.hostPotId)
+        l10n.groupChangedHost(name(now.hostPotId)),
+    ];
+  }
 
   /// What [save] would change; Save is enabled while it is true.
   bool get changed;
@@ -444,7 +480,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
     });
     final threads = ThreadsApi(api);
     try {
-      await patch(threads, _revision);
+      await patch(threads, start.revision);
       if (!mounted) return;
       ref.invalidate(groupThreadProvider(start.id));
       ref.invalidate(threadsProvider);
@@ -452,12 +488,14 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
     } on PircException catch (error) {
       if (!mounted) return;
       if (error is ApiError && error.status == 409) {
-        // Another device changed the group: keep the edit, take the new
-        // revision, and say so.
+        // Another device changed the group: keep the edit, take what else
+        // changed, and say so.
         try {
           final now = await threads.read(start.id);
           if (!mounted) return;
-          _revision = now.revision;
+          _changes = _describe(now);
+          rebase(now);
+          start = now;
         } on PircException {
           if (!mounted) return;
           // The next save answers 409 again and reads once more.
@@ -495,12 +533,18 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
               color: colors['status.warningSoft'],
               borderRadius: BorderRadius.circular(PircRadius.md),
             ),
-            child: Text(
-              l10n.groupConflict,
+            child: DefaultTextStyle.merge(
               style: TextStyle(
                 fontSize: PircType.meta.size,
                 height: 20 / PircType.meta.size,
                 color: colors['text.warning'],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(l10n.groupConflict),
+                  for (final change in _changes) Text(change),
+                ],
               ),
             ),
           ),
@@ -545,7 +589,7 @@ class _LookSheet extends ConsumerStatefulWidget {
 
 class _LookSheetState extends _EditState<_LookSheet> {
   @override
-  PotThread get start => widget.thread;
+  PotThread get opened => widget.thread;
 
   late final _name = TextEditingController(text: start.name);
   late int? _color = start.avatarColor;
@@ -556,6 +600,16 @@ class _LookSheetState extends _EditState<_LookSheet> {
   void dispose() {
     _name.dispose();
     super.dispose();
+  }
+
+  @override
+  void rebase(PotThread now) {
+    if (_name.text.trim() == start.name) _name.text = now.name;
+    if (_color == start.avatarColor) _color = now.avatarColor;
+    if (_image == start.avatarImage) {
+      _image = now.avatarImage;
+      _bytes = null;
+    }
   }
 
   @override
@@ -658,11 +712,24 @@ class _MembersSheet extends ConsumerStatefulWidget {
 
 class _MembersSheetState extends _EditState<_MembersSheet> {
   @override
-  PotThread get start => widget.thread;
+  PotThread get opened => widget.thread;
 
-  late final Set<String> _members = {...start.pots};
+  late final Set<String> _members = {...opened.pots};
 
   List<String> get _ordered => inPotOrder(_members, readPots(ref));
+
+  /// What the user ticked and unticked is applied to the new members.
+  @override
+  void rebase(PotThread now) {
+    final added = _members.difference(start.pots.toSet());
+    final removed = start.pots.toSet().difference(_members);
+    _members
+      ..clear()
+      ..addAll(now.pots)
+      ..addAll(added)
+      ..removeAll(removed);
+    if (now.hostPotId case final host?) _members.add(host);
+  }
 
   @override
   bool get changed =>
@@ -728,9 +795,16 @@ class _HostSheet extends ConsumerStatefulWidget {
 
 class _HostSheetState extends _EditState<_HostSheet> {
   @override
-  PotThread get start => widget.thread;
+  PotThread get opened => widget.thread;
 
-  late String? _host = start.hostPotId;
+  late String? _host = opened.hostPotId;
+
+  @override
+  void rebase(PotThread now) {
+    if (_host == start.hostPotId || !now.pots.contains(_host)) {
+      _host = now.hostPotId;
+    }
+  }
 
   @override
   bool get changed => _host != null && _host != start.hostPotId;

@@ -2884,6 +2884,31 @@
   },
   "groupDeleteBody": "Its messages are deleted for good. The member pots and their works stay.",
   "groupConflict": "The group changed on another device. Your edit is kept; check it and save again.",
+  "groupChangedName": "Name is now {name}",
+  "@groupChangedName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "groupChangedAvatar": "The avatar changed",
+  "groupChangedMembers": "Members are now {names}",
+  "@groupChangedMembers": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "groupChangedHost": "Host is now {name}",
+  "@groupChangedHost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "groupGone": "This group was deleted.",
   "settingsPots": "Pots",
   "settingsPotsCount": "{count, plural, =1{1 pot} other{{count} pots}}",

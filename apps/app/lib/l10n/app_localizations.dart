@@ -8162,6 +8162,30 @@ abstract class AppLocalizations {
   /// **'The group changed on another device. Your edit is kept; check it and save again.'**
   String get groupConflict;
 
+  /// No description provided for @groupChangedName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name is now {name}'**
+  String groupChangedName(String name);
+
+  /// No description provided for @groupChangedAvatar.
+  ///
+  /// In en, this message translates to:
+  /// **'The avatar changed'**
+  String get groupChangedAvatar;
+
+  /// No description provided for @groupChangedMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Members are now {names}'**
+  String groupChangedMembers(String names);
+
+  /// No description provided for @groupChangedHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Host is now {name}'**
+  String groupChangedHost(String name);
+
   /// No description provided for @groupGone.
   ///
   /// In en, this message translates to:

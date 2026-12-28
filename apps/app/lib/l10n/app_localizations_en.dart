@@ -4741,6 +4741,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'The group changed on another device. Your edit is kept; check it and save again.';
 
   @override
+  String groupChangedName(String name) {
+    return 'Name is now $name';
+  }
+
+  @override
+  String get groupChangedAvatar => 'The avatar changed';
+
+  @override
+  String groupChangedMembers(String names) {
+    return 'Members are now $names';
+  }
+
+  @override
+  String groupChangedHost(String name) {
+    return 'Host is now $name';
+  }
+
+  @override
   String get groupGone => 'This group was deleted.';
 
   @override

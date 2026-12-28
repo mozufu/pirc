@@ -15,6 +15,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'package:pirc_app/src/chat/group_data.dart';
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
 import 'support/harness.dart';
@@ -679,6 +680,58 @@ void main() {
         findsOneWidget,
       );
     });
+
+    for (final sheet in ['look', 'members', 'host']) {
+      appTest('a $sheet sheet built again keeps the group it opened with', (
+        tester,
+      ) async {
+        final fixture = GroupFixture();
+        final (gateway, container) = await _pump(
+          tester,
+          fixture,
+          location: _info,
+          width: 1300,
+          height: 900,
+        );
+        switch (sheet) {
+          case 'look':
+            await _key(tester, 'group-edit-look');
+            await _type(tester, 'group-edit-name', 'Mobile squad');
+          case 'members':
+            await _key(tester, 'group-edit-members');
+            await _key(tester, 'member-p-travel');
+          case 'host':
+            await _key(tester, 'group-edit-host');
+            await _key(tester, 'host-p-research');
+        }
+        // Another device saves, and this window changes size.
+        fixture.group['name'] = 'Mobile crew';
+        fixture.group['pots'] = ['p-butler', 'p-research'];
+        fixture.group['revision'] = 2;
+        container.invalidate(groupThreadProvider('t-mobile'));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(1250, 700);
+        await tester.pumpAndSettle();
+        await _key(tester, 'group-edit-save');
+
+        expect(fixture.patches.single['revision'], 1);
+        expect(find.byKey(const ValueKey('group-conflict')), findsOneWidget);
+        expect(find.text('Name is now Mobile crew'), findsOneWidget);
+        expect(find.textContaining('Members are now'), findsOneWidget);
+        await _key(tester, 'group-edit-save');
+        // The user's edit on top of what the other device saved.
+        expect(fixture.patches.last, {
+          'revision': 2,
+          ...switch (sheet) {
+            'look' => {'name': 'Mobile squad'},
+            'members' => {
+              'memberPotIds': ['p-butler', 'p-research', 'p-travel'],
+            },
+            _ => {'hostPotId': 'p-research'},
+          },
+        });
+      });
+    }
 
     appTest('a 409 reads the group again and keeps the edit', (tester) async {
       final fixture = GroupFixture()..conflictOnce = true;
