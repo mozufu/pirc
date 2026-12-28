@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import 'connection.dart';
+import 'reconnect.dart';
 
 /// The hints the app subscribes to (default B: lists read again on hints).
 const appHintKinds = {
@@ -84,6 +85,7 @@ class HintsController extends Notifier<EventConnectionState> {
 
   @override
   EventConnectionState build() {
+    ref.listen(reconnectSignalProvider, (_, _) => retryNow());
     final connection = ref.watch(
       connectionProvider.select(
         (status) =>

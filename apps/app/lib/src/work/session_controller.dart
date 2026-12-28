@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../connection/connection.dart';
 import '../connection/hints.dart';
+import '../connection/reconnect.dart';
 import '../connection/storage.dart';
 import '../format.dart';
 import 'client_names.dart';
@@ -219,6 +220,7 @@ class SessionController extends Notifier<SessionView> {
       ),
       (_, _) => _refreshAfterHint(),
     );
+    ref.listen(reconnectSignalProvider, (_, _) => _retryNow());
     final generation = ++_generation;
     ref.onDispose(_close);
     final identity = _identity;
@@ -259,6 +261,16 @@ class SessionController extends Notifier<SessionView> {
     _connection = connection;
     if (connection != null) _scheduleOpen(generation);
     return next;
+  }
+
+  /// The network or the app came back: the stream, and a read that failed,
+  /// are tried at once.
+  void _retryNow() {
+    _stream?.retryNow();
+    if (_retry == null) return;
+    _retry?.cancel();
+    _retry = null;
+    unawaited(reload());
   }
 
   /// Routes initial and reconnected opens through the snapshot coalescer. A

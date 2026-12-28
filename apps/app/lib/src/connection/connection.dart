@@ -11,6 +11,7 @@ import '../diagnostics/diagnostics.dart';
 import '../document_host.dart' if (dart.library.io) '../document_host_io.dart';
 import '../platform/media.dart';
 import '../platform/push.dart';
+import 'reconnect.dart';
 import 'storage.dart';
 
 /// Builds the transport; tests replace it with a fake.
@@ -185,6 +186,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       _retry?.cancel();
       _transport?.close();
     });
+    ref.listen(reconnectSignalProvider, (_, _) => retryNow());
     scheduleMicrotask(start);
     return const ConnectionStatus(ConnectionPhase.starting);
   }
