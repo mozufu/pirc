@@ -1028,6 +1028,7 @@ mod exhaustion {
                     scope,
                     unit: Unit::Money,
                 },
+                0,
                 1,
             )
             .unwrap();
@@ -1042,6 +1043,7 @@ mod exhaustion {
                 scope: Scope::Pot,
                 unit: Unit::Tokens,
             },
+            0,
             1,
         )
         .unwrap();
@@ -1076,6 +1078,7 @@ mod exhaustion {
                 scope: Scope::Pot,
                 unit: Unit::Tokens,
             },
+            0,
             1,
         )
         .unwrap();
@@ -1097,7 +1100,7 @@ mod exhaustion {
              BEGIN SELECT RAISE(ABORT, 'notice write failed'); END;",
         )
         .unwrap();
-        let error = budget::note_exhausted(&conn, "alice", &pot.id, exhaustion, 1).unwrap_err();
+        let error = budget::note_exhausted(&conn, "alice", &pot.id, exhaustion, 0, 1).unwrap_err();
         assert_eq!(error.status, 500);
         let count = |table: &str| -> i64 {
             conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
@@ -1117,14 +1120,14 @@ mod exhaustion {
 
         conn.execute_batch("DROP TRIGGER fail_budget_notice")
             .unwrap();
-        let notice = budget::note_exhausted(&conn, "alice", &pot.id, exhaustion, 1).unwrap();
+        let notice = budget::note_exhausted(&conn, "alice", &pot.id, exhaustion, 0, 1).unwrap();
         assert!(notice.recorded);
         assert!(notice.push.is_some());
         assert_eq!(notices(&conn), 1);
         assert_eq!(count("messages"), 1);
 
         // The successful record still deduplicates this cap and window.
-        let again = budget::note_exhausted(&conn, "alice", &pot.id, exhaustion, 1).unwrap();
+        let again = budget::note_exhausted(&conn, "alice", &pot.id, exhaustion, 0, 1).unwrap();
         assert!(!again.recorded);
         assert!(again.push.is_none());
     }
@@ -7388,6 +7391,48 @@ mod roots {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    /// A wake refused for allowance waits while its model and the limit are
+    /// the same; a raise or another model lets it be tried again.
+    #[test]
+    fn a_refused_message_is_tried_again_after_a_raise_or_another_model() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+        let limit = |conn: &rusqlite::Connection, tokens: i64| {
+            conn.execute(
+                "UPDATE pot_permissions SET budget_tokens_day=?2 WHERE pot_id=?1",
+                rusqlite::params![pot.id, tokens],
+            )
+            .unwrap();
+        };
+        limit(&conn, 1_000);
+        let model = crate::pots::store::read(&conn, "alice", &pot.id)
+            .unwrap()
+            .input
+            .models
+            .main;
+        let mut wake = queued("go", None);
+        wake.details = json!({ "needs": {
+            "provider": model.provider, "model": model.model, "money": 0, "tokens": 5_000,
+        } });
+        runtime::enqueue(&conn, "alice", &pot.id, wake).unwrap();
+        let waits = |conn: &rusqlite::Connection| {
+            runtime::short_of_budget(conn, "alice", &pot.id, "UTC", None)
+                .unwrap()
+                .map(|(_, left)| left)
+        };
+        assert_eq!(waits(&conn), Some(1_000));
+        limit(&conn, 5_000);
+        assert_eq!(waits(&conn), None);
+        limit(&conn, 1_000);
+        conn.execute(
+            "UPDATE pot_models SET model='another' WHERE pot_id=?1 AND position=0",
+            [&pot.id],
+        )
+        .unwrap();
+        assert_eq!(waits(&conn), None);
     }
 
     fn queued<'a>(content: &'a str, root: Option<&'a str>) -> NewWake<'a> {

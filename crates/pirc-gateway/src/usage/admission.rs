@@ -178,7 +178,14 @@ fn window_start(exhaustion: Exhaustion, windows: &Windows) -> i64 {
 
 /// Record a refused cap and send its owner push after the database lock is
 /// released. A notice failure never changes the admission outcome.
-fn note_cap(app: &AppState, owner: &str, pot_id: &str, exhaustion: Exhaustion, windows: &Windows) {
+fn note_cap(
+    app: &AppState,
+    owner: &str,
+    pot_id: &str,
+    exhaustion: Exhaustion,
+    left: i64,
+    windows: &Windows,
+) {
     let notice = {
         let db = app.db.lock();
         budget::note_exhausted(
@@ -186,6 +193,7 @@ fn note_cap(app: &AppState, owner: &str, pot_id: &str, exhaustion: Exhaustion, w
             owner,
             pot_id,
             exhaustion,
+            left,
             window_start(exhaustion, windows),
         )
         .unwrap_or_default()
@@ -197,6 +205,53 @@ fn note_cap(app: &AppState, owner: &str, pot_id: &str, exhaustion: Exhaustion, w
     if let Some(push) = notice.push {
         crate::push::notify(app, owner, push);
     }
+}
+
+/// The first cap without room for a request that would take `money` and
+/// `tokens`, and what that cap has left. A request that costs no money is not
+/// held back by a money cap.
+pub fn shortfall(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    windows: &Windows,
+    money: i64,
+    tokens: i64,
+) -> crate::error::ApiResult<Option<(Exhaustion, i64)>> {
+    let caps = budget::caps(conn, owner, pot_id, windows)?;
+    let short = |scope, unit, cap: i64, used: i64, asked: i64| {
+        (asked > 0 && used.saturating_add(asked) > cap)
+            .then(|| (Exhaustion { scope, unit }, cap.saturating_sub(used).max(0)))
+    };
+    // An owner-wide cap of zero means the owner set none.
+    let owner_money = (caps.owner_money > 0).then_some(caps.owner_money);
+    let owner_tokens = (caps.owner_tokens > 0).then_some(caps.owner_tokens);
+    for (scope, pot, money_cap, tokens_cap) in [
+        (Scope::Pot, Some(pot_id), caps.pot_money, caps.pot_tokens),
+        (Scope::Owner, None, owner_money, owner_tokens),
+    ] {
+        if let Some(cap) = money_cap {
+            let used = budget::money_used(
+                conn,
+                owner,
+                pot,
+                windows.month_start,
+                windows.month_end,
+                caps.count_subscription_money,
+            )? + budget::money_reserved(conn, owner, pot, windows.month_start)?;
+            if let Some(found) = short(scope, Unit::Money, cap, used, money) {
+                return Ok(Some(found));
+            }
+        }
+        if let Some(cap) = tokens_cap {
+            let used = budget::tokens_used(conn, owner, pot, windows.day_start, windows.day_end)?
+                + budget::tokens_reserved(conn, owner, pot, windows.day_start)?;
+            if let Some(found) = short(scope, Unit::Tokens, cap, used, tokens) {
+                return Ok(Some(found));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Hold `reservation` against its pot and owner caps, or report which cap has
@@ -215,96 +270,15 @@ pub fn reserve(
          WHERE state='held' AND created_at<?2",
         params![now_ms(), now_ms() - STALE_MS],
     )?;
-    let caps = budget::caps(
+    if let Some((exhaustion, _)) = shortfall(
         &tx,
         &reservation.owner,
         &reservation.pot_id,
         &reservation.windows,
-    )?;
-    let pot_money = budget::money_used(
-        &tx,
-        &reservation.owner,
-        Some(&reservation.pot_id),
-        reservation.windows.month_start,
-        reservation.windows.month_end,
-        caps.count_subscription_money,
-    )? + budget::money_reserved(
-        &tx,
-        &reservation.owner,
-        Some(&reservation.pot_id),
-        reservation.windows.month_start,
-    )?;
-    if caps
-        .pot_money
-        .is_some_and(|cap| pot_money.saturating_add(reservation.money_micros) > cap)
-    {
-        return Ok(Some(Exhaustion {
-            scope: Scope::Pot,
-            unit: Unit::Money,
-        }));
-    }
-    let pot_tokens = budget::tokens_used(
-        &tx,
-        &reservation.owner,
-        Some(&reservation.pot_id),
-        reservation.windows.day_start,
-        reservation.windows.day_end,
-    )? + budget::tokens_reserved(
-        &tx,
-        &reservation.owner,
-        Some(&reservation.pot_id),
-        reservation.windows.day_start,
-    )?;
-    if caps
-        .pot_tokens
-        .is_some_and(|cap| pot_tokens.saturating_add(reservation.tokens) > cap)
-    {
-        return Ok(Some(Exhaustion {
-            scope: Scope::Pot,
-            unit: Unit::Tokens,
-        }));
-    }
-    // A zero owner-wide cap means the owner set none.
-    if caps.owner_money > 0 {
-        let owner_money = budget::money_used(
-            &tx,
-            &reservation.owner,
-            None,
-            reservation.windows.month_start,
-            reservation.windows.month_end,
-            caps.count_subscription_money,
-        )? + budget::money_reserved(
-            &tx,
-            &reservation.owner,
-            None,
-            reservation.windows.month_start,
-        )?;
-        if owner_money.saturating_add(reservation.money_micros) > caps.owner_money {
-            return Ok(Some(Exhaustion {
-                scope: Scope::Owner,
-                unit: Unit::Money,
-            }));
-        }
-    }
-    if caps.owner_tokens > 0 {
-        let owner_tokens = budget::tokens_used(
-            &tx,
-            &reservation.owner,
-            None,
-            reservation.windows.day_start,
-            reservation.windows.day_end,
-        )? + budget::tokens_reserved(
-            &tx,
-            &reservation.owner,
-            None,
-            reservation.windows.day_start,
-        )?;
-        if owner_tokens.saturating_add(reservation.tokens) > caps.owner_tokens {
-            return Ok(Some(Exhaustion {
-                scope: Scope::Owner,
-                unit: Unit::Tokens,
-            }));
-        }
+        reservation.money_micros,
+        reservation.tokens,
+    )? {
+        return Ok(Some(exhaustion));
     }
     if let Some(root_id) = &reservation.root_id {
         crate::pots::roots::hold(
@@ -373,8 +347,8 @@ pub fn begin(
         };
         (who, windows, caps, root_id)
     };
-    let owner = who.owner.expect("checked above");
-    let pot_id = who.actor_id.expect("checked above");
+    let owner = who.owner.clone().expect("checked above");
+    let pot_id = who.actor_id.clone().expect("checked above");
     let pricing = usage::pricing(app, &request.provider_name, &request.model_id);
     let price = money_price(&pricing, caps.count_subscription_money).unwrap_or_default();
     let bound = bound(request, app, &price);
@@ -391,14 +365,36 @@ pub fn begin(
         price,
         pricing_revision: pricing.revision,
     };
-    let refused = {
+    let (exhaustion, left) = {
         let db = app.db.lock();
-        reserve(&db, &reservation)?
+        let Some(exhaustion) = reserve(&db, &reservation)? else {
+            if let Some(session) = &who.session {
+                crate::pots::runtime::admitted(&db, &pot_id, session)?;
+            }
+            return Ok(Some(reservation));
+        };
+        let left = shortfall(
+            &db,
+            &owner,
+            &pot_id,
+            &windows,
+            reservation.money_micros,
+            reservation.tokens,
+        )?
+        .map_or(0, |(_, left)| left);
+        if let Some(session) = &who.session {
+            crate::pots::runtime::refused_for_budget(
+                &db,
+                &owner,
+                &pot_id,
+                session,
+                (reservation.money_micros, reservation.tokens),
+                &budget::limit_sentence(exhaustion, left),
+            )?;
+        }
+        (exhaustion, left)
     };
-    let Some(exhaustion) = refused else {
-        return Ok(Some(reservation));
-    };
-    note_cap(app, &owner, &pot_id, exhaustion, &windows);
+    note_cap(app, &owner, &pot_id, exhaustion, left, &windows);
     Err(exhausted(exhaustion))
 }
 
@@ -543,6 +539,7 @@ fn settle(app: &AppState, reservation: &Reservation, usage: Option<&Usage>) {
         &reservation.owner,
         &reservation.pot_id,
         exhaustion,
+        0,
         &windows,
     );
 }

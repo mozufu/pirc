@@ -435,14 +435,16 @@ fn claim(
         }
         break next;
     };
-    // An exhausted pot's model wakes wait; the answer to its budget request
-    // still reaches it so it learns the user's decision.
+    // A pot without allowance has its model wakes wait; the answer to its
+    // budget request still reaches it so it learns the user's decision.
     if source != "budget"
-        && let Some(notice) = super::budget::wake_blocked(conn, owner, pot_id, zone)?
+        && let Some((exhaustion, left)) = short_of_budget(conn, owner, pot_id, zone, models)?
     {
         return Ok(Claim {
             wake: None,
-            notice: Some(notice),
+            notice: Some(super::budget::note_blocked(
+                conn, owner, pot_id, zone, exhaustion, left,
+            )?),
             refused,
             refused_wakes,
         });
@@ -458,7 +460,9 @@ fn claim(
         return Ok(waiting);
     }
     let claimed = conn.execute(
-        "UPDATE pot_wakes SET state='delivering' WHERE id=?1 AND state='queued'
+        "UPDATE pot_wakes SET state='delivering',
+           details_json=json_remove(details_json,'$.needs','$.refusal','$.admitted')
+         WHERE id=?1 AND state='queued'
          AND NOT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?2 AND state IN ('delivering','delivered'))",
         params![id, pot_id],
     );
@@ -475,7 +479,9 @@ fn claim(
     };
     let mut details: Value = serde_json::from_str(&details).unwrap_or_else(|_| json!({}));
     if let Some(details) = details.as_object_mut() {
-        details.remove("sessionKey");
+        for own in ["sessionKey", "needs", "refusal", "admitted"] {
+            details.remove(own);
+        }
     }
     details["wakeId"] = json!(id);
     details["source"] = json!(source);
@@ -488,6 +494,87 @@ fn claim(
         refused,
         refused_wakes,
     })
+}
+
+/// The model the pot is set to, as a refused wake records it.
+fn configured_model(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<(String, String)> {
+    let model = store::read(conn, owner, pot_id)?.input.models.main;
+    Ok((model.provider, model.model))
+}
+
+/// What keeps the pot's next wake from the model: a used-up cap, or one with
+/// less left than the request that was refused for this wake needed. Another
+/// model is tried again.
+pub(super) fn short_of_budget(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    zone: &str,
+    models: Option<&Models>,
+) -> ApiResult<Option<(super::budget::Exhaustion, i64)>> {
+    let (provider, model) = configured_model(conn, owner, pot_id)?;
+    let free = match models {
+        Some(models) => {
+            let count = store::settings(conn, owner)?.count_subscription_money;
+            let pricing = crate::usage::pricing_in(models, &provider, &model);
+            pricing.billed.is_none() && !(count && pricing.api_equivalent.is_some())
+        }
+        None => false,
+    };
+    if let Some(exhaustion) = super::budget::blocking(conn, owner, pot_id, zone, free)? {
+        return Ok(Some((exhaustion, 0)));
+    }
+    let Some((_, _, _, details, ..)) = next_queued(conn, pot_id)? else {
+        return Ok(None);
+    };
+    let needs = serde_json::from_str::<Value>(&details)
+        .ok()
+        .map(|mut details| details["needs"].take())
+        .unwrap_or_default();
+    if needs["provider"] != provider.as_str() || needs["model"] != model.as_str() {
+        return Ok(None);
+    }
+    let windows = super::budget::windows(zone, now_ms());
+    crate::usage::admission::shortfall(
+        conn,
+        owner,
+        pot_id,
+        &windows,
+        needs["money"].as_i64().unwrap_or(0),
+        needs["tokens"].as_i64().unwrap_or(0),
+    )
+}
+
+/// A request of the pot's own session was admitted: the wake it handles ran.
+pub fn admitted(conn: &Connection, pot_id: &str, session_id: &str) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE pot_wakes SET details_json=json_set(details_json,'$.admitted',1)
+         WHERE pot_id=?1 AND state IN ('delivering','delivered')
+           AND EXISTS(SELECT 1 FROM pot_runtime WHERE pot_id=?1 AND session_id=?2)",
+        params![pot_id, session_id],
+    )?;
+    Ok(())
+}
+
+/// A request of the pot's own session found no room: the wake it handles
+/// notes what it needs and which limit said no.
+pub fn refused_for_budget(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    session_id: &str,
+    (money, tokens): (i64, i64),
+    sentence: &str,
+) -> ApiResult<()> {
+    let (provider, model) = configured_model(conn, owner, pot_id)?;
+    let needs = json!({ "provider": provider, "model": model, "money": money, "tokens": tokens });
+    conn.execute(
+        "UPDATE pot_wakes SET details_json=json_set(details_json,'$.needs',json(?3),'$.refusal',?4)
+         WHERE pot_id=?1 AND state IN ('delivering','delivered')
+           AND EXISTS(SELECT 1 FROM pot_runtime WHERE pot_id=?1 AND session_id=?2)",
+        params![pot_id, session_id, needs.to_string(), sentence],
+    )?;
+    Ok(())
 }
 
 /// The note of a reminder that is too late to be delivered.
@@ -1116,16 +1203,29 @@ async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()
     // The end of the round and the message it posts are saved together.
     let settled = stopped
         || crate::db::atomic(&app.db.lock(), |conn| {
+            // Refused before the model saw it: it waits for allowance.
+            let waits = matches!(progress, Progress::Over { .. })
+                && conn.execute(
+                    "UPDATE pot_wakes SET state='queued',delivered_at=NULL,expires_at=NULL,error=NULL
+                     WHERE id=?1 AND state='delivered' AND source!='budget'
+                       AND json_extract(details_json,'$.needs') IS NOT NULL
+                       AND json_extract(details_json,'$.admitted') IS NULL",
+                    [&id],
+                )? == 1;
             match progress {
+                _ if waits => Ok(true),
                 Progress::Over {
                     answer,
                     failure_reason,
                     ..
                 } => {
                     conn.execute(
-                    "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=?3,error=?4 WHERE id=?1",
-                    params![id, now_ms(), answer, failure_reason],
-                )?;
+                        "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=?3,
+                       error=CASE WHEN ?4 IS NULL THEN NULL
+                         ELSE COALESCE(json_extract(details_json,'$.refusal'),?4) END
+                     WHERE id=?1",
+                        params![id, now_ms(), answer, failure_reason],
+                    )?;
                     if let Some(message) = super::threads::post_reply(conn, &id)? {
                         answered = true;
                         posted = true;

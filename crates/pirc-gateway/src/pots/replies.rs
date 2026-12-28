@@ -75,7 +75,7 @@ pub struct Reply {
     pub message_ids: Vec<String>,
     /// Why a failed or refused reply did not answer.
     pub reason: Option<String>,
-    /// Why a reply still queued waits: `paused` or `host_away`. Its message
+    /// Why a reply still queued waits: `paused`, `host_away` or `budget`. Its message
     /// can be taken back meanwhile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<&'static str>,
@@ -158,6 +158,7 @@ pub fn explain_waiting(
     replies: &mut [Reply],
     host_away: bool,
     now: i64,
+    short_of_budget: impl Fn(&str) -> ApiResult<bool>,
 ) -> ApiResult<()> {
     for reply in replies.iter_mut().filter(|reply| reply.queued) {
         let active: bool = conn.query_row(
@@ -169,6 +170,8 @@ pub fn explain_waiting(
             Some("paused")
         } else if host_away {
             Some("host_away")
+        } else if short_of_budget(&reply.pot_id)? {
+            Some("budget")
         } else {
             None
         };

@@ -177,3 +177,29 @@ String claudeCodeText(BuildContext context, String text) {
   }
   return text;
 }
+
+final _limitSentence = RegExp(
+  r"(This pot's|The account's) (monthly money|daily token) limit has "
+  r'(US\$\d+\.\d\d|\d+ tokens) left, too little for the next request\.',
+);
+const _messagesWait =
+    ' Messages wait meanwhile: raise the limit, choose another model, or '
+    'take them back.';
+
+/// A system message for display: the Gateway's sentence about a limit in the
+/// app's words, anything else as sent.
+String systemNotice(AppLocalizations l10n, String text) => text
+    .replaceAll(_messagesWait, l10n.limitMessagesWait)
+    .replaceAllMapped(_limitSentence, (match) {
+      final account = match[1] == "The account's";
+      final left = match[3]!;
+      if (match[2] == 'monthly money') {
+        return account
+            ? l10n.limitAccountMoney(left)
+            : l10n.limitPotMoney(left);
+      }
+      final tokens = left.split(' ').first;
+      return account
+          ? l10n.limitAccountTokens(tokens)
+          : l10n.limitPotTokens(tokens);
+    });

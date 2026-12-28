@@ -6451,6 +6451,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadTakeBack => 'Take back';
 
   @override
+  String get threadWaitingBudget => 'Waiting for more allowance';
+
+  @override
+  String limitPotMoney(String left) {
+    return 'This pot\'s monthly money limit has $left left, too little for the next request.';
+  }
+
+  @override
+  String limitAccountMoney(String left) {
+    return 'Your monthly money limit for all pots has $left left, too little for the next request.';
+  }
+
+  @override
+  String limitPotTokens(String left) {
+    return 'This pot\'s daily token limit has $left tokens left, too little for the next request.';
+  }
+
+  @override
+  String limitAccountTokens(String left) {
+    return 'Your daily token limit for all pots has $left tokens left, too little for the next request.';
+  }
+
+  @override
+  String get limitMessagesWait =>
+      ' Messages wait meanwhile: raise the limit, choose another model, or take them back.';
+
+  @override
   String get threadChecking => 'Checking that the message arrived…';
 
   @override

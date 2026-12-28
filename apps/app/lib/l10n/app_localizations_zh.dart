@@ -6092,6 +6092,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get threadTakeBack => '收回';
 
   @override
+  String get threadWaitingBudget => '等待額度';
+
+  @override
+  String limitPotMoney(String left) {
+    return '這個 pot 的每月金額上限剩下 $left，不夠下一次請求。';
+  }
+
+  @override
+  String limitAccountMoney(String left) {
+    return '所有 pot 合計的每月金額上限剩下 $left，不夠下一次請求。';
+  }
+
+  @override
+  String limitPotTokens(String left) {
+    return '這個 pot 的每日 token 上限剩下 $left 個 token，不夠下一次請求。';
+  }
+
+  @override
+  String limitAccountTokens(String left) {
+    return '所有 pot 合計的每日 token 上限剩下 $left 個 token，不夠下一次請求。';
+  }
+
+  @override
+  String get limitMessagesWait => '訊息會先等著：提高上限、改用其他模型，或收回訊息。';
+
+  @override
   String get threadChecking => '正在確認訊息是否送達…';
 
   @override

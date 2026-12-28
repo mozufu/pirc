@@ -343,6 +343,8 @@ async fn update(
         let shown = public(&app, &conn, &identity.user, &pot);
         (pot, shown)
     };
+    // A raised limit or another model lets what waits go.
+    super::runtime::kick(&app, &identity.user, &id);
     // The Nodes learn that the pot keeps its browser logins, or no longer
     // does (they then remove its kept profile).
     if pot.input.trust.keep_browser_logins != kept_before {
@@ -505,6 +507,8 @@ async fn update_settings(
     }
     let settings = store::update_settings(&mut app.db.lock(), &identity.user, next)?;
     app.pots_changed(&identity.user);
+    // A raised limit lets what waits for it go.
+    super::runtime::release_held(&app);
     Ok(axum::Json(json!({ "settings": settings })))
 }
 
@@ -1187,7 +1191,14 @@ async fn list_replies(
     let replies = {
         let conn = app.db.lock();
         let mut replies = super::replies::list(&conn, &identity.user, &id, now)?;
-        super::replies::explain_waiting(&conn, &mut replies, away, now)?;
+        let models = app.models();
+        let zone = app.config.timezone.as_str();
+        super::replies::explain_waiting(&conn, &mut replies, away, now, |pot| {
+            Ok(
+                super::runtime::short_of_budget(&conn, &identity.user, pot, zone, Some(&models))?
+                    .is_some(),
+            )
+        })?;
         replies
     };
     Ok(axum::Json(json!({ "replies": replies, "now": now })))

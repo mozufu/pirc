@@ -292,6 +292,17 @@ pub fn exhaustion(
     pot_id: &str,
     windows: &Windows,
 ) -> ApiResult<Option<Exhaustion>> {
+    used_up(conn, owner, pot_id, windows, true)
+}
+
+/// [`exhaustion`], looking at the money caps only when `money` is asked for.
+fn used_up(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    windows: &Windows,
+    money: bool,
+) -> ApiResult<Option<Exhaustion>> {
     let caps = caps(conn, owner, pot_id, windows)?;
     let pot_money = money_used(
         conn,
@@ -301,7 +312,7 @@ pub fn exhaustion(
         windows.month_end,
         caps.count_subscription_money,
     )? + money_reserved(conn, owner, Some(pot_id), windows.month_start)?;
-    if caps.pot_money.is_some_and(|cap| pot_money >= cap) {
+    if money && caps.pot_money.is_some_and(|cap| pot_money >= cap) {
         return Ok(Some(Exhaustion {
             scope: Scope::Pot,
             unit: Unit::Money,
@@ -322,7 +333,7 @@ pub fn exhaustion(
     }
     // An owner-wide cap of zero means the owner set none; per-pot caps always
     // apply (a pot's zero budget means it may not spend).
-    if caps.owner_money > 0 {
+    if money && caps.owner_money > 0 {
         let owner_money = money_used(
             conn,
             owner,
@@ -351,6 +362,23 @@ pub fn exhaustion(
     Ok(None)
 }
 
+/// Which limit has no room and what it has left, as the chat says it. The
+/// app shows this sentence in the user's language (`known_text.dart`).
+pub fn limit_sentence(exhaustion: Exhaustion, left: i64) -> String {
+    let who = match exhaustion.scope {
+        Scope::Pot => "This pot's",
+        Scope::Owner => "The account's",
+    };
+    let (limit, left) = match exhaustion.unit {
+        Unit::Money => (
+            "monthly money limit",
+            format!("US${}.{:02}", left / 1_000_000, left % 1_000_000 / 10_000),
+        ),
+        Unit::Tokens => ("daily token limit", format!("{left} tokens")),
+    };
+    format!("{who} {limit} has {left} left, too little for the next request.")
+}
+
 /// What [`note_exhausted`] recorded: whether this call was the first notice
 /// for the cap and window, and the owner's push for a pot's own cap.
 #[derive(Debug, Default)]
@@ -367,6 +395,7 @@ pub fn note_exhausted(
     owner: &str,
     pot_id: &str,
     exhaustion: Exhaustion,
+    left: i64,
     window_start: i64,
 ) -> ApiResult<ExhaustionNotice> {
     let key = format!(
@@ -415,16 +444,13 @@ pub fn note_exhausted(
             }),
         )?;
         // A notice in the pot's own thread, so the user sees it where the pot is.
-        let what = match exhaustion.unit {
-            Unit::Money => "This month's spending limit",
-            Unit::Tokens => "Today's token limit",
-        };
         let message = super::threads::post_system(
             conn,
             owner,
             pot_id,
             &format!(
-                "{what} is used up. The pot tells you when it asks for more; until then it takes no new model work for {window}."
+                "{} Messages wait meanwhile: raise the limit, choose another model, or take them back.",
+                limit_sentence(exhaustion, left)
             ),
         )?;
         // Only the pot's own caps are news to the owner here. Owner-wide and
@@ -477,18 +503,18 @@ pub fn nearly_exhausted(
     Ok(out)
 }
 
-/// Whether a wake must wait for budget. Called from `runtime::claim`, so the
-/// exhausted pot's queued (and future) wakes stay queued. It also records the
-/// exhaustion once per window and returns that notice so the caller can push
-/// after it releases the database lock.
-pub fn wake_blocked(
+/// The used-up cap that keeps a pot's model wakes queued. A model that costs
+/// no money (`free`) is not held by a money cap.
+pub fn blocking(
     conn: &Connection,
     owner: &str,
     pot_id: &str,
     zone: &str,
-) -> ApiResult<Option<ExhaustionNotice>> {
+    free: bool,
+) -> ApiResult<Option<Exhaustion>> {
     let windows = windows(zone, now_ms());
-    let Some(exhaustion) = exhaustion(conn, owner, pot_id, &windows)? else {
+    // A free model only waits for tokens.
+    let Some(exhaustion) = used_up(conn, owner, pot_id, &windows, !free)? else {
         return Ok(None);
     };
     // Owner-wide exhaustion follows `on_exhausted`: `pause_all` stops every
@@ -498,14 +524,26 @@ pub fn wake_blocked(
     {
         return Ok(None);
     }
+    Ok(Some(exhaustion))
+}
+
+/// Record that a pot's wakes wait for `exhaustion`, once per cap and window,
+/// and return the notice so the caller can push after it releases the lock.
+pub fn note_blocked(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    zone: &str,
+    exhaustion: Exhaustion,
+    left: i64,
+) -> ApiResult<ExhaustionNotice> {
+    let windows = windows(zone, now_ms());
     let start = if exhaustion.unit == Unit::Money {
         windows.month_start
     } else {
         windows.day_start
     };
-    Ok(Some(note_exhausted(
-        conn, owner, pot_id, exhaustion, start,
-    )?))
+    note_exhausted(conn, owner, pot_id, exhaustion, left, start)
 }
 
 fn used(

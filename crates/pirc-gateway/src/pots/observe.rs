@@ -147,7 +147,7 @@ fn record(
     let mut details = details;
     details["eventId"] = json!(id);
     details["condition"] = json!(fact.condition);
-    // One root per fact: every pot the event reaches shares its budget and
+    // One root per fact: every pot the event reaches shares its
     // depth. A lead scope's pot initiates it, otherwise the first target.
     let initiator = targets
         .iter()

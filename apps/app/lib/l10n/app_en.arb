@@ -4140,6 +4140,32 @@
     }
   },
   "threadTakeBack": "Take back",
+  "threadWaitingBudget": "Waiting for more allowance",
+  "limitPotMoney": "This pot's monthly money limit has {left} left, too little for the next request.",
+  "@limitPotMoney": {
+    "placeholders": {
+      "left": { "type": "String" }
+    }
+  },
+  "limitAccountMoney": "Your monthly money limit for all pots has {left} left, too little for the next request.",
+  "@limitAccountMoney": {
+    "placeholders": {
+      "left": { "type": "String" }
+    }
+  },
+  "limitPotTokens": "This pot's daily token limit has {left} tokens left, too little for the next request.",
+  "@limitPotTokens": {
+    "placeholders": {
+      "left": { "type": "String" }
+    }
+  },
+  "limitAccountTokens": "Your daily token limit for all pots has {left} tokens left, too little for the next request.",
+  "@limitAccountTokens": {
+    "placeholders": {
+      "left": { "type": "String" }
+    }
+  },
+  "limitMessagesWait": " Messages wait meanwhile: raise the limit, choose another model, or take them back.",
   "threadChecking": "Checking that the message arrived…",
   "threadTakeBackFailed": "The message could not be taken back.",
   "replyFailed": "{name} could not reply",

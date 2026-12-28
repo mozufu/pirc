@@ -10844,6 +10844,42 @@ abstract class AppLocalizations {
   /// **'Take back'**
   String get threadTakeBack;
 
+  /// No description provided for @threadWaitingBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for more allowance'**
+  String get threadWaitingBudget;
+
+  /// No description provided for @limitPotMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'This pot\'s monthly money limit has {left} left, too little for the next request.'**
+  String limitPotMoney(String left);
+
+  /// No description provided for @limitAccountMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Your monthly money limit for all pots has {left} left, too little for the next request.'**
+  String limitAccountMoney(String left);
+
+  /// No description provided for @limitPotTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'This pot\'s daily token limit has {left} tokens left, too little for the next request.'**
+  String limitPotTokens(String left);
+
+  /// No description provided for @limitAccountTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Your daily token limit for all pots has {left} tokens left, too little for the next request.'**
+  String limitAccountTokens(String left);
+
+  /// No description provided for @limitMessagesWait.
+  ///
+  /// In en, this message translates to:
+  /// **' Messages wait meanwhile: raise the limit, choose another model, or take them back.'**
+  String get limitMessagesWait;
+
   /// No description provided for @threadChecking.
   ///
   /// In en, this message translates to:

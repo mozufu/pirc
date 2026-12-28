@@ -79,6 +79,7 @@ ReplyPresentation presentReplies(
   final paused = <String, List<String>>{};
   final hostAway = <String>{};
   final checking = <String>{};
+  final short = <String>{};
   // Snapshots are oldest first. A queued wake must never displace a run
   // that is already in flight, including a pending stop.
   for (final reply in rounds) {
@@ -91,6 +92,8 @@ ReplyPresentation presentReplies(
         if (trigger == null) continue;
         if (reply.waiting == 'host_away') {
           hostAway.add(trigger);
+        } else if (reply.waiting == 'budget') {
+          short.add(trigger);
         } else {
           (paused[trigger] ??= []).add(nameOf(reply.potId));
         }
@@ -147,6 +150,8 @@ ReplyPresentation presentReplies(
           text: l10n.threadWaitingPaused(value.join(l10n.potListSeparator)),
           canTakeBack: true,
         ),
+      for (final trigger in short)
+        trigger: (text: l10n.threadWaitingBudget, canTakeBack: true),
       for (final trigger in hostAway)
         trigger: (text: l10n.threadWaitingHost, canTakeBack: true),
     },

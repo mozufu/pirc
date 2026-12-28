@@ -486,7 +486,8 @@ class ThreadNotice extends ConsumerWidget {
       for (final pot in ref.watch(potsProvider).value ?? const <PotSummary>[])
         if (pot.name.isNotEmpty) pot.name,
     ]..sort((a, b) => b.length.compareTo(a.length));
-    return HandoffLine(parts: noticeParts(text, names));
+    final shown = systemNotice(AppLocalizations.of(context), text);
+    return HandoffLine(parts: noticeParts(shown, names));
   }
 }
 
