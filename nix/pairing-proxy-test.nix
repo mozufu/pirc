@@ -4,8 +4,9 @@
 }:
 # The module's nginx virtual host, for real: which requests reach the gateway
 # without forward auth, what they carry there, the limits on them and that the
-# option closes them again, and the headers of the static files
-# (nix/pairing-proxy-smoke.mjs). Forward auth is a fixture of that script.
+# option closes them again, that a quiet event socket stays open, and the
+# headers of the static files (nix/pairing-proxy-smoke.mjs). Forward auth is a
+# fixture of that script.
 let
   node = pkgs.lib.getExe' pkgs.nodejs_24 "node";
 in
@@ -66,6 +67,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_open_port(80)
     try:
         smoke("exchange")
+        smoke("sockets")
         smoke("full")
         # A recorder takes the gateway's place, to see what nginx sends it.
         machine.succeed("systemctl stop pirc.service")

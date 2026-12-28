@@ -864,6 +864,31 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
   _HintText? _lastHint;
 
+  /// Runs while a break of the connection is too short to be told.
+  Timer? _brief;
+  bool _lasting = false;
+  bool _bannerUp = false;
+
+  /// A socket that is back within this shows no banner.
+  static const _briefBreak = Duration(seconds: 3);
+
+  /// Whether [state] is a break that has not lasted long enough to be told. A
+  /// banner that is already up stays.
+  bool _isBrief(AppConnectionState state) {
+    if (state != AppConnectionState.reconnecting || _bannerUp) {
+      _brief?.cancel();
+      _brief = null;
+      _lasting = false;
+      return false;
+    }
+    if (_lasting) return false;
+    _brief ??= Timer(_briefBreak, () {
+      _brief = null;
+      if (mounted) setState(() => _lasting = true);
+    });
+    return true;
+  }
+
   double? _appliedTarget;
   PircMotionLevel? _appliedLevel;
 
@@ -874,6 +899,7 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
   @override
   void dispose() {
+    _brief?.cancel();
     _hint.dispose();
     super.dispose();
   }
@@ -1061,7 +1087,8 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
         restoringSession;
 
     _HintText? desired;
-    if (!fatal) {
+    final brief = _isBrief(state);
+    if (!fatal && !brief) {
       final savedAt = ref.watch(savedContentTimeProvider);
       // The first connection of a start that shows saved answers says
       // "Updating…": nothing was lost, the lists are being read again.
@@ -1094,6 +1121,7 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
       };
     }
     if (desired != null) _lastHint = desired;
+    _bannerUp = desired != null;
     final immediate = fatal;
     final target = desired != null ? 1.0 : 0.0;
     _applyHintSync(target, policy, immediate: immediate);

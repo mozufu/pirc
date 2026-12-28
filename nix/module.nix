@@ -928,6 +928,9 @@ in
             proxy_set_header Origin $http_origin;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            # The event sockets stay open and are often quiet. The Gateway
+            # pings them, and this outlasts nginx's 60 s besides.
+            proxy_read_timeout 1h;
           '';
         };
 

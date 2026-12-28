@@ -1,6 +1,7 @@
 // The two pairing routes through the module's nginx (nix/pairing-proxy-test.nix).
 // Runs as the VM test driver user (root). Forward auth is the fixture below.
 //   exchange: a real Gateway behind nginx; pair from nothing.
+//   sockets:  the same Gateway: a quiet event socket stays open for 150 s.
 //   full:     the same Gateway with every place taken.
 //   headers:  a recorder instead of the Gateway; what nginx passes on, and what
 //             it sends static files with.
@@ -193,6 +194,66 @@ async function exchange() {
 }
 
 /** Every place taken, from addresses of their own beyond one rate limit each. */
+/** How long the quiet socket has to stay open: past nginx's default 60 s twice. */
+const QUIET_MS = 150_000;
+
+/**
+ * A hint socket through nginx on which nothing happens. Only the Gateway's
+ * pings arrive; neither nginx nor the Gateway may close it.
+ */
+async function sockets() {
+  const outgoing = request({
+    host: '127.0.0.1',
+    port: 80,
+    method: 'GET',
+    path: '/api/hints?client=pirc-app%2F2&pots=1',
+    localAddress: nextAddress(),
+    headers: {
+      host: HOST,
+      origin: ORIGIN,
+      cookie: SESSION,
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-version': '13',
+      'sec-websocket-key': randomBytes(16).toString('base64'),
+    },
+  });
+  outgoing.end();
+  const [response, socket, head] = await Promise.race([
+    once(outgoing, 'upgrade'),
+    once(outgoing, 'response').then(([refused]) => {
+      throw new Error(`the upgrade was refused: ${refused.statusCode}`);
+    }),
+  ]);
+  assert.equal(response.statusCode, 101);
+  // The Gateway sends short unmasked frames here: two bytes and the payload.
+  let pending = Buffer.from(head);
+  let pings = 0;
+  let ended;
+  const read = (part) => {
+    pending = Buffer.concat([pending, part]);
+    while (pending.length >= 2 && pending.length >= 2 + (pending[1] & 0x7f)) {
+      const opcode = pending[0] & 0x0f;
+      pending = pending.subarray(2 + (pending[1] & 0x7f));
+      if (opcode === 0x8) ended = 'a close frame';
+      if (opcode === 0x9) {
+        pings++;
+        // An empty pong, masked as a client's frames are.
+        socket.write(Buffer.from([0x8a, 0x80, 0, 0, 0, 0]));
+      }
+    }
+  };
+  socket.on('data', read);
+  socket.on('end', () => (ended ??= 'the end of the connection'));
+  socket.on('error', (error) => (ended ??= error.message));
+  read(Buffer.alloc(0));
+  await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+  assert.equal(ended, undefined, `the quiet socket was cut off by ${ended}`);
+  assert.ok(pings >= 5, `${pings} pings in ${QUIET_MS / 1000} s`);
+  socket.destroy();
+  passed('a quiet event socket stays open for 150 s');
+}
+
 async function full() {
   const ask = async (from) => {
     const verifier = randomBytes(32).toString('base64url');
@@ -445,7 +506,7 @@ async function closed() {
   passed('with the option off the two routes need the login');
 }
 
-const phases = { exchange, full, headers, limits, closed };
+const phases = { exchange, sockets, full, headers, limits, closed };
 try {
   await phases[process.argv[2]]();
 } finally {

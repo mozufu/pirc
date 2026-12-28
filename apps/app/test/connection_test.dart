@@ -371,7 +371,12 @@ void main() {
     hints.push({'type': 'threads_changed'});
     await tester.pump();
     expect(container.read(hintRevisionsProvider)['threads_changed'], 2);
+    gateway.connectErrors['/api/hints'] = const TransportException('away');
     hints.serverClose(1006);
+    await tester.pump();
+    // Told only once the break has lasted.
+    expect(find.byType(ConnectionBanner), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     // The bar, and the Chat tab's title line.
     expect(
@@ -381,7 +386,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.pump(const Duration(seconds: 2));
+    gateway.connectErrors.clear();
+    await tester.pump(const Duration(seconds: 25));
     await tester.pumpAndSettle();
     expect(find.text('Reconnecting…'), findsNothing);
     expect(container.read(hintRevisionsProvider)['pots_changed'], 2);
@@ -864,6 +870,7 @@ void main() {
       for (var round = 0; round < 2; round++) {
         control.set(AppConnectionState.reconnecting);
         await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
         expect(find.byType(ConnectionBanner), findsOneWidget);
         expect(_bannerInSlotText(reconnecting), findsOneWidget);
         await tester.pump(PircMotion.standard);
@@ -922,8 +929,13 @@ void main() {
             .length;
         expect(hintSockets(), 1);
 
+        fixture.gateway.connectErrors['/api/hints'] = const TransportException(
+          'away',
+        );
         fixture.gateway.socket('/api/hints')!.serverClose(4400);
         await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
         await tester.pump();
         expect(find.byType(ConnectionBanner), findsOneWidget);
         expect(_bannerInSlotText('Reconnecting…'), findsOneWidget);
@@ -933,7 +945,8 @@ void main() {
         _expectDraftKept(tester);
         expect(tester.getTopLeft(_historyFinder()), anchorTop);
 
-        await tester.pump(const Duration(seconds: 2));
+        fixture.gateway.connectErrors.clear();
+        await tester.pump(const Duration(seconds: 25));
         await tester.pump();
         await tester.pump(PircMotion.standard);
         await tester.pumpAndSettle();

@@ -160,11 +160,19 @@ async fn write<S>(
 ) where
     S: Sink<Message> + Unpin,
 {
+    let mut keepalive =
+        tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let item = tokio::select! {
             item = receiver.recv() => item,
             () = cancel.notified() => break,
-            () = ping.notified() => {
+            () = async {
+                tokio::select! {
+                    () = ping.notified() => {}
+                    _ = keepalive.tick() => {}
+                }
+            } => {
                 let sent = tokio::select! {
                     sent = sink.send(Message::Ping(Default::default())) => sent.is_ok(),
                     () = cancel.notified() => false,
@@ -211,6 +219,10 @@ async fn write<S>(
     // bounded wait keeps a stalled peer from holding the task and socket.
     let _ = tokio::time::timeout(CLOSE_GRACE, sink.close()).await;
 }
+
+/// How often every socket is pinged: a connection that carries nothing else
+/// is otherwise closed by a proxy (nginx after 60 s).
+const PING_INTERVAL: Duration = Duration::from_secs(25);
 
 /// How long a closing socket waits for the peer's close frame.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -348,6 +360,41 @@ mod tests {
             code: code.into(),
             reason: reason.to_owned().into(),
         }))
+    }
+
+    #[tokio::test]
+    async fn an_idle_socket_is_pinged_within_thirty_seconds() {
+        let held = Arc::new(Notify::new());
+        let release = held.clone();
+        let (address, server) = serve(move |socket| {
+            let held = held.clone();
+            Box::pin(async move {
+                let (outbox, mut stream) = Outbox::start(socket);
+                tokio::select! {
+                    () = receive(&outbox, &mut stream, |_| {}) => {}
+                    () = held.notified() => {}
+                }
+            })
+        })
+        .await;
+        let mut client = connect(address).await;
+        // Nothing is sent by either side: only time passes.
+        tokio::time::pause();
+        for round in 1..=3 {
+            let before = tokio::time::Instant::now();
+            let frame = client
+                .next()
+                .await
+                .expect("a frame")
+                .expect("a valid frame");
+            assert!(
+                matches!(frame, ClientMessage::Ping(_)),
+                "round {round}: {frame:?}"
+            );
+            assert!(before.elapsed() <= Duration::from_secs(30), "round {round}");
+        }
+        release.notify_waiters();
+        server.abort();
     }
 
     #[tokio::test]

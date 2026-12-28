@@ -224,4 +224,25 @@ void main() {
     }
     expect(away.gateway.connects[_hints]! - before, lessThanOrEqualTo(2));
   });
+
+  appTest('a break shorter than three seconds shows no banner', (tester) async {
+    final away = _Away(tester);
+    await away.start();
+    away.gateway.socket(_hints)!.serverClose(1006);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Reconnecting…'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(away.container.read(hintsProvider), EventConnectionState.connected);
+    expect(find.text('Reconnecting…'), findsNothing);
+  });
+
+  appTest('a longer break shows the banner after three seconds', (
+    tester,
+  ) async {
+    final away = _Away(tester);
+    await away.start();
+    await away.leave();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Reconnecting…'), findsOneWidget);
+  });
 }

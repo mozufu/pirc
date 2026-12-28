@@ -188,11 +188,15 @@ void main() {
         .length;
     expect(eventSockets(), 1);
     final snapshotsBefore = work.snapshots();
+    work.gateway.connectErrors['/api/hints'] = const TransportException('away');
     work.gateway.socket('/api/hints')!.serverClose(4400);
     await tester.pump();
     await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
     expect(find.text('Reconnecting…'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 2));
+    work.gateway.connectErrors.clear();
+    await tester.pump(const Duration(seconds: 25));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
