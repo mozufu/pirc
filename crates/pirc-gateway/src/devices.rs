@@ -515,7 +515,7 @@ impl DeviceAuthenticator for DeviceTokens {
         }
         let hash = sha256_hex(token);
         let stamp = now_ms();
-        let (outcome, disconnect) = {
+        let (outcome, closers) = {
             let conn = self.db.lock();
             let row = conn
                 .query_row(
@@ -528,21 +528,23 @@ impl DeviceAuthenticator for DeviceTokens {
                 None => (Err(invalid()), None),
                 Some(row) if stamp >= self.deadline(&row) => {
                     conn.execute("DELETE FROM device_tokens WHERE id=?", [&row.id])?;
-                    (Err(invalid()), Some(row.id))
+                    (Err(invalid()), self.sockets().remove(&row.id))
                 }
                 Some(row) => {
-                    let mut disconnect = None;
+                    let mut closers = None;
                     if row.token_hash == hash {
                         // The first use of a rotated token ends the one it
-                        // replaced, and the sockets that one opened: every
-                        // socket tracked now was opened before this use.
+                        // replaced, and the sockets that one opened. They are
+                        // taken while the database is held: every socket
+                        // tracked now was opened before this use, and one of
+                        // the new token registers only after it.
                         if row.previous_token_hash.is_some() {
                             conn.execute(
                                 "UPDATE device_tokens SET previous_token_hash=NULL, previous_expires_at=NULL
                                  WHERE id=?1",
                                 [&row.id],
                             )?;
-                            disconnect = Some(row.id.clone());
+                            closers = self.sockets().remove(&row.id);
                         }
                     } else if !row
                         .previous_expires_at
@@ -561,14 +563,14 @@ impl DeviceAuthenticator for DeviceTokens {
                             id: row.id,
                             user: row.owner_user,
                         }),
-                        disconnect,
+                        closers,
                     )
                 }
             }
         };
         // Outside the lock: closing may call back into `Tracked::drop`.
-        if let Some(device_id) = disconnect {
-            self.disconnect(&device_id);
+        for close in closers.into_iter().flat_map(HashMap::into_values) {
+            close();
         }
         outcome
     }
@@ -681,6 +683,53 @@ mod tests {
         drop(tracked);
         assert!(devices.rotate("u", &device.id, &old).is_err());
         assert!(devices.rotate("v", &device.id, &new).is_err());
+    }
+
+    #[test]
+    fn a_socket_of_the_new_token_is_not_closed_by_the_first_use_of_it() {
+        // The new token's first use closes the old token's sockets. Another
+        // connection of the new token that arrives at the same moment keeps
+        // its socket. Holding the socket list stops the first use right
+        // before it closes anything.
+        let db = Arc::new(Db::memory());
+        let devices = Arc::new(DeviceTokens::new(db, 7 * 86_400_000, 30 * 86_400_000));
+        let (device, old) = devices.create("u", "Phone").unwrap();
+        let (_, new) = devices.rotate("u", &device.id, &old).unwrap();
+        let count = |closed: &Arc<AtomicUsize>| {
+            let closed = closed.clone();
+            Box::new(move || {
+                closed.fetch_add(1, Ordering::SeqCst);
+            }) as Closer
+        };
+        let old_closed = Arc::new(AtomicUsize::new(0));
+        let new_closed = Arc::new(AtomicUsize::new(0));
+        let _old_socket = devices.track(&device.id, count(&old_closed));
+
+        let mut held = devices.sockets();
+        let first = std::thread::spawn({
+            let (devices, new) = (devices.clone(), new.clone());
+            move || devices.authenticate(&new).unwrap()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let second = std::thread::spawn({
+            let (devices, new) = (devices.clone(), new.clone());
+            move || devices.authenticate(&new).unwrap()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // When the second one is through already, its socket is registered
+        // while the first use still has not closed anything.
+        let early = second.is_finished();
+        if early {
+            held.entry(device.id.clone())
+                .or_default()
+                .insert(u64::MAX, count(&new_closed));
+        }
+        drop(held);
+        first.join().unwrap();
+        second.join().unwrap();
+        let _new_socket = (!early).then(|| devices.track(&device.id, count(&new_closed)));
+        assert_eq!(old_closed.load(Ordering::SeqCst), 1);
+        assert_eq!(new_closed.load(Ordering::SeqCst), 0);
     }
 
     #[test]
