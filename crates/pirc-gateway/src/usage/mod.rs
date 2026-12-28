@@ -5,6 +5,7 @@
 
 pub mod admission;
 pub mod api;
+pub mod retention;
 
 use rusqlite::{Connection, OptionalExtension, params};
 

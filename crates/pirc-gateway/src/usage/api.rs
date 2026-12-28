@@ -51,14 +51,14 @@ fn day_bounds<Z: TimeZone>(from: NaiveDate, to: NaiveDate, zone: Z) -> Vec<(Stri
     out
 }
 
-const SUMS: &str = "COUNT(e.id),
+const SUMS: &str = "COALESCE(SUM(e.requests),0),
     COALESCE(SUM(e.input_tokens),0), COALESCE(SUM(e.output_tokens),0),
     COALESCE(SUM(e.cache_read_tokens),0), COALESCE(SUM(e.cache_write_tokens),0),
     COALESCE(SUM(e.cost_micros),0),
     COALESCE(SUM(CASE WHEN e.auth_kind='subscription' THEN e.api_equiv_micros END),0),
     COALESCE(SUM(CASE WHEN e.auth_kind='subscription' THEN e.input_tokens+e.output_tokens+e.cache_read_tokens+e.cache_write_tokens END),0),
-    COUNT(CASE WHEN e.auth_kind='api_key' AND e.cost_micros IS NULL THEN 1 END),
-    COALESCE(SUM(e.estimated),0)";
+    COALESCE(SUM(CASE WHEN e.auth_kind='api_key' AND e.cost_micros IS NULL THEN e.requests END),0),
+    COALESCE(SUM(e.estimated*e.requests),0)";
 
 fn sums(row: &rusqlite::Row, at: usize) -> rusqlite::Result<Value> {
     let get = |i: usize| row.get::<_, i64>(at + i);
@@ -129,7 +129,7 @@ pub fn report(
         conn.prepare(&format!(
             "SELECT {columns}, {SUMS} FROM usage_events e
              WHERE e.owner_user=?1 AND e.at>=?2 AND e.at<?3
-             GROUP BY {columns} ORDER BY COALESCE(SUM(e.cost_micros),0) DESC, COUNT(e.id) DESC"
+             GROUP BY {columns} ORDER BY COALESCE(SUM(e.cost_micros),0) DESC, COALESCE(SUM(e.requests),0) DESC"
         ))?
         .query_map(rusqlite::params![owner, start, end], |row| {
             let mut entry = sums(row, keys.len())?;

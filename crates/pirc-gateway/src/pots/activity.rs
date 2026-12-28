@@ -496,6 +496,12 @@ pub fn start(app: &crate::app::AppState) {
                 )
                 .emit();
             }
+            if let Err(error) =
+                crate::usage::retention::sweep(&app.db.lock(), &app.config.timezone, now_ms())
+            {
+                crate::log::warn_event("usage_retention_failed", format!("old usage: {error}"))
+                    .emit();
+            }
             if let Err(error) = crate::images::sweep(&app.db.lock(), now_ms()) {
                 crate::log::warn_event("pot_retention_failed", format!("unused pictures: {error}"))
                     .emit();

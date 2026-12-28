@@ -1799,3 +1799,68 @@ fn a_devices_today_is_the_day_at_its_own_offset() {
         assert!(api::days_in(bad, day, day).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn usage_older_than_400_days_is_kept_as_each_days_totals() {
+    let (app, _dir) = app();
+    session(&app, "remote");
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-28T12:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let db_insert = |days_ago: i64, provider: &str, message: &AssistantMessage| {
+        record(
+            &app,
+            "node",
+            "remote",
+            &inference(provider, "claude-fable-5", Some(100)),
+            message,
+        );
+        app.db
+            .lock()
+            .execute(
+                "UPDATE usage_events SET at=?1 WHERE id=(SELECT max(id) FROM usage_events)",
+                [now - days_ago * 86_400_000],
+            )
+            .unwrap();
+    };
+    for days_ago in [0, 399, 401, 450, 500] {
+        // Two alike, and one that was not priced.
+        db_insert(days_ago, "work-anthropic", &answer(1_000, 100));
+        db_insert(days_ago, "work-anthropic", &answer(2_000, 200));
+        db_insert(days_ago, "custom", &answer(10, 1));
+    }
+    let report = || {
+        let db = app.db.lock();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        ["2025-08-15", "2025-10-04", "2025-11-22"]
+            .into_iter()
+            .map(|from| chrono::NaiveDate::parse_from_str(from, "%Y-%m-%d").unwrap())
+            .chain([today - chrono::Duration::days(399)])
+            .map(|from| {
+                let to = (from + chrono::Duration::days(399)).min(today);
+                api::report(&db, "alice", &api::days_in("UTC", from, to).unwrap()).unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = report();
+    assert!(before[0]["total"]["requests"].as_u64().unwrap() >= 9);
+    let rows = || -> i64 {
+        app.db
+            .lock()
+            .query_row("SELECT count(*) FROM usage_events", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(rows(), 15);
+    assert_eq!(
+        super::retention::sweep(&app.db.lock(), "UTC", now).unwrap(),
+        9
+    );
+    // The two recent days as they were, and two rows for each older one.
+    assert_eq!(rows(), 6 + 3 * 2);
+    assert_eq!(report(), before);
+    assert_eq!(
+        super::retention::sweep(&app.db.lock(), "UTC", now).unwrap(),
+        0
+    );
+    assert_eq!(rows(), 12);
+}

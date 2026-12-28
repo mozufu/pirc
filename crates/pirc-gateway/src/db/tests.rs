@@ -158,6 +158,10 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
         (SESSION_CLEANUPS_SCHEMA_VERSION, SESSION_CLEANUPS),
         (DELETED_NOTERS_SCHEMA_VERSION, DELETED_NOTERS),
         (OPEN_ROOTS_INDEX_SCHEMA_VERSION, OPEN_ROOTS_INDEX),
+        (
+            OPEN_RESERVATIONS_INDEX_SCHEMA_VERSION,
+            OPEN_RESERVATIONS_INDEX,
+        ),
     ];
     for (version, steps) in [
         (M8_DEV_SCHEMA_VERSION, SCHEMA.to_owned()),

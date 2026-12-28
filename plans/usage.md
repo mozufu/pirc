@@ -29,7 +29,10 @@ pirc 0.11.0 needs a ledger for pot budgets and for the user and usage pages.
   delegation, or the user). The causal root comes from the wake or work that the
   request belongs to (pots.md).
 - **Retention**: rows are kept for 400 days by default (heatmaps need ~40 weeks plus a
-  year of monthly totals); aggregated daily totals are kept indefinitely.
+  year of monthly totals); aggregated daily totals are kept indefinitely. Once a day of the Gateway's zone is older, its requests
+  that agree on owner, actor, purpose, model, how they were paid and whether they
+  were priced or estimated become one row with their sums, stamped at that day's
+  noon. Its session, node, chain and outcome are gone with the requests.
 
 ## Pricing
 

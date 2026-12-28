@@ -26,4 +26,9 @@ fn rows_recorded_before_the_step_are_not_estimates() {
         .query_row("SELECT estimated FROM usage_events", [], |row| row.get(0))
         .unwrap();
     assert_eq!(estimated, 0);
+    // And, from the step after it, each still stands for one request.
+    let requests: i64 = conn
+        .query_row("SELECT requests FROM usage_events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(requests, 1);
 }
