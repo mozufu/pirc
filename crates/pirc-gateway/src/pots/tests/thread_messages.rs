@@ -101,15 +101,16 @@ async fn an_answer_an_older_version_cut_opens_in_full() {
     for answer in ["a".repeat(10_000), "\u{9322}".repeat(8_193)] {
         let message = answered(&w, &answer);
         let kept: String = answer.chars().take(8_192).collect();
-        let conn = w.app.db.lock();
-        conn.execute(
-            "UPDATE messages SET body=?2 WHERE id=?1",
-            [&message.id, &kept],
-        )
-        .unwrap();
-        let listed = threads::messages(&conn, "alice", &w.thread, None).unwrap();
-        assert!(listed.last().unwrap().cut);
-        drop(conn);
+        {
+            let conn = w.app.db.lock();
+            conn.execute(
+                "UPDATE messages SET body=?2 WHERE id=?1",
+                [&message.id, &kept],
+            )
+            .unwrap();
+            let listed = threads::messages(&conn, "alice", &w.thread, None).unwrap();
+            assert!(listed.last().unwrap().cut);
+        }
         let (status, body) = full(&w, "alice", &message.id).await;
         assert_eq!((status, body["body"].as_str()), (200, Some(&*answer)));
     }

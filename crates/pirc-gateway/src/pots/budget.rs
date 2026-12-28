@@ -453,8 +453,8 @@ pub fn note_exhausted(
                 limit_sentence(exhaustion, left)
             ),
         )?;
-        // Only the pot's own caps are news to the owner here. Owner-wide and
-        // caps keep their existing policy and do not push from this notice.
+        // Only the pot's own caps are news to the owner here. Owner-wide caps
+        // keep their existing policy and do not push from this notice.
         let push = (exhaustion.scope == Scope::Pot)
             .then(|| super::notify::budget_exhausted(conn, pot_id, &message.thread_id, &key));
         Ok(ExhaustionNotice {

@@ -52,7 +52,6 @@ use pirc_protocol::effect::EffectClass;
 pub const MAX_INSTRUCTION: usize = 32 * 1024;
 /// A work opened this recently counts as running while its run is reported.
 const STARTING_MS: i64 = 2 * 60_000;
-/// The longest answer `pot.work.status` returns.
 
 fn invalid(message: &str) -> ApiError {
     ApiError::new(400, "invalid_input", message)

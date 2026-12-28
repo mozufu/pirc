@@ -198,8 +198,9 @@ String systemNotice(AppLocalizations l10n, String text) {
         : l10n.limitPotTokensNearly(_tokenCount(l10n, left));
   }
   final unpriced = _unpricedSentence.firstMatch(text);
-  if (unpriced != null)
+  if (unpriced != null) {
     return l10n.limitUnpriced(_tokenCount(l10n, unpriced[1]!));
+  }
   return _limitNotice(l10n, text);
 }
 

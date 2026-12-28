@@ -112,8 +112,9 @@ mod slow_disk {
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender};
 
-    pub(super) static HOLD: Mutex<Vec<(PathBuf, Sender<()>, Receiver<()>)>> =
-        Mutex::new(Vec::new());
+    /// The directory, what says its write started, and what lets it go on.
+    type Held = (PathBuf, Sender<()>, Receiver<()>);
+    pub(super) static HOLD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 
     pub(super) fn pass(dir: &Path) {
         let held = {
