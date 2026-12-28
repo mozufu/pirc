@@ -1487,6 +1487,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filesBinary => '這不是文字檔。';
 
   @override
+  String get filesShowSource => '顯示原始碼';
+
+  @override
+  String get filesShowPicture => '顯示圖片';
+
+  @override
   String get panelTruncated => '只顯示前面一部分。';
 
   @override

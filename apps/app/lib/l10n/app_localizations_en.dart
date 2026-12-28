@@ -1569,6 +1569,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filesBinary => 'This file is not text.';
 
   @override
+  String get filesShowSource => 'Show source';
+
+  @override
+  String get filesShowPicture => 'Show picture';
+
+  @override
   String get panelTruncated => 'Only the first part is shown.';
 
   @override

@@ -465,6 +465,8 @@
   "filesEmpty": "這個資料夾是空的。",
   "filesImageTooLarge": "圖片太大，無法顯示。",
   "filesBinary": "這不是文字檔。",
+  "filesShowSource": "顯示原始碼",
+  "filesShowPicture": "顯示圖片",
   "panelTruncated": "只顯示前面一部分。",
   "panelStale": "無法重新整理，顯示的是 {time} 的內容。",
   "gitNoSandbox": "主機上沒有可用的沙箱，因此無法執行 Git。請安裝主機要求的元件後再試一次。主機訊息：{message}",

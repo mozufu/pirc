@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/format.dart';
@@ -181,5 +182,36 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
     await tester.pumpAndSettle();
     expect(find.byType(Text).evaluate().length, lessThan(200));
+  });
+
+  appTest('an SVG shows its picture, and its source on request', (
+    tester,
+  ) async {
+    const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
+    await open(tester, 'files', (gateway) {
+      gateway.json['GET $_base/files'] = (_) => {
+        'entries': [
+          {'name': 'a.svg', 'kind': 'file', 'size': 1},
+        ],
+      };
+      gateway.json['GET $_base/files/content'] = (_) => {
+        'path': 'a.svg',
+        'content': source,
+        'image': {
+          'mimeType': 'image/svg+xml',
+          'dataBase64':
+              'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiLz4=',
+        },
+      };
+    });
+    await tester.tap(find.text('a.svg'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(find.text(source), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('files-svg-source')));
+    await tester.pumpAndSettle();
+    expect(find.text(source), findsOneWidget);
+    expect(find.byType(SvgPicture), findsNothing);
   });
 }

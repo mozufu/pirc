@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -154,7 +155,7 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
                       }
                     }),
                   )
-                : _FileView(data: data! as Map),
+                : _FileView(key: ValueKey(_file), data: data! as Map),
           ),
         ),
       ],
@@ -202,15 +203,26 @@ String _bytes(num size) => size < 1024
     ? '${(size / 1024).toStringAsFixed(1)} KB'
     : '${(size / 1024 / 1024).toStringAsFixed(1)} MB';
 
-class _FileView extends StatelessWidget {
-  const _FileView({required this.data});
+class _FileView extends StatefulWidget {
+  const _FileView({super.key, required this.data});
   final Map data;
 
   @override
+  State<_FileView> createState() => _FileViewState();
+}
+
+class _FileViewState extends State<_FileView> {
+  /// An SVG picture's text, shown in its place.
+  bool _source = false;
+
+  @override
   Widget build(BuildContext context) {
+    final data = widget.data;
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final image = data['image'] as Map?;
+    final vector =
+        image?['mimeType'] == 'image/svg+xml' && data['content'] != null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -219,7 +231,27 @@ class _FileView extends StatelessWidget {
           style: Theme.of(context).textTheme.labelSmall,
         ),
         const SizedBox(height: 8),
-        if (image != null)
+        if (vector)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('files-svg-source'),
+              onPressed: () => setState(() => _source = !_source),
+              icon: Icon(
+                _source ? LucideIcons.image : LucideIcons.code,
+                size: 16,
+              ),
+              label: Text(
+                _source ? l10n.filesShowPicture : l10n.filesShowSource,
+              ),
+            ),
+          ),
+        if (vector && !_source)
+          SvgPicture.memory(
+            base64Decode('${image!['dataBase64']}'),
+            errorBuilder: (_, _, _) => Text(l10n.imageUnreadable),
+          )
+        else if (image != null && !vector)
           Image.memory(base64Decode('${image['dataBase64']}'))
         else if (data['binary'] == true)
           Text(

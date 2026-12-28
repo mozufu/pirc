@@ -2750,6 +2750,18 @@ abstract class AppLocalizations {
   /// **'This file is not text.'**
   String get filesBinary;
 
+  /// No description provided for @filesShowSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Show source'**
+  String get filesShowSource;
+
+  /// No description provided for @filesShowPicture.
+  ///
+  /// In en, this message translates to:
+  /// **'Show picture'**
+  String get filesShowPicture;
+
   /// No description provided for @panelTruncated.
   ///
   /// In en, this message translates to:
