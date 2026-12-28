@@ -167,8 +167,9 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
     }
   }
 
-  /// Only reads the group's current state; never deletes it again. The
-  /// unknown delete and its notice stay until a read succeeds.
+  /// Only reads the group's current state; never deletes it again. A group
+  /// that is not there was deleted; otherwise the unknown delete and its
+  /// notice stay until a read succeeds.
   Future<void> _checkDelete() async {
     if (!mounted || _deleteChecking) return;
     setState(() => _deleteChecking = true);
@@ -181,7 +182,11 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
         _deleteUnknown = false;
         _deleteError = null;
       });
-    } on PircException {
+    } on PircException catch (error) {
+      if (mounted && error is ApiError && error.status == 404) {
+        ref.invalidate(threadsProvider);
+        context.go('/chat');
+      }
       // Keep the unknown delete and Check status available for another read.
     } finally {
       if (mounted) setState(() => _deleteChecking = false);

@@ -919,6 +919,30 @@ void main() {
       },
     );
 
+    appTest('a check that finds the group gone means it was deleted', (
+      tester,
+    ) async {
+      final fixture = GroupFixture();
+      final (gateway, container) = await _pump(
+        tester,
+        fixture,
+        location: _info,
+      );
+      // The group is deleted and the answer is lost.
+      gateway.json['DELETE /api/threads/t-mobile'] = (_) {
+        fixture.threads.remove(fixture.group);
+        throw const TransportException('response lost');
+      };
+      await _key(tester, 'group-delete');
+      await _key(tester, 'confirm-delete-group');
+      final action = find.byKey(const ValueKey('group-delete-action'));
+      if (action.evaluate().isNotEmpty) await _tap(tester, action);
+      expect(find.byKey(const ValueKey('group-delete-error')), findsNothing);
+      expect(find.byKey(const ValueKey('group-info')), findsNothing);
+      expect(_location(container).queryParameters['open'], isNull);
+      expect(gateway.sent('DELETE', '/api/threads/t-mobile'), hasLength(1));
+    });
+
     appTest(
       'an unknown group delete keeps its notice while a delayed or failed check resolves',
       (tester) async {
