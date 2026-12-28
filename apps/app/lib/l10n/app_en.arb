@@ -351,6 +351,7 @@
   },
   "hostWorkOffline": "This machine's Work is offline",
   "hostRowOffline": "Offline",
+  "hostDuplicate": "A second machine with this identity was refused. Stop the one you no longer use.",
   "potsCannotReply": "Pots cannot reply right now",
   "hostRunning": "{count, plural, =1{1 session running} other{{count} sessions running}}",
   "@hostRunning": {

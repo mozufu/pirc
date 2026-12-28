@@ -274,6 +274,28 @@ void main() {
       expect(find.textContaining('pirc ·'), findsOneWidget);
     });
 
+    testWidgets('a host whose identity a second machine tried says so', (
+      tester,
+    ) async {
+      const said =
+          'A second machine with this identity was refused. Stop the one you '
+          'no longer use.';
+      final gateway = _gateway([
+        {..._node('Laptop', 'node', _machine), 'duplicateRefused': true},
+      ]);
+      final container = await _open(tester, gateway);
+      expect(find.text(said), findsOneWidget);
+      await _change(tester, container, gateway, [
+        _node('Laptop', 'node', _machine),
+      ]);
+      expect(find.text(said), findsNothing);
+      // The chat node is no row: the section says it on its own.
+      await _change(tester, container, gateway, [
+        {..._node('pirc-chat', 'chat', _other), 'duplicateRefused': true},
+      ]);
+      expect(find.text(said), findsOneWidget);
+    });
+
     testWidgets('the Chinese catalog says the same in words', (tester) async {
       tester.platformDispatcher.localesTestValue = const [Locale('zh', 'TW')];
       tester.platformDispatcher.localeTestValue = const Locale('zh', 'TW');

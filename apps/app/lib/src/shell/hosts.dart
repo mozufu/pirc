@@ -12,6 +12,7 @@ class HostsView {
     required this.rows,
     required this.chatOnline,
     required this.loaded,
+    this.chatDuplicate = false,
   });
 
   /// The merged row first, then the other work nodes as the Gateway lists
@@ -20,6 +21,9 @@ class HostsView {
 
   /// A chat node is connected.
   final bool chatOnline;
+
+  /// A second chat node was refused and no merged row says so.
+  final bool chatDuplicate;
 
   /// The listing has been read; until then nothing is said about the chat
   /// node.
@@ -38,6 +42,7 @@ class HostRow {
     required this.workOnline,
     this.merged = false,
     this.chatOnline = true,
+    this.duplicate = false,
   });
 
   /// The work node (its name is what the row shows).
@@ -49,6 +54,9 @@ class HostRow {
 
   /// Only a merged row can be told apart by it.
   final bool chatOnline;
+
+  /// A second machine with this row's identity was refused.
+  final bool duplicate;
 }
 
 /// The node of `role == 'chat'` and the work nodes the app has seen with a
@@ -137,7 +145,9 @@ HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
         seenMatches.firstOrNull;
   }
 
+  final chatDuplicate = chats.any((node) => node.duplicateRefused);
   return HostsView(
+    chatDuplicate: chatDuplicate && merged == null,
     chatOnline: chatOnline,
     loaded: true,
     rows: [
@@ -147,10 +157,16 @@ HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
           merged: true,
           workOnline: listed[merged]?.online ?? false,
           chatOnline: chatOnline,
+          duplicate:
+              chatDuplicate || (listed[merged]?.duplicateRefused ?? false),
         ),
       for (final node in listing)
         if (node.role != 'chat' && node.id != merged)
-          HostRow(nodeId: node.id, workOnline: node.online),
+          HostRow(
+            nodeId: node.id,
+            workOnline: node.online,
+            duplicate: node.duplicateRefused,
+          ),
     ],
   );
 }

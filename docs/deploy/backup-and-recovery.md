@@ -75,7 +75,7 @@ The gateway may list sessions that the node no longer has; opening them fails wi
 
 ### Moving a node to another machine
 
-Copy the node's state directory and `PIRC_CONFIG_DIR`, keep the same `PIRC_NODE_ID` and token, and make sure workspace paths resolve to the same real paths (web-added workspaces are stored by canonical path). A different `PIRC_NODE_ID` makes every session a stranger to the gateway: workspace IDs are `<nodeId>:<workspaceId>`.
+Stop the old node first: while it is connected, the gateway refuses the new one (`node_identity_in_use`). Copy the node's state directory and `PIRC_CONFIG_DIR`, keep the same `PIRC_NODE_ID` and token, and make sure workspace paths resolve to the same real paths (web-added workspaces are stored by canonical path). A different `PIRC_NODE_ID` makes every session a stranger to the gateway: workspace IDs are `<nodeId>:<workspaceId>`.
 
 ## Manual database surgery (last resort)
 

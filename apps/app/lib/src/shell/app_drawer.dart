@@ -195,10 +195,13 @@ class _Hosts extends ConsumerWidget {
             )
           : const SizedBox.shrink();
     }
-    if (view.rows.isEmpty) return _Note(text: l10n.noHosts);
+    if (view.rows.isEmpty && !view.chatDuplicate) {
+      return _Note(text: l10n.noHosts);
+    }
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        if (view.chatDuplicate) _Note(text: l10n.hostDuplicate),
         for (final row in view.rows)
           Padding(
             key: ValueKey('host-${row.nodeId}'),
@@ -233,7 +236,9 @@ class _Hosts extends ConsumerWidget {
   /// warning; one whose Work is not there is faint. The words say the same.
   static Color _dotColor(PircColorTokens colors, HostRow row) {
     if (!row.workOnline) return colors['text.faint'];
-    return row.chatOnline ? colors['status.success'] : colors['status.warning'];
+    return row.chatOnline && !row.duplicate
+        ? colors['status.success']
+        : colors['status.warning'];
   }
 
   static String _state(
@@ -241,6 +246,7 @@ class _Hosts extends ConsumerWidget {
     List<Session> sessions,
     HostRow row,
   ) {
+    if (row.duplicate) return l10n.hostDuplicate;
     if (!row.workOnline) {
       // Only the merged row can say which of the two is missing.
       return row.merged && row.chatOnline

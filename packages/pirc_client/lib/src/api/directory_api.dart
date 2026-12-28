@@ -46,6 +46,7 @@ class NodeInfo {
     this.workspaces = const [],
     this.connectedAt,
     this.lastSeenAt,
+    this.duplicateRefused = false,
   });
 
   factory NodeInfo.fromJson(Object? json) => NodeInfo(
@@ -65,6 +66,7 @@ class NodeInfo {
     ],
     connectedAt: number(field(json, 'connectedAt')),
     lastSeenAt: number(field(json, 'lastSeenAt')),
+    duplicateRefused: field(json, 'duplicateRefused') == true,
   );
 
   final String id;
@@ -81,6 +83,10 @@ class NodeInfo {
   final List<NodeWorkspace> workspaces;
   final int? connectedAt;
   final int? lastSeenAt;
+
+  /// Another machine lately tried to connect with this node's identity and
+  /// the Gateway refused it. False from a Gateway before it did.
+  final bool duplicateRefused;
 }
 
 /// A workspace (project) the user can see (`GET /api/workspaces`).

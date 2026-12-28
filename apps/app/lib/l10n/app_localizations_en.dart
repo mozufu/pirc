@@ -595,6 +595,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hostRowOffline => 'Offline';
 
   @override
+  String get hostDuplicate =>
+      'A second machine with this identity was refused. Stop the one you no longer use.';
+
+  @override
   String get potsCannotReply => 'Pots cannot reply right now';
 
   @override

@@ -89,6 +89,12 @@ pub const AGENT_OP_MAX_LENGTH: usize = 64;
 pub const AGENT_REQUEST_MAX_BYTES: usize = 65_536;
 
 /// Why a frame was not sent.
+/// How long a refused second machine is shown after its last attempt.
+const DUPLICATE_SHOWN: Duration = Duration::from_secs(30);
+/// How long the connected link of a duplicated identity has to answer.
+/// Longer than a node's heartbeat interval.
+const PROBE_WAIT: Duration = Duration::from_secs(20);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SendFailure {
     TooLarge,
@@ -397,6 +403,9 @@ struct State {
     /// Nodes closed for a node protocol the Gateway could not serve, kept to
     /// name them on the updates page as needing a manual update.
     refused: HashMap<String, RefusedNode>,
+    /// When a second machine was last refused for using a connected node's
+    /// identity.
+    duplicates: HashMap<String, Instant>,
     /// Nodes with a message in flight to the coordinator; see
     /// [`crate::updates::relay`].
     relaying: HashSet<String>,
@@ -577,6 +586,24 @@ impl NodeRegistry {
 
     /// The nodes closed for a node protocol the Gateway cannot serve and
     /// that have not connected since, by id.
+    /// Whether another machine tried to connect with `node_id`'s identity
+    /// lately. A node that goes on trying is refused every few seconds.
+    pub fn duplicate_refused(&self, node_id: &str) -> bool {
+        self.lock()
+            .duplicates
+            .get(node_id)
+            .is_some_and(|at| at.elapsed() < DUPLICATE_SHOWN)
+    }
+
+    /// The open link of `node_id` when it runs on a machine other than
+    /// `machine`. Unknown machines are taken to be the same one.
+    fn link_on_another_machine(&self, node_id: &str, machine: Option<&str>) -> Option<Arc<Link>> {
+        let state = self.lock();
+        let connection = state.connections.get(node_id)?;
+        let theirs = connection.node.host.as_ref()?.machine.as_deref()?;
+        (connection.link.outbox.is_open() && theirs != machine?).then(|| connection.link.clone())
+    }
+
     pub fn refused_list(&self) -> Vec<RefusedNode> {
         let state = self.lock();
         let mut nodes: Vec<_> = state.refused.values().cloned().collect();
@@ -1210,13 +1237,13 @@ impl NodeRegistry {
     }
 
     /// Release the chat node: the link closes and its sessions go offline.
-    pub fn disconnect(&self, app: &App, node_id: &str) {
+    pub fn disconnect(&self, app: &App, node_id: &str, reason: &str) {
         let Some(connection) = self.lock().connections.remove(node_id) else {
             return;
         };
         self.fail_node(node_id);
         app.on_node_disconnect(node_id);
-        connection.link.close(4000, "chat node binding released");
+        connection.link.close(4000, reason);
     }
 }
 
@@ -1784,6 +1811,67 @@ impl LinkSession {
         self.app.updates_changed();
     }
 
+    /// The first machine keeps the identity; the second is told why. The
+    /// first link is asked to answer, so that one that is in fact gone (the
+    /// old machine switched off) is dropped and the second gets in on its
+    /// next attempt.
+    fn refuse_duplicate(&self, first: Arc<Link>) {
+        let shown = self.app.nodes.duplicate_refused(&self.node_id);
+        self.app
+            .nodes
+            .lock()
+            .duplicates
+            .insert(self.node_id.clone(), Instant::now());
+        let message = "Another machine is connected with this node identity. Stop pirc on the \
+                       old machine, or pair this one as a new node.";
+        self.send(json!({
+            "type": "registration_error",
+            "status": 409,
+            "code": "node_identity_in_use",
+            "message": message,
+        }));
+        self.close(4409, "node_identity_in_use");
+        crate::log::warn_event(
+            "node_identity_in_use",
+            "a second machine tried to connect with a connected node's identity and was refused",
+        )
+        .id("node", &self.node_id)
+        .emit_limited(
+            "duplicate node",
+            &self.node_id,
+            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
+        );
+        if !shown {
+            self.app.directory_changed();
+        }
+        let heard = first.outbox.heard();
+        first.outbox.ping();
+        let app = self.app.clone();
+        let node_id = self.node_id.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(PROBE_WAIT).await;
+            let current = app
+                .nodes
+                .lock()
+                .connections
+                .get(&node_id)
+                .is_some_and(|connection| connection.link.id == first.id);
+            if current && first.outbox.heard() == heard {
+                app.nodes.lock().duplicates.remove(&node_id);
+                app.nodes.disconnect(&app, &node_id, "no answer");
+                app.directory_changed();
+                return;
+            }
+            // The apps drop the notice once the second machine stops trying.
+            tokio::time::sleep(DUPLICATE_SHOWN).await;
+            if !app.nodes.duplicate_refused(&node_id)
+                && app.nodes.lock().duplicates.remove(&node_id).is_some()
+            {
+                app.directory_changed();
+            }
+        });
+    }
+
     /// A node that registers replaces its earlier links: the ordinary one,
     /// with the disconnect events its clients see, and an update-only one.
     fn replace_previous_links(&self) -> bool {
@@ -2048,6 +2136,13 @@ impl LinkSession {
         {
             let mut state = registry.lock();
             state.pending_registrations = state.pending_registrations.saturating_sub(1);
+        }
+        let machine = parsed
+            .host
+            .as_ref()
+            .and_then(|host| host.machine.as_deref());
+        if let Some(first) = registry.link_on_another_machine(&self.node_id, machine) {
+            return self.refuse_duplicate(first);
         }
         let replaced = self.replace_previous_links();
         registry.lock().refused.remove(&self.node_id);

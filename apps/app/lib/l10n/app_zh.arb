@@ -195,6 +195,7 @@
   "hostRowTitle": "pirc · {name}",
   "hostWorkOffline": "這台機器的工作已離線",
   "hostRowOffline": "離線",
+  "hostDuplicate": "另一台使用相同身分的機器已被拒絕連線。請停掉不再使用的那一台。",
   "potsCannotReply": "pots 暫時無法回覆",
   "hostRunning": "{count} 個工作執行中",
   "switchToLight": "切換成淺色",

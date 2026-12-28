@@ -577,6 +577,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostRowOffline => '離線';
 
   @override
+  String get hostDuplicate => '另一台使用相同身分的機器已被拒絕連線。請停掉不再使用的那一台。';
+
+  @override
   String get potsCannotReply => 'pots 暫時無法回覆';
 
   @override

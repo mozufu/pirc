@@ -323,3 +323,42 @@ fn the_relay_buffer_is_one_message_a_node_and_a_few_nodes() {
     assert!(registry.relay_slot("late").is_some());
     drop(slot);
 }
+
+/// Two machines with one identity: the first stays, the second is refused
+/// with the reason, until the first stops answering.
+#[tokio::test(start_paused = true)]
+async fn a_second_machine_with_the_same_identity_is_refused() {
+    let (app, _dir) = crate::test_support::app_with_models(json!({}));
+    let register = |machine: char| {
+        let mut frame = register_frame(json!(NODE_PROTOCOL_VERSION), None);
+        frame["role"] = json!("node");
+        frame["host"]["machine"] = json!(machine.to_string().repeat(64));
+        frame
+    };
+    let (first, mut first_frames) = connect(&app, "gpu", register('a'));
+    drain(&mut first_frames);
+    let (second, mut second_frames) = connect(&app, "gpu", register('b'));
+    let (frames, closed) = drain(&mut second_frames);
+    assert_eq!(frames[0]["code"], "node_identity_in_use");
+    assert_eq!(closed, Some((4409, "node_identity_in_use".to_owned())));
+    assert_eq!(drain(&mut first_frames).1, None);
+    assert!(app.nodes.duplicate_refused("gpu"));
+    assert!(app.nodes.get("gpu").is_some());
+    second.closed();
+    // The first answers: it keeps the identity.
+    tokio::task::yield_now().await;
+    first.link.outbox.note_heard();
+    tokio::time::sleep(PROBE_WAIT * 2).await;
+    assert_eq!(drain(&mut first_frames).1, None);
+    // The same machine reconnecting replaces its link, as ever.
+    let (_again, mut again_frames) = connect(&app, "gpu", register('a'));
+    assert!(drain(&mut first_frames).1.is_some());
+    drain(&mut again_frames);
+    // A first machine that no longer answers makes way.
+    let (_third, _third_frames) = connect(&app, "gpu", register('b'));
+    tokio::time::sleep(PROBE_WAIT * 2).await;
+    assert!(app.nodes.get("gpu").is_none());
+    let (_fourth, mut fourth_frames) = connect(&app, "gpu", register('b'));
+    assert_eq!(drain(&mut fourth_frames).1, None);
+    assert!(app.nodes.get("gpu").is_some());
+}

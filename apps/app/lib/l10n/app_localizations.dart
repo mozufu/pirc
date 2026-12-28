@@ -1124,6 +1124,12 @@ abstract class AppLocalizations {
   /// **'Offline'**
   String get hostRowOffline;
 
+  /// No description provided for @hostDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'A second machine with this identity was refused. Stop the one you no longer use.'**
+  String get hostDuplicate;
+
   /// No description provided for @potsCannotReply.
   ///
   /// In en, this message translates to:

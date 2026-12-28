@@ -163,6 +163,9 @@ pub async fn list_nodes(
         for node in nodes.iter_mut() {
             let node_id = node["id"].as_str().unwrap_or_default().to_owned();
             node["online"] = json!(true);
+            if app.nodes.duplicate_refused(&node_id) {
+                node["duplicateRefused"] = json!(true);
+            }
             if let Some(workspaces) = node["workspaces"].as_array_mut() {
                 workspaces.retain(|workspace| {
                     let Some(local_id) = workspace["id"].as_str() else {
@@ -239,7 +242,8 @@ pub async fn release_assistant_node(
         )
         .into());
     }
-    app.nodes.disconnect(&app, &node_id);
+    app.nodes
+        .disconnect(&app, &node_id, "chat node binding released");
     app.directory_changed();
     Ok(ok(json!({ "nodeId": null, "online": false })))
 }

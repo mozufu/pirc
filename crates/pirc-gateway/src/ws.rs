@@ -2,7 +2,7 @@
 //! never wait, the bytes not yet written are counted (`bufferedAmount`), and
 //! a close frame ends the queue.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -23,6 +23,10 @@ pub struct Outbox {
     open: AtomicBool,
     closed: Notify,
     cancel: Arc<Notify>,
+    /// Asks the writer for a WebSocket ping.
+    ping: Arc<Notify>,
+    /// Messages received from the peer, pongs included.
+    heard: AtomicU64,
 }
 
 impl Outbox {
@@ -32,14 +36,17 @@ impl Outbox {
         let (sink, stream) = socket.split();
         let (queue, receiver) = mpsc::unbounded_channel();
         let cancel = Arc::new(Notify::new());
+        let ping = Arc::new(Notify::new());
         let outbox = Arc::new(Self {
             queue,
             buffered: AtomicUsize::new(0),
             open: AtomicBool::new(true),
             closed: Notify::new(),
             cancel: cancel.clone(),
+            ping: ping.clone(),
+            heard: AtomicU64::new(0),
         });
-        tokio::spawn(write(Arc::downgrade(&outbox), cancel, sink, receiver));
+        tokio::spawn(write(Arc::downgrade(&outbox), cancel, ping, sink, receiver));
         (outbox, stream)
     }
 
@@ -54,6 +61,8 @@ impl Outbox {
             open: AtomicBool::new(true),
             closed: Notify::new(),
             cancel: Arc::new(Notify::new()),
+            ping: Arc::new(Notify::new()),
+            heard: AtomicU64::new(0),
         });
         (outbox, receiver)
     }
@@ -62,6 +71,21 @@ impl Outbox {
     #[cfg(test)]
     pub(crate) fn pretend_buffered(&self, bytes: usize) {
         self.buffered.fetch_add(bytes, Ordering::AcqRel);
+    }
+
+    /// Ask the peer to answer; [`Outbox::heard`] moves when it does.
+    pub fn ping(&self) {
+        self.ping.notify_one();
+    }
+
+    /// How many messages the peer has sent.
+    pub fn heard(&self) -> u64 {
+        self.heard.load(Ordering::Acquire)
+    }
+
+    /// The peer sent a message.
+    pub(crate) fn note_heard(&self) {
+        self.heard.fetch_add(1, Ordering::AcqRel);
     }
 
     pub fn is_open(&self) -> bool {
@@ -130,6 +154,7 @@ impl Drop for Outbox {
 async fn write<S>(
     outbox: Weak<Outbox>,
     cancel: Arc<Notify>,
+    ping: Arc<Notify>,
     mut sink: S,
     mut receiver: mpsc::UnboundedReceiver<Outgoing>,
 ) where
@@ -139,6 +164,16 @@ async fn write<S>(
         let item = tokio::select! {
             item = receiver.recv() => item,
             () = cancel.notified() => break,
+            () = ping.notified() => {
+                let sent = tokio::select! {
+                    sent = sink.send(Message::Ping(Default::default())) => sent.is_ok(),
+                    () = cancel.notified() => false,
+                };
+                if !sent {
+                    break;
+                }
+                continue;
+            }
         };
         let Some(item) = item else {
             break;
@@ -200,6 +235,9 @@ pub async fn receive(
             next = stream.next() => next,
             () = outbox.closing() => break,
         };
+        if matches!(next, Some(Ok(_))) {
+            outbox.note_heard();
+        }
         match next {
             Some(Ok(Message::Text(text))) => on_message(Received::Text(text.to_string())),
             Some(Ok(Message::Binary(bytes))) => on_message(Received::Binary(bytes.to_vec())),
@@ -477,6 +515,7 @@ mod tests {
         let writer = tokio::spawn(write(
             Arc::downgrade(&outbox),
             outbox.cancel.clone(),
+            outbox.ping.clone(),
             StalledSink {
                 started: Some(started_tx),
                 closed: closed.clone(),
