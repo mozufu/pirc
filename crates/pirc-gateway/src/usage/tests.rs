@@ -157,6 +157,18 @@ fn session(app: &AppState, remote: &str) -> String {
     .id
 }
 
+/// Record at the price in force now.
+fn record(
+    app: &AppState,
+    node_id: &str,
+    node_session: &str,
+    request: &pirc_protocol::InferenceRequest,
+    message: &AssistantMessage,
+) {
+    let pricing = pricing(app, &request.provider_name, &request.model_id);
+    super::record(app, &pricing, node_id, node_session, request, message);
+}
+
 fn usage(input: u64, output: u64, cache_read: u64, cache_write: u64) -> Usage {
     Usage {
         input,
@@ -1629,4 +1641,69 @@ fn an_answer_without_usage_is_counted_by_an_estimate() {
     let windows = budget::windows(&app.config.timezone, crate::util::now_ms());
     let used_up = budget::exhaustion(&app.db.lock(), "alice", &pot, &windows).unwrap();
     assert!(used_up.is_some());
+}
+
+#[test]
+fn copilots_claude_models_are_estimated_at_the_anthropic_price() {
+    let (app, _dir) = app();
+    for (copilot, anthropic) in [
+        ("claude-fable-5.1", "claude-fable-5-1"),
+        ("claude-fable-5.2", "claude-fable-5-2"),
+        ("claude-haiku-4.5", "claude-haiku-4-5"),
+        ("claude-haiku-5.5", "claude-haiku-5-5"),
+        ("claude-opus-4.8", "claude-opus-4-8"),
+        ("claude-opus-5.5", "claude-opus-5-5"),
+        ("claude-sonnet-4.6", "claude-sonnet-4-6"),
+        ("claude-sonnet-5.5", "claude-sonnet-5-5"),
+    ] {
+        let price = pricing(&app, "oauth:github-copilot", copilot).api_equivalent;
+        assert!(price.is_some(), "{copilot}");
+        assert_eq!(
+            price,
+            pirc_providers::catalog_price("anthropic", anthropic),
+            "{copilot}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_request_keeps_the_price_it_began_with() {
+    let (base, _model) = scripted_model(vec![usage_start()], true).await;
+    let (app, _dir, _pot) = charging_app(&base).await;
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let price = pricing(&app, "work-anthropic", "claude-fable-5");
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let mut on_delta = |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {};
+    let run = crate::nodes::run_charged(
+        &app,
+        "node",
+        "remote-pot",
+        &request,
+        Some(&reservation),
+        &mut on_delta,
+        std::future::pending::<()>(),
+        std::time::Duration::from_secs(1),
+        true,
+    );
+    // The provider is removed while its answer is still on the way.
+    let remove = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let mut models = (*app.backends.merged()).clone();
+        models.providers.remove("work-anthropic");
+        app.backends.set_baseline(models);
+    };
+    tokio::join!(run, remove);
+    let db = app.db.lock();
+    let (auth, billed, revision): (String, Option<i64>, String) = db
+        .query_row(
+            "SELECT auth_kind,cost_micros,pricing_revision FROM usage_events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(auth, "api_key");
+    assert!(billed.is_some_and(|micros| micros > 0), "{billed:?}");
+    assert_eq!(revision, price.revision);
 }

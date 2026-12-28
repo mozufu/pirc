@@ -78,7 +78,14 @@ pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -
             .map_or(subscription, |info| info.name);
         let api_equivalent = api_equivalents(subscription)
             .iter()
-            .find_map(|api| catalog_price(api, model))
+            .find_map(|api| {
+                catalog_price(api, model).or_else(|| {
+                    // Copilot writes Claude's versions with a dot.
+                    (*api == "anthropic")
+                        .then(|| catalog_price(api, &model.replace('.', "-")))
+                        .flatten()
+                })
+            })
             .filter(|price| !price.is_zero());
         return Pricing {
             auth: AuthKind::Subscription,
@@ -214,8 +221,11 @@ pub fn reported(usage: &Usage) -> bool {
 }
 
 /// Record the finished request `message` ran for Node session `node_session`.
+/// `pricing` is what the request cost when it began: its provider may have been
+/// changed or removed since.
 pub fn record(
     app: &AppState,
+    pricing: &Pricing,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -231,6 +241,7 @@ pub fn record(
     };
     insert(
         app,
+        pricing,
         node_id,
         node_session,
         request,
@@ -260,6 +271,7 @@ fn estimate(request: &pirc_protocol::InferenceRequest, message: &AssistantMessag
 /// reported. Its outcome is `aborted`.
 pub fn record_aborted(
     app: &AppState,
+    pricing: &Pricing,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -267,6 +279,7 @@ pub fn record_aborted(
 ) {
     record_usage(
         app,
+        pricing,
         node_id,
         node_session,
         request,
@@ -277,6 +290,7 @@ pub fn record_aborted(
 
 pub(crate) fn record_usage(
     app: &AppState,
+    pricing: &Pricing,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -285,6 +299,7 @@ pub(crate) fn record_usage(
 ) {
     insert(
         app,
+        pricing,
         node_id,
         node_session,
         request,
@@ -296,6 +311,7 @@ pub(crate) fn record_usage(
 
 fn insert(
     app: &AppState,
+    pricing: &Pricing,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -304,7 +320,6 @@ fn insert(
     estimated: bool,
 ) {
     let (provider, model) = (request.provider_name.as_str(), request.model_id.as_str());
-    let pricing = pricing(app, provider, model);
     let outcome = match stop_reason {
         StopReason::Error => "error",
         StopReason::Aborted => "aborted",
