@@ -291,7 +291,8 @@ impl RecoveryFactory {
             }
             let used: u64 = tx
                 .query_row(
-                    "SELECT COALESCE(SUM(reserved),0) FROM recovery_jobs",
+                    // A copy which a conversation is in is its workspace now.
+                    "SELECT COALESCE(SUM(reserved),0) FROM recovery_jobs WHERE claimed=0",
                     [],
                     |r| r.get(0),
                 )
@@ -709,6 +710,33 @@ impl Journal {
             manifest,
             output,
         })
+    }
+    /// Remove a prepared copy and what was kept for it. The caller has seen
+    /// that no conversation is in it. One which is gone already is no error.
+    pub fn release_recovery(&self, owner: &str, session: &str, id: &str) -> Result<()> {
+        let db = self.lock()?;
+        let state: Option<String> = db
+            .query_row(
+                "SELECT j.state FROM recovery_jobs j WHERE j.id=?1 AND j.owner=?2 AND j.session=?3",
+                params![id, owner, session],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        match state.as_deref() {
+            None => return Ok(()),
+            Some("preparing") => return Err(err("recovery is still being prepared")),
+            Some(_) => {}
+        }
+        // The files first: a copy which cannot be removed stays listed.
+        match fs::remove_dir_all(self.root.join("workspaces").join(id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
+            _ => {}
+        }
+        db.execute("DELETE FROM recovery_jobs WHERE id=?1", [id])
+            .map_err(err)?;
+        drop(db);
+        self.collect_orphans()
     }
     pub(super) fn set_job_state(&self, id: &str, state: &str) -> Result<()> {
         self.lock()?

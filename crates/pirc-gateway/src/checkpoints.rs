@@ -33,6 +33,10 @@ pub fn routes() -> Router<AppState> {
             "/api/sessions/{id}/checkpoints/{capture}/recoveries/{job}/continue",
             post(continue_recovery),
         )
+        .route(
+            "/api/sessions/{id}/checkpoints/{capture}/recoveries/{job}/release",
+            post(release),
+        )
         .route("/api/sessions/{id}/checkpoints/{capture}/file", get(file))
 }
 
@@ -329,6 +333,41 @@ pub async fn get_job(
         )
         .await?;
     rewrite_response_job_ids(&app, &identity, &claimed.node_id, &mut response)?;
+    Ok(forward(response))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ReleaseBody {
+    client_id: String,
+    generation: i64,
+}
+
+pub async fn release(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path((session_id, capture, job)): Path<(String, String, String)>,
+    ReqBody(body): ReqBody,
+) -> Handled {
+    let ReleaseBody {
+        client_id,
+        generation,
+    } = body.parse()?;
+    let claimed = app.claim(&identity, &session_id)?;
+    validate_lease(&app, &identity, &claimed.session, &client_id, generation)?;
+    let response = app
+        .relay(
+            &claimed.node_id,
+            &identity,
+            HttpMethod::Post,
+            relay_url(
+                &claimed,
+                &capture,
+                &format!("recoveries/{}/release", routes::urlencoding_component(&job)),
+            ),
+            Some(json!({ "clientId": client_id, "generation": generation })),
+        )
+        .await?;
     Ok(forward(response))
 }
 

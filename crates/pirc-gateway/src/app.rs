@@ -655,6 +655,10 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
         "POST",
         "/api/sessions/{id}/checkpoints/{capture}/recoveries/{job}/continue",
     ),
+    (
+        "POST",
+        "/api/sessions/{id}/checkpoints/{capture}/recoveries/{job}/release",
+    ),
     ("GET", "/api/sessions/{id}/checkpoints/{capture}/file"),
     ("POST", "/api/sessions/{id}/commands"),
     ("GET", "/api/sessions/{id}/commands/{command_id}"),

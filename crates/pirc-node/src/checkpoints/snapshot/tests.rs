@@ -80,6 +80,31 @@ fn ignored_files_count_towards_no_limit() {
 }
 
 #[test]
+fn what_a_running_sandbox_mounts_on_is_not_part_of_the_copy() {
+    let f = Fixture::new(&["main", "own_empty"]);
+    f.write("own_empty", "");
+    let before = f.scan(100, None);
+    let root = &f.scope.root;
+    fs::create_dir(root.join(".config_dir")).unwrap();
+    fs::write(root.join(".config_dir/rc"), "").unwrap();
+    fs::write(root.join(".rc"), "").unwrap();
+    let points = [".config_dir", ".config_dir/rc", ".rc"];
+    let mut claim = crate::sandbox::linux::plan::MountPoints::claim(
+        points.iter().map(|p| root.join(p)).collect(),
+        None,
+    );
+    let during = f.scan(100, None);
+    claim.release();
+    assert_eq!(
+        during.files.keys().collect::<Vec<_>>(),
+        ["main", "own_empty"]
+    );
+    assert!(during.directories.is_empty() && during.excluded.is_empty());
+    assert_eq!(during.fingerprint, before.fingerprint);
+    assert_eq!(f.scan(100, None).fingerprint, before.fingerprint);
+}
+
+#[test]
 fn what_cannot_be_read_is_listed_and_left_out() {
     if nix::unistd::geteuid().is_root() {
         return;

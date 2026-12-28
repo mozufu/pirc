@@ -247,8 +247,9 @@ impl RecoveryFactory {
         {
             return Err(err("unsafe recovery writer lock"));
         }
-        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-            .map_err(|_| err("recovery workspace already has an active writer group"))?;
+        if !lock_briefly(&lease) {
+            return Err(err("recovery workspace already has an active writer group"));
+        }
         let out = output_scope(&scope, &root)?;
         if (out.device, out.inode) != (job.manifest.output_device, job.manifest.output_inode) {
             return Err(err("recovery output identity changed"));
@@ -348,8 +349,9 @@ impl RecoveryFactory {
             {
                 return Err(err("unsafe recovery writer lock"));
             }
-            rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-                .map_err(|_| err("Recovery workspace already has an active writer group"))?;
+            if !lock_briefly(&lease) {
+                return Err(err("Recovery workspace already has an active writer group"));
+            }
             let m = std::fs::symlink_metadata(&root).map_err(err)?;
             if !m.is_dir()
                 || (m.dev(), m.ino()) != (job.manifest.output_device, job.manifest.output_inode)
@@ -381,5 +383,41 @@ impl RecoveryFactory {
         })
         .await
         .map_err(err)?
+    }
+}
+
+/// The one who held the lock may be on the way out: a continuation just
+/// answered, a runner which ends, a child between fork and exec.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+fn lock_briefly(file: &File) -> bool {
+    let end = std::time::Instant::now() + LOCK_WAIT;
+    loop {
+        if rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_ok() {
+            return true;
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_which_is_about_to_be_free_is_waited_for() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let open = || File::open(file.path()).unwrap();
+        let holder = open();
+        assert!(lock_briefly(&holder));
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(holder);
+        });
+        assert!(lock_briefly(&open()));
+        release.join().unwrap();
     }
 }

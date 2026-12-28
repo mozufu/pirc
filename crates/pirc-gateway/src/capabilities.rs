@@ -213,6 +213,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a prepared recovery copy is removed with
+            // `POST .../recoveries/{job}/release` (checkpoints.rs). A node
+            // before it answers that there is no such route.
+            "checkpointRelease": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

@@ -998,6 +998,14 @@ fn pinned(paths: &PathPolicy, points: &[String]) -> Vec<String> {
 /// How many running sandboxes use each placeholder.
 static CLAIMED: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
 
+/// Whether a running sandbox made `path` as a place to mount on.
+pub fn is_placeholder(path: &Path) -> bool {
+    CLAIMED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains_key(path)
+}
+
 /// The placeholders recorded in `file`, one absolute path per line (none
 /// when it is missing or unreadable).
 fn read_record(file: &Path) -> BTreeSet<PathBuf> {

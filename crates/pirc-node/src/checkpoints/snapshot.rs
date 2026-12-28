@@ -126,6 +126,21 @@ pub(super) fn scan(
     );
     Ok(walker.out)
 }
+/// A placeholder of a running sandbox which is still empty, or a folder which
+/// holds nothing else.
+fn only_placeholders(path: &std::path::Path) -> bool {
+    if !crate::sandbox::linux::plan::is_placeholder(path) {
+        return false;
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => meta.len() == 0,
+        Ok(meta) if meta.is_dir() => std::fs::read_dir(path).is_ok_and(|mut entries| {
+            entries.all(|entry| entry.is_ok_and(|e| only_placeholders(&e.path())))
+        }),
+        _ => false,
+    }
+}
+
 struct Walker<'a> {
     scope: &'a Scope,
     limits: &'a CopyLimits,
@@ -197,6 +212,10 @@ impl Walker<'_> {
                     continue;
                 }
             };
+            // Not the user's: what a running sandbox mounts on.
+            if only_placeholders(&self.scope.root.join(&path)) {
+                continue;
+            }
             if matches!(
                 name.to_ascii_lowercase().as_str(),
                 ".git" | ".pirc" | ".state" | "node_modules" | "target" | "build" | ".dart_tool"

@@ -173,6 +173,12 @@ struct ContinueBody {
     client_id: String,
     generation: i64,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReleaseBody {
+    client_id: String,
+    generation: i64,
+}
 fn lease(node: &Node, s: &SessionRow, client: &str, generation: i64) -> ApiResult<()> {
     node.db.lock().validate_lease(&s.id, client, generation)
 }
@@ -406,6 +412,31 @@ pub fn routes() -> Vec<Route> {
                 ))
             },
         ),
+        post(
+            "/api/sessions/:id/checkpoints/:capture/recoveries/:job/release",
+            |node, r| async move {
+                let body: ReleaseBody = r.parse_body()?;
+                let (s, w) = source(&node, &r)?;
+                lease(&node, &s, &body.client_id, body.generation)?;
+                let service = service(&node, &w)?;
+                // Not while a continuation is moving into the copy.
+                let _gate = service.continuation_gate.lock().await;
+                let id = r.param("job").unwrap_or_default().to_owned();
+                if super::continuation::mapped(&node.db.lock(), &id, &r.user, &s.id)?.is_some() {
+                    return Err(ApiError::conflict("This copy is a conversation now."));
+                }
+                let (journal, owner, session) =
+                    (service.journal.clone(), r.user.clone(), s.id.clone());
+                tokio::task::spawn_blocking(move || {
+                    journal.release_recovery(&owner, &session, &id)
+                })
+                .await
+                .map_err(|_| ApiError::internal())?
+                .map_err(failure)?;
+                changed(&node, &s);
+                Ok(Response::json(json!({"released":true})))
+            },
+        ),
         get(
             "/api/sessions/:id/checkpoints/:capture/file",
             |node, r| async move {
@@ -539,7 +570,7 @@ impl Journal {
             captures.push(json!({"id":id,"state":state,"coverage":"observational: main-agent direct file tools only; shell, children, terminals and external writers uncovered","pinned":pinned,"gaps":gaps,"created":created,"run":run,"operations":operations,"operationsTruncated":truncated}));
             next = Some(format!("{created}:{id}"));
         }
-        let mut q=db.prepare("SELECT r.id,r.state,r.revision,r.reserved,r.manifest,c.id FROM recovery_jobs r JOIN captures c ON c.id=r.capture WHERE r.node=?1 AND r.owner=?2 AND r.workspace=?3 AND r.session=?4 ORDER BY r.created DESC,r.id DESC LIMIT 20").map_err(super::err)?;
+        let mut q=db.prepare("SELECT r.id,r.state,r.revision,r.reserved,r.manifest,c.id FROM recovery_jobs r JOIN captures c ON c.id=r.capture WHERE r.node=?1 AND r.owner=?2 AND r.workspace=?3 AND r.session=?4 ORDER BY r.claimed,r.created DESC,r.id DESC LIMIT 20").map_err(super::err)?;
         let rows = q
             .query_map(params![node, owner, w.id, s.id], |r| {
                 Ok((
@@ -978,6 +1009,47 @@ mod tests {
             .continue_job(&job, job["revision"].as_i64().unwrap())
             .await;
         assert_eq!(no_resurrection.status, 404);
+        f.node.close().await;
+    }
+    #[tokio::test]
+    async fn a_prepared_copy_is_released_and_an_opened_one_is_not() {
+        let Some(f) = Fixture::new().await else {
+            return;
+        };
+        let release = async |job: &Value, user: &str| {
+            f.request(
+                HttpMethod::Post,
+                format!(
+                    "{}/recoveries/{}/release",
+                    f.base(),
+                    job["id"].as_str().unwrap()
+                ),
+                Some(json!({"clientId":"phone","generation":f.generation})),
+                user,
+            )
+            .await
+        };
+        let listed = async || {
+            let url = format!("/api/sessions/{}/checkpoints", f.session.id);
+            let page = f.request(HttpMethod::Get, url, None, "owner").await;
+            page.body.unwrap()["jobs"].as_array().unwrap().len()
+        };
+        let job = f.prepare("one").await;
+        assert_eq!(listed().await, 1);
+        assert_ne!(release(&job, "other").await.status, 200);
+        assert_eq!(listed().await, 1);
+        let released = release(&job, "owner").await;
+        assert_eq!(released.status, 200, "{:?}", released.body);
+        // A repeat after a lost answer.
+        assert_eq!(release(&job, "owner").await.status, 200);
+        assert_eq!(listed().await, 0);
+        let opened = f.prepare("two").await;
+        let continued = f
+            .continue_job(&opened, opened["revision"].as_i64().unwrap())
+            .await;
+        assert_eq!(continued.status, 200, "{:?}", continued.body);
+        assert_eq!(release(&opened, "owner").await.status, 409);
+        assert_eq!(listed().await, 1);
         f.node.close().await;
     }
     #[tokio::test]
