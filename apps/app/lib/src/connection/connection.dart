@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -176,6 +177,14 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   String? _account;
   int _attempts = 0;
   int _generation = 0;
+
+  /// The capability answer of the current connection, as it was recorded.
+  String? _capabilities;
+  bool _refreshing = false;
+
+  /// How often a refusal that only the Gateway or the sign-in can lift is
+  /// asked about again.
+  static const _refusedRetry = Duration(minutes: 1);
 
   /// Moves whenever the pairing itself changes: saved, unpaired or refused.
   int _pairingEpoch = 0;
@@ -381,6 +390,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
             .write(scope, SnapshotKeys.capabilities, probe.toSnapshot()),
       );
       if (generation != _generation) return;
+      _capabilities = utf8.decode(probe.toSnapshot().json);
       final paired = _pairing;
       _pairing = false;
       _attempts = 0;
@@ -424,6 +434,11 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// saved pairing stays ordinary and never reports pairing success.
   void retryNow() {
     _wakeSave();
+    if (state.phase == ConnectionPhase.signedOut ||
+        state.phase == ConnectionPhase.upgradeRequired) {
+      unawaited(_askAgain());
+      return;
+    }
     if (state.phase == ConnectionPhase.tokenUnreadable &&
         ref.read(secretStoreProvider) is SilentSecretStore &&
         _unsaved == null) {
@@ -434,6 +449,95 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     if (state.phase != ConnectionPhase.offline) return;
     _attempts = 0;
     unawaited(_start(pairing: _pairing));
+  }
+
+  /// Reads the capabilities of the live connection again, after its socket
+  /// was lost: the Gateway may have been updated or rolled back meanwhile,
+  /// and a Web page learns only from a request that its sign-in expired or
+  /// that it is out of date.
+  Future<void> refreshCapabilities() async {
+    final current = state.connection;
+    if (state.phase != ConnectionPhase.online || current == null) return;
+    if (_refreshing) return;
+    _refreshing = true;
+    final generation = _generation;
+    try {
+      final probe = RecordingTransport(current.transport);
+      final capabilities = await ApiClient(probe).connect();
+      if (generation != _generation) return;
+      final answer = utf8.decode(probe.toSnapshot().json);
+      if (answer == _capabilities) return;
+      if ((capabilities.accountUser ?? '') != (_account ?? '')) {
+        await start();
+        return;
+      }
+      _capabilities = answer;
+      unawaited(
+        ref
+            .read(snapshotStoreProvider)
+            .write(
+              SnapshotScope(
+                gateway: current.gateway.toString(),
+                account: capabilities.accountUser ?? '',
+              ),
+              SnapshotKeys.capabilities,
+              probe.toSnapshot(),
+            ),
+      );
+      state = ConnectionStatus(
+        ConnectionPhase.online,
+        connection: Connection(
+          gateway: current.gateway,
+          transport: current.transport,
+          api: current.api,
+          capabilities: capabilities,
+        ),
+      );
+    } on PircException catch (error) {
+      // Anything else is the socket's to retry.
+      if (generation == _generation) _handleFatal(error);
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  /// Asks a Gateway that refused the sign-in or this build whether it still
+  /// does, and connects when it does not.
+  Future<void> _askAgain() async {
+    final phase = state.phase;
+    if (phase != ConnectionPhase.signedOut &&
+        phase != ConnectionPhase.upgradeRequired) {
+      return;
+    }
+    final generation = _generation;
+    _retry?.cancel();
+    try {
+      final saved = await _saved();
+      if (saved == null || generation != _generation) return;
+      final (gateway, tokens, _) = saved;
+      final transport = ref.read(transportFactoryProvider)(
+        TransportConfig(
+          baseUri: gateway,
+          account: () => null,
+          observer: ref.read(diagnosticsProvider),
+        ),
+        tokens,
+      );
+      try {
+        await ApiClient(transport).connect();
+      } finally {
+        transport.close();
+      }
+    } on Exception {
+      if (generation == _generation) _askLater();
+      return;
+    }
+    if (generation == _generation) await start();
+  }
+
+  void _askLater() {
+    _retry?.cancel();
+    _retry = Timer(_refusedRetry, () => unawaited(_askAgain()));
   }
 
   /// A screen hit [error]; fatal ones change the phase. Returns whether the
@@ -537,6 +641,10 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       pairingExpired: pairingExpired,
     );
     if (phase == ConnectionPhase.tokenUnreadable) _readLater();
+    if (phase == ConnectionPhase.signedOut ||
+        phase == ConnectionPhase.upgradeRequired) {
+      _askLater();
+    }
   }
 
   /// The device token the transport sends now; null without one.

@@ -281,9 +281,7 @@ void main() {
     expect(find.text('Pair this device'), findsOneWidget);
   });
 
-  testWidgets('a 426 on an ordinary read shows the update page', (
-    tester,
-  ) async {
+  appTest('a 426 on an ordinary read shows the update page', (tester) async {
     final gateway = FakeGateway();
     gateway.json['GET /api/sessions'] = (_) =>
         apiError(426, 'client_upgrade_required');
@@ -299,7 +297,7 @@ void main() {
     expect(saved.secrets.values.containsKey(deviceTokenKey), isTrue);
   });
 
-  testWidgets('a 426 at start shows the blocking update page', (tester) async {
+  appTest('a 426 at start shows the blocking update page', (tester) async {
     await pumpApp(tester, gateway: _Refusing(426, 'client_upgrade_required'));
     expect(find.text('Update the app'), findsOneWidget);
   });

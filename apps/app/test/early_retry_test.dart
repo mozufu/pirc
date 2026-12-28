@@ -241,8 +241,14 @@ void main() {
   ) async {
     final away = _Away(tester);
     await away.start();
-    await away.leave();
+    // The Gateway goes; the network stays.
+    away.gateway.connectErrors[_hints] = const TransportException(
+      'unreachable',
+    );
+    away.gateway.socket(_hints)!.serverClose(1006);
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
     expect(find.text('Reconnecting…'), findsOneWidget);
   });
 }

@@ -89,6 +89,7 @@ final hintsProvider = NotifierProvider<HintsController, EventConnectionState>(
 
 class HintsController extends Notifier<EventConnectionState> {
   HintStream? _stream;
+  bool _lost = false;
 
   @override
   EventConnectionState build() {
@@ -108,6 +109,7 @@ class HintsController extends Notifier<EventConnectionState> {
       silenceTimeout: silenceTimeoutFor(connection.capabilities),
     );
     _stream = stream;
+    _lost = false;
     final subscription = stream.signals.listen(_onSignal);
     ref.onDispose(() {
       unawaited(subscription.cancel());
@@ -127,6 +129,15 @@ class HintsController extends Notifier<EventConnectionState> {
         revisions.bumpAll();
       case HintConnectionChanged(state: final next):
         state = next;
+        // A socket that failed or came back: what the Gateway takes may have
+        // changed, or it may refuse this app now.
+        final connected = next == EventConnectionState.connected;
+        if (next == EventConnectionState.waiting || (connected && _lost)) {
+          _lost = !connected;
+          unawaited(
+            ref.read(connectionProvider.notifier).refreshCapabilities(),
+          );
+        }
       case HintsStopped(:final error):
         ref.read(connectionProvider.notifier).report(error);
     }
