@@ -47,8 +47,13 @@ impl Capture {
         let result = request
             .await
             .map_err(|e| format!("No file write attempted: {}", e.message()))?;
-        if result.get("excluded").and_then(|v| v.as_str()) == Some("outside_workspace") {
-            ctx.ui.notify("This allowed file operation is outside the checkpoint workspace and will not be captured.",NotifyLevel::Warning);
+        if let Some(reason) = result.get("excluded").and_then(|v| v.as_str()) {
+            let text = if reason == "outside_workspace" {
+                "This allowed file operation is outside the checkpoint workspace and will not be captured."
+            } else {
+                "The checkpoint store is full: this change cannot be undone."
+            };
+            ctx.ui.notify(text, NotifyLevel::Warning);
             return Ok(None);
         }
         let operation = result
@@ -183,6 +188,38 @@ mod tests {
                 .is_err()
         );
         assert_eq!(lines.borrow().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_full_store_lets_the_write_go_on_and_says_it_cannot_be_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = testing::context(
+            testing::config(dir.path().to_str().unwrap(), json!({})),
+            AbortController::new().signal(),
+        )
+        .ctx;
+        let ui = Rc::new(testing::TestUi::default());
+        ctx.ui = ui.clone();
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let sink = lines.clone();
+        let channels = Rc::new(NodeChannels::new(Rc::new(move |line| {
+            sink.borrow_mut().push(line)
+        })));
+        let mut begin = Box::pin(Capture::begin_on(
+            channels.clone(),
+            &ctx,
+            "/workspace/main",
+            "write",
+            None,
+        ));
+        assert!(poll_once(begin.as_mut()).await.is_pending());
+        let request = lines.borrow()[0].clone();
+        channels
+            .gateway
+            .respond(&json!({"id":request["id"],"ok":true,
+            "result":{"excluded":"store_full","operation":null}}));
+        assert!(begin.await.unwrap().is_none());
+        assert!(ui.notes.borrow()[0].contains("cannot be undone"));
     }
 
     #[tokio::test]

@@ -236,13 +236,22 @@ impl CaptureService {
         if op == "checkpoint.begin" {
             let request: Begin =
                 serde_json::from_value(args).map_err(|_| "invalid checkpoint begin arguments")?;
-            let operation = self.journal.begin(
+            match self.journal.begin(
                 scope,
                 Path::new(&request.path),
                 &request.tool,
                 request.expected.as_deref(),
-            )?;
-            Ok(json!({"operation":operation,"coverage":"observational"}))
+            ) {
+                Ok(operation) => Ok(json!({"operation":operation,"coverage":"observational"})),
+                // A store with no room left does not stop the write.
+                Err(error) if no_room(&error) => {
+                    crate::log::warn(&error);
+                    // The store may have no room for the mark either.
+                    let _ = self.journal.mark_gap(scope);
+                    Ok(json!({"excluded":"store_full","operation":null}))
+                }
+                Err(error) => Err(error),
+            }
         } else if op == "checkpoint.finish" {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -279,5 +288,71 @@ impl CaptureService {
                 crate::log::error(&error);
             }
         });
+    }
+}
+
+/// Whether the journal refused for want of room, in its own limits or on disk.
+fn no_room(error: &str) -> bool {
+    [
+        "capture suspended",
+        "capture limit reached",
+        "database or disk is full",
+        "No space left",
+    ]
+    .iter()
+    .any(|reason| error.contains(reason))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checkpoints::{FileVersion, Limits};
+
+    #[test]
+    fn a_full_store_does_not_stop_a_write_and_marks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("main"), "12345").unwrap();
+        let scope = Scope {
+            node: "n".into(),
+            owner: "o".into(),
+            workspace: "w".into(),
+            session: "s".into(),
+            epoch: 1,
+            run: "r".into(),
+            root,
+            device: 0,
+            inode: 0,
+            policy: Default::default(),
+        }
+        .bind_root()
+        .unwrap();
+        let limits = Limits {
+            blob_bytes: 4,
+            operations_per_capture: 1,
+            ..Default::default()
+        };
+        let service = CaptureService {
+            journal: Arc::new(Journal::open(&dir.path().join("state"), limits).unwrap()),
+            enabled: Default::default(),
+            inherited: Default::default(),
+            continuation_gate: tokio::sync::Mutex::new(()),
+        };
+        let begin = || {
+            let args = json!({"path":scope.root.join("main"),"tool":"write","expected":null});
+            service.perform(&scope, "checkpoint.begin", args).unwrap()
+        };
+        // No room for the old content: the entry says it cannot be undone.
+        assert!(begin()["operation"].is_string());
+        assert_eq!(
+            service.journal.operations(&scope).unwrap()[0].before,
+            FileVersion::Excluded {
+                reason: "store_full".into()
+            }
+        );
+        // No room for another entry at all: the write goes on unrecorded.
+        assert_eq!(begin(), json!({"excluded":"store_full","operation":null}));
+        assert!(service.journal.info(&scope).unwrap().unwrap().gaps);
     }
 }

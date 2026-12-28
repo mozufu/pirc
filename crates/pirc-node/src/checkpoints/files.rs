@@ -13,7 +13,7 @@ pub(super) struct Observation {
     pub bytes: Option<Vec<u8>>,
 }
 
-fn excluded(reason: &str) -> Observation {
+pub(super) fn excluded(reason: &str) -> Observation {
     Observation {
         version: FileVersion::Excluded {
             reason: reason.into(),

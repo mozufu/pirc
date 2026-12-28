@@ -125,11 +125,7 @@ pub(crate) async fn checkpoint_files(
     )
     .await
     .map_err(ApiError::from)?;
-    if result.truncated
-        || result.timed_out
-        || result.exit_code != 0
-        || result.stdout.contains('\u{fffd}')
-    {
+    if result.truncated || result.timed_out || result.exit_code != 0 {
         return Err(ApiError::bad_request(
             "Complete checkpoint Git eligibility is unavailable",
         ));
@@ -137,7 +133,8 @@ pub(crate) async fn checkpoint_files(
     Ok(result
         .stdout
         .split('\0')
-        .filter(|s| !s.is_empty())
+        // A name which is not UTF-8 is listed as left out, like an ignored one.
+        .filter(|s| !s.is_empty() && !s.contains('\u{fffd}'))
         .map(str::to_owned)
         .collect())
 }

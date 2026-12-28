@@ -154,7 +154,10 @@ impl RecoveryFactory {
             tokio::task::spawn_blocking(move || factory.prepare_copy(&bound, &req, first.as_ref()))
                 .await
                 .map_err(err)??;
-        if job.state == "ready" && self.eligibility(&scope, sandbox, env).await.ok() != Some(git) {
+        // A listing which fails now says nothing about the copy.
+        if job.state == "ready"
+            && matches!(self.eligibility(&scope, sandbox, env).await, Ok(now) if now != git)
+        {
             let journal = self.journal.clone();
             return tokio::task::spawn_blocking(move || {
                 journal.set_job_state(&job.id, "stale")?;
@@ -239,7 +242,14 @@ impl RecoveryFactory {
                 return Err(err("selected operation unavailable for this owner/run"));
             }
         }
-        let snapshot = snapshot::scan(scope, &self.limits, self.journal.limits.file_bytes, git)?;
+        let keep = chosen.iter().map(|o| o.path.clone()).collect();
+        let snapshot = snapshot::scan(
+            scope,
+            &self.limits,
+            self.journal.limits.file_bytes,
+            git,
+            &keep,
+        )?;
         Ok((snapshot, chosen))
     }
     fn prepare_copy(
@@ -331,8 +341,9 @@ impl RecoveryFactory {
                         .keys()
                         .any(|p| p != &operation.path && overlaps(p, &operation.path));
                 let eligible =
-                    files::observe(scope, &operation.path, self.journal.limits.file_bytes)?;
-                let eligible = !matches!(eligible.version, FileVersion::Excluded { .. })
+                    files::observe(scope, &operation.path, self.journal.limits.file_bytes)
+                        .is_ok_and(|o| !matches!(o.version, FileVersion::Excluded { .. }));
+                let eligible = eligible
                     && git.is_none_or(|set| {
                         set.contains(&operation.path) || matches!(after, FileVersion::Absent)
                     });
@@ -444,6 +455,7 @@ impl RecoveryFactory {
                 &self.limits,
                 self.journal.limits.file_bytes,
                 None,
+                &BTreeSet::new(),
             )?;
             manifest.output_revision = Some(output_snapshot.fingerprint);
             manifest.output_device = output_scope.device;
@@ -463,11 +475,16 @@ impl RecoveryFactory {
                 tx.commit().map_err(err)?;
             }
             // A changed root, tree or policy is stale, never a clean result.
-            let state =
-                match snapshot::scan(scope, &self.limits, self.journal.limits.file_bytes, git) {
-                    Ok(latest) if latest.fingerprint == source.fingerprint => "ready",
-                    _ => "stale",
-                };
+            let state = match snapshot::scan(
+                scope,
+                &self.limits,
+                self.journal.limits.file_bytes,
+                git,
+                &BTreeSet::new(),
+            ) {
+                Ok(latest) if latest.fingerprint == source.fingerprint => "ready",
+                _ => "stale",
+            };
             self.journal.set_job_state(&id, state)?;
             // Scratch is never exposed as the candidate or used for source paths.
             fs::remove_dir_all(&scratch).map_err(err)?;
@@ -494,19 +511,23 @@ impl RecoveryFactory {
         if !matches!(job.state.as_str(), "ready" | "opened") {
             return Ok(job);
         }
-        let git = self.eligibility(&scope, sandbox, env).await;
+        // A check which cannot be made (a listing which fails, say) is an
+        // error and leaves the copy as it was: only a file which differs
+        // makes it stale.
+        let git = self.eligibility(&scope, sandbox, env).await?;
         let factory = self.clone();
         tokio::task::spawn_blocking(move || {
-            let valid = git
-                .and_then(|git| {
-                    snapshot::scan(
-                        &scope,
-                        &job.manifest.limits,
-                        factory.journal.limits.file_bytes,
-                        git.as_ref(),
-                    )
-                })
-                .is_ok_and(|s| s.fingerprint == job.manifest.source_revision);
+            let valid = match snapshot::scan(
+                &scope,
+                &job.manifest.limits,
+                factory.journal.limits.file_bytes,
+                git.as_ref(),
+                &BTreeSet::new(),
+            ) {
+                Ok(now) => now.fingerprint == job.manifest.source_revision,
+                Err(error) if error.contains("identity changed") => false,
+                Err(error) => return Err(error),
+            };
             if !valid {
                 factory.journal.set_job_state(&id, "stale")?;
             }
@@ -816,6 +837,41 @@ mod tests {
             .join(&job.id)
             .join("root/main");
         assert_eq!(fs::read(output).unwrap(), b"current");
+    }
+    #[tokio::test]
+    async fn a_listing_which_fails_does_not_make_a_copy_stale() {
+        let (_dir, scope, factory) = setup();
+        let sandbox = UnavailableSandbox::new("no listing");
+        let env = ChildEnv::new();
+        let selection = Selection {
+            operations: vec![],
+            review_observational: false,
+        };
+        let preview = factory
+            .preview(scope.clone(), selection.clone(), &sandbox, &env)
+            .await
+            .unwrap();
+        let request = PrepareRequest {
+            version: 1,
+            key: "listing".into(),
+            preview_revision: preview.revision,
+            selection,
+        };
+        let job = factory
+            .prepare(scope.clone(), request, &sandbox, &env)
+            .await
+            .unwrap();
+        assert_eq!(job.state, "ready");
+        // A repository now, which this sandbox cannot list.
+        fs::create_dir(scope.root.join(".git")).unwrap();
+        assert!(
+            factory
+                .refresh(scope.clone(), job.id.clone(), &sandbox, &env)
+                .await
+                .is_err()
+        );
+        let now = factory.journal.recovery_job(&scope, &job.id).unwrap();
+        assert_eq!((now.state.as_str(), now.revision), ("ready", job.revision));
     }
 }
 

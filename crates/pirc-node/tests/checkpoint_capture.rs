@@ -116,6 +116,25 @@ fn real_dirty_baseline_and_exact_postimage_are_durable_and_deduplicated() {
 }
 
 #[test]
+fn a_file_which_cannot_be_read_is_recorded_as_one_which_cannot_be_undone() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let f = Fixture::new();
+    let j = f.journal();
+    f.write("secret", "user");
+    fs::set_permissions(f.path("secret"), fs::Permissions::from_mode(0o200)).unwrap();
+    j.begin(&f.scope, &f.path("secret"), "write", None).unwrap();
+    assert_eq!(
+        j.operations(&f.scope).unwrap()[0].before,
+        FileVersion::Excluded {
+            reason: "unreadable".into()
+        }
+    );
+}
+
+#[test]
 fn stale_preimage_rejects_before_any_file_mutation() {
     let f = Fixture::new();
     let j = f.journal();

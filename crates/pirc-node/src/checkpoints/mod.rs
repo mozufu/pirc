@@ -492,7 +492,10 @@ impl Journal {
         if count >= self.limits.operations_per_capture {
             return Err(err("operation limit reached; capture suspended"));
         }
-        let observation = files::observe(scope, &relative, self.limits.file_bytes)?;
+        // A file which cannot be read is still written: the entry only says
+        // that it cannot be undone.
+        let mut observation = files::observe(scope, &relative, self.limits.file_bytes)
+            .unwrap_or_else(|_| files::excluded("unreadable"));
         if matches!(&observation.version,FileVersion::Excluded{reason} if reason=="workspace_identity_changed" || reason=="changed_during_read")
         {
             return Err(err(
@@ -505,7 +508,14 @@ impl Journal {
         {
             return Err(err("stale edit preimage; reread the file before retrying"));
         }
-        self.save_blob(&tx, &observation)?;
+        if let Err(error) = self.save_blob(&tx, &observation) {
+            crate::log::warn(&error);
+            observation = files::excluded(if error.contains("quota") {
+                "store_full"
+            } else {
+                "store_unavailable"
+            });
+        }
         if matches!(observation.version, FileVersion::Excluded { .. }) {
             tx.execute("UPDATE captures SET gaps=1 WHERE id=?1", [&capture])
                 .map_err(err)?;
@@ -515,6 +525,15 @@ impl Journal {
             params![id,capture,relative,tool,serde_json::to_string(&observation.version).map_err(err)?,observation.version.hash()]).map_err(err)?;
         tx.commit().map_err(err)?;
         Ok(id)
+    }
+
+    /// The run's group has a change which is not in it.
+    pub(crate) fn mark_gap(&self, scope: &Scope) -> Result<()> {
+        self.lock()?.execute(
+            "UPDATE captures SET gaps=1 WHERE node=?1 AND owner=?2 AND workspace=?3 AND session=?4 AND epoch=?5 AND run=?6",
+            params![scope.node,scope.owner,scope.workspace,scope.session,scope.epoch,scope.run],
+        ).map_err(err)?;
+        Ok(())
     }
 
     /// Explicit coverage marker for shell, PTC, child/custom tools and terminals.

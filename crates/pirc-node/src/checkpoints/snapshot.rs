@@ -52,11 +52,35 @@ impl CopyLimits {
     }
 }
 
+/// Ignored files named one by one among the exclusions; the rest are counted.
+const IGNORED_LISTED: usize = 1000;
+const IGNORED: &str = "git_ignored_or_unlisted";
+const UNREADABLE: &str = "unreadable";
+
+/// The folders which hold one of `paths`, and the paths themselves: a path
+/// names a file, or a repository of its own.
+fn folders<'a>(paths: impl Iterator<Item = &'a String>) -> BTreeSet<String> {
+    let mut folders = BTreeSet::new();
+    for path in paths {
+        let mut path = path.trim_end_matches('/');
+        while folders.insert(path.to_owned()) {
+            let Some((parent, _)) = path.rsplit_once('/') else {
+                break;
+            };
+            path = parent;
+        }
+    }
+    folders
+}
+
+/// `keep` are paths which the caller changes: their folders are read even
+/// when the repository lists nothing in them any more.
 pub(super) fn scan(
     scope: &Scope,
     limits: &CopyLimits,
     file_limit: u64,
     git: Option<&BTreeSet<String>>,
+    keep: &BTreeSet<String>,
 ) -> Result<Snapshot> {
     let root = File::from(
         open(
@@ -75,24 +99,30 @@ pub(super) fn scan(
         limits,
         file_limit,
         git,
+        folders: git.map(|git| folders(git.iter().chain(keep))),
         out: Snapshot::default(),
         count: 0,
-        stamps: Vec::new(),
+        ignored: 0,
+        hashes: Vec::new(),
     };
     walker.walk(&root, "", 0)?;
     let named = std::fs::symlink_metadata(&scope.root).map_err(err)?;
     if !named.is_dir() || (named.dev(), named.ino()) != (scope.device, scope.inode) {
         return Err(err("workspace identity changed"));
     }
+    if walker.ignored > IGNORED_LISTED {
+        let more = walker.ignored - IGNORED_LISTED;
+        walker
+            .out
+            .excluded
+            .insert("*".into(), format!("{IGNORED} ({more} more)"));
+    }
+    // What the copy holds, and nothing else: a log which grows, the
+    // repository's own files and what the sandbox makes beside them do not
+    // change it.
     walker.out.fingerprint = digest(
-        &serde_json::to_vec(&(
-            scope.device,
-            scope.inode,
-            &scope.policy,
-            git,
-            &walker.stamps,
-        ))
-        .map_err(err)?,
+        &serde_json::to_vec(&(scope.device, scope.inode, &scope.policy, &walker.hashes))
+            .map_err(err)?,
     );
     Ok(walker.out)
 }
@@ -101,16 +131,37 @@ struct Walker<'a> {
     limits: &'a CopyLimits,
     file_limit: u64,
     git: Option<&'a BTreeSet<String>>,
+    /// [`folders`] of what `git` lists, to leave the others whole.
+    folders: Option<BTreeSet<String>>,
     out: Snapshot,
     count: usize,
-    stamps: Vec<(String, String)>,
+    ignored: usize,
+    hashes: Vec<(String, String, bool)>,
 }
 impl Walker<'_> {
+    fn count(&mut self) -> Result<()> {
+        self.count += 1;
+        if self.count > self.limits.entries {
+            return Err(err("recovery entry limit exceeded"));
+        }
+        Ok(())
+    }
+    fn exclude(&mut self, path: String, reason: &str) -> Result<()> {
+        self.count()?;
+        self.out.excluded.insert(path, reason.into());
+        Ok(())
+    }
+    /// Ignored files are not the user's work: they count towards no limit.
+    fn ignore(&mut self, path: String) {
+        self.ignored += 1;
+        if self.ignored <= IGNORED_LISTED {
+            self.out.excluded.insert(path, IGNORED.into());
+        }
+    }
     fn walk(&mut self, dir: &File, prefix: &str, depth: usize) -> Result<()> {
         if depth > 64 {
             return Err(err("recovery directory depth limit exceeded"));
         }
-        let before = dir.metadata().map_err(err)?;
         let mut names = Vec::new();
         for entry in Dir::read_from(dir).map_err(err)? {
             let entry = entry.map_err(err)?;
@@ -118,44 +169,45 @@ impl Walker<'_> {
             if bytes == b"." || bytes == b".." {
                 continue;
             }
-            self.count += 1;
-            if self.count > self.limits.entries {
-                return Err(err("recovery entry limit exceeded"));
-            }
-            let name = std::str::from_utf8(bytes)
-                .map_err(|_| err("non-UTF8 path requires manual recovery"))?;
-            names.push(name.to_owned());
+            names.push(bytes.to_vec());
         }
         names.sort();
         for name in names {
-            let path = if prefix.is_empty() {
-                name.clone()
-            } else {
-                format!("{prefix}/{name}")
+            let join = |name: &str| {
+                if prefix.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{prefix}/{name}")
+                }
             };
+            let Ok(name) = std::str::from_utf8(&name) else {
+                self.exclude(join(&String::from_utf8_lossy(&name)), "non_utf8_name")?;
+                continue;
+            };
+            let path = join(name);
             if path.len() > 4096 {
                 return Err(err("recovery path limit exceeded"));
             }
-            let stat = statat(dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW).map_err(err)?;
-            // Include identities/timestamps of excluded entries without reading their contents.
-            self.stamps.push((
-                path.clone(),
-                format!(
-                    "{}:{}:{}:{}:{}:{:?}:{:?}",
-                    stat.st_dev,
-                    stat.st_ino,
-                    stat.st_mode,
-                    stat.st_size,
-                    stat.st_nlink,
-                    stat.st_mtime,
-                    stat.st_ctime
-                ),
-            ));
+            let stat = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => stat,
+                // Gone since the folder was listed.
+                Err(rustix::io::Errno::NOENT) => continue,
+                Err(_) => {
+                    self.exclude(path, UNREADABLE)?;
+                    continue;
+                }
+            };
             if matches!(
                 name.to_ascii_lowercase().as_str(),
                 ".git" | ".pirc" | ".state" | "node_modules" | "target" | "build" | ".dart_tool"
             ) {
-                self.out.excluded.insert(path, "excluded_directory".into());
+                self.exclude(path, "excluded_directory")?;
+                continue;
+            }
+            let kind = rustix::fs::FileType::from_raw_mode(stat.st_mode);
+            let directory = kind == rustix::fs::FileType::Directory;
+            if !directory && self.git.is_some_and(|set| !set.contains(&path)) {
+                self.ignore(path);
                 continue;
             }
             let guard = PathGuard::new(&self.scope.root.to_string_lossy(), &self.scope.policy, &[]);
@@ -163,90 +215,103 @@ impl Walker<'_> {
                 .resolve(&self.scope.root.join(&path).to_string_lossy(), false)
                 .is_err()
             {
-                self.out.excluded.insert(path, "deny_read".into());
+                self.exclude(path, "deny_read")?;
                 continue;
             }
-            let kind = rustix::fs::FileType::from_raw_mode(stat.st_mode);
-            if kind == rustix::fs::FileType::Directory {
-                let child = File::from(
-                    openat(
-                        dir,
-                        name.as_str(),
-                        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                        Mode::empty(),
-                    )
-                    .map_err(err)?,
-                );
-                let m = child.metadata().map_err(err)?;
+            if directory {
                 #[allow(clippy::unnecessary_cast)]
                 let identity = (stat.st_dev as u64, stat.st_ino as u64);
-                if (m.dev(), m.ino()) != identity {
-                    return Err(err("directory changed during recovery scan"));
-                }
-                if m.dev() != self.scope.device {
-                    self.out.excluded.insert(path, "mount_crossing".into());
-                    continue;
-                }
-                match statat(&child, ".git", AtFlags::SYMLINK_NOFOLLOW) {
-                    Ok(_) => {
-                        self.out.excluded.insert(path, "nested_repository".into());
-                        continue;
-                    }
-                    Err(rustix::io::Errno::NOENT) => {}
-                    Err(e) => return Err(err(e)),
-                }
-                self.out.directories.insert(path.clone());
-                self.walk(&child, &path, depth + 1)?;
+                self.directory(dir, name, path, identity, depth)?;
             } else if kind == rustix::fs::FileType::RegularFile {
-                if self.git.is_some_and(|set| !set.contains(&path)) {
-                    self.out
-                        .excluded
-                        .insert(path, "git_ignored_or_unlisted".into());
-                    continue;
-                }
-                let observation = files::observe(self.scope, &path, self.file_limit)?;
-                match observation.version {
-                    FileVersion::File {
-                        hash, executable, ..
-                    } => {
-                        let bytes = observation
-                            .bytes
-                            .ok_or_else(|| err("missing file observation"))?;
-                        self.out.bytes = self
-                            .out
-                            .bytes
-                            .checked_add(bytes.len() as u64)
-                            .ok_or_else(|| err("recovery byte overflow"))?;
-                        if self.out.bytes > self.limits.bytes {
-                            return Err(err("recovery copy byte limit exceeded"));
-                        }
-                        self.stamps.push((path.clone(), hash));
-                        self.out.files.insert(path, Content { bytes, executable });
-                    }
-                    FileVersion::Excluded { reason }
-                        if !matches!(
-                            reason.as_str(),
-                            "changed_during_read" | "workspace_identity_changed"
-                        ) =>
-                    {
-                        self.out.excluded.insert(path, reason);
-                    }
-                    _ => return Err(err("source changed during recovery scan")),
-                }
+                self.file(path)?;
             } else {
-                self.out
-                    .excluded
-                    .insert(path, "link_or_special_file".into());
+                self.exclude(path, "link_or_special_file")?;
             }
         }
-        let after = dir.metadata().map_err(err)?;
-        if before.mtime() != after.mtime()
-            || before.mtime_nsec() != after.mtime_nsec()
-            || before.ctime() != after.ctime()
-            || before.ctime_nsec() != after.ctime_nsec()
-        {
+        Ok(())
+    }
+    fn directory(
+        &mut self,
+        parent: &File,
+        name: &str,
+        path: String,
+        identity: (u64, u64),
+        depth: usize,
+    ) -> Result<()> {
+        let child = match openat(
+            parent,
+            name,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(child) => File::from(child),
+            Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM) => {
+                return self.exclude(path, UNREADABLE);
+            }
+            Err(e) => return Err(err(e)),
+        };
+        let m = child.metadata().map_err(err)?;
+        if (m.dev(), m.ino()) != identity {
             return Err(err("directory changed during recovery scan"));
+        }
+        if m.dev() != self.scope.device {
+            return self.exclude(path, "mount_crossing");
+        }
+        // An empty folder is kept; one with only ignored files is left whole,
+        // without reading what may be a very large cache.
+        if self.folders.as_ref().is_some_and(|f| !f.contains(&path))
+            && Dir::read_from(&child)
+                .map_err(err)?
+                .any(|entry| entry.is_ok_and(|e| !matches!(e.file_name().to_bytes(), b"." | b"..")))
+        {
+            self.ignore(path);
+            return Ok(());
+        }
+        match statat(&child, ".git", AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => return self.exclude(path, "nested_repository"),
+            Err(rustix::io::Errno::NOENT) => {}
+            Err(_) => return self.exclude(path, UNREADABLE),
+        }
+        self.count()?;
+        self.out.directories.insert(path.clone());
+        self.walk(&child, &path, depth + 1)
+    }
+    fn file(&mut self, path: String) -> Result<()> {
+        let Ok(observation) = files::observe(self.scope, &path, self.file_limit) else {
+            return self.exclude(path, UNREADABLE);
+        };
+        match observation.version {
+            FileVersion::File {
+                hash, executable, ..
+            } => {
+                self.count()?;
+                let bytes = observation
+                    .bytes
+                    .ok_or_else(|| err("missing file observation"))?;
+                self.out.bytes = self
+                    .out
+                    .bytes
+                    .checked_add(bytes.len() as u64)
+                    .ok_or_else(|| err("recovery byte overflow"))?;
+                if self.out.bytes > self.limits.bytes {
+                    return Err(err("recovery copy byte limit exceeded"));
+                }
+                self.hashes.push((path.clone(), hash, executable));
+                self.out.files.insert(path, Content { bytes, executable });
+            }
+            FileVersion::Excluded { reason }
+                if !matches!(
+                    reason.as_str(),
+                    "changed_during_read" | "workspace_identity_changed"
+                ) =>
+            {
+                self.exclude(path, &reason)?;
+            }
+            _ => return Err(err("source changed during recovery scan")),
         }
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

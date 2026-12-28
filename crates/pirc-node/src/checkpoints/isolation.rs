@@ -87,6 +87,7 @@ impl RecoveryIsolation {
                 &self.limits,
                 self.file_limit,
                 self.source_git.as_ref(),
+                &Default::default(),
             )?;
             if source.fingerprint != self.source_revision {
                 return Err(err(
@@ -257,6 +258,7 @@ impl RecoveryFactory {
             &job.manifest.limits,
             self.journal.limits.file_bytes,
             None,
+            &Default::default(),
         )?;
         if job.state == "ready" && Some(latest.fingerprint) != job.manifest.output_revision {
             return Err(err(
@@ -268,6 +270,7 @@ impl RecoveryFactory {
             &job.manifest.limits,
             self.journal.limits.file_bytes,
             git.as_ref(),
+            &Default::default(),
         )?
         .fingerprint
             != job.manifest.source_revision
