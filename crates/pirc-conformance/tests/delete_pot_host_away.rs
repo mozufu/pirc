@@ -52,10 +52,11 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
             };
             if meta.is_dir() {
                 walk(root, &path, out);
-            } else if meta.is_file() && !path.to_string_lossy().contains(".sqlite") {
-                if let Ok(bytes) = fs::read(&path) {
-                    out.insert(path.strip_prefix(root).unwrap().to_owned(), bytes);
-                }
+            } else if meta.is_file()
+                && !path.to_string_lossy().contains(".sqlite")
+                && let Ok(bytes) = fs::read(&path)
+            {
+                out.insert(path.strip_prefix(root).unwrap().to_owned(), bytes);
             }
         }
     }

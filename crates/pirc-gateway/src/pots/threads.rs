@@ -180,8 +180,9 @@ fn message_columns() -> String {
 fn thread_columns() -> String {
     format!(
         "SELECT id,kind,name,avatar_color,host_pot_id,project_id,pot_a,pot_b,last_seq,updated_at,avatar_image,revision,{},
-         EXISTS(SELECT 1 FROM pot_session_cleanups c JOIN session_deletions d ON d.session_id=c.session_id
-                WHERE c.thread_id=threads.id AND d.status='deleting')
+         EXISTS(SELECT 1 FROM pot_session_cleanups c WHERE c.thread_id=threads.id
+                AND NOT EXISTS(SELECT 1 FROM session_deletions d
+                    WHERE d.session_id=c.session_id AND d.status='deleted'))
          FROM threads",
         appearance::retained_json("direct_thread_id", "threads.id")
     )

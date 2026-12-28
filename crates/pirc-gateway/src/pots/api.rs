@@ -1066,7 +1066,8 @@ pub(super) async fn delete_pot_session(app: &AppState, owner: &str, session_id: 
         let conn = app.db.lock();
         let finished = crate::db::atomic(&conn, |conn| {
             app.forget_session_memory(conn, owner, session_id)?;
-            conn.finish_session_deletion(session_id)
+            conn.finish_session_deletion(session_id)?;
+            super::cleanup::forget(conn, session_id)
         });
         if let Err(error) = finished {
             crate::log::warn_event(

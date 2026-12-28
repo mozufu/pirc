@@ -32,13 +32,22 @@ pub fn queue(
     Ok(())
 }
 
-/// The recorded removals that are not confirmed yet, forgetting the finished
-/// ones.
+/// Forget a recorded removal: its Node confirmed it, or can never be asked.
+pub fn forget(conn: &Connection, session_id: &str) -> ApiResult<()> {
+    conn.execute(
+        "DELETE FROM pot_session_cleanups WHERE session_id=?1",
+        [session_id],
+    )?;
+    Ok(())
+}
+
+/// The recorded removals that are not confirmed yet, forgetting those
+/// confirmed by another deletion of the same session.
 fn waiting(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
     conn.execute(
-        "DELETE FROM pot_session_cleanups WHERE NOT EXISTS(
+        "DELETE FROM pot_session_cleanups WHERE EXISTS(
              SELECT 1 FROM session_deletions d
-             WHERE d.session_id=pot_session_cleanups.session_id AND d.status='deleting')",
+             WHERE d.session_id=pot_session_cleanups.session_id AND d.status='deleted')",
         [],
     )?;
     Ok(conn
@@ -47,7 +56,9 @@ fn waiting(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
         .collect::<Result<_, _>>()?)
 }
 
-/// Ask every connected Node again for what it has not confirmed.
+/// Ask every connected Node again for what it has not confirmed. A Node that
+/// is no longer in `PIRC_NODE_TOKENS` can never connect again: what was waiting
+/// for it is given up, and its sessions stay marked as not removed.
 pub async fn retry(app: &AppState) {
     let waiting = match waiting(&app.db.lock()) {
         Ok(waiting) => waiting,
@@ -65,8 +76,23 @@ pub async fn retry(app: &AppState) {
             .get_session(&session_id)
             .ok()
             .and_then(|session| session.node_id);
-        if node.is_some_and(|node| app.nodes.get(&node).is_some()) {
-            super::api::delete_pot_session(app, &owner, &session_id).await;
+        match node {
+            Some(node) if app.nodes.get(&node).is_none() => {
+                if app.config.node_tokens.contains_key(&node) {
+                    continue;
+                }
+                crate::log::warn_event(
+                    "pot_session_cleanup_abandoned",
+                    format!("pot session {session_id} may still have files on a removed node"),
+                )
+                .id("session", &session_id)
+                .id("node", &node)
+                .emit();
+                if forget(&app.db.lock(), &session_id).is_ok() {
+                    app.threads_changed(&owner);
+                }
+            }
+            _ => super::api::delete_pot_session(app, &owner, &session_id).await,
         }
     }
 }

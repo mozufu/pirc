@@ -2500,7 +2500,6 @@ mod runtime {
     use super::super::runtime::{self, NewWake, Source};
     use crate::db::Store;
     use crate::nodes::ConnectedNode;
-    use crate::test_support::app_with_models;
     use crate::util::now_ms;
     use pirc_protocol::{HttpMethod, ModeId, NodeHttpRequest, NodeHttpResponse};
     use serde_json::{Value, json};
@@ -2595,7 +2594,10 @@ mod runtime {
     }
 
     fn setup() -> (crate::app::AppState, tempfile::TempDir, Arc<Fake>, String) {
-        let (app, dir) = app_with_models(json!({}));
+        let (app, dir) = crate::test_support::app_with_node_tokens(
+            json!({ "providers": {} }),
+            r#"{"chat":"0123456789abcdef0123456789abcdef"}"#,
+        );
         {
             let db = app.db.lock();
             db.sync_remote_workspaces(
@@ -3378,6 +3380,54 @@ mod runtime {
         assert_eq!(removals(), 1);
         super::super::cleanup::retry(&app).await;
         assert_eq!(removals(), 1);
+    }
+
+    /// A Node taken out of the configuration can never confirm: the removal
+    /// stops waiting, and the session is not recorded as removed.
+    #[tokio::test]
+    async fn a_removal_waiting_for_a_removed_node_is_given_up() {
+        let (app, _dir, fake, pot) = setup();
+        let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .id;
+        say_to_thread(&app, &thread, false);
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let session = super::super::store::read(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .session_id
+            .unwrap();
+        app.nodes.drop_test_node("chat");
+        app.db
+            .lock()
+            .execute(
+                "UPDATE sessions SET node_id='retired' WHERE id=?1",
+                [&session],
+            )
+            .unwrap();
+        delete(&app.db, &pot);
+        super::super::cleanup::retry(&app).await;
+        let conn = app.db.lock();
+        assert!(
+            !crate::pots::threads::get(&conn, "alice", &thread)
+                .unwrap()
+                .cleanup_pending
+        );
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM session_deletions WHERE session_id=?1",
+                [&session],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "deleting");
+        assert!(
+            !fake
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|r| r.method == HttpMethod::Delete)
+        );
     }
 
     /// A pot deleted while its first session is made leaves no session.
