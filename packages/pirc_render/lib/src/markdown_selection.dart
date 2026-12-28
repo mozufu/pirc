@@ -1,6 +1,5 @@
 import 'html_form_submission.dart';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'html_syntax.dart';
 import 'markdown_spacing.dart';
 import 'markdown_syntax.dart';
@@ -66,19 +65,14 @@ class _NativeSelectionGroupState extends State<NativeSelectionGroup> {
   }
 }
 
-enum _SelectionEndpointEdge { logicalStart, logicalEnd }
-
 class _JoinedSelection extends StaticSelectionContainerDelegate {
   String separator = '';
   bool table = false, blockSeparation = false;
   int? breakAfter;
   ({int row, int column})? tableCell;
   bool _emptySelected = false;
+  bool _startBelow = false, _endBelow = false;
   Offset? _emptyStart, _emptyEnd;
-  Offset? _dragAnchor, _dragFocus;
-  TextGranularity? _dragAnchorGranularity, _dragFocusGranularity;
-  Selectable? _dragAnchorSelectable, _dragFocusSelectable;
-  bool _recordingPointerEdge = false;
   bool _layoutOrderPending = false;
   bool _orderRepairScheduled = false;
   bool _disposed = false;
@@ -191,15 +185,9 @@ class _JoinedSelection extends StaticSelectionContainerDelegate {
     super.dispose();
   }
 
-  void _clearDragTracking() {
-    _dragAnchor = _dragFocus = null;
-    _dragAnchorGranularity = _dragFocusGranularity = null;
-    _dragAnchorSelectable = _dragFocusSelectable = null;
-  }
-
   @override
   SelectionResult dispatchSelectionEvent(SelectionEvent event) {
-    if (event is! SelectionEdgeUpdateEvent) _clearDragTracking();
+    if (event is! SelectionEdgeUpdateEvent) _startBelow = _endBelow = false;
     if (!_emptyCell) return super.dispatchSelectionEvent(event);
     final rect = event is ClearSelectionEvent
         ? Rect.zero
@@ -255,188 +243,43 @@ class _JoinedSelection extends StaticSelectionContainerDelegate {
     return result;
   }
 
+  /// An edge below the group takes every part after the other edge. The
+  /// framework can leave some out when the group is nested and its parts wrap,
+  /// as text around inline code does.
   @override
   SelectionResult handleSelectionEdgeUpdate(SelectionEdgeUpdateEvent event) {
-    if (event.type == SelectionEventType.startEdgeUpdate) {
-      _dragAnchor = event.globalPosition;
-      _dragAnchorGranularity = event.granularity;
-      _dragAnchorSelectable = null;
-    } else {
-      _dragFocus = event.globalPosition;
-      _dragFocusGranularity = event.granularity;
-      _dragFocusSelectable = null;
-    }
-
-    _recordingPointerEdge = true;
     final result = super.handleSelectionEdgeUpdate(event);
-    _recordingPointerEdge = false;
-
-    if (event.type == SelectionEventType.endEdgeUpdate) {
-      _rebuildSelectionAcrossFragments();
+    final below =
+        MatrixUtils.transformPoint(
+          getTransformTo(null)..invert(),
+          event.globalPosition,
+        ).dy >
+        containerSize.height;
+    final isStart = event.type == SelectionEventType.startEdgeUpdate;
+    if (below) {
+      _startBelow = isStart || _startBelow;
+      _endBelow = !isStart || _endBelow;
+    } else if (isStart) {
+      _startBelow = false;
+    } else {
+      _endBelow = false;
     }
-    return result;
-  }
-
-  @override
-  SelectionResult dispatchSelectionEventToChild(
-    Selectable selectable,
-    SelectionEvent event,
-  ) {
-    final result = super.dispatchSelectionEventToChild(selectable, event);
-    if (_recordingPointerEdge && event is SelectionEdgeUpdateEvent) {
-      final containsPointer = selectable.boundingBoxes.any(
-        (box) => MatrixUtils.transformRect(
-          selectable.getTransformTo(null),
-          box,
-        ).inflate(0.5).contains(event.globalPosition),
-      );
-      if (containsPointer) {
-        if (event.type == SelectionEventType.startEdgeUpdate) {
-          _dragAnchorSelectable = selectable;
-        } else {
-          _dragFocusSelectable = selectable;
+    final other = _startBelow && !_endBelow
+        ? currentSelectionEndIndex
+        : _endBelow && !_startBelow
+        ? currentSelectionStartIndex
+        : -1;
+    if (other >= 0) {
+      for (var i = other + 1; i < selectables.length; i++) {
+        if (selectables[i].value.status == SelectionStatus.none) {
+          dispatchSelectionEventToChild(
+            selectables[i],
+            const SelectAllSelectionEvent(),
+          );
         }
       }
     }
     return result;
-  }
-
-  /// The framework's multi-selectable delegate clears the first edge's
-  /// selectable when that edge falls exactly at a fragment boundary. Preserve
-  /// the pointer's real anchor/focus selectables, then rebuild only the actual
-  /// selected RichText fragments after both edge events arrive. This keeps
-  /// reversed drags and selection handles attached to the user's original
-  /// edges instead of swapping the start and end events.
-  void _rebuildSelectionAcrossFragments() {
-    final anchor = _dragAnchorSelectable;
-    final focus = _dragFocusSelectable;
-    final anchorPosition = _dragAnchor;
-    final focusPosition = _dragFocus;
-    if (anchor == null ||
-        focus == null ||
-        anchorPosition == null ||
-        focusPosition == null) {
-      return;
-    }
-
-    final anchorIndex = selectables.indexOf(anchor);
-    final focusIndex = selectables.indexOf(focus);
-    if (anchorIndex < 0 || focusIndex < 0 || anchorIndex == focusIndex) return;
-
-    // Flutter's normal routing already preserves ordinary paragraph drags.
-    // Rebuild only when the SDK routed an edge to a different selectable than
-    // the one containing the user's original pointer (the inline Math marker
-    // boundary case this delegate repairs).
-    if (currentSelectionStartIndex == anchorIndex &&
-        currentSelectionEndIndex == focusIndex) {
-      return;
-    }
-
-    final forward = anchorIndex < focusIndex;
-    final lower = math.min(anchorIndex, focusIndex);
-    final upper = math.max(anchorIndex, focusIndex);
-    for (var index = lower + 1; index < upper; index++) {
-      _dispatchToChild(selectables[index], const SelectAllSelectionEvent());
-    }
-
-    if (forward) {
-      _selectEndpoint(
-        anchor,
-        startEdge: anchorPosition,
-        endEdgeRole: _SelectionEndpointEdge.logicalEnd,
-        granularity: _dragAnchorGranularity ?? TextGranularity.character,
-      );
-      _selectEndpoint(
-        focus,
-        startEdgeRole: _SelectionEndpointEdge.logicalStart,
-        endEdge: focusPosition,
-        granularity: _dragFocusGranularity ?? TextGranularity.character,
-      );
-    } else {
-      _selectEndpoint(
-        anchor,
-        startEdge: anchorPosition,
-        endEdgeRole: _SelectionEndpointEdge.logicalStart,
-        granularity: _dragAnchorGranularity ?? TextGranularity.character,
-      );
-      _selectEndpoint(
-        focus,
-        startEdgeRole: _SelectionEndpointEdge.logicalEnd,
-        endEdge: focusPosition,
-        granularity: _dragFocusGranularity ?? TextGranularity.character,
-      );
-    }
-
-    // Keep the roles from the original gesture. In particular, a reversed
-    // drag retains its right-side anchor as the start handle.
-    currentSelectionStartIndex = anchorIndex;
-    currentSelectionEndIndex = focusIndex;
-  }
-
-  void _selectEndpoint(
-    Selectable selectable, {
-    Offset? startEdge,
-    Offset? endEdge,
-    _SelectionEndpointEdge? startEdgeRole,
-    _SelectionEndpointEdge? endEdgeRole,
-    required TextGranularity granularity,
-  }) {
-    _dispatchToChild(selectable, const SelectAllSelectionEvent());
-    final geometry = selectable.value;
-    final transform = selectable.getTransformTo(null);
-    final logicalStart = geometry.startSelectionPoint == null
-        ? null
-        : MatrixUtils.transformPoint(
-            transform,
-            geometry.startSelectionPoint!.localPosition,
-          );
-    final logicalEnd = geometry.endSelectionPoint == null
-        ? null
-        : MatrixUtils.transformPoint(
-            transform,
-            geometry.endSelectionPoint!.localPosition,
-          );
-    final resolvedStart =
-        startEdge ??
-        switch (startEdgeRole) {
-          _SelectionEndpointEdge.logicalStart => logicalStart,
-          _SelectionEndpointEdge.logicalEnd => logicalEnd,
-          null => null,
-        };
-    final resolvedEnd =
-        endEdge ??
-        switch (endEdgeRole) {
-          _SelectionEndpointEdge.logicalStart => logicalStart,
-          _SelectionEndpointEdge.logicalEnd => logicalEnd,
-          null => null,
-        };
-    if (resolvedStart == null || resolvedEnd == null) return;
-
-    _dispatchToChild(
-      selectable,
-      SelectionEdgeUpdateEvent.forStart(
-        globalPosition: resolvedStart,
-        granularity: granularity,
-      ),
-    );
-    _dispatchToChild(
-      selectable,
-      SelectionEdgeUpdateEvent.forEnd(
-        globalPosition: resolvedEnd,
-        granularity: granularity,
-      ),
-    );
-  }
-
-  SelectionResult _dispatchToChild(
-    Selectable selectable,
-    SelectionEvent event,
-  ) => super.dispatchSelectionEventToChild(selectable, event);
-
-  @override
-  SelectionResult handleClearSelection(ClearSelectionEvent event) {
-    _clearDragTracking();
-    return super.handleClearSelection(event);
   }
 
   @override

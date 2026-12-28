@@ -305,7 +305,9 @@ class _WebScopeRenderer implements HighlightRenderer {
       TextSpan(
         text: text,
         style: TextStyle(
-          color: colorGroup == null ? null : colors.values['web.hl-$colorGroup'],
+          color: colorGroup == null
+              ? null
+              : colors.values['web.hl-$colorGroup'],
           fontStyle: italic ? FontStyle.italic : null,
           fontWeight: bold ? FontWeight.w700 : null,
         ),
@@ -541,49 +543,57 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
                           ),
                         ),
                       ),
-                      TextButton(
-                        onPressed: copySource,
-                        style:
-                            TextButton.styleFrom(
-                              foregroundColor: colors['text.muted'],
-                              minimumSize: const Size(0, 36),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 4,
+                      // The button is no part of the text around it.
+                      SelectionContainer.disabled(
+                        child: TextButton(
+                          onPressed: copySource,
+                          style:
+                              TextButton.styleFrom(
+                                foregroundColor: colors['text.muted'],
+                                minimumSize: const Size(0, 36),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 4,
+                                ),
+                                textStyle: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                  height: widget.headerLineHeight,
+                                  fontWeight: FontWeight.w400,
+                                  letterSpacing: 0,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                splashFactory: NoSplash.splashFactory,
+                              ).copyWith(
+                                foregroundColor:
+                                    WidgetStateProperty.resolveWith(
+                                      (states) =>
+                                          colors[states.contains(
+                                                WidgetState.hovered,
+                                              )
+                                              ? 'text.primary'
+                                              : 'text.muted'],
+                                    ),
+                                backgroundColor:
+                                    WidgetStateProperty.resolveWith(
+                                      (states) =>
+                                          states.contains(WidgetState.hovered)
+                                          ? colors['web.bg-hover']
+                                          : Colors.transparent,
+                                    ),
+                                overlayColor: WidgetStateProperty.resolveWith(
+                                  (states) =>
+                                      states.contains(WidgetState.hovered) ||
+                                          states.contains(WidgetState.pressed)
+                                      ? Colors.transparent
+                                      : null,
+                                ),
                               ),
-                              textStyle: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 12,
-                                height: widget.headerLineHeight,
-                                fontWeight: FontWeight.w400,
-                                letterSpacing: 0,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              splashFactory: NoSplash.splashFactory,
-                            ).copyWith(
-                              foregroundColor: WidgetStateProperty.resolveWith(
-                                (states) =>
-                                    colors[states.contains(WidgetState.hovered)
-                                        ? 'text.primary'
-                                        : 'text.muted'],
-                              ),
-                              backgroundColor: WidgetStateProperty.resolveWith(
-                                (states) => states.contains(WidgetState.hovered)
-                                    ? colors['web.bg-hover']
-                                    : Colors.transparent,
-                              ),
-                              overlayColor: WidgetStateProperty.resolveWith(
-                                (states) =>
-                                    states.contains(WidgetState.hovered) ||
-                                        states.contains(WidgetState.pressed)
-                                    ? Colors.transparent
-                                    : null,
-                              ),
-                            ),
-                        child: Text(copied ? tr("Copied") : tr("Copy")),
+                          child: Text(copied ? tr("Copied") : tr("Copy")),
+                        ),
                       ),
                     ],
                   ),

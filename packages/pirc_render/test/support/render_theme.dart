@@ -32,6 +32,8 @@ ThemeData renderTestTheme([Brightness brightness = Brightness.light]) {
       'meta',
     ])
       'web.hl-$group',
+    'web.bg-hover',
+    'web.bg-subtle',
     'web.line',
     'web.line-dark',
     'web.muted',
