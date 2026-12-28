@@ -122,7 +122,7 @@ void main() {
     );
     // An out of date copy can only be removed.
     expect(find.text('Continue in a new conversation'), findsNothing);
-    await tester.tap(find.text('Release'));
+    await tester.tap(find.text('Delete copy'));
     await tester.pumpAndSettle();
     expect(
       s.gateway!.sent(
@@ -132,7 +132,7 @@ void main() {
       hasLength(1),
     );
     expect(find.text('Recovery: Out of date'), findsNothing);
-    expect(find.text('Release'), findsNothing);
+    expect(find.text('Delete copy'), findsNothing);
   });
 
   appTest('a repeat after a lost answer asks for the same copy', (

@@ -1088,7 +1088,7 @@
     }
   },
   "checkpointsKeep": "Keep the files which are not undone as they are now",
-  "checkpointsRelease": "Release",
+  "checkpointsRelease": "Delete copy",
   "checkpointsOpen": "Open the conversation",
   "checkpointPathUndone": "Undone in the copy",
   "checkpointPathConflict": "Kept as now: changed again since",

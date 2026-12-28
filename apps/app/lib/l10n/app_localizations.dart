@@ -2987,7 +2987,7 @@ abstract class AppLocalizations {
   /// No description provided for @checkpointsRelease.
   ///
   /// In en, this message translates to:
-  /// **'Release'**
+  /// **'Delete copy'**
   String get checkpointsRelease;
 
   /// No description provided for @checkpointsOpen.

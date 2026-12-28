@@ -1625,7 +1625,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkpointsKeep => '沒有撤銷的檔案保留目前內容';
 
   @override
-  String get checkpointsRelease => '釋放';
+  String get checkpointsRelease => '刪除副本';
 
   @override
   String get checkpointsOpen => '開啟對話';

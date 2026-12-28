@@ -1704,7 +1704,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Keep the files which are not undone as they are now';
 
   @override
-  String get checkpointsRelease => 'Release';
+  String get checkpointsRelease => 'Delete copy';
 
   @override
   String get checkpointsOpen => 'Open the conversation';

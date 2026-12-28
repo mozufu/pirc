@@ -504,7 +504,7 @@
   "checkpointsCopies": "準備好的副本",
   "checkpointsLeftOut": "沒放進副本的檔案：{count} 個",
   "checkpointsKeep": "沒有撤銷的檔案保留目前內容",
-  "checkpointsRelease": "釋放",
+  "checkpointsRelease": "刪除副本",
   "checkpointsOpen": "開啟對話",
   "checkpointPathUndone": "已在副本中撤銷",
   "checkpointPathConflict": "維持目前內容：之後又改過",
