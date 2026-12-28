@@ -11,6 +11,7 @@ mod gate;
 mod instruction_claims;
 mod laundering;
 mod lifecycle;
+mod list_cost;
 mod message_handovers;
 mod observe_reads;
 mod provenance;

@@ -209,74 +209,63 @@ fn writes_no_limits(body: Option<&Value>) -> bool {
         .all(|limit| permissions.and_then(|p| p.get(limit)) == Some(&Value::Null))
 }
 
-/// A pot as lists and screens read it: the stored input plus what it is doing
-/// now, what waits for the user, what is left of its budget and its
+/// Pots as lists and screens read them: the stored input plus what each is
+/// doing now, what waits for the user, what is left of its budget and its
 /// capability combination.
-fn public(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -> Value {
-    let mut value = serde_json::to_value(pot).unwrap_or_default();
-    let confirmed = combination::confirmed_revision(conn, &pot.id)
-        .ok()
-        .flatten()
-        .is_some();
-    value["combination"] = combination_of(app, &pot.input).json(confirmed);
-    let live = pot
-        .session_id
-        .as_deref()
-        .and_then(|session| conn.get_session(session).ok().map(|s| (s.node_id, s.id)));
-    let running = live.is_some_and(|(node, session)| {
-        app.activity_of(node.as_deref(), &session)
-            .is_some_and(|activity| activity.run.is_some())
-    });
-    let delivering: i64 = conn
-        .query_row(
-            "SELECT count(*) FROM pot_wakes WHERE pot_id=?1 AND state IN ('delivering','delivered')",
-            [&pot.id],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    value["status"] = json!(if pot.state != PotState::Active {
-        "unavailable"
-    } else if running || delivering > 0 {
-        "working"
-    } else {
-        "idle"
-    });
-    let count = |sql: &str| -> i64 { conn.query_row(sql, [&pot.id], |r| r.get(0)).unwrap_or(0) };
-    value["needsYou"] = json!(
-        count(
-            "SELECT count(*) FROM model_approval_states WHERE pot_id=?1 AND effective_state='pending'"
-        ) + count("SELECT count(*) FROM budget_requests WHERE pot_id=?1 AND state='pending'")
-            + count("SELECT count(*) FROM pot_handovers WHERE from_pot_id=?1 AND state='proposed'")
-            + count(
-                "SELECT count(*) FROM causal_roots WHERE initiator_pot=?1 AND state='suspended'"
-            )
-            + count(
-                "SELECT count(*) FROM effect_approval_states WHERE pot_id=?1 AND effective_state='pending'"
-            )
+fn public_all(
+    app: &AppState,
+    conn: &rusqlite::Connection,
+    owner: &str,
+    pots: &[Pot],
+) -> ApiResult<Vec<Value>> {
+    let mut standing = super::listing::read(conn, owner, pots, app.config.timezone.as_str())?;
+    pots.iter()
+        .map(|pot| {
+            let mut value = serde_json::to_value(pot).unwrap_or_default();
+            let Some(now) = standing.remove(&pot.id) else {
+                return Ok(value);
+            };
+            value["combination"] = combination_of(app, &pot.input).json(now.confirmed);
             // Its session's own questions and proposals (pots/questions.rs).
-            + pot.session_id.as_deref().map_or(0, |session| {
+            let asked = now.session.as_ref().map_or(0, |(_, session)| {
                 i64::try_from(super::questions::waiting(app, session)).unwrap_or(i64::MAX)
-            })
-    );
-    // The trust of the pot's session context (plans/security.md, Step 3).
-    if let Ok(context) = super::trust::context(conn, &pot.id) {
-        value["contextTrust"] = json!(context.trust);
-        value["contextExternalSince"] = json!(context.external_since);
-        value["contextStartedAt"] = json!(context.started_at);
-    }
-    if let Ok(status) =
-        super::budget::status_for(conn, owner, &pot.id, app.config.timezone.as_str())
-    {
-        value["budgetLeft"] = json!({
-            "moneyMicros": status["money"]["remainingMicros"],
-            "tokens": status["tokens"]["remaining"],
-        });
-    }
-    value
+            });
+            let running = now.session.is_some_and(|(node, session)| {
+                app.activity_of(node.as_deref(), &session)
+                    .is_some_and(|activity| activity.run.is_some())
+            });
+            value["status"] = json!(if pot.state != PotState::Active {
+                "unavailable"
+            } else if running || now.delivering {
+                "working"
+            } else {
+                "idle"
+            });
+            value["needsYou"] = json!(now.needs_you.saturating_add(asked));
+            // The trust of the pot's session context (plans/security.md, Step 3).
+            value["contextTrust"] = json!(now.context.trust);
+            value["contextExternalSince"] = json!(now.context.external_since);
+            value["contextStartedAt"] = json!(now.context.started_at);
+            value["budgetLeft"] = json!({
+                "moneyMicros": now.money_left,
+                "tokens": now.tokens_left,
+            });
+            Ok(value)
+        })
+        .collect()
 }
 
-fn ok(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -> axum::Json<Value> {
-    axum::Json(json!({ "pot": public(app, conn, owner, pot) }))
+fn public(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -> ApiResult<Value> {
+    Ok(public_all(app, conn, owner, std::slice::from_ref(pot))?.remove(0))
+}
+
+fn ok(
+    app: &AppState,
+    conn: &rusqlite::Connection,
+    owner: &str,
+    pot: &Pot,
+) -> ApiResult<axum::Json<Value>> {
+    Ok(axum::Json(json!({ "pot": public(app, conn, owner, pot)? })))
 }
 
 async fn list(
@@ -284,10 +273,8 @@ async fn list(
     Extension(identity): Extension<Identity>,
 ) -> ApiResult<axum::Json<Value>> {
     let conn = app.db.lock();
-    let pots: Vec<Value> = store::list(&conn, &identity.user)?
-        .iter()
-        .map(|pot| public(&app, &conn, &identity.user, pot))
-        .collect();
+    let pots = store::list(&conn, &identity.user)?;
+    let pots = public_all(&app, &conn, &identity.user, &pots)?;
     Ok(axum::Json(json!({ "pots": pots })))
 }
 
@@ -319,7 +306,7 @@ async fn create(
             Some(&check),
             confirm_no_limits,
         )?;
-        let shown = public(&app, &conn, &identity.user, &pot);
+        let shown = public(&app, &conn, &identity.user, &pot)?;
         (pot, shown)
     };
     if pot.input.trust.keep_browser_logins {
@@ -340,7 +327,7 @@ async fn read(
 ) -> ApiResult<axum::Json<Value>> {
     let conn = app.db.lock();
     let pot = store::read(&conn, &identity.user, &id)?;
-    Ok(ok(&app, &conn, &identity.user, &pot))
+    ok(&app, &conn, &identity.user, &pot)
 }
 
 async fn update(
@@ -372,7 +359,7 @@ async fn update(
     let (pot, shown) = {
         let mut conn = app.db.lock();
         let pot = store::update_checked(&mut conn, &identity.user, &id, patch, Some(&fixed))?;
-        let shown = public(&app, &conn, &identity.user, &pot);
+        let shown = public(&app, &conn, &identity.user, &pot)?;
         (pot, shown)
     };
     // A raised limit or another model lets what waits go.
@@ -408,7 +395,7 @@ async fn transition(
 ) -> ApiResult<axum::Json<Value>> {
     let Revision { revision } = body.0.parse()?;
     let pot = store::set_state(&mut app.db.lock(), &identity.user, id, revision, to)?;
-    let shown = public(app, &app.db.lock(), &identity.user, &pot);
+    let shown = public(app, &app.db.lock(), &identity.user, &pot)?;
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
     let open = super::replies::open_threads(&app.db.lock(), "pot_id", id);
@@ -429,7 +416,7 @@ async fn reset_trust(
 ) -> ApiResult<axum::Json<Value>> {
     let Revision { revision } = body.0.parse()?;
     let pot = super::trust::reset(&mut app.db.lock(), &identity.user, &id, revision)?;
-    let shown = public(&app, &app.db.lock(), &identity.user, &pot);
+    let shown = public(&app, &app.db.lock(), &identity.user, &pot)?;
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok(axum::Json(json!({ "pot": shown })))

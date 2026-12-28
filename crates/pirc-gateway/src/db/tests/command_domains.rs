@@ -50,10 +50,11 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
         .filter(|(_, name, _)| !name.starts_with("sqlite_autoindex"))
         .map(|(_, name, _)| name)
         .collect();
-    // The later steps add their own tables and columns.
+    // The later steps add their own objects.
     assert_eq!(
         added,
         [
+            "causal_roots_suspended",
             "pot_session_cleanups_thread",
             "gateway_interaction_answers",
             "obs_notifications",

@@ -690,7 +690,7 @@ fn used(
     ))
 }
 
-fn remaining(cap: Option<i64>, used: i64, reserved: i64) -> Option<i64> {
+pub(super) fn remaining(cap: Option<i64>, used: i64, reserved: i64) -> Option<i64> {
     cap.map(|cap| cap.saturating_sub(used).saturating_sub(reserved).max(0))
 }
 

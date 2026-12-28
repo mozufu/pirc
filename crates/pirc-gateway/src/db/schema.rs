@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1146;
+pub const SCHEMA_VERSION: i64 = 1147;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -116,6 +116,10 @@ pub(super) const SESSION_CLEANUPS: &str = include_str!("../pots/session_cleanups
 /// Schema 1145, without the names of deleted noting pots (pots/deleted_noters.sql).
 pub(super) const SESSION_CLEANUPS_SCHEMA_VERSION: i64 = 1145;
 pub(super) const DELETED_NOTERS: &str = include_str!("../pots/deleted_noters.sql");
+/// Schema 1146, without the index of suspended causal roots
+/// (pots/open_roots_index.sql).
+pub(super) const DELETED_NOTERS_SCHEMA_VERSION: i64 = 1146;
+pub(super) const OPEN_ROOTS_INDEX: &str = include_str!("../pots/open_roots_index.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -175,6 +179,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         HANDOVER_RECEIVER_NAME,
         SESSION_CLEANUPS,
         DELETED_NOTERS,
+        OPEN_ROOTS_INDEX,
     ],
     steps: &[
         Step {
@@ -276,6 +281,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: SESSION_CLEANUPS_SCHEMA_VERSION,
             sql: DELETED_NOTERS,
+        },
+        Step {
+            from: DELETED_NOTERS_SCHEMA_VERSION,
+            sql: OPEN_ROOTS_INDEX,
         },
     ],
 };

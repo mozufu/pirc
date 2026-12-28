@@ -2,6 +2,8 @@
 //! read, update by section with a revision check, pause/resume/archive, and the
 //! owner-wide settings. All queries are owner-scoped.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
@@ -784,73 +786,123 @@ const SELECT: &str = concat!(
   FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id"
 );
 
-fn fill(conn: &Connection, pot: &mut Pot) -> rusqlite::Result<()> {
-    let id = pot.id.clone();
-    let input = &mut pot.input;
-    input.work.responsibilities = conn
-        .prepare("SELECT title,detail FROM pot_responsibilities WHERE pot_id=?1 ORDER BY position")?
-        .query_map([&id], |r| {
-            Ok(Responsibility {
-                title: r.get(0)?,
-                detail: r.get(1)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    input.permissions.observe = conn
-        .prepare("SELECT kind,ref,lead FROM pot_observe_scopes WHERE pot_id=?1 ORDER BY kind,ref")?
-        .query_map([&id], |r| {
-            Ok(Scope {
-                kind: r.get(0)?,
-                r#ref: r.get(1)?,
-                lead: r.get(2)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    let peers = |direction: &str| -> rusqlite::Result<Vec<String>> {
-        conn.prepare(
-            "SELECT peer_pot_id FROM pot_dm_peers WHERE pot_id=?1 AND direction=?2 ORDER BY peer_pot_id",
-        )?
-        .query_map(params![id, direction], |r| r.get(0))?
-        .collect()
+/// The rows of the child tables of `pots`, one statement for each table
+/// however many pots there are. `scope` picks their rows by `pot_id`, with
+/// `key` as `?1`.
+fn fill(conn: &Connection, pots: &mut [Pot], scope: &str, key: &str) -> rusqlite::Result<()> {
+    let at: HashMap<String, usize> = pots
+        .iter()
+        .enumerate()
+        .map(|(index, pot)| (pot.id.clone(), index))
+        .collect();
+    // Each row goes to the pot its first column names.
+    let mut each = |sql: String,
+                    take: &mut dyn FnMut(&mut Pot, &Row) -> rusqlite::Result<()>|
+     -> rusqlite::Result<()> {
+        let mut statement = conn.prepare(&sql)?;
+        let mut rows = statement.query([key])?;
+        while let Some(row) = rows.next()? {
+            if let Some(index) = at.get(&row.get::<_, String>(0)?) {
+                take(&mut pots[*index], row)?;
+            }
+        }
+        Ok(())
     };
-    input.permissions.dm.send_to = peers("send")?;
-    input.permissions.dm.receive_from = peers("receive")?;
-    input.permissions.work_locations = conn
-        .prepare("SELECT workspace_id,access FROM pot_work_locations WHERE pot_id=?1 ORDER BY workspace_id")?
-        .query_map([&id], |r| {
-            Ok(Location {
-                workspace_id: r.get(0)?,
-                access: r.get(1)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    let mut models: Vec<ModelChoice> = conn
-        .prepare("SELECT provider,model FROM pot_models WHERE pot_id=?1 ORDER BY position")?
-        .query_map([&id], |r| {
-            Ok(ModelChoice {
-                provider: r.get(0)?,
-                model: r.get(1)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    if !models.is_empty() {
-        input.models.main = models.remove(0);
-    }
-    input.models.fallbacks = models;
-    input.models.work_models = conn
-        .prepare("SELECT provider,model,mode FROM pot_work_models WHERE pot_id=?1 ORDER BY provider,model")?
-        .query_map([&id], |r| {
-            Ok(WorkModel {
-                provider: r.get(0)?,
-                model: r.get(1)?,
-                mode: r.get(2)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    input.trust.outbound_allowlist = conn
-        .prepare("SELECT entry FROM pot_outbound_allowlist WHERE pot_id=?1 ORDER BY entry")?
-        .query_map([&id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
+    each(
+        format!(
+            "SELECT pot_id,title,detail FROM pot_responsibilities WHERE {scope}
+             ORDER BY pot_id,position"
+        ),
+        &mut |pot, r| {
+            pot.input.work.responsibilities.push(Responsibility {
+                title: r.get(1)?,
+                detail: r.get(2)?,
+            });
+            Ok(())
+        },
+    )?;
+    each(
+        format!(
+            "SELECT pot_id,kind,ref,lead FROM pot_observe_scopes WHERE {scope}
+             ORDER BY pot_id,kind,ref"
+        ),
+        &mut |pot, r| {
+            pot.input.permissions.observe.push(Scope {
+                kind: r.get(1)?,
+                r#ref: r.get(2)?,
+                lead: r.get(3)?,
+            });
+            Ok(())
+        },
+    )?;
+    each(
+        format!(
+            "SELECT pot_id,direction,peer_pot_id FROM pot_dm_peers WHERE {scope}
+             ORDER BY pot_id,direction,peer_pot_id"
+        ),
+        &mut |pot, r| {
+            let dm = &mut pot.input.permissions.dm;
+            match r.get::<_, String>(1)?.as_str() {
+                "send" => dm.send_to.push(r.get(2)?),
+                _ => dm.receive_from.push(r.get(2)?),
+            }
+            Ok(())
+        },
+    )?;
+    each(
+        format!(
+            "SELECT pot_id,workspace_id,access FROM pot_work_locations WHERE {scope}
+             ORDER BY pot_id,workspace_id"
+        ),
+        &mut |pot, r| {
+            pot.input.permissions.work_locations.push(Location {
+                workspace_id: r.get(1)?,
+                access: r.get(2)?,
+            });
+            Ok(())
+        },
+    )?;
+    // The first model of a pot is its main one, the rest its fallbacks.
+    each(
+        format!(
+            "SELECT pot_id,provider,model FROM pot_models WHERE {scope} ORDER BY pot_id,position"
+        ),
+        &mut |pot, r| {
+            let model = ModelChoice {
+                provider: r.get(1)?,
+                model: r.get(2)?,
+            };
+            if pot.input.models.main.provider.is_empty() {
+                pot.input.models.main = model;
+            } else {
+                pot.input.models.fallbacks.push(model);
+            }
+            Ok(())
+        },
+    )?;
+    each(
+        format!(
+            "SELECT pot_id,provider,model,mode FROM pot_work_models WHERE {scope}
+             ORDER BY pot_id,provider,model"
+        ),
+        &mut |pot, r| {
+            pot.input.models.work_models.push(WorkModel {
+                provider: r.get(1)?,
+                model: r.get(2)?,
+                mode: r.get(3)?,
+            });
+            Ok(())
+        },
+    )?;
+    each(
+        format!(
+            "SELECT pot_id,entry FROM pot_outbound_allowlist WHERE {scope} ORDER BY pot_id,entry"
+        ),
+        &mut |pot, r| {
+            pot.input.trust.outbound_allowlist.push(r.get(1)?);
+            Ok(())
+        },
+    )?;
     Ok(())
 }
 
@@ -867,7 +919,7 @@ pub fn read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Pot> {
         )
         .optional()?;
     let (mut pot, _) = found.ok_or_else(not_found)?;
-    fill(conn, &mut pot)?;
+    fill(conn, std::slice::from_mut(&mut pot), "pot_id=?1", id)?;
     Ok(pot)
 }
 
@@ -878,11 +930,13 @@ pub fn list(conn: &Connection, owner: &str) -> ApiResult<Vec<Pot>> {
         ))?
         .query_map([owner], base)?
         .collect::<Result<_, _>>()?;
-    let mut pots = Vec::with_capacity(rows.len());
-    for (mut pot, _) in rows {
-        fill(conn, &mut pot)?;
-        pots.push(pot);
-    }
+    let mut pots: Vec<Pot> = rows.into_iter().map(|(pot, _)| pot).collect();
+    fill(
+        conn,
+        &mut pots,
+        "pot_id IN (SELECT id FROM pots WHERE owner_user=?1)",
+        owner,
+    )?;
     Ok(pots)
 }
 
