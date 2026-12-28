@@ -103,6 +103,12 @@ class _Removal {
     }
   }
 
+  /// Whether the entry is the one [record] stands for. The Gateway keeps one
+  /// entry per endpoint, so the same endpoint is the same entry.
+  bool names(WebPushRecord record) =>
+      (id != null && id == record.id) ||
+      (endpoint != null && endpoint == record.endpoint);
+
   Map<String, Object?> toJson() => {
     'account': account,
     'id': ?id,
@@ -266,6 +272,7 @@ class WebPushController extends Notifier<WebPushState> {
 
   Future<void>? _syncing;
   var _syncAgain = false;
+  Future<void> _last = Future<void>.value();
 
   /// The removals of a shared computer, which keeps nothing.
   var _unsaved = <_Removal>[];
@@ -403,6 +410,21 @@ class WebPushController extends Notifier<WebPushState> {
     if (ref.mounted) ref.invalidate(pushTargetsProvider);
   }
 
+  /// Runs [step] after the one before it, so that only one registration or
+  /// round of removals talks to the Gateway at a time.
+  Future<T> _oneAtATime<T>(Future<T> Function() step) {
+    final result = _last.then((_) => step());
+    _last = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// Takes back an entry the Gateway made for [account] after push ended.
+  /// While this browser still has push on for that account the entry is the
+  /// current one and stays.
+  Future<void> _takeBack(PushApi api, String id, String account) async {
+    if (_saved()?.account != account) await api.remove(id);
+  }
+
   /// Reads the browser again and repairs what differs: another account's
   /// subscription goes, a changed endpoint is sent to the Gateway, and one
   /// the browser dropped or blocked is removed there.
@@ -450,20 +472,21 @@ class WebPushController extends Notifier<WebPushState> {
         await end(anotherAccount: true);
         return;
       }
-      await _repair(connection, record, held, stale);
+      await _oneAtATime(() => _repair(connection, stale));
     }
     if (stale()) return;
-    await _retryRemovals();
+    await _oneAtATime(_retryRemovals);
     await _read();
   }
 
-  Future<void> _repair(
-    Connection connection,
-    WebPushRecord record,
-    WebPushSubscription? held,
-    bool Function() stale,
-  ) async {
+  Future<void> _repair(Connection connection, bool Function() stale) async {
+    if (stale()) return;
     final platform = _platform!;
+    // Read now: the step before this one may have changed both.
+    final record = _saved();
+    final held = await _quietly(platform.subscription);
+    if (stale() || record == null) return;
+    if (record.account != (connection.account ?? '')) return;
     final api = PushApi(connection.api);
     try {
       if (platform.permission == WebPushPermission.denied) {
@@ -505,9 +528,11 @@ class WebPushController extends Notifier<WebPushState> {
       final id = target['id'];
       if (id is! String) return;
       if (stale()) {
-        await api.remove(id);
+        await _takeBack(api, id, record.account);
         return;
       }
+      // Confirmed now: what an earlier try said no longer holds.
+      state = state.copyWith(failure: () => null);
       await _save(
         WebPushRecord(account: record.account, id: id, endpoint: held.endpoint),
       );
@@ -569,6 +594,12 @@ class WebPushController extends Notifier<WebPushState> {
     final api = PushApi(connection.api);
     for (final removal in _removals) {
       if (removal.account != (connection.account ?? '')) continue;
+      // Never the current entry: the same subscription was confirmed again.
+      final current = _saved();
+      if (current != null && removal.names(current)) {
+        await _dropRemoval(removal);
+        continue;
+      }
       try {
         if (removal.id case final id?) {
           await api.remove(id);
@@ -682,13 +713,29 @@ class WebPushController extends Notifier<WebPushState> {
       ),
     );
 
+    return _oneAtATime(
+      () => _confirm(platform, connection, held, before?.id, stale),
+    );
+  }
+
+  /// Sends the new subscription to the Gateway, the last part of turning
+  /// push on; [old] is the entry it replaces.
+  Future<WebPushFailure?> _confirm(
+    WebPushPlatform platform,
+    Connection connection,
+    WebPushSubscription held,
+    String? old,
+    bool Function() stale,
+  ) async {
+    if (stale()) return null;
+    final account = connection.account ?? '';
     final api = PushApi(connection.api);
     try {
       final target = await _register(api, held);
       final id = target['id'];
       if (id is! String) return WebPushFailure.gatewayUnknown;
       if (stale()) {
-        await api.remove(id);
+        await _takeBack(api, id, account);
         return null;
       }
       await _save(
@@ -704,7 +751,6 @@ class WebPushController extends Notifier<WebPushState> {
             endpoint: removal.endpoint,
           ),
       ]);
-      final old = before?.id;
       if (old != null && old != id) {
         await _queueRemoval(_Removal(account: account, id: old));
       }
