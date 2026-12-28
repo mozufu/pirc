@@ -731,6 +731,61 @@ void main() {
     });
   });
 
+  group('keys while an input method composes', () {
+    const composing = TextEditingValue(
+      text: 'ni',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange(start: 0, end: 2),
+    );
+    for (final (name, location, fieldKey) in const [
+      ('pot', '/chat?open=pot:p-butler', ValueKey('thread-composer-field')),
+      ('group', '/chat?open=t-mobile', ValueKey('thread-composer-field')),
+      ('Work', '/work?open=s2', Key('composer-field')),
+      ('new conversation', '/work?open=new', Key('new-conversation-field')),
+    ]) {
+      appTest('Enter is left to the input method: $name', (tester) async {
+        await _withPlatform(TargetPlatform.macOS, () async {
+          await pumpApp(
+            tester,
+            gateway: switch (name) {
+              'pot' => ConversationFixture().install(),
+              'group' => GroupFixture().install(),
+              _ => _WorkSession().gateway,
+            },
+            width: 1300,
+            height: 900,
+            location: location,
+            overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+            reduceMotion: true,
+          );
+          final field = find.byKey(fieldKey);
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          tester.testTextInput.updateEditingValue(composing);
+          await tester.pump();
+          for (final key in const [
+            LogicalKeyboardKey.enter,
+            LogicalKeyboardKey.numpadEnter,
+          ]) {
+            expect(await tester.sendKeyEvent(key), isFalse, reason: '$key');
+          }
+          await tester.pump();
+          expect(tester.widget<TextField>(field).controller!.value, composing);
+          // Without a composition the key is the composer's again.
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(
+              text: 'ni',
+              selection: TextSelection.collapsed(offset: 2),
+            ),
+          );
+          await tester.pump();
+          expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isTrue);
+          await tester.pumpAndSettle();
+        });
+      });
+    }
+  });
+
   group('drafts', () {
     appTest('pot drafts keep text, cursor and selection, not a '
         'composition, and clear when the account changes', (tester) async {

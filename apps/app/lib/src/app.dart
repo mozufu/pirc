@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../l10n/app_localizations.dart';
 import 'cache/other_tabs.dart';
 import 'composer/draft_storage.dart';
+import 'composer/ime_keys.dart';
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
 import 'connection/hints.dart';
@@ -116,20 +117,22 @@ class PircApp extends ConsumerWidget {
         final language = languageOf(Localizations.localeOf(context));
         RenderL10n.language = language;
         final width = MediaQuery.widthOf(context);
-        return _TextScaleMediaQuery(
-          textScale: textScale,
-          child: PircMotionScope(
-            preference: motionPreference,
-            child: PircHapticsScope(
-              enabled: haptics,
-              child: Theme(
-                data: withResponsiveAppBar(Theme.of(context), width),
-                child: WebCjkFontsScope(
-                  child: AppIconSync(
-                    child: _WorkerLanguage(
-                      language: language,
-                      child: PairingSuccessFeedback(
-                        child: ConnectionFrame(child: child!),
+        return ImeKeyGuard(
+          child: _TextScaleMediaQuery(
+            textScale: textScale,
+            child: PircMotionScope(
+              preference: motionPreference,
+              child: PircHapticsScope(
+                enabled: haptics,
+                child: Theme(
+                  data: withResponsiveAppBar(Theme.of(context), width),
+                  child: WebCjkFontsScope(
+                    child: AppIconSync(
+                      child: _WorkerLanguage(
+                        language: language,
+                        child: PairingSuccessFeedback(
+                          child: ConnectionFrame(child: child!),
+                        ),
                       ),
                     ),
                   ),

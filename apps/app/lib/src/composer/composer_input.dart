@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../work/composer/attachments.dart';
+import 'ime_keys.dart';
 
 /// The most lines a composer field grows to before scrolling internally.
 const composerMaxLines = 6;
@@ -222,7 +223,7 @@ class _ComposerFieldState extends State<ComposerField> {
             },
           ),
         },
-        child: field,
+        child: ImeKeyGuard(child: field),
       ),
     );
     // Constrain the transition too: after rotation the previous field height
