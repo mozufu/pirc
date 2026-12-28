@@ -133,7 +133,9 @@ const HEADERS: [&str; 6] = [
 pub fn neutralize_headers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (index, c) in text.char_indices() {
-        if c == '[' && starts_header(&text[index + 1..]) {
+        // A header escaped before stays as it is, so that text which is
+        // neutralized again still compares equal to itself.
+        if c == '[' && !out.ends_with('\\') && starts_header(&text[index + 1..]) {
             out.push('\\');
         }
         out.push(c);

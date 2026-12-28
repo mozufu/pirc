@@ -61,12 +61,14 @@ impl State {
             &mut self.next_steps,
         ] {
             for f in group {
-                f.text = crate::features::memory::text::neutralize_headers(
-                    &crate::redact::redact_secrets(&f.text),
-                );
+                f.text = as_recorded(&f.text);
             }
         }
     }
+}
+/// Text as a handoff records it: secrets out, block headers escaped.
+fn as_recorded(text: &str) -> String {
+    crate::features::memory::text::neutralize_headers(&crate::redact::redact_secrets(text))
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -502,9 +504,7 @@ fn sources_with_groups(
                 entry_id: e.id.clone(),
                 role,
                 timestamp: e.timestamp,
-                text: crate::features::memory::text::neutralize_headers(
-                    &crate::redact::redact_secrets(&text),
-                ),
+                text: as_recorded(&text),
                 derived,
             })
         })
@@ -523,6 +523,15 @@ pub struct Output {
     pub state: State,
     #[serde(default)]
     pub resolved_constraints: Vec<Resolution>,
+}
+impl Output {
+    pub fn neutralize(&mut self) {
+        self.state.neutralize();
+        for change in &mut self.resolved_constraints {
+            change.text = as_recorded(&change.text);
+            change.quote = as_recorded(&change.quote);
+        }
+    }
 }
 pub struct Validation<'a> {
     pub previous: Option<&'a State>,
@@ -598,7 +607,7 @@ pub fn validate_state(next: &State, context: Validation<'_>) -> Result<(), Strin
             || !range.contains(&i)
             || i <= *at
             || change.quote.trim().is_empty()
-            || !original.contains(&change.quote)
+            || !as_recorded(&original).contains(&change.quote)
             || !next
                 .decisions
                 .iter()

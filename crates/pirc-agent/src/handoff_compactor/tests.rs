@@ -21,6 +21,8 @@ enum Action {
     SwitchTimeout,
     Abort,
     LateOperation,
+    /// The reply to the `n`th request, from its packet.
+    Script(fn(usize, &Value) -> Value),
 }
 struct Model {
     action: Cell<Action>,
@@ -92,7 +94,11 @@ impl StreamFn for Model {
                         }],
                     });
                 }
-                json!({"state":state,"resolvedConstraints":[]}).to_string()
+                if let Action::Script(script) = self.action.get() {
+                    script(self.calls.get(), &payload).to_string()
+                } else {
+                    json!({"state":state,"resolvedConstraints":[]}).to_string()
+                }
             };
             answer.content = vec![AssistantContent::Text {
                 text,
@@ -789,4 +795,132 @@ async fn a_late_operation_during_inference_rejects_the_cut_before_commit_and_rec
     assert!(branch[..cut].iter().any(|e| e.id == late));
     let reopened = SessionStore::open(dir.path().join("session"), "/").unwrap();
     assert_eq!(reopened.context_entries(), agent.context_entries());
+}
+
+/// The reference of the packet's `n`th source page.
+fn page_ref(packet: &Value, n: usize) -> Value {
+    let page = &packet["sources"][n];
+    json!({"sessionId": page["sessionId"], "entryId": page["entryId"]})
+}
+
+/// The packet's state so far, or an empty one.
+fn base_state(packet: &Value) -> Value {
+    if packet["base"]["state"].is_object() {
+        packet["base"]["state"].clone()
+    } else {
+        json!({"goal": [], "activeConstraints": [], "progress": [], "decisions": [],
+            "openQuestions": [], "nextSteps": []})
+    }
+}
+
+fn say(agent: &Agent, text: String) {
+    agent
+        .append_entry(EntryData::Message(Message::User {
+            content: UserContent::Text(text),
+            timestamp: 1,
+        }))
+        .unwrap();
+}
+
+/// The first line of a page's text, as the model reads it.
+fn first_line(packet: &Value, n: usize) -> String {
+    let text = packet["sources"][n]["text"].as_str().unwrap();
+    text.lines().next().unwrap().to_owned()
+}
+
+/// Longer than half a request, so that each takes a request of its own.
+fn page_of(first: &str) -> String {
+    format!("{first}\n{}", "filler text ".repeat(1200))
+}
+
+async fn compact(agent: &Rc<Agent>) -> CompactionResult {
+    run(
+        agent,
+        CompactionReason::Manual,
+        &AbortSignal::never(),
+        None,
+        &settings(agent),
+    )
+    .await
+    .unwrap()
+}
+
+/// Keeps the established constraints as they are; the first time, takes the
+/// first line of the first page for one.
+fn keep_constraints(_: usize, packet: &Value) -> Value {
+    let mut state = base_state(packet);
+    if state["activeConstraints"] == json!([]) {
+        state["activeConstraints"] =
+            json!([{"text": first_line(packet, 0), "sources": [page_ref(packet, 0)]}]);
+    }
+    state["goal"] = json!([{"text": "Carry on.", "sources": [page_ref(packet, 0)]}]);
+    json!({"state": state, "resolvedConstraints": []})
+}
+
+#[tokio::test]
+async fn a_limit_that_names_a_label_survives_every_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, _model) = make(dir.path(), Action::Script(keep_constraints), json!({}));
+    say(&agent, page_of("Never edit a [user] or [custom] line."));
+    say(&agent, "Continue".into());
+    assert!(compact(&agent).await.ok);
+    say(&agent, page_of("More work."));
+    say(&agent, "Go on".into());
+    let second = compact(&agent).await;
+    assert!(second.ok, "{:?}", second.error);
+    let summary = second.summary.unwrap();
+    assert!(
+        summary.contains("Never edit a \\[user] or \\[custom] line."),
+        "{summary}"
+    );
+}
+
+/// The user's limit, then its withdrawal, then a new one that replaces the
+/// permission, each on a page of its own.
+fn changes_a_limit(call: usize, packet: &Value) -> Value {
+    let mut state = base_state(packet);
+    let line = first_line(packet, 0);
+    let fact = json!({"text": line, "sources": [page_ref(packet, 0)]});
+    let mut resolved = json!([]);
+    state["goal"] = json!([{"text": "Carry on.", "sources": [page_ref(packet, 0)]}]);
+    match call {
+        1 => state["activeConstraints"] = json!([fact]),
+        2 => {
+            let old = state["activeConstraints"][0]["text"].clone();
+            state["activeConstraints"] = json!([]);
+            state["decisions"] = json!([fact]);
+            resolved = json!([{"text": old, "source": page_ref(packet, 0), "quote": line}]);
+        }
+        3 => {
+            state["activeConstraints"] = json!([fact]);
+            state["decisions"] = json!([]);
+        }
+        _ => {}
+    }
+    json!({"state": state, "resolvedConstraints": resolved})
+}
+
+#[tokio::test]
+async fn a_changed_limit_counts_in_its_latest_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, model) = make(dir.path(), Action::Script(changes_a_limit), json!({}));
+    say(&agent, page_of("Do not deploy [custom] builds."));
+    say(
+        &agent,
+        page_of("You may deploy [custom] builds to staging."),
+    );
+    say(&agent, page_of("Do not deploy to staging after all."));
+    say(&agent, "Continue".into());
+    let result = compact(&agent).await;
+    assert!(result.ok, "{:?}", result.error);
+    assert!(model.calls.get() >= 3);
+    let summary = result.summary.unwrap();
+    assert!(
+        summary.contains("Do not deploy to staging after all."),
+        "{summary}"
+    );
+    assert!(
+        !summary.contains("Do not deploy \\[custom] builds."),
+        "{summary}"
+    );
 }

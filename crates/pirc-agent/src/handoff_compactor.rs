@@ -322,7 +322,7 @@ async fn build_snapshot(
             .collect::<String>();
         let mut output: Output =
             serde_json::from_str(text.trim()).map_err(|_| "handoff_invalid_output")?;
-        output.state.neutralize();
+        output.neutralize();
         let allowed: HashSet<_> = inherited
             .iter()
             .cloned()
@@ -365,6 +365,19 @@ async fn build_snapshot(
                 legacy: state.is_none() && previous.is_some(),
             },
         )?;
+        // An accepted change is settled: the latest form counts, and a later
+        // page need not prove the change again.
+        resolutions.retain(|text, _| {
+            let kept = output
+                .state
+                .active_constraints
+                .iter()
+                .any(|f| &f.text == text);
+            if !kept {
+                constraints.remove(text);
+            }
+            kept
+        });
         for fact in &output.state.active_constraints {
             if fact.sources.iter().all(|r| complete.contains(r)) {
                 let at = established(fact)
