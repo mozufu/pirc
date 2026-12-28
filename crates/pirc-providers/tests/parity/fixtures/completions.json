@@ -6183,7 +6183,9 @@
             "type": "toolCall",
             "id": "c0",
             "name": "read",
-            "arguments": {}
+            "arguments": {
+              "__invalid_json": "{\"path\":\"a\\qb\", \"n\": [1, 2"
+            }
           }
         },
         {
@@ -6193,9 +6195,11 @@
             "type": "toolCall",
             "id": "c1",
             "name": "read",
-            "arguments": [
-              1
-            ]
+            "arguments": {
+              "value": [
+                1
+              ]
+            }
           }
         },
         {
@@ -6206,7 +6210,7 @@
             "id": "c2",
             "name": "write",
             "arguments": {
-              "a": true
+              "__invalid_json": "{\"a\":tru"
             }
           }
         }
@@ -6222,22 +6226,26 @@
             "type": "toolCall",
             "id": "c0",
             "name": "read",
-            "arguments": {}
+            "arguments": {
+              "__invalid_json": "{\"path\":\"a\\qb\", \"n\": [1, 2"
+            }
           },
           {
             "type": "toolCall",
             "id": "c1",
             "name": "read",
-            "arguments": [
-              1
-            ]
+            "arguments": {
+              "value": [
+                1
+              ]
+            }
           },
           {
             "type": "toolCall",
             "id": "c2",
             "name": "write",
             "arguments": {
-              "a": true
+              "__invalid_json": "{\"a\":tru"
             }
           }
         ],

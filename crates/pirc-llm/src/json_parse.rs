@@ -184,6 +184,35 @@ mod repair {
         })
     }
 
+    /// The arguments of a finished tool call. Text that is not complete JSON
+    /// is not completed by guessing: it becomes `__invalid_json`, the mark
+    /// for which the agent runs nothing and asks for the call again.
+    pub fn final_tool_arguments(raw: &str) -> Map<String, Value> {
+        if crate::js::trim(raw).is_empty() {
+            return Map::new();
+        }
+        let (key, value) = match parse_json_with_repair(raw) {
+            Ok(Value::Object(object)) => return object,
+            Ok(Value::Null) => return Map::new(),
+            Ok(value) => ("value", value),
+            Err(()) => ("__invalid_json", Value::String(raw.to_owned())),
+        };
+        Map::from_iter([(key.to_owned(), value)])
+    }
+
+    /// Whether the partial arguments shown while streaming are parsed again
+    /// after `added` bytes made them `length` long: each time while short,
+    /// then at steps that grow with them, so that all the parsing stays
+    /// linear in the length.
+    pub fn preview_due(length: usize, added: usize) -> bool {
+        const ALWAYS: usize = 4096;
+        if length <= ALWAYS {
+            return true;
+        }
+        let step = (length / 16).next_power_of_two();
+        length / step != length.saturating_sub(added) / step
+    }
+
     /// Parse possibly incomplete JSON; `{}` when nothing can be recovered
     /// (`parseStreamingJson`).
     pub fn parse_streaming_json(partial: &str) -> Value {
@@ -464,6 +493,33 @@ mod tests {
             parse_streaming_json(r#"{"path":"a\qb", "n": [1, 2"#),
             json!({})
         );
+    }
+
+    #[test]
+    fn finished_arguments_are_never_completed_by_guessing() {
+        let marked = |raw: &str| json!({ "__invalid_json": raw });
+        for raw in [r#"{"path":"a","content":"half"#, r#"{"a":tru"#, r#"{"a":1"#] {
+            assert_eq!(Value::Object(final_tool_arguments(raw)), marked(raw));
+        }
+        for (raw, arguments) in [
+            ("", json!({})),
+            ("null", json!({})),
+            ("{\"a\":\"x\ty\"}", json!({ "a": "x\ty" })),
+            ("[1]", json!({ "value": [1] })),
+        ] {
+            assert_eq!(Value::Object(final_tool_arguments(raw)), arguments);
+        }
+    }
+
+    #[test]
+    fn long_arguments_are_parsed_again_a_bounded_number_of_times() {
+        let mut parsed = 0usize;
+        for chunk in 1..=(1 << 20) / 8 {
+            if preview_due(chunk * 8, 8) {
+                parsed += chunk * 8;
+            }
+        }
+        assert!(parsed < 40 << 20, "{parsed}");
     }
 
     #[test]

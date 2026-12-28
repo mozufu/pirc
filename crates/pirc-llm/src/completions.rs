@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::errors::pi_response_failure;
 use crate::http::{Headers, opencode_headers};
 use crate::js::{self, get, non_empty_str, present, truthy};
-use crate::json_parse::parse_streaming_json;
+use crate::json_parse::{final_tool_arguments, parse_streaming_json, preview_due};
 use crate::pi::{
     NO_KEY, PiMessage, PiModel, api_name, has_images, history_message, pi_api, reasoning_effort,
     transform_messages,
@@ -1312,7 +1312,9 @@ impl PiRun {
         if let Some(arguments_delta) = &arguments_delta {
             scratch.partial_args.push_str(arguments_delta);
         }
-        let parsed = wire_arguments(parse_streaming_json(&scratch.partial_args));
+        let added = arguments_delta.as_ref().map_or(0, String::len);
+        let parsed = preview_due(scratch.partial_args.len(), added)
+            .then(|| wire_arguments(parse_streaming_json(&scratch.partial_args)));
         if let AssistantContent::ToolCall {
             id: block_id,
             name,
@@ -1330,7 +1332,9 @@ impl PiRun {
             {
                 *name = js::to_js_string(new_name);
             }
-            *arguments = parsed;
+            if let Some(parsed) = parsed {
+                *arguments = parsed;
+            }
         }
         pending.push(Pending::ToolDelta(
             index,
@@ -1383,7 +1387,7 @@ impl PiRun {
         for index in 0..self.out.content.len() {
             let content_index = content_index(index);
             if let Some(scratch) = self.scratch[index].as_mut() {
-                let parsed = wire_arguments(parse_streaming_json(&scratch.partial_args));
+                let parsed = final_tool_arguments(&scratch.partial_args);
                 if let AssistantContent::ToolCall { arguments, .. } = &mut self.out.content[index] {
                     *arguments = parsed;
                 }

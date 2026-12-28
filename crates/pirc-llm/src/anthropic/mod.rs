@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use crate::errors::pi_response_failure;
 use crate::http::opencode_headers;
 use crate::js::{self, get, present, truthy};
-use crate::json_parse::{parse_streaming_json, repair_json};
+use crate::json_parse::{final_tool_arguments, parse_streaming_json, preview_due, repair_json};
 use crate::pi::{NO_KEY, PiMessage, PiModel, api_name, history_message, pi_api, reasoning_effort};
 use crate::stream::{Cancelled, Emitter, assistant, content_index};
 
@@ -389,6 +389,14 @@ impl AnthropicRun {
                 "Anthropic stream ended before message_stop",
             ));
         }
+        // A call whose block was never closed has only what arrived.
+        for (scratch, part) in self.scratch.iter_mut().zip(&mut self.out.content) {
+            if let AssistantContent::ToolCall { arguments, .. } = part
+                && let Some(partial) = scratch.state.partial().take()
+            {
+                *arguments = final_tool_arguments(&partial);
+            }
+        }
         if matches!(
             self.out.stop_reason,
             StopReason::Aborted | StopReason::Error
@@ -587,7 +595,9 @@ impl AnthropicRun {
                                 .partial()
                                 .get_or_insert_with(String::new);
                             partial.push_str(&delta);
-                            *arguments = wire_arguments(parse_streaming_json(partial));
+                            if preview_due(partial.len(), delta.len()) {
+                                *arguments = wire_arguments(parse_streaming_json(partial));
+                            }
                             self.emit(
                                 AssistantDelta::ToolcallDelta {
                                     content_index,
@@ -626,9 +636,8 @@ impl AnthropicRun {
                     call @ AssistantContent::ToolCall { .. } => {
                         let partial = self.scratch[position].state.partial().take();
                         if let AssistantContent::ToolCall { arguments, .. } = call {
-                            *arguments = wire_arguments(parse_streaming_json(
-                                partial.as_deref().unwrap_or_default(),
-                            ));
+                            *arguments =
+                                final_tool_arguments(partial.as_deref().unwrap_or_default());
                         }
                         AssistantDelta::ToolcallEnd {
                             content_index,

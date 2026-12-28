@@ -612,9 +612,11 @@
             "type": "toolCall",
             "id": "c_b|fc_b",
             "name": "write",
-            "arguments": [
-              1
-            ]
+            "arguments": {
+              "value": [
+                1
+              ]
+            }
           }
         },
         {
@@ -642,7 +644,9 @@
             "type": "toolCall",
             "id": "c_d|fc_d",
             "name": "ls",
-            "arguments": {}
+            "arguments": {
+              "__invalid_json": "{\"x\":"
+            }
           }
         }
       ],
@@ -670,15 +674,19 @@
             "type": "toolCall",
             "id": "c_b|fc_b",
             "name": "write",
-            "arguments": [
-              1
-            ]
+            "arguments": {
+              "value": [
+                1
+              ]
+            }
           },
           {
             "type": "toolCall",
             "id": "c_d|fc_d",
             "name": "ls",
-            "arguments": {}
+            "arguments": {
+              "__invalid_json": "{\"x\":"
+            }
           }
         ],
         "usage": {

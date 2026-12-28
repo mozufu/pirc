@@ -2964,3 +2964,37 @@ async fn a_fallback_keeps_manual_and_recorded_model_choices() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_call_with_incomplete_arguments_runs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    std::fs::write(workspace.join("kept"), "all of it").unwrap();
+    let agent = mode_agent(
+        &workspace,
+        pirc_protocol::mode::default_work(),
+        json!({}),
+        None,
+    );
+    let mut arguments = Map::new();
+    arguments.insert(
+        "__invalid_json".into(),
+        json!(r#"{"path":"kept","content":"al"#),
+    );
+    let result = agent
+        .invoke_model_tool(
+            "1",
+            "write",
+            arguments,
+            &AbortSignal::never(),
+            Rc::new(|_| {}),
+        )
+        .await;
+    assert!(result.is_error);
+    let text = crate::tools::testing::text_of(&result);
+    assert!(text.starts_with("Incomplete arguments for write"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("kept")).unwrap(),
+        "all of it"
+    );
+}

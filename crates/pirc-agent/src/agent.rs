@@ -3917,7 +3917,10 @@ impl Agent {
             let (shown, _) = slice16(&shown, 500);
             return fail(
                 OperationStage::Invalid,
-                format!("Invalid JSON arguments for {name}: {shown}"),
+                format!(
+                    "Incomplete arguments for {name}: they are not complete JSON, so nothing was \
+                     run. Make the call again with all of its arguments. Received: {shown}"
+                ),
             );
         }
         let invalid = |args: &Map<String, Value>, what: &str| {

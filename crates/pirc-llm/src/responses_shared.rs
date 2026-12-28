@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::errors::{pi_failure, pi_response_failure};
 use crate::http::opencode_headers;
 use crate::js::{self, get, truthy};
-use crate::json_parse::parse_streaming_json;
+use crate::json_parse::{final_tool_arguments, parse_streaming_json, preview_due};
 use crate::pi::{
     NO_KEY, PiMessage, PiModel, Source, api_name, history_message, pi_api, transform_messages,
 };
@@ -402,10 +402,10 @@ fn call_id(item: Option<&Value>) -> String {
     )
 }
 
-/// `parseStreamingJson` of a property value that should be a string.
+/// The finished arguments in a property value that should be a string.
 fn parse_arguments(value: &Value) -> Result<Value, String> {
     match value {
-        Value::String(text) => Ok(parse_streaming_json(text)),
+        Value::String(text) => Ok(Value::Object(final_tool_arguments(text))),
         _ if !truthy(Some(value)) => Ok(json!({})),
         _ => Err(TYPE_ERROR.to_owned()),
     }
@@ -501,6 +501,21 @@ impl Processor {
         }
     }
 
+    /// Finish a call whose item was never reported done, from what arrived.
+    fn settle_call(&mut self, out: &mut AssistantMessage) {
+        let raw = self.active.partial_json();
+        if raw.is_empty() {
+            return;
+        }
+        let arguments = final_tool_arguments(raw);
+        if let Some(AssistantContent::ToolCall {
+            arguments: shown, ..
+        }) = self.block(out)
+        {
+            *shown = arguments;
+        }
+    }
+
     fn block<'a>(&self, out: &'a mut AssistantMessage) -> Option<&'a mut AssistantContent> {
         self.active
             .block_index()
@@ -531,6 +546,7 @@ impl Processor {
                 out.response_id = id.filter(|id| !id.is_null()).map(js::to_js_string);
             }
             "response.output_item.added" => {
+                self.settle_call(out);
                 let item = get(event_ref, "item");
                 let item_type = member(item, "type")?.and_then(Value::as_str);
                 let item = item.cloned().unwrap_or_default();
@@ -700,9 +716,12 @@ impl Processor {
                         return Ok(None);
                     };
                     partial_json.push_str(&delta);
-                    let parsed = wire_arguments(parse_streaming_json(partial_json));
-                    if let Some(AssistantContent::ToolCall { arguments, .. }) = self.block(out) {
-                        *arguments = parsed;
+                    if preview_due(partial_json.len(), delta.len()) {
+                        let parsed = wire_arguments(parse_streaming_json(partial_json));
+                        if let Some(AssistantContent::ToolCall { arguments, .. }) = self.block(out)
+                        {
+                            *arguments = parsed;
+                        }
                     }
                     return Ok(Some(AssistantDelta::ToolcallDelta {
                         content_index: Self::last_index(out),
@@ -745,6 +764,7 @@ impl Processor {
             }
             "response.output_item.done" => return self.item_done(out, get(event_ref, "item")),
             "response.completed" | "response.incomplete" => {
+                self.settle_call(out);
                 let response = get(event_ref, "response");
                 if let Some(id) = get(response, "id").filter(|id| truthy(Some(id))) {
                     out.response_id = Some(js::to_js_string(id));
@@ -870,7 +890,7 @@ impl Processor {
             (Some("function_call"), current) => {
                 let is_call = matches!(current, Some(AssistantContent::ToolCall { .. }));
                 let args = if is_call && !self.active.partial_json().is_empty() {
-                    parse_streaming_json(self.active.partial_json())
+                    Value::Object(final_tool_arguments(self.active.partial_json()))
                 } else {
                     let fallback = json!("{}");
                     parse_arguments(or(get(item, "arguments"), &fallback))?

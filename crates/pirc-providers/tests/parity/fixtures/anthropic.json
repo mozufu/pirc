@@ -15742,7 +15742,9 @@
             "type": "toolCall",
             "id": "toolu_0",
             "name": "read",
-            "arguments": {}
+            "arguments": {
+              "__invalid_json": "{\"path\":\"a\\qb\", \"n\": [1, 2"
+            }
           }
         },
         {
@@ -15763,9 +15765,11 @@
             "type": "toolCall",
             "id": "toolu_1",
             "name": "read",
-            "arguments": [
-              1
-            ]
+            "arguments": {
+              "value": [
+                1
+              ]
+            }
           }
         },
         {
@@ -15787,7 +15791,7 @@
             "id": "toolu_2",
             "name": "write",
             "arguments": {
-              "a": true
+              "__invalid_json": "{\"a\":tru"
             }
           }
         },
@@ -15820,22 +15824,26 @@
             "type": "toolCall",
             "id": "toolu_0",
             "name": "read",
-            "arguments": {}
+            "arguments": {
+              "__invalid_json": "{\"path\":\"a\\qb\", \"n\": [1, 2"
+            }
           },
           {
             "type": "toolCall",
             "id": "toolu_1",
             "name": "read",
-            "arguments": [
-              1
-            ]
+            "arguments": {
+              "value": [
+                1
+              ]
+            }
           },
           {
             "type": "toolCall",
             "id": "toolu_2",
             "name": "write",
             "arguments": {
-              "a": true
+              "__invalid_json": "{\"a\":tru"
             }
           },
           {

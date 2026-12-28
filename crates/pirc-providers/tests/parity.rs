@@ -3,6 +3,12 @@
 //! the Rust port: same HTTP requests, same deltas, same final message.
 //!
 //! `PARITY_GROUP=<group>` and `PARITY_SCENARIO=<name>` narrow a run.
+//!
+//! Changed on purpose in the recordings: a finished tool call whose arguments
+//! are not complete JSON is marked `__invalid_json` instead of completed by
+//! guessing, and complete arguments that are no object arrive as `value`
+//! (`malformed_tool_args`, `pi_malformed_tool_args`, `resp_tool_args`), as
+//! the native routes always did.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
