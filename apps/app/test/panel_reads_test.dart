@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/work/panels/panel_common.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
@@ -157,5 +160,26 @@ void main() {
       find.textContaining('Only the newest 1 commits are shown'),
       findsOneWidget,
     );
+  });
+
+  appTest('a large difference builds only the lines in view', (tester) async {
+    final lines = [for (var i = 0; i < 24000; i++) '+line $i'];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PircTheme.of(Brightness.light),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: DiffView(
+            parts: [(heading: null, diff: lines.join('\n'), truncated: false)],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('+line 0'), findsOneWidget);
+    expect(find.byType(Text).evaluate().length, lessThan(200));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
+    await tester.pumpAndSettle();
+    expect(find.byType(Text).evaluate().length, lessThan(200));
   });
 }

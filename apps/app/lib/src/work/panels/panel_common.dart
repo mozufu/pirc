@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -285,7 +287,8 @@ Map<String, Object?>? leaseBody(WidgetRef ref, String sessionId) {
 /// One difference of a [DiffView].
 typedef DiffPart = ({String? heading, String diff, bool truncated});
 
-/// Unified diffs, one line per row, added and removed lines marked.
+/// Unified diffs, one line per row, added and removed lines marked. Lines
+/// are built as they are scrolled to; long ones scroll sideways together.
 class DiffView extends StatelessWidget {
   const DiffView({super.key, required this.parts, this.message});
   final List<DiffPart> parts;
@@ -298,48 +301,98 @@ class DiffView extends StatelessWidget {
     final colors = PircColorTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final base = PircType.monoCode.style(color: colors['code.text']);
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        if (message != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: SelectableText(message!),
+    final split = [for (final part in parts) part.diff.split('\n')];
+    var columns = 0;
+    for (final lines in split) {
+      for (final line in lines) {
+        columns = math.max(columns, _columns(line));
+      }
+    }
+    final cell = TextPainter(
+      text: TextSpan(text: 'M', style: base),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final widest = cell.width * (columns + 1) + 24;
+    cell.dispose();
+
+    Widget line(String line) => Container(
+      color: line.startsWith('+') && !line.startsWith('+++')
+          ? colors['status.success'].withValues(alpha: 0.12)
+          : line.startsWith('-') && !line.startsWith('---')
+          ? colors['status.danger'].withValues(alpha: 0.12)
+          : null,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Text(
+        line.isEmpty ? ' ' : line,
+        softWrap: false,
+        style: line.startsWith('@@')
+            ? base.copyWith(color: colors['accent.default'])
+            : base,
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Text that wraps stays as wide as the panel.
+        Widget wrapped(Widget child) => SliverToBoxAdapter(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: child,
+              ),
+            ),
           ),
-        for (final part in parts) ...[
-          if (part.heading != null)
-            Text(part.heading!, style: Theme.of(context).textTheme.labelMedium),
-          SingleChildScrollView(
+        );
+        return SelectionArea(
+          child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: SelectionArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final line in part.diff.split('\n'))
-                    Container(
-                      color: line.startsWith('+') && !line.startsWith('+++')
-                          ? colors['status.success'].withValues(alpha: 0.12)
-                          : line.startsWith('-') && !line.startsWith('---')
-                          ? colors['status.danger'].withValues(alpha: 0.12)
-                          : null,
-                      child: Text(
-                        line.isEmpty ? ' ' : line,
-                        style: line.startsWith('@@')
-                            ? base.copyWith(color: colors['accent.default'])
-                            : base,
+            child: SizedBox(
+              width: math.max(widest, constraints.maxWidth),
+              height: constraints.maxHeight,
+              child: CustomScrollView(
+                slivers: [
+                  const SliverPadding(padding: EdgeInsets.only(top: 12)),
+                  if (message != null) wrapped(SelectableText(message!)),
+                  for (final (i, part) in parts.indexed) ...[
+                    if (part.heading != null)
+                      wrapped(
+                        Text(
+                          part.heading!,
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
                       ),
+                    SliverPrototypeExtentList.builder(
+                      prototypeItem: line('M'),
+                      itemCount: split[i].length,
+                      itemBuilder: (context, row) => line(split[i][row]),
                     ),
+                    if (part.truncated) wrapped(Text(l10n.gitDiffTruncated)),
+                  ],
+                  const SliverPadding(padding: EdgeInsets.only(bottom: 12)),
                 ],
               ),
             ),
           ),
-          if (part.truncated)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(l10n.gitDiffTruncated),
-            ),
-        ],
-      ],
+        );
+      },
     );
   }
+}
+
+/// The monospace cells [line] takes, at least: a tab up to eight and an
+/// East Asian character two.
+int _columns(String line) {
+  var columns = 0;
+  for (final unit in line.codeUnits) {
+    columns += unit == 0x09
+        ? 8
+        : unit >= 0x1100
+        ? 2
+        : 1;
+  }
+  return columns;
 }
