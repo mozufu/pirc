@@ -100,7 +100,11 @@ class AccessCard extends ConsumerWidget {
               ),
               const SizedBox(height: PircSpacing.stackXs),
               Text(reason, style: text.bodySmall),
-              if (waiting && access.address != null) ...[
+              if (waiting && access.retrying)
+                Text(l10n.accessRetrying, style: text.bodySmall),
+              if (mine && access.phase == AccessPhase.lost)
+                Text(l10n.accessLost, style: text.bodySmall),
+              if (waiting && !access.retrying && access.address != null) ...[
                 const SizedBox(height: PircSpacing.stackMd),
                 Text(l10n.accessOpenInBrowser, style: text.bodySmall),
                 const SizedBox(height: PircSpacing.stackXs),
@@ -139,13 +143,14 @@ class AccessCard extends ConsumerWidget {
                   runSpacing: PircSpacing.stackSm,
                   children: [
                     if (waiting) ...[
-                      OutlinedButton.icon(
-                        onPressed: () => Clipboard.setData(
-                          ClipboardData(text: access.address.toString()),
+                      if (!access.retrying)
+                        OutlinedButton.icon(
+                          onPressed: () => Clipboard.setData(
+                            ClipboardData(text: access.address.toString()),
+                          ),
+                          icon: const Icon(LucideIcons.copy, size: 16),
+                          label: Text(l10n.copy),
                         ),
-                        icon: const Icon(LucideIcons.copy, size: 16),
-                        label: Text(l10n.copy),
-                      ),
                       TextButton(
                         onPressed: actions.cancel,
                         child: Text(l10n.cancel),

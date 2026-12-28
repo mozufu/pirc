@@ -1252,6 +1252,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accessExpired => '請求或存取權已過期。';
 
   @override
+  String get accessRetrying => '已核准。App 還沒拿到存取權，正在重試。';
+
+  @override
+  String get accessLost => '請求已核准，但存取權沒有送到 App。請重新請求存取。';
+
+  @override
   String get accessAsk => '請求存取';
 
   @override

@@ -393,6 +393,8 @@
   "accessRequestExpires": "請求在 {time} 過期。",
   "accessDenied": "請求被拒絕。",
   "accessExpired": "請求或存取權已過期。",
+  "accessRetrying": "已核准。App 還沒拿到存取權，正在重試。",
+  "accessLost": "請求已核准，但存取權沒有送到 App。請重新請求存取。",
   "accessAsk": "請求存取",
   "settingsDevices": "裝置與主機",
   "chatNodeTitle": "聊天節點",

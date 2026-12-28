@@ -1316,6 +1316,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accessExpired => 'The request or the access expired.';
 
   @override
+  String get accessRetrying =>
+      'Approved. The app has not received the access yet and is trying again.';
+
+  @override
+  String get accessLost =>
+      'The request was approved, but the access did not reach the app. Ask for access again.';
+
+  @override
   String get accessAsk => 'Ask for access';
 
   @override

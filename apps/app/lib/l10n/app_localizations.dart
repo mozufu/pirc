@@ -2318,6 +2318,18 @@ abstract class AppLocalizations {
   /// **'The request or the access expired.'**
   String get accessExpired;
 
+  /// No description provided for @accessRetrying.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved. The app has not received the access yet and is trying again.'**
+  String get accessRetrying;
+
+  /// No description provided for @accessLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The request was approved, but the access did not reach the app. Ask for access again.'**
+  String get accessLost;
+
   /// No description provided for @accessAsk.
   ///
   /// In en, this message translates to:

@@ -13,7 +13,18 @@ import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../format.dart';
 
-enum AccessPhase { none, requesting, waiting, granted, denied, expired, failed }
+enum AccessPhase {
+  none,
+  requesting,
+  waiting,
+  granted,
+  denied,
+  expired,
+
+  /// Approved and claimed, but the grant never reached the app.
+  lost,
+  failed,
+}
 
 @immutable
 class AccessState {
@@ -24,6 +35,7 @@ class AccessState {
     this.capabilities = const [],
     this.expiresAt,
     this.error,
+    this.retrying = false,
     this.browser = false,
   });
 
@@ -43,7 +55,20 @@ class AccessState {
   /// When the grant (or the request) expires, local time.
   final DateTime? expiresAt;
   final ShownError? error;
+
+  /// [AccessPhase.waiting] after the approval: collecting the grant failed
+  /// and is tried again.
+  final bool retrying;
   final bool browser;
+
+  AccessState _trying() => AccessState(
+    phase: phase,
+    request: request,
+    address: address,
+    capabilities: capabilities,
+    expiresAt: expiresAt,
+    retrying: true,
+  );
 
   bool covers(String capability) =>
       browser ||
@@ -175,6 +200,9 @@ class ManagementAccess extends Notifier<AccessState> {
   /// The turn whose request is being read; null while none is.
   int? _checking;
 
+  /// The turn whose request was seen approved.
+  int? _approved;
+
   Future<void> _check() async {
     final api = ref.read(apiProvider);
     final request = state.request;
@@ -192,35 +220,56 @@ class ManagementAccess extends Notifier<AccessState> {
       if (!ref.mounted || turn != _turn) return;
       switch (current.status) {
         case 'approved':
-          _poll?.cancel();
+          _approved = turn;
           final grant = await ManagementApi(api).claim(request.id, verifier);
           if (!ref.mounted || turn != _turn) return;
-          _verifier = null;
-          ref.read(managementGrantProvider.notifier).set(grant.token);
-          final expires = _local(grant.expiresAt, grant.serverNow);
-          state = AccessState(
-            phase: AccessPhase.granted,
-            capabilities: grant.capabilities,
-            expiresAt: expires,
-          );
-          _expiry?.cancel();
-          _expiry = Timer(
-            expires.difference(ref.read(clockProvider)()),
-            _expire,
-          );
+          _granted(grant);
         case 'denied':
           _end(AccessPhase.denied);
-        case 'expired' || 'revoked' || 'claimed' || 'used':
+        case 'claimed':
+          // Only this app can claim it: the answer to the claim got lost.
+          // The grant nobody holds is ended.
+          _end(AccessPhase.lost);
+          unawaited(_withdraw(api, request.id));
+        case 'expired' || 'revoked' || 'used':
           _end(AccessPhase.expired);
       }
     } on ApiError catch (error) {
-      if (ref.mounted && turn == _turn && error.status == 404) {
+      if (!ref.mounted || turn != _turn) return;
+      if (error.status == 404) {
         _end(AccessPhase.expired);
+      } else {
+        _later(turn);
       }
     } on PircException {
-      // Try again on the next tick.
+      if (ref.mounted && turn == _turn) _later(turn);
     } finally {
       if (_checking == turn) _checking = null;
+    }
+  }
+
+  void _granted(ManagementGrantToken grant) {
+    _poll?.cancel();
+    _verifier = null;
+    ref.read(managementGrantProvider.notifier).set(grant.token);
+    final expires = _local(grant.expiresAt, grant.serverNow);
+    state = AccessState(
+      phase: AccessPhase.granted,
+      capabilities: grant.capabilities,
+      expiresAt: expires,
+    );
+    _expiry?.cancel();
+    _expiry = Timer(expires.difference(ref.read(clockProvider)()), _expire);
+  }
+
+  /// A read or claim failed: the next tick tries again, while the request can
+  /// still be answered.
+  void _later(int turn) {
+    final until = state.expiresAt;
+    if (until != null && ref.read(clockProvider)().isAfter(until)) {
+      _end(AccessPhase.expired);
+    } else if (_approved == turn) {
+      state = state._trying();
     }
   }
 
