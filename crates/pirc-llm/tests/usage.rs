@@ -90,9 +90,12 @@ fn responses(usage: Value) -> Vec<Value> {
         "response": {"id": "r1", "status": "completed", "usage": usage}})]
 }
 
+/// A name, the route, its API, the recorded events and the counts.
+type Case = (&'static str, Route, ModelApi, Vec<Value>, [u64; 5]);
+
 #[tokio::test(flavor = "current_thread")]
 async fn each_route_counts_tokens_by_the_providers_rule() {
-    let mut table: Vec<(&str, Route, ModelApi, Vec<Value>, [u64; 5])> = Vec::new();
+    let mut table: Vec<Case> = Vec::new();
     #[cfg(feature = "anthropic-messages")]
     for route in [Route::NativeAnthropic, Route::Anthropic] {
         let api = ModelApi::AnthropicMessages;
