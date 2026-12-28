@@ -119,7 +119,8 @@ the target. Both are checked when the request is made and again when the work st
   without asking and logs a `thinking_adjust` activity with the reason.
 - **Pause**: no wakes are delivered (they stay queued unless they expire); work the pot
   already started continues under its own controls; the pause sheet lists what stops
-  and what continues. Nothing is handed over.
+  and what continues. Nothing is handed over. Events the pot observes meanwhile, or
+  while the chat host is away, reach it as one summary (P85).
 
 ## Autonomy
 

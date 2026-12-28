@@ -1216,7 +1216,7 @@
   "potPauseTitle": "暫停{name}？",
   "potPauseWhile": "暫停期間",
   "potPauseNoDelivery": "不會收到新的訊息或事件",
-  "potPauseNoDeliveryDetail": "它們會等著，恢復後再送達",
+  "potPauseNoDeliveryDetail": "訊息會等你恢復它後送達；期間的事件會整理成一份摘要送給它",
   "potPauseWait": "自主檢視與提醒先等著",
   "potPauseNoWork": "不開新工作",
   "potPauseGoesOn": "照常",

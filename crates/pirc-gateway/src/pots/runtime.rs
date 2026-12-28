@@ -409,6 +409,10 @@ fn claim(
                 ..Claim::default()
             });
         };
+        // A summary of events loses the ones the pot may not observe now.
+        if next.1 == "event" && super::missed::prune(conn, owner, pot_id, &next.0, &next.3)? {
+            continue;
+        }
         // A wake would run the model; the user is told instead, and no other
         // model is tried.
         let gone = super::autonomy::model_removed(conn, owner, pot_id, models)?

@@ -1056,6 +1056,9 @@ pub fn set_state(
         "UPDATE pots SET state=?1,revision=revision+1,updated_at=?2 WHERE id=?3 AND owner_user=?4",
         params![to, now_ms(), id, owner],
     )?;
+    if (current.state, to) == (PotState::Paused, PotState::Active) {
+        super::missed::summarize(&tx, id)?;
+    }
     let pot = read(&tx, owner, id)?;
     let name = &pot.input.profile.name;
     let (kind, summary) = match (current.state, to) {

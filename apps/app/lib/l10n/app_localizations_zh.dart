@@ -3982,7 +3982,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potPauseNoDelivery => '不會收到新的訊息或事件';
 
   @override
-  String get potPauseNoDeliveryDetail => '它們會等著，恢復後再送達';
+  String get potPauseNoDeliveryDetail => '訊息會等你恢復它後送達；期間的事件會整理成一份摘要送給它';
 
   @override
   String get potPauseWait => '自主檢視與提醒先等著';

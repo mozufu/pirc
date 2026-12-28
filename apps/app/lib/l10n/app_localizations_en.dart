@@ -4174,7 +4174,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get potPauseNoDeliveryDetail =>
-      'They wait and arrive when you resume it';
+      'Messages wait for you to resume it; events then arrive as one summary';
 
   @override
   String get potPauseWait => 'Its reviews and reminders wait';

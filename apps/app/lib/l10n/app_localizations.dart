@@ -7259,7 +7259,7 @@ abstract class AppLocalizations {
   /// No description provided for @potPauseNoDeliveryDetail.
   ///
   /// In en, this message translates to:
-  /// **'They wait and arrive when you resume it'**
+  /// **'Messages wait for you to resume it; events then arrive as one summary'**
   String get potPauseNoDeliveryDetail;
 
   /// No description provided for @potPauseWait.

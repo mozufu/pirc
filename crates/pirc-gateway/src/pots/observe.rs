@@ -58,7 +58,7 @@ impl SessionCondition {
     }
 }
 
-/// Pots of `owner` an event about a session reaches, with whether a scope
+/// Pots of `owner`, active first, an event about a session reaches, with whether a scope
 /// they lead matched.
 fn session_targets(
     conn: &Connection,
@@ -77,17 +77,19 @@ fn session_targets(
         .flatten();
     let rows: Vec<(String, bool)> = conn
         .prepare(
-            "SELECT p.id, max(s.lead) FROM pots p
+            // A paused pot is reached too, for its summary, but never leads.
+            "SELECT p.id, max(s.lead AND p.state='active') FROM pots p
              JOIN pot_permissions perm ON perm.pot_id=p.id
              JOIN pot_observe_scopes s ON s.pot_id=p.id
-             WHERE p.owner_user=?1 AND p.state='active' AND perm.reach IN ('observe','work')
+             WHERE p.owner_user=?1 AND p.state IN ('active','paused')
+               AND perm.reach IN ('observe','work')
                AND ((s.kind='session' AND s.ref=?2)
                  OR (s.kind='workspace' AND s.ref=?3)
                  OR (s.kind='project' AND ?4 IS NOT NULL AND s.ref=?4))
                -- Not the pot's own session, nor any pot's, nor work it coordinates.
                AND NOT EXISTS(SELECT 1 FROM pot_runtime r WHERE r.session_id=?2)
                AND NOT EXISTS(SELECT 1 FROM pot_works w WHERE w.session_id=?2 AND w.pot_id=p.id)
-             GROUP BY p.id ORDER BY p.id",
+             GROUP BY p.id ORDER BY p.state!='active', p.id",
         )?
         .query_map(
             params![owner, session_id, session.workspace_id, project],
@@ -239,7 +241,7 @@ pub fn emit_session(
     )
 }
 
-/// Active observing pots of `owner` with a scope of `kind` that is all of
+/// Observing pots of `owner`, active first, with a scope of `kind` that is all of
 /// that kind (`ref` empty) or exactly `reference`.
 fn kind_targets(
     conn: &Connection,
@@ -249,12 +251,13 @@ fn kind_targets(
 ) -> ApiResult<Vec<(String, bool)>> {
     Ok(conn
         .prepare(
-            "SELECT p.id, max(s.lead) FROM pots p
+            "SELECT p.id, max(s.lead AND p.state='active') FROM pots p
              JOIN pot_permissions perm ON perm.pot_id=p.id
              JOIN pot_observe_scopes s ON s.pot_id=p.id
-             WHERE p.owner_user=?1 AND p.state='active' AND perm.reach IN ('observe','work')
+             WHERE p.owner_user=?1 AND p.state IN ('active','paused')
+               AND perm.reach IN ('observe','work')
                AND s.kind=?2 AND (s.ref='' OR s.ref=?3)
-             GROUP BY p.id ORDER BY p.id",
+             GROUP BY p.id ORDER BY p.state!='active', p.id",
         )?
         .query_map(params![owner, kind, reference], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -309,7 +312,7 @@ fn poll_calendar(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(Stri
         .prepare(
             "SELECT DISTINCT p.owner_user FROM pots p
              JOIN pot_observe_scopes s ON s.pot_id=p.id
-             WHERE p.state='active' AND s.kind='calendar'",
+             WHERE p.state IN ('active','paused') AND s.kind='calendar'",
         )?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;

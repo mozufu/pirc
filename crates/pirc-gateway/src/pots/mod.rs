@@ -25,6 +25,7 @@ fn images_release(conn: &rusqlite::Connection, id: Option<&str>) -> crate::error
     crate::images::release(conn, id)
 }
 pub mod memory;
+pub mod missed;
 pub mod notify;
 pub mod observe;
 pub mod ops;

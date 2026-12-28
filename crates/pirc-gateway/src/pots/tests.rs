@@ -10,6 +10,7 @@ mod effects;
 mod gate;
 mod instruction_claims;
 mod laundering;
+mod lifecycle;
 mod message_handovers;
 mod observe_reads;
 mod provenance;
@@ -6519,6 +6520,7 @@ mod work {
 
 mod observe {
     use super::super::observe::{self, Note, SessionCondition};
+    use super::super::runtime;
     use super::*;
     use rusqlite::params;
 
@@ -6807,18 +6809,19 @@ mod observe {
         conn.execute("UPDATE pot_runtime SET session_id=NULL", [])
             .unwrap();
         conn.execute("DELETE FROM pot_works", []).unwrap();
-        // Paused pots, and pots that may only answer, are not reached.
+        // Pots that may only answer are not reached. A paused one is, and
+        // keeps what it missed until it is resumed.
         set_state(&mut conn, "alice", &lead, 1, PotState::Paused).unwrap();
         conn.execute(
             "UPDATE pot_permissions SET reach='answer' WHERE pot_id=?1",
             [&other],
         )
         .unwrap();
-        assert!(
+        let woken =
             observe::emit_session(&conn, &session, SessionCondition::RunFinished, "3", "UTC")
-                .unwrap()
-                .is_empty()
-        );
+                .unwrap();
+        assert_eq!(woken, vec![("alice".to_owned(), lead.clone())]);
+        assert_eq!(runtime::claim_next(&conn, "alice", &lead, "UTC").unwrap(), None);
         // Another owner's session in the same workspace reaches no pot of alice's.
         set_state(&mut conn, "alice", &lead, 2, PotState::Active).unwrap();
         let bobs = conn
