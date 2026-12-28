@@ -79,7 +79,9 @@ Map<String, String> nativeHtmlHighlightStyles(
     for (final selector in selectors) {
       final weight = '.'.allMatches(selector).length;
       if (weight < specificity || !_matches(element, selector)) continue;
-      final color = colors['web.hl-$token'];
+      // A host without the color leaves the text in its ordinary one.
+      final color = colors.values['web.hl-$token'];
+      if (color == null) continue;
       styles['color'] =
           'rgba(${(color.r * 255).round()},${(color.g * 255).round()},${(color.b * 255).round()},${color.a})';
       specificity = weight;

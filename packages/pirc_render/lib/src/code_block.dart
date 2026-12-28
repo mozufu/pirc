@@ -305,7 +305,7 @@ class _WebScopeRenderer implements HighlightRenderer {
       TextSpan(
         text: text,
         style: TextStyle(
-          color: colorGroup == null ? null : colors['web.hl-$colorGroup'],
+          color: colorGroup == null ? null : colors.values['web.hl-$colorGroup'],
           fontStyle: italic ? FontStyle.italic : null,
           fontWeight: bold ? FontWeight.w700 : null,
         ),

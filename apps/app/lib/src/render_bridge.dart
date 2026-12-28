@@ -16,6 +16,16 @@ const _renderAliases = {
   'web.code-bg': 'code.bg',
   'web.code-head': 'text.muted',
   'web.code-ink': 'code.text',
+  'web.hl-comment': 'code.hl.comment',
+  'web.hl-keyword': 'code.hl.keyword',
+  'web.hl-string': 'code.hl.string',
+  'web.hl-number': 'code.hl.number',
+  'web.hl-title': 'code.hl.title',
+  'web.hl-type': 'code.hl.type',
+  'web.hl-attr': 'code.hl.attr',
+  'web.hl-tag': 'code.hl.tag',
+  'web.hl-del': 'code.hl.delete',
+  'web.hl-meta': 'code.hl.meta',
   'web.line-dark': 'line.strong',
 };
 

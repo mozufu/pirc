@@ -4,7 +4,7 @@ import 'package:pirc_render/pirc_render.dart';
 /// A theme carrying every color name the renderer reads.
 ThemeData renderTestTheme([Brightness brightness = Brightness.light]) {
   final dark = brightness == Brightness.dark;
-  const names = [
+  final names = [
     'accent.default',
     'border.default',
     'code.bg',
@@ -19,6 +19,19 @@ ThemeData renderTestTheme([Brightness brightness = Brightness.light]) {
     'text.primary',
     'text.secondary',
     'web.bg',
+    for (final group in [
+      'comment',
+      'keyword',
+      'string',
+      'number',
+      'title',
+      'type',
+      'attr',
+      'tag',
+      'del',
+      'meta',
+    ])
+      'web.hl-$group',
     'web.line',
     'web.muted',
   ];
