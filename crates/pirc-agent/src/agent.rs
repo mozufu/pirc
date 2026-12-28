@@ -2933,8 +2933,14 @@ impl Agent {
             })
             .await?;
         if !result.ok {
-            // The request still fits: send it, unless the run was stopped.
-            if !required && !signal.aborted() {
+            // The request still fits, or will once its oversized tool results
+            // are shortened: send it, unless the run was stopped.
+            let fits = !required || {
+                let mut messages = self.request_messages(None);
+                let excess = used - budget.input;
+                compaction::shorten_tool_results(&mut messages, excess) >= excess
+            };
+            if fits && !signal.aborted() {
                 return Ok(());
             }
             let error = result.error.unwrap_or_default();
@@ -3131,6 +3137,29 @@ impl Agent {
             }
             let mut messages = self.request_messages(options.up_to.as_deref());
             messages.extend(options.extra_messages.iter().cloned());
+            // A tool result can be larger than what is left of the window, and
+            // the turn it belongs to cannot be summarized away while it runs.
+            let mut shortened = 0;
+            if options.refresh_prompt {
+                let settings = self.compaction_settings();
+                let budget = compaction::main_budget(self, &resolved, &settings);
+                let used =
+                    compaction::request_input(self, &messages).max(compaction::input_tokens(self));
+                let refused = compaction::main_output_limit(
+                    budget.window,
+                    budget.output,
+                    options.max_tokens,
+                    used,
+                )
+                .is_none()
+                    || (settings.enabled && used > budget.input);
+                if refused {
+                    shortened = compaction::shorten_tool_results(
+                        &mut messages,
+                        used.saturating_sub(budget.input),
+                    );
+                }
+            }
             let tools = self.tool_specs();
             let sections = self.prompt_sections();
             let shown = if join_prompt(&sections) == request_prompt {
@@ -3167,7 +3196,7 @@ impl Agent {
             let fitted = if options.refresh_prompt {
                 let settings = self.compaction_settings();
                 let budget = compaction::main_budget(self, &resolved, &settings);
-                let used = estimate.max(compaction::input_tokens(self));
+                let used = estimate.max(compaction::input_tokens(self).saturating_sub(shortened));
                 let limit = compaction::main_output_limit(
                     budget.window,
                     budget.output,

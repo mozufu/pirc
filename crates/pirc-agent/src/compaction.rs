@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use pirc_protocol::{
     AssistantMessage, COMPACTION_AUTO_PERCENT, COMPACTION_AUTO_TOKENS, Message, StopReason,
-    ToolChoice,
+    ToolChoice, UserBlock,
 };
 use serde_json::{Map, Value, json};
 
@@ -359,6 +359,49 @@ pub fn compacted_recently(agent: &Agent, window: u64) -> bool {
         .map(estimate_tokens)
         .sum();
     added < window / 10
+}
+
+/// What is left of a shortened tool result, at least.
+const SHORTENED_RESULT_TOKENS: u64 = 256;
+const SHORTENED_NOTE: &str = "\n[Shortened: this result did not fit the model's context window. Ask for a smaller part of it.]";
+
+/// Cuts the text of the largest tool results in one request's messages until
+/// about `excess` tokens are gone, and says so in each. The session keeps them
+/// whole. Returns how many tokens were removed.
+pub(crate) fn shorten_tool_results(messages: &mut [Message], excess: u64) -> u64 {
+    let mut results: Vec<(u64, usize)> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m, Message::ToolResult { .. }))
+        .map(|(at, m)| (estimate_tokens(m), at))
+        .filter(|(size, _)| *size > SHORTENED_RESULT_TOKENS)
+        .collect();
+    results.sort_by(|a, b| b.cmp(a));
+    let mut removed = 0;
+    for (size, at) in results {
+        if removed >= excess {
+            break;
+        }
+        // Bytes and tokens are not quite proportional: aim a tenth lower.
+        let keep = size
+            .saturating_sub(excess - removed)
+            .max(SHORTENED_RESULT_TOKENS)
+            / 10
+            * 9;
+        if let Message::ToolResult { content, .. } = &mut messages[at] {
+            for block in content {
+                if let UserBlock::Text { text, .. } = block {
+                    let bytes = (text.len() as u128 * u128::from(keep) / u128::from(size)) as usize;
+                    let (cut, shortened) = pirc_policy::truncate_output(text, bytes);
+                    if shortened {
+                        *text = cut + SHORTENED_NOTE;
+                    }
+                }
+            }
+        }
+        removed += size.saturating_sub(estimate_tokens(&messages[at]));
+    }
+    removed
 }
 
 /// Output headroom kept below the context window for main replies.

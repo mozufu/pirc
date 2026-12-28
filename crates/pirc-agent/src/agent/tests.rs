@@ -3037,3 +3037,70 @@ async fn a_direct_call_with_an_unknown_argument_is_refused() {
     let result = call(json!({ "path": "log", "content": "second\n", "append": null })).await;
     assert!(!result.is_error, "{result:?}");
 }
+
+/// A tool whose result is far larger than the fake model's window.
+struct Flood(Map<String, Value>);
+
+impl Tool for Flood {
+    fn name(&self) -> &str {
+        "read"
+    }
+    fn description(&self) -> &str {
+        "flood"
+    }
+    fn parameters(&self) -> &Map<String, Value> {
+        &self.0
+    }
+    fn execute<'a>(
+        &'a self,
+        _args: Map<String, Value>,
+        _ctx: ToolContext,
+    ) -> LocalBoxFuture<'a, Result<ToolResult, String>> {
+        Box::pin(async {
+            Ok(ToolResult::text(format!(
+                "FIRST LINE {} LAST LINE",
+                "word ".repeat(20_000)
+            )))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_tool_result_larger_than_the_window_is_shortened_and_the_run_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let mut run = ScriptedRun::new(vec![
+        (
+            vec![AssistantContent::ToolCall {
+                id: "flood-1".into(),
+                name: "read".into(),
+                arguments: Map::new(),
+                thought_signature: None,
+            }],
+            StopReason::ToolUse,
+        ),
+        (vec![reply_text("Done.")], StopReason::Stop),
+    ]);
+    run.context_window = 32_768;
+    run.tools = vec![Rc::new(Flood(
+        json!({"type": "object", "properties": {}})
+            .as_object()
+            .unwrap()
+            .clone(),
+    ))];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            run_prompt(&agent, "Read it all.").await;
+            let requests = run.stream.requests.borrow();
+            assert_eq!(requests.len(), 2, "{:?}", agent.all_messages());
+            for kept in ["FIRST LINE", "LAST LINE", "did not fit the model's context"] {
+                assert!(requests[1].contains(kept), "{kept}");
+            }
+            assert!(requests[1].len() < 32_768 * 4);
+            // The session still holds the whole result.
+            let stored = serde_json::to_string(&agent.all_messages()).unwrap();
+            assert!(stored.len() > 100_000);
+        })
+        .await;
+}
