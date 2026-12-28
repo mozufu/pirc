@@ -330,7 +330,7 @@ void main() {
         state = session(status: status, error: error);
         await tick(tester);
         expect(find.text(words), findsOneWidget);
-        expect(find.widgetWithText(TextButton, 'Done'), findsOneWidget);
+        expect(find.widgetWithText(TextButton, 'Close'), findsOneWidget);
       });
     }
 

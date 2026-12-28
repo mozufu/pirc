@@ -63,7 +63,7 @@ void main() {
     final s = await openSignInPage(tester);
     await startSignIn(tester);
     expect(s.gateway.sent('POST', signInSessions).single.json, {
-      'providerId': 'anthropic',
+      'providerId': 'openai-codex',
     });
     expect(address, findsOneWidget);
     await waitSeconds(tester, 3);
@@ -92,6 +92,7 @@ void main() {
     s.readError = apiError(404, 'not_found');
     await waitSeconds(tester, 1);
     expect(find.textContaining('no longer exists'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Close'), findsOneWidget);
     expect(address, findsNothing);
     expect(answer, findsNothing);
     final reads = s.reads;
@@ -125,6 +126,7 @@ void main() {
       end(s, tester);
       await waitSeconds(tester, 1);
       expect(find.textContaining('access from the browser ended'), findsOne);
+      expect(find.widgetWithText(TextButton, 'Close'), findsOneWidget);
       expect(address, findsNothing);
       final reads = s.reads;
       await waitSeconds(tester, 3);
@@ -158,6 +160,8 @@ void main() {
       s.status = status;
       await waitSeconds(tester, 1);
       expect(find.textContaining(words), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Close'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
       s.status = 'pending';
       await tester.tap(button('Start again'));
       await tester.pump();

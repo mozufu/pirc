@@ -32,11 +32,12 @@ class SignInGateway {
       'providers': const [],
       'oauthProviders': [
         {
-          'id': 'anthropic',
-          'name': 'Claude Pro/Max',
-          'providerId': 'oauth:anthropic',
+          'id': 'openai-codex',
+          'name': 'ChatGPT',
+          'providerId': 'oauth:openai-codex',
           'connected': false,
           'requiresPolicyConsent': false,
+          'officialSignIn': true,
         },
       ],
     };
@@ -85,7 +86,7 @@ class SignInGateway {
 
   Map<String, Object?> view() => {
     'id': 's1',
-    'providerId': 'anthropic',
+    'providerId': 'openai-codex',
     'status': status,
     'errorCode': ?errorCode,
     if (status == 'failed') 'error': 'Authorization failed. Please retry.',
@@ -114,13 +115,14 @@ Future<SignInGateway> openSignInPage(
       prefs: {
         PrefKeys.gatewayUrl: 'https://gateway.test/',
         PrefKeys.language: language,
+        PrefKeys.chatGptPlanExplained: true,
       },
     ),
     overrides: [managementAccessProvider.overrideWith(GrantedProviders.new)],
   );
   await tester.tap(
     find.descendant(
-      of: find.byKey(const ValueKey('account-anthropic')),
+      of: find.byKey(const ValueKey('account-openai-codex')),
       matching: find.byType(TextButton),
     ),
   );

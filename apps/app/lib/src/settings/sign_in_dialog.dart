@@ -319,7 +319,12 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
       key: const ValueKey('sign-in'),
       // Short, beside the wider "Continue with ChatGPT" on a phone.
       title: widget.chatGpt ? 'ChatGPT' : l10n.providersSignInTo(widget.name),
-      cancelLabel: fresh || _pending ? l10n.cancel : l10n.done,
+      // "Done" is only for a sign-in that finished.
+      cancelLabel: fresh || _pending
+          ? l10n.cancel
+          : status == 'succeeded'
+          ? l10n.done
+          : l10n.close,
       saveLabel: lost == _Lost.access
           ? l10n.accessAsk
           : unsuccessful

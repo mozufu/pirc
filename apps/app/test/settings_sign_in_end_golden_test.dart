@@ -47,6 +47,7 @@ Future<ProviderContainer> _page(
       prefs: {
         PrefKeys.gatewayUrl: 'https://gateway.test/',
         PrefKeys.language: language,
+        PrefKeys.chatGptPlanExplained: true,
       },
     ),
     overrides: overrides,
@@ -84,7 +85,7 @@ void main() {
             managementAccessProvider.overrideWith(GrantedProviders.new),
           ],
         );
-        final account = find.byKey(const ValueKey('account-anthropic'));
+        final account = find.byKey(const ValueKey('account-openai-codex'));
         await tester.ensureVisible(account);
         await tester.pumpAndSettle();
         await tester.tap(
