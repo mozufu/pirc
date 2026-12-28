@@ -690,18 +690,29 @@ fn quota_rejected_later_recovery_can_ack_an_earlier_clear_then_resume() {
 }
 
 #[test]
-fn the_node_is_told_which_notes_of_a_ledger_are_someone_elses() {
+fn the_node_is_told_the_users_notes_of_deleted_conversations_only() {
     let (app, _dir) = setup();
     let mut feed = Feeder {
         app: &app,
         key: KEY,
         offset: 0,
     };
+    let kept = item("Kept", json!({"sessionId": "s2"}));
     let mine = item("Mine", json!({}));
     let theirs = item("Theirs", json!({"sessionId": "s3"}));
-    feed.feed(json!([{ "type": "recorded", "items": [mine, theirs] }]));
-    let state = mirror_state(&app, "n1", KEY, ME).unwrap();
-    assert_eq!(state["others"], json!([hash_id("Theirs")]));
+    let nobodys = item("Nobody's", json!({"sessionId": "unknown"}));
+    feed.feed(json!([{ "type": "recorded", "items": [kept, mine, theirs, nobodys] }]));
+    let own = |user: &str| mirror_state(&app, "n1", KEY, user).unwrap()["own"].clone();
+    assert_eq!(own(ME), json!([]));
+    app.db
+        .lock()
+        .execute(
+            "DELETE FROM sessions WHERE private_session_path IN ('node://n1/s1','node://n1/s3')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(own(ME), json!([hash_id("Mine")]));
+    assert_eq!(own(OTHER), json!([hash_id("Theirs")]));
 }
 
 #[test]

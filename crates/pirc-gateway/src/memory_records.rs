@@ -755,15 +755,15 @@ pub fn mirror_state(app: &App, node: &str, key: &str, user: &str) -> ApiResult<V
         )
         .optional()?;
     let (watermark, digest) = row.unwrap_or((0, None));
-    // Another owner's notes of this ledger, which the node cannot tell apart
-    // once their conversation is deleted.
-    let others = conn
+    // The user's notes of this ledger whose conversation is gone. The node
+    // shows a note of a conversation it no longer has only when it is one.
+    let own = conn
         .prepare(
-            "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user IS NOT NULL AND owner_user!=? LIMIT 2000",
+            "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user=? AND (session_id IS NULL OR session_id NOT IN (SELECT id FROM sessions))",
         )?
         .query_map([node, key, user], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(
-        json!({"version":2,"watermark":watermark,"digest":digest,"legacyProjection":projection(&conn,node,key)?,"owner":user,"others":others}),
+        json!({"version":2,"watermark":watermark,"digest":digest,"legacyProjection":projection(&conn,node,key)?,"owner":user,"own":own}),
     )
 }

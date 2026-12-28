@@ -408,13 +408,13 @@ impl Runner {
             "history.search",
         ]
         .contains(&op);
-        let others: std::collections::HashSet<String> = remote["others"]
+        let own: std::collections::HashSet<String> = remote["own"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|id| id.as_str().map(str::to_owned))
             .collect();
-        let found = others.clone();
+        let found = own.clone();
         let op = op.to_owned();
         let args = args.clone();
         let expected = initial.clone();
@@ -449,7 +449,7 @@ impl Runner {
             }
             let attempt = || -> crate::error::ApiResult<_> {
                 let mut view = memory::View::new(&node, &current, work)?;
-                view.others.clone_from(&found);
+                view.own.clone_from(&found);
                 let value = memory::execute(&view, &op, &args)?;
                 Ok((value, view))
             };
@@ -524,7 +524,7 @@ impl Runner {
             ));
         }
         if reading {
-            return memory::answer(&node, &initial, &others, &read_op, &read_args);
+            return memory::answer(&node, &initial, &own, &read_op, &read_args);
         }
         // Mutation acknowledgements also contain source-bound control metadata.
         view.revalidate(work)?;

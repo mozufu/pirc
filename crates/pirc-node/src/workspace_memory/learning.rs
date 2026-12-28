@@ -1,10 +1,12 @@
-//! Exchanges that learning gave up on, beside the ledger in
-//! `<key>.learning.json`. The ledger records a skipped exchange as processed
-//! with nothing learned, which versions before this file also understand;
-//! this file only says which and why. It can be lost without harm to the
-//! notes.
+//! What the ledger's frames cannot say about learning, beside it in
+//! `<key>.learning.json`: which exchanges were given up on and why (the ledger
+//! records each as processed with nothing learned), and up to where an owner
+//! cleared their conversations in a ledger that also holds another's notes.
+//! Versions before this file read the ledger without it; it can be lost
+//! without harm to the notes.
 
 use crate::error::{ApiError, ApiResult};
+use pirc_agent::workspace_journal::Boundary;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -35,6 +37,9 @@ struct Learning {
     failures: BTreeMap<String, u32>,
     #[serde(default)]
     skipped: Vec<Skipped>,
+    /// Session id to the last entry not to be learned from.
+    #[serde(default)]
+    passed: BTreeMap<String, String>,
 }
 fn file(ledger: &Path) -> PathBuf {
     ledger.with_extension("learning.json")
@@ -97,6 +102,22 @@ pub(super) fn skip(ledger: &Path, skipped: Skipped) -> ApiResult<()> {
     let extra = learning.skipped.len().saturating_sub(KEPT);
     learning.skipped.drain(..extra);
     save(ledger, &learning)
+}
+/// Learn nothing from these conversations up to where they are now.
+pub(super) fn pass(ledger: &Path, to: &[Boundary]) -> ApiResult<()> {
+    let _file = FILE.lock().unwrap_or_else(|p| p.into_inner());
+    let mut learning = load(ledger);
+    for boundary in to {
+        if let Some(entry) = &boundary.after_entry_id {
+            learning
+                .passed
+                .insert(boundary.session_id.clone(), entry.clone());
+        }
+    }
+    save(ledger, &learning)
+}
+pub(super) fn passed(ledger: &Path, session: &str) -> Option<String> {
+    load(ledger).passed.remove(session)
 }
 #[cfg(test)]
 pub(super) fn skipped(ledger: &Path) -> Vec<Skipped> {

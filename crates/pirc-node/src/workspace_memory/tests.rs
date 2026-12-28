@@ -10,6 +10,8 @@ pub(crate) struct Fixture {
     pub(crate) mode: pirc_protocol::Mode,
     pub(crate) scope: Scope,
     pub(crate) dir: PathBuf,
+    /// What the Gateway names as the caller's notes of deleted conversations.
+    own: HashSet<String>,
 }
 impl Fixture {
     pub(crate) async fn new() -> Self {
@@ -104,11 +106,14 @@ impl Fixture {
             current: row.id,
             mode,
             scope,
+            own: HashSet::new(),
             dir,
         }
     }
     fn view(&self) -> View {
-        View::new(&self.node, &self.scope, true).unwrap()
+        let mut view = View::new(&self.node, &self.scope, true).unwrap();
+        view.own.clone_from(&self.own);
+        view
     }
     fn context(&self) -> Value {
         execute(
@@ -2357,6 +2362,12 @@ async fn the_user_clears_a_note_whose_session_they_deleted() {
         db.begin_session_deletion(&deleted, "alice").unwrap();
         db.finish_session_deletion(&deleted).unwrap();
     }
+    f.own = snapshot(&f.node, &f.scope)
+        .unwrap()
+        .items
+        .iter()
+        .map(|item| item["id"].as_str().unwrap().to_owned())
+        .collect();
     let cleared = f.mutate("workspace.clear", json!({}));
     let left = snapshot(&f.node, &f.scope).unwrap().items.len();
     f.node.close().await;
@@ -2386,22 +2397,41 @@ async fn notes_of_a_deleted_conversation_and_replaced_notes_are_listed_and_remov
         db.begin_session_deletion(&deleted, "alice").unwrap();
         db.finish_session_deletion(&deleted).unwrap();
     }
-    assert_eq!(shown(&f, json!({})).0, ["We use Postgres"]);
-    let page = shown(&f, json!({"view":true}));
+    // Named by the Gateway as the caller's, as every note here is.
+    let listed = |args: Value| {
+        let mut view = f.view();
+        let state = snapshot(&f.node, &f.scope).unwrap();
+        view.own = state
+            .items
+            .iter()
+            .chain(&state.superseded)
+            .map(|item| item["id"].as_str().unwrap().to_owned())
+            .collect();
+        execute(&view, "workspace.context", &args).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let texts = |items: Vec<Value>| {
+        items
+            .iter()
+            .map(|item| item["content"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(listed(json!({}))), ["We use Postgres"]);
+    let page = listed(json!({"view":true}));
+    assert_eq!(page[1]["replaced"], true);
     assert_eq!(
-        page.0,
+        texts(page),
         ["We use Postgres", "Use SQLite for repository state"]
     );
-    assert_eq!(page.1["items"][1]["replaced"], true);
-    f.mutate("workspace.forget", json!({"id":first["id"]}))
-        .unwrap();
-    assert_eq!(shown(&f, json!({"view":true})).0, ["We use Postgres"]);
-    // The Gateway knows a deleted conversation's notes as someone else's.
-    let id = shown(&f, json!({})).1["items"][0]["id"].clone();
+    let control = snapshot(&f.node, &f.scope).unwrap().control.unwrap();
     let mut view = f.view();
-    view.others.insert(id.as_str().unwrap().to_owned());
-    let hidden = execute(&view, "workspace.context", &json!({})).unwrap();
-    assert!(hidden["items"].as_array().unwrap().is_empty());
+    view.own.insert(first["id"].as_str().unwrap().to_owned());
+    let args = json!({"id":first["id"],"jobId":"remove-first","epoch":control.epoch,
+        "generation":control.generation,"revision":control.revision});
+    execute(&view, "workspace.forget", &args).unwrap();
+    assert_eq!(texts(listed(json!({"view":true}))), ["We use Postgres"]);
     f.node.close().await;
 }
 
@@ -2493,5 +2523,116 @@ async fn a_recalled_note_reaches_its_source_conversation() {
     f.mutate("workspace.forget", json!({"id":id})).unwrap();
     let body = format!("{:?}", recall("alice").await.unwrap().body);
     assert!(body.contains("forgotten"), "{body}");
+    f.node.close().await;
+}
+
+/// A ledger is shared by the owners of a repository. A note whose conversation
+/// is gone is shown, recalled and removed only for the user the Gateway names
+/// it as belonging to.
+#[tokio::test]
+async fn notes_of_deleted_conversations_stay_with_their_owner() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    let alice = f.current.clone();
+    f.turn("Alice keeps SQLite");
+    commit_retiring(&f, "Alice keeps SQLite", &[]);
+    next_session(&mut f, "bobs");
+    let bob = f.current.clone();
+    f.node
+        .db
+        .lock()
+        .execute("UPDATE sessions SET owner_user='bob' WHERE id=?", [&bob])
+        .unwrap();
+    f.scope = scope(&f.node, &bob, &f.mode, 0, true).unwrap();
+    f.turn("Bob keeps Postgres");
+    commit_retiring(&f, "Bob keeps Postgres", &[]);
+    next_session(&mut f, "third");
+    let third = f.current.clone();
+    {
+        let db = f.node.db.lock();
+        for gone in [&alice, &bob] {
+            let owner = db.get_session(gone).unwrap().owner_user.unwrap();
+            db.begin_session_deletion(gone, &owner).unwrap();
+            db.finish_session_deletion(gone).unwrap();
+        }
+    }
+    let ids: HashMap<String, String> = snapshot(&f.node, &f.scope)
+        .unwrap()
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item["content"].as_str().unwrap().to_owned(),
+                item["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let (hers, his) = (&ids["Alice keeps SQLite"], &ids["Bob keeps Postgres"]);
+    let view = |f: &mut Fixture, user: &str, own: &[&String]| {
+        f.node
+            .db
+            .lock()
+            .execute(
+                "UPDATE sessions SET owner_user=? WHERE id=?",
+                [user, &third],
+            )
+            .unwrap();
+        f.scope = scope(&f.node, &third, &f.mode, 0, true).unwrap();
+        let mut view = f.view();
+        view.own = own.iter().map(|id| (*id).clone()).collect();
+        view
+    };
+    let listed = |view: &View| {
+        execute(view, "workspace.context", &json!({"view":true})).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["content"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    // Named by nobody, as from a Gateway that does not say, or a record
+    // without an owner: hidden.
+    for user in ["alice", "bob"] {
+        assert!(listed(&view(&mut f, user, &[])).is_empty());
+    }
+    for (user, mine, theirs, text) in [
+        ("alice", hers, his, "Alice keeps SQLite"),
+        ("bob", his, hers, "Bob keeps Postgres"),
+    ] {
+        let view = view(&mut f, user, &[mine]);
+        assert_eq!(listed(&view), [text]);
+        assert!(execute(&view, "workspace.recall", &json!({"id":mine})).is_ok());
+        assert!(execute(&view, "workspace.recall", &json!({"id":theirs})).is_err());
+        let state = snapshot(&f.node, &f.scope).unwrap();
+        let mut args = json!({"id":theirs,"jobId":"not-mine"});
+        for (key, value) in [
+            ("epoch", json!(state.control.as_ref().unwrap().epoch)),
+            (
+                "generation",
+                json!(state.control.as_ref().unwrap().generation),
+            ),
+            ("revision", json!(state.control.as_ref().unwrap().revision)),
+        ] {
+            args[key] = value;
+        }
+        assert!(execute(&view, "workspace.forget", &args).is_err());
+    }
+    // "Clear all" by one leaves the other's.
+    let mine = view(&mut f, "alice", &[hers]);
+    let bounds = execute(
+        &mine,
+        "workspace.context",
+        &json!({"includeBoundaries":true}),
+    )
+    .unwrap()["boundaries"]
+        .clone();
+    let control = snapshot(&f.node, &f.scope).unwrap().control.unwrap();
+    let args = json!({"jobId":"clear-hers","epoch":control.epoch,
+        "generation":control.generation,"revision":control.revision,"boundaries":bounds});
+    execute(&mine, "workspace.clear", &args)
+        .map_err(|e| format!("{}: {}", e.code, e.message))
+        .unwrap();
+    assert!(listed(&view(&mut f, "alice", &[hers])).is_empty());
+    assert_eq!(listed(&view(&mut f, "bob", &[his])), ["Bob keeps Postgres"]);
     f.node.close().await;
 }

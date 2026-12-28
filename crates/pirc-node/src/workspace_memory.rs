@@ -272,8 +272,9 @@ type CachedSource = (Arc<Transcript>, Fingerprint);
 pub struct View {
     node: Node,
     scope: Scope,
-    /// Notes the Gateway knows as another owner's.
-    pub others: HashSet<String>,
+    /// Notes the Gateway knows as the caller's, of conversations that are
+    /// gone. Empty when the Gateway does not say.
+    pub own: HashSet<String>,
     rows: Vec<SessionRow>,
     state: Snapshot,
     cache: std::cell::RefCell<std::collections::HashMap<String, CachedSource>>,
@@ -300,7 +301,7 @@ impl View {
         Ok(Self {
             node: node.clone(),
             scope: s.clone(),
-            others: HashSet::new(),
+            own: HashSet::new(),
             rows: if work {
                 rows(node, s)?
             } else {
@@ -446,14 +447,14 @@ pub fn settled<T>(mut read: impl FnMut() -> ApiResult<T>) -> ApiResult<T> {
 pub fn answer(
     node: &Node,
     s: &Scope,
-    others: &HashSet<String>,
+    own: &HashSet<String>,
     op: &str,
     args: &Value,
 ) -> ApiResult<Value> {
     let work = op.starts_with("workspace.");
     settled(|| {
         let mut view = View::new(node, s, work)?;
-        view.others.clone_from(others);
+        view.own.clone_from(own);
         let value = execute(&view, op, args)?;
         view.revalidate(work)?;
         Ok(value)
@@ -497,11 +498,9 @@ fn owned(view: &View, item: &Value) -> ApiResult<bool> {
         .optional()?;
     Ok(match owner {
         Some(owner) => owner.as_deref() == Some(view.scope.owner.as_str()),
-        // The conversation is gone from this Node; the Gateway may still know
-        // whose it was.
-        None => !item["id"]
-            .as_str()
-            .is_some_and(|id| view.others.contains(id)),
+        // The conversation is gone from this Node, and a ledger is shared by
+        // every owner of its repository: only the Gateway can say whose it was.
+        None => item["id"].as_str().is_some_and(|id| view.own.contains(id)),
     })
 }
 fn ledger(node: &Node, s: &Scope) -> PathBuf {
@@ -699,7 +698,8 @@ fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
                 .find(|b| b.session_id == sid)
                 .and_then(|b| b.after_entry_id.as_deref()),
         )?;
-        let boundary = cut.into_iter().chain(cleared).max();
+        let kept_out = index(learning::passed(&ledger(&view.node, &view.scope), &sid).as_deref())?;
+        let boundary = cut.into_iter().chain(cleared).chain(kept_out).max();
         let upper = if catchup {
             boundary.map_or(0, |i| i + 1)
         } else {
@@ -866,6 +866,8 @@ fn cold_writers_stopped(node: &Node, db: &rusqlite::Connection, s: &Scope) -> Ap
     Ok(())
 }
 
+/// The ids one frame may forget.
+const FORGET_MAX: usize = 2000;
 fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiResult<Value> {
     let node = &view.node;
     let s = &view.scope;
@@ -876,7 +878,7 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
     if let Some(old) = state.jobs.get(job) {
         let matches = match action {
             "cold" => old.cutover.is_some(),
-            "clear" => old.clear,
+            "clear" => old.clear || (old.receipt.is_none() && old.cutover.is_none()),
             "forget" => old.forget.first().is_some_and(|id| args["id"] == *id),
             "commit" => old.receipt.is_some(),
             _ => false,
@@ -897,6 +899,8 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
         return Err(unavailable("workspace_cold_cutover_required"));
     }
     let mut frame = journal::frame(state, job);
+    // Cutoffs of a clear that cannot go in the frame.
+    let mut passed = Vec::new();
     match action {
         "cold" => {
             if args["writersStopped"] != true {
@@ -912,11 +916,15 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
             frame.cutover = Some(boundaries(view)?);
         }
         "clear" => {
+            // Another owner's notes stay: the caller's own are forgotten one
+            // by one in place of emptying the shared ledger.
+            let mut mine = Vec::new();
+            let mut others = false;
             for item in state.items.iter().chain(&state.superseded) {
                 if !owned(view, item)? {
-                    return Err(ApiError::forbidden(
-                        "Shared ledger contains another owner’s memory",
-                    ));
+                    others = true;
+                } else if let Some(id) = item["id"].as_str() {
+                    mine.push(id.to_owned());
                 }
             }
 
@@ -948,9 +956,20 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
                     }
                 }
             }
-            frame.clear = true;
-            frame.generation = format!("g_{}", crate::util::uuid());
-            frame.clear_cutoffs = Some(cutoffs);
+            if others {
+                // Forgetting holds back what the notes were learned from; the
+                // rest of the caller's conversations so far is noted beside
+                // the ledger, whose frames cannot say it without a clear.
+                if mine.len() > FORGET_MAX {
+                    return Err(unavailable("workspace_source_limit"));
+                }
+                frame.forget = mine;
+                passed = cutoffs;
+            } else {
+                frame.clear = true;
+                frame.generation = format!("g_{}", crate::util::uuid());
+                frame.clear_cutoffs = Some(cutoffs);
+            }
         }
         "forget" => {
             let id = args["id"]
@@ -1102,6 +1121,9 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
         }
     })
     .map_err(err)?;
+    if !passed.is_empty() {
+        learning::pass(&ledger(node, s), &passed)?;
+    }
     Ok(json!({"committed":true,"control":public_control(view,&new)?}))
 }
 /// The agent could not learn from an exchange: the extraction's answer was
