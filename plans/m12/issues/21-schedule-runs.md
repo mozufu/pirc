@@ -1,6 +1,6 @@
 # 21 Scheduled runs always end and can be found again
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 12
 
@@ -91,3 +91,27 @@ the full prompt.
 read when opened.
 
 **Done when.** A test measures the answer for a month below 100 KB.
+
+## Comments
+
+1. At its start the Gateway fails a run that had no session yet, and follows the
+   others: a task that is still not in its session 30 seconds after the node is
+   back fails with that reason. A run that ends without a final answer is failed,
+   never completed.
+2. A schedule no longer depends on the chat that proposed it. Every schedule opens
+   its own conversations, so none runs inside an existing one; what stops with a
+   deleted conversation is a run that is going on in it, and the delete sheet says
+   so.
+3. The calendar range lists paused schedules with `state: "paused"`; the app shows
+   them in grey. An app older than this shows the word `paused`.
+4. An edit that leaves the times alone keeps a due time that already came; the
+   timer reads the wall clock at least every 30 seconds; the missed entry has the
+   latest time.
+5. While due times cannot be handled the timer pauses 1, 2, 4 and up to 60
+   seconds, and logs the start and the end.
+6. Notices of scheduled runs are worded in both languages. A tap opens the run's
+   conversation, or the calendar when it has none.
+7. Not done (optional). Leaving the prompt out of the range answer would empty the
+   detail and the edit form of an older app, so it needs its own announced read.
+
+Owner checks: a host that sleeps and wakes around a due time, and a full disk.
