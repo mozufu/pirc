@@ -3752,6 +3752,48 @@ abstract class AppLocalizations {
   /// **'Approve'**
   String get memoryApprove;
 
+  /// No description provided for @memoryProposalAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to memory'**
+  String get memoryProposalAdd;
+
+  /// No description provided for @memoryProposalReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Change an entry'**
+  String get memoryProposalReplace;
+
+  /// No description provided for @memoryProposalRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove an entry'**
+  String get memoryProposalRemove;
+
+  /// No description provided for @memoryProposalNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get memoryProposalNow;
+
+  /// No description provided for @memoryProposalNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed'**
+  String get memoryProposalNew;
+
+  /// No description provided for @memoryProposalWords.
+  ///
+  /// In en, this message translates to:
+  /// **'Your words'**
+  String get memoryProposalWords;
+
+  /// No description provided for @memoryProposalWordsIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Your words in \"{chat}\"'**
+  String memoryProposalWordsIn(String chat);
+
   /// No description provided for @memoryAboutYou.
   ///
   /// In en, this message translates to:
@@ -11563,6 +11605,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What you saved first is already in the calendar. Close this form and edit the event.'**
   String get calendarAlreadySaved;
+
+  /// No description provided for @memoryEntryChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The entry changed or was removed since it was shown. Check it and decide again.'**
+  String get memoryEntryChanged;
 
   /// No description provided for @memoryChangeFailed.
   ///

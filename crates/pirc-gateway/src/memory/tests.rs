@@ -846,3 +846,66 @@ fn coding_sessions_get_only_their_users_active_user_entries() {
     assert_eq!(contents(OTHER), vec![json!("Someone else.")]);
     assert_eq!(contents("nobody@example.com"), Vec::<Value>::new());
 }
+
+/// Settings → Memory approves the version it showed (`targetRevision`).
+#[tokio::test]
+async fn the_view_shows_a_proposals_target_and_a_stale_version_is_refused() {
+    let (app, _dir) = crate::test_support::app_with_models(json!({}));
+    let (session, proposal) = {
+        let conn = app.db.lock();
+        conn.sync_remote_workspaces(
+            "n1",
+            &[(
+                "chat".into(),
+                "Chat".into(),
+                crate::db::ModeId::new("directory").unwrap(),
+            )],
+        )
+        .unwrap();
+        let session = conn
+            .create_session("n1:chat", "node://n1/remote-1", "n1", "remote-1", "alice")
+            .unwrap()
+            .id;
+        let store = super::store(&app, &conn);
+        let ask = |action, id: Option<String>, content: &str, base_revision| {
+            store
+                .propose(
+                    "alice",
+                    &session,
+                    &ProposeInput {
+                        action,
+                        id,
+                        content: Some(content.into()),
+                        base_revision,
+                        quote: "I moved".into(),
+                    },
+                    &json!({}),
+                )
+                .unwrap()
+                .0
+                .id
+        };
+        let added = ask(Action::Add, None, "Lives in Taipei.", None);
+        let entry = store.approve("alice", &added, None).unwrap().1;
+        let proposal = ask(Action::Replace, Some(entry.id), "Lives in Tokyo.", Some(1));
+        (session, proposal)
+    };
+    let call = async |method: &str, path: &str, body: Option<Value>| {
+        crate::test_support::call(&app, method, path, Some("alice"), None, body).await
+    };
+    let (status, view) = call("GET", "/api/memory", None).await;
+    assert_eq!(status, 200, "{view}");
+    let shown = &view["proposals"][0];
+    assert_eq!(shown["sessionId"], session.as_str());
+    assert_eq!(shown["quote"], "I moved");
+    assert_eq!(shown["target"]["content"], "Lives in Taipei.");
+    assert_eq!(shown["target"]["revision"], 1);
+    let approve = format!("/api/memory/proposals/{proposal}/approve");
+    let (status, refused) = call("POST", &approve, Some(json!({ "targetRevision": 2 }))).await;
+    assert_eq!(status, 409, "{refused}");
+    let (_, view) = call("GET", "/api/memory", None).await;
+    assert_eq!(view["user"][0]["content"], "Lives in Taipei.");
+    let (status, done) = call("POST", &approve, Some(json!({ "targetRevision": 1 }))).await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["user"][0]["content"], "Lives in Tokyo.");
+}

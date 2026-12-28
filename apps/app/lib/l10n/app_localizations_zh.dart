@@ -2036,6 +2036,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoryApprove => '核准';
 
   @override
+  String get memoryProposalAdd => '新增到記憶';
+
+  @override
+  String get memoryProposalReplace => '修改一則記憶';
+
+  @override
+  String get memoryProposalRemove => '移除一則記憶';
+
+  @override
+  String get memoryProposalNow => '目前內容';
+
+  @override
+  String get memoryProposalNew => '建議內容';
+
+  @override
+  String get memoryProposalWords => '你說的話';
+
+  @override
+  String memoryProposalWordsIn(String chat) {
+    return '你在「$chat」說的話';
+  }
+
+  @override
   String get memoryAboutYou => '關於你';
 
   @override
@@ -6496,6 +6519,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get calendarAlreadySaved => '先前儲存的內容已經在行事曆中。請關閉表單，再編輯該事件。';
+
+  @override
+  String get memoryEntryChanged => '這則記憶在顯示之後改過或移除了。請看過再決定。';
 
   @override
   String get memoryChangeFailed => '記憶變更沒有完成。已顯示目前的項目；請檢查後再試。';

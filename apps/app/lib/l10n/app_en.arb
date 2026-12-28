@@ -1297,6 +1297,20 @@
   "memoryProposals": "Waiting for your answer",
   "memoryReject": "Reject",
   "memoryApprove": "Approve",
+  "memoryProposalAdd": "Add to memory",
+  "memoryProposalReplace": "Change an entry",
+  "memoryProposalRemove": "Remove an entry",
+  "memoryProposalNow": "Now",
+  "memoryProposalNew": "Proposed",
+  "memoryProposalWords": "Your words",
+  "memoryProposalWordsIn": "Your words in \"{chat}\"",
+  "@memoryProposalWordsIn": {
+    "placeholders": {
+      "chat": {
+        "type": "String"
+      }
+    }
+  },
   "memoryAboutYou": "About you",
   "memoryNone": "Nothing yet.",
   "memoryNotes": "Notes",
@@ -4379,6 +4393,7 @@
   "needsGateway": "Not connected to the Gateway. This needs a connection.",
   "calendarStillLoading": "Waiting for the calendar to load.",
   "calendarAlreadySaved": "What you saved first is already in the calendar. Close this form and edit the event.",
+  "memoryEntryChanged": "The entry changed or was removed since it was shown. Check it and decide again.",
   "memoryChangeFailed": "The memory change did not go through. The current entries are shown; check them and try again.",
   "memoryChangeUnknown": "Not sure the memory change reached the Gateway. The current entries were read again.",
   "settingChangeUnknown": "Not sure the setting change reached the Gateway. The current values were read again.",

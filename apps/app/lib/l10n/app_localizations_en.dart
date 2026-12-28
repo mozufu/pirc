@@ -2131,6 +2131,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoryApprove => 'Approve';
 
   @override
+  String get memoryProposalAdd => 'Add to memory';
+
+  @override
+  String get memoryProposalReplace => 'Change an entry';
+
+  @override
+  String get memoryProposalRemove => 'Remove an entry';
+
+  @override
+  String get memoryProposalNow => 'Now';
+
+  @override
+  String get memoryProposalNew => 'Proposed';
+
+  @override
+  String get memoryProposalWords => 'Your words';
+
+  @override
+  String memoryProposalWordsIn(String chat) {
+    return 'Your words in \"$chat\"';
+  }
+
+  @override
   String get memoryAboutYou => 'About you';
 
   @override
@@ -6875,6 +6898,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get calendarAlreadySaved =>
       'What you saved first is already in the calendar. Close this form and edit the event.';
+
+  @override
+  String get memoryEntryChanged =>
+      'The entry changed or was removed since it was shown. Check it and decide again.';
 
   @override
   String get memoryChangeFailed =>

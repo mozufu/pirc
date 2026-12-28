@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
+import 'memory_proposal_card.dart';
 import 'settings_widgets.dart';
 
 /// Reads a settings page's data; read again on `memory_changed` for memory
@@ -90,7 +91,12 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
         _failureUnknown = unknown;
         _failure = ShownError.of(
           error,
-          unknown ? l10n.memoryChangeUnknown : l10n.memoryChangeFailed,
+          unknown
+              ? l10n.memoryChangeUnknown
+              // The entry is read again below and shown as it is now.
+              : error is ApiError && error.status == 409
+              ? l10n.memoryEntryChanged
+              : l10n.memoryChangeFailed,
         );
       });
     } finally {
@@ -178,29 +184,24 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
               GroupedList(
                 children: [
                   for (final p in proposals)
-                    SettingsControlRow(
-                      title: '${p['content'] ?? p['action']}',
-                      subtitle: '${p['action']}',
-                      wrapSubtitle: true,
-                      control: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: PircSpacing.stackSm,
-                        runSpacing: PircSpacing.stackSm,
-                        children: [
-                          TextButton(
-                            onPressed: blocked
-                                ? null
-                                : () => act(() => memory.reject('${p['id']}')),
-                            child: Text(l10n.memoryReject),
-                          ),
-                          FilledButton(
-                            onPressed: blocked
-                                ? null
-                                : () => act(() => memory.approve('${p['id']}')),
-                            child: Text(l10n.memoryApprove),
-                          ),
-                        ],
-                      ),
+                    MemoryProposalCard(
+                      key: ValueKey('memory-proposal-${p['id']}'),
+                      proposal: p,
+                      chat:
+                          (data['sessions'] as Map?)?[p['sessionId']]
+                              as String?,
+                      onReject: blocked
+                          ? null
+                          : () => act(() => memory.reject('${p['id']}')),
+                      onApprove: blocked
+                          ? null
+                          : () => act(
+                              () => memory.approve(
+                                '${p['id']}',
+                                targetRevision:
+                                    (p['target'] as Map?)?['revision'] as int?,
+                              ),
+                            ),
                     ),
                 ],
               ),

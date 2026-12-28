@@ -297,6 +297,63 @@ void main() {
       );
     });
 
+    for (final action in ['replace', 'remove']) {
+      appTest('a $action proposal shows the entry and sends its version', (
+        tester,
+      ) async {
+        Map<String, Object?> shown(String old, int revision) => {
+          ...view,
+          'proposals': [
+            {
+              'id': 'p1',
+              'action': action,
+              'content': action == 'replace' ? 'Lives in Tainan' : null,
+              'quote': 'I moved south',
+              'sessionId': 's-1',
+              'target': {'id': 'e1', 'content': old, 'revision': revision},
+            },
+          ],
+          'sessions': {'s-1': 'Moving house'},
+        };
+        var now = shown('Lives in Taipei', 3);
+        final g = await _page(tester, 'memory', (g) {
+          g.json['GET /api/memory'] = (_) => now;
+          g.json['POST /api/memory/proposals/p1/approve'] = (request) {
+            if ((request.json! as Map)['targetRevision'] == 4) return now;
+            // Changed elsewhere since it was shown.
+            now = shown('Lives in Kaohsiung', 4);
+            return apiError(409, 'conflict', 'USER entry e1 changed');
+          };
+        });
+        expect(find.text('Lives in Taipei'), findsOneWidget);
+        expect(
+          find.text('Lives in Tainan'),
+          action == 'replace' ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Your words in "Moving house"'), findsOneWidget);
+        expect(find.text('I moved south'), findsOneWidget);
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'The entry changed or was removed since it was shown. Check it '
+            'and decide again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Lives in Kaohsiung'), findsOneWidget);
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+        expect(
+          [
+            for (final r in g.requests.where((r) => r.method == 'POST'))
+              (r.json! as Map)['targetRevision'],
+          ],
+          [3, 4],
+        );
+      });
+    }
+
     appTest('failed, then retried', (tester) async {
       var fail = true;
       await _page(tester, 'memory', (g) {

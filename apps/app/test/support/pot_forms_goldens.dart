@@ -5,6 +5,7 @@ import 'package:pirc_app/src/chat/group_data.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_client/pirc_client.dart';
 
 import 'chat_fixtures.dart';
 import 'fonts.dart';
@@ -85,6 +86,53 @@ void potFormsGoldens(String language, {String? textFont}) {
         container.invalidate(groupThreadProvider('t-mobile'));
         await tester.pumpAndSettle();
         await tap('group-edit-save');
+      });
+
+      golden('pot_lost_answer', (tester, pump, tap) async {
+        final gateway = GroupFixture().install()
+          ..capabilities = capabilitiesJson(potCreationId: true);
+        gateway.json['POST /api/threads'] = (_) =>
+            throw const TransportException('response lost');
+        await pump(gateway, '/chat?open=new-group');
+        await tester.enterText(
+          find.byKey(const ValueKey('group-name')),
+          'Release',
+        );
+        await tap('member-p-butler');
+        await tap('member-p-tester');
+        await tap('host-p-butler');
+        await tap('group-create');
+        await tester.drag(
+          find.byKey(const ValueKey('group-scroll')),
+          const Offset(0, 3000),
+        );
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+      });
+
+      golden('memory_proposals', (tester, pump, tap) async {
+        final gateway = FakeGateway();
+        gateway.json['GET /api/memory'] = (_) => {
+          'user': [
+            {'id': 'e1', 'kind': 'user', 'content': 'Lives in Taipei'},
+          ],
+          'proposals': [
+            {
+              'id': 'p1',
+              'action': 'replace',
+              'content': 'Lives in Tainan',
+              'quote': 'I moved south last week',
+              'sessionId': 's-1',
+              'target': {
+                'id': 'e1',
+                'content': 'Lives in Taipei',
+                'revision': 1,
+              },
+            },
+          ],
+          'sessions': {'s-1': 'Moving house'},
+        };
+        await pump(gateway, '/settings/memory');
       });
     }
   }
