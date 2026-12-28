@@ -13,8 +13,9 @@ The manifest has two lists:
 
   precache  the files the worker stores when it installs: the page, the
             bootstrap, the engine entry points CanvasKit needs in Chrome and in
-            the other browsers, the app, its assets and icons. A bundle without
-            the core files is refused.
+            the other browsers, the app, its assets and icons, and Roboto,
+            without which no text is drawn. A bundle without the core files is
+            refused.
   lazy      files stored the first time they are asked for: the fallback font
             slices (143 of them, a few at a time).
 
@@ -74,10 +75,12 @@ def files_under(root: Path, folder: str) -> list[str]:
 
 def manifest(web: Path, template: str) -> dict[str, object]:
     precache = CORE + ENGINE + files_under(web, "assets") + files_under(web, "icons")
+    # The engine's own font: a first visit reads it before there is a worker.
+    precache += files_under(web, "fonts/roboto")
     lazy = [
         name
         for name in files_under(web, "fonts")
-        if Path(name).name not in NOT_FONTS
+        if Path(name).name not in NOT_FONTS and name not in precache
     ]
     missing = [name for name in CORE + ENGINE if not (web / name).is_file()]
     if missing:

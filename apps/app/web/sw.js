@@ -65,6 +65,24 @@ const isPage = (response) =>
 /** How many files are fetched at once while installing (a browser allows about six per host). */
 const PRECACHE_PARALLEL = 6;
 
+/** Copies the font slices an earlier build's cache holds: their names carry
+ * their version, and fetching them again needs a network. */
+async function keepFonts(cache) {
+  const earlier = (await caches.keys()).filter(
+    (key) => key.startsWith(CACHE_PREFIX) && key !== CACHE,
+  );
+  for (const key of earlier) {
+    const from = await caches.open(key);
+    for (const request of await from.keys()) {
+      const path = relative(new URL(request.url));
+      if (path === null || !path.startsWith('fonts/') || !MANIFEST.lazy.includes(path)) continue;
+      const response = await from.match(request);
+      // Without room for it, it is fetched again when it is asked for.
+      if (response) await cache.put(urlOf(path), response).catch(() => undefined);
+    }
+  }
+}
+
 async function precache() {
   const cache = await caches.open(CACHE);
   const queue = [...MANIFEST.precache];
@@ -79,6 +97,7 @@ async function precache() {
     }
   };
   await Promise.all(Array.from({ length: PRECACHE_PARALLEL }, take));
+  await keepFonts(cache).catch(() => undefined);
 }
 
 self.addEventListener('install', (event) => {

@@ -35,6 +35,7 @@ const BUNDLE = [
   'assets/fonts/MaterialIcons-Regular.otf',
   'icons/Icon-192.png',
   'fonts/roboto/v30/a.woff2',
+  'fonts/notosanstc/v39/b.woff2',
   'fonts/LICENSE.txt',
   'fonts/SHA256SUMS',
   'sandbox.html',
@@ -357,7 +358,9 @@ describe('the generated worker', () => {
     expect(listing.precache).toContain('canvaskit/canvaskit.wasm');
     expect(listing.precache).toContain('assets/AssetManifest.bin.json');
     expect(listing.precache).toContain('icons/Icon-192.png');
-    expect(listing.lazy).toEqual(['fonts/roboto/v30/a.woff2']);
+    // The engine's own font is there before the first text is drawn.
+    expect(listing.precache).toContain('fonts/roboto/v30/a.woff2');
+    expect(listing.lazy).toEqual(['fonts/notosanstc/v39/b.woff2']);
   });
 
   it('leaves out what the build does not use', () => {
@@ -459,6 +462,18 @@ describe('install and activate', () => {
     expect([...s.stores.keys()].sort()).toEqual([`pirc-shell-${build}`, 'unrelated']);
   });
 
+  it('keeps the font slices an earlier build stored', async () => {
+    const s = scope(source, (url) => reply(`network ${new URL(url).pathname}`, {}, 'text/html'));
+    const earlier = new FakeCache();
+    await earlier.put(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`, reply('slice'));
+    await earlier.put(`${ORIGIN}/fonts/notosanstc/v38/gone.woff2`, reply('old'));
+    s.stores.set('pirc-shell-earlier', earlier);
+    await s.dispatch('install');
+    const kept = s.stores.get(`pirc-shell-${build}`)!;
+    expect((await kept.match(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`))?.body).toBe('slice');
+    expect(await kept.match(`${ORIGIN}/fonts/notosanstc/v38/gone.woff2`)).toBeUndefined();
+  });
+
   it('never takes over by itself, and claims no page', async () => {
     const s = scope(source, server());
     await s.dispatch('install');
@@ -498,10 +513,10 @@ describe('what it answers', () => {
 
   it('stores a font slice the first time it is asked for, then serves it', async () => {
     const s = await installed();
-    const first = await s.dispatch('fetch', { request: s.request('/fonts/roboto/v30/a.woff2') });
-    expect((await first.answered)!.body).toBe('network /fonts/roboto/v30/a.woff2');
-    expect(s.fetched).toEqual([`${ORIGIN}/fonts/roboto/v30/a.woff2`]);
-    const second = await s.dispatch('fetch', { request: s.request('/fonts/roboto/v30/a.woff2') });
+    const first = await s.dispatch('fetch', { request: s.request('/fonts/notosanstc/v39/b.woff2') });
+    expect((await first.answered)!.body).toBe('network /fonts/notosanstc/v39/b.woff2');
+    expect(s.fetched).toEqual([`${ORIGIN}/fonts/notosanstc/v39/b.woff2`]);
+    const second = await s.dispatch('fetch', { request: s.request('/fonts/notosanstc/v39/b.woff2') });
     await second.answered;
     expect(s.fetched).toHaveLength(1);
   });
