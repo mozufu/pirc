@@ -1,6 +1,6 @@
 # 27 Usage and prices are recorded correctly
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -79,3 +79,31 @@ models without a word. `open.bigmodel.cn` is not recognised as Z.ai.
 window; a note when more exist; the host is recognised.
 
 **Done when.** One test for each.
+
+## Comments
+
+1. Cached tokens are counted by each provider's rule. A one-hour cache write is
+   priced at twice the input price, and a write with no price of its own as input.
+   The recorded answers are in `crates/pirc-llm/tests/usage.rs`.
+2. A request keeps the price it began with, the Claude names on GitHub Copilot are
+   matched to the catalog, and a price can be entered for a model in both provider
+   dialogs (capability `providerModelPrices`). A blank cache read price means the
+   input price; a blank cache write price is charged as input.
+3. `causal_root` is written for each pot request.
+4. The app sends the device's offset (capability `usageZoneOffset`). One offset is
+   used for the whole range, so in a zone with daylight saving a row near midnight
+   in the other half of the year can fall on the neighbouring day. The totals on a
+   pot's page stay on the Gateway's days, as before.
+5. Schema step 1144 adds `usage_events.requests`. Once an hour the rows of days
+   older than 400 are replaced by one row of totals for each day, user, actor,
+   purpose, provider, model, plan and price kind. The removed rows' time, session,
+   node, chain, price revision and outcome are not kept. Old days are the Gateway
+   zone's days. The 400 days are not a setting.
+6. The connection test is recorded with the purpose `connection_test`. No screen
+   lists purposes, so it shows only in the totals.
+7. All five are done. An address with more models than were read is marked `more`
+   by discovery. A `models.json` output limit that is not below the window becomes
+   32000 or a quarter of the window, whichever is less.
+
+Owner checks: compare a real provider's bill with a day of usage (cache writes in
+particular), and try the price dialog on a phone.
