@@ -637,6 +637,22 @@ void main() {
       );
     });
 
+    testWidgets('deleting a running scheduled run says that it stops', (
+      tester,
+    ) async {
+      final fixture = WorkFixture();
+      fixture.sessions.first['origin'] = {
+        'kind': 'schedule',
+        'scheduleId': 's1',
+        'title': 'Nightly',
+      };
+      await _pumpWork(tester, fixture: fixture);
+      await _openActions(tester, 'Fix the login keyboard');
+      await tester.tap(find.text('Delete…'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('scheduled run in it stops'), findsOneWidget);
+    });
+
     testWidgets('delete asks first; a refusal is shown', (tester) async {
       final gateway = await _pumpWork(tester);
       gateway.json['DELETE /api/sessions/s-fix'] = (r) =>

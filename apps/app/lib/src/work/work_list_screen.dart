@@ -800,7 +800,12 @@ Future<WorkActionFailure?> showWorkRowActions(
       final sure = await showPircConfirmSheet(
         context,
         title: l10n.deleteWorkTitle,
-        message: l10n.deleteWorkBody,
+        // A scheduled run in it ends with it (P86).
+        message:
+            session.origin != null &&
+                const {'running', 'waiting_input'}.contains(session.runStatus)
+            ? l10n.deleteWorkRunBody
+            : l10n.deleteWorkBody,
         cancelLabel: l10n.cancel,
         confirmLabel: l10n.delete,
         danger: true,

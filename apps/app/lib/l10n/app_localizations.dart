@@ -1334,6 +1334,12 @@ abstract class AppLocalizations {
   /// **'Its conversation is deleted. This cannot be undone.'**
   String get deleteWorkBody;
 
+  /// No description provided for @deleteWorkRunBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its conversation is deleted and the scheduled run in it stops. The task goes on. This cannot be undone.'**
+  String get deleteWorkRunBody;
+
   /// No description provided for @delete.
   ///
   /// In en, this message translates to:

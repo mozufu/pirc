@@ -717,6 +717,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Its conversation is deleted. This cannot be undone.';
 
   @override
+  String get deleteWorkRunBody =>
+      'Its conversation is deleted and the scheduled run in it stops. The task goes on. This cannot be undone.';
+
+  @override
   String get delete => 'Delete';
 
   @override

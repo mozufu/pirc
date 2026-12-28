@@ -690,6 +690,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deleteWorkBody => '對話會被刪除，無法復原。';
 
   @override
+  String get deleteWorkRunBody => '對話會被刪除，裡面的排程執行會停止；任務本身照常。無法復原。';
+
+  @override
   String get delete => '刪除';
 
   @override

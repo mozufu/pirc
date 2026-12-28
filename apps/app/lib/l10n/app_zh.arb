@@ -230,6 +230,7 @@
   "actionDelete": "刪除…",
   "deleteWorkTitle": "刪除這個工作？",
   "deleteWorkBody": "對話會被刪除，無法復原。",
+  "deleteWorkRunBody": "對話會被刪除，裡面的排程執行會停止；任務本身照常。無法復原。",
   "delete": "刪除",
   "cancel": "取消",
   "save": "儲存",
