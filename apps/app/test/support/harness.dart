@@ -190,6 +190,9 @@ class FakeGateway {
   /// When set, connects fail with it.
   Object? connectError;
 
+  /// While set, a connect does not answer until it completes.
+  Completer<void>? connectGate;
+
   /// Socket paths whose connects fail with the given error.
   final connectErrors = <String, Object>{};
 
@@ -249,6 +252,7 @@ class _Transport implements Transport {
     if (refused != null) throw refused;
     final socket = FakeEventSocket(target);
     gateway.sockets.add(socket);
+    await gateway.connectGate?.future;
     return socket;
   }
 

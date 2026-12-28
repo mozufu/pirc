@@ -1,5 +1,7 @@
 // A terminal or browser stream that ends without saying why: the panel says
 // "Disconnected", takes no input and attaches again (design: TerminalScreen).
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/work/panels/terminal_panel.dart';
 import 'package:xterm/xterm.dart';
@@ -48,6 +50,12 @@ List<Map<Object?, Object?>> _sent(FakeGateway gateway, String type) => [
       for (final message in socket.sent)
         if ((message! as Map)['type'] == type) message as Map,
 ];
+
+/// A socket's end arrives in a microtask, which a frame then draws.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 10));
+  await tester.pump();
+}
 
 Terminal _shown(WidgetTester tester) =>
     tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
@@ -103,6 +111,64 @@ void main() {
     // The new replay replaces the screen rather than following it.
     final screen = _shown(tester).buffer.getText().trim();
     expect(screen, r'$ back');
+  });
+
+  appTest('trying again replaces the attempt under way', (tester) async {
+    final gateway = await _terminal(tester);
+    gateway.connectGate = Completer<void>();
+    gateway.socket(_stream)!.serverClose(1006);
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    final slow = gateway.socket(_stream)!;
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    final second = gateway.socket(_stream)!;
+    expect(_streams(gateway, _stream), 3);
+    gateway.connectGate!.complete();
+    gateway.connectGate = null;
+    await _settle(tester);
+    expect(slow.closedByClient, isTrue);
+    expect(second.closedByClient, isFalse);
+
+    // Open but not answered: trying again lets go of this one too.
+    await tester.tap(find.text('Try again'));
+    await _settle(tester);
+    expect(second.closedByClient, isTrue);
+    final third = gateway.socket(_stream)!;
+    third.push({'type': 'ready', 'replay': r'$ back'});
+    await _settle(tester);
+    // The end of an earlier socket says nothing about the one in place.
+    second.serverClose(1006);
+    await tester.pump(const Duration(seconds: 60));
+    expect(find.text(_notice), findsNothing);
+    expect(_streams(gateway, _stream), 4);
+    expect(third.closedByClient, isFalse);
+  });
+
+  appTest('a browser view keeps one stream when tried again', (tester) async {
+    final gateway = await _panel(tester, 'browser');
+    gateway.connectGate = Completer<void>();
+    gateway.socket(_browser)!.serverClose(1006);
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    final slow = gateway.socket(_browser)!;
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    final second = gateway.socket(_browser)!;
+    gateway.connectGate!.complete();
+    gateway.connectGate = null;
+    await _settle(tester);
+    expect(slow.closedByClient, isTrue);
+    second.push({
+      'type': 'state',
+      'state': {'url': 'about:blank', 'mode': 'user'},
+    });
+    await _settle(tester);
+    slow.serverClose(1006);
+    await tester.pump(const Duration(seconds: 60));
+    expect(find.text(_notice), findsNothing);
+    expect(_streams(gateway, _browser), 3);
+    expect(second.closedByClient, isFalse);
   });
 
   appTest('the size on screen is sent when a terminal opens', (tester) async {

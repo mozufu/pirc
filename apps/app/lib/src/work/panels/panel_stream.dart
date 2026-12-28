@@ -19,6 +19,10 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   Timer? _retry;
   int _attempts = 0;
 
+  /// The attempt that counts: a later one replaces it, and what an earlier
+  /// one brings is closed or ignored.
+  int _current = 0;
+
   /// The stream ended and the next one has not answered yet.
   bool cut = false;
 
@@ -52,18 +56,30 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   /// No further attempt: the stream has nothing left to say (an exit).
   void stopStream() {
+    _current++;
     _retry?.cancel();
     _retry = null;
+    _drop();
+  }
+
+  /// Lets go of the socket in place; nothing of it is heard again.
+  void _drop() {
     unawaited(_frames?.cancel());
     _frames = null;
+    unawaited(_socket?.close(1000, 'Closed'));
+    _socket = null;
   }
 
   Future<void> connectStream() async {
+    final attempt = ++_current;
+    _retry?.cancel();
+    _retry = null;
+    _drop();
     final transport = ref.read(connectionProvider).connection?.transport;
     if (transport == null) return _lost();
     try {
       final socket = await transport.connectEvents(Uri(path: streamPath));
-      if (!mounted) {
+      if (!mounted || attempt != _current) {
         unawaited(socket.close());
         return;
       }
@@ -71,10 +87,12 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       _frames = socket.messages.listen(
         onFrame,
         onError: (Object _) {},
-        onDone: () => _ended(socket.closeCode),
+        onDone: () {
+          if (attempt == _current) _ended(socket.closeCode);
+        },
       );
     } on PircException catch (error) {
-      if (!mounted) return;
+      if (!mounted || attempt != _current) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       // No answer or a refused upgrade is tried again; anything else is
       // said as it is.
@@ -116,17 +134,15 @@ mixin PanelStreamState<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   /// Tries at once, from the notice's action.
   void retryStream() {
-    _retry?.cancel();
-    _retry = null;
     _attempts = 0;
     unawaited(connectStream());
   }
 
   @override
   void dispose() {
+    _current++;
     _retry?.cancel();
-    unawaited(_frames?.cancel());
-    unawaited(_socket?.close(1000, 'Closed'));
+    _drop();
     super.dispose();
   }
 
