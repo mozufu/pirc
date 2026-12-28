@@ -1610,7 +1610,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserNoFrame => '等待頁面…';
 
   @override
-  String get browserType => '輸入後按 Enter';
+  String get browserType => '輸入到頁面';
+
+  @override
+  String get browserEnter => '按 Enter';
 
   @override
   String get checkpointsEmpty => '還沒有檢查點。';

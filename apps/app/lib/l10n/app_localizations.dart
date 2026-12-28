@@ -2975,8 +2975,14 @@ abstract class AppLocalizations {
   /// No description provided for @browserType.
   ///
   /// In en, this message translates to:
-  /// **'Type and press Enter'**
+  /// **'Type into the page'**
   String get browserType;
+
+  /// No description provided for @browserEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Press Enter'**
+  String get browserEnter;
 
   /// No description provided for @checkpointsEmpty.
   ///

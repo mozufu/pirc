@@ -1694,7 +1694,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserNoFrame => 'Waiting for the page…';
 
   @override
-  String get browserType => 'Type and press Enter';
+  String get browserType => 'Type into the page';
+
+  @override
+  String get browserEnter => 'Press Enter';
 
   @override
   String get checkpointsEmpty => 'No checkpoints yet.';

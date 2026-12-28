@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -32,6 +34,13 @@ List<String> recordingsIn(Iterable<Object?> entries) => [
   },
 ];
 
+/// A tab's name on its chip: the title, else the address, cut short.
+String _tabLabel(Map tab) {
+  final title = '${tab['title'] ?? ''}';
+  final name = (title.isEmpty ? '${tab['url'] ?? ''}' : title).characters;
+  return name.length > 24 ? '${name.take(23)}…' : '$name';
+}
+
 /// 10d. Browser: the `…/browser/stream` socket (screencast frames and
 /// state), taking and returning control, and recording. Every message but
 /// `log_image` carries the control lease.
@@ -52,6 +61,17 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
   ShownError? _error;
   final _url = TextEditingController();
   final _text = TextEditingController();
+
+  /// The address holds text the user has not sent: page updates leave it.
+  bool _urlEdited = false;
+
+  /// The page's address, as last heard.
+  String _pageUrl = '';
+
+  /// Scrolling not yet sent, in page pixels, and where the pointer is.
+  Offset _scrolled = Offset.zero;
+  Offset _scrollAt = Offset.zero;
+  Timer? _scrollSoon;
 
   @override
   void initState() {
@@ -74,8 +94,8 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
         }
         streamLive();
         setState(() => _state = frame['state'] as Map?);
-        final url = '${_state?['url'] ?? ''}';
-        if (_url.text != url) _url.text = url;
+        _pageUrl = '${_state?['url'] ?? ''}';
+        _showUrl();
       case 'frame':
         setState(() {
           _frame = base64Decode('${frame['data']}');
@@ -105,8 +125,48 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
     sendFrame({...message, ...body});
   }
 
+  void _showUrl() {
+    if (!_urlEdited && _url.text != _pageUrl) _url.text = _pageUrl;
+  }
+
+  void _navigate(String url) {
+    _send({'type': 'navigate', 'url': url});
+    _urlEdited = false;
+  }
+
+  void _openTab(int index) {
+    _send({'type': 'tab', 'index': index});
+    // The address of the other tab replaces what was typed for this one.
+    _urlEdited = false;
+  }
+
+  /// Gathers a drag or a wheel turn and sends it a few times a second.
+  void _scroll(Offset at, Offset by) {
+    _scrollAt = at;
+    _scrolled += by;
+    _scrollSoon ??= Timer(const Duration(milliseconds: 50), () {
+      _scrollSoon = null;
+      final by = _scrolled;
+      _scrolled = Offset.zero;
+      _send({
+        'type': 'wheel',
+        'x': _scrollAt.dx,
+        'y': _scrollAt.dy,
+        'dx': by.dx,
+        'dy': by.dy,
+      });
+    });
+  }
+
+  void _typeText() {
+    if (_text.text.isEmpty) return;
+    _send({'type': 'text', 'text': _text.text});
+    _text.clear();
+  }
+
   @override
   void dispose() {
+    _scrollSoon?.cancel();
     _url.dispose();
     _text.dispose();
     super.dispose();
@@ -120,6 +180,10 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
     final state = _state;
     final mine = state?['mode'] == 'user';
     final recording = state?['recording'] is Map;
+    final tabs = [
+      for (final tab in state?['tabs'] as List? ?? const [])
+        if (tab is Map) tab,
+    ];
     if (connecting) {
       return const Center(child: PircProgress(size: PircProgressSize.block));
     }
@@ -161,8 +225,11 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
                     controller: _url,
                     enabled: live && mine,
                     decoration: const InputDecoration(isDense: true),
-                    onSubmitted: (url) =>
-                        _send({'type': 'navigate', 'url': url}),
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    keyboardType: TextInputType.url,
+                    onChanged: (_) => _urlEdited = true,
+                    onSubmitted: _navigate,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -190,6 +257,21 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
               ],
             ),
           ),
+          if (tabs.length > 1)
+            FilterChips<int>(
+              key: const Key('browser-tabs'),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              items: [
+                for (final (index, tab) in tabs.indexed)
+                  FilterChipItem(index, _tabLabel(tab)),
+              ],
+              selected: math.max(
+                0,
+                tabs.indexWhere((tab) => tab['active'] == true),
+              ),
+              onSelected: live && mine ? _openTab : (_) {},
+              revealSelected: true,
+            ),
           if (state['agentWaiting'] == true || state['action'] != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -235,30 +317,64 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
                         0.0,
                         box.maxHeight / _frameSize.height,
                       );
-                      return GestureDetector(
-                        onTapUp: live && mine
-                            ? (details) {
-                                final x = details.localPosition.dx / scale;
-                                final y = details.localPosition.dy / scale;
-                                for (final action in ['down', 'up']) {
-                                  _send({
-                                    'type': 'mouse',
-                                    'action': action,
-                                    'x': x,
-                                    'y': y,
-                                    'button': 'left',
-                                    'clickCount': 1,
-                                  });
-                                }
+                      final drive = live && mine;
+                      return Listener(
+                        onPointerSignal: drive
+                            ? (event) {
+                                if (event is! PointerScrollEvent) return;
+                                GestureBinding.instance.pointerSignalResolver
+                                    .register(event, (_) {
+                                      _scroll(
+                                        event.localPosition / scale,
+                                        event.scrollDelta / scale,
+                                      );
+                                    });
                               }
                             : null,
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: Image.memory(
-                            _frame!,
-                            width: _frameSize.width * scale,
-                            height: _frameSize.height * scale,
-                            gaplessPlayback: true,
+                        child: GestureDetector(
+                          key: const Key('browser-page'),
+                          // A mouse scrolls with its wheel, not by dragging.
+                          supportedDevices: const {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.stylus,
+                            PointerDeviceKind.trackpad,
+                            PointerDeviceKind.mouse,
+                          },
+                          onPanUpdate: drive
+                              ? (details) {
+                                  if (details.kind == PointerDeviceKind.mouse) {
+                                    return;
+                                  }
+                                  _scroll(
+                                    details.localPosition / scale,
+                                    -details.delta / scale,
+                                  );
+                                }
+                              : null,
+                          onTapUp: drive
+                              ? (details) {
+                                  final x = details.localPosition.dx / scale;
+                                  final y = details.localPosition.dy / scale;
+                                  for (final action in ['down', 'up']) {
+                                    _send({
+                                      'type': 'mouse',
+                                      'action': action,
+                                      'x': x,
+                                      'y': y,
+                                      'button': 'left',
+                                      'clickCount': 1,
+                                    });
+                                  }
+                                }
+                              : null,
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: Image.memory(
+                              _frame!,
+                              width: _frameSize.width * scale,
+                              height: _frameSize.height * scale,
+                              gaplessPlayback: true,
+                            ),
                           ),
                         ),
                       );
@@ -268,27 +384,42 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
           if (control && mine)
             Padding(
               padding: const EdgeInsets.all(8),
-              child: TextField(
-                key: const Key('browser-text'),
-                controller: _text,
-                // Typing handed to the browser can be a password: the
-                // keyboard neither changes it nor learns it.
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                smartDashesType: SmartDashesType.disabled,
-                smartQuotesType: SmartQuotesType.disabled,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: l10n.browserType,
-                ),
-                onSubmitted: (text) {
-                  // Not sent while disconnected, and kept in the field.
-                  if (!live) return;
-                  _send({'type': 'text', 'text': text});
-                  _send({'type': 'key', 'key': 'Enter'});
-                  _text.clear();
-                },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('browser-text'),
+                      controller: _text,
+                      // Typing handed to the browser can be a password: the
+                      // keyboard neither changes it nor learns it.
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      smartDashesType: SmartDashesType.disabled,
+                      smartQuotesType: SmartQuotesType.disabled,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: l10n.browserType,
+                      ),
+                      // Not sent while disconnected, and kept in the field.
+                      onSubmitted: (_) {
+                        if (live) _typeText();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    key: const Key('browser-enter'),
+                    tooltip: l10n.browserEnter,
+                    icon: const Icon(LucideIcons.cornerDownLeft),
+                    onPressed: live
+                        ? () {
+                            _typeText();
+                            _send({'type': 'key', 'key': 'Enter'});
+                          }
+                        : null,
+                  ),
+                ],
               ),
             ),
         ],
