@@ -435,3 +435,48 @@ fn staging_refuses_symlinked_files_and_does_not_modify_their_target() {
             .is_symlink()
     );
 }
+
+/// Writing to a slow disk holds up neither the database nor its readers, and
+/// an upload cancelled meanwhile leaves nothing behind.
+#[test]
+fn a_slow_file_write_holds_no_database_lock() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let (app, _dir) = app();
+    prepared(&app);
+    let (started, has_started) = channel();
+    let (release, released) = channel();
+    slow_disk::HOLD
+        .lock()
+        .unwrap()
+        .push((root(&app), started, released));
+    let upload = {
+        let app = app.clone();
+        std::thread::spawn(move || stage(&app, "alice", "draft-1", "file-1", b"test"))
+    };
+    has_started.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    let (read, was_read) = channel();
+    let reader = app.clone();
+    std::thread::spawn(move || {
+        let db = reader.db.lock();
+        let threads = crate::pots::threads::list(&db, "alice").map(|all| all.len());
+        let cancelled = cancel(&db, "alice", "draft-1").map(|row| row.cleanup_pending);
+        read.send((threads, cancelled)).unwrap();
+    });
+    let (threads, cancelled) = was_read
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a list is read while the file is written");
+    assert_eq!((threads.unwrap(), cancelled.unwrap()), (0, true));
+
+    release.send(()).unwrap();
+    assert_eq!(
+        upload.join().unwrap().unwrap_err().code,
+        "submission_cancelled"
+    );
+    assert!(
+        !root(&app).exists() || fs::read_dir(root(&app)).unwrap().next().is_none(),
+        "nothing is left of the upload"
+    );
+}

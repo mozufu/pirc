@@ -104,7 +104,39 @@ impl Drop for PartialFile {
         let _ = fs::remove_file(&self.0);
     }
 }
-fn write_file(dir: &FsPath, attachment: &Attachment, bytes: &[u8]) -> ApiResult<()> {
+/// Test seam: holds the next write under a registered directory, as a slow
+/// disk would.
+#[cfg(test)]
+mod slow_disk {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, Sender};
+
+    pub(super) static HOLD: Mutex<Vec<(PathBuf, Sender<()>, Receiver<()>)>> =
+        Mutex::new(Vec::new());
+
+    pub(super) fn pass(dir: &Path) {
+        let held = {
+            let mut holds = HOLD.lock().unwrap();
+            let found = holds.iter().position(|(under, ..)| dir.starts_with(under));
+            found.map(|index| holds.remove(index))
+        };
+        if let Some((_, started, release)) = held {
+            started.send(()).unwrap();
+            release.recv().unwrap();
+        }
+    }
+}
+
+/// The slow part of staging, done without the database lock: the bytes are on
+/// disk under a temporary name, or a complete file is there already (`None`).
+fn write_part(
+    dir: &FsPath,
+    attachment: &Attachment,
+    bytes: &[u8],
+) -> ApiResult<Option<PartialFile>> {
+    #[cfg(test)]
+    slow_disk::pass(dir);
     let final_path = dir.join(format!("{}.bin", attachment.id));
     match fs::symlink_metadata(&final_path) {
         Ok(_) => {
@@ -115,7 +147,7 @@ fn write_file(dir: &FsPath, attachment: &Attachment, bytes: &[u8]) -> ApiResult<
             File::open(dir)
                 .and_then(|f| f.sync_all())
                 .map_err(|_| unavailable())?;
-            return Ok(());
+            return Ok(None);
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(unavailable()),
@@ -132,6 +164,12 @@ fn write_file(dir: &FsPath, attachment: &Attachment, bytes: &[u8]) -> ApiResult<
     file.write_all(bytes)
         .and_then(|()| file.sync_all())
         .map_err(|_| unavailable())?;
+    Ok(Some(temporary))
+}
+
+/// Give the written bytes their name.
+fn publish(dir: &FsPath, attachment: &Attachment, temporary: PartialFile) -> ApiResult<()> {
+    let final_path = dir.join(format!("{}.bin", attachment.id));
     // Atomic no-clobber publication. A crash before the receipt can safely
     // adopt this complete file; unexpected existing content is never replaced.
     match fs::hard_link(&temporary.0, &final_path) {
@@ -205,15 +243,28 @@ pub(super) fn stage(
         tx.commit()?;
         (row.session_id, item)
     };
-    let mut db = app.db.lock();
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // Cancellation/deletion can win between deadline reservation and file I/O.
-    pending(&tx, owner, operation, attachment)?;
     let written = (|| {
         let dir = directory(app, &session, true)?.ok_or_else(unavailable)?;
-        write_file(&dir, &item, bytes)
+        let part = write_part(&dir, &item, bytes)?;
+        Ok::<_, ApiError>((dir, part))
     })();
-    if let Err(error) = written {
+    let mut db = app.db.lock();
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Cancellation/deletion can win while the bytes are written.
+    if let Err(error) = pending(&tx, owner, operation, attachment) {
+        // Take back what this upload made; a directory with anything else in
+        // it stays for the cleanup job.
+        if let Ok((dir, part)) = written {
+            drop(part);
+            let _ = fs::remove_dir(dir);
+        }
+        return Err(error);
+    }
+    let published = written.and_then(|(dir, part)| match part {
+        Some(part) => publish(&dir, &item, part),
+        None => Ok(()),
+    });
+    if let Err(error) = published {
         // A known failed validation must not leave an old ready receipt.
         tx.execute("DELETE FROM conversation_submission_attachments WHERE owner_user=?1 AND operation_id=?2 AND attachment_id=?3",params![owner,operation,attachment])?;
         tx.commit()?;
