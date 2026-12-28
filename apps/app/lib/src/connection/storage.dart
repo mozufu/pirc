@@ -75,6 +75,9 @@ abstract final class PrefKeys {
   /// gave this browser's subscription ("this browser") and its endpoint.
   static const webPush = 'webPush';
 
+  /// Web Push entries the Gateway still has to remove.
+  static const webPushRemovals = 'webPushRemovals';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';

@@ -62,6 +62,65 @@ class WebPushRecord {
       jsonEncode({'account': account, 'id': ?id, 'endpoint': ?endpoint});
 }
 
+/// An entry of [account] that the Gateway still has to remove, named by its
+/// ID, its endpoint or both.
+@immutable
+class _Removal {
+  const _Removal({
+    required this.account,
+    this.id,
+    this.endpoint,
+    this.ended = false,
+  });
+
+  final String account;
+  final String? id;
+  final String? endpoint;
+
+  /// Push ended here and the Gateway may still list this browser; an entry
+  /// that another one replaced is removed without a word.
+  final bool ended;
+
+  static List<_Removal> decode(String? saved) {
+    if (saved == null) return const [];
+    try {
+      final json = jsonDecode(saved);
+      return [
+        if (json is List)
+          for (final item in json)
+            if (item is Map && item['account'] is String)
+              _Removal(
+                account: item['account'] as String,
+                id: item['id'] is String ? item['id'] as String : null,
+                endpoint: item['endpoint'] is String
+                    ? item['endpoint'] as String
+                    : null,
+                ended: item['ended'] == true,
+              ),
+      ];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  Map<String, Object?> toJson() => {
+    'account': account,
+    'id': ?id,
+    'endpoint': ?endpoint,
+    if (ended) 'ended': true,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Removal &&
+      other.account == account &&
+      other.id == id &&
+      other.endpoint == endpoint;
+
+  @override
+  int get hashCode => Object.hash(account, id, endpoint);
+}
+
 /// What a tap on the switch is doing.
 enum WebPushBusy {
   /// The browser has been asked for the permission.
@@ -208,8 +267,8 @@ class WebPushController extends Notifier<WebPushState> {
   Future<void>? _syncing;
   var _syncAgain = false;
 
-  /// What the Gateway could not be told to remove, kept in memory only.
-  WebPushRecord? _unremoved;
+  /// The removals of a shared computer, which keeps nothing.
+  var _unsaved = <_Removal>[];
 
   WebPushPlatform? get _platform => ref.read(webPushPlatformProvider);
 
@@ -270,6 +329,52 @@ class WebPushController extends Notifier<WebPushState> {
     }
   }
 
+  /// The entries still to remove, kept until the Gateway has removed them.
+  List<_Removal> get _removals => _shared
+      ? _unsaved
+      : _Removal.decode(
+          ref
+              .read(sharedPreferencesProvider)
+              .getString(PrefKeys.webPushRemovals),
+        );
+
+  Future<void> _setRemovals(List<_Removal> removals) async {
+    // A Gateway that stays away must not make the list grow without end.
+    final kept = removals.length > 20
+        ? removals.sublist(removals.length - 20)
+        : removals;
+    final prefs = ref.read(sharedPreferencesProvider);
+    _unsaved = _shared ? kept : [];
+    if (_shared || kept.isEmpty) {
+      await prefs.remove(PrefKeys.webPushRemovals);
+    } else {
+      await prefs.setString(
+        PrefKeys.webPushRemovals,
+        jsonEncode([for (final removal in kept) removal.toJson()]),
+      );
+    }
+  }
+
+  Future<void> _queueRemoval(_Removal removal) => _setRemovals([
+    for (final other in _removals)
+      if (other != removal) other,
+    removal,
+  ]);
+
+  Future<void> _dropRemoval(_Removal removal) => _setRemovals([
+    for (final other in _removals)
+      if (other != removal) other,
+  ]);
+
+  /// Whether the Gateway may still list a browser whose push ended.
+  bool get _stillListed {
+    final account = _online?.account;
+    return _removals.any(
+      (removal) =>
+          removal.ended && (account == null || removal.account == account),
+    );
+  }
+
   /// A browser call that must not hold up or break what ends push.
   Future<T?> _quietly<T>(Future<T> Function() call) async {
     try {
@@ -290,6 +395,7 @@ class WebPushController extends Notifier<WebPushState> {
       permission: platform.permission,
       subscription: () => held,
       record: _saved,
+      stillListed: _stillListed,
     );
   }
 
@@ -347,7 +453,7 @@ class WebPushController extends Notifier<WebPushState> {
       await _repair(connection, record, held, stale);
     }
     if (stale()) return;
-    await _retryRemoval();
+    await _retryRemovals();
     await _read();
   }
 
@@ -361,7 +467,13 @@ class WebPushController extends Notifier<WebPushState> {
     final api = PushApi(connection.api);
     try {
       if (platform.permission == WebPushPermission.denied) {
-        await _removeAt(api, record);
+        await _queueRemoval(
+          _Removal(
+            account: record.account,
+            id: record.id,
+            endpoint: record.id == null ? record.endpoint : null,
+          ),
+        );
         await _quietly(platform.unsubscribe);
         if (!stale()) await _save(null);
         _listChanged();
@@ -379,12 +491,11 @@ class WebPushController extends Notifier<WebPushState> {
         // Nothing can be delivered to the Gateway's entry any more; the
         // record stays so the page can say why push is off.
         if (record.id == null) return;
-        await api.remove(record.id!);
+        await _queueRemoval(_Removal(account: record.account, id: record.id));
         if (stale()) return;
         await _save(
           WebPushRecord(account: record.account, endpoint: record.endpoint),
         );
-        _listChanged();
         return;
       }
       if (record.id != null && record.endpoint == held.endpoint) return;
@@ -401,7 +512,9 @@ class WebPushController extends Notifier<WebPushState> {
         WebPushRecord(account: record.account, id: id, endpoint: held.endpoint),
       );
       final old = record.id;
-      if (old != null && old != id) await api.remove(old);
+      if (old != null && old != id) {
+        await _queueRemoval(_Removal(account: record.account, id: old));
+      }
       _listChanged();
     } on AccountChanged {
       await end(anotherAccount: true);
@@ -448,42 +561,28 @@ class WebPushController extends Notifier<WebPushState> {
     return target;
   }
 
-  /// Removes what [record] names; throws when the Gateway cannot be told.
-  Future<void> _removeAt(PushApi api, WebPushRecord record) async {
-    if (record.id case final id?) {
-      await api.remove(id);
-    } else if (record.endpoint case final endpoint?) {
-      await api.removeEndpoint(endpoint);
-    }
-  }
-
-  /// [_removeAt] through the connection, when it is the account's own.
-  Future<bool> _tryRemove(WebPushRecord record) async {
-    if (record.id == null && record.endpoint == null) return true;
+  /// Removes at the Gateway what is queued for the signed-in account. What
+  /// fails stays for the next time; another account's entries wait for it.
+  Future<void> _retryRemovals() async {
     final connection = _online;
-    if (connection == null || (connection.account ?? '') != record.account) {
-      return false;
-    }
-    try {
-      await _removeAt(PushApi(connection.api), record);
+    if (connection == null) return;
+    final api = PushApi(connection.api);
+    for (final removal in _removals) {
+      if (removal.account != (connection.account ?? '')) continue;
+      try {
+        if (removal.id case final id?) {
+          await api.remove(id);
+        } else if (removal.endpoint case final endpoint?) {
+          await api.removeEndpoint(endpoint);
+        }
+      } on PircException catch (error) {
+        if (ref.mounted) ref.read(connectionProvider.notifier).report(error);
+        continue;
+      }
+      if (!ref.mounted) return;
+      await _dropRemoval(removal);
       _listChanged();
-      return true;
-    } on PircException catch (error) {
-      if (ref.mounted) ref.read(connectionProvider.notifier).report(error);
-      return false;
     }
-  }
-
-  Future<void> _retryRemoval() async {
-    final left = _unremoved;
-    final connection = _online;
-    if (left == null || connection == null) return;
-    // Another account cannot remove it, and its list does not show it.
-    final theirs = (connection.account ?? '') == left.account;
-    if (theirs && !await _tryRemove(left)) return;
-    if (!ref.mounted || !identical(left, _unremoved)) return;
-    _unremoved = null;
-    state = state.copyWith(stillListed: false);
   }
 
   /// Turns push on for this browser. Call it straight from the tap: the
@@ -498,7 +597,6 @@ class WebPushController extends Notifier<WebPushState> {
         : platform.requestPermission();
     final generation = ++_generation;
     bool stale() => !ref.mounted || generation != _generation;
-    _unremoved = null;
     state = state.copyWith(
       busy: () => WebPushBusy.asking,
       failure: () => null,
@@ -596,8 +694,21 @@ class WebPushController extends Notifier<WebPushState> {
       await _save(
         WebPushRecord(account: account, id: id, endpoint: held.endpoint),
       );
+      // On again: what ended before needs no more words. The new entry
+      // stays when an old one cannot be removed now.
+      await _setRemovals([
+        for (final removal in _removals)
+          _Removal(
+            account: removal.account,
+            id: removal.id,
+            endpoint: removal.endpoint,
+          ),
+      ]);
       final old = before?.id;
-      if (old != null && old != id) await api.remove(old);
+      if (old != null && old != id) {
+        await _queueRemoval(_Removal(account: account, id: old));
+      }
+      await _retryRemovals();
       return null;
     } on TransportException {
       return WebPushFailure.gatewayUnknown;
@@ -628,9 +739,16 @@ class WebPushController extends Notifier<WebPushState> {
         return;
       }
       await _save(null);
-      if (record != null && !await _tryRemove(record)) {
-        _unremoved = record;
-        if (ref.mounted) state = state.copyWith(stillListed: true);
+      if (record != null && (record.id != null || record.endpoint != null)) {
+        await _queueRemoval(
+          _Removal(
+            account: record.account,
+            id: record.id,
+            endpoint: record.endpoint,
+            ended: true,
+          ),
+        );
+        await _retryRemovals();
       }
     } finally {
       if (ref.mounted) {
@@ -661,15 +779,29 @@ class WebPushController extends Notifier<WebPushState> {
       await _quietly(platform.clearShown);
     }
     if (!ref.mounted) return;
-    if (anotherAccount) {
-      _unremoved = null;
-      state = state.copyWith(stillListed: false);
-    } else if (record != null &&
-        (record.id != null || record.endpoint != null) &&
-        !(tellGateway && await _tryRemove(record))) {
-      _unremoved = record;
-      if (ref.mounted) state = state.copyWith(stillListed: true);
+    // A shared computer keeps the list in memory only.
+    if (_shared) {
+      await _setRemovals([
+        ..._Removal.decode(
+          ref
+              .read(sharedPreferencesProvider)
+              .getString(PrefKeys.webPushRemovals),
+        ),
+        ..._unsaved,
+      ]);
     }
+    if (record != null && (record.id != null || record.endpoint != null)) {
+      // Another account's entry only that account can remove.
+      await _queueRemoval(
+        _Removal(
+          account: record.account,
+          id: record.id,
+          endpoint: record.endpoint,
+          ended: !anotherAccount,
+        ),
+      );
+    }
+    if (tellGateway) await _retryRemovals();
     if (!ref.mounted) return;
     state = state.copyWith(failure: () => null);
     await _read();
