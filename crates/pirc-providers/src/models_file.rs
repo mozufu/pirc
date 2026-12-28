@@ -276,7 +276,14 @@ pub fn load_models_file(
         }
     }
     let mut resolved = IndexMap::with_capacity(providers.len());
-    for (name, source) in providers {
+    for (name, mut source) in providers {
+        // A session sets the output limit aside from the window, so one as
+        // large as the window would leave no room for the request.
+        for model in &mut source.models {
+            if model.max_tokens >= model.context_window {
+                model.max_tokens = (model.context_window / 4).clamp(1, 32_000);
+            }
+        }
         let api_key = resolve_api_key(&name, &source, env, home)?;
         let provider = Provider {
             api: source.api,
@@ -649,6 +656,29 @@ mod tests {
         std::fs::write(&path, "{").unwrap();
         let error = load_models_file(&path, &no_env, dir.path()).unwrap_err();
         assert!(error.starts_with(&format!("Invalid JSON in {}: ", path.display())));
+    }
+
+    #[test]
+    fn an_output_limit_that_fills_the_window_is_lowered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            "limits.json",
+            &json!({ "providers": { "p": provider(json!({ "models": [
+                { "id": "whole", "contextWindow": 8_000, "maxTokens": 8_000 },
+                { "id": "more", "contextWindow": 200_000, "maxTokens": 300_000 },
+                { "id": "below", "contextWindow": 8_000, "maxTokens": 7_999 },
+            ] })) } }),
+        );
+        let models = load_models_file(&path, &no_env, dir.path())
+            .unwrap()
+            .unwrap();
+        let limits: Vec<u64> = models.providers["p"]
+            .models
+            .iter()
+            .map(|model| model.max_tokens)
+            .collect();
+        assert_eq!(limits, [2_000, 32_000, 7_999]);
     }
 
     #[test]
