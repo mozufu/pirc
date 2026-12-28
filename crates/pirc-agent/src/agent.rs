@@ -2919,7 +2919,8 @@ impl Agent {
         let required = used > budget.input;
         if !required
             && (used <= self.compaction_point(&budget)
-                || compaction::compacted_recently(self, budget.window))
+                || compaction::compacted_recently(self, budget.window)
+                || compaction::failed_recently(self, budget.window))
         {
             return Ok(());
         }

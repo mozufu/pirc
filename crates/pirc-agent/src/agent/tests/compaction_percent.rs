@@ -369,3 +369,23 @@ async fn messages_near_the_point_do_not_compact_each_time() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_failed_compaction_waits_for_the_conversation_to_grow() {
+    local()
+        .run_until(async {
+            let session = Session::new(128_000, Some(50), json!({}));
+            session.model.broken.set(true);
+            session.fill_to(70_000);
+            for _ in 0..4 {
+                session.say("Go on").await;
+            }
+            assert_eq!((session.compactions(), session.turns()), (1, 4));
+            // A twentieth of the window more.
+            session.say(&words(7_000)).await;
+            session.say("Go on").await;
+            assert_eq!((session.compactions(), session.turns()), (2, 6));
+            assert!(session.errors.borrow().is_empty());
+        })
+        .await;
+}

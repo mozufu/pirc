@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::agent::{Agent, StreamOptions};
 
 use crate::messages::estimate_tokens;
+use crate::session_store::EntryData;
 use crate::signal::{AbortController, AbortSignal};
 use crate::ui::NotifyLevel;
 
@@ -403,6 +404,34 @@ pub(crate) fn shorten_tool_results(messages: &mut [Message], excess: u64) -> u64
     }
     removed
 }
+
+/// Whether a compaction was tried and wrote nothing, and the conversation has
+/// gained less than a twentieth of the window since. Each try asks a model, so
+/// a request that still fits is not held up for another on every turn.
+pub fn failed_recently(agent: &Agent, window: u64) -> bool {
+    let store = agent.store();
+    let branch = store.branch_refs();
+    let tried = branch.iter().rposition(|entry| match &entry.data {
+        EntryData::Custom { custom_type, .. } => custom_type == ATTEMPT_ENTRY,
+        _ => false,
+    });
+    let Some(tried) = tried else {
+        return false;
+    };
+    let after = &branch[tried + 1..];
+    let added: u64 = after
+        .iter()
+        .filter_map(|entry| entry.message())
+        .map(estimate_tokens)
+        .sum();
+    added < window / 20
+        && !after
+            .iter()
+            .any(|entry| matches!(entry.data, EntryData::Compaction { .. }))
+}
+
+/// The session entry that records a try before its model is asked.
+pub(crate) const ATTEMPT_ENTRY: &str = "compaction.attempt";
 
 /// Output headroom kept below the context window for main replies.
 pub(crate) fn main_safety_margin(window: u64) -> u64 {

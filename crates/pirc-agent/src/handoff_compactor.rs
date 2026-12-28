@@ -198,7 +198,7 @@ async fn build_snapshot(
     let key = hash(
         &json!({"sessionId":session,"from":from_id,"cutId":cut_id,"sourceHash":source_hash,"base":previous.map(|e|&e.id),"baseHash":previous.map(hash),"model":basis,"limits":[settings.timeout_ms,settings.max_chunks],"focus":instructions}),
     );
-    let attempts:Vec<_>=branch.iter().filter(|e|matches!(&e.data,EntryData::Custom{custom_type,data}if custom_type=="compaction.attempt"&&data["key"].as_str()==Some(&key))).collect();
+    let attempts:Vec<_>=branch.iter().filter(|e|matches!(&e.data,EntryData::Custom{custom_type,data}if custom_type==compaction::ATTEMPT_ENTRY&&data["key"].as_str()==Some(&key))).collect();
     if reason != CompactionReason::Manual
         && (attempts.len() >= 2
             || attempts
@@ -208,7 +208,7 @@ async fn build_snapshot(
         return Err("handoff_backoff: use explicit /compact to retry this unchanged range".into());
     }
     agent.append_entry(EntryData::Custom {
-        custom_type: "compaction.attempt".into(),
+        custom_type: compaction::ATTEMPT_ENTRY.into(),
         data: json!({"key":key,"reason":reason.as_str()}),
     })?;
     agent.emit(json!({"type":"compaction_start","reason":reason.as_str()}));
