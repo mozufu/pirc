@@ -59,19 +59,7 @@ pub fn view(conn: &Connection, owner: &str, pot_id: &str, before: Option<&str>) 
         None => None,
     };
     let (at, rowid) = cursor.unwrap_or((i64::MAX, i64::MAX));
-    let ids: Vec<String> = conn
-        .prepare(
-            "SELECT m.id FROM messages m JOIN threads t ON t.id=m.thread_id
-             WHERE t.owner_user=?1 AND m.author_kind='pot' AND m.author_id=?2
-               AND (m.created_at<?3 OR (m.created_at=?3 AND m.rowid<?4))
-             ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?5",
-        )?
-        .query_map(params![owner, pot_id, at, rowid, PAGE + 1], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    let mut sent = ids
-        .iter()
-        .map(|id| threads::message(conn, id))
-        .collect::<ApiResult<Vec<_>>>()?;
+    let mut sent = threads::sent_by(conn, owner, pot_id, (at, rowid), PAGE + 1)?;
     threads::attach_handovers(conn, owner, &mut sent)?;
     let next_before = if sent.len() > PAGE as usize {
         sent.truncate(PAGE as usize);

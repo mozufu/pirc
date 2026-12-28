@@ -404,3 +404,83 @@ fn a_model_request_reads_only_open_reservations() {
         );
     }
 }
+
+/// The threads, a pot's view and the notices, with 1 and then 200 rows each.
+#[tokio::test]
+async fn threads_and_notices_run_the_same_statements_for_1_and_200_rows() {
+    let (app, _dir, meter) = app();
+    let pot = create(&app, "alice", "Tester").await;
+    let other = create(&app, "alice", "Helper").await;
+    let view = format!("/api/pots/{pot}/view");
+    let paths = ["/api/threads", "/api/observation-notifications", &view];
+    let mut costs = Vec::new();
+    let mut seeded = 0;
+    for target in [1, 200] {
+        {
+            let conn = app.db.lock();
+            for index in seeded..target {
+                let thread = format!("t-{index}");
+                conn.execute(
+                    "INSERT INTO threads(id,owner_user,kind,name,last_seq,created_at,updated_at)
+                     VALUES(?1,'alice','group','Team',1,1,1)",
+                    [&thread],
+                )
+                .expect("setup: thread");
+                conn.execute(
+                    "INSERT INTO thread_members(thread_id,pot_id) VALUES(?1,?2),(?1,?3)",
+                    params![thread, pot, other],
+                )
+                .expect("setup: members");
+                conn.execute(
+                    "INSERT INTO messages(id,thread_id,seq,author_kind,author_id,body,created_at)
+                     VALUES(?1,?2,1,'pot',?3,'Done',?4)",
+                    params![format!("m-{index}"), thread, pot, index as i64],
+                )
+                .expect("setup: message");
+                conn.execute(
+                    "INSERT INTO obs_events(id,owner_user,source_kind,source_ref,condition_key,
+                        occurrence_key,created_at)
+                     VALUES(?1,'alice','session','s','run_finished',?1,1)",
+                    [format!("e-{index}")],
+                )
+                .expect("setup: event");
+                conn.execute(
+                    "INSERT INTO obs_observations(id,pot_id,event_id,note,created_at)
+                     VALUES(?1,?2,?3,'Seen',1)",
+                    params![format!("o-{index}"), pot, format!("e-{index}")],
+                )
+                .expect("setup: note");
+                conn.execute(
+                    "INSERT INTO obs_notifications(id,owner_user,event_id,observation_ids_json,
+                        created_at,updated_at)
+                     VALUES(?1,'alice',?2,json_array(?3),1,1)",
+                    params![
+                        format!("n-{index}"),
+                        format!("e-{index}"),
+                        format!("o-{index}")
+                    ],
+                )
+                .expect("setup: notification");
+            }
+        }
+        seeded = target;
+        let mut statements = Vec::new();
+        for path in paths {
+            let (cost, body) = get(&app, &meter, path).await;
+            let rows = match path {
+                "/api/threads" => &body["threads"],
+                "/api/observation-notifications" => &body["notifications"],
+                _ => &body["sent"],
+            };
+            // A page of a view holds 50 messages.
+            let shown = if path == view { target.min(50) } else { target };
+            assert_eq!(rows.as_array().map(Vec::len), Some(shown), "{path}");
+            if path == "/api/observation-notifications" {
+                assert_eq!(rows[0]["observations"][0]["note"], "Seen");
+            }
+            statements.push(cost.statements);
+        }
+        costs.push(statements);
+    }
+    assert_eq!(costs[0], costs[1], "{paths:?}");
+}

@@ -8,6 +8,8 @@
 //! are never merged. A pot only learns of what its scopes cover, and never of
 //! its own session, another pot's own session, or work it coordinates itself.
 
+use std::collections::HashMap;
+
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -897,69 +899,100 @@ pub struct NotedBy {
 }
 
 fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notification> {
-    let (
-        id,
-        event_id,
-        source_kind,
-        source_ref,
-        condition,
-        issuer,
-        ids,
-        state,
-        created_at,
-        updated_at,
-    ) = row;
-    let ids: Vec<String> = serde_json::from_str(&ids).unwrap_or_default();
-    let mut observations = Vec::new();
-    for observation in ids {
-        let found = conn
-            .query_row(
-                "SELECT o.pot_id, p.name, o.note, o.evidence_json, o.created_at, o.trust FROM obs_observations o
-                 JOIN pots p ON p.id=o.pot_id WHERE o.id=?1",
-                [&observation],
-                |r| {
-                    let evidence: String = r.get(3)?;
-                    Ok(NotedBy {
-                        pot_id: r.get(0)?,
-                        pot_name: r.get(1)?,
-                        note: r.get(2)?,
+    Ok(assembled(conn, vec![row])?.remove(0))
+}
+
+/// Each row with its attached notes, all the notes read with one statement.
+fn assembled(conn: &Connection, rows: Vec<NotificationRow>) -> ApiResult<Vec<Notification>> {
+    let rows: Vec<(NotificationRow, Vec<String>)> = rows
+        .into_iter()
+        .map(|row| {
+            let ids = serde_json::from_str(&row.6).unwrap_or_default();
+            (row, ids)
+        })
+        .collect();
+    let wanted: Vec<&String> = rows.iter().flat_map(|(_, ids)| ids).collect();
+    let mut notes: HashMap<String, NotedBy> = conn
+        .prepare(
+            "SELECT o.id, o.pot_id, p.name, o.note, o.evidence_json, o.created_at, o.trust
+             FROM obs_observations o JOIN pots p ON p.id=o.pot_id
+             WHERE o.id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map(
+            [serde_json::to_string(&wanted).expect("strings serialize")],
+            |r| {
+                let evidence: String = r.get(4)?;
+                Ok((
+                    r.get(0)?,
+                    NotedBy {
+                        pot_id: r.get(1)?,
+                        pot_name: r.get(2)?,
+                        note: r.get(3)?,
                         evidence: serde_json::from_str(&evidence).unwrap_or_default(),
-                        created_at: r.get(4)?,
-                        trust: Some(super::trust::stored(r.get(5)?)),
-                    })
-                },
-            )
-            .optional()?;
-        let found = match found {
-            Some(found) => Some(found),
-            None => deleted_noter(conn, &id, &observation)?,
-        };
-        observations.extend(found);
+                        created_at: r.get(5)?,
+                        trust: Some(super::trust::stored(r.get(6)?)),
+                    },
+                ))
+            },
+        )?
+        .collect::<Result<_, _>>()?;
+    // A note that is gone went with its pot: its name is kept.
+    if wanted.iter().any(|id| !notes.contains_key(*id)) {
+        notes.extend(deleted_noters(conn, &rows)?);
     }
-    let session_id = if source_kind == "schedule_run" {
-        conn.query_row(
-            "SELECT session_id FROM schedule_runs WHERE id=?1",
-            [&source_ref],
-            |r| r.get::<_, Option<String>>(0),
-        )
-        .optional()?
-        .flatten()
+    let runs: Vec<&String> = rows
+        .iter()
+        .filter(|(row, _)| row.2 == "schedule_run")
+        .map(|(row, _)| &row.3)
+        .collect();
+    let sessions: HashMap<String, String> = if runs.is_empty() {
+        HashMap::new()
     } else {
-        None
+        conn.prepare(
+            "SELECT id, session_id FROM schedule_runs
+             WHERE session_id IS NOT NULL AND id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map(
+            [serde_json::to_string(&runs).expect("strings serialize")],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?
+        .collect::<Result<_, _>>()?
     };
-    Ok(Notification {
-        id,
-        event_id,
-        source_kind,
-        source_ref,
-        session_id,
-        condition,
-        issuer_pot_id: issuer,
-        observations,
-        state,
-        created_at,
-        updated_at,
-    })
+    Ok(rows
+        .into_iter()
+        .map(|(row, ids)| {
+            let (
+                id,
+                event_id,
+                source_kind,
+                source_ref,
+                condition,
+                issuer,
+                _,
+                state,
+                created_at,
+                updated_at,
+            ) = row;
+            // Several conditions of one run are notifications of their own.
+            let session_id = (source_kind == "schedule_run")
+                .then(|| sessions.get(&source_ref).cloned())
+                .flatten();
+            Notification {
+                id,
+                event_id,
+                source_kind,
+                source_ref,
+                session_id,
+                condition,
+                issuer_pot_id: issuer,
+                // A note is attached to one notification, once.
+                observations: ids.iter().filter_map(|id| notes.remove(id)).collect(),
+                state,
+                created_at,
+                updated_at,
+            }
+        })
+        .collect())
 }
 
 /// Keep the name of a pot in the notifications that show its notes, before
@@ -978,26 +1011,36 @@ pub(super) fn keep_noter_name(conn: &Connection, pot_id: &str, name: &str) -> Ap
     Ok(())
 }
 
-/// A deleted pot that had noted this: its name, without a note.
-fn deleted_noter(conn: &Connection, id: &str, observation: &str) -> ApiResult<Option<NotedBy>> {
+/// The deleted pots that had noted something in `rows`, by the note: their
+/// names, without a note.
+fn deleted_noters(
+    conn: &Connection,
+    rows: &[(NotificationRow, Vec<String>)],
+) -> ApiResult<Vec<(String, NotedBy)>> {
+    let ids: Vec<&String> = rows.iter().map(|(row, _)| &row.0).collect();
     Ok(conn
-        .query_row(
-            "SELECT json_extract(k.value,'$.potId'), json_extract(k.value,'$.name')
+        .prepare(
+            "SELECT k.key, json_extract(k.value,'$.potId'), json_extract(k.value,'$.name')
              FROM obs_notifications n, json_each(n.deleted_noters_json) k
-             WHERE n.id=?1 AND k.key=?2",
-            params![id, observation],
+             WHERE n.id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map(
+            [serde_json::to_string(&ids).expect("strings serialize")],
             |r| {
-                Ok(NotedBy {
-                    pot_id: r.get(0)?,
-                    pot_name: r.get(1)?,
-                    note: String::new(),
-                    evidence: Vec::new(),
-                    created_at: 0,
-                    trust: None,
-                })
+                Ok((
+                    r.get(0)?,
+                    NotedBy {
+                        pot_id: r.get(1)?,
+                        pot_name: r.get(2)?,
+                        note: String::new(),
+                        evidence: Vec::new(),
+                        created_at: 0,
+                        trust: None,
+                    },
+                ))
             },
-        )
-        .optional()?)
+        )?
+        .collect::<Result<_, _>>()?)
 }
 
 const NOTIFICATION: &str =
@@ -1048,9 +1091,7 @@ pub fn notifications(
         ))?
         .query_map(params![owner, state], notification_row)?
         .collect::<Result<_, _>>()?;
-    rows.into_iter()
-        .map(|row| notification(conn, row))
-        .collect()
+    assembled(conn, rows)
 }
 
 pub fn mark_read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Notification> {

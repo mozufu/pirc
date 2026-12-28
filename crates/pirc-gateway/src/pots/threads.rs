@@ -11,6 +11,8 @@
 //! user message from the signed-in owner, a pot message from the pot whose
 //! session sent it or whose wake it answers.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -216,45 +218,62 @@ fn thread_columns() -> String {
     )
 }
 
-/// Unread count and the newest message of a thread.
-fn summary(conn: &Connection, thread: &mut Thread) -> rusqlite::Result<()> {
-    thread.unread = conn.query_row(
-        "SELECT count(*) FROM messages m JOIN threads t ON t.id=m.thread_id
-         WHERE m.thread_id=?1 AND m.seq>t.last_read_seq",
-        [&thread.id],
-        |r| r.get(0),
-    )?;
-    thread.last_message = conn
-        .query_row(
-            &format!(
-                "SELECT m.author_kind, m.author_id, COALESCE(m.author_name,
-               (SELECT p.name FROM pots p WHERE p.id=m.author_id), ''),
-               m.body, m.created_at, {}
-             FROM messages m WHERE m.thread_id=?1 ORDER BY m.seq DESC LIMIT 1",
-                appearance::retained_json("pot_id", "m.author_id")
-            ),
-            [&thread.id],
-            |r| {
-                Ok(LastMessage {
-                    author_kind: r.get(0)?,
-                    author_id: r.get(1)?,
-                    author_name: r.get(2)?,
-                    body: r.get(3)?,
-                    created_at: r.get(4)?,
-                    author_appearance: appearance::parse_retained(r.get(5)?),
-                })
-            },
-        )
-        .optional()?;
-    Ok(())
-}
+/// The members of groups, and the unread count and newest message of each of
+/// `threads`: three statements however many there are. `scope` picks their
+/// rows of `threads t`, with `key` as `?1`.
+fn fill(conn: &Connection, threads: &mut [Thread], scope: &str, key: &str) -> rusqlite::Result<()> {
+    let at: HashMap<String, usize> = threads
+        .iter()
+        .enumerate()
+        .map(|(index, thread)| (thread.id.clone(), index))
+        .collect();
 
-fn members(conn: &Connection, thread: &mut Thread) -> rusqlite::Result<()> {
-    if thread.kind == "group" {
-        thread.pots = conn
-            .prepare("SELECT pot_id FROM thread_members WHERE thread_id=?1 ORDER BY pot_id")?
-            .query_map([&thread.id], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT g.thread_id,g.pot_id FROM threads t JOIN thread_members g ON g.thread_id=t.id
+         WHERE {scope} ORDER BY g.thread_id,g.pot_id"
+    ))?;
+    let mut rows = statement.query([key])?;
+    while let Some(r) = rows.next()? {
+        if let Some(&index) = at.get(&r.get::<_, String>(0)?)
+            && threads[index].kind == "group"
+        {
+            threads[index].pots.push(r.get(1)?);
+        }
+    }
+
+    let mut statement = conn.prepare(&format!(
+        "SELECT m.thread_id,count(*) FROM threads t
+         JOIN messages m ON m.thread_id=t.id AND m.seq>t.last_read_seq
+         WHERE {scope} GROUP BY m.thread_id"
+    ))?;
+    let mut rows = statement.query([key])?;
+    while let Some(r) = rows.next()? {
+        if let Some(&index) = at.get(&r.get::<_, String>(0)?) {
+            threads[index].unread = r.get(1)?;
+        }
+    }
+
+    let mut statement = conn.prepare(&format!(
+        "SELECT m.thread_id, m.author_kind, m.author_id, COALESCE(m.author_name,
+           (SELECT p.name FROM pots p WHERE p.id=m.author_id), ''),
+           m.body, m.created_at, {}
+         FROM threads t JOIN messages m ON m.thread_id=t.id
+           AND m.seq=(SELECT max(seq) FROM messages WHERE thread_id=t.id)
+         WHERE {scope}",
+        appearance::retained_json("pot_id", "m.author_id")
+    ))?;
+    let mut rows = statement.query([key])?;
+    while let Some(r) = rows.next()? {
+        if let Some(&index) = at.get(&r.get::<_, String>(0)?) {
+            threads[index].last_message = Some(LastMessage {
+                author_kind: r.get(1)?,
+                author_id: r.get(2)?,
+                author_name: r.get(3)?,
+                body: r.get(4)?,
+                created_at: r.get(5)?,
+                author_appearance: appearance::parse_retained(r.get(6)?),
+            });
+        }
     }
     Ok(())
 }
@@ -280,8 +299,7 @@ pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Thread> {
         )
         .optional()?
         .ok_or_else(|| ApiError::not_found("Thread not found"))?;
-    members(conn, &mut thread)?;
-    summary(conn, &mut thread)?;
+    fill(conn, std::slice::from_mut(&mut thread), "t.id=?1", id)?;
     Ok(thread)
 }
 
@@ -293,10 +311,7 @@ pub fn list(conn: &Connection, owner: &str) -> ApiResult<Vec<Thread>> {
         ))?
         .query_map([owner], thread_row)?
         .collect::<Result<_, _>>()?;
-    for thread in &mut threads {
-        members(conn, thread)?;
-        summary(conn, thread)?;
-    }
+    fill(conn, &mut threads, "t.owner_user=?1", owner)?;
     Ok(threads)
 }
 
@@ -699,6 +714,32 @@ pub fn messages(
     page.reverse();
     attach_handovers(conn, owner, &mut page)?;
     Ok(page)
+}
+
+/// The pot's own messages older than `before` (a creation time and row ID),
+/// newest first, at most `limit`, in one statement.
+pub(super) fn sent_by(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    before: (i64, i64),
+    limit: i64,
+) -> ApiResult<Vec<Message>> {
+    Ok(conn
+        .prepare(&format!(
+            "SELECT {} FROM messages WHERE rowid IN (
+               SELECT m.rowid FROM messages m JOIN threads t ON t.id=m.thread_id
+               WHERE t.owner_user=?1 AND m.author_kind='pot' AND m.author_id=?2
+                 AND (m.created_at<?3 OR (m.created_at=?3 AND m.rowid<?4))
+               ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?5)
+             ORDER BY created_at DESC, rowid DESC",
+            message_columns()
+        ))?
+        .query_map(
+            params![owner, pot_id, before.0, before.1, limit],
+            message_row,
+        )?
+        .collect::<Result<_, _>>()?)
 }
 
 /// Give each message the confirmed handovers made from it, in one query.
