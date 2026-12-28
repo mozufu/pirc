@@ -7939,7 +7939,8 @@ mod guard {
         });
         let a = pot(&mut conn, "A");
         let b = pot(&mut conn, "B");
-        // Two initial wakes plus three turns reach five wakes with no progress.
+        // The user's own message does not count; three turns pass the
+        // threshold with no progress.
         let root = exchange(&mut conn, &a, &b, 3, None);
         let root = roots::read(&conn, "alice", &root).unwrap();
         assert_eq!(root.state, roots::State::Suspended);
@@ -7979,12 +7980,15 @@ mod guard {
             settings.loop_no_progress_messages = 1000;
         });
         let host = pot(&mut conn, "Host");
-        let members: Vec<String> = (0..5)
-            .map(|index| pot(&mut conn, &format!("Member {index}")))
-            .collect();
-        let room = group(&conn, &host, &members);
+        let member = pot(&mut conn, "Member");
+        let room = group(&conn, &host, &[member]);
         threads::post_user(&conn, "alice", &room, "Everyone", vec![], true, "UTC").unwrap();
         let root = last_root(&conn);
+        for turn in 0..5 {
+            let purpose = guard::purpose("pot:x", "dm", &turn.to_string());
+            guard::note_wake(&conn, &root.id, &host, None, &purpose).unwrap();
+        }
+        let root = roots::read(&conn, "alice", &root.id).unwrap();
         assert_eq!(root.state, roots::State::Suspended);
         assert!(
             root.suspend_reason
@@ -7992,6 +7996,57 @@ mod guard {
                 .is_some_and(|reason| reason.contains("5 wakes without progress")),
             "{:?}",
             root.suspend_reason
+        );
+    }
+
+    fn loop_cards(conn: &rusqlite::Connection) -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM pot_activity WHERE owner_user='alice' AND kind='loop_guard'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_message_to_all_of_sixteen_members_is_answered_without_a_card() {
+        let db = db();
+        let mut conn = db.lock();
+        let host = pot(&mut conn, "Host");
+        let members: Vec<String> = (0..15)
+            .map(|index| pot(&mut conn, &format!("Member {index}")))
+            .collect();
+        let room = group(&conn, &host, &members);
+        threads::post_user(&conn, "alice", &room, "Everyone", vec![], true, "UTC").unwrap();
+        for member in std::iter::once(&host).chain(&members) {
+            assert!(claim(&conn, member).is_some());
+            threads::post_pot(
+                &conn,
+                "alice",
+                member,
+                Target::Thread(&room),
+                "Here",
+                vec![],
+                None,
+            )
+            .unwrap();
+            settle(&conn, member);
+        }
+        assert_eq!(last_root(&conn).state, roots::State::Active);
+        assert_eq!(loop_cards(&conn), 0);
+    }
+
+    #[test]
+    fn two_pots_handing_work_back_and_forth_are_stopped_with_the_default_limits() {
+        let db = db();
+        let mut conn = db.lock();
+        settings_with(&mut conn, |settings| settings.loop_depth = 16);
+        let a = pot(&mut conn, "A");
+        let b = pot(&mut conn, "B");
+        let root = exchange(&mut conn, &a, &b, 14, None);
+        assert_eq!(
+            roots::read(&conn, "alice", &root).unwrap().state,
+            roots::State::Suspended
         );
     }
 
@@ -8009,7 +8064,11 @@ mod guard {
         threads::post_user(&conn, "alice", &room, "Start", vec![], true, "UTC").unwrap();
         let root = last_root(&conn);
         assert_eq!(root.created_at, root.last_progress_at);
-        // The root and both of its wakes share the creation millisecond.
+        for (pot, turn) in [(&a, "1"), (&b, "2")] {
+            let purpose = guard::purpose("pot:x", "dm", turn);
+            guard::note_wake(&conn, &root.id, pot, None, &purpose).unwrap();
+        }
+        // The root and two wakes share the creation millisecond.
         conn.execute(
             "UPDATE causal_root_events SET at=?1 WHERE root_id=?2",
             rusqlite::params![root.created_at, root.id],
@@ -8358,7 +8417,7 @@ mod guard {
         });
         let a = pot(&mut conn, "A");
         let b = pot(&mut conn, "B");
-        let root = exchange(&mut conn, &a, &b, 2, None);
+        let root = exchange(&mut conn, &a, &b, 3, None);
         assert_eq!(
             roots::read(&conn, "alice", &root).unwrap().state,
             roots::State::Suspended

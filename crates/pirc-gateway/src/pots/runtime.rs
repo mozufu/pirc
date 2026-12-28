@@ -172,6 +172,9 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
             }
         }
     }
+    // The user's own message, to however many pots, is not the pots keeping
+    // each other busy.
+    let users_own = wake.from_pot.is_none() && matches!(wake.source, Source::User | Source::Group);
     let id = new_id("wake");
     let mut details = match wake.details {
         Value::Object(details) => details,
@@ -209,6 +212,7 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
         ],
     )?;
     if let Some(root_id) = wake.causal_root
+        && !users_own
         && let Err(error) =
             super::guard::note_wake(conn, root_id, pot_id, wake.from_pot, &wake.purpose)
     {
