@@ -53,6 +53,20 @@ fn processed(cluster: &Cluster) -> usize {
     let frames = ledger(cluster);
     frames.iter().filter(|c| !c["receipt"].is_null()).count()
 }
+/// Tries at learning that brought nothing usable, as the Node counted them.
+fn failures(cluster: &Cluster) -> u64 {
+    std::fs::read_dir(cluster.dir.path().join("node-state/workspace-memory"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".learning.json"))
+        .filter_map(|e| serde_json::from_slice::<Value>(&std::fs::read(e.path()).ok()?).ok())
+        .filter_map(|file| {
+            let counts = file["failures"].as_object()?.values();
+            Some(counts.filter_map(Value::as_u64).sum::<u64>())
+        })
+        .sum()
+}
 /// Processed interactions once there are `expected` of them, or after ten seconds.
 async fn learned(cluster: &Cluster, expected: usize) -> usize {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -251,22 +265,15 @@ async fn an_exchange_without_a_usable_answer_is_skipped_after_three_tries() {
                     })
             })
             .await;
-        let extractions = || {
-            s.llm
-                .requests()
-                .iter()
-                .filter(|r| {
-                    r.to_string()
-                        .contains("Extract durable repository knowledge")
-                })
-                .count()
-        };
-        let deadline = Instant::now() + Duration::from_secs(10);
         // Each settled message tries the oldest exchange once; the third try
-        // skips it and goes on to the next.
-        let expected = if turn == 2 { 5 } else { turn + 2 };
-        while extractions() < expected && Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        // skips it. A message sent before a try is recorded would cut that
+        // try short, and it would not count.
+        if turn < 2 {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while failures(&s.cluster) <= turn as u64 && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(failures(&s.cluster), turn as u64 + 1);
         }
     }
     assert_eq!(learned(&s.cluster, 2).await, 2);
