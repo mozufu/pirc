@@ -61,6 +61,9 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   /// The models the address lists, in the Gateway's order.
   List<Map<String, Object?>>? _models;
 
+  /// The address lists more than [_models].
+  bool _more = false;
+
   /// Counts discoveries and changes of preset or address. A reply for an
   /// earlier one is not of this form.
   int _form = 0;
@@ -147,6 +150,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   void _discardModels() {
     _form++;
     _models = null;
+    _more = false;
     _choice.clear();
     _choosing = false;
     _finding = false;
@@ -197,7 +201,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       _error = null;
     });
     try {
-      final models = await ProvidersApi(
+      final found = await ProvidersApi(
         ref.read(apiProvider)!,
       ).discover(_connection);
       if (!mounted || form != _form) return;
@@ -205,7 +209,8 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         _finding = false;
-        _take(models);
+        _more = found.more;
+        _take(found.models);
       });
     } on PircException catch (error) {
       if (!mounted || form != _form) return;
@@ -552,6 +557,13 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
             ],
           ),
         ),
+        if (_more)
+          SliverToBoxAdapter(
+            child: Text(
+              l10n.providersMoreModels(_models!.length),
+              style: text.labelSmall?.copyWith(color: colors['text.muted']),
+            ),
+          ),
         ModelChoiceList(
           choice: _choice,
           busy: _saving,

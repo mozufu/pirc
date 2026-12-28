@@ -26,8 +26,8 @@ use serde_json::{Map, Value, json};
 
 pub use auth::{LoginFailure, OAuthRunner, ProviderRunner};
 pub use discovery::{
-    BackendPreset, ConnectionResult, DiscoveredModel, UiModel, catalog_presets, name_order,
-    parse_model_list,
+    BackendPreset, ConnectionResult, DiscoveredModel, Discovery, UiModel, catalog_presets,
+    name_order, parse_model_list,
 };
 pub use oauth::flows::{BoxFuture, Endpoints, LoginHooks, Prompt};
 pub use oauth::{OAUTH_PROVIDERS, OAuthProviderInfo};
@@ -941,7 +941,7 @@ impl BackendService {
 
     /// `discover`: list an unsaved (or edited) endpoint's models, enriched
     /// with catalog metadata.
-    pub async fn discover(&self, input: &Value) -> Result<Vec<DiscoveredModel>, BackendError> {
+    pub async fn discover(&self, input: &Value) -> Result<Discovery, BackendError> {
         let probe = parse(input, schema::probe)?;
         let preset: &'static [CatalogModel] = probe
             .connection
@@ -963,9 +963,12 @@ impl BackendService {
         // A preset's catalog lists its default model first. The app saves the
         // models in the order given here, so that one leads this list too.
         if let Some(default) = preset.first()
-            && let Some(at) = models.iter().position(|found| found.model.id == default.id)
+            && let Some(at) = models
+                .models
+                .iter()
+                .position(|found| found.model.id == default.id)
         {
-            models[..=at].rotate_right(1);
+            models.models[..=at].rotate_right(1);
         }
         Ok(models)
     }

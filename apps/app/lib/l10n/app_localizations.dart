@@ -3860,6 +3860,12 @@ abstract class AppLocalizations {
   /// **'Turn this on only for a server whose replies always show as interrupted. A reply that is cut off then looks complete.'**
   String get providersNoEndEventDetail;
 
+  /// No description provided for @providersMoreModels.
+  ///
+  /// In en, this message translates to:
+  /// **'This address has more models than the {count} listed. Add others in models.json.'**
+  String providersMoreModels(int count);
+
   /// No description provided for @providersNoModels.
   ///
   /// In en, this message translates to:

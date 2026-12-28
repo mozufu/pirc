@@ -650,6 +650,7 @@
   "providersPriceNote": "輸入 US${input}、輸出 US${output}",
   "providersNoEndEvent": "伺服器不送結束訊號",
   "providersNoEndEventDetail": "只有在這個伺服器的回覆一律顯示為中斷時才開啟。開啟後，被截斷的回覆看起來會像是完整的。",
+  "providersMoreModels": "這個位址的模型比列出的 {count} 個更多。其他模型請加在 models.json。",
   "providersNoModels": "這個位址沒有列出任何模型。",
   "providersNotSaved": "沒有儲存：{reason}",
   "providersAddUnknown": "不確定 Gateway 是否已儲存這個供應商。",

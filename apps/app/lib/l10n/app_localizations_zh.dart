@@ -2096,6 +2096,11 @@ class AppLocalizationsZh extends AppLocalizations {
       '只有在這個伺服器的回覆一律顯示為中斷時才開啟。開啟後，被截斷的回覆看起來會像是完整的。';
 
   @override
+  String providersMoreModels(int count) {
+    return '這個位址的模型比列出的 $count 個更多。其他模型請加在 models.json。';
+  }
+
+  @override
   String get providersNoModels => '這個位址沒有列出任何模型。';
 
   @override

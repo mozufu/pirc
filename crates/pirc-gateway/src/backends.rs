@@ -82,8 +82,11 @@ async fn discover(State(app): State<AppState>, ReqBody(body): ReqBody) -> Handle
         .discover(&body_or(&body, json!({})))
         .await
         .map_err(api_error)?;
-    let models: Vec<Value> = models.iter().map(|m| m.to_json()).collect();
-    Ok(ok(json!({ "models": models })))
+    let mut answer = json!({ "models": models.iter().map(|m| m.to_json()).collect::<Vec<_>>() });
+    if models.more {
+        answer["more"] = json!(true);
+    }
+    Ok(ok(answer))
 }
 
 async fn test(

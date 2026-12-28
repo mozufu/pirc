@@ -2209,6 +2209,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Turn this on only for a server whose replies always show as interrupted. A reply that is cut off then looks complete.';
 
   @override
+  String providersMoreModels(int count) {
+    return 'This address has more models than the $count listed. Add others in models.json.';
+  }
+
+  @override
   String get providersNoModels => 'This address listed no models.';
 
   @override

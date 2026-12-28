@@ -76,6 +76,23 @@ Future<void> _save(WidgetTester tester) =>
     _tap(tester, find.widgetWithText(FilledButton, 'Save'));
 
 void main() {
+  appTest('an address with more models than were read says so', (tester) async {
+    await openAddProvider(
+      tester,
+      found: numberedModels(3),
+      discover: () async =>
+          reply(200, {'models': numberedModels(3), 'more': true}),
+    );
+    await _find(tester, 'Ollama (local)');
+    expect(
+      find.text(
+        'This address has more models than the 3 listed. '
+        'Add others in models.json.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   group('a price', () {
     Future<void> type(WidgetTester tester, String rate, String value) async {
       await tester.enterText(find.byKey(ValueKey('model-price-$rate')), value);

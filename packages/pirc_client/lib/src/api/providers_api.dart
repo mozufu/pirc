@@ -47,17 +47,19 @@ class ProvidersApi {
       object(await api.delete('/api/providers/${Uri.encodeComponent(id)}')) ??
       const {};
 
-  /// Lists the models of an unsaved provider form.
-  Future<List<Map<String, Object?>>> discover(
+  /// Lists the models of an unsaved provider form. [more] says the address
+  /// lists more than the Gateway reads.
+  Future<({List<Map<String, Object?>> models, bool more})> discover(
     Map<String, Object?> body,
-  ) async => [
-    for (final m
-        in array(
-              field(await api.post('/api/providers/discover', body), 'models'),
-            ) ??
-            const [])
-      ?object(m),
-  ];
+  ) async {
+    final answer = await api.post('/api/providers/discover', body);
+    return (
+      models: [
+        for (final m in array(field(answer, 'models')) ?? const []) ?object(m),
+      ],
+      more: field(answer, 'more') == true,
+    );
+  }
 
   /// "Test connection": `{ok, message, latencyMs}`.
   Future<Map<String, Object?>> test(Map<String, Object?> body) async =>

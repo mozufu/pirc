@@ -46,6 +46,9 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
   /// failed to.
   List<Map<String, Object?>>? _listed;
 
+  /// The address lists more than [_listed].
+  bool _more = false;
+
   /// Why the address could not be listed.
   ShownError? _listError;
 
@@ -140,7 +143,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
       _listError = null;
     });
     try {
-      final listed = await ProvidersApi(ref.read(apiProvider)!).discover({
+      final found = await ProvidersApi(ref.read(apiProvider)!).discover({
         ...listedConnection(_row),
         // The Gateway uses the key it saved, for the saved address alone.
         'backendId': widget.id,
@@ -148,7 +151,8 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
       if (!mounted || form != _form) return;
       setState(() {
         _finding = false;
-        _listed = listed;
+        _listed = found.models;
+        _more = found.more;
         _list();
       });
     } on PircException catch (error) {
@@ -449,6 +453,8 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
               actionKey: const ValueKey('edit-models-retry'),
               onAction: _saving ? null : _find,
             ),
+          if (_more && _listed != null)
+            Text(l10n.providersMoreModels(_listed!.length), style: muted),
           if (_listed?.isEmpty ?? false)
             Text(l10n.providersNoModels, style: muted),
           if (_offersNoEndEvent)

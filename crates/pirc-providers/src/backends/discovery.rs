@@ -307,8 +307,9 @@ fn label(value: Option<&Value>) -> Option<&str> {
 }
 
 /// `parseModelList`: OpenAI-style `{data}`, Ollama-style `{models}` or a
-/// bare array, with optional size hints.
-pub fn parse_model_list(raw: &Value) -> Result<Vec<UiModel>, BackendError> {
+/// bare array, with optional size hints. The first [`MAX_MODELS`] are taken,
+/// and the flag says the address has more.
+pub fn parse_model_list(raw: &Value) -> Result<(Vec<UiModel>, bool), BackendError> {
     let list = match raw {
         Value::Array(items) => Some(items),
         Value::Object(object) => crate::js::present(object.get("data"))
@@ -317,6 +318,8 @@ pub fn parse_model_list(raw: &Value) -> Result<Vec<UiModel>, BackendError> {
         _ => None,
     }
     .ok_or_else(unrecognized)?;
+    // Anthropic says itself that its page is not the whole list.
+    let mut more = raw.get("has_more") == Some(&Value::Bool(true));
     let mut seen: Vec<UiModel> = Vec::new();
     for entry in list {
         // `typeof entry === 'object'`: arrays count, null does not.
@@ -357,6 +360,10 @@ pub fn parse_model_list(raw: &Value) -> Result<Vec<UiModel>, BackendError> {
         let modalities = field("architecture")
             .and_then(Value::as_object)
             .and_then(|a| a.get("input_modalities"));
+        if seen.len() == MAX_MODELS {
+            more = true;
+            break;
+        }
         seen.push(UiModel {
             id: id.to_owned(),
             name,
@@ -366,11 +373,24 @@ pub fn parse_model_list(raw: &Value) -> Result<Vec<UiModel>, BackendError> {
             input: includes(modalities, "image")
                 .then(|| vec!["text".to_owned(), "image".to_owned()]),
         });
-        if seen.len() >= MAX_MODELS {
-            break;
-        }
     }
-    Ok(seen)
+    Ok((seen, more))
+}
+
+/// The models an address lists.
+#[derive(Debug, PartialEq)]
+pub struct Discovery {
+    pub models: Vec<DiscoveredModel>,
+    /// It has more than these.
+    pub more: bool,
+}
+
+impl std::ops::Deref for Discovery {
+    type Target = Vec<DiscoveredModel>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.models
+    }
 }
 
 /// What a probe reaches.
@@ -407,7 +427,7 @@ pub async fn discover_models(
     client: &reqwest::Client,
     target: &ProbeTarget<'_>,
     known: impl Fn(&str) -> Option<&'static CatalogModel>,
-) -> Result<Vec<DiscoveredModel>, BackendError> {
+) -> Result<Discovery, BackendError> {
     if target.api_key.is_some_and(is_claude_token) {
         return Err(BackendError::new(
             400,
@@ -476,7 +496,8 @@ pub async fn discover_models(
     let text = String::from_utf8_lossy(&body);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let raw: Value = serde_json::from_str(text).map_err(|_| unrecognized())?;
-    let mut models: Vec<DiscoveredModel> = parse_model_list(&raw)?
+    let (listed, more) = parse_model_list(&raw)?;
+    let mut models: Vec<DiscoveredModel> = listed
         .into_iter()
         .map(|model| match known(&model.id) {
             Some(entry) => {
@@ -496,7 +517,7 @@ pub async fn discover_models(
         })
         .collect();
     models.sort_by(|a, b| name_order(&a.model.id, &b.model.id));
-    Ok(models)
+    Ok(Discovery { models, more })
 }
 
 /// `ConnectionResult`.
@@ -654,7 +675,8 @@ mod tests {
             null, 3, [],
             { "id": "b", "context_window": 1.5, "max_context_length": 7, "max_output_tokens": 0 },
         ] }))
-        .unwrap();
+        .unwrap()
+        .0;
         let json: Vec<Value> = models.iter().map(UiModel::to_json).collect();
         assert_eq!(
             json,
@@ -669,17 +691,26 @@ mod tests {
         assert_eq!(
             parse_model_list(&json!({ "data": null, "models": [{ "name": "x" }] }))
                 .unwrap()
+                .0
                 .len(),
             1
         );
-        assert_eq!(parse_model_list(&json!([{ "id": "x" }])).unwrap().len(), 1);
+        assert_eq!(
+            parse_model_list(&json!([{ "id": "x" }])).unwrap().0.len(),
+            1
+        );
         for bad in [json!({}), json!("x"), json!({ "data": {} })] {
             assert!(parse_model_list(&bad).is_err(), "{bad}");
         }
         let many: Vec<Value> = (0..1200)
             .map(|i| json!({ "id": format!("m{i}") }))
             .collect();
-        assert_eq!(parse_model_list(&json!(many)).unwrap().len(), MAX_MODELS);
+        let (listed, more) = parse_model_list(&json!(many)).unwrap();
+        assert_eq!((listed.len(), more), (MAX_MODELS, true));
+        let (_, more) = parse_model_list(&json!(many[..MAX_MODELS])).unwrap();
+        assert!(!more);
+        let (_, more) = parse_model_list(&json!({ "data": [], "has_more": true })).unwrap();
+        assert!(more);
     }
 
     #[test]

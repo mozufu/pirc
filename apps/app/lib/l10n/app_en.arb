@@ -1350,6 +1350,14 @@
   },
   "providersNoEndEvent": "Server sends no end signal",
   "providersNoEndEventDetail": "Turn this on only for a server whose replies always show as interrupted. A reply that is cut off then looks complete.",
+  "providersMoreModels": "This address has more models than the {count} listed. Add others in models.json.",
+  "@providersMoreModels": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "providersNoModels": "This address listed no models.",
   "providersNotSaved": "Not saved: {reason}",
   "@providersNotSaved": {
