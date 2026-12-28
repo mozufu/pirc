@@ -1019,7 +1019,7 @@ mod exhaustion {
         let db = db();
         let mut conn = db.lock();
         let pot = create(&mut conn, "alice", input("Tester")).unwrap();
-        for scope in [Scope::Owner, Scope::Root] {
+        for scope in [Scope::Owner] {
             let notice = budget::note_exhausted(
                 &conn,
                 "alice",
@@ -7074,18 +7074,15 @@ mod roots {
         (db, pot)
     }
 
-    fn root_at(conn: &rusqlite::Connection, pot: &str, zone: &str, now: i64) -> roots::Root {
-        roots::start_at(
-            conn,
-            "alice",
-            pot,
-            Origin::UserMessage,
-            "message",
-            None,
-            zone,
-            now,
-        )
-        .unwrap()
+    /// What `pot` has left of `unit` in the windows of `now` in `zone`.
+    fn left_at(conn: &rusqlite::Connection, pot: &str, zone: &str, now: i64, unit: &str) -> i64 {
+        let status = budget::status(conn, "alice", pot, budget::windows(zone, now)).unwrap();
+        let key = if unit == "money" {
+            "remainingMicros"
+        } else {
+            "remaining"
+        };
+        status[unit][key].as_i64().unwrap()
     }
 
     /// One usage row of `pot` at `at`, with `tokens` input tokens and `micros`
@@ -7130,7 +7127,7 @@ mod roots {
     }
 
     #[test]
-    fn a_root_starts_with_its_origins_limits_and_the_remaining_budget() {
+    fn a_root_starts_with_its_origins_limits_and_no_budget_of_its_own() {
         let db = db();
         let mut conn = db.lock();
         let pot = create(&mut conn, "alice", input("Tester")).unwrap();
@@ -7153,16 +7150,15 @@ mod roots {
         assert_eq!(root.origin_kind, Origin::UserMessage);
         assert_eq!(root.origin_ref, "message-1");
         assert_eq!((root.depth_limit, root.fanout_limit), (3, 2));
-        // The pot has 20M/500k; the owner's tighter limits cap the root.
-        assert_eq!(root.budget_money_micros, 300_000);
-        assert_eq!(root.budget_tokens, 40_000);
+        // Allowance is checked per request, not copied here.
+        assert_eq!((root.budget_money_micros, root.budget_tokens), (0, 0));
         assert_eq!(root.state, State::Active);
         assert_eq!(root.initiator_pot, pot.id);
         assert_eq!(roots::read(&conn, "bob", &root.id).unwrap_err().status, 404);
     }
 
     #[test]
-    fn roots_take_their_day_budget_from_the_gateways_day() {
+    fn what_is_left_today_follows_the_gateways_day() {
         // 10:00 UTC: Los Angeles is still on its previous UTC day, while
         // Taipei entered its day before UTC did.
         let now = at("2026-12-24T10:00:00Z");
@@ -7175,14 +7171,14 @@ mod roots {
             let midnight = at(local_midnight);
             spend_at(&conn, &pot, midnight, 400_000, 0);
             assert_eq!(
-                root_at(&conn, &pot, zone, now).budget_tokens,
+                left_at(&conn, &pot, zone, now, "tokens"),
                 100_000,
                 "{zone}: usage at local midnight counts"
             );
             conn.execute("DELETE FROM usage_events", []).unwrap();
             spend_at(&conn, &pot, midnight - 1, 400_000, 0);
             assert_eq!(
-                root_at(&conn, &pot, zone, now).budget_tokens,
+                left_at(&conn, &pot, zone, now, "tokens"),
                 500_000,
                 "{zone}: usage before local midnight is the previous day"
             );
@@ -7190,7 +7186,7 @@ mod roots {
     }
 
     #[test]
-    fn roots_take_their_month_budget_from_the_gateways_month() {
+    fn what_is_left_this_month_follows_the_gateways_month() {
         let now = at("2026-12-24T10:00:00Z");
         for (zone, local_month_start) in [
             ("America/Los_Angeles", "2026-12-01T08:00:00Z"),
@@ -7201,14 +7197,14 @@ mod roots {
             let start = at(local_month_start);
             spend_at(&conn, &pot, start, 1, 15_000_000);
             assert_eq!(
-                root_at(&conn, &pot, zone, now).budget_money_micros,
+                left_at(&conn, &pot, zone, now, "money"),
                 5_000_000,
                 "{zone}: usage at local month start counts"
             );
             conn.execute("DELETE FROM usage_events", []).unwrap();
             spend_at(&conn, &pot, start - 1, 1, 15_000_000);
             assert_eq!(
-                root_at(&conn, &pot, zone, now).budget_money_micros,
+                left_at(&conn, &pot, zone, now, "money"),
                 20_000_000,
                 "{zone}: usage before local month start is the previous month"
             );
@@ -7216,7 +7212,7 @@ mod roots {
     }
 
     #[test]
-    fn roots_count_admission_reservations_in_the_gateways_windows() {
+    fn admission_reservations_count_in_the_gateways_windows() {
         let now = at("2026-12-24T10:00:00Z");
         let (db, pot) = zoned();
         let conn = db.lock();
@@ -7227,9 +7223,9 @@ mod roots {
             15_000_000,
             400_000,
         );
-        let root = root_at(&conn, &pot, "Asia/Taipei", now);
-        assert_eq!(root.budget_money_micros, 5_000_000);
-        assert_eq!(root.budget_tokens, 100_000);
+        let zone = "Asia/Taipei";
+        assert_eq!(left_at(&conn, &pot, zone, now, "money"), 5_000_000);
+        assert_eq!(left_at(&conn, &pot, zone, now, "tokens"), 100_000);
     }
 
     #[test]
@@ -7283,8 +7279,134 @@ mod roots {
         assert_eq!(kind, "review");
     }
 
+    /// A chain keeps no allowance of its own: a message sent while a pot
+    /// answers, a member of a group whose host has nothing left, and work
+    /// resumed the next day are each admitted on the pot's allowance now.
     #[test]
-    fn parallel_children_cannot_overspend_the_root() {
+    fn a_chain_never_refuses_what_the_pot_can_afford() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({
+            "work-anthropic": { "api": "anthropic-messages", "piProvider": "anthropic",
+                "baseUrl": "https://api.anthropic.com", "apiKey": "key",
+                "models": [{ "id": "claude-fable-5" }] }
+        }));
+        let request = pirc_protocol::InferenceRequest {
+            provider_name: "work-anthropic".into(),
+            model_id: "claude-fable-5".into(),
+            system_prompt: "x".repeat(400),
+            messages: Vec::new(),
+            tools: Vec::new(),
+            thinking: ThinkingLevel::Off,
+            session_id: "agent-chosen".into(),
+            max_tokens: Some(100),
+            tool_choice: None,
+            purpose: Default::default(),
+        };
+        let one = admission::input_bound(&request) + 100;
+        let pots: Vec<(String, String)> = {
+            let mut conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            (0..6)
+                .map(|n| {
+                    let pot = create(&mut conn, "alice", input(&format!("P{n}"))).unwrap();
+                    let remote = format!("remote-{n}");
+                    let session = conn
+                        .create_session(
+                            "node:repo",
+                            &format!("node://node/{remote}"),
+                            "node",
+                            &remote,
+                            "alice",
+                        )
+                        .unwrap()
+                        .id;
+                    conn.execute(
+                        "UPDATE pot_runtime SET session_id=?1 WHERE pot_id=?2",
+                        rusqlite::params![session, pot.id],
+                    )
+                    .unwrap();
+                    conn.execute(
+                        "UPDATE pot_permissions SET budget_tokens_day=?2 WHERE pot_id=?1",
+                        rusqlite::params![pot.id, one],
+                    )
+                    .unwrap();
+                    (pot.id, remote)
+                })
+                .collect()
+        };
+        // The host's whole allowance is held by its running request when the
+        // next message starts a chain.
+        let held = {
+            let (host, remote) = &pots[0];
+            let conn = app.db.lock();
+            runtime::enqueue(&conn, "alice", host, queued("go", None)).unwrap();
+            runtime::claim_next(&conn, "alice", host, "UTC").unwrap();
+            drop(conn);
+            admission::begin(&app, "node", remote, &request)
+                .unwrap()
+                .expect("a pot request")
+        };
+        let root = roots::start(
+            &app.db.lock(),
+            "alice",
+            &pots[0].0,
+            Origin::UserMessage,
+            "m",
+            None,
+            "UTC",
+        )
+        .unwrap();
+        for (pot, remote) in &pots[1..] {
+            let conn = app.db.lock();
+            runtime::enqueue(&conn, "alice", pot, queued("go", Some(&root.id))).unwrap();
+            runtime::claim_next(&conn, "alice", pot, "UTC").unwrap();
+            drop(conn);
+            assert!(
+                admission::begin(&app, "node", remote, &request)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        // The next day: yesterday's chain, and nothing held from before.
+        app.db
+            .lock()
+            .execute_batch(
+                "UPDATE causal_roots SET created_at=created_at-90000000;
+                 DELETE FROM budget_reservations; DELETE FROM root_reservations",
+            )
+            .unwrap();
+        drop(held);
+        assert!(
+            admission::begin(&app, "node", &pots[1].1, &request)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    fn queued<'a>(content: &'a str, root: Option<&'a str>) -> NewWake<'a> {
+        NewWake {
+            source: Source::User,
+            thread_id: None,
+            causal_root: root,
+            depth: 0,
+            from_pot: None,
+            caused_by: None,
+            purpose: json!({}),
+            content,
+            details: json!({}),
+            trust: crate::pots::trust::Trust::Clean,
+        }
+    }
+
+    #[test]
+    fn parallel_requests_cannot_overspend_a_pots_allowance() {
         let (app, _dir) = crate::test_support::app_with_models(json!({
             "work-anthropic": { "api": "anthropic-messages", "piProvider": "anthropic",
                 "baseUrl": "https://api.anthropic.com", "apiKey": "key",
@@ -7375,23 +7497,28 @@ mod roots {
         app.db
             .lock()
             .execute(
-                "UPDATE causal_roots SET budget_money_micros=1000000000,budget_tokens=?2 WHERE id=?1",
-                rusqlite::params![root.id, bound_tokens + bound_tokens / 2],
+                "UPDATE pot_permissions SET budget_tokens_day=?2 WHERE pot_id=?1",
+                rusqlite::params![a.id, bound_tokens + bound_tokens / 2],
             )
             .unwrap();
         let first = admission::begin(&app, "node", "remote-a", &request)
             .unwrap()
             .expect("a pot request");
         assert_eq!(first.root_id.as_deref(), Some(root.id.as_str()));
-        let error = admission::begin(&app, "node", "remote-b", &request).unwrap_err();
+        // The other pot of the chain uses its own allowance.
+        let other = admission::begin(&app, "node", "remote-b", &request)
+            .unwrap()
+            .expect("a pot request");
+        admission::cancel(&app, Some(&other));
+        let error = admission::begin(&app, "node", "remote-a", &request).unwrap_err();
         assert_eq!((error.status, error.code), (402, "budget_exhausted"));
         let details = error.details.expect("details");
-        assert_eq!(details["scope"], "root");
+        assert_eq!(details["scope"], "pot");
         assert_eq!(details["unit"], "tokens");
         // Refunding the canceled child frees the room again.
         admission::cancel(&app, Some(&first));
         assert!(
-            admission::begin(&app, "node", "remote-b", &request)
+            admission::begin(&app, "node", "remote-a", &request)
                 .unwrap()
                 .is_some()
         );
@@ -9274,7 +9401,7 @@ mod memory {
 /// bounded by the owner-wide caps and by the guards that are not budgets.
 mod no_limits {
     use super::super::budget::{self, Exhaustion, RequestInput, Scope, Unit, Window};
-    use super::super::{roots, runtime, threads};
+    use super::super::{runtime, threads};
     use super::*;
     use rusqlite::Connection;
 
@@ -9416,47 +9543,6 @@ mod no_limits {
                 None
             );
         }
-    }
-
-    #[test]
-    fn a_root_of_a_pot_without_limits_takes_what_the_owner_caps_leave() {
-        let db = db();
-        let mut conn = db.lock();
-        let pot = unlimited(&mut conn);
-        let start = |conn: &Connection, origin: &str| {
-            roots::start(
-                conn,
-                "alice",
-                &pot.id,
-                roots::Origin::UserMessage,
-                origin,
-                None,
-                "UTC",
-            )
-            .unwrap()
-        };
-        let free = start(&conn, "one");
-        assert_eq!(
-            (free.budget_money_micros, free.budget_tokens),
-            (i64::MAX, i64::MAX)
-        );
-        assert_eq!(
-            roots::hold(&conn, &free.id, "res", i64::MAX, i64::MAX).unwrap(),
-            None
-        );
-        owner_caps(&mut conn, 500, 900);
-        let capped = start(&conn, "two");
-        assert_eq!(
-            (capped.budget_money_micros, capped.budget_tokens),
-            (500, 900)
-        );
-        assert_eq!(
-            roots::hold(&conn, &capped.id, "res2", 501, 1).unwrap(),
-            Some(Exhaustion {
-                scope: Scope::Root,
-                unit: Unit::Money
-            })
-        );
     }
 
     #[test]

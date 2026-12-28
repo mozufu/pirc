@@ -306,18 +306,14 @@ pub fn reserve(
             }));
         }
     }
-    // The causal root's budget covers every child of the root; holding in the
-    // same transaction is what stops two parallel children overspending it.
-    if let Some(root_id) = &reservation.root_id
-        && let Some(exhaustion) = crate::pots::roots::hold(
+    if let Some(root_id) = &reservation.root_id {
+        crate::pots::roots::hold(
             &tx,
             root_id,
             &reservation.id,
             reservation.money_micros,
             reservation.tokens,
-        )?
-    {
-        return Ok(Some(exhaustion));
+        )?;
     }
     tx.execute(
         "INSERT INTO budget_reservations(id,owner_user,pot_id,node_id,node_session,

@@ -82,8 +82,6 @@ pub fn windows(zone: &str, now: i64) -> Windows {
 pub enum Scope {
     Pot,
     Owner,
-    /// The causal root this request belongs to.
-    Root,
 }
 
 impl Scope {
@@ -91,7 +89,6 @@ impl Scope {
         match self {
             Self::Pot => "pot",
             Self::Owner => "owner",
-            Self::Root => "root",
         }
     }
 }
@@ -407,7 +404,6 @@ pub fn note_exhausted(
                     match exhaustion.scope {
                         Scope::Pot => "Its",
                         Scope::Owner => "The owner's",
-                        Scope::Root => "The causal root's",
                     },
                     exhaustion.unit.as_str()
                 ),
@@ -432,8 +428,7 @@ pub fn note_exhausted(
             ),
         )?;
         // Only the pot's own caps are news to the owner here. Owner-wide and
-        // causal-root caps keep their existing policy and do not push from
-        // this notice.
+        // caps keep their existing policy and do not push from this notice.
         let push = (exhaustion.scope == Scope::Pot)
             .then(|| super::notify::budget_exhausted(conn, pot_id, &message.thread_id, &key));
         Ok(ExhaustionNotice {

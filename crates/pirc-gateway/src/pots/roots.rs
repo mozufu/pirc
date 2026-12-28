@@ -15,7 +15,6 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::budget::{self, Exhaustion, Scope, Unit, Windows};
 use super::store;
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
@@ -208,42 +207,9 @@ pub fn find(conn: &Connection, id: &str) -> ApiResult<Option<Root>> {
         .optional()?)
 }
 
-/// The money and tokens still available under `pot` (or owner-wide) in the
-/// current windows. `None` for the pot means the owner.
-fn room(
-    conn: &Connection,
-    owner: &str,
-    pot: Option<&str>,
-    windows: &Windows,
-    caps: &budget::Caps,
-) -> ApiResult<(i64, i64)> {
-    let (money_cap, tokens_cap) = match pot {
-        Some(_) => (caps.pot_money, caps.pot_tokens),
-        None => (
-            (caps.owner_money > 0).then_some(caps.owner_money),
-            (caps.owner_tokens > 0).then_some(caps.owner_tokens),
-        ),
-    };
-    let money_used = budget::money_used(
-        conn,
-        owner,
-        pot,
-        windows.month_start,
-        windows.month_end,
-        caps.count_subscription_money,
-    )? + budget::money_reserved(conn, owner, pot, windows.month_start)?;
-    let tokens_used = budget::tokens_used(conn, owner, pot, windows.day_start, windows.day_end)?
-        + budget::tokens_reserved(conn, owner, pot, windows.day_start)?;
-    // A zero owner-wide cap means the owner set none; pot caps always apply.
-    let money = money_cap.map_or(i64::MAX, |cap| cap.saturating_sub(money_used).max(0));
-    let tokens = tokens_cap.map_or(i64::MAX, |cap| cap.saturating_sub(tokens_used).max(0));
-    Ok((money, tokens))
-}
-
-/// Start a root for something `initiator` is about to handle. Its budget is
-/// the initiator's remaining budget for the current windows, capped by the
-/// owner's remaining limits. The windows are the Gateway's calendar day and
-/// month, the same ones budget admission checks.
+/// Start a root for something `initiator` is about to handle. It carries the
+/// shared depth and loop limits; allowance is each pot's own, checked when a
+/// request is admitted.
 #[allow(clippy::too_many_arguments)]
 pub fn start(
     conn: &Connection,
@@ -275,20 +241,16 @@ pub(super) fn start_at(
     origin: Origin,
     origin_ref: &str,
     thread_id: Option<&str>,
-    zone: &str,
+    _zone: &str,
     now: i64,
 ) -> ApiResult<Root> {
     store::read(conn, owner, initiator)?;
     let settings = store::settings(conn, owner)?;
-    let windows = budget::windows(zone, now);
-    let caps = budget::caps(conn, owner, initiator, &windows)?;
-    let (pot_money, pot_tokens) = room(conn, owner, Some(initiator), &windows, &caps)?;
-    let (owner_money, owner_tokens) = room(conn, owner, None, &windows, &caps)?;
     let id = new_id("root");
     conn.execute(
         "INSERT INTO causal_roots(id,owner_user,origin_kind,origin_ref,thread_id,initiator_pot,
-           depth_limit,fanout_limit,budget_money_micros,budget_tokens,state,last_progress_at,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'active',?11,?11)",
+           depth_limit,fanout_limit,state,last_progress_at,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'active',?9,?9)",
         params![
             id,
             owner,
@@ -298,8 +260,6 @@ pub(super) fn start_at(
             initiator,
             settings.loop_depth as i64,
             settings.loop_fanout as i64,
-            pot_money.min(owner_money),
-            pot_tokens.min(owner_tokens),
             now,
         ],
     )?;
@@ -366,74 +326,29 @@ pub fn session_root(
         .flatten())
 }
 
-/// Hold `money`/`tokens` against the root's budget. Called inside admission's
-/// transaction, so concurrent children of one root cannot both pass.
+/// Count `money`/`tokens` of a request against its root, for the record of
+/// what the chain used. Called inside admission's transaction.
 pub fn hold(
     conn: &Connection,
     root_id: &str,
     reservation_id: &str,
     money: i64,
     tokens: i64,
-) -> ApiResult<Option<Exhaustion>> {
-    let Some((
-        budget_money,
-        budget_tokens,
-        spent_money,
-        spent_tokens,
-        reserved_money,
-        reserved_tokens,
-    )) = conn
-        .query_row(
-            "SELECT budget_money_micros,budget_tokens,spent_money_micros,spent_tokens,
-               reserved_money_micros,reserved_tokens FROM causal_roots WHERE id=?1",
-            [root_id],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, i64>(3)?,
-                    r.get::<_, i64>(4)?,
-                    r.get::<_, i64>(5)?,
-                ))
-            },
-        )
-        .optional()?
-    else {
-        // The pot was deleted: nothing left to charge.
-        return Ok(None);
-    };
-    if spent_money
-        .saturating_add(reserved_money)
-        .saturating_add(money)
-        > budget_money
-    {
-        return Ok(Some(Exhaustion {
-            scope: Scope::Root,
-            unit: Unit::Money,
-        }));
-    }
-    if spent_tokens
-        .saturating_add(reserved_tokens)
-        .saturating_add(tokens)
-        > budget_tokens
-    {
-        return Ok(Some(Exhaustion {
-            scope: Scope::Root,
-            unit: Unit::Tokens,
-        }));
-    }
-    conn.execute(
+) -> ApiResult<()> {
+    let known = conn.execute(
         "UPDATE causal_roots SET reserved_money_micros=reserved_money_micros+?2,
            reserved_tokens=reserved_tokens+?3 WHERE id=?1",
         params![root_id, money, tokens],
     )?;
-    conn.execute(
-        "INSERT OR REPLACE INTO root_reservations(reservation_id,root_id,money_micros,tokens,created_at)
-         VALUES(?1,?2,?3,?4,?5)",
-        params![reservation_id, root_id, money, tokens, now_ms()],
-    )?;
-    Ok(None)
+    // The pot was deleted: nothing left to count against.
+    if known == 1 {
+        conn.execute(
+            "INSERT OR REPLACE INTO root_reservations(reservation_id,root_id,money_micros,tokens,created_at)
+             VALUES(?1,?2,?3,?4,?5)",
+            params![reservation_id, root_id, money, tokens, now_ms()],
+        )?;
+    }
+    Ok(())
 }
 
 /// A reservation finished: its upper bound leaves `reserved`; the actual
