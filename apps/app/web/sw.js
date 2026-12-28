@@ -104,6 +104,21 @@ async function keepFonts(cache) {
   }
 }
 
+/** Stores files loaded on demand that the page already has: it asks after a
+ * first visit, when they were fetched before this worker was there. */
+async function keep(paths) {
+  const cache = await caches.open(CACHE);
+  for (const path of Array.isArray(paths) ? paths : []) {
+    if (!LAZY.includes(path) || (await cache.match(urlOf(path)))) continue;
+    try {
+      const response = await fetch(urlOf(path));
+      if (storable(response)) await cache.put(urlOf(path), response);
+    } catch {
+      // Offline or full: it is fetched again when it is asked for.
+    }
+  }
+}
+
 async function precache() {
   const cache = await caches.open(CACHE);
   const queue = [...PRECACHE];
@@ -152,6 +167,7 @@ self.addEventListener('activate', (event) => {
 // app's language, for the words of notifications.
 self.addEventListener('message', (event) => {
   if (configured && event.data?.type === 'pirc:take-over') event.waitUntil(self.skipWaiting());
+  if (configured && event.data?.type === 'pirc:keep') event.waitUntil(keep(event.data.paths));
   if (configured && event.data?.type === 'pirc:language')
     event.waitUntil(rememberLanguage(event.data.language));
 });
@@ -197,7 +213,9 @@ async function file(request, path, lazy) {
   const hit = await cache.match(urlOf(path), { ignoreSearch: true });
   if (hit) return hit;
   const response = await fetch(request);
-  if (lazy && storable(response)) await cache.put(urlOf(path), response.clone());
+  // With no room to store it, what arrived is still the answer.
+  if (lazy && storable(response))
+    await cache.put(urlOf(path), response.clone()).catch(() => undefined);
   return response;
 }
 

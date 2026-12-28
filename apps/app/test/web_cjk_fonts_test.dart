@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/platform/shell_worker.dart';
 import 'package:pirc_app/src/connection/connection_screens.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -682,6 +683,22 @@ void main() {
     expect(container.read(webCjkFontsProvider).fullReady, isFalse);
   });
 
+  test('the worker is told of the slices that loaded', () async {
+    final source = _FakeFontSource(_fullManifest());
+    final worker = FakeShellWorker();
+    final container = ProviderContainer(
+      overrides: [
+        ..._webOverrides(source),
+        shellWorkerProvider.overrideWithValue(worker),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(webCjkFontsProvider.notifier).ensureUi();
+    await _waitFor(() => worker.kept.length == _uiSuffixes.length);
+    expect(worker.kept.first, startsWith('fonts/notosanstc/'));
+  });
+
   test('background does not register while a finger stays held down', () async {
     const config = WebFontBackgroundConfig(
       initialDelay: Duration.zero,
@@ -1295,6 +1312,32 @@ void main() {
     expect(tester.state(find.byType(GeneralPage)), same(routeState));
     expect(container.read(webCjkFontsProvider).uiReady, isTrue);
     expect(find.text('一般'), findsOneWidget);
+  });
+
+  appTest('the loading cover gives way after a second', (tester) async {
+    final gate = Completer<void>();
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.language: 'zh-TW',
+        },
+      ),
+      location: '/settings/general',
+      reduceMotion: true,
+      overrides: _webOverrides(
+        _FakeFontSource(_manifest(), manifestGate: gate),
+        timeout: const Duration(minutes: 1),
+      ),
+    );
+    expect(find.byType(PircProgress), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byType(PircProgress), findsNothing);
+    gate.complete();
+    await tester.pumpAndSettle();
   });
 
   appTest('English to Chinese system locale keeps the General route', (

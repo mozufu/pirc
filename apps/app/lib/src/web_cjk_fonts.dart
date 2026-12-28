@@ -10,6 +10,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'connection/reconnect.dart';
+import 'platform/shell_worker.dart';
 import 'web_browser_language.dart';
 import 'web_font_idle_scheduler.dart';
 
@@ -455,6 +456,9 @@ final webCjkFontsProvider =
 /// one at a time during quiet browser idle periods for dynamic content.
 class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   Future<List<String>>? _pathsFuture;
+
+  /// How many loaded slices the worker was last told of.
+  int _kept = 0;
   final Map<int, Future<void>> _loads = {};
   final Map<int, String> _families = {};
   bool _labelInFlight = false;
@@ -500,7 +504,24 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     );
   }
 
+  /// Has the app shell worker store what loaded: on a first visit it took
+  /// over only after these were fetched.
+  Future<void> _keep(ShellWorker worker) async {
+    if (_families.length == _kept) return;
+    _kept = _families.length;
+    final indices = _families.keys.toList();
+    try {
+      final paths = await _paths();
+      await worker.keep([for (final index in indices) 'fonts/${paths[index]}']);
+    } on Object {
+      // No worker to tell: the slices stay in the browser's own cache.
+    }
+  }
+
   void _publish() {
+    if (ref.read(shellWorkerProvider) case final worker?) {
+      unawaited(_keep(worker));
+    }
     if (!ref.mounted) return;
     final ordered = _families.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
@@ -1018,6 +1039,11 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
   bool? _chineseDemand;
   WebFontBackgroundGate? _gate;
 
+  /// The cover over text without its font yet gives way after a second: what
+  /// is saved on the device is not held back by a slow connection.
+  Timer? _coverTimer;
+  bool _coverOver = false;
+
   @override
   void initState() {
     super.initState();
@@ -1034,6 +1060,7 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
       HardwareKeyboard.instance.removeHandler(_onKey);
       WidgetsBinding.instance.removeObserver(this);
       _gate?.resetInteractions();
+      _coverTimer?.cancel();
     }
     super.dispose();
   }
@@ -1057,6 +1084,11 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
     _chineseDemand = chinese;
     final fonts = ref.read(webCjkFontsProvider.notifier);
     if (chinese) {
+      _coverOver = false;
+      _coverTimer?.cancel();
+      _coverTimer = Timer(const Duration(seconds: 1), () {
+        setState(() => _coverOver = true);
+      });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(fonts.ensureFull());
       });
@@ -1083,7 +1115,7 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
     if (!ref.watch(webFontFallbackEnabledProvider)) return widget.child;
     final fonts = ref.watch(webCjkFontsProvider);
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
-    final blocked = chinese && !fonts.uiReady && !fonts.uiFailed;
+    final blocked = chinese && !fonts.uiReady && !fonts.uiFailed && !_coverOver;
     final gate = _gate;
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,

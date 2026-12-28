@@ -58,6 +58,10 @@ abstract interface class ShellWorker {
   /// it and words notifications in it.
   Future<void> tellLanguage(String language);
 
+  /// Has the worker store these files of the build that the page already
+  /// loaded.
+  Future<void> keep(List<String> paths);
+
   /// A newer build's worker has its files and waits.
   Stream<void> get waits;
 
@@ -86,6 +90,12 @@ class FakeShellWorker implements ShellWorker {
 
   /// What the app told the worker, in order.
   final languages = <String>[];
+
+  /// The files the page asked the worker to store.
+  final kept = <String>{};
+
+  @override
+  Future<void> keep(List<String> paths) async => kept.addAll(paths);
 
   final _waits = StreamController<void>.broadcast(sync: true);
   final _takenOver = StreamController<void>.broadcast(sync: true);

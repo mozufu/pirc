@@ -31,6 +31,14 @@ class _BrowserShellWorker implements ShellWorker {
     unawaited(_watch());
   }
 
+  @override
+  Future<void> keep(List<String> paths) async {
+    final registration = await web.window.navigator.serviceWorker.ready.toDart;
+    registration.active?.postMessage(
+      {'type': 'pirc:keep', 'paths': paths}.jsify(),
+    );
+  }
+
   final _waits = StreamController<void>.broadcast();
   final _takenOver = StreamController<void>.broadcast();
 

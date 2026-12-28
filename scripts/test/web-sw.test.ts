@@ -556,6 +556,29 @@ describe('what it answers', () => {
     expect(s.fetched).toEqual([]);
   });
 
+  it('stores the slices a page says it already loaded, and nothing else', async () => {
+    const s = await installed();
+    await s.dispatch('message', {
+      data: { type: 'pirc:keep', paths: ['fonts/notosanstc/v39/b.woff2', 'api/me'] },
+    });
+    expect(s.fetched).toEqual([`${ORIGIN}/fonts/notosanstc/v39/b.woff2`]);
+    const cache = s.stores.get(`pirc-shell-${build}`)!;
+    expect((await cache.match(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`))!.body).toBe(
+      bytesOf('fonts/notosanstc/v39/b.woff2'),
+    );
+  });
+
+  it('answers with a slice it has no room to store', async () => {
+    const s = await installed();
+    s.stores.get(`pirc-shell-${build}`)!.put = async () => {
+      throw new Error('QuotaExceededError');
+    };
+    const { answered } = await s.dispatch('fetch', {
+      request: s.request('/fonts/notosanstc/v39/b.woff2'),
+    });
+    expect((await answered)!.body).toBe(bytesOf('fonts/notosanstc/v39/b.woff2'));
+  });
+
   it('stores a font slice the first time it is asked for, then serves it', async () => {
     const s = await installed();
     const first = await s.dispatch('fetch', {
