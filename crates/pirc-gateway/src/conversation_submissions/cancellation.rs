@@ -78,7 +78,7 @@ fn complete(app: &AppState, j: &Job, proof: &Value) -> ApiResult<()> {
                     if session.owner_user.as_deref() != Some(j.owner.as_str()) {
                         return Err(ApiError::not_found("Conversation not found"));
                     }
-                    tx.begin_session_deletion(&j.session, &j.owner)?;
+                    tx.record_session_deletion(&j.session, &j.owner)?;
                     Some(session.runner_epoch)
                 }
                 Err(e) if e.status == 404 => None,

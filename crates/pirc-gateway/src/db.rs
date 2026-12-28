@@ -626,6 +626,9 @@ pub trait Store {
     fn session_deletion(&self, session_id: &str) -> ApiResult<Option<Deletion>>;
     fn require_session_available(&self, session_id: &str) -> ApiResult<()>;
     fn begin_session_deletion(&self, session_id: &str, user: &str) -> ApiResult<()>;
+    /// The record of a deletion that was already authorized: it can be
+    /// written although the conversation's project has been removed since.
+    fn record_session_deletion(&self, session_id: &str, user: &str) -> ApiResult<()>;
     fn finish_session_deletion(&self, session_id: &str) -> ApiResult<()>;
     fn resolve_remote_session(&self, node_id: &str, remote_id: &str) -> ApiResult<Option<String>>;
     /// What a lost Node link ends. A lease copied after `lost_at` was taken
@@ -1353,6 +1356,10 @@ impl Store for Connection {
 
     fn begin_session_deletion(&self, session_id: &str, user: &str) -> ApiResult<()> {
         self.claim_session(session_id, user, true)?;
+        self.record_session_deletion(session_id, user)
+    }
+
+    fn record_session_deletion(&self, session_id: &str, user: &str) -> ApiResult<()> {
         self.execute(
             "INSERT OR IGNORE INTO session_deletions (session_id,owner_user,status,created_at,workspace_id) SELECT ?1, ?2, 'deleting', ?3, workspace_id FROM sessions WHERE id=?1",
             params![session_id, user, now_ms()],

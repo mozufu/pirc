@@ -519,7 +519,10 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     }
     let canonical = canonical.to_string_lossy().into_owned();
     let home = home.to_string_lossy().into_owned();
-    if !canonical.starts_with(&format!("{home}/")) {
+    // A folder that already is a project (configured on the host, then
+    // removed) may be added again wherever it lies.
+    let known = restore_existing && node.db.lock().find_workspace_by_path(&canonical)?.is_some();
+    if !known && !canonical.starts_with(&format!("{home}/")) {
         return Err(ApiError::forbidden(
             "Workspace must stay within the node home directory",
         ));

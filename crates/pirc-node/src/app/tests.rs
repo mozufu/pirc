@@ -409,7 +409,8 @@ async fn restore_existing_workspace_does_not_bypass_path_validation_or_deletion_
     let sensitive = root.join(".ssh");
     std::fs::create_dir(&sensitive).unwrap();
     let outside = outside.path().canonicalize().unwrap();
-    for (index, path) in [&state, &sensitive, &outside].into_iter().enumerate() {
+    // A row outside the home folder alone is no reason to refuse it.
+    for (index, path) in [&state, &sensitive].into_iter().enumerate() {
         node.db
             .lock()
             .add_workspace(
@@ -1468,5 +1469,40 @@ async fn deleting_a_pot_session_leaves_the_other_browser_profiles() {
         node.db.lock().get_session(&session.id).unwrap_err().status,
         404
     );
+    node.close().await;
+}
+
+/// A project the host was configured with may lie outside the home folder;
+/// once removed it can be added again, other folders out there cannot.
+#[tokio::test]
+async fn a_project_outside_the_home_folder_can_be_added_again() {
+    let (_dir, node) = workspace_test_node().await;
+    let outside = tempfile::tempdir_in("/tmp").unwrap();
+    let repository = outside.path().canonicalize().unwrap().join("repo");
+    let other = repository.with_file_name("other");
+    std::fs::create_dir(&repository).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    node.db
+        .lock()
+        .add_workspace(
+            "configured",
+            "test-node",
+            "Configured",
+            repository.to_str().unwrap(),
+            ModeId::new("directory").unwrap(),
+        )
+        .unwrap();
+    let add = |path: &Path| {
+        create_workspace(
+            node.clone(),
+            request(
+                None,
+                json!({ "path": path, "displayName": "P", "restoreExisting": true }),
+            ),
+        )
+    };
+    let restored = add(&repository).await.unwrap();
+    assert_eq!(restored.body.unwrap()["workspace"]["id"], "configured");
+    assert_eq!(add(&other).await.unwrap_err().status, 403);
     node.close().await;
 }

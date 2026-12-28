@@ -227,3 +227,28 @@ async fn fresh_deletion_respects_mode_permission_but_committed_cleanup_survives_
         204
     );
 }
+
+#[tokio::test]
+async fn cleanup_ends_although_the_project_was_removed_meanwhile() {
+    let (app, _dir, session) = accepted(false).await;
+    app.db
+        .lock()
+        .begin_session_deletion(&session, "alice")
+        .unwrap();
+    app.db
+        .lock()
+        .execute(
+            "INSERT INTO workspace_removals (workspace_id,owner_user,removed_at,status,token)
+             SELECT workspace_id,'alice',1,'removed','t' FROM sessions WHERE id=?1",
+            [&session],
+        )
+        .unwrap();
+    let j = read(&app.db.lock(), "alice", "draft-1").unwrap().unwrap();
+    confirm(&app, proof(&j));
+    sweep(&app).await.unwrap();
+    assert_eq!(
+        count(&app.db.lock(), "conversation_submission_remote_cleanup"),
+        0
+    );
+    assert!(app.db.lock().get_session(&session).is_err());
+}
