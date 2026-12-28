@@ -2462,3 +2462,36 @@ async fn notes_are_given_while_another_conversation_writes() {
     assert_eq!(answer["items"].as_array().unwrap().len(), 1);
     f.node.close().await;
 }
+
+/// Recalling a note of a repository with memory on reaches the conversation
+/// that taught it, for its owner only.
+#[tokio::test]
+async fn a_recalled_note_reaches_its_source_conversation() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We keep repository state in SQLite");
+    f.commit(false);
+    let id = shown(&f, json!({})).1["items"][0]["id"].clone();
+    let recall = async |user: &str| {
+        let request = crate::router::Request {
+            method: pirc_protocol::HttpMethod::Post,
+            path: String::new(),
+            query: Vec::new(),
+            params: Vec::new(),
+            user: user.into(),
+            body: crate::router::Body::Json(json!({"ledgerKey":f.scope.key,"id":id})),
+        };
+        crate::app::recall_workspace_memory(f.node.clone(), request).await
+    };
+    let answer = recall("alice").await.unwrap();
+    let body = format!("{:?}", answer.body);
+    assert!(
+        body.contains("We keep repository state in SQLite"),
+        "{body}"
+    );
+    assert!(recall("bob").await.is_err());
+    f.mutate("workspace.forget", json!({"id":id})).unwrap();
+    let body = format!("{:?}", recall("alice").await.unwrap().body);
+    assert!(body.contains("forgotten"), "{body}");
+    f.node.close().await;
+}

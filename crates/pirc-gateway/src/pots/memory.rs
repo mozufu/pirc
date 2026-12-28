@@ -12,6 +12,7 @@
 //! read as the user's consent to an effect.
 //! The user can read, edit, promote and forget any note.
 
+use crate::memory::text::fold;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -283,7 +284,7 @@ pub fn search(
 ) -> ApiResult<Vec<Note>> {
     let words: Vec<String> = query
         .split_whitespace()
-        .map(str::to_lowercase)
+        .map(fold)
         .filter(|word| !word.is_empty())
         .take(20)
         .collect();
@@ -294,7 +295,7 @@ pub fn search(
     let mut scored: Vec<(usize, Note)> = list(conn, owner, pot_id)?
         .into_iter()
         .filter_map(|note| {
-            let text = note.content.to_lowercase();
+            let text = fold(&note.content);
             let hits = words
                 .iter()
                 .filter(|word| text.contains(word.as_str()))

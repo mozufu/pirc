@@ -9,7 +9,7 @@
 //! as of its recording, so a search in one clone of a repository finds the
 //! notes of its other clones, on any node.
 //!
-//! Search matches every word anywhere (`LIKE`), in any script, and ranks by
+//! Search matches every word anywhere, in any script, case and width, and ranks by
 //! how many words a note holds: the corpus is small (a few thousand notes),
 //! and a trigram index would miss two-character Chinese words anyway.
 
@@ -494,17 +494,6 @@ fn label(conn: &Connection, workspace_id: Option<&str>, node_id: Option<&str>) -
     }
 }
 
-fn escape_like(term: &str) -> String {
-    let mut out = String::with_capacity(term.len());
-    for c in term.chars() {
-        if matches!(c, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
 struct Ranked {
     score: usize,
     current: bool,
@@ -599,21 +588,7 @@ fn find_hits(
     limit: usize,
     scope: Option<&Scope>,
 ) -> ApiResult<Vec<Value>> {
-    let any_term = |column: &str| {
-        format!(
-            "({})",
-            terms
-                .iter()
-                .map(|_| format!("{column} LIKE ? ESCAPE '\\'"))
-                .collect::<Vec<_>>()
-                .join(" OR ")
-        )
-    };
-    let patterns = terms
-        .iter()
-        .map(|term| Sql::Text(format!("%{}%", escape_like(term))));
     let mut values: Vec<Sql> = vec![Sql::Text(user.to_owned())];
-    values.extend(patterns.clone());
     let records_in = match scope {
         Some(scope) => {
             values.extend(scope.ids.iter().cloned().map(Sql::Text));
@@ -630,13 +605,13 @@ fn find_hits(
         None => String::new(),
     };
     let conn = app.db.lock();
+    // Matched here: SQLite ignores case for ASCII only, and not width.
     let records = all_rows(
         &conn,
         &format!(
-            "SELECT * FROM memory_records WHERE owner_user=? AND status IN ('active','superseded') AND {}{records_in}",
-            any_term("content"),
+            "SELECT * FROM memory_records WHERE owner_user=? AND status IN ('active','superseded'){records_in}"
         ),
-        values.clone(),
+        values,
     )?;
     let score = |text: &str| {
         let folded = fold(text);
@@ -651,6 +626,10 @@ fn find_hits(
     let mut ranked: Vec<Ranked> = Vec::new();
     for row in &records {
         let content = text(row, "content");
+        let matched = score(&content);
+        if matched == 0 {
+            continue;
+        }
         let git = row
             .get("git_json")
             .and_then(Value::as_str)
@@ -675,7 +654,7 @@ fn find_hits(
         hit.insert("relevance".into(), json!(text(row, "relevance")));
         hit.insert("content".into(), json!(clip(&content, HIT_CHARS)));
         ranked.push(Ranked {
-            score: score(&content),
+            score: matched,
             current: text(row, "status") == "active",
             time: parse_date(&text(row, "recorded_at").replacen(' ', "T", 1)).unwrap_or(0),
             hit: Value::Object(hit),

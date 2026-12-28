@@ -41,6 +41,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use pirc_config::NodeConfig;
 use pirc_protocol::mode::{ModeId, Workdir};
+use rusqlite::OptionalExtension as _;
 use serde_json::{Map, Value, json};
 
 use crate::chat;
@@ -1232,7 +1233,7 @@ fn hex_id(text: &str, len: usize) -> bool {
 /// The gateway recalls a workspace-memory note the assistant found. Only
 /// the owner of the session that wrote it may read it; a forgotten note
 /// answers without its content.
-async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Response> {
+pub(crate) async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Response> {
     let map = object(request.json())?;
     strict(map, &["ledgerKey", "id"])?;
     let ledger_key = map.get("ledgerKey").and_then(Value::as_str).unwrap_or("");
@@ -1253,6 +1254,19 @@ async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Resp
         memory_unreadable(ledger_key);
         ApiError::internal()
     })?;
+    // A ledger of a repository with memory on records its notes in frames the
+    // older reader skips.
+    let versioned = pirc_agent::workspace_journal::read(
+        &node
+            .config
+            .workspace_memory_dir
+            .join(format!("{ledger_key}.jsonl")),
+    )
+    .ok()
+    .filter(|state| state.control.is_some());
+    if let Some(state) = versioned {
+        return recall_versioned_note(&node, &state, id, &request.user);
+    }
     let mut readable = true;
     if let Some(item) = fold.items.get(id) {
         // Not for an agent, as in the session's own recall.
@@ -1286,6 +1300,47 @@ async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Resp
             "No workspace memory note {id}"
         )));
     };
+    Ok(Response::json(json!({ "text": text, "status": status })))
+}
+
+fn recall_versioned_note(
+    node: &Node,
+    state: &pirc_agent::workspace_journal::Snapshot,
+    id: &str,
+    user: &str,
+) -> ApiResult<Response> {
+    use pirc_agent::features::memory::workspace::{WorkspaceItem, recall_workspace_item};
+    let missing = || ApiError::not_found(format!("No workspace memory note {id}"));
+    if state.legacy_forgotten.contains(id) {
+        return Ok(Response::json(json!({
+            "text": format!(
+                "Workspace memory item {id} was forgotten at the user's request; its content and sources are no longer available."
+            ),
+            "status": "forgotten",
+        })));
+    }
+    let item = state
+        .items
+        .iter()
+        .chain(&state.superseded)
+        .find(|item| item["id"] == id && !crate::workspace_memory::external(item))
+        .and_then(WorkspaceItem::parse)
+        .ok_or_else(missing)?;
+    let owner: Option<Option<String>> = node
+        .db
+        .lock()
+        .query_row(
+            "SELECT owner_user FROM sessions WHERE private_session_path=?1",
+            [&item.session_dir],
+            |row| row.get(0),
+        )
+        .optional()?;
+    // The Gateway asks only for notes it holds as this user's; a deleted
+    // conversation leaves nothing here to check again.
+    if owner.is_some_and(|owner| owner.as_deref() != Some(user)) {
+        return Err(missing());
+    }
+    let (text, status) = recall_workspace_item(&item).map_err(|_| ApiError::internal())?;
     Ok(Response::json(json!({ "text": text, "status": status })))
 }
 

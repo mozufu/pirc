@@ -47,11 +47,11 @@ pub fn content_hash(text: &str) -> String {
 
 /// `text.slice(0, max - 1).trimEnd() + '…'` when longer than `max` UTF-16 units.
 pub fn clip(text: &str, max: usize) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    if units.len() <= max {
+    if text.encode_utf16().count() <= max {
         return text.to_owned();
     }
-    let head = String::from_utf16_lossy(&units[..max.saturating_sub(1)]);
+    // Never half of a character outside the basic plane.
+    let head = pirc_config::text::utf16_head(text, max.saturating_sub(1));
     format!("{}…", head.trim_end_matches(js_space))
 }
 
@@ -201,6 +201,7 @@ mod tests {
     fn clipping_and_numbers() {
         assert_eq!(clip("abcdef", 6), "abcdef");
         assert_eq!(clip("abc defg", 5), "abc…");
+        assert_eq!(clip("ab😀cd", 4), "ab…");
         assert_eq!(grouped(8000), "8,000");
         assert_eq!(grouped(123), "123");
         assert_eq!(grouped(1_234_567), "1,234,567");

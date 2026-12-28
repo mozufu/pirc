@@ -705,6 +705,25 @@ fn the_node_is_told_which_notes_of_a_ledger_are_someone_elses() {
 }
 
 #[test]
+fn search_ignores_width_and_capitals_beyond_ascii() {
+    let (app, _dir) = setup();
+    let mut feed = Feeder {
+        app: &app,
+        key: KEY,
+        offset: 0,
+    };
+    let note = item("Ｓtaging is in ZÜRICH", json!({}));
+    feed.feed(json!([{ "type": "recorded", "items": [note] }]));
+    for query in ["staging", "zürich", "ＺÜＲＩＣＨ"] {
+        assert_eq!(
+            ids(&search(&app, ME, query, None, None).unwrap()),
+            [hash_id("Ｓtaging is in ZÜRICH")],
+            "{query}"
+        );
+    }
+}
+
+#[test]
 fn external_notes_are_never_found_or_recalled() {
     let (app, _dir) = setup();
     let mut feed = Feeder {

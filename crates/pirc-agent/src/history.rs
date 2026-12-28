@@ -1,7 +1,9 @@
 //! Public current-session text. Thinking, custom state and replay payloads are excluded.
 use crate::{
+    features::memory::text::fold,
     handoff,
     session_store::{EntryData, SessionEntry},
+    tool_history::task_start,
 };
 use pirc_protocol::{Message, UserContent};
 use serde_json::{Value, json};
@@ -25,15 +27,17 @@ pub fn view(branch: &[SessionEntry], args: &Value, read: bool) -> Result<Value, 
         .ok_or("history_changed")?
         + 1;
     let branch = &branch[..end];
+    // A pot hears the user through the messages that wake or instruct it.
+    let task = |e: &SessionEntry| matches!(&e.data, EntryData::Message(m) if task_start(m));
     let public: Vec<_> = branch
         .iter()
         .filter(|e| {
-            matches!(
-                &e.data,
-                EntryData::Message(
-                    Message::User { .. } | Message::Assistant(_) | Message::ToolResult { .. }
+            task(e)
+                || matches!(
+                    &e.data,
+                    EntryData::Message(Message::Assistant(_) | Message::ToolResult { .. })
                 )
-            ) || matches!(&e.data,EntryData::Custom{custom_type,..}if custom_type=="ptc.operation")
+                || matches!(&e.data,EntryData::Custom{custom_type,..}if custom_type=="ptc.operation")
         })
         .cloned()
         .collect();
@@ -44,7 +48,7 @@ pub fn view(branch: &[SessionEntry], args: &Value, read: bool) -> Result<Value, 
             .as_bytes(),
     );
     let query = a.get("query").and_then(Value::as_str).unwrap_or("");
-    if query.len() > 1000 || (!read && query.is_empty()) {
+    if query.chars().count() > 1000 || (!read && query.is_empty()) {
         return Err("invalid_input".into());
     }
     let entry = a.get("entryId").and_then(Value::as_str);
@@ -60,15 +64,12 @@ pub fn view(branch: &[SessionEntry], args: &Value, read: bool) -> Result<Value, 
         if !public.iter().any(|e| e.id == branch[index].id) {
             return Err("not_found".into());
         }
-        let start = branch[..=index]
-            .iter()
-            .rposition(|e| matches!(e.data, EntryData::Message(Message::User { .. })))
-            .unwrap_or(index);
+        let start = branch[..=index].iter().rposition(task).unwrap_or(index);
         let end = branch
             .iter()
             .enumerate()
             .skip(index + 1)
-            .find(|(_, e)| matches!(e.data, EntryData::Message(Message::User { .. })))
+            .find(|(_, e)| task(e))
             .map_or(branch.len(), |(i, _)| i);
         for source in sources {
             if branch[start..end].iter().any(|e| e.id == source.entry_id) {
@@ -76,10 +77,11 @@ pub fn view(branch: &[SessionEntry], args: &Value, read: bool) -> Result<Value, 
             }
         }
     } else {
+        let wanted = fold(query);
         selected.extend(
             sources
                 .into_iter()
-                .filter(|s| s.text.to_lowercase().contains(&query.to_lowercase())),
+                .filter(|s| fold(&s.text).contains(&wanted)),
         );
     }
     let identity =
@@ -218,5 +220,51 @@ mod tests {
             view(&b, &json!({"query":"alpha","cursor":page["cursor"]}), false).unwrap_err(),
             "history_changed"
         );
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    fn entry(id: &str, data: EntryData) -> SessionEntry {
+        SessionEntry {
+            id: id.into(),
+            parent_id: None,
+            timestamp: 1,
+            data,
+        }
+    }
+    fn wake(text: &str) -> EntryData {
+        EntryData::Message(
+            serde_json::from_value(json!({"role":"custom","customType":"pot-wake",
+                "content":text,"display":true,"timestamp":1}))
+            .unwrap(),
+        )
+    }
+    fn found(branch: &[SessionEntry], query: &str) -> usize {
+        view(branch, &json!({"query":query}), false).unwrap()["sources"]
+            .as_array()
+            .unwrap()
+            .len()
+    }
+
+    #[test]
+    fn what_woke_a_pot_is_found_and_read_as_a_turn() {
+        let branch = [
+            entry("a", wake("Water the ORANGE tree")),
+            entry("b", wake("Then the lemons")),
+        ];
+        assert_eq!(found(&branch, "orange"), 1);
+        let read = view(&branch, &json!({"entryId":"a"}), true).unwrap();
+        assert_eq!(read["sources"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn width_and_capitals_are_ignored_and_the_limit_counts_characters() {
+        let branch = [entry("a", wake("ＤＥＰＬＯＹ ÉTÉ"))];
+        assert_eq!(found(&branch, "deploy été"), 1);
+        assert_eq!(found(&branch, &"\u{8a18}".repeat(1000)), 0);
+        assert!(view(&branch, &json!({"query":"\u{8a18}".repeat(1001)}), false).is_err());
     }
 }
