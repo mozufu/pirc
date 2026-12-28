@@ -3,7 +3,7 @@
 //! that are JavaScript integers, defaults for missing keys only.
 
 use pirc_llm::TextVerbosity;
-use pirc_protocol::{Model, ModelApi, ModelRef, ThinkingLevel};
+use pirc_protocol::{Model, ModelApi, ModelCost, ModelRef, ThinkingLevel};
 use serde_json::{Map, Value};
 
 pub use pirc_config::text::utf16_len as len16;
@@ -102,6 +102,9 @@ pub struct UiModelInput {
     pub max_tokens: Option<u64>,
     pub reasoning: Option<bool>,
     pub input: Option<Vec<String>>,
+    /// The owner's price. `None`: not given, which keeps the saved one;
+    /// `Some(None)`: none, so the catalog's applies where there is one.
+    pub cost: Option<Option<ModelCost>>,
 }
 
 impl UiModelInput {
@@ -113,6 +116,9 @@ impl UiModelInput {
             && self.max_tokens.is_none()
             && self.reasoning.is_none()
             && self.input.is_none();
+        if self.cost.as_ref().is_some_and(|cost| *cost != saved.cost) {
+            return false;
+        }
         id_alone
             || (self.name == saved.name
                 && self.context_window == Some(saved.context_window)
@@ -120,6 +126,28 @@ impl UiModelInput {
                 && self.reasoning == Some(saved.reasoning)
                 && self.input.as_ref() == Some(&saved.input))
     }
+}
+
+/// A price as the settings form gives it: the four rates in US dollars per
+/// million tokens, or `null` for none.
+fn price(value: &Value) -> Option<Option<ModelCost>> {
+    if value.is_null() {
+        return Some(None);
+    }
+    let object = strict(value, &["input", "output", "cacheRead", "cacheWrite"])?;
+    let rate = |key: &str| {
+        object
+            .get(key)?
+            .as_f64()
+            .filter(|rate| (0.0..=1_000_000.0).contains(rate))
+    };
+    Some(Some(ModelCost {
+        input: rate("input")?,
+        output: rate("output")?,
+        cache_read: rate("cacheRead")?,
+        cache_write: rate("cacheWrite")?,
+        tiers: Vec::new(),
+    }))
 }
 
 /// The `uiModel` schema (strict).
@@ -133,6 +161,7 @@ pub fn ui_model(value: &Value) -> Option<UiModelInput> {
             "maxTokens",
             "reasoning",
             "input",
+            "cost",
         ],
     )?;
     let id = string(object.get("id")?, 1, 200)?;
@@ -155,7 +184,9 @@ pub fn ui_model(value: &Value) -> Option<UiModelInput> {
             .collect::<Option<Vec<_>>>()
     })
     .ok()?;
+    let cost = optional(object, "cost", price).ok()?;
     Some(UiModelInput {
+        cost,
         id,
         name,
         context_window,
@@ -342,6 +373,7 @@ mod tests {
         assert_eq!(
             ui_model(&json!({ "id": "m" })),
             Some(UiModelInput {
+                cost: None,
                 id: "m".to_owned(),
                 name: None,
                 context_window: None,

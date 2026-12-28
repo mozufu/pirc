@@ -174,6 +174,15 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
             // request take `noEndEvent`, for a server whose streams never
             // send their end event; the provider's entry of
             // `GET /api/providers` says it.
+            // Version 1: `POST` and `PUT` of a provider take a `cost`
+            // (input, output, cacheRead, cacheWrite in US dollars per million
+            // tokens, or `null`) on each model, and `GET /api/providers`
+            // gives the saved ones back.
+            "providerModelPrices": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "providerNoEndEvent": {
                 "supported": true,
                 "enabled": true,

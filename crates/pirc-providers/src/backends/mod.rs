@@ -596,6 +596,14 @@ impl BackendService {
                 );
                 view["models"] =
                     serde_json::to_value(&safe.providers[id].models).unwrap_or_else(|_| json!([]));
+                // The settings form shows the prices it saved.
+                if source == "ui" {
+                    for (index, model) in provider.models.iter().enumerate() {
+                        if let Some(cost) = &model.cost {
+                            view["models"][index]["cost"] = json!(cost);
+                        }
+                    }
+                }
                 view
             })
             .collect();
@@ -794,7 +802,7 @@ impl BackendService {
                         .or_else(|| listed.and_then(|m| m.input))
                         .unwrap_or_else(refresh::default_input),
                     compat: Map::new(),
-                    cost: None,
+                    cost: input.cost.clone().flatten(),
                 };
                 if let Some(entry) = entry {
                     refresh::apply_entry(entry, catalog_routes, &mut model);
@@ -846,6 +854,12 @@ impl BackendService {
         let mut provider = self.provider_config(&connection, &edit.models, api_key)?;
         provider.pi_provider.clone_from(&edit.connection.preset);
         for (model, edit) in provider.models.iter_mut().zip(&edit.models) {
+            // A price the edit leaves out stays as saved.
+            let cost = edit.cost.clone().unwrap_or_else(|| {
+                let saved = saved.models.iter().find(|saved| saved.id == edit.id);
+                saved.and_then(|saved| saved.cost.clone())
+            });
+            model.cost.clone_from(&cost);
             let Some((saved, _)) =
                 saved
                     .models
@@ -868,6 +882,7 @@ impl BackendService {
             } else {
                 // Nothing else knows how this one is used.
                 model.clone_from(saved);
+                model.cost = cost;
             }
         }
         Ok(provider)

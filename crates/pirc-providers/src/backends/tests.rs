@@ -2761,3 +2761,62 @@ async fn a_server_without_an_end_event_is_saved_shown_and_kept() {
         .unwrap();
     assert_eq!((flag(), told().await), (Value::Null, false));
 }
+
+#[tokio::test]
+async fn a_price_of_the_users_own_model_is_saved_shown_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let body = |base: &str, model: Value| json!({ "api": "openai-completions", "baseUrl": base, "models": [model] });
+    let base = "http://localhost:1/v1";
+    let price = json!({ "input": 1.5, "output": 6.0, "cacheRead": 0.2, "cacheWrite": 0.0 });
+    let priced = || {
+        backends.merged().providers["local"].models[0]
+            .cost
+            .clone()
+            .map(|cost| json!(cost))
+    };
+    let shown = || backends.snapshot()["providers"][0]["models"][0]["cost"].clone();
+    backends
+        .save_provider(
+            "local",
+            &body(base, json!({ "id": "m", "cost": price })),
+            true,
+        )
+        .unwrap();
+    assert_eq!(priced(), Some(price.clone()));
+    assert_eq!(shown(), price);
+
+    // Left out, it stays, whatever else of the model changes.
+    for edit in [json!({ "id": "m" }), json!({ "id": "m", "maxTokens": 512 })] {
+        backends
+            .save_provider("local", &body(base, edit), false)
+            .unwrap();
+        assert_eq!(priced(), Some(price.clone()));
+    }
+    // `null` removes it.
+    backends
+        .save_provider(
+            "local",
+            &body(base, json!({ "id": "m", "cost": null })),
+            false,
+        )
+        .unwrap();
+    assert_eq!(priced(), None);
+    assert_eq!(shown(), Value::Null);
+
+    for bad in [
+        json!({ "input": 1.0 }),
+        json!({ "input": -1.0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }),
+        json!({ "input": 1, "output": 1, "cacheRead": 1, "cacheWrite": 1, "tiers": [] }),
+    ] {
+        assert!(
+            backends
+                .save_provider(
+                    "local",
+                    &body(base, json!({ "id": "m", "cost": bad })),
+                    false
+                )
+                .is_err()
+        );
+    }
+}
