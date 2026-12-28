@@ -173,11 +173,18 @@ fn current(conn: &Connection, pot_id: &str, input: &NoteInput) -> ApiResult<Note
         .ok_or_else(|| invalid("id is required"))?;
     let note = find(conn, pot_id, id)?
         .ok_or_else(|| ApiError::not_found("No such note in your memory"))?;
-    stale(
-        input.base_revision,
-        &note,
-        "The note changed since you read it; search again",
-    )?;
+    // The user may have rewritten the note: a change names the revision it
+    // was made from, and is shown the present text when that is not it.
+    if input.base_revision != Some(note.revision) {
+        return Err(ApiError::new(
+            409,
+            "revision_conflict",
+            format!(
+                "Give baseRevision as the note's present revision, {}, after reading its present text: {}",
+                note.revision, note.content
+            ),
+        ));
+    }
     Ok(note)
 }
 

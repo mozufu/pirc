@@ -10019,6 +10019,18 @@ mod memory {
         )
         .unwrap();
         assert_eq!(updated.note.unwrap().revision, 2);
+        // A change that names no revision cannot overwrite what the user wrote.
+        for action in [Action::Update, Action::Remove] {
+            let refused =
+                memory::write(&conn, "alice", &a, note(action, Some(&id), Some("x"), None))
+                    .unwrap_err();
+            assert_eq!(refused.code, "revision_conflict");
+            assert!(
+                refused.message.contains("2, after reading") && refused.message.contains("3am"),
+                "{}",
+                refused.message
+            );
+        }
         assert_eq!(
             memory::write(
                 &conn,
