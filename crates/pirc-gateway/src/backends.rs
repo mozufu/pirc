@@ -285,7 +285,15 @@ async fn auth_input(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use pirc_providers::backends::{
+        BackendOptions, BoxFuture, LoginFailure, LoginHooks, OAuthRunner,
+    };
+
     use super::*;
+
+    type Credentials = serde_json::Map<String, Value>;
 
     #[test]
     fn bodies_default_like_the_routes() {
@@ -326,6 +334,64 @@ mod tests {
         assert_eq!(code, 400);
         let (code, _) = put("oauth%3Aopenai-codex", None, Some("pirc_dev_x")).await;
         assert!(matches!(code, 401 | 403), "{code}");
+    }
+
+    /// Logins that stay open until they are ended.
+    struct Waiting;
+
+    impl OAuthRunner for Waiting {
+        fn login(
+            &self,
+            _: String,
+            _: Option<Credentials>,
+            _: Arc<dyn LoginHooks>,
+        ) -> BoxFuture<Result<Credentials, LoginFailure>> {
+            Box::pin(std::future::pending())
+        }
+        fn refresh(&self, _: String, _: Credentials) -> BoxFuture<Result<Credentials, String>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_replaces_only_the_users_own_open_one() {
+        let (app, _dir) = crate::test_support::app_with_options(
+            json!({ "providers": {} }),
+            &[],
+            BackendOptions {
+                runner: Some(Arc::new(Waiting)),
+                ..Default::default()
+            },
+        );
+        let call = |method: &'static str, path: String, user: &'static str| {
+            let app = app.clone();
+            async move {
+                let body = (method == "POST").then(|| json!({ "providerId": "openai-codex" }));
+                crate::test_support::call(&app, method, &path, Some(user), None, body).await
+            }
+        };
+        let sessions = "/api/provider-auth/sessions".to_owned();
+        let (code, first) = call("POST", sessions.clone(), "alice").await;
+        assert_eq!(code, 201, "{first}");
+        let first = format!("{sessions}/{}", first["id"].as_str().unwrap());
+
+        // Another user neither takes its place nor reads it.
+        let (code, body) = call("POST", sessions.clone(), "bob").await;
+        assert_eq!((code, &body["error"]["code"]), (409, &json!("conflict")));
+        assert_eq!(call("GET", first.clone(), "bob").await.0, 404);
+        assert_eq!(call("DELETE", first.clone(), "bob").await.0, 404);
+        assert_eq!(
+            call("GET", first.clone(), "alice").await.1["status"],
+            "pending"
+        );
+
+        let (code, second) = call("POST", sessions.clone(), "alice").await;
+        assert_eq!(code, 201, "{second}");
+        assert_eq!(second["status"], "pending");
+        assert_eq!(
+            call("GET", first.clone(), "alice").await.1["status"],
+            "cancelled"
+        );
     }
 
     #[test]

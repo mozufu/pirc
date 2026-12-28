@@ -1058,19 +1058,43 @@ async fn completes_a_login_from_a_pasted_callback_url() {
                 && p["source"] == "oauth"
                 && p["hasApiKey"] == true)
     );
-    // A second login of the same provider waits for the first to end.
+    // The user's next login replaces the one they left open; another user
+    // waits for it to end and cannot read it.
     let second = backends
         .start_auth("me", "openai-codex", false, false)
         .unwrap();
+    let second_id = second["id"].as_str().unwrap();
     assert_eq!(
         backends
-            .start_auth("me", "openai-codex", false, false)
+            .start_auth("someone-else", "openai-codex", false, false)
             .unwrap_err(),
         conflict("A login for this provider is already in progress")
     );
-    backends
-        .cancel_auth("me", second["id"].as_str().unwrap())
+    assert_eq!(
+        backends.auth_status("someone-else", second_id).unwrap_err(),
+        not_found()
+    );
+    assert_eq!(
+        backends.auth_status("me", second_id).unwrap()["status"],
+        "pending"
+    );
+    let third = backends
+        .start_auth("me", "openai-codex", false, false)
         .unwrap();
+    let third_id = third["id"].as_str().unwrap();
+    assert_ne!(third_id, second_id);
+    assert_eq!(
+        backends.auth_status("me", second_id).unwrap()["status"],
+        "cancelled"
+    );
+    // The new one works: its prompt comes and its answer finishes it.
+    let read = || backends.auth_status("me", third_id).unwrap();
+    until(|| read()["prompts"].as_array().unwrap().len() == 1).await;
+    let prompt = read()["prompts"][0]["id"].as_str().unwrap().to_owned();
+    backends
+        .auth_input("me", third_id, &prompt, Some(CALLBACK))
+        .unwrap();
+    until(|| read()["status"] == "succeeded").await;
 }
 
 #[tokio::test]

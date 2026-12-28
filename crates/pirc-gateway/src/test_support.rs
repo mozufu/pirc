@@ -27,6 +27,15 @@ pub fn app_with_node_tokens(catalog: Value, tokens: &str) -> (AppState, tempfile
 
 /// As [`app_with_catalog`], with `extra` settings over the usual ones.
 pub fn app_with_env(catalog: Value, extra: &[(&str, &str)]) -> (AppState, tempfile::TempDir) {
+    app_with_options(catalog, extra, Default::default())
+}
+
+/// As [`app_with_env`], with the backends' options (a fake sign-in runner).
+pub fn app_with_options(
+    catalog: Value,
+    extra: &[(&str, &str)],
+    options: pirc_providers::backends::BackendOptions,
+) -> (AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let env = pirc_config::Env::new(
@@ -50,7 +59,8 @@ pub fn app_with_env(catalog: Value, extra: &[(&str, &str)]) -> (AppState, tempfi
         "/work",
     );
     let models = serde_json::from_value(catalog).unwrap();
-    let backends = pirc_providers::backends::BackendService::open(&state, models).unwrap();
+    let backends =
+        pirc_providers::backends::BackendService::open_with(&state, models, options).unwrap();
     let app = App::new(
         pirc_config::GatewayConfig::load(&env).unwrap(),
         Arc::new(Db::memory()),

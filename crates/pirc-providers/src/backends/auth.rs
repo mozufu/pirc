@@ -560,7 +560,8 @@ fn valid_enterprise_domain(value: &str) -> bool {
 }
 
 impl BackendService {
-    /// `startAuth`: begin a subscription login for `owner`.
+    /// `startAuth`: begin a subscription login for `owner`. It replaces the
+    /// same user's own open login of this provider; another user's stays.
     pub fn start_auth(
         &self,
         owner: &str,
@@ -584,11 +585,9 @@ impl BackendService {
         let mut auth = self.auth();
         // `close()` sets the flag before it drains under this lock.
         self.check_open()?;
-        if auth
-            .sessions
-            .values()
-            .any(|s| s.view.provider_id == provider_id && s.view.status == "pending")
-        {
+        if auth.sessions.values().any(|s| {
+            s.view.provider_id == provider_id && s.view.status == "pending" && s.owner != owner
+        }) {
             return Err(conflict("A login for this provider is already in progress"));
         }
         let now = now_ms();
@@ -616,6 +615,16 @@ impl BackendService {
         } else {
             None
         };
+        // What is still pending here is the caller's own.
+        let replaced: Vec<String> = auth
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.view.provider_id == provider_id && s.view.status == "pending")
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in replaced {
+            auth.finish(&id, "cancelled", None);
+        }
         let generation = auth.generation(provider_id);
         let weak = self.weak.clone();
         let timer = {
