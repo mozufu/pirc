@@ -59,13 +59,48 @@ int nativeStableBlockEnd(String source, [int from = 0]) {
   final parser = md.BlockParser(lines, document);
   probe.root = parser;
   parser.parseLines();
+  final open = _openFormulaStart(source, offsets, probe.starts);
   for (final start in probe.starts.skip(1).toList().reversed) {
     final end = offsets[start]!;
+    if (open != null && end > open) continue;
+    // A bare marker still arriving can turn out to continue the block before
+    // it: `2` becomes the next item of a list, `#` alone a word of a
+    // paragraph.
+    if (_bareMarker.matchAsPrefix(source, end) != null) continue;
     final prefix = source.substring(from, end);
     if (!prefix.contains('<') || _htmlScopeClosed(prefix)) return end;
   }
   return from;
 }
+
+/// The last line, when it is no more than the start of a list or heading marker.
+final _bareMarker = RegExp(r' {0,3}(?:\d{1,9}[.)]?|[-+*]|#{1,6}) *$');
+
+/// The start of a display formula whose end has not arrived. Its lines read
+/// as paragraphs until then, so nothing after its start is settled. Past
+/// [_formulaReach] it is taken for text that merely opens like one.
+int? _openFormulaStart(
+  String source,
+  Map<md.Line, int> offsets,
+  Iterable<md.Line> starts,
+) {
+  for (final line in starts) {
+    final closing = line.content.startsWith(r'$$')
+        ? r'$$'
+        : line.content.startsWith(r'\[')
+        ? r'\]'
+        : null;
+    if (closing == null) continue;
+    final at = offsets[line]!;
+    if (source.length - at <= _formulaReach &&
+        source.indexOf(closing, at + 2) < 0) {
+      return at;
+    }
+  }
+  return null;
+}
+
+const _formulaReach = 4000;
 
 /// Only actual raw HTML participates: escaped tags, code and math remain text.
 /// Inspect the HTML parser's open-element/formatting state instead of counting

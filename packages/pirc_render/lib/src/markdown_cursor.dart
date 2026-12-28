@@ -5,6 +5,25 @@ import 'package:markdown/markdown.dart' as md;
 import 'render_theme.dart';
 import 'markdown_syntax.dart';
 
+const _blocks = {
+  'p',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'pre',
+  'hr',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'pirc-code',
+  'pirc-table',
+  'pirc-math-block',
+};
+
 class NativeCursorPlacement {
   const NativeCursorPlacement(this.tag, this.target, this.count);
   final String tag;
@@ -37,10 +56,17 @@ NativeCursorPlacement? nativeCursorPlacement(String source) {
   final nodes = document.parseLines(source.split('\n'));
   if (nodes.isEmpty || nodes.last is! md.Element) return null;
   var target = nodes.last as md.Element;
-  if (target.tag == 'ul' || target.tag == 'ol') {
-    final items = target.children?.whereType<md.Element>().toList() ?? [];
-    if (items.isEmpty) return null;
-    target = items.last;
+  // The cursor belongs on the last line, so in the innermost block that ends
+  // the document: beside a paragraph it would take a line of its own.
+  while (const {'ul', 'ol', 'li', 'blockquote'}.contains(target.tag)) {
+    final last = target.children?.lastOrNull;
+    if (last is md.Element && _blocks.contains(last.tag)) {
+      target = last;
+    } else if (target.tag == 'ul' || target.tag == 'ol') {
+      return null;
+    } else {
+      break;
+    }
   }
   // Web suppresses the tail cursor on code and tables. Block math and raw HTML
   // placement require separate native builders and remain explicitly pending.
