@@ -180,6 +180,11 @@ class PairingV2Controller extends Notifier<PairingV2State> {
   Timer? _expiry;
   bool _polling = false;
   int _generation = 0;
+  int _codesSent = 0;
+
+  /// The last code sent got no answer from the Gateway, so the request may
+  /// be claimed already: sending the code again gets the token.
+  bool _unanswered = false;
 
   @override
   PairingV2State build() {
@@ -212,6 +217,7 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     _api = null;
     _requestId = null;
     _verifier = null;
+    _unanswered = false;
   }
 
   DateTime _local(int at, int serverNow) =>
@@ -325,10 +331,13 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     if (_polling || api == null || id == null || verifier == null) return;
     if (state.phase != PairingV2Phase.waiting) return;
     final generation = _generation;
+    // A state read that a code overtook says nothing any more.
+    final sent = _codesSent;
+    bool current() => generation == _generation && sent == _codesSent;
     _polling = true;
     try {
       final claim = await PairingApi(api).claim(id, verifier: verifier);
-      if (generation != _generation) return;
+      if (!current()) return;
       if (claim is PairingWaiting &&
           claim.approved &&
           state.phase == PairingV2Phase.waiting) {
@@ -336,8 +345,11 @@ class PairingV2Controller extends Notifier<PairingV2State> {
         state = state.copyWith(phase: PairingV2Phase.approved);
       }
     } on ApiError catch (error) {
-      // Read it again on the next tick.
-      if (generation == _generation && !_passing(error)) {
+      // Read it again on the next tick. After a code that got no answer,
+      // "ended" may mean that the code claimed it.
+      if (current() &&
+          !_passing(error) &&
+          !(_unanswered && error.status == 410)) {
         _ended(error, afterCode: false);
       }
     } on PircException {
@@ -362,11 +374,15 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     final generation = _generation;
     final before = state;
     state = state.copyWith(phase: PairingV2Phase.claiming);
+    _codesSent++;
+    final unanswered = _unanswered;
+    _unanswered = true;
     try {
       final claim = await PairingApi(
         api,
       ).claim(id, verifier: verifier, code: digits);
       if (generation != _generation) return;
+      _unanswered = false;
       switch (claim) {
         case PairingWaiting():
           // Not approved yet: the code cannot be checked.
@@ -383,6 +399,7 @@ class PairingV2Controller extends Notifier<PairingV2State> {
       }
     } on ApiError catch (error) {
       if (generation != _generation) return;
+      if (!_passing(error)) _unanswered = false;
       final left = PairingApi.attemptsLeft(error);
       if (left != null) {
         state = before.copyWith(
@@ -397,6 +414,14 @@ class PairingV2Controller extends Notifier<PairingV2State> {
               : PairingV2Problem.unreachable,
         );
         _expireIfDue();
+      } else if (unanswered &&
+          error.status == 410 &&
+          error.code != PairingApi.replacedCode &&
+          ref.read(clockProvider)().isBefore(before.expiresAt!)) {
+        // Claimed longer ago than the Gateway repeats it, not refused for
+        // wrong codes.
+        state = before;
+        _end(PairingV2Phase.failed, problem: PairingV2Problem.failed);
       } else {
         state = before;
         // Only an approved request counts wrong codes.

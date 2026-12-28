@@ -88,6 +88,7 @@ class _Pairing {
       final body = request.json! as Map<String, Object?>;
       final code = body['code'] as String?;
       if (code != null) await hold?.future;
+      if (code == null) await holdRead?.future;
       if (ended != null) return ended!;
       if (code != null && codeReply != null) return codeReply!;
       if (code == null || status == 'pending') {
@@ -109,6 +110,10 @@ class _Pairing {
             'details': {'attemptsLeft': 5 - wrong},
           },
         });
+      }
+      if (loseAnswers > 0) {
+        loseAnswers--;
+        throw const TransportException('response lost');
       }
       return reply(200, {
         'device': {
@@ -139,6 +144,12 @@ class _Pairing {
 
   /// Holds a claim with a code until completed.
   Completer<void>? hold;
+
+  /// Holds a state read until completed.
+  Completer<void>? holdRead;
+
+  /// How many answers to the right code never arrive.
+  int loseAnswers = 0;
   String approvePath = '/?pair=p1';
   Duration ttl = const Duration(minutes: 10);
   String token = 'pirc_dev_v2';
@@ -573,6 +584,52 @@ void main() {
         });
       }
     }
+
+    appTest('a lost answer to the right code pairs on the next press', (
+      tester,
+    ) async {
+      final p = _Pairing()..loseAnswers = 1;
+      await p.pump(tester);
+      await p.begin(tester);
+      // Sent before the app has read that the request was approved, so the
+      // state reads go on meanwhile.
+      p.status = 'approved';
+      await p.sendCode(tester, '123456');
+      // The Gateway claimed it: a state read now says that it ended.
+      p.ended = apiError(410, 'pairing_ended');
+      await tester.pump(_poll);
+      await tester.pumpAndSettle();
+      p.ended = null;
+
+      await p.sendCode(tester, '123456');
+      expect(p.saved.secrets.values[deviceTokenKey], p.token);
+    });
+
+    appTest('a state read still on its way does not end a sent code', (
+      tester,
+    ) async {
+      final p = _Pairing();
+      await p.pump(tester);
+      await p.begin(tester);
+      p.status = 'approved';
+      final read = p.holdRead = Completer<void>();
+      await tester.pump(_poll);
+      p.holdRead = null;
+      p.hold = Completer<void>();
+      await tester.enterText(
+        find.byKey(const Key('pairing-v2-code')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('pairing-v2-claim')));
+      await tester.pump();
+      p.ended = apiError(410, 'pairing_ended');
+      read.complete();
+      await tester.pump();
+      p.ended = null;
+      p.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(p.saved.secrets.values[deviceTokenKey], p.token);
+    });
 
     appTest('a saved pairing waits offline and retries the connection', (
       tester,
