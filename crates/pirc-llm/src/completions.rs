@@ -112,7 +112,9 @@ impl ThinkingFormat {
 
 /// Z.ai's own endpoint, or a backend that says it is Z.ai's.
 fn is_zai(model: &PiModel) -> bool {
-    model.provider == "zai" || model.base_url.contains("api.z.ai")
+    model.provider == "zai"
+        || model.base_url.contains("api.z.ai")
+        || model.base_url.contains("open.bigmodel.cn")
 }
 
 /// Z.ai's documented request fields: `thinking.type` switches thinking and
@@ -1550,27 +1552,32 @@ mod tests {
 
     #[test]
     fn a_custom_provider_on_zais_host_gets_its_documented_thinking_fields() {
-        let endpoint = crate::runtime::ResolvedEndpoint::new(
-            pirc_llm_types::ModelApi::OpenaiCompletions,
-            "my-zai",
+        for url in [
             "https://api.z.ai/api/paas/v4",
-        );
-        let mut model = crate::runtime::ResolvedModel::new("glm-4.7", 1024);
-        model.reasoning = true;
-        let pi = PiModel::new(&StreamRequest::new("test", &endpoint, &model));
-        let options = Options {
-            api_key: String::new(),
-            session_id: String::new(),
-            max_tokens: 0,
-            reasoning_effort: Some("high".to_owned()),
-            tool_choice: None,
-            headers: Vec::new(),
-            long_cache_retention: false,
-        };
-        let params = build_params(&pi, "", &[], &[], &options, &Compat::new(&pi));
-        assert_eq!(params["thinking"], json!({ "type": "enabled" }));
-        assert!(!params.contains_key("enable_thinking"));
-        assert!(!params.contains_key("reasoning_effort"));
+            "https://open.bigmodel.cn/api/paas/v4",
+        ] {
+            let endpoint = crate::runtime::ResolvedEndpoint::new(
+                pirc_llm_types::ModelApi::OpenaiCompletions,
+                "my-zai",
+                url,
+            );
+            let mut model = crate::runtime::ResolvedModel::new("glm-4.7", 1024);
+            model.reasoning = true;
+            let pi = PiModel::new(&StreamRequest::new("test", &endpoint, &model));
+            let options = Options {
+                api_key: String::new(),
+                session_id: String::new(),
+                max_tokens: 0,
+                reasoning_effort: Some("high".to_owned()),
+                tool_choice: None,
+                headers: Vec::new(),
+                long_cache_retention: false,
+            };
+            let params = build_params(&pi, "", &[], &[], &options, &Compat::new(&pi));
+            assert_eq!(params["thinking"], json!({ "type": "enabled" }));
+            assert!(!params.contains_key("enable_thinking"));
+            assert!(!params.contains_key("reasoning_effort"));
+        }
     }
 
     #[test]
