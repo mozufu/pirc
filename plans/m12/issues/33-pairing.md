@@ -1,6 +1,6 @@
 # 33 Pairing survives a proxy error and a lost answer
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -33,3 +33,17 @@ list. This changes only the Gateway's answer to a repeat.
 **Want.** `_save` in `pairing_v2.dart` no longer refers to it.
 
 **Done when.** `git grep` finds no mention.
+
+## Comments
+
+1. A 502, 503 or 504 on a state read or on the code leaves the request open, with
+   or without a body of the Gateway's own. The Gateway's request lasts 10
+   minutes, not the 5 written above; that was not changed.
+2. The same request, verifier and code within a minute of the claim get the same
+   token and no second device; the Gateway keeps neither the token nor the
+   verifier for it. A removed device gets nothing back, and wrong codes count
+   with those sent before the claim. The app ignores state reads that a sent
+   code overtook.
+3. The comment describes the present way only.
+
+Owner checks: pair a phone through the real proxy.
