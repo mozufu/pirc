@@ -89,3 +89,28 @@ async fn one_commit_reads_the_ledger_at_most_once() {
     );
     f.node.close().await;
 }
+
+#[tokio::test]
+async fn an_unchanged_ledger_is_not_read_again() {
+    let f = ledger_of(8).await;
+    request(&f, "workspace.context", &json!({}));
+    let before = pirc_agent::journal::read_bytes();
+    request(&f, "workspace.context", &json!({}));
+    assert_eq!(pirc_agent::journal::read_bytes(), before);
+    // A shortened one is still noticed and refused.
+    let file = path(&f.node, &f.scope);
+    let remote = mirrored(&f);
+    let whole = std::fs::read(&file).unwrap();
+    let cut = whole[..whole.len() - 1]
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .unwrap()
+        + 1;
+    std::fs::write(&file, &whole[..cut]).unwrap();
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(
+        mirror_check(&state, &remote, &file).unwrap_err().code,
+        "mirror_rollback"
+    );
+    f.node.close().await;
+}

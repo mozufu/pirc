@@ -142,6 +142,20 @@ fn mirrors_public_projection_and_integrity_in_one_frame() {
     assert_eq!(s.frames().len(), 1);
 }
 #[test]
+fn a_scan_of_an_unchanged_ledger_reads_nothing() {
+    let s = setup();
+    let raw = line(json!({"type":"recorded","at":1,"items":[item("Sent",&s.session_dir)]}));
+    std::fs::write(&s.file, &raw).unwrap();
+    s.connect(&[]);
+    s.receive(raw.len() as u64);
+    let before = pirc_agent::journal::read_bytes();
+    for _ in 0..3 {
+        s.scan();
+    }
+    assert_eq!(pirc_agent::journal::read_bytes(), before);
+    assert_eq!(s.frames().len(), 1);
+}
+#[test]
 fn resumes_with_checkpoint_and_never_resets_a_shrunken_ledger() {
     let s = setup();
     let raw = line(json!({"type":"recorded","at":1,"items":[item("Before",&s.session_dir)]}));

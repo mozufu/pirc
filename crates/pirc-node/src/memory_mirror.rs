@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use pirc_agent::features::memory::workspace::WorkspaceItem;
+use pirc_agent::journal::Stamp;
 use pirc_agent::tools::js::{trim, truthy};
 use pirc_protocol::{MIRROR_CHUNK_BYTES, NodeMessage};
 use regex_lite::Regex;
@@ -55,6 +56,17 @@ struct State {
     /// later keeps `None` for its directory until the node restarts.
     sessions: HashMap<String, Option<String>>,
     verified: HashMap<String, (u64, String)>,
+    /// The file each ledger in `verified` was.
+    stamps: HashMap<String, Stamp>,
+}
+
+/// Run file work that must finish before the caller goes on, letting the other
+/// tasks of this async thread move elsewhere meanwhile.
+fn blocking(work: impl FnOnce()) {
+    match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
+        _ => work(),
+    }
 }
 
 /// Endpoint-bound feedback lives only as long as the existing in-flight frame.
@@ -135,18 +147,21 @@ impl MemoryMirror {
                         let Some(node) = weak.upgrade() else {
                             return;
                         };
-                        node.mirror.scan();
+                        // Ledgers are read off the async threads.
+                        let _ = tokio::task::spawn_blocking(move || node.mirror.scan()).await;
                     }
                 }));
             }
         }
-        self.scan();
+        blocking(|| self.scan());
     }
 
     /// `memory_mirror_ack`: the gateway stored up to `watermark`; send what
     /// follows, if anything.
     pub fn receive(&self, ledger_key: &str, watermark: u64, rejected_end: Option<u64>) {
-        self.with_io(|state, io| state.receive(io, ledger_key, watermark, rejected_end));
+        blocking(|| {
+            self.with_io(|state, io| state.receive(io, ledger_key, watermark, rejected_end));
+        });
     }
 
     /// Mirror every ledger that has something new.
@@ -252,35 +267,42 @@ impl State {
             return;
         }
         let file = io.dir.join(format!("{key}.jsonl"));
-        let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else {
+        let Ok(found) = std::fs::File::open(&file) else {
             return;
         };
-        let mut from = self.acked.get(key).copied().unwrap_or(0);
-        // Shrank: replaced or truncated, so the gateway starts it over.
-        let reset = size < from;
-        if reset {
-            from = 0;
-        }
+        let Ok(now) = pirc_agent::journal::stamp(&found) else {
+            return;
+        };
+        let size = now.length();
+        let from = self.acked.get(key).copied().unwrap_or(0);
         // Reject shrink rather than replacing gateway revocations with an older ledger.
-        if reset {
+        if size < from {
             return;
         }
-        let Ok(raw) = std::fs::read(&file) else {
+        // All sent, and the file as it was then: nothing to read.
+        if size == from
+            && self.verified.get(key).is_some_and(|(len, _)| *len == size)
+            && self.stamps.get(key) == Some(&now)
+        {
+            return;
+        }
+        let Ok(ledger) = pirc_agent::workspace_journal::load(&file) else {
             return;
         };
+        let Some(now) = ledger.stamp().cloned() else {
+            return;
+        };
+        let raw = &ledger.raw;
         if raw.len() as u64 != size {
             return;
         }
-        let Ok(snapshot) = pirc_agent::workspace_journal::parse(&raw) else {
+        let Ok(snapshot) = ledger.snapshot() else {
             return;
         };
         if snapshot.control.is_none() && file.with_extension("lock").is_dir() {
             return;
         }
-        let hash = pirc_agent::journal::digest(&raw);
-        if size == from && self.verified.get(key) == Some(&(size, hash.clone())) {
-            return;
-        }
+        let hash = snapshot.hash.clone();
 
         let retry_before = self
             .sent
@@ -288,8 +310,7 @@ impl State {
             .and_then(|flight| flight.retry_before)
             .filter(|_| {
                 self.verified.get(key).is_some_and(|(size, hash)| {
-                    raw.get(..*size as usize)
-                        .is_some_and(|prefix| pirc_agent::journal::digest(prefix) == *hash)
+                    *size as usize <= raw.len() && ledger.digest(*size as usize) == *hash
                 })
             });
         let prefix = std::str::from_utf8(&raw[..from as usize]).ok();
@@ -350,7 +371,7 @@ impl State {
         let Ok(legacy) = pirc_agent::workspace_journal::projection(&raw[..from as usize]) else {
             return;
         };
-        let marker = json!({"type":"integrity","version":2,"end":end_offset,"digest":pirc_agent::journal::digest(&raw[..end_offset as usize]),"previousDigest":pirc_agent::journal::digest(&raw[..from as usize]),"legacyProjection":legacy});
+        let marker = json!({"type":"integrity","version":2,"end":end_offset,"digest":ledger.digest(end_offset as usize),"previousDigest":ledger.digest(from as usize),"legacyProjection":legacy});
         lines.push(marker);
         self.sent.insert(
             key.to_owned(),
@@ -364,11 +385,12 @@ impl State {
             ledger_key: key.to_owned(),
             offset: from,
             end: end_offset,
-            reset: reset.then_some(true),
+            reset: None,
             lines,
         });
         if delivered {
             self.verified.insert(key.into(), (size, hash));
+            self.stamps.insert(key.into(), now);
         } else if retry_before.is_some() {
             // A refused local send is not a new gateway outcome. Keep the
             // retreat for reconnect, with the ordinary bounded retry interval.

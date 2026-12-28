@@ -492,13 +492,16 @@ impl Runner {
             if answer.body["result"]["owner"] != initial.owner {
                 return Err(crate::error::ApiError::forbidden("Memory owner changed"));
             }
-            let state = memory::snapshot(&node, &initial)?;
-            memory::mirror_check(
-                &state,
-                &answer.body["result"],
-                &memory::path(&node, &initial),
-            )?;
-            node.mirror.scan();
+            let (checked, scope, remote) =
+                (node.clone(), initial.clone(), answer.body["result"].clone());
+            tokio::task::spawn_blocking(move || -> crate::error::ApiResult<()> {
+                let state = memory::snapshot(&checked, &scope)?;
+                memory::mirror_check(&state, &remote, &memory::path(&checked, &scope))?;
+                checked.mirror.scan();
+                Ok(())
+            })
+            .await
+            .map_err(|_| crate::error::ApiError::internal())??;
         }
         if !work {
             let answer = node
@@ -515,20 +518,26 @@ impl Runner {
                 ));
             }
         }
-        let guard = self.lock();
-        if guard.closed
-            || memory::scope(&node, &self.session_id, &self.mode, self.epoch, work)? != initial
-        {
-            return Err(crate::error::ApiError::forbidden(
-                "Memory authority changed before delivery",
-            ));
-        }
-        if reading {
-            return memory::answer(&node, &initial, &own, &read_op, &read_args);
-        }
-        // Mutation acknowledgements also contain source-bound control metadata.
-        view.revalidate(work)?;
-        Ok(result)
+        let runner = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let guard = runner.lock();
+            if guard.closed
+                || memory::scope(&node, &runner.session_id, &runner.mode, runner.epoch, work)?
+                    != initial
+            {
+                return Err(crate::error::ApiError::forbidden(
+                    "Memory authority changed before delivery",
+                ));
+            }
+            if reading {
+                return memory::answer(&node, &initial, &own, &read_op, &read_args);
+            }
+            // Mutation acknowledgements also contain source-bound control metadata.
+            view.revalidate(work)?;
+            Ok(result)
+        })
+        .await
+        .map_err(|_| crate::error::ApiError::internal())?
     }
 
     fn browser_fail(&self, id: &str, status: u16, code: &str, message: &str) {
