@@ -80,6 +80,34 @@ Finder _chatListScrollable() => find.descendant(
 );
 
 void main() {
+  appTest('a filter chip takes a touch over 44 of height', (tester) async {
+    await pumpApp(
+      tester,
+      gateway: ConversationFixture().install(),
+      width: 375,
+      location: '/chat',
+      reduceMotion: true,
+    );
+    final strip = tester.getRect(find.byType(FilterChips<ChatFilter>));
+    expect(strip.height, 44);
+    final chips = tester.widget<FilterChips<ChatFilter>>(
+      find.byType(FilterChips<ChatFilter>),
+    );
+    final label = find.descendant(
+      of: find.byType(FilterChips<ChatFilter>),
+      matching: find.text(chips.items[1].label),
+    );
+    // Under the chip, which is 34 high at the top of the strip.
+    await tester.tapAt(Offset(tester.getCenter(label).dx, strip.bottom - 1));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilterChips<ChatFilter>>(find.byType(FilterChips<ChatFilter>))
+          .selected,
+      chips.items[1].value,
+    );
+  });
+
   group('search field motion', () {
     appTest('Chat moves the same field up, hides the title and restores on '
         'cancel', (tester) async {

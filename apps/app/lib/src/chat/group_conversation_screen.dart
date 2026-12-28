@@ -806,13 +806,13 @@ class _TargetRow extends StatelessWidget {
       key: const ValueKey('group-targets'),
       padding: const EdgeInsets.fromLTRB(
         PircSpacing.fieldPaddingInline,
-        PircSpacing.stackSm,
+        // A pill's touch area holds the rest of the gap above it.
+        1,
         PircSpacing.fieldPaddingInline,
         0,
       ),
       child: Wrap(
         spacing: PircSpacing.stackSm,
-        runSpacing: PircSpacing.stackSm,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [label, ...pills],
       ),
@@ -841,36 +841,55 @@ class _TargetPill extends StatelessWidget {
       label: l10n.groupTargetRemove(name),
       onTap: () => onRemove(id),
       excludeSemantics: true,
-      child: Material(
-        color: colors['fill.hover'],
-        shape: const StadiumBorder(),
-        child: InkWell(
-          key: ValueKey('group-target-${id ?? 'all'}'),
-          customBorder: const StadiumBorder(),
-          onTap: () => onRemove(id),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 30, maxWidth: 200),
-            padding: const EdgeInsets.symmetric(
-              horizontal: PircSpacing.tooltipPaddingInline,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: PircSpacing.stackXs,
-              children: [
-                Flexible(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: PircType.caption.size,
-                      fontWeight: FontWeight.w500,
-                      color: colors['text.primary'],
-                    ),
+      // The pill is 30 high; 44 of its row take a touch.
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onRemove(id),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: PircSize.touchTargetMin),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Material(
+              color: colors['fill.hover'],
+              shape: const StadiumBorder(),
+              child: InkWell(
+                key: ValueKey('group-target-${id ?? 'all'}'),
+                customBorder: const StadiumBorder(),
+                onTap: () => onRemove(id),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minHeight: 30,
+                    maxWidth: 200,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: PircSpacing.tooltipPaddingInline,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: PircSpacing.stackXs,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: PircType.caption.size,
+                            fontWeight: FontWeight.w500,
+                            color: colors['text.primary'],
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        LucideIcons.x,
+                        size: 12,
+                        color: colors['text.muted'],
+                      ),
+                    ],
                   ),
                 ),
-                Icon(LucideIcons.x, size: 12, color: colors['text.muted']),
-              ],
+              ),
             ),
           ),
         ),

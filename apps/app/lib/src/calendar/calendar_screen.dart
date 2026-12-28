@@ -301,9 +301,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Segmented<CalendarView>(
               key: const ValueKey('calendar-view-switch'),
+              touchMargin: PircSpacing.stackXs,
               items: [
                 for (final (view, label) in [
                   (CalendarView.month, l10n.viewMonth),

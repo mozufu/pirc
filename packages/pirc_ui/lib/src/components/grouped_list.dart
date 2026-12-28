@@ -815,7 +815,12 @@ class Segmented<T> extends StatefulWidget {
     required this.onSelected,
     this.strong = false,
     this.semanticLabel,
+    this.touchMargin = 0,
   });
+
+  /// Clear space above and below the track that also picks a segment, for a
+  /// place where the track alone is too low to touch.
+  final double touchMargin;
 
   final List<SegmentedItem<T>> items;
   final T? selected;
@@ -977,7 +982,27 @@ class _SegmentedState<T> extends State<Segmented<T>> {
         return Semantics(
           label: widget.semanticLabel,
           container: true,
-          child: track,
+          // A touch beside a segment, on the track or its margin, picks it.
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapUp: !enabled || items.isEmpty
+                ? null
+                : (details) {
+                    final index =
+                        ((details.localPosition.dx - trackPadding) /
+                                (cellWidth + spacing))
+                            .floor()
+                            .clamp(0, items.length - 1);
+                    final value = items[index].value;
+                    if (value != selected) PircHaptics.light(context);
+                    widget.onSelected!(value);
+                  },
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: widget.touchMargin),
+              child: track,
+            ),
+          ),
         );
       },
     );

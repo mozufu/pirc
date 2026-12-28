@@ -206,9 +206,9 @@ class _WorkListScreenState extends ConsumerState<WorkListScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 PircSpacing.gutterPhone,
-                PircSpacing.stackXs,
+                0,
                 PircSpacing.gutterPhone,
-                PircSpacing.stackXs,
+                PircSpacing.stackSm,
               ),
               child: Text(note, style: text.bodySmall),
             ),

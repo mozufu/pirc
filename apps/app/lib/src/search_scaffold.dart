@@ -414,7 +414,9 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
                 },
               ),
               Padding(
-                padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+                // The filter strip holds 4 of the 8 below the chips, as
+                // part of their touch area.
+                padding: const EdgeInsets.only(bottom: PircSpacing.stackXs),
                 child: widget.filters,
               ),
               Expanded(child: widget.content),

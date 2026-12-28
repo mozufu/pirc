@@ -253,6 +253,31 @@ void main() {
     }
   });
 
+  appTest('the view switch takes a touch over 44 of height', (tester) async {
+    final (_, container) = await _calendar(tester);
+    final track = find
+        .descendant(
+          of: find.byKey(const ValueKey('calendar-view-switch')),
+          matching: find.byType(Container),
+        )
+        .first;
+    final drawn = tester.getRect(track);
+    expect(drawn.height, 42, reason: 'the switch looks as before');
+    final week = tester.getCenter(
+      find.byKey(const ValueKey('calendar-view-week')),
+    );
+    CalendarView view() => container.read(calendarPositionProvider).view;
+
+    await tester.tapAt(Offset(week.dx, drawn.top - 3));
+    await tester.pumpAndSettle();
+    expect(view(), CalendarView.week);
+    container.read(calendarPositionProvider.notifier).show(CalendarView.month);
+    await tester.pumpAndSettle();
+    await tester.tapAt(Offset(week.dx, drawn.bottom + 3));
+    await tester.pumpAndSettle();
+    expect(view(), CalendarView.week);
+  });
+
   appTest('the view switch has no dividers and keeps rounded selected '
       'semantics and keyboard focus', (tester) async {
     final semantics = tester.ensureSemantics();

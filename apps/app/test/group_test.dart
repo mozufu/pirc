@@ -96,6 +96,32 @@ final _potBubble = find.byWidgetPredicate((w) => w is Bubble && !w.mine);
 final _myBubble = find.byWidgetPredicate((w) => w is Bubble && w.mine);
 
 void main() {
+  for (final (window, height) in [('a tall', 900.0), ('a short', 420.0)]) {
+    appTest('a recipient takes a touch over 44 of height in $window window', (
+      tester,
+    ) async {
+      await _pump(tester, GroupFixture(), height: height);
+      await _mention(tester, 'Tester');
+      final pill = find.byKey(const ValueKey('group-target-p-tester'));
+      final drawn = tester.getRect(pill);
+      expect(drawn.height, 30, reason: 'the pill looks as before');
+
+      // 7 above and below the pill are its own: the field starts further down.
+      final field = tester.getRect(find.byType(TextField).last);
+      expect(field.top, greaterThanOrEqualTo(drawn.bottom + 7));
+      await tester.tapAt(Offset(drawn.center.dx, drawn.bottom + 6));
+      await tester.pumpAndSettle();
+      expect(pill, findsNothing);
+
+      await _mention(tester, 'Tester');
+      await tester.tapAt(
+        Offset(drawn.center.dx, tester.getTopLeft(pill).dy - 6),
+      );
+      await tester.pumpAndSettle();
+      expect(pill, findsNothing);
+    });
+  }
+
   appTest('a screen reader can take a recipient away', (tester) async {
     final semantics = tester.ensureSemantics();
     await _pump(tester, GroupFixture());

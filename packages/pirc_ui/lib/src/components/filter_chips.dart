@@ -30,7 +30,7 @@ class FilterChipItem<T> {
 
 /// Full-round filter chips (`e-f`): 34 high, `fill.hover`, the selected one
 /// `action.primary`; label 14, count 12/600 in `text.warning`; they scroll
-/// sideways.
+/// sideways. A chip is touched over the whole height of the strip.
 ///
 /// Color changes, including the count, share the 150 ms `fast` transition
 /// (a linear fade under reduced motion, instant when motion is off). Each
@@ -49,9 +49,9 @@ class FilterChips<T> extends StatefulWidget {
       PircSpacing.gutterPhone,
       0,
       PircSpacing.gutterPhone,
-      6,
+      10,
     ),
-    this.height = 40,
+    this.height = PircSize.touchTargetMin,
     this.chipHeight,
     this.revealSelected = false,
   });
@@ -315,22 +315,38 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
             child: ListView.separated(
               controller: _scroll,
               scrollDirection: Axis.horizontal,
-              padding: widget.padding,
+              // The vertical padding belongs to the chips, so that a chip
+              // can be touched there too.
+              padding: EdgeInsets.only(
+                left: widget.padding.left,
+                right: widget.padding.right,
+              ),
               itemCount: widget.items.length,
               separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (context, index) {
                 final item = widget.items[index];
                 final on = item.value == widget.selected;
                 final labelWidth = _labelWidth(context, item, selected: on);
-                return Center(
-                  child: _AnimatedFilterChip(
-                    key: ValueKey<Object?>(item.value),
-                    item: item,
-                    selected: on,
-                    colors: colors,
-                    labelWidth: labelWidth,
-                    chipHeight: widget.chipHeight,
-                    onTap: () => widget.onSelected(item.value),
+                return GestureDetector(
+                  key: ValueKey<Object?>(item.value),
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: () => widget.onSelected(item.value),
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: widget.padding.top,
+                      bottom: widget.padding.bottom,
+                    ),
+                    child: Center(
+                      child: _AnimatedFilterChip(
+                        item: item,
+                        selected: on,
+                        colors: colors,
+                        labelWidth: labelWidth,
+                        chipHeight: widget.chipHeight,
+                        onTap: () => widget.onSelected(item.value),
+                      ),
+                    ),
                   ),
                 );
               },
