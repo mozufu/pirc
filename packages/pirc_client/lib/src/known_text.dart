@@ -111,3 +111,18 @@ const antigravityRefusedSettings =
     'it would change settings Antigravity loads without asking';
 const antigravityRefusedUnoffered = 'Antigravity conversations do not offer it';
 const antigravityRefusedMode = "this workspace's mode does not allow it";
+
+/// The errors of a reply that the provider cut off: its text stays, and the
+/// app offers to ask again. The first mirrors `STREAM_INTERRUPTED_MESSAGE` of
+/// `crates/pirc-llm-types`, the second the ChatGPT route of `crates/pirc-llm`.
+const streamInterruptedError =
+    'The reply was interrupted: the connection terminated before the provider '
+    'finished it.';
+const chatgptEndedEarlyError =
+    'The ChatGPT reply ended early (connection terminated).';
+
+/// Whether [error], a failed reply's, says it was cut off.
+bool isInterruptedReply(String? error) =>
+    error != null &&
+    (error.startsWith(streamInterruptedError) ||
+        error.startsWith(chatgptEndedEarlyError));

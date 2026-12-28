@@ -737,6 +737,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get turnFailed => '這一輪失敗了。';
 
   @override
+  String get turnInterrupted => '已中斷。';
+
+  @override
   String get turnStopped => '已停止。';
 
   @override

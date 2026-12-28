@@ -436,6 +436,7 @@
   "questionWaits": "A question waits for you",
   "newContent": "New content",
   "turnFailed": "This turn failed.",
+  "turnInterrupted": "Interrupted.",
   "turnStopped": "Stopped.",
   "toolSteps": "{count, plural, =1{1 tool step} other{{count} tool steps}}",
   "@toolSteps": {

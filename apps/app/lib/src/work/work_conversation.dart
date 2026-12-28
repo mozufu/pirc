@@ -10,6 +10,8 @@ import '../installed_program.dart';
 import 'composer/composer.dart';
 import '../connection/connection.dart';
 import '../notifications/notification_check.dart';
+import 'composer/composer_controller.dart';
+import 'composer/takeover.dart';
 import 'conversation_screen.dart';
 import 'environment/environment_controller.dart';
 import 'environment/environment_ui.dart';
@@ -104,6 +106,16 @@ class WorkConversation extends ConsumerWidget {
               potInstructionEntry(context, message) ??
               potApprovalEntry(context, message) ??
               artifactEntry(sessionId)(context, message),
+          tryAgain: worksLoading || coordinated || transitioning
+              ? null
+              : (context, text) => ref
+                    .read(composerProvider(sessionId).notifier)
+                    .tryAgain(
+                      text,
+                      confirmTakeover: (name) async =>
+                          context.mounted &&
+                          await confirmTakeover(context, name),
+                    ),
           footer: (context, view) => [
             // Only a conversation with nothing in it can still be waiting for
             // its first message.

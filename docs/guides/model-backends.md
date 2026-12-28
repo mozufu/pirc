@@ -17,12 +17,15 @@
 A reply counts as complete only when the server says so: `[DONE]` or a
 `finish_reason` on the Chat Completions APIs, `message_stop` on the Anthropic API
 and `response.completed` or `response.incomplete` on the Responses APIs. A stream
-that stops before that keeps its text and is shown as interrupted. A successful
+that stops before that keeps its text and is shown as interrupted; **Try again**
+under it sends that as a new message. A successful
 status whose body is not an event stream is an error, in the connection test too.
 
 Some servers never send the end signal. Say so for them, and the end of the
-stream is taken as the end of the reply: in `models.json`, set
-`"compat": { "sendsNoEndEvent": true }` on the provider or on a model.
+stream is taken as the end of the reply. For an address you entered, turn on
+**Server sends no end signal** when you add the provider or under **Edit
+models**; in `models.json`, set `"compat": { "sendsNoEndEvent": true }` on the
+provider or on a model.
 
 A refusal that pirc does not know shows the provider's code and a shortened
 reason, with keys, links, addresses and long identifiers left out.

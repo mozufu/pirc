@@ -766,6 +766,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get turnFailed => 'This turn failed.';
 
   @override
+  String get turnInterrupted => 'Interrupted.';
+
+  @override
   String get turnStopped => 'Stopped.';
 
   @override

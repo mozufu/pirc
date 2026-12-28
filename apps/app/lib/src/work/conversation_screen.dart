@@ -13,6 +13,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../message_search.dart';
 import 'session_controller.dart';
+import 'composer/composer.dart' show runActive;
 import 'timeline.dart';
 import 'work_side.dart';
 
@@ -24,6 +25,7 @@ class ConversationParts {
     this.banner,
     this.header,
     this.footer,
+    this.tryAgain,
     this.messageBuilder,
     this.actions,
     this.onTitleTap,
@@ -37,6 +39,10 @@ class ConversationParts {
 
   /// Above the first message of the timeline.
   final Widget? Function(BuildContext context, SessionView view)? header;
+
+  /// Sends a message that asks for a cut-off reply again. Null where the
+  /// conversation takes no message.
+  final void Function(BuildContext context, String text)? tryAgain;
 
   /// Below the last message (question cards).
   final List<Widget> Function(BuildContext context, SessionView view)? footer;
@@ -112,6 +118,7 @@ class ConversationScreen extends ConsumerWidget {
         header: parts.header?.call(context, view),
         footer: footer,
         messageBuilder: parts.messageBuilder,
+        tryAgain: runActive(state) ? null : parts.tryAgain,
       );
     }
     final banner = state == null || view.deleted
@@ -202,7 +209,10 @@ class _ConversationTimeline extends ConsumerWidget {
     required this.header,
     required this.footer,
     required this.messageBuilder,
+    required this.tryAgain,
   });
+
+  final void Function(BuildContext context, String text)? tryAgain;
 
   final String sessionId;
   final MessageSearchController search;
@@ -220,6 +230,15 @@ class _ConversationTimeline extends ConsumerWidget {
     if (messages == null || interactions == null) {
       return const SizedBox.shrink();
     }
+    // Only the latest reply is asked for again.
+    final latest = messages.reversed
+        .where((m) => m.role == 'user' || m.role == 'assistant')
+        .firstOrNull;
+    final cutOff =
+        latest != null &&
+        latest.role == 'assistant' &&
+        latest.stopReason == 'error' &&
+        isInterruptedReply(latest.errorMessage);
     return MessageSearchScope(
       controller: search,
       messages: [
@@ -230,7 +249,20 @@ class _ConversationTimeline extends ConsumerWidget {
       child: WorkTimeline(
         messages: messages,
         header: header,
-        footer: footer,
+        footer: [
+          if (cutOff)
+            if (tryAgain case final ask?)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton(
+                  key: const ValueKey('turn-try-again'),
+                  onPressed: () =>
+                      ask(context, AppLocalizations.of(context).retry),
+                  child: Text(AppLocalizations.of(context).retry),
+                ),
+              ),
+          ...footer,
+        ],
         questionWaiting: interactions.any((i) => i.status == 'pending'),
         messageBuilder: messageBuilder,
         sessionId: sessionId,

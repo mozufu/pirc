@@ -1424,6 +1424,12 @@ abstract class AppLocalizations {
   /// **'This turn failed.'**
   String get turnFailed;
 
+  /// No description provided for @turnInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'Interrupted.'**
+  String get turnInterrupted;
+
   /// No description provided for @turnStopped.
   ///
   /// In en, this message translates to:

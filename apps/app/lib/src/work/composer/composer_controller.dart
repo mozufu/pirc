@@ -723,6 +723,36 @@ class ComposerController extends Notifier<ComposerState> {
     }
   }
 
+  /// Sends [text] as a message of its own to ask for a cut-off reply again,
+  /// and leaves the draft as it is.
+  Future<void> tryAgain(
+    String text, {
+    Future<bool> Function(String name)? confirmTakeover,
+  }) async {
+    if (_stopping || _preparing || state.sending) return;
+    final generation = _generation;
+    final connection = ref.read(connectionProvider).connection;
+    if (connection == null || !_isCurrent(generation, connection)) return;
+    _preparing = true;
+    state = state.copyWith(clearError: true, preparing: true);
+    final keepAlive = ref.keepAlive();
+    try {
+      final control = await _leaseForSend(confirmTakeover);
+      if (!_isCurrent(generation, connection) || _stopping) return;
+      if (control is! LeaseGranted) {
+        if (control is LeaseRefused) _refuseControl(control);
+        return;
+      }
+      await _send(CommandPayload.prompt(text), lease: control.lease);
+    } finally {
+      if (_isCurrent(generation, connection)) {
+        _preparing = false;
+        state = state.copyWith(preparing: false);
+      }
+      keepAlive.close();
+    }
+  }
+
   /// [SessionController.leaseForSend], saying so when it takes a while.
   Future<SendLease> _leaseForSend(
     Future<bool> Function(String name)? confirm,

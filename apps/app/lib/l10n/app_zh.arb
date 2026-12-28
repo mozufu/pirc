@@ -245,6 +245,7 @@
   "questionWaits": "有問題等你回答",
   "newContent": "有新內容",
   "turnFailed": "這一輪失敗了。",
+  "turnInterrupted": "已中斷。",
   "turnStopped": "已停止。",
   "toolSteps": "{count} 個工具步驟",
   "toolFailures": "{count} 個失敗",

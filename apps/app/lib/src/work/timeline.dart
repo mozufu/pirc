@@ -1142,6 +1142,8 @@ class AssistantMessage extends StatelessWidget {
               failed
                   ? switch (message.errorMessage) {
                       null => l10n.turnFailed,
+                      final error when isInterruptedReply(error) =>
+                        l10n.turnInterrupted,
                       final error => claudeCodeText(context, error),
                     }
                   : l10n.turnStopped,
