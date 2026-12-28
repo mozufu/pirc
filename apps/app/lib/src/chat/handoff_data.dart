@@ -28,6 +28,7 @@ class HandoffLabelEntry {
     required this.fromPotId,
     required this.toKind,
     required this.toPotId,
+    this.toName,
     required this.appliedAt,
     required this.kind,
     required this.ref,
@@ -42,6 +43,9 @@ class HandoffLabelEntry {
   /// `pot` or `user`.
   final String toKind;
   final String? toPotId;
+
+  /// The receiver's name, once that pot is deleted.
+  final String? toName;
   final int appliedAt;
 
   /// The moved item's kind (`work`, `responsibility`, `reminder` or
@@ -58,7 +62,7 @@ class HandoffLabelEntry {
   bool get toPot => toKind == 'pot' && (toPotId ?? '').isNotEmpty;
 
   /// `toKind == pot` with no `toPotId`: the receiving pot was deleted. The
-  /// label stays, without an avatar or a guessed identity.
+  /// label stays, without an avatar, under the recorded [toName] if any.
   bool get receiverDeleted => toKind == 'pot' && (toPotId ?? '').isEmpty;
 
   /// Stable identity across refreshes and backfill pages.
@@ -74,6 +78,7 @@ class HandoffLabelEntry {
           other.fromPotId == fromPotId &&
           other.toKind == toKind &&
           other.toPotId == toPotId &&
+          other.toName == toName &&
           other.appliedAt == appliedAt &&
           other.kind == kind &&
           other.ref == ref &&
@@ -87,6 +92,7 @@ class HandoffLabelEntry {
     fromPotId,
     toKind,
     toPotId,
+    toName,
     appliedAt,
     kind,
     ref,
@@ -134,6 +140,7 @@ List<HandoffLabelEntry> handoffLabelsForMessage(
           fromPotId: handover.fromPotId,
           toKind: handover.toKind,
           toPotId: handover.toPotId,
+          toName: handover.toName,
           appliedAt: handover.appliedAt,
           kind: item.kind,
           ref: item.ref,

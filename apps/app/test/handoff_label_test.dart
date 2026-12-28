@@ -448,6 +448,23 @@ void main() {
     expect(gateway.sent('GET', '/api/handovers'), isEmpty);
   });
 
+  appTest('a deleted receiver is named as the record names it', (tester) async {
+    final fixture = HandoffFixture();
+    fixture.handovers = [handoverJson(toPotId: null, toName: 'Tester')];
+    await _pump(tester, fixture);
+    expect(
+      find.descendant(
+        of: _labelFinder(),
+        matching: find.textContaining('Tester', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _labelFinder(), matching: find.byType(PircPotAvatar)),
+      findsNothing,
+    );
+  });
+
   appTest('a deleted receiver pot keeps the label with no avatar and no '
       'guessed identity', (tester) async {
     final handle = tester.ensureSemantics();

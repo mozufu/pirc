@@ -111,6 +111,7 @@ class Handover {
   const Handover({
     required this.id,
     required this.to,
+    this.toName,
     this.fromPotId,
     this.proposedBy = 'user',
     this.reason = '',
@@ -127,6 +128,7 @@ class Handover {
   factory Handover.fromJson(Object? json) => Handover(
     id: text(field(json, 'id')) ?? '',
     to: HandoverTo.fromJson(field(json, 'to')),
+    toName: text(field(json, 'toName')),
     fromPotId: text(field(json, 'fromPotId')),
     proposedBy: str(field(json, 'proposedBy')) ?? 'user',
     reason: str(field(json, 'reason')) ?? '',
@@ -145,6 +147,9 @@ class Handover {
 
   final String id;
   final HandoverTo to;
+
+  /// The receiving pot's name, once it is deleted and [to] names no pot.
+  final String? toName;
 
   /// Null once the giving pot is deleted.
   final String? fromPotId;

@@ -231,7 +231,7 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
     final name = user
         ? l10n.chatAuthorYou
         : deletedReceiver
-        ? ''
+        ? (entry.toName ?? '')
         : (receiver?.name ?? '');
     final events = _avatarEvents(
       entry,

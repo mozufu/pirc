@@ -50,12 +50,13 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
         .filter(|(_, name, _)| !name.starts_with("sqlite_autoindex"))
         .map(|(_, name, _)| name)
         .collect();
-    // The later steps add their own table and the mark on estimated usage.
+    // The later steps add their own tables and columns.
     assert_eq!(
         added,
         [
             "gateway_interaction_answers",
             "pot_command_domains",
+            "pot_handovers",
             "usage_events"
         ]
     );

@@ -91,7 +91,11 @@ impl Fit {
     rename_all_fields = "camelCase"
 )]
 pub enum To {
-    Pot { pot_id: String },
+    /// An empty `pot_id` is a receiver that has been deleted since.
+    Pot {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        pot_id: String,
+    },
     User,
 }
 
@@ -297,6 +301,9 @@ pub struct Handover {
     pub id: String,
     pub from_pot_id: Option<String>,
     pub to: To,
+    /// The receiver's name, once that pot is deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_name: Option<String>,
     pub proposed_by: String,
     pub reason: String,
     pub state: String,
@@ -315,7 +322,7 @@ pub struct Handover {
     pub message_id: Option<String>,
 }
 
-const SELECT: &str = "SELECT id,from_pot_id,to_kind,to_pot_id,proposed_by,reason,state,revision,created_at,applied_at,context_trust,thread_id,message_id FROM pot_handovers";
+const SELECT: &str = "SELECT id,from_pot_id,to_kind,to_pot_id,proposed_by,reason,state,revision,created_at,applied_at,context_trust,thread_id,message_id,to_name FROM pot_handovers";
 
 fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
     let to_kind: String = r.get(2)?;
@@ -323,10 +330,13 @@ fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
     Ok(Handover {
         id: r.get(0)?,
         from_pot_id: r.get(1)?,
-        to: match (to_kind.as_str(), to_pot) {
-            ("pot", Some(pot_id)) => To::Pot { pot_id },
+        to: match to_kind.as_str() {
+            "pot" => To::Pot {
+                pot_id: to_pot.unwrap_or_default(),
+            },
             _ => To::User,
         },
+        to_name: r.get(13)?,
         proposed_by: r.get(4)?,
         reason: r.get(5)?,
         state: r.get(6)?,
@@ -407,6 +417,9 @@ pub struct Summary {
     /// The receiving pot; absent for the user, and once the pot is deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to_pot_id: Option<String>,
+    /// The receiving pot's name, once it is deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_name: Option<String>,
     /// Always `applied`: only confirmed handovers are summarised.
     pub state: String,
     pub applied_at: i64,
@@ -430,7 +443,7 @@ pub fn applied_from_messages(
     args.extend(message_ids.iter().map(|id| id as &dyn rusqlite::ToSql));
     let mut statement = conn.prepare(&format!(
         "SELECT h.message_id,h.id,h.from_pot_id,h.to_kind,h.to_pot_id,h.applied_at,
-                i.kind,i.ref,i.label,i.fit
+                i.kind,i.ref,i.label,i.fit,h.to_name
          FROM pot_handovers h LEFT JOIN pot_handover_items i ON i.handover_id=h.id
          WHERE h.owner_user=? AND h.state='applied' AND h.message_id IN ({marks})
          ORDER BY h.applied_at,h.rowid,i.rowid"
@@ -446,6 +459,7 @@ pub fn applied_from_messages(
                 from_pot_id: r.get(2)?,
                 to_kind: r.get(3)?,
                 to_pot_id: r.get(4)?,
+                to_name: r.get(10)?,
                 state: "applied".into(),
                 applied_at: r.get::<_, Option<i64>>(5)?.unwrap_or_default(),
                 items: Vec::new(),
@@ -825,6 +839,14 @@ pub fn apply(
         .clone()
         .ok_or_else(|| ApiError::not_found("Pot not found"))?;
     let from = store::read(conn, owner, &from_id)?;
+    if matches!(&handover.to, To::Pot { pot_id } if pot_id.is_empty()) {
+        let name = handover.to_name.as_deref().unwrap_or("The receiving pot");
+        return Err(ApiError::new(
+            409,
+            "receiver_gone",
+            format!("{name} was deleted; nothing was handed over"),
+        ));
+    }
     let receiver = receiver(conn, owner, &from.id, &handover.to, When::Applied(id))?;
     let mut moved = Vec::new();
     for item in &handover.items {

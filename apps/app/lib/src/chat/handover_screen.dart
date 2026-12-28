@@ -212,7 +212,12 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
     ),
   );
 
-  ReceiverCard _card(HandoverTo to, {required bool selected, bool tap = true}) {
+  ReceiverCard _card(
+    HandoverTo to, {
+    required bool selected,
+    bool tap = true,
+    String? gone,
+  }) {
     final l10n = AppLocalizations.of(context);
     final pot = to.kind == 'pot' ? potNamed(_pots, to.potId) : null;
     final full = to.kind == 'pot' && to.potId != null
@@ -221,7 +226,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
     return ReceiverCard(
       key: ValueKey('receiver-${to.potId ?? to.kind}'),
       avatar: ReceiverAvatar(to: to, pot: pot),
-      name: receiverName(l10n, to, _pots),
+      name: receiverName(l10n, to, _pots, gone),
       subtitle: receiverSubtitle(l10n, to, pot: pot, full: full),
       selected: selected,
       onTap: tap && !_busy ? () => setState(() => _to = to) : null,
@@ -353,7 +358,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
     final full = fromId == null ? null : ref.watch(potProvider(fromId)).value;
     final threads = ref.watch(threadsProvider).value ?? const <PotThread>[];
     final fromName = from?.name ?? full?.name ?? '';
-    final toName = receiverName(l10n, handover.to, pots);
+    final toName = receiverName(l10n, handover.to, pots, handover.toName);
     final pending = handover.state == 'proposed';
     final byPot = handover.proposedBy == 'pot';
     final movable = handover.items.where((e) => e.fit != 'stop').length;
@@ -391,7 +396,14 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
           ),
         GroupLabel(l10n.handoverWho),
         ReceiverCards(
-          children: [_card(handover.to, selected: true, tap: false)],
+          children: [
+            _card(
+              handover.to,
+              selected: true,
+              tap: false,
+              gone: handover.toName,
+            ),
+          ],
         ),
         GroupLabel(l10n.handoverItems),
         HandoverItemGroup(

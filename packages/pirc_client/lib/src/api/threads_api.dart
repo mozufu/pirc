@@ -267,6 +267,7 @@ class MessageHandover {
     this.fromPotId,
     this.toKind = 'user',
     this.toPotId,
+    this.toName,
     this.state = 'applied',
     this.appliedAt = 0,
     this.items = const [],
@@ -277,6 +278,7 @@ class MessageHandover {
     fromPotId: text(field(json, 'fromPotId')),
     toKind: str(field(json, 'toKind')) ?? 'user',
     toPotId: text(field(json, 'toPotId')),
+    toName: text(field(json, 'toName')),
     state: str(field(json, 'state')) ?? 'applied',
     appliedAt: number(field(json, 'appliedAt')) ?? 0,
     items: [
@@ -295,6 +297,9 @@ class MessageHandover {
 
   /// The pot that took over; null for the user and once that pot is deleted.
   final String? toPotId;
+
+  /// The receiving pot's name, once it is deleted.
+  final String? toName;
 
   /// Always `applied`: only confirmed handovers are listed.
   final String state;

@@ -435,6 +435,11 @@ pub fn retire(
             // Work that is still open stays open for the user (P25), under
             // the gate: its record outlives the pot's rows.
             super::tombstone::keep_works_of(&tx, owner, pot_id, &name)?;
+            // Handovers to it keep saying who received, or would have.
+            tx.execute(
+                "UPDATE pot_handovers SET to_name=?2 WHERE to_pot_id=?1",
+                params![pot_id, name],
+            )?;
             // The history keeps its look (a picture as the default creature)
             // beside its name; the pictures go with the pot.
             super::appearance::retain(&tx, owner, pot_id)?;

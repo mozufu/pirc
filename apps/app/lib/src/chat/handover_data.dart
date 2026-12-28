@@ -158,10 +158,11 @@ List<String> heldDetails(AppLocalizations l10n, HeldItem item, Pot? from) {
 String receiverName(
   AppLocalizations l10n,
   HandoverTo to,
-  List<PotSummary> pots,
-) => switch (to.kind) {
+  List<PotSummary> pots, [
+  String? gone,
+]) => switch (to.kind) {
   'user' => l10n.chatAuthorYou,
-  'pot' => potNamed(pots, to.potId)?.name ?? '',
+  'pot' => potNamed(pots, to.potId)?.name ?? gone ?? '',
   _ => l10n.handoverNoOne,
 };
 

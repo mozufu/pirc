@@ -3,6 +3,7 @@
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use super::super::handover;
 use super::super::observe::{self, SessionCondition};
 use super::super::retire::{self, Mode, Plan, Retire, Retired};
 use super::super::runtime;
@@ -323,4 +324,67 @@ fn a_reminder_added_since_the_list_was_read_is_shown_before_it_is_cancelled() {
         assert_eq!(error.code, "held_changed", "{}", error.message);
     }
     assert_eq!(one(&conn, "SELECT count(*) FROM pot_reminders"), 2);
+}
+
+#[test]
+fn a_handover_whose_receiver_was_deleted_is_refused_and_keeps_the_name() {
+    let w = world();
+    let mut conn = w.db.lock();
+    // Proposed from a message, to `b`; and one already confirmed.
+    let thread = threads::direct(&conn, "alice", &w.a).unwrap().id;
+    let propose = |conn: &Connection, kind: &str, r: &str| {
+        let item = serde_json::from_value(json!({ "kind": kind, "ref": r })).unwrap();
+        handover::propose(
+            conn,
+            "alice",
+            handover::NewHandover {
+                from_pot_id: w.a.clone(),
+                to: handover::To::Pot {
+                    pot_id: w.b.clone(),
+                },
+                items: Some(vec![item]),
+                reason: String::new(),
+            },
+            handover::ProposedBy::User,
+        )
+        .unwrap()
+    };
+    let done = propose(&conn, "reminder", "r1");
+    handover::apply(&conn, "alice", &done.id, done.revision).unwrap();
+    conn.execute(
+        "INSERT INTO messages(id,thread_id,seq,author_kind,body,created_at)
+         VALUES('m1',?1,1,'user','Hand it over',0)",
+        [&thread],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pot_handovers SET message_id='m1', thread_id=?2 WHERE id=?1",
+        params![done.id, thread],
+    )
+    .unwrap();
+    let open = propose(&conn, "work", "w-here");
+    retired(&mut conn, &w.b, Mode::Delete, json!([])).unwrap();
+
+    let card = handover::get(&conn, "alice", &open.id).unwrap();
+    let name = card.to_name.clone().expect("the receiver's name");
+    let error = handover::apply(&conn, "alice", &open.id, card.revision).unwrap_err();
+    assert_eq!(error.code, "receiver_gone");
+    assert!(error.message.contains(&name), "{}", error.message);
+    let holder: String = conn
+        .query_row("SELECT pot_id FROM pot_works WHERE id='w-here'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(holder, w.a);
+
+    // The record and a message's label still say it went to that pot.
+    let record = handover::get(&conn, "alice", &done.id).unwrap();
+    assert_eq!(
+        serde_json::to_value(&record.to).unwrap(),
+        json!({ "kind": "pot" })
+    );
+    assert_eq!(record.to_name.as_deref(), Some(name.as_str()));
+    let labels = handover::applied_from_messages(&conn, "alice", &["m1"]).unwrap();
+    assert_eq!(labels["m1"][0].to_kind, "pot");
+    assert_eq!(labels["m1"][0].to_name.as_deref(), Some(name.as_str()));
 }

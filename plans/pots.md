@@ -288,7 +288,8 @@ suspended; a suspended root waking nothing until the user resumes it.
   refuses the retirement until the user ends it or picks another receiver; a group gets
   a new host before its host goes; only a work can be given to the user, the rest given
   to the user ends. The claim on an observed event moves with its work, and an archived
-  pot is not woken.
+  pot is not woken. A card whose receiver was deleted is refused, and the record keeps
+  the receiver's name.
 - **Retention after delete**: activity rows and thread messages keep a snapshot of the
   pot's name and avatar until the activity retention period expires.
 

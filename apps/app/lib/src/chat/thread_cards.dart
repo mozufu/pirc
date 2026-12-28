@@ -981,7 +981,7 @@ class HandoverCardView extends ConsumerWidget {
     }
     final to = switch (handover.to.kind) {
       'user' => l10n.chatAuthorYou,
-      _ => potById(ref, handover.to.potId)?.name ?? '',
+      _ => potById(ref, handover.to.potId)?.name ?? handover.toName ?? '',
     };
     return DecisionCard(
       key: ValueKey('card-handover-$id'),
