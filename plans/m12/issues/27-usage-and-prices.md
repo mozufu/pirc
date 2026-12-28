@@ -94,7 +94,7 @@ window; a note when more exist; the host is recognised.
    used for the whole range, so in a zone with daylight saving a row near midnight
    in the other half of the year can fall on the neighbouring day. The totals on a
    pot's page stay on the Gateway's days, as before.
-5. Schema step 1144 adds `usage_events.requests`. Once an hour the rows of days
+5. Schema step 1149 adds `usage_events.requests`. Once an hour the rows of days
    older than 400 are replaced by one row of totals for each day, user, actor,
    purpose, provider, model, plan and price kind. The removed rows' time, session,
    node, chain, price revision and outcome are not kept. Old days are the Gateway
