@@ -268,6 +268,7 @@ pub struct Browsing {
     pub site: Site,
     pub node: LoneNode,
     pub t: Transcript,
+    server: FakeGateway,
 }
 
 /// The node's browser settings: everything explicit, because the node's
@@ -336,10 +337,26 @@ pub async fn start(chat_node: bool, extra: &[(&'static str, String)]) -> Option<
     gw.link.recv().await;
     gw.link.send(&registered(image_models(), json!({}))).await;
     gw.wait(|frame| frame["type"] == "activity").await;
-    Some(Browsing { gw, site, node, t })
+    Some(Browsing {
+        gw,
+        site,
+        node,
+        t,
+        server,
+    })
 }
 
 impl Browsing {
+    /// Kill the node, start it again and register it anew.
+    pub async fn crash(&mut self) {
+        self.node.restart(true);
+        let mut gw = Gateway::new(self.server.accept().await);
+        gw.link.recv().await;
+        gw.link.send(&registered(image_models(), json!({}))).await;
+        gw.wait(|frame| frame["type"] == "activity").await;
+        self.gw = gw;
+    }
+
     /// Create a session in `workspace`, take control: `(id, generation)`.
     pub async fn session(&mut self, workspace: &str) -> (String, Value) {
         let created = self

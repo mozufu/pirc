@@ -55,13 +55,22 @@ impl Drop for Operation {
 }
 impl Tracked {
     pub(crate) fn new(node: WeakNode, browser: Arc<dyn BrowserService>) -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                node,
-                browser,
-                state: Mutex::default(),
-            }),
-        }
+        let inner = Arc::new(Inner {
+            node,
+            browser,
+            state: Mutex::default(),
+        });
+        let weak = Arc::downgrade(&inner);
+        inner.browser.set_idle_closer(Arc::new(move |session| {
+            if let Some(inner) = weak.upgrade() {
+                tokio::spawn(async move {
+                    if let Err(error) = inner.close_idle(&session).await {
+                        crate::log::error(&format!("idle browser: {}", error.code));
+                    }
+                });
+            }
+        }));
+        Self { inner }
     }
 }
 impl Inner {
@@ -210,9 +219,27 @@ impl Inner {
             Ok(())
         })
     }
+    /// Closes an idle session's browser and records that it closed, so that
+    /// nothing has to be proven about it after a restart.
+    async fn close_idle(self: &Arc<Self>, session: &str) -> ApiResult<()> {
+        let group = {
+            let state = lock(&self.state);
+            let Some(group) = state.groups.get(session) else {
+                return Ok(());
+            };
+            // A call that just arrived keeps the browser.
+            if group.active.load(Ordering::Acquire) > 0 || *lock(&group.closing) {
+                return Ok(());
+            }
+            *lock(&group.closing) = true;
+            group.reopen.store(true, Ordering::Release);
+            group.clone()
+        };
+        self.close_group(group).await
+    }
     /// The session's browser was opened for another pot, or with another
     /// login setting: it closes, and the call that follows opens one as
-    /// things are now.
+    /// things are now. Also waits for a close the node began itself.
     async fn retire(self: &Arc<Self>, target: &BrowserTarget) -> ApiResult<()> {
         let group = lock(&self.state)
             .groups

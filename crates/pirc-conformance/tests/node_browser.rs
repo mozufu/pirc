@@ -955,3 +955,47 @@ async fn node_browser_fence_retires_recording_without_closing_a_workspace_peer()
     source_view.close(&mut b.gw).await;
     peer_view.close(&mut b.gw).await;
 }
+
+/// A browser closed for being idle is recorded as closed: after a crash of
+/// the node the conversation opens a new one and can be deleted.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn node_browser_idle_closed_then_crashed() {
+    let idle = [("PIRC_BROWSER_IDLE_MS", "1000".to_owned())];
+    let Some((mut b, session, _, first)) = begin(&idle).await else {
+        return;
+    };
+    let page = js(&b.site.a("/form.html"));
+    let body = format!("await call('browser_navigate', {{ url: {page} }});");
+    let (next, opened) = b.run(&first, "i1", &body).await;
+    assert!(!opened.to_string().contains("\"error\""), "{opened}");
+    finish(&mut b, &next, &session).await;
+    // The sweeper runs every second here.
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+    b.crash().await;
+    let lease = b
+        .gw
+        .ask(
+            "POST",
+            &format!("/api/sessions/{session}/control/acquire"),
+            Some(json!({ "clientId": "browser", "force": true })),
+        )
+        .await;
+    let generation = lease["data"]["body"]["lease"]["generation"].clone();
+    b.gw.prompt(&session, &generation, "browse-2", "Use the browser again")
+        .await;
+    let first = b.model_start().await;
+    let (next, again) = b.run(&first, "i2", &body).await;
+    assert!(!again.to_string().contains("\"error\""), "{again}");
+    finish(&mut b, &next, &session).await;
+    let deleted = b
+        .gw
+        .ask(
+            "DELETE",
+            &format!("/api/sessions/{session}"),
+            Some(json!({ "clientId": "browser", "generation": generation })),
+        )
+        .await;
+    assert_eq!(deleted["data"]["status"], 204, "{deleted}");
+}

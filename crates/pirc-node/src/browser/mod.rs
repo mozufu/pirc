@@ -70,6 +70,8 @@ pub struct PotBrowser {
 pub type FrameSink = Arc<dyn Fn(Value) + Send + Sync>;
 /// Stops a viewer's frames.
 pub type Detach = Box<dyn FnOnce() + Send>;
+/// Closes a session's browser that has been idle, by its session id.
+pub type IdleCloser = Arc<dyn Fn(String) + Send + Sync>;
 
 pub trait BrowserService: Send + Sync {
     /// Whether agents get a browser (`PIRC_BROWSER` and an executable).
@@ -113,6 +115,10 @@ pub trait BrowserService: Send + Sync {
         target: BrowserTarget,
         message: Value,
     ) -> BoxFuture<'_, ApiResult<Option<Value>>>;
+
+    /// Who closes an idle session from now on, in place of the engine
+    /// itself: the record of the browser has to say that it closed.
+    fn set_idle_closer(&self, _close: IdleCloser) {}
 
     /// Close a deleted session's tabs.
     fn close_session(&self, session_id: &str) -> BoxFuture<'_, ApiResult<()>>;

@@ -56,7 +56,9 @@ use self::seam::{ChromiumLauncher, ContextRef, Launcher, PageRef};
 use super::chromium_version::{ChromiumVersion, Verdict};
 use super::hosts::HostGuard;
 use super::recording::Recording;
-use super::{BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink, PotBrowser};
+use super::{
+    BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink, IdleCloser, PotBrowser,
+};
 use crate::error::{ApiError, ApiResult};
 
 /// Tabs (pages) one session may have open (`TABS_PER_SESSION`).
@@ -112,6 +114,7 @@ impl BrowserManager {
                 sweeper: Mutex::new(None),
                 chromium: Mutex::new(None),
                 chromium_read: Arc::new(tokio::sync::Notify::new()),
+                idle_closer: OnceLock::new(),
             }),
         }
     }
@@ -209,6 +212,10 @@ impl BrowserService for BrowserManager {
         message: Value,
     ) -> BoxFuture<'_, ApiResult<Option<Value>>> {
         Box::pin(self.inner.clone().input(target, message))
+    }
+
+    fn set_idle_closer(&self, close: IdleCloser) {
+        let _ = self.inner.idle_closer.set(close);
     }
 
     fn close_session(&self, session_id: &str) -> BoxFuture<'_, ApiResult<()>> {
@@ -661,6 +668,8 @@ pub(crate) struct Inner {
     /// Woken after each new read of that version
     /// ([`BrowserService::chromium_reads`]).
     chromium_read: Arc<tokio::sync::Notify>,
+    /// Closes idle sessions ([`BrowserService::set_idle_closer`]).
+    idle_closer: OnceLock<IdleCloser>,
 }
 
 /// How long a Chromium whose version could not be read is left alone before
@@ -1366,9 +1375,11 @@ impl Inner {
             return;
         }
         let weak = Arc::downgrade(self);
+        // Often enough for an idle time shorter than the usual interval.
+        let every = Duration::from_millis(self.settings.idle_ms)
+            .clamp(Duration::from_secs(1), SWEEP_INTERVAL);
         let handle = spawn(async move {
-            let mut ticks =
-                tokio::time::interval_at(Instant::now() + SWEEP_INTERVAL, SWEEP_INTERVAL);
+            let mut ticks = tokio::time::interval_at(Instant::now() + every, every);
             loop {
                 ticks.tick().await;
                 let Some(inner) = weak.upgrade() else { return };
@@ -1404,6 +1415,10 @@ impl Inner {
                 .collect()
         };
         for session in idle {
+            if let Some(close) = self.idle_closer.get() {
+                close(session);
+                continue;
+            }
             let closing = self.close_session(&session);
             spawn(async move {
                 let _ = closing.await;
