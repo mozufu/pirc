@@ -1703,3 +1703,46 @@ fn a_lost_link_leaves_control_taken_after_it() {
     conn.interrupt_remote_session(&session, now_ms()).unwrap();
     assert!(conn.get_lease(&session).unwrap().is_null());
 }
+
+/// Requests that wait for the database must not take the runtime with them.
+#[test]
+fn health_answers_while_requests_wait_for_the_database() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use crate::test_support::{app_with_models, call};
+
+    let (app, _dir) = app_with_models(json!({}));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let held = app.db.lock();
+    // More waiting requests than there are workers.
+    let waiting: Vec<_> = (0..6)
+        .map(|_| {
+            let app = app.clone();
+            runtime.spawn(async move {
+                call(&app, "GET", "/api/threads", Some("alice"), None, None)
+                    .await
+                    .0
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(100));
+    let (answer, answered) = channel();
+    let health = app.clone();
+    runtime.spawn(async move {
+        let status = call(&health, "GET", "/api/health", Some("alice"), None, None)
+            .await
+            .0;
+        answer.send(status).unwrap();
+    });
+    let status = answered.recv_timeout(Duration::from_secs(10));
+    drop(held);
+    assert_eq!(status, Ok(200));
+    for request in waiting {
+        assert_eq!(runtime.block_on(request).unwrap(), 200);
+    }
+}

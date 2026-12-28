@@ -7,12 +7,13 @@
 //! transaction (which dereferences to a connection) can combine several.
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::runtime::{Handle, RuntimeFlavor};
 
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms, safe_json};
@@ -115,10 +116,28 @@ impl Db {
         Self(Mutex::new(connection))
     }
 
+    /// The one connection. A request that has to wait for it gives up its
+    /// runtime worker while it does, so requests that need no database, such
+    /// as `GET /api/health`, are still answered however many wait.
     pub fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let wait = || {
+            self.0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        match self.0.try_lock() {
+            Ok(free) => free,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                let multi_thread = Handle::try_current()
+                    .is_ok_and(|runtime| runtime.runtime_flavor() == RuntimeFlavor::MultiThread);
+                if multi_thread {
+                    tokio::task::block_in_place(wait)
+                } else {
+                    wait()
+                }
+            }
+        }
     }
 }
 
