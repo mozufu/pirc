@@ -430,6 +430,34 @@ void main() {
     );
   });
 
+  appTest('an offset with the same clock times as the calendar is not named', (
+    tester,
+  ) async {
+    // The offset of the zone the test runs in, on the day of the event.
+    final offset = offsetText(DateTime(2026, 11, 25, 14).timeZoneOffset);
+    final item = _event();
+    final event = {
+      ...item['event']! as Map<String, Object?>,
+      'timezone': offset,
+    };
+    await _calendar(
+      tester,
+      deviceZone: 'Asia/Taipei',
+      items: [
+        {
+          ...item,
+          'start': '2026-11-25T14:00',
+          'end': '2026-11-25T15:00',
+          'event': event,
+        },
+      ],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    expect(find.textContaining('Time zone of this event'), findsNothing);
+    await _tap(tester, find.text('Edit'));
+    expect(find.byKey(const ValueKey('event-zone')), findsNothing);
+  });
+
   appTest('the device zone goes by its name in what the app makes', (
     tester,
   ) async {

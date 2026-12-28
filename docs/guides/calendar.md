@@ -19,8 +19,8 @@ An event of several days appears on each of its days.
 
 The selected display time zone does not reschedule events or tasks. Timed events
 are displayed in that zone; an all-day event retains its calendar dates. The app
-takes the device's IANA zone name, and names the zone of an event that is not in
-the calendar's own. Editing keeps the stored zone. For something saved with a
+takes the device's IANA zone name, and names the zone of an event whose clock
+times differ from the calendar's. Editing keeps the stored zone. For something saved with a
 fixed offset of the device's zone, the form offers the zone's name instead; the
 times on the clock stay. General
 recurrence supports daily, weekly, monthly and yearly rules, an interval,

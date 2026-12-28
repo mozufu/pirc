@@ -9,6 +9,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
+import 'calendar_edit.dart';
 import '../platform/time_zone.dart';
 import '../preferences.dart';
 
@@ -95,10 +96,7 @@ int _daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
       weekStart(DateTime(a.year, a.month, 1)),
       addDays(weekStart(DateTime(a.year, a.month, 1)), 42),
     ),
-    CalendarView.week => (
-      weekStart(a),
-      addDays(weekStart(a), 7),
-    ),
+    CalendarView.week => (weekStart(a), addDays(weekStart(a), 7)),
     CalendarView.day => (a, addDays(a, 1)),
     CalendarView.list => (a, addDays(a, 30)),
   };
@@ -263,10 +261,16 @@ String? zoneOffer(Object? saved, CalendarZone zone, int year) {
 /// A time zone name as it is shown: `UTC+08:00`, `America/New_York`.
 String zoneLabel(String name) => parseOffset(name) == null ? name : 'UTC$name';
 
-/// The time zone of a timed event where it is not the calendar's own.
+/// The time zone of a timed event whose clock times are not the calendar's:
+/// `+08:00` in an `Asia/Taipei` calendar is not named.
 String? foreignZone(CalendarItem item, CalendarZone zone) {
   final own = item.event?['timezone'] as String?;
-  return item.allDay || own == null || own == zone.name ? null : own;
+  if (item.allDay || own == null || own == zone.name) return null;
+  // The occurrence's times in its own zone, against the same instants here.
+  final same =
+      item.json['start'] == wallText(item.start, allDay: false) &&
+      item.json['end'] == wallText(item.end, allDay: false);
+  return same ? null : own;
 }
 
 /// When [item] happens, with both dates when it lasts several days.
