@@ -60,6 +60,27 @@ void main() {
     expect(newConversationField, findsNothing);
   });
 
+  for (final status in [502, 504]) {
+    appTest('a dispatch answered $status is asked about, not refused', (
+      tester,
+    ) async {
+      final (gateway, submissions) = _gateway();
+      submissions.faults['dispatch'] = (s) {
+        submissions.deliver(s!);
+        return ApiResponse(status, const []);
+      };
+      await _open(tester, gateway, Saved());
+      await pickWorkspace(tester);
+      await sendDraft(tester, 'Hi');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(submissions.delivered, ['Hi']);
+      expect(find.text('Not sent.'), findsNothing);
+      expect(newConversationField, findsNothing);
+    });
+  }
+
   appTest('a token refused during the send does not leave "Sending"', (
     tester,
   ) async {

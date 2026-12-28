@@ -69,7 +69,10 @@ class ApiClient {
         ErrorBody.fromJson(response.json())?.code == 'forbidden') {
       transport.config.managementGrantRefused?.call(grant, id);
     }
-    if (_fromProxy(response)) {
+    // A write answered 504, by a proxy or by the Gateway waiting for a node,
+    // may have happened all the same: it is not a refusal.
+    if (_fromProxy(response) ||
+        (response.status == 504 && request.method != 'GET')) {
       throw GatewayUnanswered(
         response.status,
         'The Gateway did not answer (${response.status})',

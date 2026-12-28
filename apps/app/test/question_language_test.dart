@@ -133,6 +133,28 @@ void main() {
     expect(_field(tester).enabled, isTrue);
   });
 
+  for (final (name, answer) in [
+    ("a proxy's 502", const ApiResponse(502, [])),
+    ("a proxy's 504", const ApiResponse(504, [])),
+    ('a node that did not answer', apiError(504, 'node_timeout')),
+  ]) {
+    appTest('a change answered by $name may have arrived', (tester) async {
+      await _page(
+        tester,
+        routes: (g) {
+          g.json['GET $_path'] = (_) => {'questionLanguage': 'en'};
+          g.json['PUT $_path'] = (_) => answer;
+        },
+      );
+      await _choose(tester, 'Match conversation');
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Not sure the change reached the Gateway.'),
+        findsOneWidget,
+      );
+    });
+  }
+
   appTest('offers a retry when the setting cannot be read', (tester) async {
     var broken = true;
     await _page(
