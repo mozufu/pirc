@@ -221,6 +221,33 @@ Map<String, Object?> _defaults({String name = 'Researcher'}) => {
 };
 
 void main() {
+  appTest('a screen reader can choose work models and how each is reached', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, height: 1600);
+    await _goldenState(tester, 4);
+    final row = find.byKey(const ValueKey('work-model-anthropic-claude-opus'));
+    // Chosen by the steps above, and switched to "ask you" by them.
+    expect(
+      tester.getSemantics(row),
+      isSemantics(isChecked: true, hasTapAction: true),
+    );
+    final access = find.semantics.byLabel(RegExp('^Use:'));
+    expect(access, findsExactly(2));
+    final before = tester.getSemantics(row).label;
+    tester.semantics.tap(access.first);
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel(RegExp('^Use:')), findsExactly(2));
+    expect(tester.getSemantics(row).label, before);
+    tester.semantics.tap(
+      find.semantics.byPredicate((node) => node.label == before),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(row), isSemantics(isChecked: false));
+    semantics.dispose();
+  });
+
   group('the draft', () {
     test('thinking follows the model: kept, nearest lower, lowest, off', () {
       expect(fitThinking('medium', ['low', 'medium', 'high']), 'medium');

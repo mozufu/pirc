@@ -836,8 +836,10 @@ class _TargetPill extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     return Semantics(
+      container: true,
       button: true,
       label: l10n.groupTargetRemove(name),
+      onTap: () => onRemove(id),
       excludeSemantics: true,
       child: Material(
         color: colors['fill.hover'],

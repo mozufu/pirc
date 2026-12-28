@@ -2504,28 +2504,25 @@ class _WorkModelRow extends StatelessWidget {
     return GroupedRow(
       title: title,
       onTap: () => onChanged(chosen == null ? 'direct' : null),
-      leading: Semantics(
-        checked: chosen != null,
-        label: title,
-        excludeSemantics: true,
-        child: Container(
-          width: 22,
-          height: 22,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: chosen != null ? colors['action.primary'] : null,
-            border: chosen != null
-                ? null
-                : Border.all(color: colors['line.strong'], width: 1.5),
-          ),
-          child: chosen != null
-              ? Icon(
-                  LucideIcons.check,
-                  size: 13,
-                  color: colors['action.onPrimary'],
-                )
-              : null,
+      checked: chosen != null,
+      trailingActs: true,
+      leading: Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: chosen != null ? colors['action.primary'] : null,
+          border: chosen != null
+              ? null
+              : Border.all(color: colors['line.strong'], width: 1.5),
         ),
+        child: chosen != null
+            ? Icon(
+                LucideIcons.check,
+                size: 13,
+                color: colors['action.onPrimary'],
+              )
+            : null,
       ),
       trailing: chosen == null || !access
           ? null

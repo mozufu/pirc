@@ -451,6 +451,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                         ),
                       )
                     : l10n.potsArchived,
+                trailingActs: true,
                 trailing: FilledButton(
                   key: ValueKey('pots-restore-${pot.id}'),
                   style: plainButtonStyle(context).copyWith(

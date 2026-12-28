@@ -327,6 +327,17 @@ Finder _inRow(String key, String text) => find.descendant(
 );
 
 void main() {
+  appTest('a screen reader can restore an archived pot', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, PotsSettingsFixture());
+    final restore = find.semantics.byLabel('Restore…');
+    expect(restore, findsOne);
+    tester.semantics.tap(restore);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pots-restore-confirm')), findsOneWidget);
+    semantics.dispose();
+  });
+
   appTest('the totals, the limits, the pots and the archived pots', (
     tester,
   ) async {

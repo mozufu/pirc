@@ -96,6 +96,18 @@ final _potBubble = find.byWidgetPredicate((w) => w is Bubble && !w.mine);
 final _myBubble = find.byWidgetPredicate((w) => w is Bubble && w.mine);
 
 void main() {
+  appTest('a screen reader can take a recipient away', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, GroupFixture());
+    await _mention(tester, 'Tester');
+    final pill = find.semantics.byLabel("Don't send to Tester");
+    expect(pill, findsOne);
+    tester.semantics.tap(pill);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('group-target-p-tester')), findsNothing);
+    semantics.dispose();
+  });
+
   test('a composed emoji counts its code points, as the Gateway does', () {
     // A family of four: one character, seven code points.
     const family =

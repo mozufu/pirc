@@ -316,6 +316,7 @@ class GroupedRow extends StatelessWidget {
     this.subtitleWidget,
     this.leading,
     this.trailing,
+    this.trailingActs = false,
     this.onTap,
     this.enabled = true,
     this.wrapTitle = true,
@@ -345,6 +346,10 @@ class GroupedRow extends StatelessWidget {
   final Widget? subtitleWidget;
   final Widget? leading;
   final Widget? trailing;
+
+  /// Whether [trailing] is a control of its own, which a screen reader must
+  /// reach beside the row instead of hearing the row's label only.
+  final bool trailingActs;
   final VoidCallback? onTap;
 
   /// A disabled row is drawn at 45 %.
@@ -390,52 +395,6 @@ class GroupedRow extends StatelessWidget {
                 color: colors['accent.default'],
               )
             : null);
-    final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: PircSpacing.gutterPhone,
-          vertical: 8,
-        ),
-        child: Row(
-          spacing: 12,
-          children: [
-            ?leading,
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 1,
-                children: [
-                  if (titleWidget != null)
-                    titleWidget!
-                  else if (title != null)
-                    Text(
-                      title,
-                      maxLines: wrapTitle ? null : 1,
-                      overflow: wrapTitle ? null : TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(color: titleColor),
-                    ),
-                  if (subtitleWidget != null)
-                    DefaultTextStyle.merge(
-                      style: text.bodySmall,
-                      child: subtitleWidget!,
-                    )
-                  else if (subtitle != null && subtitle.isNotEmpty)
-                    Text(
-                      subtitle,
-                      maxLines: wrapSubtitle ? null : 1,
-                      overflow: wrapSubtitle ? null : TextOverflow.ellipsis,
-                      style: text.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-            ?builtTrailing,
-          ],
-        ),
-      ),
-    );
     final semanticSelected = checked == null && toggled == null && onTap != null
         ? selected
         : null;
@@ -449,6 +408,62 @@ class GroupedRow extends StatelessWidget {
                 if (subtitle != null && subtitle.isNotEmpty) subtitle,
               ].join('\n')
             : null);
+    // A row that says what it shows in its own label hides the rest.
+    final rowSpeaks =
+        excludeSemantics ||
+        (effectiveSemanticLabel != null &&
+            effectiveSemanticLabel != semanticLabel);
+    Widget said(Widget child) => trailingActs
+        ? ExcludeSemantics(excluding: rowSpeaks, child: child)
+        : child;
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.gutterPhone,
+          vertical: 8,
+        ),
+        child: Row(
+          spacing: 12,
+          children: [
+            if (leading != null) said(leading!),
+            Expanded(
+              child: said(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 1,
+                  children: [
+                    if (titleWidget != null)
+                      titleWidget!
+                    else if (title != null)
+                      Text(
+                        title,
+                        maxLines: wrapTitle ? null : 1,
+                        overflow: wrapTitle ? null : TextOverflow.ellipsis,
+                        style: text.bodyMedium?.copyWith(color: titleColor),
+                      ),
+                    if (subtitleWidget != null)
+                      DefaultTextStyle.merge(
+                        style: text.bodySmall,
+                        child: subtitleWidget!,
+                      )
+                    else if (subtitle != null && subtitle.isNotEmpty)
+                      Text(
+                        subtitle,
+                        maxLines: wrapSubtitle ? null : 1,
+                        overflow: wrapSubtitle ? null : TextOverflow.ellipsis,
+                        style: text.bodySmall,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            ?builtTrailing,
+          ],
+        ),
+      ),
+    );
     Widget pressable = _Pressable(
       onTap: onTap,
       enabled: enabled,
@@ -461,10 +476,7 @@ class GroupedRow extends StatelessWidget {
       semanticChecked: checked,
       semanticToggled: toggled,
       inMutuallyExclusiveGroup: inMutuallyExclusiveGroup,
-      excludeSemantics:
-          excludeSemantics ||
-          (effectiveSemanticLabel != null &&
-              effectiveSemanticLabel != semanticLabel),
+      excludeSemantics: rowSpeaks && !trailingActs,
       focusBorderRadius: BorderRadius.circular(PircRadius.md),
       child: row,
     );
