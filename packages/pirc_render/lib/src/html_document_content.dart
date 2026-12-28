@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 
 /// Decodes response bytes for the native HTML viewer and extracts document
@@ -108,9 +109,16 @@ class NativeHtmlDocumentContent {
       baseTarget: document.querySelector('base[target]')?.attributes['target'],
       stylesheetRefs: List<String>.unmodifiable(stylesheetRefs),
       inlineStyles: List<String>.unmodifiable(inlineStyles),
-      hasScripts: document.querySelector('script') != null,
+      hasScripts:
+          document.querySelector('script') != null ||
+          document.querySelectorAll('*').any(_hasHandler),
     );
   }
+
+  /// An inline event handler, such as `onclick`, is a script too.
+  static bool _hasHandler(dom.Element element) => element.attributes.keys.any(
+    (key) => key.toString().toLowerCase().startsWith('on'),
+  );
 
   /// The complete decoded response text.
   final String text;

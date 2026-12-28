@@ -71,11 +71,12 @@ class NativeMarkdown extends StatefulWidget {
   final double? previewMaxHeight;
   final ValueChanged<bool>? onPreviewOverflowChanged;
 
-  /// Whether [source] has a script element in its HTML. Content shows such
-  /// HTML statically and runs none of it (P34), so a host says so beside it.
+  /// Whether [source] has a script element or an inline event handler in its
+  /// HTML. Content shows such HTML statically and runs none of it (P34), so a
+  /// host says so beside it.
   /// Scripts written as code (a fence, an inline span) are not HTML.
   static bool holdsScripts(String source) =>
-      _scriptTag.hasMatch(source) &&
+      _mayHoldScripts.hasMatch(source) &&
       _nodesHoldScripts(
         md.Document(
           blockSyntaxes: _NativeMarkdownState._blockSyntaxes,
@@ -85,7 +86,11 @@ class NativeMarkdown extends StatefulWidget {
         ).parseLines(const LineSplitter().convert(source)),
       );
 
-  static final _scriptTag = RegExp(r'<script[\s/>]', caseSensitive: false);
+  /// A cheap look before the parse, which decides.
+  static final _mayHoldScripts = RegExp(
+    r'''<script[\s/>]|[\s/"']on[a-z]+\s*=''',
+    caseSensitive: false,
+  );
 
   static bool _nodesHoldScripts(Iterable<md.Node> nodes) => nodes.any(
     (node) => switch (node) {
@@ -98,7 +103,7 @@ class NativeMarkdown extends StatefulWidget {
       NativeTableElement(:final rows, :final references) => rows.any(
         (row) => row.any(
           (cell) =>
-              _scriptTag.hasMatch(cell.source) &&
+              _mayHoldScripts.hasMatch(cell.source) &&
               _nodesHoldScripts(
                 md.Document(
                   blockSyntaxes: [NativeInlineBlockSyntax(references)],

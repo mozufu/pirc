@@ -34,6 +34,11 @@ Future<void> _open(
 /// Script-bearing HTML is shown statically on every platform, with a note
 /// that it holds scripts (P34; M11 owner answer 1).
 void main() {
+  appTest('a message with only an inline handler has the note', (tester) async {
+    await _open(tester, '<div onclick="go()"><p>Press me.</p></div>');
+    expect(find.text(_note), findsOneWidget);
+  });
+
   for (final (name, platform, web) in [
     ('Android', TargetPlatform.android, false),
     ('macOS', TargetPlatform.macOS, false),

@@ -2,7 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_render/pirc_render.dart';
 
 /// Which content gets the "holds scripts" note (P34): HTML with a script
-/// element, not text that only mentions one.
+/// element or an inline
+/// handler, not text that only mentions one.
 void main() {
   test('finds a script element of the HTML', () {
     for (final source in [
@@ -14,6 +15,10 @@ void main() {
       '- item\n\n  <script>go()</script>',
       '<svg><script>go()</script></svg>',
       '| a | b |\n| - | - |\n| <script>go()</script> | 2 |',
+      // An inline handler is a script too.
+      '<div onclick="go()">Only a handler.</div>',
+      '<img src="x.png" OnError=go()>',
+      '| a |\n| - |\n| <b onmouseover="go()">b</b> |',
     ]) {
       expect(NativeMarkdown.holdsScripts(source), isTrue, reason: source);
     }
@@ -29,7 +34,9 @@ void main() {
       '<!-- <script>alert(1)</script> -->',
       '<textarea><script></script></textarea>',
       '<scripts>not an element of that name</scripts>',
-      '<div onclick="go()">Only a handler.</div>',
+      'Set onclick=go() in the attribute.',
+      '```html\n<div onclick="go()"></div>\n```',
+      '<div data-onclick="go()">Only data.</div>',
       '| a |\n| - |\n| `<script>` |',
       '&lt;script&gt;alert(1)&lt;/script&gt;',
     ]) {
