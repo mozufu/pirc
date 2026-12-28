@@ -400,6 +400,21 @@ impl Runner {
         let runner = self.clone();
         let read_op = op.to_owned();
         let read_args = args.clone();
+        let reading = [
+            "workspace.context",
+            "workspace.next",
+            "workspace.recall",
+            "history.read",
+            "history.search",
+        ]
+        .contains(&op);
+        let others: std::collections::HashSet<String> = remote["others"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.as_str().map(str::to_owned))
+            .collect();
+        let found = others.clone();
         let op = op.to_owned();
         let args = args.clone();
         let expected = initial.clone();
@@ -432,14 +447,17 @@ impl Runner {
                 let snapshot = memory::snapshot(&node, &current)?;
                 memory::mirror_check(&snapshot, &remote, &memory::path(&node, &current))?;
             }
-            let mut view = memory::View::new(&node, &current, work)?;
-            view.others = remote["others"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|id| id.as_str().map(str::to_owned))
-                .collect();
-            let value = memory::execute(&view, &op, &args)?;
+            let attempt = || -> crate::error::ApiResult<_> {
+                let mut view = memory::View::new(&node, &current, work)?;
+                view.others.clone_from(&found);
+                let value = memory::execute(&view, &op, &args)?;
+                Ok((value, view))
+            };
+            let (value, view) = if reading {
+                memory::settled(attempt)?
+            } else {
+                attempt()?
+            };
             if memory::scope(&node, &runner.session_id, &runner.mode, runner.epoch, work)?
                 != expected
             {
@@ -505,19 +523,11 @@ impl Runner {
                 "Memory authority changed before delivery",
             ));
         }
+        if reading {
+            return memory::answer(&node, &initial, &others, &read_op, &read_args);
+        }
         // Mutation acknowledgements also contain source-bound control metadata.
         view.revalidate(work)?;
-        if [
-            "workspace.context",
-            "workspace.next",
-            "workspace.recall",
-            "history.read",
-            "history.search",
-        ]
-        .contains(&read_op.as_str())
-        {
-            return memory::execute(&view, &read_op, &read_args);
-        }
         Ok(result)
     }
 

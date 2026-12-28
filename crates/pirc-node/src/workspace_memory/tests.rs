@@ -2404,3 +2404,61 @@ async fn notes_of_a_deleted_conversation_and_replaced_notes_are_listed_and_remov
     assert!(hidden["items"].as_array().unwrap().is_empty());
     f.node.close().await;
 }
+
+/// Another conversation writing its log, or starting, while a request is put
+/// together does not cost the request its notes: the read is repeated.
+#[tokio::test]
+async fn notes_are_given_while_another_conversation_writes() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let writer = f.current.clone();
+    next_session(&mut f, "second");
+    let dir = PathBuf::from(
+        f.node
+            .db
+            .lock()
+            .get_session(&writer)
+            .unwrap()
+            .private_session_path,
+    );
+    let log = dir.join(session_store::SESSION_FILE);
+    let mut attempts = 0;
+    use std::io::Write as _;
+    let answer = settled(|| {
+        attempts += 1;
+        let mut view = f.view();
+        let answer = execute(&view, "workspace.context", &json!({}))?;
+        match attempts {
+            1 => {
+                SessionStore::open(dir.clone(), "/")
+                    .unwrap()
+                    .append(EntryData::Custom {
+                        custom_type: "concurrent-change".into(),
+                        data: json!({}),
+                    })
+                    .unwrap();
+            }
+            // Half a line, as a writer leaves it for a moment.
+            2 => std::fs::OpenOptions::new()
+                .append(true)
+                .open(&log)
+                .unwrap()
+                .write_all(b"{\"type\":\"message\"")
+                .unwrap(),
+            3 => {
+                let whole = std::fs::read(&log).unwrap();
+                let complete = whole.iter().rposition(|b| *b == b'\n').unwrap() + 1;
+                std::fs::write(&log, &whole[..complete]).unwrap();
+            }
+            _ => {}
+        }
+        view.revalidate(true)?;
+        Ok(answer)
+    })
+    .unwrap();
+    assert!(attempts > 1, "{attempts}");
+    assert_eq!(answer["items"].as_array().unwrap().len(), 1);
+    f.node.close().await;
+}

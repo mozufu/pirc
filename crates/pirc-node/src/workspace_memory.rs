@@ -403,9 +403,7 @@ impl View {
             vec![self.node.db.lock().get_session(&self.scope.caller)?]
         };
         if registry(&latest) != registry(&self.rows) {
-            return Err(ApiError::forbidden(
-                "Source ownership or registration changed",
-            ));
+            return Err(ApiError::forbidden(REGISTRATION_CHANGED));
         }
         for row in &self.rows {
             if let Some(before) = self.fingerprints.borrow().get(&row.id) {
@@ -420,6 +418,46 @@ impl View {
         }
         Ok(())
     }
+}
+
+const REGISTRATION_CHANGED: &str = "Source ownership or registration changed";
+
+/// Repeat a read that another conversation got in the way of: it wrote its log,
+/// or started, between two looks at it. A request would otherwise go without
+/// its notes.
+pub fn settled<T>(mut read: impl FnMut() -> ApiResult<T>) -> ApiResult<T> {
+    let mut left = 20;
+    loop {
+        match read() {
+            Err(e)
+                if left > 0
+                    && (matches!(&*e.code, "source_changed" | "source_incomplete")
+                        || e.message == REGISTRATION_CHANGED) =>
+            {
+                left -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// One read, from what is on disk now and still so when it is done.
+pub fn answer(
+    node: &Node,
+    s: &Scope,
+    others: &HashSet<String>,
+    op: &str,
+    args: &Value,
+) -> ApiResult<Value> {
+    let work = op.starts_with("workspace.");
+    settled(|| {
+        let mut view = View::new(node, s, work)?;
+        view.others.clone_from(others);
+        let value = execute(&view, op, args)?;
+        view.revalidate(work)?;
+        Ok(value)
+    })
 }
 
 fn boundaries(view: &View) -> ApiResult<Vec<Boundary>> {
@@ -472,7 +510,17 @@ fn ledger(node: &Node, s: &Scope) -> PathBuf {
         .join(format!("{}.jsonl", s.key))
 }
 pub fn snapshot(node: &Node, s: &Scope) -> ApiResult<Snapshot> {
-    journal::read(&ledger(node, s)).map_err(err)
+    let path = ledger(node, s);
+    // A writer may be in the middle of its one append.
+    for _ in 0..20 {
+        match journal::read(&path) {
+            Err(e) if e == "workspace_incomplete_tail" => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            result => return result.map_err(err),
+        }
+    }
+    journal::read(&path).map_err(err)
 }
 /// An acknowledged hash fences rollback and equal-length replacement. A legacy checkpoint needs
 /// explicit upgrade before v2 activation, rather than assuming byte offsets prove identity.
