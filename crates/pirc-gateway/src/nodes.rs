@@ -2102,6 +2102,7 @@ impl LinkSession {
             // What waited for the chat node goes out, in order.
             crate::pots::replies::waiting_changed(&app);
             crate::pots::missed::host_back(&app, &node_id);
+            crate::pots::cleanup::retry(&app).await;
             crate::pots::release_held(&app);
             // Devices revoked while it was away.
             crate::device_revocations::drain(&app, Some(&node_id), None).await;

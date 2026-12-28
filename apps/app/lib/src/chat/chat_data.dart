@@ -192,9 +192,24 @@ class GroupChat extends ChatEntry {
   String get name => thread.name;
 }
 
+/// A deleted pot whose files are still on their host, shown until the host
+/// confirms their removal.
+class CleanupChat extends ChatEntry {
+  const CleanupChat(this.thread);
+
+  @override
+  final PotThread thread;
+
+  @override
+  String get key => thread.id;
+
+  @override
+  String get name => thread.name;
+}
+
 /// The Chat tab's rows: every non-archived pot (with its direct thread
-/// when there is one) and every group, newest first. Pot DMs, archived
-/// and deleted pots are left out.
+/// when there is one) and every group, newest first. Pot DMs and archived
+/// pots are left out; so are deleted pots once their host has cleaned up.
 @immutable
 class ChatList {
   const ChatList({required this.all, required this.pots});
@@ -223,7 +238,7 @@ class ChatList {
         if (switch (filter) {
               ChatFilter.all => true,
               ChatFilter.unread => entry.unread > 0 || entry.needsYou > 0,
-              ChatFilter.pots => entry is PotChat,
+              ChatFilter.pots => entry is PotChat || entry is CleanupChat,
               ChatFilter.groups => entry is GroupChat,
             } &&
             (needle.isEmpty ||
@@ -246,7 +261,9 @@ class ChatList {
         if (pot.state != 'archived') PotChat(pot, direct[pot.id]),
       for (final thread in threads)
         if (thread.isGroup)
-          GroupChat(thread, [for (final id in thread.pots) ?byId[id]]),
+          GroupChat(thread, [for (final id in thread.pots) ?byId[id]])
+        else if (thread.isDirect && thread.cleanupPending)
+          CleanupChat(thread),
     ];
     // Stable, so pots without a thread keep the Gateway's order at the end.
     final order = {for (final (i, e) in entries.indexed) e: i};

@@ -56,6 +56,8 @@
   "potPaused": "Paused",
   "potWorking": "Working",
   "potUnavailable": "Unavailable",
+  "chatDeletedPot": "Deleted",
+  "chatCleanupPending": "Waiting for the host to clean up",
   "chatNewPot": "New pot",
   "chatNewGroup": "Create group",
   "newSheetTitle": "New",

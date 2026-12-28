@@ -423,6 +423,15 @@ pub fn retire(
                 Entry::new(Kind::Deleted, format!("The user deleted {name}"))
                     .toward(Counterpart::User),
             )?;
+            // Its files are removed by their Node, which may be away: the
+            // thread says so until it is confirmed.
+            let mut sessions = pot.session_id.iter().chain(&past_sessions).peekable();
+            if sessions.peek().is_some() {
+                let thread = super::threads::direct(&tx, owner, pot_id)?.id;
+                for session in sessions {
+                    super::cleanup::queue(&tx, owner, session, Some(&thread))?;
+                }
+            }
             // What outlives the pot keeps its name.
             tx.execute(
                 "UPDATE messages SET author_name=?2 WHERE author_kind='pot' AND author_id=?1",
@@ -495,6 +504,7 @@ pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
     let threads = conn.execute(
         "DELETE FROM threads
          WHERE ((kind='direct' AND pot_a IS NULL) OR (kind='pot_dm' AND (pot_a IS NULL OR pot_b IS NULL)))
+           AND NOT EXISTS(SELECT 1 FROM pot_session_cleanups c WHERE c.thread_id=threads.id)
            AND updated_at < ?1 - 86400000 * COALESCE(
              (SELECT activity_retention_days FROM pot_settings s WHERE s.owner_user=threads.owner_user), 90)",
         [now],

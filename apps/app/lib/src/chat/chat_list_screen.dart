@@ -346,7 +346,9 @@ class ChatEntryRow extends ConsumerWidget {
     final last = entry.thread?.lastMessage;
     final attention = entry.needsYou > 0;
     String? preview;
-    if (last != null && last.firstLine.isNotEmpty) {
+    if (entry is CleanupChat) {
+      preview = l10n.chatCleanupPending;
+    } else if (last != null && last.firstLine.isNotEmpty) {
       final author = switch (last.authorKind) {
         'user' => l10n.chatAuthorYou,
         _ => list.authorName(last),
@@ -370,6 +372,11 @@ class ChatEntryRow extends ConsumerWidget {
       GroupChat(:final thread, :final members) => (
         GroupThreadAvatar.of(thread, members: members),
         l10n.groupMemberCount(members.length + 1),
+      ),
+      CleanupChat(:final thread) => (
+        // As the deleted pot's conversation draws it.
+        Avatar(name: thread.name, color: thread.avatarColor ?? 1),
+        l10n.chatDeletedPot,
       ),
     };
     return ChatRow(

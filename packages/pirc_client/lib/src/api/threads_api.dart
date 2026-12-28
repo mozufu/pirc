@@ -64,6 +64,7 @@ class PotThread {
     this.unread = 0,
     this.lastMessage,
     this.deletedPotAppearance,
+    this.cleanupPending = false,
   });
 
   factory PotThread.fromJson(Object? json) => PotThread(
@@ -87,6 +88,7 @@ class PotThread {
     deletedPotAppearance: PotAppearance.fromJson(
       field(json, 'deletedPotAppearance'),
     ),
+    cleanupPending: field(json, 'cleanupPending') == true,
   );
 
   final String id;
@@ -123,6 +125,10 @@ class PotThread {
   /// or a solid colour, or the default creature when it had a picture), for
   /// the row. Null while the pot exists: its look is the pot's own.
   final PotAppearance? deletedPotAppearance;
+
+  /// A deleted pot's direct thread while its files are still on their host,
+  /// which has not confirmed their removal.
+  final bool cleanupPending;
 
   bool get isDirect => kind == 'direct';
   bool get isGroup => kind == 'group';

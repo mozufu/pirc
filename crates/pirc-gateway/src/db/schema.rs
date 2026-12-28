@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1144;
+pub const SCHEMA_VERSION: i64 = 1145;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -109,6 +109,10 @@ pub(super) const USAGE_ESTIMATED: &str = include_str!("../usage/estimated.sql");
 /// (pots/handover_receiver_name.sql).
 pub(super) const USAGE_ESTIMATED_SCHEMA_VERSION: i64 = 1143;
 pub(super) const HANDOVER_RECEIVER_NAME: &str = include_str!("../pots/handover_receiver_name.sql");
+/// Schema 1144, without the removals still to be confirmed
+/// (pots/session_cleanups.sql).
+pub(super) const HANDOVER_RECEIVER_NAME_SCHEMA_VERSION: i64 = 1144;
+pub(super) const SESSION_CLEANUPS: &str = include_str!("../pots/session_cleanups.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -166,6 +170,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         INTERACTION_ANSWERS,
         USAGE_ESTIMATED,
         HANDOVER_RECEIVER_NAME,
+        SESSION_CLEANUPS,
     ],
     steps: &[
         Step {
@@ -259,6 +264,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: USAGE_ESTIMATED_SCHEMA_VERSION,
             sql: HANDOVER_RECEIVER_NAME,
+        },
+        Step {
+            from: HANDOVER_RECEIVER_NAME_SCHEMA_VERSION,
+            sql: SESSION_CLEANUPS,
         },
     ],
 };

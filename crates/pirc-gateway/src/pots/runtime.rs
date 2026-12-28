@@ -1478,6 +1478,7 @@ pub fn start(app: &AppState) {
                         .emit();
                 }
             }
+            super::cleanup::retry(&app).await;
             tokio::time::sleep(SWEEP).await;
         }
     });

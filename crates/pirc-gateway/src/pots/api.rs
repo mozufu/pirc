@@ -985,14 +985,14 @@ async fn retire_pot(
     Ok(axum::Json(retired.result))
 }
 
-/// A deleted pot's session goes too; a node that cannot be reached leaves it
-/// marked as being deleted.
+/// A deleted pot's session goes too; while its Node cannot be reached it stays
+/// recorded ([`super::cleanup`]) and is asked for again.
 pub(super) async fn delete_pot_session(app: &AppState, owner: &str, session_id: &str) {
     let session = match app.db.lock().get_session(session_id) {
         Ok(session) => session,
         Err(_) => return,
     };
-    if let Err(error) = app.db.lock().begin_session_deletion(session_id, owner) {
+    if let Err(error) = super::cleanup::queue(&app.db.lock(), owner, session_id, None) {
         crate::log::warn_event(
             "pot_session_delete_failed",
             format!("pot session {session_id} was not deleted"),
@@ -1002,48 +1002,57 @@ pub(super) async fn delete_pot_session(app: &AppState, owner: &str, session_id: 
         .emit();
         return;
     }
-    let (Some(node), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
-        return;
-    };
-    let deleted = crate::dispatch::node_request(
-        app,
-        node,
-        owner,
-        pirc_protocol::HttpMethod::Delete,
-        format!(
-            "/api/sessions/{}",
-            crate::routes::urlencoding_component(remote)
-        ),
-        None,
-    )
-    .await;
-    if deleted.is_err() {
-        crate::log::warn_event(
-            "pot_session_delete_failed",
-            format!("pot session {session_id} was not deleted on its node"),
-        )
-        .id("session", session_id)
-        .id("node", node)
-        .code("node_request_failed")
-        .emit();
-        return;
+    // A session no Node made has no files to remove.
+    if let (Some(node), Some(remote)) = (&session.node_id, &session.pi_session_id) {
+        let answer = app
+            .nodes
+            .request(
+                node,
+                pirc_protocol::NodeHttpRequest {
+                    method: pirc_protocol::HttpMethod::Delete,
+                    url: format!(
+                        "/api/sessions/{}",
+                        crate::routes::urlencoding_component(remote)
+                    ),
+                    user: owner.to_owned(),
+                    payload: None,
+                    body_base64: None,
+                    content_type: None,
+                },
+            )
+            .await;
+        // Removed now, or the Node has no such session.
+        if !answer.is_ok_and(|answer| answer.status < 400 || answer.status == 404) {
+            crate::log::warn_event(
+                "pot_session_delete_failed",
+                format!("pot session {session_id} was not deleted on its node"),
+            )
+            .id("session", session_id)
+            .id("node", node)
+            .code("node_request_failed")
+            .emit();
+            return;
+        }
     }
-    let conn = app.db.lock();
-    let finished = crate::db::atomic(&conn, |conn| {
-        app.forget_session_memory(conn, owner, session_id)?;
-        conn.finish_session_deletion(session_id)
-    });
-    if let Err(error) = finished {
-        crate::log::warn_event(
-            "pot_session_delete_failed",
-            format!("pot session {session_id} was not deleted"),
-        )
-        .id("session", session_id)
-        .code(error.code)
-        .emit();
+    {
+        let conn = app.db.lock();
+        let finished = crate::db::atomic(&conn, |conn| {
+            app.forget_session_memory(conn, owner, session_id)?;
+            conn.finish_session_deletion(session_id)
+        });
+        if let Err(error) = finished {
+            crate::log::warn_event(
+                "pot_session_delete_failed",
+                format!("pot session {session_id} was not deleted"),
+            )
+            .id("session", session_id)
+            .code(error.code)
+            .emit();
+        }
     }
     app.events.forget(session_id);
     app.sessions_changed(Some(owner));
+    app.threads_changed(owner);
 }
 
 async fn read_causal_root(

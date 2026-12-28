@@ -130,6 +130,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potUnavailable => '無法工作';
 
   @override
+  String get chatDeletedPot => '已刪除';
+
+  @override
+  String get chatCleanupPending => '等主機清理中';
+
+  @override
   String get chatNewPot => '新增 pots';
 
   @override

@@ -756,6 +756,23 @@ class HandoverFixture extends PotProfileFixture {
     };
   }
 
+  /// Adds the thread of a deleted pot whose host has not cleaned up.
+  Map<String, Object?> addCleanupThread() {
+    final gone = <String, Object?>{
+      'id': 't-gone',
+      'kind': 'direct',
+      'name': 'Scribe',
+      'pots': <Object?>[],
+      'lastSeq': 0,
+      'updatedAt': at(10, 30),
+      'revision': 1,
+      'unread': 0,
+      'cleanupPending': true,
+    };
+    threads.add(gone);
+    return gone;
+  }
+
   List<Map<String, Object?>> held = [
     {
       'kind': 'responsibility',

@@ -39,6 +39,8 @@
   "potPaused": "已暫停",
   "potWorking": "工作中",
   "potUnavailable": "無法工作",
+  "chatDeletedPot": "已刪除",
+  "chatCleanupPending": "等主機清理中",
   "chatNewPot": "新增 pots",
   "chatNewGroup": "建立群組",
   "newSheetTitle": "新增",

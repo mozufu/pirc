@@ -332,6 +332,18 @@ abstract class AppLocalizations {
   /// **'Unavailable'**
   String get potUnavailable;
 
+  /// No description provided for @chatDeletedPot.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get chatDeletedPot;
+
+  /// No description provided for @chatCleanupPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the host to clean up'**
+  String get chatCleanupPending;
+
   /// No description provided for @chatNewPot.
   ///
   /// In en, this message translates to:

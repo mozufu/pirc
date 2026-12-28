@@ -715,6 +715,38 @@ void main() {
       expect(find.byType(TextField), findsNothing);
     });
 
+    appTest('a deleted pot keeps a row while its host has not cleaned up', (
+      tester,
+    ) async {
+      final fixture = HandoverFixture();
+      final gone = fixture.addCleanupThread();
+      final (gateway, container) = await _pump(
+        tester,
+        fixture,
+        location: '/chat',
+      );
+      gateway.json['GET /api/threads/t-gone'] = (_) => {'thread': gone};
+      gateway.json['GET /api/threads/t-gone/messages'] = (_) => {
+        'messages': <Object?>[],
+      };
+      gateway.json['POST /api/threads/t-gone/read'] = (_) =>
+          <String, Object?>{};
+      expect(_chatRow('Scribe'), findsOne);
+      expect(find.text('Waiting for the host to clean up'), findsOne);
+
+      // It opens read-only.
+      await _tap(tester, _chatRow('Scribe'));
+      expect(_location(container).queryParameters, {'open': 't-gone'});
+      expect(find.byKey(const ValueKey('thread-read-only')), findsOneWidget);
+
+      // The host confirmed: the row goes.
+      container.read(routerProvider).go('/chat');
+      fixture.threads.removeWhere((thread) => thread['id'] == 't-gone');
+      _hint(gateway, 'threads_changed');
+      await tester.pumpAndSettle();
+      expect(_chatRow('Scribe'), findsNothing);
+    });
+
     appTest('cancelling the typed name deletes nothing', (tester) async {
       final fixture = HandoverFixture();
       await _pump(tester, fixture, location: _retire);
@@ -906,6 +938,28 @@ void main() {
       container.read(themeModeProvider.notifier).select(mode);
       await tester.pumpAndSettle();
       return container;
+    }
+
+    // A deleted pot's row while its host has not cleaned up.
+    for (final width in [375.0, 1300.0]) {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        final name = '${width.toInt()}_${mode.name}';
+        testWidgets('chat cleanup $name', (tester) async {
+          await golden(
+            tester,
+            '/chat',
+            mode,
+            width: width,
+            height: goldenHeight(width),
+            fixture: HandoverFixture()..addCleanupThread(),
+          );
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile('goldens/chat_cleanup_$name.png'),
+          );
+          await disposeApp(tester);
+        }, tags: ['golden']);
+      }
     }
 
     // What cannot be left behind, and the consents that end.

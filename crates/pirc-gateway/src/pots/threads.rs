@@ -57,6 +57,10 @@ pub struct Thread {
     pub deleted_pot_appearance: Option<Appearance>,
     pub revision: i64,
     pub updated_at: i64,
+    /// A deleted pot's files are still on their Node, which has not confirmed
+    /// their removal.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cleanup_pending: bool,
 }
 
 /// The newest message of a thread, for its row.
@@ -160,6 +164,7 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
         deleted_pot_appearance: appearance::parse_retained(row.get(12)?),
         revision: row.get(11)?,
         updated_at: row.get(9)?,
+        cleanup_pending: row.get(13)?,
     })
 }
 
@@ -174,7 +179,10 @@ fn message_columns() -> String {
 
 fn thread_columns() -> String {
     format!(
-        "SELECT id,kind,name,avatar_color,host_pot_id,project_id,pot_a,pot_b,last_seq,updated_at,avatar_image,revision,{} FROM threads",
+        "SELECT id,kind,name,avatar_color,host_pot_id,project_id,pot_a,pot_b,last_seq,updated_at,avatar_image,revision,{},
+         EXISTS(SELECT 1 FROM pot_session_cleanups c JOIN session_deletions d ON d.session_id=c.session_id
+                WHERE c.thread_id=threads.id AND d.status='deleting')
+         FROM threads",
         appearance::retained_json("direct_thread_id", "threads.id")
     )
 }

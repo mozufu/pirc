@@ -290,7 +290,9 @@ suspended; a suspended root waking nothing until the user resumes it.
   a new host before its host goes; only a work can be given to the user, the rest given
   to the user ends. The claim on an observed event moves with its work, and an archived
   pot is not woken. A card whose receiver was deleted is refused, and the record keeps
-  the receiver's name.
+  the receiver's name. A pot can be deleted while its host is away: the removal of its
+  sessions is kept and done when the host returns, and its conversation's row says so
+  until the host confirms (P86).
 - **Retention after delete**: activity rows and thread messages keep a snapshot of the
   pot's name and avatar until the activity retention period expires.
 

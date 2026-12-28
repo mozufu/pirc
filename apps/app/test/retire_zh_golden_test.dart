@@ -44,4 +44,26 @@ void main() {
     );
     await disposeApp(tester);
   }, tags: ['golden']);
+
+  testWidgets('chat cleanup zh 375 light', (tester) async {
+    await tester.runAsync(() => loadGoldenFonts(textFont: cjkGoldenFont));
+    const locale = Locale('zh', 'TW');
+    tester.platformDispatcher.localesTestValue = const [locale];
+    tester.platformDispatcher.localeTestValue = locale;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await pumpApp(
+      tester,
+      gateway: (HandoverFixture()..addCleanupThread()).install(),
+      width: 375,
+      height: goldenHeight(375),
+      location: '/chat',
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      reduceMotion: true,
+    );
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/chat_cleanup_zh_375_light.png'),
+    );
+    await disposeApp(tester);
+  }, tags: ['golden']);
 }

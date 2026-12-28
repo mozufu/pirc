@@ -3273,6 +3273,59 @@ mod runtime {
         assert_eq!(answered, 1);
     }
 
+    /// A pot deleted while its chat node is away: the removal is recorded,
+    /// shown on its thread, and done once the node is back.
+    #[tokio::test]
+    async fn a_session_of_a_pot_deleted_while_its_node_is_away_is_removed_later() {
+        let (app, _dir, fake, pot) = setup();
+        let thread = crate::pots::threads::direct(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .id;
+        say_to_thread(&app, &thread, false);
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let session = super::super::store::read(&app.db.lock(), "alice", &pot)
+            .unwrap()
+            .session_id
+            .unwrap();
+        app.nodes.drop_test_node("chat");
+        delete(&app.db, &pot);
+        super::super::api::delete_pot_session(&app, "alice", &session).await;
+        let pending = || {
+            crate::pots::threads::get(&app.db.lock(), "alice", &thread)
+                .unwrap()
+                .cleanup_pending
+        };
+        let removals = || {
+            fake.requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.method == HttpMethod::Delete)
+                .count()
+        };
+        assert!(pending());
+        // Retention keeps the thread while there is something left to remove.
+        let later = now_ms() + 91 * 86_400_000;
+        assert_eq!(
+            super::super::retire::sweep(&app.db.lock(), later).unwrap(),
+            0
+        );
+        super::super::cleanup::retry(&app).await;
+        assert!(pending());
+        assert_eq!(removals(), 0);
+
+        let handler = fake.clone();
+        app.nodes.set_test_node(chat_node(), move |request| {
+            handler.requests.lock().unwrap().push(request.clone());
+            Ok(respond(&handler, &request))
+        });
+        super::super::cleanup::retry(&app).await;
+        assert!(!pending());
+        assert_eq!(removals(), 1);
+        super::super::cleanup::retry(&app).await;
+        assert_eq!(removals(), 1);
+    }
+
     /// A pot deleted while its first session is made leaves no session.
     #[tokio::test]
     async fn a_session_made_for_a_pot_deleted_meanwhile_is_removed() {

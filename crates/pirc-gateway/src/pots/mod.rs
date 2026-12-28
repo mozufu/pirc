@@ -7,6 +7,7 @@ pub mod approvals;
 pub mod autonomy;
 pub mod browser_profiles;
 pub mod budget;
+pub mod cleanup;
 pub mod combination;
 pub mod command_domains;
 pub mod consents;

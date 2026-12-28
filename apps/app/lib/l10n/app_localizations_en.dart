@@ -131,6 +131,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potUnavailable => 'Unavailable';
 
   @override
+  String get chatDeletedPot => 'Deleted';
+
+  @override
+  String get chatCleanupPending => 'Waiting for the host to clean up';
+
+  @override
   String get chatNewPot => 'New pot';
 
   @override

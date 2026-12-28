@@ -54,10 +54,12 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
     assert_eq!(
         added,
         [
+            "pot_session_cleanups_thread",
             "gateway_interaction_answers",
             "pot_command_domains",
             "pot_handovers",
-            "usage_events"
+            "pot_session_cleanups",
+            "usage_events",
         ]
     );
     let kept: (i64, i64, i64, i64) = conn
