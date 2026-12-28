@@ -843,8 +843,10 @@ pub struct NotedBy {
     pub note: String,
     pub evidence: Vec<String>,
     pub created_at: i64,
-    /// The noting pot's effective trust when it wrote the note.
-    pub trust: super::trust::Trust,
+    /// The noting pot's effective trust when it wrote the note; absent once
+    /// the pot is deleted and its note with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<super::trust::Trust>,
 }
 
 fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notification> {
@@ -876,11 +878,15 @@ fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notificati
                         note: r.get(2)?,
                         evidence: serde_json::from_str(&evidence).unwrap_or_default(),
                         created_at: r.get(4)?,
-                        trust: super::trust::stored(r.get(5)?),
+                        trust: Some(super::trust::stored(r.get(5)?)),
                     })
                 },
             )
             .optional()?;
+        let found = match found {
+            Some(found) => Some(found),
+            None => deleted_noter(conn, &id, &observation)?,
+        };
         observations.extend(found);
     }
     let session_id = if source_kind == "schedule_run" {
@@ -907,6 +913,44 @@ fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notificati
         created_at,
         updated_at,
     })
+}
+
+/// Keep the name of a pot in the notifications that show its notes, before
+/// the pot is deleted. The notes themselves go with it.
+pub(super) fn keep_noter_name(conn: &Connection, pot_id: &str, name: &str) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE obs_notifications SET deleted_noters_json=json_patch(
+             COALESCE(deleted_noters_json,'{}'),
+             (SELECT json_group_object(o.id, json_object('potId',o.pot_id,'name',?2))
+              FROM json_each(obs_notifications.observation_ids_json) j
+              JOIN obs_observations o ON o.id=j.value WHERE o.pot_id=?1))
+         WHERE EXISTS(SELECT 1 FROM json_each(obs_notifications.observation_ids_json) j
+             JOIN obs_observations o ON o.id=j.value WHERE o.pot_id=?1)",
+        params![pot_id, name],
+    )?;
+    Ok(())
+}
+
+/// A deleted pot that had noted this: its name, without a note.
+fn deleted_noter(conn: &Connection, id: &str, observation: &str) -> ApiResult<Option<NotedBy>> {
+    Ok(conn
+        .query_row(
+            "SELECT json_extract(k.value,'$.potId'), json_extract(k.value,'$.name')
+             FROM obs_notifications n, json_each(n.deleted_noters_json) k
+             WHERE n.id=?1 AND k.key=?2",
+            params![id, observation],
+            |r| {
+                Ok(NotedBy {
+                    pot_id: r.get(0)?,
+                    pot_name: r.get(1)?,
+                    note: String::new(),
+                    evidence: Vec::new(),
+                    created_at: 0,
+                    trust: None,
+                })
+            },
+        )
+        .optional()?)
 }
 
 const NOTIFICATION: &str =

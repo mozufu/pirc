@@ -113,6 +113,9 @@ pub(super) const HANDOVER_RECEIVER_NAME: &str = include_str!("../pots/handover_r
 /// (pots/session_cleanups.sql).
 pub(super) const HANDOVER_RECEIVER_NAME_SCHEMA_VERSION: i64 = 1144;
 pub(super) const SESSION_CLEANUPS: &str = include_str!("../pots/session_cleanups.sql");
+/// Schema 1144, without the names of deleted noting pots (pots/deleted_noters.sql).
+pub(super) const SESSION_CLEANUPS_SCHEMA_VERSION: i64 = 1144;
+pub(super) const DELETED_NOTERS: &str = include_str!("../pots/deleted_noters.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -171,6 +174,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         USAGE_ESTIMATED,
         HANDOVER_RECEIVER_NAME,
         SESSION_CLEANUPS,
+        DELETED_NOTERS,
     ],
     steps: &[
         Step {
@@ -268,6 +272,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: HANDOVER_RECEIVER_NAME_SCHEMA_VERSION,
             sql: SESSION_CLEANUPS,
+        },
+        Step {
+            from: SESSION_CLEANUPS_SCHEMA_VERSION,
+            sql: DELETED_NOTERS,
         },
     ],
 };

@@ -453,6 +453,8 @@ pub fn retire(
                 "UPDATE pot_handovers SET to_name=?2 WHERE to_pot_id=?1",
                 params![pot_id, name],
             )?;
+            // A notification it wrote in keeps its name, not its note.
+            super::observe::keep_noter_name(&tx, pot_id, &name)?;
             // The history keeps its look (a picture as the default creature)
             // beside its name; the pictures go with the pot.
             super::appearance::retain(&tx, owner, pot_id)?;

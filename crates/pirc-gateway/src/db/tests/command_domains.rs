@@ -56,6 +56,7 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
         [
             "pot_session_cleanups_thread",
             "gateway_interaction_answers",
+            "obs_notifications",
             "pot_command_domains",
             "pot_handovers",
             "pot_session_cleanups",

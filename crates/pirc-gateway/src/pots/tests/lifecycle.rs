@@ -517,3 +517,58 @@ fn a_message_to_a_deleted_pot_is_refused() {
         0
     );
 }
+
+/// The names on the open notices, one list for each notice.
+fn noted_names(conn: &Connection) -> Vec<Vec<String>> {
+    observe::notifications(conn, "alice", Some("open"))
+        .unwrap()
+        .into_iter()
+        .map(|n| n.observations.into_iter().map(|o| o.pot_name).collect())
+        .collect()
+}
+
+#[test]
+fn a_notice_keeps_the_names_of_deleted_pots_without_their_notes() {
+    let (db, pot, sessions) = observing(1);
+    let mut conn = db.lock();
+    let helper = create(&mut conn, "alice", input("Helper")).unwrap().id;
+    finish_runs(&conn, &sessions);
+    let event: String = conn
+        .query_row("SELECT id FROM obs_events", [], |r| r.get(0))
+        .unwrap();
+    for noter in [&pot, &helper] {
+        observe::note(
+            &conn,
+            "alice",
+            noter,
+            observe::Note {
+                event_id: event.clone(),
+                note: "Build broke".into(),
+                evidence: vec!["run 4".into()],
+                notify: true,
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(noted_names(&conn), [["Tester", "Helper"]]);
+
+    retired(&mut conn, &pot, Mode::Delete, json!([])).unwrap();
+    assert_eq!(noted_names(&conn), [["Tester", "Helper"]]);
+    let notice = &observe::notifications(&conn, "alice", Some("open")).unwrap()[0];
+    let (gone, kept) = (&notice.observations[0], &notice.observations[1]);
+    assert_eq!(gone.pot_id, pot);
+    assert!(gone.note.is_empty() && gone.evidence.is_empty(), "{gone:?}");
+    assert_eq!(kept.note, "Build broke");
+
+    // Still unread with no pot left, and no note text stays behind.
+    retired(&mut conn, &helper, Mode::Delete, json!([])).unwrap();
+    assert_eq!(noted_names(&conn), [["Tester", "Helper"]]);
+    let stored: String = conn
+        .query_row(
+            "SELECT deleted_noters_json FROM obs_notifications",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!stored.contains("Build broke") && !stored.contains("run 4"));
+}

@@ -68,7 +68,7 @@ not JSON blobs. Names are indicative.
 | `pot_settings`           | owner-wide: `cap_money_month_micros`, `cap_tokens_day`, `on_exhausted` (`pause_all`/`ask`), `activity_retention_days`, loop-guard thresholds                                                                                             |
 | `obs_events` (L0)        | `id`, `owner_user`, `source_kind`, `source_ref`, `condition_key`, `occurrence_key`, `source_revision`; unique on (owner, source, condition, occurrence); no content                                                                      |
 | `obs_observations` (L1)  | `id`, `pot_id`, `event_id`, `note`, `evidence_refs`, `created_at`; unique on (pot, event)                                                                                                                                                |
-| `obs_notifications` (L2) | `id`, `owner_user`, `event_id`, `issuer_pot_id` (lead or null for merged), `observation_ids`, `state`; unique on (owner, event)                                                                                                          |
+| `obs_notifications` (L2) | `id`, `owner_user`, `event_id`, `issuer_pot_id` (lead or null for merged), `observation_ids`, `deleted_noters` (names only), `state`; unique on (owner, event)                                                                           |
 | `obs_dispatches` (L3)    | `id`, `owner_user`, `event_id`, `purpose_key` (target session/workspace + action class + event), `pot_id`, `state`; at most one active per purpose                                                                                       |
 
 Limits are columns with defaults. A new pot has both of its budget limits; either

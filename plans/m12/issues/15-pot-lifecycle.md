@@ -1,6 +1,6 @@
 # 15 Pausing, archiving, handing over and deleting leave nothing behind
 
-Status: needs-info
+Status: resolved
 
 Blocked by: 11
 
@@ -120,11 +120,10 @@ does not count; the notice keeps the name.
    only), survives a restart and is retried when the host connects. The pot's row says it
    waits for the host. A host taken out of `PIRC_NODE_TOKENS` ends the wait without the
    removal being recorded as done.
-7. Partly done. A deleted conversation or folder is shown as deleted and no longer blocks
-   saving, and deleted work does not count. **Not done: a notice of a deleted pot still
-   loses its name.** The name and note go with the pot's rows, so keeping them needs a
-   further additive column (`obs_notifications.kept_notes_json`), which awaits the
-   owner's approval.
+7. Done. A deleted conversation or folder is shown as deleted and no longer blocks
+   saving, and deleted work does not count. A notice keeps the names of deleted pots
+   without their notes (column `obs_notifications.deleted_noters_json`; the retained
+   looks of deleted pots hold no name and no link to a notice).
 8. Done. A message to a deleted pot is refused and not stored.
 
 Owner checks, on real devices: delete a pot while its host is off, then start the host

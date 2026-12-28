@@ -111,6 +111,25 @@ int? _activityBadge(WidgetTester tester) => tester
     .badge;
 
 void main() {
+  appTest('an unread notice of a deleted pot still shows its name', (
+    tester,
+  ) async {
+    final fixture = ActivityFixture();
+    fixture.notifications.insert(0, {
+      ..._noticeJson('gone', ''),
+      'issuerPotId': null,
+      'observations': [
+        {'potId': 'p-deleted', 'potName': 'Retired tester'},
+      ],
+    });
+    await _pump(tester, fixture, height: 1600);
+    final row = find.byKey(const ValueKey('notice-gone'));
+    expect(
+      find.descendant(of: row, matching: find.text('Retired tester')),
+      findsOneWidget,
+    );
+  });
+
   appTest('rows are newest first by day with who → target and the tag', (
     tester,
   ) async {
