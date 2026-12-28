@@ -1,6 +1,6 @@
 # 39 Everything can be used with a screen reader and large text
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -47,3 +47,25 @@ from about 1.8.
 **Want.** 44 or more to touch; the look may stay.
 
 **Done when.** A test measures them.
+
+## Comments
+
+1. A recipient, Restore and the work models of a pot answer a screen reader and tell
+   their state.
+2. The chosen answer is read as checked. A day of the month is read with its date and
+   the number of its events, and the chosen day as selected.
+3. The coordination bar folds to one line from 1.5. A top bar with a second line
+   grows with the text, a profile chip grows with its label, and the month grid fits
+   both digits and the weekday names. List rows already grew; their one-line previews
+   still end in an ellipsis.
+4. Filter chips are touched over a strip 44 high and the view switch also beside its
+   track; both look and sit as before. A group recipient looks as before, but its
+   row is now 44 high: the composer is 7 higher while recipients show, 14 on a short
+   window.
+
+Not done, not named by the ticket: the labels of the buttons on a pot's profile
+("Message", "Pause") end in an ellipsis at double size, and a long month heading in
+the calendar wraps inside the word.
+
+Owner checks: a real screen reader (TalkBack, VoiceOver) on the items of 1 and 2,
+and double size on a small phone.
