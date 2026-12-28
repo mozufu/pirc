@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::{Db, ModeId};
+use crate::store::{Db, ModeId, UploadKind};
 
 fn setup(db: &Connection) {
     db.add_workspace(
@@ -1022,5 +1022,71 @@ async fn raw_transport_preserves_json_mime_and_rejects_ambiguous_metadata() {
     assert_eq!(retry.body.unwrap()["creationAttachment"], receipt);
     assert_eq!(count(&node.db.lock(), "uploads"), 1);
     assert_eq!(count(&node.db.lock(), "commands"), 0);
+    node.close().await;
+}
+
+/// Files sent after the first message go with their conversation, unless
+/// another conversation used them too.
+#[tokio::test]
+async fn deletion_removes_later_uploads_only_this_conversation_used() {
+    let (_dir, node, session) = node().await;
+    let stored = |id: &str, byte: char| {
+        let storage_name = format!("{}.bin", byte.to_string().repeat(48));
+        fs::write(node.config.uploads_dir.join(&storage_name), "test").unwrap();
+        let upload = UploadRow {
+            id: id.into(),
+            owner_user: "test-user".into(),
+            mime_type: "text/plain".into(),
+            byte_size: 4,
+            storage_name: storage_name.clone(),
+            sha256: sha256_hex(b"test"),
+            kind: UploadKind::File,
+            filename: None,
+            workspace_id: Some("repo".into()),
+            session_id: Some(session.clone()),
+        };
+        node.db.lock().create_upload(&upload).unwrap();
+        node.config.uploads_dir.join(storage_name)
+    };
+    let own = stored("upload-own", 'a');
+    let shared = stored("upload-shared", 'b');
+    let other = {
+        let db = node.db.lock();
+        let other = db
+            .create_session("repo", "/elsewhere/other", "test-user")
+            .unwrap()
+            .id;
+        for (command, chat) in [("c1", &session), ("c2", &other)] {
+            let ids = if command == "c1" {
+                json!(["upload-own", "upload-shared"])
+            } else {
+                json!(["upload-shared"])
+            };
+            db.receive_command(
+                command,
+                chat,
+                command,
+                &json!({ "type": "prompt", "message": "see", "uploadIds": ids }),
+            )
+            .unwrap();
+        }
+        other
+    };
+    let delete = |session: &str| {
+        node.db
+            .lock()
+            .begin_session_deletion(session, "test-user")
+            .unwrap();
+        remove_session_files(&node, session).unwrap();
+        node.db.lock().finish_session_deletion(session).unwrap();
+    };
+    delete(&session);
+    assert!(!own.exists());
+    assert!(shared.exists());
+    assert!(node.db.lock().get_upload("upload-shared").is_ok());
+    // The last conversation that used it takes it along.
+    delete(&other);
+    assert!(!shared.exists());
+    assert_eq!(count(&node.db.lock(), "uploads"), 0);
     node.close().await;
 }

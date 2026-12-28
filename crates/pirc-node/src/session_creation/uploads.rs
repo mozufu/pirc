@@ -461,6 +461,34 @@ pub(crate) async fn status(node: Node, request: Request) -> ApiResult<Response> 
     .await
     .map_err(|_| ApiError::internal())?
 }
+/// Removes a stored upload's bytes and its part file; what is not a plain
+/// file is refused.
+fn remove_stored(root: &Path, storage_name: &str) -> ApiResult<()> {
+    for name in [storage_name, &format!("{storage_name}.part")] {
+        let path = root.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() => fs::remove_file(path).map_err(|_| storage_error())?,
+            Ok(_) => return Err(storage_error()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(storage_error()),
+        }
+    }
+    Ok(())
+}
+/// Uploads only this conversation used: its own, or ones it sent whose
+/// conversation is already deleted; in both cases no other conversation has
+/// a message with them.
+const ONLY_HERE: &str = "
+WITH used(upload_id, session_id) AS (
+ SELECT j.value, c.session_id FROM commands c, json_each(c.payload_json,'$.uploadIds') j
+ UNION
+ SELECT j.value, q.session_id FROM queued_messages q, json_each(q.upload_ids) j
+)
+SELECT u.id, u.storage_name FROM uploads u
+WHERE (u.session_id=?1
+   OR (u.id IN (SELECT upload_id FROM used WHERE session_id=?1)
+       AND u.session_id IN (SELECT session_id FROM session_deletions WHERE status='deleted')))
+  AND NOT EXISTS(SELECT 1 FROM used WHERE upload_id=u.id AND session_id!=?1)";
 /// The deletion fence is committed before this is called. Includes reserved
 /// files absent from the ordinary upload table, and leaves identity tombstones.
 pub(crate) fn remove_session_files(node: &Node, session: &str) -> ApiResult<()> {
@@ -487,20 +515,7 @@ pub(crate) fn remove_session_files(node: &Node, session: &str) -> ApiResult<()> 
             {
                 return Err(storage_error());
             }
-            for name in [
-                &upload.storage_name,
-                &format!("{}.part", upload.storage_name),
-            ] {
-                let path = root.join(name);
-                match fs::symlink_metadata(&path) {
-                    Ok(meta) if meta.is_file() => {
-                        fs::remove_file(path).map_err(|_| storage_error())?
-                    }
-                    Ok(_) => return Err(storage_error()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(_) => return Err(storage_error()),
-                }
-            }
+            remove_stored(&root, &upload.storage_name)?;
             tx.execute(
                 "DELETE FROM uploads WHERE id=?1 AND session_id=?2",
                 params![upload.id, session],
@@ -513,6 +528,26 @@ pub(crate) fn remove_session_files(node: &Node, session: &str) -> ApiResult<()> 
             "UPDATE creation_uploads SET upload_json=NULL,state='deleted' WHERE session_id=?1",
             [session],
         )?;
+    }
+    // Files sent after the first message.
+    let later = tx
+        .prepare(ONLY_HERE)?
+        .query_map([session], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !later.is_empty() {
+        let root = root(&node.config.uploads_dir)?;
+        for (id, storage_name) in later {
+            if !crate::app::storage_name(&storage_name) {
+                return Err(storage_error());
+            }
+            remove_stored(&root, &storage_name)?;
+            tx.execute("DELETE FROM uploads WHERE id=?1", [id])?;
+        }
+        File::open(root)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| storage_error())?;
     }
     tx.commit()?;
     Ok(())
