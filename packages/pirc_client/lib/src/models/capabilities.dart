@@ -128,6 +128,18 @@ class Capabilities {
     return transcriptRecovery.usable && version != null && version >= 1;
   }
 
+  /// `keepalive=1` on an event socket: the Gateway then sends a frame at least
+  /// every 30 seconds, so a connection with none is dead
+  /// (`features.socketKeepalive`).
+  Feature get socketKeepalive => features['socketKeepalive'] ?? const Feature();
+
+  /// Whether the Gateway sends those frames. A missing, below 1 or malformed
+  /// version counts as no.
+  bool get sendsKeepalives {
+    final version = socketKeepalive.version;
+    return socketKeepalive.usable && version != null && version >= 1;
+  }
+
   /// `remove_queued`, and the messages a session reports as not sent.
   Feature get queueActions => features['queueActions'] ?? const Feature();
 

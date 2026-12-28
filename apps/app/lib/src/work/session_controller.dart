@@ -305,6 +305,7 @@ class SessionController extends Notifier<SessionView> {
       transport: connection.transport,
       sessionId: sessionId,
       cursor: snapshot.watermark,
+      silenceTimeout: silenceTimeoutFor(connection.capabilities),
     );
     _stream = stream;
     _signals = stream.signals.listen((signal) {

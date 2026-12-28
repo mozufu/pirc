@@ -89,6 +89,10 @@ Map<String, Object?> capabilitiesJson({
   /// Usage is asked for in the device's offset (`features.usageZoneOffset`).
   bool usageZoneOffset = false,
 
+  /// The Gateway sends keepalives on its event sockets
+  /// (`features.socketKeepalive`, version 1).
+  bool socketKeepalive = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -119,6 +123,8 @@ Map<String, Object?> capabilitiesJson({
       'pendingProposals': {'supported': true, 'enabled': true, 'version': 1},
     if (transcriptRecovery)
       'transcriptRecovery': {'supported': true, 'enabled': true, 'version': 1},
+    if (socketKeepalive)
+      'socketKeepalive': {'supported': true, 'enabled': true, 'version': 1},
     'environmentSwitching': {
       'supported': true,
       'enabled': environmentSwitching,

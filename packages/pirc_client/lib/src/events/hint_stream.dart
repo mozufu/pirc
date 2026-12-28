@@ -95,6 +95,7 @@ class HintStream {
     required this.kinds,
     this.connectTimeout = const Duration(seconds: 15),
     this.stableAfter = const Duration(seconds: 10),
+    this.silenceTimeout,
     DateTime Function()? now,
     Random? random,
   }) : _now = now ?? DateTime.now,
@@ -106,6 +107,12 @@ class HintStream {
   /// Subset of [hintKinds].
   final Set<String> kinds;
   final Duration connectTimeout;
+
+  /// Set for a Gateway that sends keepalives ([Capabilities.sendsKeepalives],
+  /// which the socket then asks for): after this long without any frame the
+  /// connection is dead and is replaced.
+  final Duration? silenceTimeout;
+  Timer? _silence;
 
   /// How long a socket must stay open before the backoff starts over.
   final Duration stableAfter;
@@ -132,7 +139,10 @@ class HintStream {
 
   Uri get target => Uri(
     path: '/api/hints',
-    queryParameters: {for (final kind in kinds) kind: '1'},
+    queryParameters: {
+      for (final kind in kinds) kind: '1',
+      if (silenceTimeout != null) 'keepalive': '1',
+    },
   );
 
   void start() {
@@ -160,6 +170,7 @@ class HintStream {
   void _drop() {
     _generation++;
     _timer?.cancel();
+    _silence?.cancel();
     unawaited(_subscription?.cancel());
     unawaited(_socket?.close(1000, 'Closed'));
     _subscription = null;
@@ -206,6 +217,7 @@ class HintStream {
     _restored();
     _openedAt = _now();
     _setState(EventConnectionState.connected);
+    _listenForSilence();
     _emit(const HintsReadAgain());
     _subscription = socket.messages.listen(
       _onFrame,
@@ -216,7 +228,26 @@ class HintStream {
     );
   }
 
+  /// (Re)starts the wait for the next frame.
+  void _listenForSilence() {
+    final limit = silenceTimeout;
+    if (limit == null) return;
+    _silence?.cancel();
+    _silence = Timer(limit, _onSilent);
+  }
+
+  /// The connection died without either side being told: a new one at once.
+  /// Closing the old socket is not waited for, as nothing may answer.
+  void _onSilent() {
+    _lost();
+    _drop();
+    _openedAt = null;
+    _attempts = 0;
+    unawaited(_open());
+  }
+
   void _onFrame(Object? frame) {
+    _listenForSilence();
     if (EventMessage.fromJson(frame) case HintMessage hint) {
       _emit(
         HintArrived(
@@ -229,6 +260,7 @@ class HintStream {
   }
 
   void _onClosed(int? code) {
+    _silence?.cancel();
     _subscription = null;
     _socket = null;
     final openedAt = _openedAt;

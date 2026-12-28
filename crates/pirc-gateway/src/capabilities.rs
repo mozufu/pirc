@@ -298,6 +298,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `keepalive=1` on a client socket makes the Gateway
+            // send `{"type":"keepalive"}` with each ping (sockets.rs).
+            "socketKeepalive": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // `/api/updates/plan` (plans/updates.md step 6a): enabled when the
             // Gateway is configured with an updater's control socket.
             "updatePlan": {

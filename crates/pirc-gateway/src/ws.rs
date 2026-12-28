@@ -21,6 +21,8 @@ pub struct Outbox {
     queue: mpsc::UnboundedSender<Outgoing>,
     buffered: AtomicUsize,
     open: AtomicBool,
+    /// The client asked for a frame of its own with each ping.
+    keepalive: AtomicBool,
     closed: Notify,
     cancel: Arc<Notify>,
     /// Asks the writer for a WebSocket ping.
@@ -41,6 +43,7 @@ impl Outbox {
             queue,
             buffered: AtomicUsize::new(0),
             open: AtomicBool::new(true),
+            keepalive: AtomicBool::new(false),
             closed: Notify::new(),
             cancel: cancel.clone(),
             ping: ping.clone(),
@@ -59,6 +62,7 @@ impl Outbox {
             queue,
             buffered: AtomicUsize::new(0),
             open: AtomicBool::new(true),
+            keepalive: AtomicBool::new(false),
             closed: Notify::new(),
             cancel: Arc::new(Notify::new()),
             ping: Arc::new(Notify::new()),
@@ -86,6 +90,12 @@ impl Outbox {
     /// The peer sent a message.
     pub(crate) fn note_heard(&self) {
         self.heard.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Send [`KEEPALIVE_FRAME`] with each ping from now on: a client cannot
+    /// see pings, so this is how it knows a quiet connection is alive.
+    pub fn enable_keepalive(&self) {
+        self.keepalive.store(true, Ordering::Release);
     }
 
     pub fn is_open(&self) -> bool {
@@ -180,6 +190,18 @@ async fn write<S>(
                 if !sent {
                     break;
                 }
+                if outbox
+                    .upgrade()
+                    .is_some_and(|outbox| outbox.keepalive.load(Ordering::Acquire))
+                {
+                    let sent = tokio::select! {
+                        sent = sink.send(Message::Text(KEEPALIVE_FRAME.into())) => Some(sent),
+                        () = cancel.notified() => None,
+                    };
+                    if !matches!(sent, Some(Ok(()))) {
+                        break;
+                    }
+                }
                 continue;
             }
         };
@@ -223,6 +245,9 @@ async fn write<S>(
 /// How often every socket is pinged: a connection that carries nothing else
 /// is otherwise closed by a proxy (nginx after 60 s).
 const PING_INTERVAL: Duration = Duration::from_secs(25);
+
+/// The frame a socket that asked for keepalives gets with each ping.
+const KEEPALIVE_FRAME: &str = r#"{"type":"keepalive"}"#;
 
 /// How long a closing socket waits for the peer's close frame.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);

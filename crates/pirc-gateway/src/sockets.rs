@@ -81,6 +81,17 @@ fn single<'a>(
     }
 }
 
+/// `keepalive=1` on any client socket asks for a frame on a quiet connection
+/// (`features.socketKeepalive`).
+fn keep_alive(outbox: &Outbox, uri: &Uri) {
+    if query_map(uri)
+        .get("keepalive")
+        .is_some_and(|values| matches!(values.as_slice(), [value] if value == "1"))
+    {
+        outbox.enable_keepalive();
+    }
+}
+
 // ---- /api/events ------------------------------------------------------------
 
 pub async fn events(
@@ -113,6 +124,7 @@ async fn run_events(
     socket: WebSocket,
 ) {
     let (outbox, mut stream) = Outbox::start(socket);
+    keep_alive(&outbox, &uri);
     let opened = open_events(&app, &peer, &headers, &uri, &outbox);
     if let Err(error) = &opened {
         outbox.close(close_code(error), &close_reason(&error.message));
@@ -515,6 +527,7 @@ async fn run_hints(
     socket: WebSocket,
 ) {
     let (outbox, mut stream) = Outbox::start(socket);
+    keep_alive(&outbox, &uri);
     let opened = open_hints(&app, &peer, &headers, &uri, &outbox);
     if let Err(error) = &opened {
         outbox.close(close_code(error), &close_reason(&error.message));
@@ -668,6 +681,7 @@ async fn relay(
     socket: WebSocket,
 ) {
     let (outbox, mut stream) = Outbox::start(socket);
+    keep_alive(&outbox, &uri);
     let browser = target.terminal_id.is_none();
     let relay = Arc::new(Relay {
         outbox: outbox.clone(),
@@ -881,6 +895,70 @@ mod tests {
             relay_verdict(true, BROWSER_SOCKET_BACKLOG_BYTES + 1, 10, max),
             Verdict::Skip
         );
+    }
+
+    mod keepalive {
+        use std::time::Duration;
+
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+
+        use crate::test_support::app_with_models;
+
+        /// The frames of the first two ping rounds of a quiet hint socket.
+        async fn frames(query: &str, count: usize) -> Vec<Message> {
+            let (app, _dir) = app_with_models(serde_json::json!({}));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let router = crate::app::router(app);
+            tokio::spawn(async move {
+                axum::serve(
+                    listener,
+                    router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await
+                .unwrap();
+            });
+            let mut request = format!("ws://{address}/api/hints?pots=1{query}")
+                .into_client_request()
+                .unwrap();
+            for (name, value) in [
+                ("x-pirc-user", "alice"),
+                ("x-pirc-client", "test/2"),
+                ("origin", "https://a.example"),
+                ("host", "a.example"),
+            ] {
+                request.headers_mut().insert(name, value.parse().unwrap());
+            }
+            let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            tokio::time::pause();
+            let start = tokio::time::Instant::now();
+            let mut frames = Vec::new();
+            while frames.len() < count {
+                frames.push(socket.next().await.unwrap().unwrap());
+            }
+            assert!(start.elapsed() <= Duration::from_secs(60), "{frames:?}");
+            frames
+        }
+
+        #[tokio::test]
+        async fn a_socket_that_asks_gets_a_frame_with_each_ping() {
+            let frames = frames("&keepalive=1", 4).await;
+            let keepalives = frames
+                .iter()
+                .filter(|frame| matches!(frame, Message::Text(text) if text.as_str() == r#"{"type":"keepalive"}"#))
+                .count();
+            assert_eq!(keepalives, 2, "{frames:?}");
+        }
+
+        #[tokio::test]
+        async fn a_socket_that_does_not_ask_only_gets_pings() {
+            let frames = frames("", 2).await;
+            assert!(
+                frames.iter().all(|frame| matches!(frame, Message::Ping(_))),
+                "{frames:?}"
+            );
+        }
     }
 
     mod node_link_credentials {

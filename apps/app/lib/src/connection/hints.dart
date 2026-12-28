@@ -74,6 +74,12 @@ int watchHint(Ref ref, String type, {String? threadId, String? sessionId}) {
   );
 }
 
+/// How long an event socket may be without any frame before it counts as
+/// dead; null for a Gateway that sends no keepalives, whose quiet sockets
+/// say nothing.
+Duration? silenceTimeoutFor(Capabilities capabilities) =>
+    capabilities.sendsKeepalives ? const Duration(seconds: 45) : null;
+
 /// Runs the `/api/hints` socket while the connection is online and reports
 /// its state.
 final hintsProvider = NotifierProvider<HintsController, EventConnectionState>(
@@ -98,6 +104,7 @@ class HintsController extends Notifier<EventConnectionState> {
       // Only the kinds this Gateway takes: an older one closes the socket on
       // a kind it does not know.
       kinds: connection.capabilities.hintKindsFor(appHintKinds),
+      silenceTimeout: silenceTimeoutFor(connection.capabilities),
     );
     _stream = stream;
     final subscription = stream.signals.listen(_onSignal);

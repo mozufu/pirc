@@ -66,6 +66,7 @@ class SessionEventStream {
     Cursor? cursor,
     this.hints = const {},
     this.connectTimeout = const Duration(seconds: 15),
+    this.silenceTimeout,
     Random? random,
   }) : _random = random ?? Random() {
     _cursor = cursor;
@@ -80,7 +81,13 @@ class SessionEventStream {
   /// A connect that takes longer is abandoned and retried: one started while
   /// offline could otherwise wait until the operating system gives up.
   final Duration connectTimeout;
+
+  /// Set for a Gateway that sends keepalives ([Capabilities.sendsKeepalives],
+  /// which the socket then asks for): after this long without any frame the
+  /// connection is dead and is replaced.
+  final Duration? silenceTimeout;
   final Random _random;
+  Timer? _silence;
 
   final _signals = StreamController<EventStreamSignal>.broadcast();
   Cursor? _cursor;
@@ -150,6 +157,7 @@ class SessionEventStream {
       if (_cursor != null) 'cursor': _cursor.toString(),
       // A running command's updates carry only what is new.
       'outputAppends': '1',
+      if (silenceTimeout != null) 'keepalive': '1',
       for (final hint in hints) hint: '1',
     },
   );
@@ -157,6 +165,7 @@ class SessionEventStream {
   void _drop() {
     _generation++;
     _timer?.cancel();
+    _silence?.cancel();
     unawaited(_subscription?.cancel());
     unawaited(_socket?.close(1000, 'Resync'));
     _subscription = null;
@@ -206,6 +215,7 @@ class SessionEventStream {
     _attempts = 0;
     _resetSeen = false;
     _setState(EventConnectionState.connected);
+    _listenForSilence();
     _subscription = socket.messages.listen(
       _onFrame,
       onError: (Object _) {},
@@ -215,7 +225,26 @@ class SessionEventStream {
     );
   }
 
+  /// (Re)starts the wait for the next frame.
+  void _listenForSilence() {
+    final limit = silenceTimeout;
+    if (limit == null) return;
+    _silence?.cancel();
+    _silence = Timer(limit, _onSilent);
+  }
+
+  /// The connection died without either side being told: a new one at once,
+  /// from the same cursor. Closing the old socket is not waited for, as
+  /// nothing may answer.
+  void _onSilent() {
+    _lost();
+    _drop();
+    _attempts = 0;
+    unawaited(_open());
+  }
+
   void _onFrame(Object? frame) {
+    _listenForSilence();
     switch (EventMessage.fromJson(frame)) {
       case SessionEvent event:
         final last = _cursor;
@@ -238,6 +267,7 @@ class SessionEventStream {
   }
 
   void _onClosed(int? code) {
+    _silence?.cancel();
     _subscription = null;
     _socket = null;
     if (_state == EventConnectionState.stopped) return;
