@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use pirc_conformance::{Api, Cluster, GatewayOptions, Response, Transcript, browser_headers};
+use pirc_conformance::{Api, Cluster, GatewayOptions, Response, Transcript, USER, browser_headers};
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -86,11 +86,14 @@ async fn callback(url: &str) -> Value {
         "details": text(r#"<div class="details">([^<]*)</div>"#) })
 }
 
+const OTHER_USER: &str = "other@example.com";
+
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
 async fn provider_auth() {
     let Some(cluster) = Cluster::start_with(GatewayOptions {
         without_node: true,
+        env: vec![("PIRC_ALLOWED_USERS", format!("{USER},{OTHER_USER}"))],
         ..GatewayOptions::default()
     })
     .await
@@ -137,12 +140,17 @@ async fn provider_auth() {
     let url = view["auth"]["url"].as_str().unwrap().to_owned();
     let (redirect, state) = (param(&url, "redirect_uri"), param(&url, "state"));
     let prompt = view["prompts"][0]["id"].as_str().unwrap().to_owned();
-    call!(
-        "a second Codex login",
-        "POST",
-        "/api/provider-auth/sessions",
-        Some(json!({ "providerId": "openai-codex" }))
-    );
+    // Another user's waits; the owner's own would take this one's place.
+    let mut other = browser_headers();
+    for header in &mut other {
+        if header.0 == "x-pirc-user" {
+            header.1 = OTHER_USER.to_owned();
+        }
+    }
+    let path = "/api/provider-auth/sessions";
+    let body = Some(json!({ "providerId": "openai-codex" }));
+    let refused = masked(api.send("POST", path, &other, body).await);
+    t.response("a second Codex login", &format!("POST {path}"), &refused);
     for (step, value) in [
         ("paste a bare code", json!("the-code")),
         (
