@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'connection/reconnect.dart';
 import 'web_browser_language.dart';
 import 'web_font_idle_scheduler.dart';
 
@@ -128,6 +129,7 @@ class WebFontBackgroundConfig {
     this.quiet = const Duration(milliseconds: 400),
     this.retryDelay = const Duration(seconds: 2),
     this.maxAttempts = 3,
+    this.retryFailed = const Duration(minutes: 1),
   }) : assert(maxAttempts > 0);
 
   /// Interaction grace after the Chinese UI cover is gone before the first
@@ -146,6 +148,9 @@ class WebFontBackgroundConfig {
 
   /// Attempts per slice within one background run.
   final int maxAttempts;
+
+  /// Slices a run gave up on are tried again after this long.
+  final Duration retryFailed;
 }
 
 final webFontBackgroundConfigProvider = Provider<WebFontBackgroundConfig>(
@@ -462,11 +467,37 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   _BackgroundRun? _backgroundRun;
   WebFontBackgroundGate? _backgroundGate;
   Future<void>? _uiAttempt;
+  Timer? _retry;
 
   @override
   WebCjkFontsState build() {
-    ref.onDispose(_cancelBackground);
+    ref.onDispose(() {
+      _retry?.cancel();
+      _cancelBackground();
+    });
+    // What did not arrive is asked for again when the network is back.
+    if (ref.watch(webFontFallbackEnabledProvider)) {
+      ref.listen(reconnectSignalProvider, (_, _) => _tryAgain());
+    }
     return const WebCjkFontsState();
+  }
+
+  /// Loads what the Chinese UI asked for and did not get.
+  void _tryAgain() {
+    _retry?.cancel();
+    if (_uiFailed) {
+      unawaited(ensureUi());
+    } else if (_fullDemand && !_fullReady) {
+      unawaited(ensureFull());
+    }
+  }
+
+  void _tryLater() {
+    _retry?.cancel();
+    _retry = Timer(
+      ref.read(webFontBackgroundConfigProvider).retryFailed,
+      _tryAgain,
+    );
   }
 
   void _publish() {
@@ -670,6 +701,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       _uiAttempt = null;
       _publish();
       _completeUi(completer);
+      _tryLater();
     }
   }
 
@@ -911,7 +943,9 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         if (missing.any(
           (index) => (attempts[index] ?? 0) >= config.maxAttempts,
         )) {
-          // Leave the misses retryable for a later explicit ensureFull.
+          // What did load is used; the misses are tried again later.
+          _publish();
+          _tryLater();
           return;
         }
         pending = missing;

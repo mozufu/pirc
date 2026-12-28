@@ -665,6 +665,23 @@ void main() {
     },
   );
 
+  test('a slice that keeps failing holds back none of the others', () async {
+    final source = _FakeFontSource(_fullManifest(), failAlways: {'.200.woff2'});
+    final scheduler = _FakeIdleScheduler(auto: true);
+    final container = ProviderContainer(
+      overrides: _backgroundOverrides(source, scheduler),
+    );
+    addTearDown(container.dispose);
+    final fonts = container.read(webCjkFontsProvider.notifier);
+
+    await fonts.ensureFull();
+    await _waitFor(
+      () => container.read(webCjkFontsProvider).families.length == 104,
+      reason: 'the loaded slices were not applied',
+    );
+    expect(container.read(webCjkFontsProvider).fullReady, isFalse);
+  });
+
   test('background does not register while a finger stays held down', () async {
     const config = WebFontBackgroundConfig(
       initialDelay: Duration.zero,
@@ -844,7 +861,8 @@ void main() {
       final state = container.read(webCjkFontsProvider);
       expect(state.uiReady, isTrue);
       expect(state.fullReady, isFalse);
-      expect(state.families, hasLength(25));
+      // What loaded is applied; only the one that failed is missing.
+      expect(state.families, hasLength(104));
       expect(
         source.slices.where((suffix) => suffix == '.201.woff2'),
         hasLength(2),
@@ -995,6 +1013,8 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       expect(gate.isQuiet, isTrue);
+      // The resume also counts as a moment to try the network again.
+      await tester.pump(const Duration(seconds: 1));
     },
   );
 

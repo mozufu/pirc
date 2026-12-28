@@ -16,7 +16,7 @@ const _askEvery = Duration(hours: 1);
 /// has the newer build take over, every other tab reloads into it.
 final newBuildProvider = NotifierProvider<NewBuild, bool>(NewBuild.new);
 
-class NewBuild extends Notifier<bool> {
+class NewBuild extends Notifier<bool> with WidgetsBindingObserver {
   @override
   bool build() {
     final workers = ref.watch(shellWorkerProvider);
@@ -25,7 +25,7 @@ class NewBuild extends Notifier<bool> {
     final waits = workers.waits.listen((_) => state = true);
     final takenOver = workers.takenOver.listen((_) => page.reload());
     final timer = Timer.periodic(_askEvery, (_) => unawaited(_ask()));
-    final lifecycle = AppLifecycleListener(onResume: () => unawaited(_ask()));
+    WidgetsBinding.instance.addObserver(this);
     ref.listen(
       connectionProvider.select(
         (status) => status.connection?.capabilities.serverVersion,
@@ -38,10 +38,15 @@ class NewBuild extends Notifier<bool> {
       unawaited(waits.cancel());
       unawaited(takenOver.cancel());
       timer.cancel();
-      lifecycle.dispose();
+      WidgetsBinding.instance.removeObserver(this);
     });
     unawaited(_look());
     return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_ask());
   }
 
   /// A build that was already waiting when the page opened.

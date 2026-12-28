@@ -13,7 +13,7 @@ final reconnectSignalProvider = NotifierProvider<ReconnectSignal, int>(
   ReconnectSignal.new,
 );
 
-class ReconnectSignal extends Notifier<int> {
+class ReconnectSignal extends Notifier<int> with WidgetsBindingObserver {
   Timer? _cooldown;
   bool _owed = false;
 
@@ -22,12 +22,19 @@ class ReconnectSignal extends Notifier<int> {
     ref.listen(deviceOnlineProvider, (before, online) {
       if (online && before == false) _signal();
     });
-    final lifecycle = AppLifecycleListener(onResume: _signal);
+    // An observer, not an AppLifecycleListener: only the return matters here,
+    // whatever state it comes from.
+    WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
-      lifecycle.dispose();
+      WidgetsBinding.instance.removeObserver(this);
       _cooldown?.cancel();
     });
     return 0;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _signal();
   }
 
   void _signal() {
