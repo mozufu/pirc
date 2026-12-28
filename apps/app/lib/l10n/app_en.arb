@@ -3096,6 +3096,7 @@
       "models": { "type": "String" }
     }
   },
+  "meEstimatedCounts": "Some providers report no usage; their counts are estimates.",
   "meByModel": "Models used this month",
   "meYou": "{name} (you)",
   "@meYou": {

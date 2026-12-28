@@ -1578,3 +1578,33 @@ fn a_model_without_a_price_brings_a_token_limit_once() {
         .unwrap();
     assert_eq!(notices, 1);
 }
+
+/// A provider that reports no usage still counts against the token limit,
+/// by an estimate marked as one.
+#[test]
+fn an_answer_without_usage_is_counted_by_an_estimate() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    let pot = pot_session(&app, "remote-pot", 10_000_000, 1_000);
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let mut silent = answer(0, 0);
+    silent.content = serde_json::from_value(json!([
+        { "type": "text", "text": "x".repeat(4_000) },
+    ]))
+    .unwrap();
+    record(&app, "node", "remote-pot", &request, &silent);
+    let (tokens, estimated): (i64, i64) = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT input_tokens+output_tokens,estimated FROM usage_events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(tokens > 1_000, "{tokens}");
+    assert_eq!(estimated, 1);
+    let windows = budget::windows(&app.config.timezone, crate::util::now_ms());
+    let used_up = budget::exhaustion(&app.db.lock(), "alice", &pot, &windows).unwrap();
+    assert!(used_up.is_some());
+}

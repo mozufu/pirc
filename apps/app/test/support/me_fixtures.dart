@@ -80,6 +80,9 @@ class MeFixture extends ChatFixture {
   /// The model whose requests had no known price.
   String? unpriced;
 
+  /// The model whose counts were estimated.
+  String? estimated;
+
   /// "Show API-equivalent price".
   bool apiEquivalent = false;
 
@@ -152,6 +155,7 @@ class MeFixture extends ChatFixture {
                   tokens,
                   keys: {
                     if (model == unpriced) 'unpricedRequests': 1,
+                    if (model == estimated) 'estimatedRequests': 1,
                     'provider': provider,
                     'model': model,
                     'authKind': auth,

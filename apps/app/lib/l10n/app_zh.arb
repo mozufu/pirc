@@ -1442,6 +1442,7 @@
   "meDayTipNone": "{date} · 沒有使用",
   "meByWho": "本月誰用了多少",
   "meNoPriceKnown": "沒有 {models} 的價格資料，這些請求沒有計入金額。",
+  "meEstimatedCounts": "有些服務沒有回報用量，這部分的數字是估計值。",
   "meByModel": "本月用了哪些模型",
   "meYou": "{name}（你）",
   "meDeletedPot": "已刪除的 pots",

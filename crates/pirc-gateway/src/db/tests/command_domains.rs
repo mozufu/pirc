@@ -50,10 +50,14 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
         .filter(|(_, name, _)| !name.starts_with("sqlite_autoindex"))
         .map(|(_, name, _)| name)
         .collect();
-    // The later step adds its own table.
+    // The later steps add their own table and the mark on estimated usage.
     assert_eq!(
         added,
-        ["gateway_interaction_answers", "pot_command_domains"]
+        [
+            "gateway_interaction_answers",
+            "pot_command_domains",
+            "usage_events"
+        ]
     );
     let kept: (i64, i64, i64, i64) = conn
         .query_row(

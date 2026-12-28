@@ -57,7 +57,8 @@ const SUMS: &str = "COUNT(e.id),
     COALESCE(SUM(e.cost_micros),0),
     COALESCE(SUM(CASE WHEN e.auth_kind='subscription' THEN e.api_equiv_micros END),0),
     COALESCE(SUM(CASE WHEN e.auth_kind='subscription' THEN e.input_tokens+e.output_tokens+e.cache_read_tokens+e.cache_write_tokens END),0),
-    COUNT(CASE WHEN e.auth_kind='api_key' AND e.cost_micros IS NULL THEN 1 END)";
+    COUNT(CASE WHEN e.auth_kind='api_key' AND e.cost_micros IS NULL THEN 1 END),
+    COALESCE(SUM(e.estimated),0)";
 
 fn sums(row: &rusqlite::Row, at: usize) -> rusqlite::Result<Value> {
     let get = |i: usize| row.get::<_, i64>(at + i);
@@ -70,6 +71,7 @@ fn sums(row: &rusqlite::Row, at: usize) -> rusqlite::Result<Value> {
         "subscriptionApiEquivalentMicros": get(6)?,
         "subscriptionTokens": get(7)?,
         "unpricedRequests": get(8)?,
+        "estimatedRequests": get(9)?,
     }))
 }
 
@@ -135,6 +137,7 @@ pub fn report(
         "subscriptionApiEquivalentMicros",
         "subscriptionTokens",
         "unpricedRequests",
+        "estimatedRequests",
     ] {
         total[key] = json!(
             by_day

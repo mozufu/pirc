@@ -212,14 +212,38 @@ pub fn record(
     request: &pirc_protocol::InferenceRequest,
     message: &AssistantMessage,
 ) {
-    record_usage(
+    // An answer without usage still cost something.
+    let silent = !reported(&message.usage)
+        && !matches!(message.stop_reason, StopReason::Error | StopReason::Aborted);
+    let usage = if silent {
+        estimate(request, message)
+    } else {
+        message.usage.clone()
+    };
+    insert(
         app,
         node_id,
         node_session,
         request,
-        &message.usage,
+        &usage,
         message.stop_reason,
+        silent,
     );
+}
+
+/// A rough count from the size of what was sent and answered, at four bytes
+/// to a token.
+fn estimate(request: &pirc_protocol::InferenceRequest, message: &AssistantMessage) -> Usage {
+    let answer = serde_json::to_vec(&message.content).map_or(0, |bytes| bytes.len());
+    let input = u64::try_from(admission::input_bound(request) / 4).unwrap_or(0);
+    let output = answer.div_ceil(4) as u64;
+    Usage {
+        input,
+        output,
+        cache_read: 0,
+        cache_write: 0,
+        total_tokens: input + output,
+    }
 }
 
 /// Record the usage a stopped, disconnected or timed-out request had already
@@ -249,6 +273,26 @@ pub(crate) fn record_usage(
     usage: &Usage,
     stop_reason: StopReason,
 ) {
+    insert(
+        app,
+        node_id,
+        node_session,
+        request,
+        usage,
+        stop_reason,
+        false,
+    );
+}
+
+fn insert(
+    app: &AppState,
+    node_id: &str,
+    node_session: &str,
+    request: &pirc_protocol::InferenceRequest,
+    usage: &Usage,
+    stop_reason: StopReason,
+    estimated: bool,
+) {
     let (provider, model) = (request.provider_name.as_str(), request.model_id.as_str());
     let pricing = pricing(app, provider, model);
     let outcome = match stop_reason {
@@ -261,8 +305,8 @@ pub(crate) fn record_usage(
         db.execute(
             "INSERT INTO usage_events(at,owner_user,session_id,node_id,node_session,actor_kind,actor_id,
               provider,model,auth_kind,plan,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
-              cost_micros,api_equiv_micros,pricing_revision,outcome,purpose)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+              cost_micros,api_equiv_micros,pricing_revision,outcome,purpose,estimated)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
             params![
                 now_ms(),
                 who.owner,
@@ -287,6 +331,7 @@ pub(crate) fn record_usage(
                 pricing.revision,
                 outcome,
                 request.purpose.as_str(),
+                estimated,
             ],
         )
     });

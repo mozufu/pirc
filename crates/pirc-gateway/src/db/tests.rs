@@ -1659,6 +1659,7 @@ mod fixtures;
 mod message_handovers;
 mod replies;
 mod run_checks;
+mod usage_estimated;
 
 #[test]
 fn a_lost_link_leaves_control_taken_after_it() {

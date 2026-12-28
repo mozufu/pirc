@@ -483,10 +483,16 @@ class _ByModel extends ConsumerWidget {
         ],
       ),
     );
-    if (unpriced.isEmpty) return card;
+    final estimated = report.byModel.any((row) => row.estimatedRequests > 0);
+    if (unpriced.isEmpty && !estimated) return card;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [card, GroupNote(l10n.meNoPriceKnown(unpriced.join(', ')))],
+      children: [
+        card,
+        if (unpriced.isNotEmpty)
+          GroupNote(l10n.meNoPriceKnown(unpriced.join(', '))),
+        if (estimated) GroupNote(l10n.meEstimatedCounts),
+      ],
     );
   }
 }

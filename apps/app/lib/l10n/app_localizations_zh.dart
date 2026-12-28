@@ -4768,6 +4768,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get meEstimatedCounts => '有些服務沒有回報用量，這部分的數字是估計值。';
+
+  @override
   String get meByModel => '本月用了哪些模型';
 
   @override

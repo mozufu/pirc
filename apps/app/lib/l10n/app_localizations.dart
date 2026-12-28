@@ -8612,6 +8612,12 @@ abstract class AppLocalizations {
   /// **'No price known for {models}. Those requests are not in the money totals.'**
   String meNoPriceKnown(String models);
 
+  /// No description provided for @meEstimatedCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Some providers report no usage; their counts are estimates.'**
+  String get meEstimatedCounts;
+
   /// No description provided for @meByModel.
   ///
   /// In en, this message translates to:

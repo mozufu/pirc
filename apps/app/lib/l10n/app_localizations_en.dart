@@ -5034,6 +5034,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get meEstimatedCounts =>
+      'Some providers report no usage; their counts are estimates.';
+
+  @override
   String get meByModel => 'Models used this month';
 
   @override

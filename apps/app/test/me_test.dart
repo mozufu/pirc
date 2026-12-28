@@ -209,6 +209,14 @@ void main() {
     );
   });
 
+  appTest('estimated counts are said to be estimates', (tester) async {
+    await _pump(tester, MeFixture()..estimated = 'gpt-5');
+    expect(
+      find.text('Some providers report no usage; their counts are estimates.'),
+      findsOneWidget,
+    );
+  });
+
   appTest('subscription money shows only with API-equivalent prices, '
       'marked as an estimate', (tester) async {
     await _pump(tester, MeFixture());

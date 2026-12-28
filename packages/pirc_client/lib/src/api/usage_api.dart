@@ -40,6 +40,7 @@ class UsageRow {
     this.subscriptionApiEquivalentMicros = 0,
     this.subscriptionTokens = 0,
     this.unpricedRequests = 0,
+    this.estimatedRequests = 0,
     this.date,
     this.provider,
     this.model,
@@ -58,6 +59,7 @@ class UsageRow {
         number(field(json, 'subscriptionApiEquivalentMicros')) ?? 0,
     subscriptionTokens: number(field(json, 'subscriptionTokens')) ?? 0,
     unpricedRequests: number(field(json, 'unpricedRequests')) ?? 0,
+    estimatedRequests: number(field(json, 'estimatedRequests')) ?? 0,
     date: str(field(json, 'date')),
     provider: str(field(json, 'provider')),
     model: str(field(json, 'model')),
@@ -82,6 +84,9 @@ class UsageRow {
   /// Requests billed by an API key whose price is not known: the money above
   /// does not include them.
   final int unpricedRequests;
+
+  /// Requests whose counts are estimated, their provider reporting none.
+  final int estimatedRequests;
 
   /// `YYYY-MM-DD` in a day row.
   final String? date;

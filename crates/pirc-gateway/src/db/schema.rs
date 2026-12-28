@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1142;
+pub const SCHEMA_VERSION: i64 = 1143;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -102,6 +102,9 @@ pub(super) const COMMAND_DOMAINS: &str = include_str!("../pots/command_domains.s
 /// (interaction_answers.sql).
 pub(super) const COMMAND_DOMAINS_SCHEMA_VERSION: i64 = 1141;
 pub(super) const INTERACTION_ANSWERS: &str = include_str!("../interaction_answers.sql");
+/// Schema 1142, without the mark on estimated usage (usage/estimated.sql).
+pub(super) const INTERACTION_ANSWERS_SCHEMA_VERSION: i64 = 1142;
+pub(super) const USAGE_ESTIMATED: &str = include_str!("../usage/estimated.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -157,6 +160,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         RUN_CHECKS,
         COMMAND_DOMAINS,
         INTERACTION_ANSWERS,
+        USAGE_ESTIMATED,
     ],
     steps: &[
         Step {
@@ -242,6 +246,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: COMMAND_DOMAINS_SCHEMA_VERSION,
             sql: INTERACTION_ANSWERS,
+        },
+        Step {
+            from: INTERACTION_ANSWERS_SCHEMA_VERSION,
+            sql: USAGE_ESTIMATED,
         },
     ],
 };
