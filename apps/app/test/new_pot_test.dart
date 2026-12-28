@@ -48,6 +48,9 @@ class _NewPot {
   /// Answers the create with this instead of the new pot.
   ApiResponse? refuse;
 
+  /// The Gateway takes a form's creation ID.
+  bool takesCreationId = false;
+
   Map<String, Object?> models = {
     'models': [
       _model('anthropic', 'claude-sonnet', 'Claude Sonnet', [
@@ -75,6 +78,9 @@ class _NewPot {
 
   FakeGateway install() {
     final g = fixture.install();
+    if (takesCreationId) {
+      g.capabilities = capabilitiesJson(potCreationId: true);
+    }
     g.json['GET /api/models'] = (_) => models;
     g.json['POST /api/images'] = (request) {
       uploads.add(request);
@@ -906,6 +912,57 @@ void main() {
       expect(((n.created.last! as Map)['profile'] as Map)['avatarColor'], 2);
       expect(_location(container), '/chat?open=pot%3Ap-new');
     });
+
+    for (final takesId in [true, false]) {
+      appTest(
+        'a lost answer says so; creationId ${takesId ? 'sent' : 'absent'}',
+        (tester) async {
+          final n = _NewPot()..takesCreationId = takesId;
+          final (gateway, _, container) = await _pump(tester, newPot: n);
+          // The first answer is lost after the pot was made.
+          final answer = gateway.json['POST /api/pots']!;
+          final made = <Object?, Object?>{};
+          var lose = true;
+          gateway.json['POST /api/pots'] = (request) {
+            final body = request.json! as Map;
+            final reply = made.putIfAbsent(
+              body['creationId'] ?? made.length,
+              () => answer(request),
+            );
+            if (lose) {
+              lose = false;
+              throw const TransportException('Connection closed before reply');
+            }
+            return reply;
+          };
+          await _type(tester, 'pot-name', 'Researcher');
+          for (var i = 0; i < 4; i++) {
+            await _next(tester);
+          }
+          expect(
+            find.text(
+              takesId
+                  ? 'No answer came back. Press Create again; nothing is made '
+                        'twice.'
+                  : 'No answer came back. Look in the list before you press '
+                        'Create again.',
+            ),
+            findsOneWidget,
+          );
+          expect(find.textContaining('Connection closed'), findsNothing);
+          if (!takesId) {
+            expect(
+              (n.created.single! as Map).containsKey('creationId'),
+              isFalse,
+            );
+            return;
+          }
+          await _next(tester);
+          expect(made, hasLength(1));
+          expect(_location(container), '/chat?open=pot%3Ap-new');
+        },
+      );
+    }
 
     appTest('the pot limit shows the Gateway\'s message as is', (tester) async {
       final n = _NewPot()

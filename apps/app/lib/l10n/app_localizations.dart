@@ -8156,6 +8156,18 @@ abstract class AppLocalizations {
   /// **'Its messages are deleted for good. The member pots and their works stay.'**
   String get groupDeleteBody;
 
+  /// No description provided for @createUnansweredAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'No answer came back. Press Create again; nothing is made twice.'**
+  String get createUnansweredAgain;
+
+  /// No description provided for @createUnansweredLook.
+  ///
+  /// In en, this message translates to:
+  /// **'No answer came back. Look in the list before you press Create again.'**
+  String get createUnansweredLook;
+
   /// No description provided for @groupConflict.
   ///
   /// In en, this message translates to:

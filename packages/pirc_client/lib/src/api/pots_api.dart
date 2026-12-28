@@ -1395,17 +1395,21 @@ class PotsApi {
   /// Creates a pot. A configuration that needs confirmation (see
   /// [PotCombination]) is refused with [CombinationUnconfirmed] unless
   /// [confirmCombination] is true. Both limits off is refused with
-  /// [LimitsUnconfirmed] unless [confirmNoLimits] is true.
+  /// [LimitsUnconfirmed] unless [confirmNoLimits] is true. A [creationId]
+  /// sent before returns the pot it made; only for a Gateway with
+  /// [Capabilities.supportsPotCreationId].
   Future<Pot> create(
     PotInput input, {
     bool confirmCombination = false,
     bool confirmNoLimits = false,
+    String? creationId,
   }) async => Pot.fromJson(
     field(
       await api.post('/api/pots', {
         ...input.toJson(includeAppearance: _supportsAppearance),
         if (confirmCombination) 'confirmCombination': true,
         if (confirmNoLimits) 'confirmNoLimits': true,
+        'creationId': ?creationId,
       }),
       'pot',
     ),

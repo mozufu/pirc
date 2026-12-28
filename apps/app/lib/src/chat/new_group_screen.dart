@@ -6,6 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../work/work_data.dart';
@@ -43,6 +44,10 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
   bool _busy = false;
   ShownError? _error;
 
+  /// The same for every press of this form's Create, so that pressing again
+  /// after a lost answer makes nothing twice.
+  final _creationId = randomId();
+
   @override
   void dispose() {
     _name.dispose();
@@ -62,6 +67,13 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
     }
     final api = ref.read(apiProvider);
     if (api == null) return;
+    final once =
+        ref
+            .read(connectionProvider)
+            .connection
+            ?.capabilities
+            .supportsPotCreationId ??
+        false;
     setState(() {
       _busy = true;
       _error = null;
@@ -73,15 +85,23 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
         memberPotIds: members,
         avatarColor: _color,
         avatarImage: _image,
+        creationId: once ? _creationId : null,
       );
       if (!mounted) return;
       ref.invalidate(threadsProvider);
       context.go(chatLocation(thread.id));
     } on PircException catch (error) {
       if (!mounted) return;
+      // Without an answer the group may have been made.
+      final unanswered = error is TransportException;
+      if (unanswered) ref.invalidate(threadsProvider);
+      final l10n = AppLocalizations.of(context);
       setState(() {
         _busy = false;
-        _error = ShownError.of(error);
+        _error = ShownError.of(
+          error,
+          unanswered ? createUnanswered(l10n, once: once) : null,
+        );
       });
     }
   }

@@ -25,6 +25,11 @@ final groupThreadProvider = FutureProvider.autoDispose
       return ThreadsApi(requireApi(ref)).read(id);
     });
 
+/// A create form's notice when no answer came back. [once]: the Gateway
+/// takes the form's creation ID, so pressing again is safe.
+String createUnanswered(AppLocalizations l10n, {required bool once}) =>
+    once ? l10n.createUnansweredAgain : l10n.createUnansweredLook;
+
 /// What keeps a group's input from being sent.
 enum GroupIssue { nameMissing, nameTooLong, memberCount, hostMissing }
 

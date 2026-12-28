@@ -639,10 +639,8 @@ pub fn create(conn: &mut Connection, owner: &str, input: PotInput) -> ApiResult<
     create_checked(conn, owner, input, None, false)
 }
 
-/// [`create`], with the user's capability combination check
-/// (plans/security.md, Step 5) after the other refusals, and its
-/// confirmation stored in the same transaction. `no_limits_confirmed`: the
-/// user's own request says to create it with both limits off.
+/// [`create_once`] for a form without a creation ID.
+#[cfg(test)]
 pub fn create_checked(
     conn: &mut Connection,
     owner: &str,
@@ -650,8 +648,32 @@ pub fn create_checked(
     check: Option<&super::combination::Check>,
     no_limits_confirmed: bool,
 ) -> ApiResult<Pot> {
+    create_once(conn, owner, input, check, no_limits_confirmed, None)
+}
+
+/// Creates a pot after the other refusals run the user's capability
+/// combination check, storing its confirmation in the same transaction. For a
+/// form that sends `creation`, its creation ID, the pot it made before is
+/// returned as it is.
+pub fn create_once(
+    conn: &mut Connection,
+    owner: &str,
+    input: PotInput,
+    check: Option<&super::combination::Check>,
+    no_limits_confirmed: bool,
+    creation: Option<&str>,
+) -> ApiResult<Pot> {
     let input = input.normalize()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let id = match creation {
+        Some(creation) => {
+            match super::creations::id(&tx, owner, super::creations::Kind::Pot, creation)? {
+                super::creations::Id::Made(id) => return read(&tx, owner, &id),
+                super::creations::Id::New(id) => id,
+            }
+        }
+        None => new_id("pot"),
+    };
     let count: i64 = tx.query_row(
         "SELECT count(*) FROM pots WHERE owner_user=?1",
         [owner],
@@ -672,7 +694,6 @@ pub fn create_checked(
         Some(check) => Some(check.needs(&input)?),
         None => None,
     };
-    let id = new_id("pot");
     let stamp = now_ms();
     let p = &input.profile;
     // Before the insert: the new pot must not count as wearing the default.

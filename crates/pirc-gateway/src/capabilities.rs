@@ -136,6 +136,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `POST /api/pots` and `POST /api/threads` take
+            // `creationId`, a form's own ID, and answer with what that ID
+            // already made (pots/creations.rs).
+            "potCreationId": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: the owner's command domains
             // (`/api/pots/settings/command-domains`, pots/command_domains.rs).
             "potCommandDomains": {

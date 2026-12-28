@@ -4737,6 +4737,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Its messages are deleted for good. The member pots and their works stay.';
 
   @override
+  String get createUnansweredAgain =>
+      'No answer came back. Press Create again; nothing is made twice.';
+
+  @override
+  String get createUnansweredLook =>
+      'No answer came back. Look in the list before you press Create again.';
+
+  @override
   String get groupConflict =>
       'The group changed on another device. Your edit is kept; check it and save again.';
 

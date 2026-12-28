@@ -4500,6 +4500,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get groupDeleteBody => '它的訊息會永久刪除；成員 pots 和它們的工作都會留著。';
 
   @override
+  String get createUnansweredAgain => '沒有收到回應。再按一次「建立」即可，不會重複建立。';
+
+  @override
+  String get createUnansweredLook => '沒有收到回應。再按「建立」之前，先看看清單裡有沒有。';
+
+  @override
   String get groupConflict => '群組在別的裝置上改過了。你的修改還在，確認後再儲存一次。';
 
   @override

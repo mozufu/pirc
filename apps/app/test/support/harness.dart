@@ -52,6 +52,10 @@ Map<String, Object?> capabilitiesJson({
   /// Both of a pot's limits may be turned off (`features.potNoLimits`).
   bool potNoLimits = false,
 
+  /// Creating a pot or a group takes a form's creation ID
+  /// (`features.potCreationId`).
+  bool potCreationId = false,
+
   /// The Gateway keeps command domains (`features.potCommandDomains`,
   /// version 1).
   bool potCommandDomains = false,
@@ -115,6 +119,8 @@ Map<String, Object?> capabilitiesJson({
       'potNoLimits': {'supported': true, 'enabled': true, 'version': 1},
     if (potCommandDomains)
       'potCommandDomains': {'supported': true, 'enabled': true, 'version': 1},
+    if (potCreationId)
+      'potCreationId': {'supported': true, 'enabled': true, 'version': 1},
   },
 };
 

@@ -470,6 +470,16 @@ pub struct GroupInput {
 }
 
 pub fn create_group(conn: &Connection, owner: &str, input: GroupInput) -> ApiResult<Thread> {
+    create_group_as(conn, owner, input, new_id("thread"))
+}
+
+/// [`create_group`] under the given ID.
+pub fn create_group_as(
+    conn: &Connection,
+    owner: &str,
+    input: GroupInput,
+    id: String,
+) -> ApiResult<Thread> {
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err(invalid("A group name is 1 to 60 characters"));
@@ -490,7 +500,6 @@ pub fn create_group(conn: &Connection, owner: &str, input: GroupInput) -> ApiRes
         store::read(conn, owner, pot)?;
     }
     count(conn, owner)?;
-    let id = new_id("thread");
     let stamp = now_ms();
     if let Some(image) = &input.avatar_image {
         super::images_owned(conn, owner, image)?;

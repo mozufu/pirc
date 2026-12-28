@@ -14,6 +14,7 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'combination_warning.dart';
 import 'handover_parts.dart' show ErrorBox;
+import 'group_data.dart';
 import 'pot_draft.dart';
 import 'pot_form.dart';
 
@@ -112,6 +113,10 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     }
   }
 
+  /// The same for every press of this form's Create, so that pressing again
+  /// after a lost answer makes nothing twice.
+  final _creationId = randomId();
+
   Future<void> _create(PotDraft draft) async {
     if (_busy) return;
     for (var step = 0; step < PotStep.count; step++) {
@@ -124,6 +129,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     if (api == null) return;
     final appearanceEnabled = ref.read(potAppearanceEnabledProvider);
     final capabilities = ref.read(connectionProvider).connection?.capabilities;
+    final once = capabilities?.supportsPotCreationId ?? false;
     setState(() {
       _busy = true;
       _errors.clear();
@@ -157,6 +163,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
         send.toInput(),
         confirmCombination: _combination && _confirmed,
         confirmNoLimits: send.confirmNoLimits,
+        creationId: once ? _creationId : null,
       );
       if (!mounted) return;
       ref.invalidate(potsProvider);
@@ -183,9 +190,16 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     } on PircException catch (error) {
       if (!mounted) return;
       final step = error is ApiError ? potErrorStep(error) ?? _step : _step;
+      // Without an answer the pot may have been made.
+      final unanswered = error is TransportException;
+      if (unanswered) ref.invalidate(potsProvider);
+      final l10n = AppLocalizations.of(context);
       setState(() {
         _busy = false;
-        _errors[step] = ShownError.of(error);
+        _errors[step] = ShownError.of(
+          error,
+          unanswered ? createUnanswered(l10n, once: once) : null,
+        );
       });
       if (step != _step) _go(step);
     }

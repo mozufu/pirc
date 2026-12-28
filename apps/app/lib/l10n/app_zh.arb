@@ -1366,6 +1366,8 @@
   "groupDeleteNote": "刪除群組不會刪除成員或它們開的工作。",
   "groupDeleteTitle": "刪除{name}？",
   "groupDeleteBody": "它的訊息會永久刪除；成員 pots 和它們的工作都會留著。",
+  "createUnansweredAgain": "沒有收到回應。再按一次「建立」即可，不會重複建立。",
+  "createUnansweredLook": "沒有收到回應。再按「建立」之前，先看看清單裡有沒有。",
   "groupConflict": "群組在別的裝置上改過了。你的修改還在，確認後再儲存一次。",
   "groupChangedName": "名稱現在是「{name}」",
   "groupChangedAvatar": "頭像改過了",

@@ -682,6 +682,7 @@ class ThreadsApi {
     int? avatarColor,
     String? avatarImage,
     String? projectId,
+    String? creationId,
   }) async => _thread(
     await api.post('/api/threads', {
       'name': name,
@@ -690,6 +691,7 @@ class ThreadsApi {
       'avatarColor': ?avatarColor,
       'avatarImage': ?avatarImage,
       'projectId': ?projectId,
+      'creationId': ?creationId,
     }),
   );
 

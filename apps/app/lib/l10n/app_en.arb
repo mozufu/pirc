@@ -2883,6 +2883,8 @@
     }
   },
   "groupDeleteBody": "Its messages are deleted for good. The member pots and their works stay.",
+  "createUnansweredAgain": "No answer came back. Press Create again; nothing is made twice.",
+  "createUnansweredLook": "No answer came back. Look in the list before you press Create again.",
   "groupConflict": "The group changed on another device. Your edit is kept; check it and save again.",
   "groupChangedName": "Name is now {name}",
   "@groupChangedName": {

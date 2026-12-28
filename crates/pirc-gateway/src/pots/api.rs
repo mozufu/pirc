@@ -8,12 +8,14 @@ use axum::Router;
 use axum::extract::{Extension, Path, State};
 use axum::routing::{get, post};
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::approvals::{self, Answer, ApprovalState};
 use super::budget::{self, RequestState};
 use super::combination::{self, Combination, Fixed};
+use super::creations;
 use super::store::{self, Pot, PotInput, PotPatch, PotState, ScopeKind, Settings};
 use super::threads;
 use crate::app::{AppState, ReqBody};
@@ -284,6 +286,7 @@ async fn create(
     ReqBody(body): ReqBody,
 ) -> ApiResult<(axum::http::StatusCode, axum::Json<Value>)> {
     let mut body: Value = body.parse()?;
+    let creation = creations::take(&mut body)?;
     let confirm = take_confirmation(&mut body, "confirmCombination")?;
     let confirm_no_limits =
         take_confirmation(&mut body, "confirmNoLimits")? && writes_no_limits(Some(&body));
@@ -299,12 +302,13 @@ async fn create(
     };
     let (pot, shown) = {
         let mut conn = app.db.lock();
-        let pot = store::create_checked(
+        let pot = store::create_once(
             &mut conn,
             &identity.user,
             input,
             Some(&check),
             confirm_no_limits,
+            creation.as_deref(),
         )?;
         let shown = public(&app, &conn, &identity.user, &pot)?;
         (pot, shown)
@@ -607,13 +611,38 @@ async fn create_group(
     Extension(identity): Extension<Identity>,
     ReqBody(body): ReqBody,
 ) -> ApiResult<(axum::http::StatusCode, axum::Json<Value>)> {
-    let input: threads::GroupInput = body.parse()?;
-    let thread = threads::create_group(&app.db.lock(), &identity.user, input)?;
+    let mut body: Value = body.parse()?;
+    let creation = creations::take(&mut body)?;
+    let input: threads::GroupInput =
+        serde_json::from_value(body).map_err(|_| ApiError::invalid_input())?;
+    let thread = {
+        let conn = app.db.lock();
+        create_group_once(&conn, &identity.user, input, creation.as_deref())?
+    };
     app.threads_changed(&identity.user);
     Ok((
         axum::http::StatusCode::CREATED,
         axum::Json(json!({ "thread": thread })),
     ))
+}
+
+/// The group, or the one the form made before.
+fn create_group_once(
+    conn: &Connection,
+    owner: &str,
+    input: threads::GroupInput,
+    creation: Option<&str>,
+) -> ApiResult<threads::Thread> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let thread = match creation {
+        Some(creation) => match creations::id(&tx, owner, creations::Kind::Group, creation)? {
+            creations::Id::Made(id) => return threads::get(&tx, owner, &id),
+            creations::Id::New(id) => threads::create_group_as(&tx, owner, input, id)?,
+        },
+        None => threads::create_group(&tx, owner, input)?,
+    };
+    tx.commit()?;
+    Ok(thread)
 }
 
 async fn read_thread(

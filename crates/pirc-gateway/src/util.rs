@@ -34,7 +34,11 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
 
 /// A random (version 4) UUID, lowercase (`crypto.randomUUID()`).
 pub fn uuid() -> String {
-    let mut bytes = random_bytes::<16>();
+    uuid_from(random_bytes::<16>())
+}
+
+/// `bytes` in the form of a random UUID.
+pub fn uuid_from(mut bytes: [u8; 16]) -> String {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex = hex(&bytes);

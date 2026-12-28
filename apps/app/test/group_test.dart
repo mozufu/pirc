@@ -25,6 +25,14 @@ const _newGroup = '/chat?open=new-group';
 const _group = '/chat?open=t-mobile';
 const _info = '/chat?open=t-mobile&side=group-info';
 
+/// A Gateway that takes a form's creation ID.
+class _TakesCreationId extends GroupFixture {
+  @override
+  FakeGateway install([FakeGateway? gateway]) =>
+      super.install(gateway)
+        ..capabilities = capabilitiesJson(potCreationId: true);
+}
+
 Future<(FakeGateway, ProviderContainer)> _pump(
   WidgetTester tester,
   GroupFixture fixture, {
@@ -679,6 +687,48 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    appTest('a lost answer and Create again make one group', (tester) async {
+      final fixture = _TakesCreationId();
+      final (gateway, container) = await _pump(
+        tester,
+        fixture,
+        location: _newGroup,
+      );
+      final answer = gateway.json['POST /api/threads']!;
+      final made = <Object?, Object?>{};
+      var lose = true;
+      gateway.json['POST /api/threads'] = (request) {
+        final body = request.json! as Map;
+        final reply = made.putIfAbsent(
+          body['creationId'],
+          () => answer(request),
+        );
+        if (lose) {
+          lose = false;
+          throw const TransportException('Connection closed before reply');
+        }
+        return reply;
+      };
+      await _type(tester, 'group-name', 'Release');
+      for (final id in ['p-butler', 'p-tester']) {
+        await _key(tester, 'member-$id');
+      }
+      await _key(tester, 'host-p-butler');
+      await _key(tester, 'group-create');
+      expect(find.byKey(const ValueKey('group-error')), findsOneWidget);
+      expect(
+        find.text(
+          'No answer came back. Press Create again; nothing is made twice.',
+        ),
+        findsOneWidget,
+      );
+      await _key(tester, 'group-create');
+      expect(made, hasLength(1));
+      expect(made.keys.single, isA<String>());
+      expect(fixture.creates, hasLength(1));
+      expect(_location(container).queryParameters['open'], 't-new');
     });
 
     for (final sheet in ['look', 'members', 'host']) {

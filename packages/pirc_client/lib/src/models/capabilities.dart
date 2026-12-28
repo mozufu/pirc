@@ -217,6 +217,16 @@ class Capabilities {
     return potNoLimits.usable && version != null && version >= 1;
   }
 
+  Feature get potCreationId => features['potCreationId'] ?? const Feature();
+
+  /// Whether creating a pot or a group takes `creationId`, so that sending a
+  /// form again makes nothing twice (`features.potCreationId` version 1 or
+  /// later). A missing, below 1 or malformed version counts as no.
+  bool get supportsPotCreationId {
+    final version = potCreationId.version;
+    return potCreationId.usable && version != null && version >= 1;
+  }
+
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 
