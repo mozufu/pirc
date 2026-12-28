@@ -146,6 +146,19 @@ fn schema_objects(conn: &Connection) -> Vec<(String, String, Option<String>)> {
 fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
     let fresh = Db::memory();
     let expected = schema_objects(&fresh.lock());
+    let answers = format!(
+        "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}\n{DEVICE_REVOCATIONS}\n{UPDATES}\n{DRAIN_FENCE}\n{POT_APPEARANCE}\n{POT_REPLIES}\n{POT_MESSAGE_HANDOVERS}\n{RUN_CHECKS}\n{COMMAND_DOMAINS}\n{INTERACTION_ANSWERS}"
+    );
+    let later = [
+        (USAGE_ESTIMATED_SCHEMA_VERSION, USAGE_ESTIMATED),
+        (
+            HANDOVER_RECEIVER_NAME_SCHEMA_VERSION,
+            HANDOVER_RECEIVER_NAME,
+        ),
+        (SESSION_CLEANUPS_SCHEMA_VERSION, SESSION_CLEANUPS),
+        (DELETED_NOTERS_SCHEMA_VERSION, DELETED_NOTERS),
+        (OPEN_ROOTS_INDEX_SCHEMA_VERSION, OPEN_ROOTS_INDEX),
+    ];
     for (version, steps) in [
         (M8_DEV_SCHEMA_VERSION, SCHEMA.to_owned()),
         (
@@ -254,19 +267,14 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
                 "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}\n{DEVICE_REVOCATIONS}\n{UPDATES}\n{DRAIN_FENCE}\n{POT_APPEARANCE}\n{POT_REPLIES}\n{POT_MESSAGE_HANDOVERS}\n{RUN_CHECKS}"
             ),
         ),
-        (
-            INTERACTION_ANSWERS_SCHEMA_VERSION,
-            format!(
-                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}\n{DEVICE_REVOCATIONS}\n{UPDATES}\n{DRAIN_FENCE}\n{POT_APPEARANCE}\n{POT_REPLIES}\n{POT_MESSAGE_HANDOVERS}\n{RUN_CHECKS}\n{COMMAND_DOMAINS}\n{INTERACTION_ANSWERS}"
-            ),
-        ),
-        (
-            OPEN_ROOTS_INDEX_SCHEMA_VERSION,
-            format!(
-                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}\n{DEVICE_REVOCATIONS}\n{UPDATES}\n{DRAIN_FENCE}\n{POT_APPEARANCE}\n{POT_REPLIES}\n{POT_MESSAGE_HANDOVERS}\n{RUN_CHECKS}\n{COMMAND_DOMAINS}\n{INTERACTION_ANSWERS}\n{OPEN_ROOTS_INDEX}"
-            ),
-        ),
-    ] {
+        (INTERACTION_ANSWERS_SCHEMA_VERSION, answers.clone()),
+    ]
+    .into_iter()
+    .chain((1..=later.len()).map(|count| {
+        let steps: Vec<&str> = later[..count].iter().map(|(_, sql)| *sql).collect();
+        let all = format!("{answers}\n{}", steps.join("\n"));
+        (later[count - 1].0, all)
+    })) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
         let old = Connection::open(&path).unwrap();
