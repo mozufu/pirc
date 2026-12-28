@@ -1,6 +1,6 @@
 # 31 Memory work does not grow with the size of the ledger
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 29
 
@@ -34,3 +34,19 @@ more of CPU for each MiB.
 **Want.** Parsed parts are kept by file position.
 
 **Done when.** A test counts parsed bytes over three requests.
+
+## Comments
+
+1. A ledger is kept with its identity, size and times. A write reads it only if
+   it changed, checks the frame by folding what the ledger is about to hold, and
+   reads back only the end of the file. The linked measurement is ported to
+   `workspace_memory/tests/cost.rs`, with 128 entries instead of 256. On Linux it
+   counts every read of the thread; elsewhere it counts ledger reads only, so
+   the full measurement is for CI.
+2. Requests and the mirror timer compare identity, size and times before
+   reading. A shortened ledger is still refused. The timer scan and the checks
+   around a request run off the async threads.
+3. Parsed conversation logs are kept by how far each was parsed, up to 64 MiB of
+   logs; a later read parses what was appended.
+
+Not measured: processor time on a Node with large repositories.

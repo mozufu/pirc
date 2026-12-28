@@ -114,3 +114,19 @@ async fn an_unchanged_ledger_is_not_read_again() {
     );
     f.node.close().await;
 }
+
+#[tokio::test]
+async fn a_conversation_is_parsed_once_however_often_it_is_read() {
+    let f = ledger_of(1).await;
+    let log = f.dir.join(session_store::SESSION_FILE);
+    let size = || std::fs::metadata(&log).unwrap().len() as usize;
+    execute(&f.view(), "workspace.next", &json!({})).unwrap();
+    let (start, start_size) = (transcripts::parsed_bytes(), size());
+    for i in 0..3 {
+        f.turn(&format!("Request {i}"));
+        execute(&f.view(), "workspace.next", &json!({})).unwrap();
+        execute(&f.view(), "workspace.context", &json!({})).unwrap();
+    }
+    assert_eq!(transcripts::parsed_bytes() - start, size() - start_size);
+    f.node.close().await;
+}

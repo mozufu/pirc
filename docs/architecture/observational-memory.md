@@ -89,11 +89,13 @@ Routine context requests no longer capture all history boundaries. Only an
 explicit clear preparation requests `includeBoundaries`; cold cutover captures
 its boundaries on the host. Control metadata reads authorized session headers,
 while notes, extraction and mutations still validate the full relevant branches.
-Parsed source branches use a bounded request-local cache: exceeding 64 MiB across
-multiple source files evicts parsed branches instead of disabling repository
-memory. Source fingerprints survive eviction, so changed/deleted/reassigned
-sources still invalidate delivery or commit. The existing per-file 64 MiB journal
-limit and per-interaction extraction budget remain in effect.
+A ledger is read again only when its identity, size or times differ from the
+last read, so an unchanged one costs no read and a shortened one is still
+refused. Parsed conversations are kept by how far each was parsed, up to 64 MiB
+of logs; a later read parses what was appended. Each request still compares
+source fingerprints, so changed, deleted or reassigned sources invalidate
+delivery or commit. The existing per-file 64 MiB journal limit and
+per-interaction extraction budget remain in effect.
 
 Recovery workspaces continue to reject repository-memory access. These changes
 do not import original repository memory into a checkpoint continuation or grant

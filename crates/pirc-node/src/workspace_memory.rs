@@ -148,48 +148,16 @@ impl Deref for Transcript {
 }
 fn read_source(row: &SessionRow) -> ApiResult<(Arc<Transcript>, Fingerprint)> {
     let (f, before, path) = source_file(row)?;
-    let mut raw = Vec::new();
-    f.take(pirc_agent::journal::MAX_BYTES + 1)
-        .read_to_end(&mut raw)
-        .map_err(|_| unavailable("source_unavailable"))?;
+    let stamp = pirc_agent::journal::stamp(&f).map_err(err)?;
+    let transcript = transcripts::read(&path, &f, stamp)?;
     verify_file(&path, &before)?;
-    let p = pirc_agent::journal::parse(&raw).map_err(err)?;
-    if p.incomplete {
-        return Err(unavailable("source_incomplete"));
-    }
-    let entries = session_store::parse_entries(
-        std::str::from_utf8(&raw).map_err(|_| unavailable("source_unavailable"))?,
-    )
-    .map_err(err)?;
     // Registered identity and raw header must agree; a replaced log cannot cross session boundaries.
     if let Some(pi) = &row.pi_session_id
-        && history::header_id(&entries).map_err(err)? != *pi
+        && history::header_id(&transcript).map_err(err)? != *pi
     {
         return Err(unavailable("source_identity_changed"));
     }
-    // A branch edit changes ancestry; use the same branch as the session reader.
-    let by: HashMap<_, _> = entries.iter().map(|e| (e.id.as_str(), e)).collect();
-    let mut branch = Vec::new();
-    let mut current = entries.last();
-    while let Some(e) = current {
-        branch.push(e.clone());
-        current = e.parent_id.as_deref().and_then(|id| by.get(id).copied());
-        if branch.len() > entries.len() {
-            return Err(unavailable("source_cycle"));
-        }
-    }
-    branch.reverse();
-    let on: HashSet<_> = branch.iter().map(|e| e.id.as_str()).collect();
-    let aside = entries
-        .iter()
-        .filter(|e| !on.contains(e.id.as_str()))
-        .map(|e| (e.id.clone(), e.parent_id.clone()))
-        .collect();
-    drop(on);
-    Ok((
-        Arc::new(Transcript { branch, aside }),
-        Fingerprint::of(&before),
-    ))
+    Ok((transcript, Fingerprint::of(&before)))
 }
 fn source_available(db: &impl Store, row: &SessionRow, owner: &str) -> ApiResult<bool> {
     Ok(row.owner_user.as_deref() == Some(owner) && db.session_deletion(&row.id)?.is_none())
@@ -1348,3 +1316,4 @@ pub mod project;
 mod selection;
 #[cfg(test)]
 pub(crate) mod tests;
+mod transcripts;
