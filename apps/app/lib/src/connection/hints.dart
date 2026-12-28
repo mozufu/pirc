@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../platform/network_hint.dart';
 import 'connection.dart';
 import 'reconnect.dart';
 
@@ -148,9 +149,12 @@ final appConnectionStateProvider = Provider<AppConnectionState>((ref) {
     ConnectionPhase.signedOut => AppConnectionState.signedOut,
     // Connected only while the hint socket is open: connecting, waiting for
     // the next try, or stopped all mean the Gateway is not being heard.
-    ConnectionPhase.online =>
-      hints == EventConnectionState.connected
-          ? AppConnectionState.online
-          : AppConnectionState.reconnecting,
+    ConnectionPhase.online => switch (hints) {
+      EventConnectionState.connected => AppConnectionState.online,
+      // With no network there is nothing to reconnect to yet: the status
+      // says that, not that it is trying.
+      _ when !ref.watch(deviceOnlineProvider) => AppConnectionState.offline,
+      _ => AppConnectionState.reconnecting,
+    },
   };
 });

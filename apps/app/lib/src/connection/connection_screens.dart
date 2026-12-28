@@ -874,8 +874,12 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
   /// Whether [state] is a break that has not lasted long enough to be told. A
   /// banner that is already up stays.
-  bool _isBrief(AppConnectionState state) {
-    if (state != AppConnectionState.reconnecting || _bannerUp) {
+  bool _isBrief(AppConnectionState state, ConnectionPhase phase) {
+    final broken =
+        state == AppConnectionState.reconnecting ||
+        // A socket lost together with the network, the Gateway still known.
+        state == AppConnectionState.offline && phase == ConnectionPhase.online;
+    if (!broken || _bannerUp) {
       _brief?.cancel();
       _brief = null;
       _lasting = false;
@@ -1087,7 +1091,7 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
         restoringSession;
 
     _HintText? desired;
-    final brief = _isBrief(state);
+    final brief = _isBrief(state, connection.phase);
     if (!fatal && !brief) {
       final savedAt = ref.watch(savedContentTimeProvider);
       // The first connection of a start that shows saved answers says

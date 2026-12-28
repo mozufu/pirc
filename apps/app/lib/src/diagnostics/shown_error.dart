@@ -12,6 +12,8 @@ String? shownRequestId(Object? error) => switch (error) {
   // It may have reached the server, which then has a line about it.
   RequestTimeout() => error.requestId,
   EventSocketRefused(:final status?) when status >= 500 => error.requestId,
+  // A proxy that answered for the Gateway may have a line about it.
+  GatewayUnanswered() => error.requestId,
   TransportException() => null,
   ApiError(status: 401 || 403 || 409 || 413 || 422 || 426 || 429) => null,
   ApiError(code: 'node_offline') => null,

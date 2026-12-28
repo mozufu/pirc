@@ -69,6 +69,13 @@ class ApiClient {
         ErrorBody.fromJson(response.json())?.code == 'forbidden') {
       transport.config.managementGrantRefused?.call(grant, id);
     }
+    if (_fromProxy(response)) {
+      throw GatewayUnanswered(
+        response.status,
+        'The Gateway did not answer (${response.status})',
+        requestId: id,
+      );
+    }
     if (onFatal != null && !response.ok) {
       final error = errorFor(response);
       if (error is PairingRequired || error is ClientUpgradeRequired) {
@@ -76,6 +83,31 @@ class ApiClient {
       }
     }
     return response;
+  }
+
+  /// A gateway-error status without a body of the Gateway's own, which is
+  /// JSON with an `error`, a `code` or a command receipt.
+  static bool _fromProxy(ApiResponse response) {
+    if (response.status < 502 || response.status > 504) return false;
+    final body = response.json();
+    return body is! Map ||
+        !(body.containsKey('error') ||
+            body.containsKey('code') ||
+            body.containsKey('command'));
+  }
+
+  /// A page in place of an answer: what a sign-in page or a captive portal
+  /// sends with `200`.
+  static bool _isPage(ApiResponse response) {
+    if (!response.ok || response.body.isEmpty) return false;
+    if ((response.headers['content-type'] ?? '').contains('text/html')) {
+      return true;
+    }
+    final first = response.body.firstWhere(
+      (byte) => byte > 0x20 && byte != 0xef && byte != 0xbb && byte != 0xbf,
+      orElse: () => 0,
+    );
+    return first == 0x3c; // '<'
   }
 
   /// [request]'s reply within [limit]. An upload may take as long as it
@@ -146,8 +178,17 @@ class ApiClient {
   }
 
   /// Sends [request]; throws the typed [ApiError] for a non-2xx reply.
-  Future<Object?> json(ApiRequest request, {Duration? timeout}) async =>
-      checked(await send(request, timeout: timeout)).json();
+  Future<Object?> json(ApiRequest request, {Duration? timeout}) async {
+    final response = checked(await send(request, timeout: timeout));
+    if (_isPage(response)) {
+      throw GatewayUnanswered(
+        response.status,
+        'A page answered instead of the Gateway',
+        requestId: response.requestId,
+      );
+    }
+    return response.json();
+  }
 
   Future<Object?> get(String path, {Map<String, String> query = const {}}) =>
       json(ApiRequest.get(path, query: query));
@@ -165,8 +206,14 @@ class ApiClient {
       json(ApiRequest.delete(path, query: query));
 
   /// `GET /api/capabilities`.
-  Future<Capabilities> capabilities() async =>
-      Capabilities.fromJson(await get('/api/capabilities'));
+  Future<Capabilities> capabilities() async {
+    final json = await get('/api/capabilities');
+    // An answer without a version is not an old Gateway's: every one has it.
+    if (json is! Map || json['apiVersion'] is! num) {
+      throw const GatewayUnanswered(200, 'The answer is not the Gateway\'s');
+    }
+    return Capabilities.fromJson(json);
+  }
 
   /// The first call after connecting: reads the capability document and
   /// refuses a Gateway that speaks another API version. The Gateway answers

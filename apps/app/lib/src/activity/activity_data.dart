@@ -174,6 +174,10 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
   /// The first page the last read saved, until the Gateway answers.
   Future<void> _showSaved() async {
     if (state.loaded || ref.read(apiProvider) != null) return;
+    await _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
     final page = await readSaved(
       ref,
       _key,
@@ -184,6 +188,7 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
       entries: page.entries,
       nextBefore: page.nextBefore,
       loaded: true,
+      error: state.error,
     );
   }
 
@@ -232,6 +237,10 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
             );
     } on PircException catch (error) {
       if (ref.mounted) state = state.copyWith(error: error);
+      // Opened while the Gateway does not answer: the saved list, if any.
+      if (ref.mounted && !state.loaded && keepsSaved(error)) {
+        await _loadSaved();
+      }
     } finally {
       _reading = false;
       if (_again && ref.mounted) {

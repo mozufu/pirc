@@ -503,6 +503,10 @@ Future<T?> readSaved<T>(
   final T value;
   try {
     value = await read(replayApi(snapshot.data, config));
+  } on NotConnected {
+    // Saved for another form of the question (a start that does not know the
+    // Gateway's features yet asks for less): kept for when that one is asked.
+    return null;
   } on Object {
     // A saved answer that does not fit what the screen asks now.
     await store.remove(scope, key);
@@ -539,6 +543,13 @@ Future<T> readAndSave<T>(
   return value;
 }
 
+/// Whether [error] is not an answer of the Gateway about what was asked, so
+/// that the saved copy stays on screen: nothing arrived, or a proxy, sign-in
+/// page or captive portal answered.
+bool keepsSaved(PircException error) =>
+    error is TransportException ||
+    error is ApiError && error.code == 'redirect_refused';
+
 /// Reads [key] through [read]: the Gateway's answer when it is connected, the
 /// saved answer when it is not (or while the Gateway fails to answer). Meant
 /// for a provider body, which is rebuilt when the connection or the account
@@ -566,7 +577,8 @@ Future<T> snapshotRead<T>(
   }
   try {
     return await readAndSave(ref, key, api, read, keep: keep);
-  } on TransportException {
+  } on PircException catch (error) {
+    if (!keepsSaved(error)) rethrow;
     // The Gateway does not answer: show what was saved, marked as such.
     final value = await readSaved(ref, key, read);
     if (value == null) rethrow;

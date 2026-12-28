@@ -139,6 +139,15 @@ class TransportException extends PircException {
   String toString() => 'TransportException: $message';
 }
 
+/// Something other than the Gateway answered in its place: a proxy's error
+/// page, a sign-in page or a captive portal. Nothing it says is about the
+/// account's content, and whether the Gateway saw the request is unknown.
+class GatewayUnanswered extends TransportException {
+  const GatewayUnanswered(this.status, String message, {super.requestId})
+    : super(message);
+  final int status;
+}
+
 /// No reply within the request's time limit.
 class RequestTimeout extends TransportException {
   const RequestTimeout(super.message, {super.requestId});

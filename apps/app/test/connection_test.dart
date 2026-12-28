@@ -110,6 +110,9 @@ final _connectionStateControlProvider =
       _ConnectionStateControl.new,
     );
 
+/// A break from online is told only once it has lasted this long.
+const _breakIsTold = Duration(seconds: 3);
+
 List<Object> _controlledConnection() => [
   appConnectionStateProvider.overrideWith(
     (ref) => ref.watch(_connectionStateControlProvider),
@@ -520,6 +523,7 @@ void main() {
 
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       await tester.pump(PircMotion.standard);
 
       expect(find.byType(ConnectionBanner), findsOneWidget);
@@ -566,6 +570,7 @@ void main() {
 
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       expect(_slotHeight(tester), 0, reason: 'the expand starts clipped');
       final natural = tester.getSize(find.byType(ConnectionBanner)).height;
       expect(natural, greaterThan(0));
@@ -599,6 +604,7 @@ void main() {
       // the last text until it reaches it.
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       await tester.pump(const Duration(milliseconds: 100));
       final opening = _slotHeight(tester);
       expect(opening, greaterThan(0));
@@ -617,6 +623,7 @@ void main() {
       // Reconnecting changing to offline must not close the slot first.
       control.set(AppConnectionState.reconnecting);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       await tester.pump(const Duration(milliseconds: 100));
       final beforeOffline = _slotHeight(tester);
       control.set(AppConnectionState.offline);
@@ -666,6 +673,7 @@ void main() {
 
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       expect(find.byType(ConnectionBanner), findsOneWidget);
       final fullHeight = tester.getSize(find.byType(ConnectionBanner)).height;
       expect(_slotHeight(tester), closeTo(fullHeight, 0.01));
@@ -712,6 +720,7 @@ void main() {
       final control = container.read(_connectionStateControlProvider.notifier);
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       await tester.pump(const Duration(milliseconds: 100));
       expect(_slotHeight(tester), greaterThan(0));
       expect(_slotHeight(tester), lessThan(80));
@@ -870,7 +879,7 @@ void main() {
       for (var round = 0; round < 2; round++) {
         control.set(AppConnectionState.reconnecting);
         await tester.pump();
-        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(_breakIsTold);
         expect(find.byType(ConnectionBanner), findsOneWidget);
         expect(_bannerInSlotText(reconnecting), findsOneWidget);
         await tester.pump(PircMotion.standard);
@@ -990,6 +999,9 @@ void main() {
       ]) {
         control.set(state);
         await tester.pump();
+        if (state != AppConnectionState.online) {
+          await tester.pump(_breakIsTold);
+        }
         if (state != AppConnectionState.online) {
           await tester.pump(PircMotion.standard);
         } else {
@@ -1126,6 +1138,7 @@ void main() {
       final control = container.read(_connectionStateControlProvider.notifier);
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       expect(find.byType(ConnectionBanner), findsOneWidget);
       await tester.tap(find.byTooltip('Panels'));
       await tester.pumpAndSettle();
@@ -1154,6 +1167,7 @@ void main() {
       final control = container.read(_connectionStateControlProvider.notifier);
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       final context = tester.element(find.byType(Scaffold).first);
       unawaited(
         showModalBottomSheet<void>(
@@ -1191,6 +1205,7 @@ void main() {
       final control = container.read(_connectionStateControlProvider.notifier);
       control.set(AppConnectionState.offline);
       await tester.pump();
+      await tester.pump(_breakIsTold);
       GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/settings');
       await tester.pumpAndSettle();
       expect(find.text('Settings'), findsWidgets);
