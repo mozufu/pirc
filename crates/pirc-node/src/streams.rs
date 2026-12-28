@@ -121,11 +121,8 @@ fn close_code(status: u16) -> i64 {
 /// The viewer's target with the pot and login setting of now: both may have
 /// changed since it attached.
 fn as_now(node: &Node, mut target: BrowserTarget) -> BrowserTarget {
-    target.pot = crate::pot_browser::browser_pot(
-        &node.db.lock(),
-        &target.session_id,
-        &target.workspace_id,
-    );
+    target.pot =
+        crate::pot_browser::browser_pot(&node.db.lock(), &target.session_id, &target.workspace_id);
     target
 }
 

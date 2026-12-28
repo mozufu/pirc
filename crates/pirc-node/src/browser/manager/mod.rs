@@ -56,9 +56,7 @@ use self::seam::{ChromiumLauncher, ContextRef, Launcher, PageRef};
 use super::chromium_version::{ChromiumVersion, Verdict};
 use super::hosts::HostGuard;
 use super::recording::Recording;
-use super::{
-    BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink, IdleCloser, PotBrowser,
-};
+use super::{BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink, IdleCloser, PotBrowser};
 use crate::error::{ApiError, ApiResult};
 
 /// Tabs (pages) one session may have open (`TABS_PER_SESSION`).
