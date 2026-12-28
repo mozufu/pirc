@@ -1,6 +1,6 @@
 # 26 Provider errors are recognised and conversations stay usable
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -120,3 +120,31 @@ their files under `crates/pirc-agent/prompts/tools`.
 **Want.** The files are used, and the two history tools describe their difference.
 
 **Done when.** A test compares the sent description with the file.
+
+## Comments
+
+All ten are done. No real provider was called.
+
+1. The sentences are recognised on the Gateway and in the agent; the ones for a
+   request that is too long come from public sources. A refusal pirc does not
+   know shows the provider's code and a filtered reason.
+2. Each route marks a cut answer as interrupted. The app shows **Try again**
+   under the latest such reply in a work conversation; it sends those words as
+   a new message, so the partial work stays in context. A provider entry can say
+   that its server sends no end signal (`noEndEvent`, announced as
+   `features.providerNoEndEvent`).
+3. An answer without text or calls is left out of the request.
+4. Item IDs are unique in each request.
+5. The cache key is `pirc-` and 32 hex digits of the hash of the same parts. A
+   session's first request after the update misses the cache once.
+6. Left out means the catalog's value.
+7. When a request does not fit, the largest tool results are shortened in that
+   request only. The session keeps them whole.
+8. Control and format characters are removed from a title.
+9. A broken role file stays listed under its name with its path and error, and
+   asking for it fails with them. The other roles work.
+10. The three descriptions come from their files, and the two history files now
+    say how they differ.
+
+Owner checks: with a real provider, an OpenAI connection test, and a reply cut
+by stopping the server in the middle.
