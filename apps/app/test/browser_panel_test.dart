@@ -10,9 +10,9 @@ import 'support/session_fixture.dart';
 
 const _stream = '/api/sessions/s2/browser/stream';
 
-/// A 1x1 PNG: the picture only has to decode.
+/// A small grey PNG: the picture only has to decode.
 const _pixel =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAKCAIAAAAy3EnLAAAAFElEQVR4nGO4+/gVSYhhVMPQ1AAAAPKqUGD0acIAAAAASUVORK5CYII=';
 
 Map<String, Object?> _state(String url, {int active = 0}) => {
   'type': 'state',
@@ -124,5 +124,29 @@ void main() {
     stream.push(_state('https://example.test/'));
     await tester.pumpAndSettle();
     expect(_address(tester), 'https://example.test/');
+  });
+
+  appTest('browser: a recording that ended by itself says until when', (
+    tester,
+  ) async {
+    final stream = await _open(tester);
+    void ended(String? path) => stream.push({
+      'type': 'state',
+      'state': {
+        'url': 'https://one.test/',
+        'mode': 'user',
+        'recording': null,
+        'recordingEnded': {
+          'at': DateTime(2026, 9, 30, 10, 42).millisecondsSinceEpoch,
+          'path': path,
+        },
+      },
+    });
+    ended('.pirc/recordings/a.webm');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('10:42 and was saved.'), findsOneWidget);
+    ended(null);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('10:42. Nothing was saved.'), findsOneWidget);
   });
 }

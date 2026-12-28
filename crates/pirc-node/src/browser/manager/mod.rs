@@ -549,6 +549,9 @@ pub(crate) struct TabState {
     /// A start in progress before its recording is installed (its seq):
     /// another start sees the slot taken (see `Inner::reserve_recording`).
     recording_starting: Option<u64>,
+    /// The last recording that ended without being asked to: when, and the
+    /// file that was kept.
+    recording_ended: Option<Value>,
     log: VecDeque<LogEntry>,
     log_count: u64,
     last_activity: Instant,
@@ -575,6 +578,7 @@ impl Tab {
                 last_sent: None,
                 recording: None,
                 recording_starting: None,
+                recording_ended: None,
                 log: VecDeque::new(),
                 log_count: 0,
                 last_activity: Instant::now(),

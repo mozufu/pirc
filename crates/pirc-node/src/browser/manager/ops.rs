@@ -817,17 +817,7 @@ impl Inner {
                 let (Some(inner), Some(tab)) = (inner.upgrade(), tab.upgrade()) else {
                     return;
                 };
-                let current = tab
-                    .lock()
-                    .recording
-                    .as_ref()
-                    .is_some_and(|active| active.seq == seq);
-                if current && let Some(stopping) = inner.stop_recording(&tab) {
-                    // Not in this task: stopping aborts it.
-                    spawn(async move {
-                        let _ = stopping.await;
-                    });
-                }
+                inner.end_recording(&tab, seq);
             })
         };
         let mut recording = Some(ActiveRecording {
@@ -842,6 +832,7 @@ impl Inner {
             }
             debug_assert!(st.recording.is_none());
             st.recording_starting = None;
+            st.recording_ended = None;
             st.recording = recording.take();
             Ok((st.last_frame.is_none(), st.active.clone()))
         })
@@ -898,8 +889,56 @@ impl Inner {
             self.sync_screencast(tab);
             return Err(ApiError::runner_unavailable(reason));
         }
+        // An ffmpeg that dies from here on ends the recording.
+        let ended = tab
+            .lock()
+            .recording
+            .as_ref()
+            .filter(|active| active.seq == seq)
+            .map(|active| active.recording.ended());
+        if let Some(ended) = ended {
+            let inner = Arc::downgrade(self);
+            let tab = Arc::downgrade(tab);
+            spawn(async move {
+                ended.await;
+                if let (Some(inner), Some(tab)) = (inner.upgrade(), tab.upgrade()) {
+                    inner.end_recording(&tab, seq);
+                }
+            });
+        }
         self.emit_state(tab);
         Ok(relative)
+    }
+
+    /// Recording `seq` ended without being asked to (the time limit, or
+    /// ffmpeg went away): list the file if there is one and tell viewers
+    /// when it ended.
+    fn end_recording(self: &Arc<Self>, tab: &Arc<Tab>, seq: u64) {
+        let active = {
+            let mut st = tab.lock();
+            match &st.recording {
+                Some(active) if active.seq == seq => st.recording.take(),
+                _ => None,
+            }
+        };
+        let Some(active) = active else { return };
+        let ended_at = crate::util::now_ms();
+        let relative = active.recording.relative.clone();
+        let stopping = self.finish_recording(tab, active);
+        let inner = self.clone();
+        let tab = tab.clone();
+        // Not in the caller's task: finishing aborts the time limit's.
+        spawn(async move {
+            let _ = stopping.await;
+            let kept = tab.target.root.join(&relative).is_file();
+            if kept {
+                let saved = saved(&json!({ "path": relative }));
+                inner.log(&tab, "system", &saved, None);
+            }
+            tab.lock().recording_ended =
+                Some(json!({ "at": ended_at, "path": kept.then_some(relative) }));
+            inner.emit_state(&tab);
+        });
     }
 
     /// `stopRecording(tab)` when the tab records: the tab lets go of the
@@ -934,6 +973,7 @@ impl Inner {
                             .unconfirmed_sessions
                             .insert(tab.session().to_owned());
                     }
+                    stopped.remove_if_empty(&tab.target.root);
                     stopped.result()
                 }
                 Err(_) => {

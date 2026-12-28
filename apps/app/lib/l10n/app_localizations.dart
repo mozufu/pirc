@@ -5852,6 +5852,18 @@ abstract class AppLocalizations {
   /// **'Load'**
   String get browserRecordingLoad;
 
+  /// No description provided for @browserRecordingEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording ended at {time} and was saved.'**
+  String browserRecordingEnded(String time);
+
+  /// No description provided for @browserRecordingEndedEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording ended at {time}. Nothing was saved.'**
+  String browserRecordingEndedEmpty(String time);
+
   /// No description provided for @browserRecordingFailed.
   ///
   /// In en, this message translates to:

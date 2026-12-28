@@ -3366,6 +3366,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserRecordingLoad => 'Load';
 
   @override
+  String browserRecordingEnded(String time) {
+    return 'Recording ended at $time and was saved.';
+  }
+
+  @override
+  String browserRecordingEndedEmpty(String time) {
+    return 'Recording ended at $time. Nothing was saved.';
+  }
+
+  @override
   String get browserRecordingFailed => 'The recording could not be loaded.';
 
   @override

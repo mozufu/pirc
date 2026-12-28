@@ -3177,6 +3177,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserRecordingLoad => '載入';
 
   @override
+  String browserRecordingEnded(String time) {
+    return '錄影在 $time 結束，已儲存。';
+  }
+
+  @override
+  String browserRecordingEndedEmpty(String time) {
+    return '錄影在 $time 結束，沒有存下任何內容。';
+  }
+
+  @override
   String get browserRecordingFailed => '無法載入錄影。';
 
   @override

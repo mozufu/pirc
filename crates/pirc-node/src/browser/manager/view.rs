@@ -148,7 +148,7 @@ impl Inner {
                     .collect()
             })
             .unwrap_or_default();
-        json!({
+        let mut view = json!({
             "active": st.is_some_and(|st| !st.closed && st.active.is_some()),
             "url": active.as_ref().map(|page| page.url()).unwrap_or_default(),
             "title": "",
@@ -162,7 +162,11 @@ impl Inner {
             })),
             "tabs": tabs,
             "viewport": { "width": width, "height": height },
-        })
+        });
+        if let Some(ended) = st.and_then(|st| st.recording_ended.clone()) {
+            view["recordingEnded"] = ended;
+        }
+        view
     }
 
     pub(super) fn emit_state(self: &Arc<Self>, tab: &Arc<Tab>) {

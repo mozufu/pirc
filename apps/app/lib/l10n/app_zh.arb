@@ -982,6 +982,8 @@
   "projectCreate": "加入",
   "browserRecordings": "錄影",
   "browserRecordingLoad": "載入",
+  "browserRecordingEnded": "錄影在 {time} 結束，已儲存。",
+  "browserRecordingEndedEmpty": "錄影在 {time} 結束，沒有存下任何內容。",
   "browserRecordingFailed": "無法載入錄影。",
   "browserRecordingOpen": "用其他 App 開啟",
   "browserRecordingSize": "{megabytes} MB",

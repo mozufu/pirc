@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../connection/data.dart';
 import '../../diagnostics/shown_error.dart';
+import '../../format.dart';
 import '../../platform/files.dart';
 import '../../platform/media.dart';
 import 'panel_common.dart';
@@ -280,6 +281,26 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel>
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          if (!recording)
+            if (state['recordingEnded'] case final Map ended)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: PircInlineNotice(
+                  key: const ValueKey('recording-ended'),
+                  tone: PircInlineNoticeTone.info,
+                  icon: LucideIcons.video,
+                  text:
+                      (ended['path'] != null
+                      ? l10n.browserRecordingEnded
+                      : l10n.browserRecordingEndedEmpty)(
+                        clockTime(
+                          context,
+                          (ended['at'] as num?)?.toInt() ?? 0,
+                          now: ref.watch(clockProvider)(),
+                        ),
+                      ),
+                ),
+              ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.all(8),

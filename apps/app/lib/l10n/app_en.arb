@@ -1807,6 +1807,22 @@
   "projectCreate": "Add",
   "browserRecordings": "Recordings",
   "browserRecordingLoad": "Load",
+  "browserRecordingEnded": "Recording ended at {time} and was saved.",
+  "@browserRecordingEnded": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "browserRecordingEndedEmpty": "Recording ended at {time}. Nothing was saved.",
+  "@browserRecordingEndedEmpty": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "browserRecordingFailed": "The recording could not be loaded.",
   "browserRecordingOpen": "Open in another app",
   "browserRecordingSize": "{megabytes} MB",

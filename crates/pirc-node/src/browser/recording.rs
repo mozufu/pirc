@@ -317,6 +317,14 @@ impl Recording {
         recording
     }
 
+    /// Resolves once ffmpeg is gone, however it ended.
+    pub fn ended(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut exited = self.exited.clone();
+        async move {
+            let _ = exited.wait_for(Option::is_some).await;
+        }
+    }
+
     /// Why the recording failed, once it has.
     pub fn failed(&self) -> Option<String> {
         lock(&self.failed).clone()
@@ -431,6 +439,22 @@ impl Stopped {
     /// "Recording failed: <stderr | ffmpeg exited with <code>>". A missing
     /// file answers 500 `browser_error` with the I/O error (Rust's text;
     /// TS forwarded Node's `statSync` error the same way).
+    /// Removes the file when the recording failed, ffmpeg is gone and it
+    /// wrote nothing into it.
+    pub fn remove_if_empty(&self, root: &std::path::Path) {
+        if !self.confirmed
+            || self.result().is_ok()
+            || !self.output.metadata().is_ok_and(|file| file.len() == 0)
+        {
+            return;
+        }
+        if let Some(name) = self.relative.rsplit('/').next()
+            && let Ok(dir) = crate::private_dir::open_dir(root, &[".pirc", "recordings"])
+        {
+            crate::private_dir::remove(&dir, name);
+        }
+    }
+
     pub fn result(&self) -> Result<Value, ApiError> {
         let code_ok = matches!(self.exit, Exit::Code(Some(0)));
         if !code_ok || self.failed.is_some() {

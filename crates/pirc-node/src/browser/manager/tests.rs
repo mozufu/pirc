@@ -2010,7 +2010,7 @@ async fn stops_a_recording_after_thirty_minutes() {
     assert_eq!(recording(manager), None);
     // Viewers see it once ffmpeg is gone (a real process: real time).
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while of_type(&frames, "state").pop().unwrap()["state"]["recording"] != Value::Null {
+    while of_type(&frames, "state").pop().unwrap()["state"]["recordingEnded"] == Value::Null {
         assert!(std::time::Instant::now() < deadline, "no final state");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -2147,6 +2147,74 @@ async fn fails_a_start_whose_ffmpeg_reports_an_error() {
         .await
         .unwrap();
     assert_eq!(status["recording"], Value::Null);
+    manager.shutdown().await;
+}
+
+/// A recording whose ffmpeg goes away ends at once: the file is listed when
+/// something was written, and removed when nothing was.
+#[tokio::test]
+async fn ends_a_recording_whose_ffmpeg_dies() {
+    for (script, kept) in [
+        (r#"printf data >&3; sleep 1; exit 1"#, true),
+        ("sleep 1; exit 1", false),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let ffmpeg = fake_ffmpeg(root.path(), script);
+        let context = FakeContext::new();
+        let fixture = with_ffmpeg(&context, &ffmpeg);
+        let manager = &fixture.manager;
+        let target = BrowserTarget {
+            root: root.path().join("session"),
+            ..target("s", "w")
+        };
+        let started = manager
+            .handle(
+                target.clone(),
+                "record".into(),
+                json!({ "action": "start" }),
+            )
+            .await
+            .unwrap();
+        let path = started["path"].as_str().unwrap().to_owned();
+        let tab = manager.inner.lock().tabs["s"].clone();
+        let entry = format!("Saved recording {path}");
+        eventually(|| tab.lock().recording_ended.is_some()).await;
+        {
+            let st = tab.lock();
+            assert!(st.recording.is_none());
+            let ended = st.recording_ended.as_ref().unwrap();
+            assert_eq!(ended["path"] == path.as_str(), kept, "{ended}");
+            assert_eq!(st.log.iter().any(|line| line.action == entry), kept);
+        }
+        assert_eq!(target.root.join(&path).exists(), kept);
+        manager.shutdown().await;
+    }
+}
+
+/// A start that fails leaves no empty file behind.
+#[tokio::test]
+async fn a_failed_start_leaves_no_file() {
+    let root = tempfile::tempdir().unwrap();
+    let context = FakeContext::new();
+    let missing = root.path().join("no-ffmpeg");
+    let fixture = with_ffmpeg(&context, missing.to_str().unwrap());
+    let manager = &fixture.manager;
+    let target = BrowserTarget {
+        root: root.path().join("session"),
+        ..target("s", "w")
+    };
+    manager
+        .handle(
+            target.clone(),
+            "record".into(),
+            json!({ "action": "start" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        entries(&target.root, ".pirc/recordings"),
+        Vec::<String>::new()
+    );
     manager.shutdown().await;
 }
 
