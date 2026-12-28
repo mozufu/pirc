@@ -1197,8 +1197,10 @@ class _ThreadComposerState extends State<ThreadComposer>
   TextScaler? _measureTextScaler;
   TextDirection? _measureDirection;
   String _lastText = '';
-  TextRange _lastComposing = TextRange.empty;
-  int _textVersion = 0;
+
+  /// The text being sent, for as long as the field's text still starts with
+  /// it: what follows was typed after.
+  String? _sentText;
 
   late final AnimationController _arrow;
   late final AnimationController _stop;
@@ -1217,7 +1219,6 @@ class _ThreadComposerState extends State<ThreadComposer>
     super.initState();
     final controller = _text;
     _lastText = controller.text;
-    _lastComposing = controller.value.composing;
     _hasText = controller.text.trim().isNotEmpty;
     _hasContent = controller.text.isNotEmpty;
     controller.addListener(_onTextChanged);
@@ -1273,8 +1274,7 @@ class _ThreadComposerState extends State<ThreadComposer>
       previous?.removeListener(_onTextChanged);
       next.addListener(_onTextChanged);
       _lastText = next.text;
-      _lastComposing = next.value.composing;
-      _textVersion++;
+      _sentText = null;
       _hasText = next.text.trim().isNotEmpty;
       _hasContent = next.text.isNotEmpty;
       _measureWidth = null;
@@ -1357,10 +1357,13 @@ class _ThreadComposerState extends State<ThreadComposer>
     final value = _text.value;
     final text = value.text;
     final textChanged = text != _lastText;
-    if (textChanged || value.composing != _lastComposing) {
+    if (textChanged) {
       _lastText = text;
-      _lastComposing = value.composing;
-      _textVersion++;
+      final sent = _sentText;
+      // Edited back to the sent text, it is a draft of its own again.
+      if (sent != null && (text == sent || !text.startsWith(sent))) {
+        _sentText = null;
+      }
     }
     final hasText = text.trim().isNotEmpty;
     final hasContent = text.isNotEmpty;
@@ -1430,17 +1433,19 @@ class _ThreadComposerState extends State<ThreadComposer>
   Future<void> _send() async {
     if (widget.stopping || widget.onStop != null) return;
     final controller = _text;
-    final version = _textVersion;
+    final submitted = controller.text;
     final body = controller.text.trim();
     if (body.isEmpty || _sending) return;
     setState(() => _sending = true);
+    _sentText = submitted;
     final sent = await widget.onSend(body);
     if (!mounted) return;
-    // A delayed success only clears the text it sent, with no later edits
-    // in the same controller; a new draft or composition stays.
-    if (sent && identical(_text, controller) && _textVersion == version) {
-      controller.clear();
+    // A delayed success removes what it sent from the same controller; a
+    // draft that no longer starts with it was rewritten and stays.
+    if (sent && identical(_text, controller) && _sentText == submitted) {
+      controller.value = withoutSentText(controller.value, submitted.length);
     }
+    _sentText = null;
     setState(() {
       _sending = false;
       _hasText = _text.text.trim().isNotEmpty;

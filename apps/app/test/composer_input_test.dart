@@ -789,6 +789,84 @@ void main() {
     }
   });
 
+  group('a composition that ends while the send is under way', () {
+    for (final (name, location, fieldKey) in const [
+      ('pot', '/chat?open=pot:p-butler', ValueKey('thread-composer-field')),
+      ('group', '/chat?open=t-mobile', ValueKey('thread-composer-field')),
+      ('Work', '/work?open=s2', Key('composer-field')),
+    ]) {
+      for (final typed in ['', ' and more']) {
+        appTest('$name: what was sent is removed'
+            '${typed.isEmpty ? '' : ', what was typed after it stays'}', (
+          tester,
+        ) async {
+          final (gateway, path) = switch (name) {
+            'pot' => (
+              ConversationFixture().install(),
+              '/api/threads/t-butler/messages',
+            ),
+            'group' => (
+              GroupFixture().install(),
+              '/api/threads/t-mobile/messages',
+            ),
+            _ => (_WorkSession().gateway, '/api/sessions/s2/commands'),
+          };
+          final held = Completer<void>();
+          final answer = gateway.json.remove('POST $path')!;
+          gateway.routes.add((request) async {
+            if (request.method != 'POST' || request.path != path) return null;
+            await held.future;
+            final value = answer(request);
+            return value is ApiResponse ? value : reply(200, value);
+          });
+          await pumpApp(
+            tester,
+            gateway: gateway,
+            width: 375,
+            height: 900,
+            location: location,
+            overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+            reduceMotion: true,
+          );
+          final field = find.byKey(fieldKey);
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(
+              text: 'ni hao',
+              selection: TextSelection.collapsed(offset: 6),
+              composing: TextRange(start: 3, end: 6),
+            ),
+          );
+          await tester.pump();
+          final send = find.byTooltip('Send').last;
+          await tester.tap(send);
+          await tester.pump();
+          // The input method commits while the message is on its way.
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(
+              text: 'ni hao',
+              selection: TextSelection.collapsed(offset: 6),
+            ),
+          );
+          await tester.pump();
+          if (typed.isNotEmpty) {
+            await tester.enterText(field, 'ni hao$typed');
+            await tester.pump();
+          }
+          held.complete();
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(field).controller!.text, typed);
+          if (typed.isEmpty) {
+            await tester.tap(send, warnIfMissed: false);
+            await tester.pumpAndSettle();
+          }
+          expect(gateway.sent('POST', path), hasLength(1));
+        });
+      }
+    }
+  });
+
   group('drafts', () {
     appTest('pot drafts keep text, cursor and selection, not a '
         'composition, and clear when the account changes', (tester) async {

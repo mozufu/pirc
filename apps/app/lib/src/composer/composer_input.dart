@@ -45,6 +45,26 @@ double composerAvailableHeight(BuildContext context) {
   );
 }
 
+/// [value] without its first [length] characters, which were sent: what was
+/// typed after them, with the cursor where it was in that rest.
+TextEditingValue withoutSentText(TextEditingValue value, int length) {
+  int moved(int offset) => offset < 0 ? offset : math.max(0, offset - length);
+  final rest = value.text.substring(length);
+  return TextEditingValue(
+    text: rest,
+    selection: TextSelection(
+      baseOffset: moved(value.selection.baseOffset),
+      extentOffset: moved(value.selection.extentOffset),
+    ),
+    composing: value.composing.start >= length
+        ? TextRange(
+            start: value.composing.start - length,
+            end: value.composing.end - length,
+          )
+        : TextRange.empty,
+  );
+}
+
 /// Composer-owned layers (such as the group mention popover) that system Back
 /// closes before it closes the page underneath.
 abstract final class ComposerOverlays {

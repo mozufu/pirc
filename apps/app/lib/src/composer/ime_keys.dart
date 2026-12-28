@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'composition_end_stub.dart'
+    if (dart.library.js_interop) 'composition_end_web.dart'
+    as platform;
+
+/// Whether a browser's composition ended a moment ago; a test replaces it.
+@visibleForTesting
+bool Function() compositionJustEnded = platform.compositionJustEnded;
+
 /// Whether [event] is the input method's and no shortcut of the app may take it.
 ///
 /// While a field composes, Enter chooses a candidate and Escape closes the list
@@ -18,7 +26,8 @@ bool imeClaimsKey(KeyEvent event) {
       ?.findAncestorStateOfType<EditableTextState>();
   if (editable == null) return false;
   final composing = editable.textEditingValue.composing;
-  return composing.isValid && !composing.isCollapsed;
+  if (composing.isValid && !composing.isCollapsed) return true;
+  return key != LogicalKeyboardKey.escape && compositionJustEnded();
 }
 
 /// Keeps the keys of [imeClaimsKey] away from the shortcuts around [child], and
@@ -33,13 +42,16 @@ class ImeKeyGuard extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    includeSemantics: false,
-    onKeyEvent: (_, event) => imeClaimsKey(event)
-        ? KeyEventResult.skipRemainingHandlers
-        : KeyEventResult.ignored,
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    platform.watchCompositions();
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: (_, event) => imeClaimsKey(event)
+          ? KeyEventResult.skipRemainingHandlers
+          : KeyEventResult.ignored,
+      child: child,
+    );
+  }
 }

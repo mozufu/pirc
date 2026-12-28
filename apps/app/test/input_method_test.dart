@@ -204,4 +204,36 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
   });
+
+  testWidgets('an Enter that follows the end of a composition is not the '
+      'app\'s', (tester) async {
+    // Safari's order: the composition ends, then the confirming key arrives.
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final before = compositionJustEnded;
+    var justEnded = true;
+    compositionJustEnded = () => justEnded;
+    final sent = <String>[];
+    await tester.pumpWidget(
+      _host(
+        ThreadComposer(
+          hint: 'Message',
+          onSend: (body) async {
+            sent.add(body);
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.tap(_field);
+    await tester.enterText(_field, '你好');
+    await tester.pump();
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isFalse);
+    expect(sent, isEmpty);
+    justEnded = false;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(sent, ['你好']);
+    compositionJustEnded = before;
+    debugDefaultTargetPlatformOverride = null;
+  });
 }

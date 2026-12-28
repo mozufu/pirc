@@ -180,6 +180,10 @@ class ComposerController extends Notifier<ComposerState> {
   int _generation = 0;
   int _dispatchedSeq = 0;
   int? _dispatchedSend;
+
+  /// The draft being sent, for as long as the field's text still starts with
+  /// it: what follows was typed after.
+  String? _sentDraft;
   bool _built = false;
 
   static const _uncertainExtra = 'uncertainSends';
@@ -260,7 +264,12 @@ class ComposerController extends Notifier<ComposerState> {
     Set<String> submittedAttachmentIds, {
     UncertainSend? uncertain,
   }) {
-    if (state.draft == submittedDraft) setDraft('');
+    if (state.draft == submittedDraft) {
+      setDraft('');
+    } else if (_sentDraft == submittedDraft) {
+      setDraft(state.draft.substring(submittedDraft.length));
+    }
+    _sentDraft = null;
     final remaining = [
       for (final attachment in state.attachments)
         if (!submittedAttachmentIds.contains(attachment.id)) attachment,
@@ -392,6 +401,8 @@ class ComposerController extends Notifier<ComposerState> {
   }
 
   void setDraft(String text) {
+    final sent = _sentDraft;
+    if (sent != null && !text.startsWith(sent)) _sentDraft = null;
     state = state.copyWith(draft: text, clearError: true);
     _writeDraft(text);
     // Nothing left to send.
@@ -548,6 +559,7 @@ class ComposerController extends Notifier<ComposerState> {
         _preparing) {
       return;
     }
+    _sentDraft = submittedDraft;
     final generation = _generation;
     final connection = ref.read(connectionProvider).connection;
     final sender = _sender;
