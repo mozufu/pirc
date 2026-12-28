@@ -224,7 +224,7 @@ async fn a_failing_sandbox_is_not_a_clean_repository() {
     let error = git_status(&f.sandbox, &ws, &env).await.unwrap_err();
     assert_eq!(
         (error.status, error.code.as_ref()),
-        (503, "runner_unavailable")
+        (503, "git_unavailable")
     );
     assert!(
         error.message.starts_with(
