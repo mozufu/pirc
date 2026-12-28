@@ -1,6 +1,6 @@
 # 32 The app comes back quickly and tells the truth about the connection
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -115,3 +115,35 @@ after each reconnect.
 
 **Done when.** `flutter analyze` with the async-context rule on for these files, and a
 test of one.
+
+## Comments
+
+1. Both sockets try at once when the network returns or the app comes back, at
+   most once a second.
+2. The Gateway pings every socket every 25 s and the NixOS module reads `/api/`
+   for up to an hour. A break shorter than 3 s shows no banner. The VM test has a
+   new phase that keeps a socket quiet for 150 s; it was not run.
+3. A socket asked for with `keepalive=1` also gets a small message with each
+   ping (`features.socketKeepalive`); without any frame for 45 s the app
+   replaces it. A Gateway without the feature is left as before.
+4. An answer that is not the Gateway's keeps the saved content. All five cases
+   have a test.
+5. A write answered 502, 503 or 504 by a proxy, or 504 by the Gateway, counts
+   as "not sure it arrived". The Gateway's own 502 and 503 bodies stay as they
+   were, including `node_offline`, whose message says the outcome may be unknown.
+6. Keystore reads and writes are repeated with a back-off and when the app
+   returns; a token is deleted only after failures over at least a minute. macOS
+   is not repeated unasked, as the keychain may prompt.
+7. In the usual order the rotation did not cut a new connection: the first use
+   of the new token closes only the sockets registered before it. A second
+   socket of the new token arriving at the same moment could be closed too; the
+   test `a_socket_of_the_new_token_is_not_closed_by_the_first_use_of_it` showed
+   it, and it is fixed.
+8. A lost socket makes the app read the capabilities again, so an expired
+   sign-in and a new API version are said at once; both pages ask again each
+   minute. A sign-in that answers with a redirect cannot be told from a lost
+   network in a browser and still shows "Reconnecting".
+9. Not done: optional, and the twelve places were not identified.
+
+Owner checks: the NixOS VM test; on a phone, airplane mode off and on; an app
+and Gateway behind a real proxy across an update of the Gateway.
