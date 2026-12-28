@@ -1,6 +1,6 @@
 # 13 Budgets hold money back correctly and say which limit was reached
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 11
 
@@ -112,3 +112,33 @@ a reservation for good. `budget_status` does not show what the chain has left.
 settled on start.
 
 **Done when.** One test for each.
+
+## Comments
+
+Done:
+
+1. A causal root no longer keeps a copy of the allowance; admission looks at the pot's
+   and the account's remaining allowance at the moment of each request. The root's
+   budget columns stay and hold zero. The linked patch's driver showed the fix in two
+   runs and was not committed.
+2. A request refused for allowance puts its wake back in the queue. The chat says so
+   once, the message shows it waits and can be taken back, and a raised limit, another
+   model or a new window wakes it.
+3. A catalog price of zero is unknown; an owner's own zero is free. The usage page names
+   the models without a price, and a pot with only a money limit gets a default daily
+   token limit and a notice, once. A backend without an API key is treated as free.
+4. An answer without usage is recorded with an estimate and marked (schema 1143).
+5. A picture is reserved by a fixed bound, not by its encoded size.
+6. The warning also fires once half a limit is used and the rest does not cover two
+   requests like the last one. The user gets one notice and one push.
+7. The notice and the failure text name the limit and what is left, in both languages.
+   A model approval carries `remainingMicros`.
+
+Not done:
+
+8. Optional; skipped.
+
+For the owner to check:
+
+- The waiting line, the two usage-page notes and the new notices have not been looked at
+  on a device.
