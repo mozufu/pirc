@@ -1,6 +1,6 @@
 # 17 Pot and group forms save what the user saw
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -102,3 +102,32 @@ reports its end to observers.
 **Want.** Each is corrected.
 
 **Done when.** A test for each.
+
+## Comments
+
+1. The edit sheet keeps the revision it opened with; a conflict keeps the text and
+   shows what changed.
+2. The form sends one creation ID (capability `potCreationId`). The ID of the new pot
+   or group is derived from the owner, the kind and the creation ID, so there is no
+   new table. A repeated request gets the one already made; edits made to the form
+   after the lost answer are not applied to it. If it was deleted in between and
+   something still refers to the old ID, a new one with a random ID is made; a second
+   lost answer of that request would make another.
+3. A 404 on the status check reads as deleted.
+4. Observing a workspace or a project covers its conversations in folders of their
+   own.
+5. The profile and the form show the real review interval.
+6. The proposal card shows the entry concerned, the new text and the source, and
+   sends the version it showed; a changed entry is refused and read again.
+7. Settings → Devices is now "Devices and hosts" and shows the chat node. "Release"
+   is offered in a browser only, as the Gateway route is for the browser; elsewhere
+   the card says so.
+8. The app counts a group name in code points, as the Gateway does.
+9. An ended work no longer counts against the limit. A lead pot that is not active
+   holds no other pot back from telling the user. A start that names no event claims
+   the event its causal root began with. A run that ended while its node was
+   disconnected is reported to the observers at the node's first report afterwards;
+   a Gateway restart in between forgets it.
+
+Owner checks: the renamed settings page and the chat node card on a phone and in a
+browser.
