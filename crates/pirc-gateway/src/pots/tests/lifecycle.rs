@@ -490,3 +490,30 @@ fn a_work_whose_conversation_was_deleted_is_not_handed_over() {
     let preview = retire::preview(&conn, "alice", &w.a, &plan).unwrap();
     assert!(!preview.to_string().contains("w-here"), "{preview}");
 }
+
+#[test]
+fn a_message_to_a_deleted_pot_is_refused() {
+    let w = world();
+    let mut conn = w.db.lock();
+    let thread = threads::direct(&conn, "alice", &w.b).unwrap().id;
+    retired(&mut conn, &w.b, Mode::Delete, json!([])).unwrap();
+    let error = threads::post_user(
+        &conn,
+        "alice",
+        &thread,
+        "Still there?",
+        vec![],
+        false,
+        "UTC",
+    )
+    .unwrap_err();
+    assert_eq!((error.status, error.code), (409, "pot_deleted"));
+    assert!(error.message.contains("was deleted"), "{}", error.message);
+    assert_eq!(
+        one(
+            &conn,
+            "SELECT count(*) FROM messages WHERE body='Still there?'"
+        ),
+        0
+    );
+}

@@ -292,7 +292,8 @@ suspended; a suspended root waking nothing until the user resumes it.
   pot is not woken. A card whose receiver was deleted is refused, and the record keeps
   the receiver's name. A pot can be deleted while its host is away: the removal of its
   sessions is kept and done when the host returns, and its conversation's row says so
-  until the host confirms (P86).
+  until the host confirms (P86). A message to a
+  deleted pot is refused and not stored.
 - **Retention after delete**: activity rows and thread messages keep a snapshot of the
   pot's name and avatar until the activity retention period expires.
 

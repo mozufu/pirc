@@ -880,6 +880,18 @@ fn save_user_post(
             "Pots' messages to each other are read-only",
         ));
     }
+    // A deleted pot's conversation has nobody to answer: nothing is stored.
+    if thread.kind == "direct" && thread.pots.is_empty() {
+        let name = match thread.name.as_str() {
+            "" => "This pot",
+            name => name,
+        };
+        return Err(ApiError::new(
+            409,
+            "pot_deleted",
+            format!("{name} was deleted; the message was not sent"),
+        ));
+    }
     if all && thread.kind != "group" {
         return Err(invalid("@all is for groups"));
     }
