@@ -1495,6 +1495,43 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String gitNoSandbox(String message) {
+    return '主機上沒有可用的沙箱，因此無法執行 Git。請安裝主機要求的元件後再試一次。主機訊息：$message';
+  }
+
+  @override
+  String gitRefused(String message) {
+    return 'Git 拒絕處理這個儲存庫。請在主機上照它的要求處理後再試一次。Git 訊息：$message';
+  }
+
+  @override
+  String get filesUnreadableHere =>
+      '主機沒有權限讀取。請讓執行 pirc 的使用者可以讀取（chmod u+r，資料夾用 u+rx）。';
+
+  @override
+  String get filesNameNotUtf8 => '這個檔名不是有效的 UTF-8，無法在這裡開啟。請在主機上改名。';
+
+  @override
+  String get filesTextTruncated => '檔案超過 1 MiB，只顯示前面的部分。其餘內容請在終端開啟。';
+
+  @override
+  String get gitDiffTruncated => '差異超過 1 MiB，只顯示前面的部分。其餘請在終端執行 git diff。';
+
+  @override
+  String get gitStatusTruncated => '變更太多，無法全部列出。請在終端執行 git status。';
+
+  @override
+  String gitOlderCommits(int count) {
+    return '只顯示最新的 $count 筆提交。更早的請在終端執行 git log。';
+  }
+
+  @override
+  String get gitStaged => '已暫存';
+
+  @override
+  String get gitNotStaged => '未暫存';
+
+  @override
   String get gitNoDiff => '沒有變更。';
 
   @override

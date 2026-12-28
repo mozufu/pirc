@@ -190,9 +190,44 @@ impl From<GitError> for ApiError {
 /// 503 `runner_unavailable` when git cannot run in the sandbox (S8): the
 /// Git panel is unavailable on this node, for the reason agents are.
 pub fn git_unavailable(reason: &str) -> ApiError {
-    ApiError::runner_unavailable(format!(
-        "The Git panel runs git in the sandbox, and it is unavailable on this node: {reason}"
-    ))
+    ApiError::new(
+        503,
+        "git_unavailable",
+        format!(
+            "The Git panel runs git in the sandbox, and it is unavailable on this node: {reason}"
+        ),
+    )
+}
+
+/// Git ran and would not work with this folder although it is a repository
+/// (another owner, a broken one): its own words, not "not a repository".
+fn refusal(error: ApiError) -> Option<ApiError> {
+    (!error.message.contains("not a git repository"))
+        .then(|| ApiError::new(400, "git_refused", error.message))
+}
+
+/// A listed name that was not UTF-8 arrives with replacement characters and
+/// names nothing on disk.
+fn not_utf8(relative: &str) -> Option<ApiError> {
+    relative.contains('\u{fffd}').then(|| {
+        ApiError::new(
+            400,
+            "name_not_utf8",
+            "This file name is not valid UTF-8, so it cannot be opened",
+        )
+    })
+}
+
+/// 403 for what the node's user may not read.
+fn unreadable(what: &str, error: std::io::Error) -> ApiError {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        return ApiError::new(
+            403,
+            "file_unreadable",
+            "The node has no permission to read this",
+        );
+    }
+    internal(what, error)
 }
 
 /// SIGKILL the process group `pid` leads until it has been reaped: the
@@ -488,7 +523,13 @@ pub fn resolve_inside(root: &Path, relative: &str) -> ApiResult<PathBuf> {
         return Ok(real);
     }
     let joined = path_resolve(&[&display(&root), relative.trim_start_matches('/')]);
-    let real = std::fs::canonicalize(&joined).map_err(|_| ApiError::not_found("Path not found"))?;
+    let real = std::fs::canonicalize(&joined).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            unreadable("canonicalize", error)
+        } else {
+            not_utf8(relative).unwrap_or_else(|| ApiError::not_found("Path not found"))
+        }
+    })?;
     if !inside(&root, &real) {
         return Err(ApiError::forbidden("Path is outside the workspace"));
     }
@@ -527,7 +568,11 @@ pub async fn git_status(sandbox: &dyn Sandbox, root: &Path, env: &ChildEnv) -> A
     let top = match git(sandbox, &root, &["rev-parse", "--show-toplevel"], env).await {
         Ok(top) => top,
         Err(GitError::Sandbox(error) | GitError::Authority(error)) => return Err(error),
-        Err(_) => return Ok(json!({ "repo": false })),
+        Err(GitError::Api(error)) => match refusal(error) {
+            Some(error) => return Err(error),
+            None => return Ok(json!({ "repo": false })),
+        },
+        Err(GitError::Spawn(_)) => return Ok(json!({ "repo": false })),
     };
     let top = trim(&top.stdout).to_owned();
     let status = git(
@@ -545,9 +590,14 @@ pub async fn git_status(sandbox: &dyn Sandbox, root: &Path, env: &ChildEnv) -> A
         env,
     )
     .await?;
-    let mut parsed = parse_status(&status.stdout);
+    // Output cut at the limit ends in part of a record.
+    let whole = match status.stdout.rfind('\0') {
+        Some(end) if status.truncated => &status.stdout[..end],
+        _ => &status.stdout,
+    };
+    let mut parsed = parse_status(whole);
     let prefix = relative(&top, &display(&root));
-    let truncated = parsed.files.len() > STATUS_LIMIT;
+    let truncated = status.truncated || parsed.files.len() > STATUS_LIMIT;
     parsed.files.truncate(STATUS_LIMIT);
     Ok(json!({
         "repo": true,
@@ -654,6 +704,12 @@ pub async fn git_diff(
         None => String::new(),
     };
     let path = path.map(|path| path.strip_prefix(&prefix).unwrap_or(path));
+    if let Some(path) = path
+        && std::fs::symlink_metadata(root.join(path)).is_err()
+        && let Some(error) = not_utf8(path)
+    {
+        return Err(error);
+    }
     if untracked && let Some(path) = path {
         let (file, is_file) = access::run(|| {
             let file = resolve_inside(&root, path)?;
@@ -720,7 +776,11 @@ pub async fn git_log(
     {
         Ok(_) => {}
         Err(GitError::Sandbox(error) | GitError::Authority(error)) => return Err(error),
-        Err(_) => return Ok(json!({ "commits": [], "more": false })),
+        Err(GitError::Api(error)) => match refusal(error) {
+            Some(error) => return Err(error),
+            None => return Ok(json!({ "commits": [], "more": false })),
+        },
+        Err(GitError::Spawn(_)) => return Ok(json!({ "commits": [], "more": false })),
     }
     let max_count = format!("--max-count={}", limit + 1);
     let skip = format!("--skip={skip}");
@@ -738,8 +798,11 @@ pub async fn git_log(
         env,
     )
     .await?;
-    let commits: Vec<Value> = result
-        .stdout
+    let whole = match result.stdout.rfind('\x1e') {
+        Some(end) if result.truncated => &result.stdout[..end],
+        _ => &result.stdout,
+    };
+    let commits: Vec<Value> = whole
         .split('\x1e')
         .map(trim)
         .filter(|line| !line.is_empty())
@@ -762,7 +825,7 @@ pub async fn git_log(
             Value::Object(commit)
         })
         .collect();
-    let more = commits.len() as u64 > limit;
+    let more = result.truncated || commits.len() as u64 > limit;
     let commits: Vec<Value> = commits.into_iter().take(limit as usize).collect();
     Ok(json!({ "commits": commits, "more": more }))
 }
@@ -847,7 +910,7 @@ pub fn list_directory(root: &Path, relative_path: &str) -> ApiResult<Value> {
         return Err(ApiError::bad_request("Not a directory"));
     }
     let mut entries = Vec::new();
-    for entry in std::fs::read_dir(&dir).map_err(|error| internal("readdir", error))? {
+    for entry in std::fs::read_dir(&dir).map_err(|error| unreadable("readdir", error))? {
         let entry = entry.map_err(|error| internal("readdir", error))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if name == ".git" {
@@ -965,7 +1028,7 @@ pub fn read_workspace_file(root: &Path, relative_path: &str) -> ApiResult<Value>
     } else {
         size.min(FILE_LIMIT as u64)
     };
-    let buffer = read_at(&file, 0, length as usize).map_err(|error| internal("read", error))?;
+    let buffer = read_at(&file, 0, length as usize).map_err(|error| unreadable("read", error))?;
     let binary = buffer[..buffer.len().min(BINARY_SNIFF)].contains(&0);
     let mut out = Map::new();
     out.insert("path".into(), json!(relative(&display(&root), &path)));

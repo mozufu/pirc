@@ -35,6 +35,17 @@ Future<Object?> readPanel(
   return requireApi(ref).get(sessionPath(sessionId, rest), query: query);
 }
 
+/// The sentence for a failure that has one of its own.
+String? _explanation(AppLocalizations l10n, Object error) => error is ApiError
+    ? switch (error.code) {
+        'git_unavailable' => l10n.gitNoSandbox(error.message),
+        'git_refused' => l10n.gitRefused(error.message),
+        'file_unreadable' => l10n.filesUnreadableHere,
+        'name_not_utf8' => l10n.filesNameNotUtf8,
+        _ => null,
+      }
+    : null;
+
 /// Loading, empty, offline and failed states around a panel's content.
 /// Offline and a failed reload keep what was loaded, marked as possibly out
 /// of date.
@@ -124,9 +135,11 @@ class _PanelBodyState<T> extends ConsumerState<PanelBody<T>> {
     }
     if (failed) {
       return PanelNote(
-        text: error is ApiError && error.status == 503
-            ? l10n.panelHostOffline
-            : l10n.panelFailed,
+        text:
+            _explanation(l10n, error) ??
+            (error is ApiError && error.status == 503
+                ? l10n.panelHostOffline
+                : l10n.panelFailed),
         requestId: shownRequestId(error),
         icon: LucideIcons.circleAlert,
         action: OutlinedButton(
@@ -269,46 +282,64 @@ Map<String, Object?>? leaseBody(WidgetRef ref, String sessionId) {
       : {'clientId': lease.clientId, 'generation': lease.generation};
 }
 
-/// A unified diff, one line per row, added and removed lines marked.
+/// One difference of a [DiffView].
+typedef DiffPart = ({String? heading, String diff, bool truncated});
+
+/// Unified diffs, one line per row, added and removed lines marked.
 class DiffView extends StatelessWidget {
-  const DiffView({super.key, required this.diff, this.truncated = false});
-  final String diff;
-  final bool truncated;
+  const DiffView({super.key, required this.parts, this.message});
+  final List<DiffPart> parts;
+
+  /// A commit's message, above the difference.
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final base = PircType.monoCode.style(color: colors['code.text']);
-    final lines = diff.split('\n');
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SelectionArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final line in lines)
-              Container(
-                color: line.startsWith('+') && !line.startsWith('+++')
-                    ? colors['status.success'].withValues(alpha: 0.12)
-                    : line.startsWith('-') && !line.startsWith('---')
-                    ? colors['status.danger'].withValues(alpha: 0.12)
-                    : null,
-                child: Text(
-                  line.isEmpty ? ' ' : line,
-                  style: line.startsWith('@@')
-                      ? base.copyWith(color: colors['accent.default'])
-                      : base,
-                ),
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        if (message != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: SelectableText(message!),
+          ),
+        for (final part in parts) ...[
+          if (part.heading != null)
+            Text(part.heading!, style: Theme.of(context).textTheme.labelMedium),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SelectionArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final line in part.diff.split('\n'))
+                    Container(
+                      color: line.startsWith('+') && !line.startsWith('+++')
+                          ? colors['status.success'].withValues(alpha: 0.12)
+                          : line.startsWith('-') && !line.startsWith('---')
+                          ? colors['status.danger'].withValues(alpha: 0.12)
+                          : null,
+                      child: Text(
+                        line.isEmpty ? ' ' : line,
+                        style: line.startsWith('@@')
+                            ? base.copyWith(color: colors['accent.default'])
+                            : base,
+                      ),
+                    ),
+                ],
               ),
-            if (truncated)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(l10n.panelTruncated),
-              ),
-          ],
-        ),
-      ),
+            ),
+          ),
+          if (part.truncated)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(l10n.gitDiffTruncated),
+            ),
+        ],
+      ],
     );
   }
 }

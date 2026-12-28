@@ -637,6 +637,36 @@ async fn every_listed_change_opens() {
     );
 }
 
+/// What cannot be shown has its own code, for the panel to explain.
+#[tokio::test]
+async fn says_why_something_cannot_be_shown() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = fixture();
+    let env = env(&f.run);
+    run_git(&f.ws, &["init", "-q"]);
+    let secret = f.ws.join("closed.txt");
+    std::fs::write(&secret, "x").unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads it anyway.
+    if std::fs::read(&secret).is_err() {
+        let error = read_workspace_file(&f.ws, "closed.txt").unwrap_err();
+        assert_eq!(status(error).0, 403);
+    }
+    let error = read_workspace_file(&f.ws, "bad\u{fffd}name").unwrap_err();
+    assert_eq!(status(error).1, "name_not_utf8");
+    let error = git_diff(&*HOST, &f.ws, &env, Some("bad\u{fffd}name"), false, false)
+        .await
+        .unwrap_err();
+    assert_eq!(status(error).1, "name_not_utf8");
+
+    // A repository git will not work with is not "no repository".
+    std::fs::write(f.ws.join(".git/config"), "[core\n").unwrap();
+    let error = git_status(&*HOST, &f.ws, &env).await.unwrap_err();
+    assert_eq!(status(error).1, "git_refused");
+    let error = git_log(&*HOST, &f.ws, &env, 0, 50).await.unwrap_err();
+    assert_eq!(status(error).1, "git_refused");
+}
+
 /// Security audit S8: every git call goes through `prepare_readonly`
 /// (the workspace, git's flags) and is cleaned up; what the repository's
 /// config makes git run (a clean filter here) runs beneath the sandbox
@@ -714,7 +744,7 @@ async fn git_is_unavailable_without_a_sandbox() {
     let sandbox = FakeSandbox::new(Some("bubblewrap is missing"));
     let expected = (
         503,
-        "runner_unavailable".to_owned(),
+        "git_unavailable".to_owned(),
         "The Git panel runs git in the sandbox, and it is unavailable on this node: bubblewrap is missing"
             .to_owned(),
     );
@@ -757,7 +787,7 @@ async fn a_failing_sandbox_is_not_a_clean_repository() {
     sandbox.broken = Some("fakewrap: execvp git: No such file or directory");
     let expected = (
         503,
-        "runner_unavailable".to_owned(),
+        "git_unavailable".to_owned(),
         "The Git panel runs git in the sandbox, and it is unavailable on this node: fakewrap: execvp git: No such file or directory"
             .to_owned(),
     );
@@ -798,7 +828,7 @@ async fn a_refused_readonly_sandbox_is_the_git_panels_503() {
         status(error),
         (
             503,
-            "runner_unavailable".to_owned(),
+            "git_unavailable".to_owned(),
             "The Git panel runs git in the sandbox, and it is unavailable on this node: the protected path goes through a symbolic link"
                 .to_owned(),
         )

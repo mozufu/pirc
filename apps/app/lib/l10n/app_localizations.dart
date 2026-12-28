@@ -2762,6 +2762,66 @@ abstract class AppLocalizations {
   /// **'Could not refresh, showing {time}.'**
   String panelStale(String time);
 
+  /// No description provided for @gitNoSandbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Git cannot run because the sandbox is not available on this host. Install what the host asks for, then try again. The host says: {message}'**
+  String gitNoSandbox(String message);
+
+  /// No description provided for @gitRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Git would not work with this repository. Do what it asks on the host, then try again. Git says: {message}'**
+  String gitRefused(String message);
+
+  /// No description provided for @filesUnreadableHere.
+  ///
+  /// In en, this message translates to:
+  /// **'The host may not read this. Give the user that runs pirc read permission (chmod u+r, or u+rx for a folder).'**
+  String get filesUnreadableHere;
+
+  /// No description provided for @filesNameNotUtf8.
+  ///
+  /// In en, this message translates to:
+  /// **'This file name is not valid UTF-8, so it cannot be opened here. Rename it on the host.'**
+  String get filesNameNotUtf8;
+
+  /// No description provided for @filesTextTruncated.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is over 1 MiB: only the first part is shown. Open it in the terminal for the rest.'**
+  String get filesTextTruncated;
+
+  /// No description provided for @gitDiffTruncated.
+  ///
+  /// In en, this message translates to:
+  /// **'This difference is over 1 MiB: only the first part is shown. Run git diff in the terminal for the rest.'**
+  String get gitDiffTruncated;
+
+  /// No description provided for @gitStatusTruncated.
+  ///
+  /// In en, this message translates to:
+  /// **'There are too many changes to list them all. Run git status in the terminal.'**
+  String get gitStatusTruncated;
+
+  /// No description provided for @gitOlderCommits.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the newest {count} commits are shown. Run git log in the terminal for older ones.'**
+  String gitOlderCommits(int count);
+
+  /// No description provided for @gitStaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Staged'**
+  String get gitStaged;
+
+  /// No description provided for @gitNotStaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not staged'**
+  String get gitNotStaged;
+
   /// No description provided for @gitNoDiff.
   ///
   /// In en, this message translates to:

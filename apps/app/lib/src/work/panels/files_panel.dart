@@ -238,7 +238,7 @@ class _FileView extends StatelessWidget {
         if (data['truncated'] == true)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(l10n.panelTruncated),
+            child: Text(l10n.filesTextTruncated),
           ),
       ],
     );

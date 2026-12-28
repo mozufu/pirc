@@ -29,6 +29,12 @@ void main() {
     return gateway;
   }
 
+  Map<String, Object?> status(List<Map<String, Object?>> files) => {
+    'repo': true,
+    'branch': 'main',
+    'files': files,
+  };
+
   appTest('a failed reload says so, keeps the content and tries again', (
     tester,
   ) async {
@@ -91,5 +97,65 @@ void main() {
     final done = reads();
     await tester.pump(const Duration(seconds: 6));
     expect(reads(), done);
+  });
+
+  for (final (code, section, sentence) in [
+    ('git_unavailable', 'git', 'the sandbox is not available'),
+    ('git_refused', 'git', 'Git would not work with this repository'),
+    ('file_unreadable', 'files', 'The host may not read this'),
+    ('name_not_utf8', 'files', 'not valid UTF-8'),
+  ]) {
+    appTest('$code has its own sentence', (tester) async {
+      await open(tester, section, (gateway) {
+        Never refuse(Object? _) =>
+            throw ApiError(code == 'git_unavailable' ? 503 : 400, code, 'why');
+        gateway.json['GET $_base/git/status'] = refuse;
+        gateway.json['GET $_base/files'] = refuse;
+      });
+      expect(find.textContaining(sentence), findsOneWidget);
+    });
+  }
+
+  appTest('a change staged and edited again shows both parts', (tester) async {
+    await open(tester, 'git', (gateway) {
+      gateway.json['GET $_base/git/status'] = (_) => status([
+        {'path': 'a.txt', 'index': 'M', 'worktree': 'M'},
+      ]);
+      gateway.json['GET $_base/git/diff'] = (request) => {
+        'diff': request.query.containsKey('staged') ? '+staged' : '+later',
+        'truncated': true,
+      };
+    });
+    await tester.tap(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Staged'), findsOneWidget);
+    expect(find.text('Not staged'), findsOneWidget);
+    expect(find.textContaining('over 1 MiB'), findsWidgets);
+  });
+
+  appTest('says when the history and the changes are cut short', (
+    tester,
+  ) async {
+    await open(tester, 'git', (gateway) {
+      gateway.json['GET $_base/git/status'] = (_) => {
+        ...status([
+          {'path': 'a.txt', 'index': ' ', 'worktree': 'M'},
+        ]),
+        'truncated': true,
+      };
+      gateway.json['GET $_base/git/log'] = (_) => {
+        'commits': [
+          {'sha': 'abcd', 'short': 'abcd', 'subject': 'one', 'author': 'a'},
+        ],
+        'more': true,
+      };
+    });
+    expect(find.textContaining('There are too many changes'), findsOneWidget);
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Only the newest 1 commits are shown'),
+      findsOneWidget,
+    );
   });
 }

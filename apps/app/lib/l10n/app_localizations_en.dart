@@ -1577,6 +1577,47 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String gitNoSandbox(String message) {
+    return 'Git cannot run because the sandbox is not available on this host. Install what the host asks for, then try again. The host says: $message';
+  }
+
+  @override
+  String gitRefused(String message) {
+    return 'Git would not work with this repository. Do what it asks on the host, then try again. Git says: $message';
+  }
+
+  @override
+  String get filesUnreadableHere =>
+      'The host may not read this. Give the user that runs pirc read permission (chmod u+r, or u+rx for a folder).';
+
+  @override
+  String get filesNameNotUtf8 =>
+      'This file name is not valid UTF-8, so it cannot be opened here. Rename it on the host.';
+
+  @override
+  String get filesTextTruncated =>
+      'This file is over 1 MiB: only the first part is shown. Open it in the terminal for the rest.';
+
+  @override
+  String get gitDiffTruncated =>
+      'This difference is over 1 MiB: only the first part is shown. Run git diff in the terminal for the rest.';
+
+  @override
+  String get gitStatusTruncated =>
+      'There are too many changes to list them all. Run git status in the terminal.';
+
+  @override
+  String gitOlderCommits(int count) {
+    return 'Only the newest $count commits are shown. Run git log in the terminal for older ones.';
+  }
+
+  @override
+  String get gitStaged => 'Staged';
+
+  @override
+  String get gitNotStaged => 'Not staged';
+
+  @override
   String get gitNoDiff => 'No changes.';
 
   @override
