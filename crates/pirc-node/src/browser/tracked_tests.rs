@@ -545,3 +545,40 @@ async fn a_kept_profile_removal_reaches_the_manager() {
     assert_eq!(*lock(&engine.profile_removals), ["pot-1".to_owned()]);
     f.node.close().await;
 }
+
+#[tokio::test]
+async fn a_browser_of_another_pot_or_login_setting_is_closed_and_opened_anew() {
+    effects::from(effects::Caller::Test, async {
+        let f = Fixture::new().await;
+        let (b, engine) = setup(&f);
+        let pot = |id: &str, keep_logins| {
+            Some(crate::browser::PotBrowser {
+                pot_id: Some(id.into()),
+                keep_logins,
+            })
+        };
+        let mut t = target(&f);
+        t.pot = pot("first", true);
+        b.handle(t.clone(), "status".into(), json!({}))
+            .await
+            .unwrap();
+        // "Keep browser logins" is turned off.
+        t.pot = pot("first", false);
+        b.handle(t.clone(), "status".into(), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(engine.closes.load(Ordering::SeqCst), 1);
+        // The work goes to another pot: a viewer's message, then closing.
+        t.pot = pot("second", false);
+        b.input(t.clone(), json!({"type":"text"})).await.unwrap();
+        assert_eq!(engine.closes.load(Ordering::SeqCst), 2);
+        t.pot = pot("third", false);
+        b.handle(t, "close".into(), json!({})).await.unwrap();
+        assert_eq!(engine.closes.load(Ordering::SeqCst), 4);
+        assert_eq!(summary(&f)["groups"], 4);
+        assert_eq!(summary(&f)["observersSettled"], 4);
+        b.shutdown().await;
+        f.node.close().await;
+    })
+    .await;
+}

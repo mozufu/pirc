@@ -118,6 +118,17 @@ fn close_code(status: u16) -> i64 {
     }
 }
 
+/// The viewer's target with the pot and login setting of now: both may have
+/// changed since it attached.
+fn as_now(node: &Node, mut target: BrowserTarget) -> BrowserTarget {
+    target.pot = crate::pot_browser::browser_pot(
+        &node.db.lock(),
+        &target.session_id,
+        &target.workspace_id,
+    );
+    target
+}
+
 /// `String(message.clientId ?? '')` and `Number(message.generation)`
 /// checked against the lease; a generation that is not an integer never
 /// matches.
@@ -334,7 +345,8 @@ impl Streams {
                 };
                 let answer = crate::browser::effects::from(
                     caller,
-                    node.browser.input(target, Value::Object(message)),
+                    node.browser
+                        .input(as_now(&node, target), Value::Object(message)),
                 )
                 .await;
                 if !*open.lock().unwrap_or_else(|p| p.into_inner()) {
@@ -453,6 +465,7 @@ impl Streams {
                 }
                 // Log image reads remain available while mutating input is busy.
                 let browser = node.browser.clone();
+                let target = as_now(&node, target);
                 let link = node.link.clone();
                 let id = stream_id.to_owned();
                 tokio::spawn(async move {

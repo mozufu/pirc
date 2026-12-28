@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     sync::{
         Mutex, MutexGuard,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -25,6 +25,9 @@ struct Group {
     active: AtomicUsize,
     idle: Notify,
     closing: Mutex<bool>,
+    /// The close under way is the node's own, so the next call waits for it
+    /// and opens a new browser.
+    reopen: AtomicBool,
     outcome: Mutex<Option<Outcome>>,
 }
 #[derive(Default)]
@@ -107,6 +110,7 @@ impl Inner {
                 active: AtomicUsize::new(0),
                 idle: Notify::new(),
                 closing: Mutex::new(false),
+                reopen: AtomicBool::new(false),
                 outcome: Mutex::new(None),
             });
             state
@@ -206,6 +210,27 @@ impl Inner {
             Ok(())
         })
     }
+    /// The session's browser was opened for another pot, or with another
+    /// login setting: it closes, and the call that follows opens one as
+    /// things are now.
+    async fn retire(self: &Arc<Self>, target: &BrowserTarget) -> ApiResult<()> {
+        let group = lock(&self.state)
+            .groups
+            .get(&target.session_id)
+            .filter(|group| {
+                group.reopen.load(Ordering::Acquire)
+                    || (group.target.pot != target.pot
+                        && group.target.workspace_id == target.workspace_id
+                        && group.target.root == target.root)
+            })
+            .cloned();
+        let Some(group) = group else {
+            return Ok(());
+        };
+        group.reopen.store(true, Ordering::Release);
+        *lock(&group.closing) = true;
+        self.close_group(group).await
+    }
     async fn close(self: &Arc<Self>, session: &str) -> ApiResult<()> {
         let group = {
             let state = lock(&self.state);
@@ -299,6 +324,7 @@ impl BrowserService for Tracked {
     ) -> BoxFuture<'_, ApiResult<Value>> {
         Box::pin(async move {
             let caller = effects::require_caller(false)?;
+            self.inner.retire(&target).await?;
             let operation = self.inner.begin(&target)?;
             let guard = self
                 .inner
@@ -330,6 +356,7 @@ impl BrowserService for Tracked {
     ) -> BoxFuture<'_, ApiResult<Value>> {
         Box::pin(async move {
             let caller = effects::require_caller(false)?;
+            self.inner.retire(&target).await?;
             let operation = self.inner.begin(&target)?;
             let guard = self
                 .inner
@@ -366,6 +393,7 @@ impl BrowserService for Tracked {
         Box::pin(async move {
             let observer = message.get("type").and_then(Value::as_str) == Some("log_image");
             let caller = effects::require_caller(observer)?;
+            self.inner.retire(&target).await?;
             let operation = self.inner.begin(&target)?;
             let guard = self.inner.authority(&operation, Some(caller), false);
             guard.run(|| ())?;
