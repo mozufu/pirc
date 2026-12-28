@@ -1,6 +1,6 @@
 # 23 A checkpoint can be previewed and recovered in the app
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 22
 
@@ -114,3 +114,29 @@ panel.
 **Want.** The copy keeps them, or the panel says they were not kept.
 
 **Done when.** A test on Linux.
+
+## Comments
+
+- 1: the panel sends the picked changes as reviewed, lists what each path became
+  and asks to keep the rest before continuing. The patch's API journeys with the
+  former flags were dropped: they describe what the panel no longer sends. The
+  panel journey (`the_shipped_panel_recovers_a_change`) runs when `RECOVERY_APP`
+  is set and passed on macOS.
+- 2: deleting releases copies no conversation is in; an opened one stays. A copy
+  claimed by a continuation which then crashed before the new conversation was
+  saved is kept and not listed after its source is deleted.
+- 3: fixed; checked on a case-sensitive volume.
+- 4: writes go on; a copy follows only the content of the files it holds.
+- 5: placeholders of a running sandbox are left out, the writer lock is waited
+  for, a repeat of one previewed request has the same key, and copies have
+  Release (`checkpointRelease`). Opened copies no longer count towards the
+  reservation limit.
+- 6: fixed in the panel.
+- 7: the ignore rules of the repository above are used. A folder that repository
+  ignores as a whole is treated as having none, so it can still be recovered.
+- 8: the write happens and the entry cannot be undone.
+- 9: not kept; the panel says so at the preview and on each copy.
+- The panel names what is recorded in the app's language; golden images cover
+  the run, the preview and a prepared copy.
+- Owner checks: recover in the panel on a Linux node, and read the panel on a
+  phone.

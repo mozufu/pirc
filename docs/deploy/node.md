@@ -37,7 +37,10 @@ write permissions but is reported as uncovered; capture does not read that path.
 
 Ignored untracked files are excluded using Git in the existing read-only
 sandbox; tracked files remain eligible even when their names match ignore rules.
-Sandbox failure does not fall back to host Git or imply eligibility. Effective
+The rules are those of the repository the workspace folder belongs to, also one
+above it, unless that repository ignores the folder as a whole. Sandbox failure
+does not fall back to host Git or imply eligibility: a file Git cannot answer
+for, such as one in a submodule, is written and not recorded. Effective
 deny-read paths, `.git`, `.pirc`, common build/dependency directories, nested
 repositories, symlinks, hard links, special files and mount crossings are
 excluded. File contents are limited to 10 MiB each. A truncated or changed read
@@ -50,14 +53,16 @@ records per capture. Closed unpinned captures expire after seven days; sweeps
 run on startup, capture activity and hourly while the node is running. Active
 and pinned evidence is retained. Transient SQLite journals, temporary object
 files and filesystem overhead need additional disk space; these limits are
-not a filesystem space reservation. Quota/IO failures are explicit: a failed
-preimage request prevents that file-tool write; a failed postimage produces an
+not a filesystem space reservation. A full store or a file which cannot be read
+does not stop a write: the entry says that it cannot be undone, or, with no room
+for an entry, the agent's notification does. A failed postimage produces an
 incomplete-checkpoint notification without retrying the completed write.
 
 Restart marks unfinished observations as interrupted/incomplete. Missing or
 corrupt objects fail manifest readback. Session deletion removes its unpinned
-references and only unreferenced objects; pinned evidence blocks deletion until
-reviewed. A recovery job also retains its source capture and current/candidate
+references, its prepared copies and only unreferenced objects; a copy which was
+continued in stays as its own conversation, and pinned evidence blocks deletion
+until reviewed. A recovery job also retains its source capture and current/candidate
 objects, independently of explicit pins. No workspace path is passed to blob
 cleanup.
 
@@ -65,9 +70,12 @@ The trusted-node recovery factory prepares independent copies under
 `$PIRC_STATE_DIR/checkpoints/workspaces/<job-id>/root`. Original workspaces and
 Git metadata remain untouched. In the Checkpoints panel, review the observed
 operation and preview, prepare the copy, explicitly keep unresolved current
-content, then continue into a new blank conversation. This does not copy old
-conversation context, replay tools or transfer memory. Before adoption, source
-changes invalidate the copy; after adoption it is an independent user workspace
+content, then continue into a new blank conversation. A prepared copy stays
+listed until it is released. Access control lists and other extended file
+attributes are not copied. This does not copy old
+conversation context, replay tools or transfer memory. Before adoption, a change
+of a file the copy holds invalidates it (ignored files, the repository's own
+files and excluded folders do not); after adoption it is an independent user workspace
 and later edits are never overwritten by retries. The origin link returns to
 the source conversation. Repeated confirmation opens the same new conversation.
 
@@ -83,14 +91,16 @@ memory remains disabled for recovery workspaces to protect the original ledger.
 Upgrades keep the memory, calendar and checkpoint data that earlier schemas
 wrote.
 
-Copy limits default to 256 MiB and 20,000 entries, with a separate 1 GiB logical
-reservation ceiling and 64 MiB free-space headroom. Retained current/candidate
+Copy limits default to 256 MiB and 20,000 entries (ignored files do not count),
+with a separate 1 GiB logical reservation ceiling for copies no conversation is
+in and 64 MiB free-space headroom. A folder or file which cannot be read is
+listed and left out. Retained current/candidate
 blobs also count against the existing content-object ceiling. Quota or IO errors
 fail the job; these logical reservations do not guarantee physical free space.
-Failed/interrupted copies and opened/edited recovery workspaces are **not**
-automatically deleted. Their evidence/reservations remain until a future reviewed
-cleanup action; do not manually remove referenced objects or run recursive
-cleanup against user recovery workspaces.
+Prepared copies, failed and interrupted ones included, are **not** automatically
+deleted: the panel's Release removes one, as does deleting its conversation.
+Opened recovery workspaces are never removed this way. Do not manually remove
+referenced objects or run recursive cleanup against user recovery workspaces.
 
 Only a fresh, version-checked in-process continuation ticket can open an
 isolated native sandbox at a recovery root. Its file lock remains held through

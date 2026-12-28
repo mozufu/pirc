@@ -630,7 +630,10 @@ contract, § Client terminal execution-path contract v1.
   to a model by default. Coverage exclusions are reported. Retention and quotas are
   configurable; active runs, pinned checkpoints and live recovery inputs are never
   evicted (capture suspends visibly instead), and an opened or modified recovery
-  workspace is never deleted automatically.
+  workspace is never deleted automatically. A suspended capture never stops the
+  agent's write: the change is marked as one which cannot be undone. A prepared
+  copy no conversation is in is removed only when the user releases it or
+  deletes its conversation.
 - Recovery is independent of editing a message or regenerating; changing a
   conversation branch never undoes files.
 
