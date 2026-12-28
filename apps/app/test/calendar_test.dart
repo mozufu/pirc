@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/calendar/calendar_detail.dart';
 import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
@@ -498,6 +500,49 @@ void main() {
       'series',
     );
   });
+
+  for (final view in [CalendarView.month, CalendarView.list]) {
+    appTest('a task is paused and resumed from the ${view.name} view', (
+      tester,
+    ) async {
+      var paused = false;
+      final g = await _calendar(tester, items: [_task()]);
+      g.json['GET /api/calendar'] = (_) => {
+        'items': [
+          {..._task(), if (paused) 'state': 'paused'},
+        ],
+        'nextCursor': null,
+      };
+      g.json['GET /api/schedules/s1'] = (_) {
+        final read = _scheduleView(gone: false);
+        (read['schedule'] as Map)['status'] = paused ? 'paused' : 'active';
+        return read;
+      };
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CalendarScreen)),
+      );
+      container.read(calendarPositionProvider.notifier).show(view);
+      container.read(calendarPositionProvider.notifier).select(_now);
+      await tester.pumpAndSettle();
+      for (final (button, status) in [
+        ('Pause', 'paused'),
+        ('Resume', 'active'),
+      ]) {
+        await _tap(tester, find.text('Check tests').first);
+        await _tap(tester, find.widgetWithText(TextButton, button));
+        final sent = g.sent('PATCH', '/api/schedules/s1').last;
+        expect(sent.json, {'status': status});
+        paused = status == 'paused';
+        g.socket('/api/hints')!.push({'type': 'schedules_changed'});
+        container.read(routerProvider).go('/calendar');
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Paused', findRichText: true),
+          paused ? findsWidgets : findsNothing,
+        );
+      }
+    });
+  }
 
   appTest('a missed run waits for a choice: run it now, or dismiss', (
     tester,

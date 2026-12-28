@@ -309,12 +309,18 @@ class CalendarMark extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     if (!item.isEvent) {
       return Semantics(
-        label: item.missed ? l10n.taskMissed : l10n.taskMark,
+        label: item.missed
+            ? l10n.taskMissed
+            : item.paused
+            ? l10n.taskPaused
+            : l10n.taskMark,
         child: Container(
           width: 7,
           height: 7,
           color: item.missed
               ? colors['status.warning']
+              : item.paused
+              ? colors['text.faint']
               : colors['text.primary'],
         ),
       );
@@ -362,7 +368,13 @@ class _ItemRow extends ConsumerWidget {
           ? CalendarMark(item: item)
           : const SizedBox.shrink(),
       minLeadingWidth: 12,
-      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        item.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        // A paused task stays, in grey (P88).
+        style: item.paused ? TextStyle(color: colors['text.muted']) : null,
+      ),
       subtitle: Text.rich(
         TextSpan(
           children: [
@@ -387,6 +399,7 @@ class _ItemRow extends ConsumerWidget {
 String _stateLabel(AppLocalizations l10n, String? state) => switch (state) {
   'missed' => l10n.taskMissed,
   'planned' => l10n.taskPlanned,
+  'paused' => l10n.taskPaused,
   'running' || 'waiting_input' => l10n.stateRunning,
   'completed' => l10n.taskDone,
   'failed' => l10n.stepFailed,

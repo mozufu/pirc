@@ -512,6 +512,7 @@ class _TaskDetail extends ConsumerWidget {
       switch (state) {
         'missed' => l10n.taskMissed,
         'planned' => l10n.taskPlanned,
+        'paused' => l10n.taskPaused,
         'completed' => l10n.taskDone,
         'failed' => l10n.stepFailed,
         'running' || 'waiting_input' => l10n.stateRunning,

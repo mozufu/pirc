@@ -195,6 +195,7 @@ class CalendarItem {
   /// failed, missed, dismissed, skipped.
   String? get state => json['state'] as String?;
   bool get missed => state == 'missed';
+  bool get paused => state == 'paused';
   Map<String, Object?>? get schedule =>
       (json['schedule'] as Map?)?.cast<String, Object?>();
   Map<String, Object?>? get run =>
