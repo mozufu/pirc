@@ -1453,3 +1453,17 @@ async fn a_normal_answer_still_records_its_usage_once_and_settles() {
         .unwrap();
     assert_eq!((state.as_str(), money, tokens), ("settled", 31_500, 5500));
 }
+
+/// A conversation with pictures is bounded by what they can cost as pictures,
+/// not by their encoded size.
+#[test]
+fn pictures_are_reserved_by_the_picture_not_by_their_bytes() {
+    let mut with_pictures = inference("work-anthropic", "claude-fable-5", Some(100));
+    let picture = json!({ "type": "image", "data": "A".repeat(700_000), "mimeType": "image/png" });
+    with_pictures.messages = serde_json::from_value(json!([
+        { "role": "user", "content": [picture, picture, picture], "timestamp": 1 },
+    ]))
+    .unwrap();
+    let bound = admission::input_bound(&with_pictures);
+    assert!((18_000..30_000).contains(&bound), "{bound}");
+}

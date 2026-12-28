@@ -50,10 +50,38 @@ pub struct Bound {
     pub money_micros: i64,
 }
 
+/// The most one picture takes of a prompt. Providers price a picture by its
+/// size in pixels after scaling it down, not by its encoded bytes.
+const IMAGE_TOKENS: usize = 6_000;
+
+/// The bytes `value` takes as prompt, a picture as its token bound.
+fn prompt_bytes(value: &mut serde_json::Value) -> usize {
+    let mut pictures = 0;
+    fn strip(value: &mut serde_json::Value, pictures: &mut usize) {
+        match value {
+            serde_json::Value::Array(items) => {
+                items.iter_mut().for_each(|item| strip(item, pictures));
+            }
+            serde_json::Value::Object(fields) => {
+                if fields.get("type").and_then(|kind| kind.as_str()) == Some("image")
+                    && fields.remove("data").is_some()
+                {
+                    *pictures += 1;
+                }
+                fields.values_mut().for_each(|item| strip(item, pictures));
+            }
+            _ => {}
+        }
+    }
+    strip(value, &mut pictures);
+    serde_json::to_vec(value).map_or(0, |bytes| bytes.len()) + pictures * IMAGE_TOKENS
+}
+
 /// A defensible upper bound on a request's input tokens: every prompt byte is
 /// at most one token, plus a little room per message and tool schema.
 pub fn input_bound(request: &InferenceRequest) -> i64 {
-    let messages = serde_json::to_vec(&request.messages).map_or(0, |bytes| bytes.len());
+    let messages = serde_json::to_value(&request.messages)
+        .map_or(0, |mut messages| prompt_bytes(&mut messages));
     let tools = serde_json::to_vec(&request.tools).map_or(0, |bytes| bytes.len());
     let bytes = request
         .system_prompt
