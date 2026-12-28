@@ -7595,10 +7595,6 @@
                 "content": "  "
               },
               {
-                "role": "assistant",
-                "content": null
-              },
-              {
                 "role": "user",
                 "content": "last"
               }

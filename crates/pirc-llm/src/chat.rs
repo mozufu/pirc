@@ -131,6 +131,10 @@ fn to_openai_messages(request: &StreamRequest<'_>, flags: &Compat) -> Vec<Value>
                     .collect();
                 if !calls.is_empty() {
                     converted.insert("tool_calls".to_owned(), Value::Array(calls));
+                } else if text.is_empty() {
+                    // Strict servers refuse an assistant message that holds
+                    // neither text nor calls.
+                    continue;
                 }
                 out.push(Value::Object(converted));
             }
@@ -734,5 +738,39 @@ mod tests {
         );
         message.usage.total_tokens = 7;
         assert_eq!(ChatRun::fix_total(message).usage.total_tokens, 7);
+    }
+
+    #[test]
+    fn an_answer_without_text_leaves_no_empty_message() {
+        let endpoint = crate::ResolvedEndpoint::new(
+            pirc_llm_types::ModelApi::OpenaiChat,
+            "p",
+            "http://localhost",
+        );
+        let model = crate::ResolvedModel::new("m", 10);
+        let reply = |content: Value| -> Message {
+            serde_json::from_value(json!({ "role": "assistant", "content": content,
+                "api": "openai-chat", "provider": "p", "model": "m", "stopReason": "stop",
+                "usage": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0,
+                    "totalTokens": 0 }, "timestamp": 1 }))
+            .unwrap()
+        };
+        let user: Message =
+            serde_json::from_value(json!({ "role": "user", "content": "hi", "timestamp": 1 }))
+                .unwrap();
+        let call = json!({ "type": "toolCall", "id": "c", "name": "read", "arguments": {} });
+        let messages = [
+            user.clone(),
+            reply(json!([])),
+            reply(json!([{ "type": "thinking", "thinking": "hm" }])),
+            reply(json!([call])),
+            user,
+        ];
+        let mut request = crate::RunRequest::new("p", &endpoint, &model);
+        request.context.messages = &messages;
+        let sent = to_openai_messages(&request, &Compat::resolve(&request));
+        let roles: Vec<_> = sent.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["user", "assistant", "user"]);
+        assert!(sent[1]["tool_calls"].is_array());
     }
 }
