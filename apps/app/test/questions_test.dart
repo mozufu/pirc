@@ -162,6 +162,33 @@ void main() {
     expect(expiry.left, closeTo(rect.left + PircSpacing.stackLg, 0.6));
   });
 
+  appTest('a screen reader hears which answer is chosen', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester, [
+      _question(
+        'q1',
+        'select',
+        request: {
+          'options': ['Only the 3 failures', 'All of them'],
+        },
+      ),
+    ]);
+    Finder option(String label) => find
+        .ancestor(of: find.text(label), matching: find.byType(InkWell))
+        .first;
+    await tester.tap(option('All of them'));
+    await tester.pump();
+    expect(
+      tester.getSemantics(option('All of them')),
+      isSemantics(isChecked: true, isInMutuallyExclusiveGroup: true),
+    );
+    expect(
+      tester.getSemantics(option('Only the 3 failures')),
+      isSemantics(isChecked: false),
+    );
+    semantics.dispose();
+  });
+
   appTest('select: one option', (tester) async {
     final s = await _open(tester, [
       _question(

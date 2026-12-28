@@ -524,11 +524,11 @@ class _Month extends ConsumerWidget {
                       final dayItems = items.where((i) => i.on(day)).toList();
                       final inMonth = day.month == position.anchor.month;
                       final isSelected = day == selected;
-                      return InkWell(
-                        key: Key('day-${dateText(day)}'),
-                        onTap: () => ref
-                            .read(calendarPositionProvider.notifier)
-                            .select(day),
+                      void select() => ref
+                          .read(calendarPositionProvider.notifier)
+                          .select(day);
+                      final cell = InkWell(
+                        onTap: select,
                         onLongPress: () => onNewEvent(day),
                         child: SizedBox(
                           height: 56,
@@ -580,6 +580,22 @@ class _Month extends ConsumerWidget {
                             ],
                           ),
                         ),
+                      );
+                      // Read as the date with what it holds, and whether
+                      // it is the chosen one.
+                      return Semantics(
+                        key: Key('day-${dateText(day)}'),
+                        container: true,
+                        button: true,
+                        selected: isSelected,
+                        label: l10n.calendarDayCount(
+                          DateFormat.MMMEd(locale).format(day),
+                          dayItems.length,
+                        ),
+                        excludeSemantics: true,
+                        onTap: select,
+                        onLongPress: () => onNewEvent(day),
+                        child: cell,
                       );
                     },
                   ),

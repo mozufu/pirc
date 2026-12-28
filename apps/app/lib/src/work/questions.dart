@@ -840,6 +840,16 @@ class _Option extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    return MergeSemantics(
+      child: Semantics(
+        checked: selected,
+        inMutuallyExclusiveGroup: !multiple,
+        child: _surface(context, colors),
+      ),
+    );
+  }
+
+  Widget _surface(BuildContext context, PircColorTokens colors) {
     return Material(
       color: selected ? colors['accent.soft'] : colors['fill.hover'],
       shape: RoundedRectangleBorder(

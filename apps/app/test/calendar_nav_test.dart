@@ -191,6 +191,40 @@ Future<void> _selectMonthByKeys(WidgetTester tester, int delta) async {
 }
 
 void main() {
+  appTest('a screen reader hears the chosen day and the days with events', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _calendar(
+      tester,
+      items: [
+        {
+          'type': 'event',
+          'sourceId': 'e1',
+          'title': 'Review',
+          'startAt': DateTime(2026, 11, 27, 10).millisecondsSinceEpoch,
+          'endAt': DateTime(2026, 11, 27, 11).millisecondsSinceEpoch,
+          'allDay': false,
+          'revision': 1,
+        },
+      ],
+      width: 375,
+      height: 812,
+    );
+    final day = find.byKey(const Key('day-2026-11-27'));
+    expect(
+      tester.getSemantics(day),
+      isSemantics(label: 'Fri, Nov 27 · 1 item', isSelected: false),
+    );
+    tester.semantics.tap(find.semantics.byLabel('Fri, Nov 27 · 1 item'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(day),
+      isSemantics(isSelected: true, hasTapAction: true, isButton: true),
+    );
+    semantics.dispose();
+  });
+
   appTest('empty week has a localized state and no empty day headers', (
     tester,
   ) async {
