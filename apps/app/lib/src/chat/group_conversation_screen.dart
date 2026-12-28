@@ -103,9 +103,7 @@ class _GroupConversationScreenState
     _draftKey = 'group:${widget.threadId}';
     _draftEpoch = _drafts.epoch;
     final restored = _drafts.text(_draftKey);
-    _draft = restored == null
-        ? TextEditingController()
-        : ComposerTextEditingController.fromValue(restored);
+    _draft = TextEditingController.fromValue(restored);
     _lastDraftText = _draft.text;
     _lastDraftComposing = _draft.value.composing;
     final targets = _drafts.extra(_draftKey, 'targets');

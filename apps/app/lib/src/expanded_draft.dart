@@ -4,7 +4,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
-import 'composer/composer_input.dart';
 
 /// Shared keys for the long-draft expand action and its full editing mode.
 const expandDraftButtonKey = ValueKey('expand-draft');
@@ -70,8 +69,8 @@ Widget _expandedDraftContextMenu(
 
 /// Opens a larger, full-screen editing mode for a draft.
 ///
-/// The same [controller] keeps the draft, selection, cursor and any active
-/// input-method composition. Edits in the larger editor update [controller]
+/// The same [controller] keeps the draft, selection and cursor; a composition
+/// ends where the focus leaves a field. Edits in the larger editor update [controller]
 /// and call [onChanged] with the new text, so the composer behind it stays
 /// current. System Back, the top bar back button and Escape close the editor
 /// and return focus to the field that opened it.
@@ -136,6 +135,9 @@ Future<void> showExpandedDraft(
   }
 }
 
+TextEditingValue _ended(TextEditingValue value) =>
+    value.copyWith(composing: TextRange.empty);
+
 class _ExpandedDraftScreen extends StatefulWidget {
   const _ExpandedDraftScreen({
     required this.source,
@@ -166,7 +168,7 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
   @override
   void initState() {
     super.initState();
-    _working = ComposerTextEditingController.fromValue(widget.initial);
+    _working = TextEditingController.fromValue(_ended(widget.initial));
     _lastText = _working.text;
     _working.addListener(_onWorkingChanged);
     _sourceAttached = widget.sourceContext.mounted && _attachSource();
@@ -206,7 +208,8 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
 
   bool _syncSource() {
     if (_syncing || _adopting || !_canWriteSource()) return false;
-    final value = _working.value;
+    // The composer's field has no focus: it must not hold a composition.
+    final value = _ended(_working.value);
     if (widget.source.value == value) return true;
     _syncing = true;
     try {
@@ -244,9 +247,8 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
     if (_syncing || _adopting || !_canWriteSource()) return;
     final source = widget.source.value;
     final working = _working.value;
-    if (source == working) return;
-    // A field losing focus calls clearComposing. Restore the editor's active
-    // composition when the blur only cleared it on the composer behind us.
+    if (source == _ended(working)) return;
+    // The composer behind may still hold the composition it was opened with.
     if (source.text == working.text && source.selection == working.selection) {
       _syncSource();
       return;

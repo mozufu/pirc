@@ -221,7 +221,7 @@ void main() {
   });
 
   appTest('long draft opens the larger editor with draft, selection, '
-      'composition and focus kept', (tester) async {
+      'focus kept', (tester) async {
     await _open(tester);
     final field = find.byKey(const Key('new-conversation-field'));
     await tester.enterText(field, 'one\ntwo\nthree');
@@ -249,14 +249,14 @@ void main() {
     final editor = tester.widget<TextField>(find.byKey(expandedDraftFieldKey));
     expect(editor.controller!.text, value.text);
     expect(editor.controller!.selection, value.selection);
-    expect(editor.controller!.value.composing, value.composing);
+    expect(editor.controller!.value.composing, TextRange.empty);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byKey(expandedDraftKey), findsNothing);
     expect(controller.text, value.text);
     expect(controller.selection, value.selection);
-    expect(controller.value.composing, value.composing);
+    expect(controller.value.composing, TextRange.empty);
     expect(
       tester.state<EditableTextState>(_editable(tester, field)),
       same(editable),

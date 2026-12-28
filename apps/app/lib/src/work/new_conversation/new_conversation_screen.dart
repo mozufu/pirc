@@ -123,9 +123,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         selection: TextSelection.collapsed(offset: text.length),
       );
     }
-    _text = stored != null
-        ? ComposerTextEditingController.fromValue(stored)
-        : TextEditingController.fromValue(initial);
+    _text = TextEditingController.fromValue(stored ?? initial);
     _hasText = _text.text.isNotEmpty;
     _lastText = _text.text;
     final workspace = _drafts.extra(newConversationKey, 'workspace');

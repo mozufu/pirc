@@ -10,7 +10,6 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../composer/composer_drafts.dart';
-import '../composer/composer_input.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -88,9 +87,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     _draftKey = 'pot:${widget.chatKey}';
     _draftEpoch = _drafts.epoch;
     final restored = _drafts.text(_draftKey);
-    _draft = restored == null
-        ? TextEditingController()
-        : ComposerTextEditingController.fromValue(restored);
+    _draft = TextEditingController.fromValue(restored);
     final storedUncertain = _drafts.extra(_draftKey, sendUncertainKey);
     if (storedUncertain is UncertainDraft &&
         _matchesUncertain(storedUncertain)) {

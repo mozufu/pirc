@@ -38,8 +38,9 @@ class ComposerDraftVersion {
 /// Composer work for one signed-in Gateway account, held in memory; the text
 /// of a chat's draft is also kept on the device.
 ///
-/// Values are plain data (text with its cursor, selection and IME
-/// composition, staged attachments and small per-composer extras). No session
+/// Values are plain data (text with its cursor and selection, staged
+/// attachments and small per-composer extras). An input method's composition is
+/// not kept: a field that left the screen has ended it. No session
 /// controller or provider is retained, so a draft outlives the screen that
 /// showed it without keeping a live session alive.
 ///
@@ -83,16 +84,15 @@ class ComposerDrafts extends ChangeNotifier {
   ComposerDraftVersion textVersion(String key) =>
       ComposerDraftVersion(_epoch, _textRevision[key] ?? 0);
 
-  void setText(String key, TextEditingValue value) {
-    if (value.text.isEmpty && value.composing == TextRange.empty) {
+  void setText(String key, TextEditingValue typed) {
+    final value = typed.copyWith(composing: TextRange.empty);
+    if (value.text.isEmpty) {
       if (_text.remove(key) != null) keep?.call(key, '');
       _textRevision.remove(key);
       return;
     }
     final previous = _text[key];
-    if (previous == null ||
-        previous.text != value.text ||
-        previous.composing != value.composing) {
+    if (previous == null || previous.text != value.text) {
       _textRevision[key] = ++_revision;
     }
     if (previous?.text != value.text) keep?.call(key, value.text);

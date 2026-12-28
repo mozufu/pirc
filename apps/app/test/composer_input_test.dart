@@ -454,15 +454,10 @@ void main() {
       });
     });
 
-    testWidgets('restored IME composition survives blur and commits '
-        'through the IME value setter', (tester) async {
-      final controller = ComposerTextEditingController.fromValue(
-        const TextEditingValue(
-          text: 'ni',
-          selection: TextSelection.collapsed(offset: 2),
-          composing: TextRange(start: 0, end: 2),
-        ),
-      );
+    testWidgets('a blur ends the composition and keeps its text', (
+      tester,
+    ) async {
+      final controller = TextEditingController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         _host(
@@ -474,21 +469,17 @@ void main() {
         ),
       );
       final field = find.byKey(const ValueKey('thread-composer-field'));
-
-      // Blur in EditableText calls clearComposing; the restored composition
-      // is kept until the IME really updates the value.
-      controller.clearComposing();
-      expect(controller.value.composing, const TextRange(start: 0, end: 2));
-      expect(controller.text, 'ni');
-
       await tester.tap(field);
       await tester.pump();
       tester.testTextInput.updateEditingValue(
         const TextEditingValue(
           text: 'ni',
           selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
         ),
       );
+      await tester.pump();
+      FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
       expect(controller.value.composing, TextRange.empty);
       expect(controller.text, 'ni');
@@ -741,8 +732,8 @@ void main() {
   });
 
   group('drafts', () {
-    appTest('pot drafts keep text, cursor, selection and composition, and '
-        'clear when the account changes', (tester) async {
+    appTest('pot drafts keep text, cursor and selection, not a '
+        'composition, and clear when the account changes', (tester) async {
       final fixture = ConversationFixture();
       final gateway = fixture.install();
       final container = await pumpApp(
@@ -768,7 +759,7 @@ void main() {
             .read(composerDraftsProvider)
             .text('pot:pot:p-butler')
             ?.composing,
-        const TextRange(start: 0, end: 4),
+        TextRange.empty,
       );
       container.read(routerProvider).go('/chat');
       await tester.pumpAndSettle();
@@ -778,7 +769,7 @@ void main() {
       final restored = tester.widget<TextField>(field).controller!;
       expect(restored.text, 'Hello world');
       expect(restored.selection, const TextSelection.collapsed(offset: 4));
-      expect(restored.value.composing, const TextRange(start: 0, end: 4));
+      expect(restored.value.composing, TextRange.empty);
 
       // Switching the account clears the in-memory draft.
       gateway.capabilities = {
@@ -942,7 +933,7 @@ void main() {
         restored.selection,
         const TextSelection(baseOffset: 2, extentOffset: 6),
       );
-      expect(restored.value.composing, const TextRange(start: 0, end: 3));
+      expect(restored.value.composing, TextRange.empty);
       expect(_chip('photo.png'), findsOneWidget);
 
       // The account scope clears the in-memory draft when it changes.
@@ -1030,7 +1021,7 @@ void main() {
         restored.selection,
         const TextSelection(baseOffset: 1, extentOffset: 4),
       );
-      expect(restored.value.composing, const TextRange(start: 0, end: 3));
+      expect(restored.value.composing, TextRange.empty);
       expect(_chip('note.png'), findsOneWidget);
     });
 

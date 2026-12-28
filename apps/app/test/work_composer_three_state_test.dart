@@ -260,7 +260,7 @@ void main() {
     });
 
     appTest('transient model sheet keeps the composer expanded and keeps '
-        'selection and IME composition', (tester) async {
+        'selection, ending an IME composition', (tester) async {
       final h = _Harness();
       await _pump(tester, h);
       final field = find.byKey(const Key('composer-field'));
@@ -302,7 +302,8 @@ void main() {
       final restored = tester.widget<TextField>(field).controller!;
       expect(restored.text, 'ni hao');
       expect(restored.selection, value.selection);
-      expect(restored.value.composing, value.composing);
+      // The sheet took the focus: the composition ended and its text stays.
+      expect(restored.value.composing, TextRange.empty);
       expect(tester.takeException(), isNull);
     });
 

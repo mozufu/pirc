@@ -44,44 +44,6 @@ double composerAvailableHeight(BuildContext context) {
   );
 }
 
-/// A [TextEditingController] that keeps an IME composition restored from a
-/// remembered draft while the field is remounted and regains focus.
-///
-/// Flutter's [EditableText] clears composing on blur through
-/// [clearComposing], which would otherwise drop a composition during a column
-/// change, a panel change or a return to the same conversation. A real IME
-/// update, including a commit that only clears the composing range, arrives
-/// through [value] and is applied normally.
-class ComposerTextEditingController extends TextEditingController {
-  ComposerTextEditingController.fromValue(TextEditingValue? value)
-    : this._(value, value != null && _isComposing(value));
-
-  // ignore: use_super_parameters
-  ComposerTextEditingController._(TextEditingValue? value, this._preserving)
-    : super.fromValue(value);
-
-  bool _preserving;
-
-  @override
-  void clearComposing() {
-    if (_preserving) return;
-    super.clearComposing();
-  }
-
-  @override
-  set value(TextEditingValue newValue) {
-    if (_preserving) {
-      final current = super.value;
-      if (newValue.composing != current.composing ||
-          newValue.text != current.text ||
-          newValue.selection != current.selection) {
-        _preserving = false;
-      }
-    }
-    super.value = newValue;
-  }
-}
-
 /// Composer-owned layers (such as the group mention popover) that system Back
 /// closes before it closes the page underneath.
 abstract final class ComposerOverlays {

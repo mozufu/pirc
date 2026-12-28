@@ -18,8 +18,8 @@ Widget _host(Widget child) => PircMotionScope(
 );
 
 void main() {
-  testWidgets('expanded draft preserves draft, selection, composition and '
-      'focus, syncs edits and closes with Escape', (tester) async {
+  testWidgets('expanded draft keeps draft and selection, ends a composition, '
+      'keeps focus, syncs edits and closes with Escape', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     final changed = <String>[];
@@ -61,10 +61,7 @@ void main() {
       editor.controller!.selection,
       const TextSelection(baseOffset: 1, extentOffset: 4),
     );
-    expect(
-      editor.controller!.value.composing,
-      const TextRange(start: 0, end: 3),
-    );
+    expect(editor.controller!.value.composing, TextRange.empty);
     expect(editor.focusNode!.hasFocus, isTrue);
     expect(controller.value, editor.controller!.value);
 

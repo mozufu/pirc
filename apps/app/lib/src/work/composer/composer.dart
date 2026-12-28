@@ -39,40 +39,6 @@ bool checksRunning(SessionState state) =>
     state.run?.status == 'succeeded' &&
     state.run?.verification?.outcome == CheckOutcome.checking;
 
-/// Keeps an active input-method composition through the temporary blur of a
-/// transient menu or sheet, while a real IME update or commit still replaces
-/// it. The composer field stays mounted, so its selection and cursor are
-/// already preserved; this covers the blur that EditableText reports.
-class _WorkComposerTextController extends TextEditingController {
-  // ignore: use_super_parameters
-  _WorkComposerTextController(TextEditingValue value) : super.fromValue(value);
-
-  bool _preserving = false;
-
-  static bool _composing(TextEditingValue value) =>
-      value.composing.isValid && !value.composing.isCollapsed;
-
-  @override
-  void clearComposing() {
-    if (_preserving) return;
-    super.clearComposing();
-  }
-
-  @override
-  set value(TextEditingValue newValue) {
-    if (_preserving) {
-      final current = super.value;
-      if (newValue.composing != current.composing ||
-          newValue.text != current.text ||
-          newValue.selection != current.selection) {
-        _preserving = false;
-      }
-    }
-    super.value = newValue;
-    if (_composing(newValue)) _preserving = true;
-  }
-}
-
 /// The composer of an open session (`c-composer`), with the dock above it.
 class SessionComposer extends ConsumerStatefulWidget {
   const SessionComposer({
@@ -116,7 +82,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     _drafts = ref.read(composerDraftsProvider);
     final draft = ref.read(composerProvider(widget.sessionId)).draft;
     final stored = _drafts.text(widget.sessionId);
-    _text = _WorkComposerTextController(
+    _text = TextEditingController.fromValue(
       stored != null && stored.text == draft
           ? stored
           : TextEditingValue(

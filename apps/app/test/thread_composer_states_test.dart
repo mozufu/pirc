@@ -206,69 +206,64 @@ void main() {
     expect(find.byKey(expandDraftButtonKey), findsOneWidget);
   });
 
-  testWidgets(
-    'four visual lines offer the larger editor and keep draft, composition, '
-    'selection and focus through Escape',
-    (tester) async {
-      await _setView(tester, const Size(375, 812));
-      final controller = TextEditingController();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        _host(
-          ThreadComposer(
-            hint: 'Message',
-            controller: controller,
-            onSend: (_) async => true,
-          ),
+  testWidgets('four visual lines offer the larger editor and keep draft, '
+      'selection and focus through Escape', (tester) async {
+    await _setView(tester, const Size(375, 812));
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        ThreadComposer(
+          hint: 'Message',
+          controller: controller,
+          onSend: (_) async => true,
         ),
-      );
-      final field = find.byKey(_field);
-      await tester.tap(field);
-      await tester.pump();
-      await tester.enterText(field, 'one\ntwo\nthree');
-      await tester.pump();
-      expect(find.byKey(expandDraftButtonKey), findsNothing);
+      ),
+    );
+    final field = find.byKey(_field);
+    await tester.tap(field);
+    await tester.pump();
+    await tester.enterText(field, 'one\ntwo\nthree');
+    await tester.pump();
+    expect(find.byKey(expandDraftButtonKey), findsNothing);
 
-      controller.value = const TextEditingValue(
-        text: 'one\ntwo\nthree\nfour',
-        selection: TextSelection(baseOffset: 2, extentOffset: 6),
-        composing: TextRange(start: 0, end: 3),
-      );
-      await tester.pump();
-      expect(find.byKey(expandDraftButtonKey), findsOneWidget);
-      expect(find.byTooltip('Expand draft'), findsOneWidget);
+    controller.value = const TextEditingValue(
+      text: 'one\ntwo\nthree\nfour',
+      selection: TextSelection(baseOffset: 2, extentOffset: 6),
+      composing: TextRange(start: 0, end: 3),
+    );
+    await tester.pump();
+    expect(find.byKey(expandDraftButtonKey), findsOneWidget);
+    expect(find.byTooltip('Expand draft'), findsOneWidget);
 
-      await tester.tap(find.byKey(expandDraftButtonKey));
-      await tester.pumpAndSettle();
-      expect(find.byKey(expandedDraftKey), findsOneWidget);
-      final editor = tester.widget<TextField>(
-        find.byKey(expandedDraftFieldKey),
-      );
-      expect(editor.controller!.text, controller.text);
-      expect(editor.controller!.selection, controller.selection);
-      expect(editor.controller!.value.composing, controller.value.composing);
-      expect(
-        controller.selection,
-        const TextSelection(baseOffset: 2, extentOffset: 6),
-      );
-      expect(controller.value.composing, const TextRange(start: 0, end: 3));
-      expect(editor.focusNode!.hasFocus, isTrue);
+    await tester.tap(find.byKey(expandDraftButtonKey));
+    await tester.pumpAndSettle();
+    expect(find.byKey(expandedDraftKey), findsOneWidget);
+    final editor = tester.widget<TextField>(find.byKey(expandedDraftFieldKey));
+    expect(editor.controller!.text, controller.text);
+    expect(editor.controller!.selection, controller.selection);
+    expect(editor.controller!.value.composing, TextRange.empty);
+    expect(
+      controller.selection,
+      const TextSelection(baseOffset: 2, extentOffset: 6),
+    );
+    expect(controller.value.composing, TextRange.empty);
+    expect(editor.focusNode!.hasFocus, isTrue);
 
-      await tester.enterText(find.byKey(expandedDraftFieldKey), 'edited\ntext');
-      await tester.pump();
-      expect(controller.text, 'edited\ntext');
+    await tester.enterText(find.byKey(expandedDraftFieldKey), 'edited\ntext');
+    await tester.pump();
+    expect(controller.text, 'edited\ntext');
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byKey(expandedDraftKey), findsNothing);
-      expect(controller.text, 'edited\ntext');
-      expect(tester.widget<TextField>(field).controller!.text, 'edited\ntext');
-      final editable = tester.widget<EditableText>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
-      );
-      expect(editable.focusNode.hasFocus, isTrue);
-    },
-  );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(expandedDraftKey), findsNothing);
+    expect(controller.text, 'edited\ntext');
+    expect(tester.widget<TextField>(field).controller!.text, 'edited\ntext');
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+  });
 
   testWidgets('system Back closes the larger editor and returns focus', (
     tester,
