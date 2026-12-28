@@ -9,6 +9,14 @@ use serde_json::Value;
 use crate::session_store::SessionEntry;
 use crate::tools::js;
 
+/// Text as searches compare it: full-width forms as their plain ones
+/// (NFKC), and no capitals in any script.
+pub fn fold(text: &str) -> String {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfkc()
+        .normalize(text)
+        .to_lowercase()
+}
+
 /// `textOf(content)` of a user message or tool result.
 pub fn user_text(content: &UserContent) -> String {
     match content {

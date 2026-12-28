@@ -2108,3 +2108,77 @@ async fn a_log_that_went_missing_after_a_start_is_still_an_error() {
     assert_eq!(refused, "source_unavailable");
 }
 
+
+/// A new interaction that records `notes`.
+fn learn_notes(f: &Fixture, notes: &[String]) {
+    f.turn("Decisions");
+    let job = execute(&f.view(), "workspace.next", &json!({})).unwrap();
+    let source = &job["sources"][0];
+    let mut args = job.as_object().unwrap().clone();
+    args.remove("control");
+    args.remove("sources");
+    for k in ["epoch", "generation", "revision"] {
+        args.insert(k.into(), job["control"][k].clone());
+    }
+    let refs = json!([{"sessionId":source["sessionId"],"entryId":source["entryId"]}]);
+    let items: Vec<Value> = notes
+        .iter()
+        .map(|note| json!({"content":note,"sources":refs}))
+        .collect();
+    args.insert("items".into(), json!(items));
+    execute(&f.view(), "workspace.commit", &Value::Object(args)).unwrap();
+}
+fn shown(f: &Fixture, args: Value) -> (Vec<String>, Value) {
+    let answer = execute(&f.view(), "workspace.context", &args).unwrap();
+    let notes = answer["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["content"].as_str().unwrap().to_owned())
+        .collect();
+    (notes, answer)
+}
+
+#[tokio::test]
+async fn of_eighty_notes_the_newest_and_the_ones_about_the_message_are_given() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    for block in 0..4 {
+        let notes: Vec<String> = (block * 20..block * 20 + 20)
+            .map(|n| match n {
+                3 => "The billing service stores invoices in Postgres".into(),
+                4 => "資料庫遷移要先在測試環境執行".into(),
+                _ => format!("Rule number {n}"),
+            })
+            .collect();
+        learn_notes(&f, &notes);
+    }
+    let (notes, answer) = shown(&f, json!({"query":"Where are INVOICES kept? 如何做資料庫遷移"}));
+    assert_eq!((notes.len(), answer["omitted"].as_u64()), (50, Some(30)));
+    assert!(notes.contains(&"Rule number 79".into()), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("invoices")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("遷移")), "{notes:?}");
+    assert!(!notes.contains(&"Rule number 5".into()));
+    // In the order they were recorded.
+    assert_eq!(notes.last().unwrap(), "Rule number 79");
+    // The user's view lists every note and says how many a conversation misses.
+    let (_, page) = shown(&f, json!({"view":true}));
+    assert_eq!(
+        (page["total"].as_u64(), page["omitted"].as_u64()),
+        (Some(80), Some(30))
+    );
+    f.node.close().await;
+}
+#[tokio::test]
+async fn one_oversized_note_is_shortened_and_leaves_room_for_the_others() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    learn_notes(&f, &["長".repeat(6000)]);
+    learn_notes(&f, &["Use SQLite".into()]);
+    let (notes, answer) = shown(&f, json!({"maxTokens":500}));
+    assert_eq!((notes.len(), answer["omitted"].as_u64()), (2, Some(0)));
+    assert_eq!(notes[0].chars().count(), 1000);
+    assert!(notes[0].ends_with('…'));
+    assert_eq!(answer["items"][0]["shortened"], true);
+    f.node.close().await;
+}

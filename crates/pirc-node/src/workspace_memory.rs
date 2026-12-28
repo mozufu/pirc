@@ -481,6 +481,9 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
         .ok_or_else(ApiError::invalid_input)?
         .min(32000) as usize
         * 4;
+    if args["query"].as_str().is_some_and(|q| q.len() > 64 * 1024) {
+        return Err(ApiError::invalid_input());
+    }
     let mut items = Vec::new();
     // The user's view lists external entries, so they can be forgotten;
     // agents (the prompt block, extraction) are not given them.
@@ -489,12 +492,15 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
         .items
         .iter()
         .filter(|_| args["preparingCutover"] != true)
-        .filter(|item| paged || !external(item))
     {
         if owned(view, item)? {
             items.push(item.clone())
         }
     }
+    let query = args["query"].as_str().unwrap_or("");
+    let agents: Vec<&Value> = items.iter().filter(|item| !external(item)).collect();
+    let chosen = selection::choose(view, &agents, query, max)?;
+    let omitted = agents.len() - chosen.len();
     let inventory = pirc_agent::journal::digest(serde_json::to_string(&items).unwrap().as_bytes());
     let mut start = 0usize;
     if let Some(c) = args.get("cursor").filter(|c| !c.is_null()) {
@@ -508,16 +514,21 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
             .ok_or_else(ApiError::invalid_input)?;
     }
     let mut result = Vec::new();
-    let mut chars = 0;
-    for item in items.iter().skip(start) {
-        let n = item["content"].as_str().unwrap_or("").len();
-        if chars + n > if paged { 128 * 1024 } else { max } || result.len() >= 50 {
-            break;
+    let mut end = start;
+    if paged {
+        let mut bytes = 0;
+        for item in items.iter().skip(start) {
+            let n = item["content"].as_str().unwrap_or("").len();
+            if bytes + n > 128 * 1024 || result.len() >= selection::NOTES {
+                break;
+            }
+            bytes += n;
+            result.push(item.clone());
         }
-        chars += n;
-        result.push(item.clone());
+        end += result.len();
+    } else {
+        result = chosen;
     }
-    let end = start + result.len();
     let pending = args
         .get("pendingJobs")
         .and_then(Value::as_array)
@@ -545,7 +556,7 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
         })
         .collect();
     Ok(
-        json!({"control":public_control(view,state)?,"items":result,"total":items.len(),"cursor":if paged&&end<items.len(){json!({"fingerprint":inventory,"offset":end})}else{Value::Null},"boundaries":if args["includeBoundaries"]==true {Some(boundaries(view)?)}else{None},"jobs":jobs,"snapshot":state.hash,"legacy":state.control.is_none()}),
+        json!({"control":public_control(view,state)?,"items":result,"omitted":omitted,"total":items.len(),"cursor":if paged&&end<items.len(){json!({"fingerprint":inventory,"offset":end})}else{Value::Null},"boundaries":if args["includeBoundaries"]==true {Some(boundaries(view)?)}else{None},"jobs":jobs,"snapshot":state.hash,"legacy":state.control.is_none()}),
     )
 }
 fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
@@ -1142,5 +1153,6 @@ fn public_control(view: &View, state: &Snapshot) -> ApiResult<Value> {
     Ok(control)
 }
 
+mod selection;
 #[cfg(test)]
 pub(crate) mod tests;
