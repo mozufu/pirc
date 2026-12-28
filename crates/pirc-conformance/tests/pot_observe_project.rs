@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use pirc_conformance::{Cluster, FirstSend, GatewayOptions, NODE_ID, Reply, browser_headers};
+use pirc_conformance::{Cluster, FirstSend, Gate, GatewayOptions, NODE_ID, Reply, browser_headers};
 use serde_json::{Value, json};
 
 const RESEARCH: &str = "---\nlabel: Research\nui:\n  noun: research session\nworkdir: per-session\n\
@@ -77,14 +77,25 @@ async fn a_watched_project_of_per_conversation_folders_reports_a_finished_run() 
         .await;
     assert_eq!(pot.status, 201, "{}", pot.body);
 
+    let answer = Gate::new();
     cluster.llm.push([
-        Reply::Text("The sources agree.".into()),
+        Reply::Held(
+            answer.clone(),
+            Box::new(Reply::Text("The sources agree.".into())),
+        ),
         Reply::Text("Noted.".into()),
     ]);
-    FirstSend::new(&api, &headers)
-        .workspace(&project)
-        .start()
-        .await;
+    // The node reports what runs 100 ms after a change: a run has to last
+    // longer than that to be seen to end.
+    let let_go = async {
+        while cluster.llm.requests().is_empty() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        answer.open();
+    };
+    let send = FirstSend::new(&api, &headers).workspace(&project).start();
+    tokio::join!(send, let_go);
     let heard = |request: &Value| {
         let text = request.to_string();
         text.contains("Observed (eventId") && text.contains("finished its run")
