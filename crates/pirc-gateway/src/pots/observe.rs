@@ -320,9 +320,10 @@ fn poll_calendar(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(Stri
         .collect::<Result<_, _>>()?;
     let mut woken = Vec::new();
     for owner in owners {
+        let exceptions = crate::calendar::Exceptions::read(conn, &owner)?;
         for event in crate::calendar::list(conn, &owner)? {
             for (occurrence, spec) in
-                crate::calendar::event_occurrences(conn, &event, now, now + SOON_MS)?
+                crate::calendar::event_occurrences(&exceptions, &event, now, now + SOON_MS)?
             {
                 if occurrence.start_at < now || occurrence.start_at > now + SOON_MS {
                     continue;

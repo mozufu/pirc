@@ -6,6 +6,8 @@ pub mod reminders;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -575,33 +577,45 @@ pub fn remove(
     })
 }
 
+/// The exceptions of every series of one user, read with one statement.
+pub struct Exceptions(HashMap<String, Vec<(String, Option<String>, bool)>>);
+
+impl Exceptions {
+    pub fn read(conn: &Connection, user: &str) -> ApiResult<Self> {
+        let mut found: HashMap<String, Vec<(String, Option<String>, bool)>> = HashMap::new();
+        let mut statement = conn.prepare(
+            "SELECT x.event_id,x.original_start,x.spec_json,x.cancelled
+             FROM calendar_events e JOIN calendar_exceptions x ON x.event_id=e.id
+             WHERE e.owner_user=? AND e.deleted=0",
+        )?;
+        let mut rows = statement.query([user])?;
+        while let Some(r) = rows.next()? {
+            found
+                .entry(r.get(0)?)
+                .or_default()
+                .push((r.get(1)?, r.get(2)?, r.get(3)?));
+        }
+        Ok(Self(found))
+    }
+}
+
 pub fn event_occurrences(
-    conn: &Connection,
+    exceptions: &Exceptions,
     event: &Event,
     from: i64,
     to: i64,
 ) -> ApiResult<Vec<(recurrence::Occurrence, Spec)>> {
-    let mut overrides = std::collections::HashMap::<String, Option<Spec>>::new();
-    let mut stmt = conn.prepare(
-        "SELECT original_start,spec_json,cancelled FROM calendar_exceptions WHERE event_id=?",
-    )?;
-    for item in stmt.query_map([&event.id], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, Option<String>>(1)?,
-            r.get::<_, bool>(2)?,
-        ))
-    })? {
-        let (key, spec, cancelled) = item?;
-        let spec = if cancelled {
+    let mut overrides = HashMap::<String, Option<Spec>>::new();
+    for (key, spec, cancelled) in exceptions.0.get(&event.id).into_iter().flatten() {
+        let spec = if *cancelled {
             None
         } else {
             Some(
-                serde_json::from_str::<Spec>(&spec.unwrap_or_default())
+                serde_json::from_str::<Spec>(spec.as_deref().unwrap_or_default())
                     .map_err(|_| ApiError::internal())?,
             )
         };
-        overrides.insert(key, spec);
+        overrides.insert(key.clone(), spec);
     }
     let mut result = Vec::new();
     for item in recurrence::occurrences(event, from, to)? {
@@ -695,13 +709,18 @@ pub fn query(
         .succ_opt()
         .ok_or_else(ApiError::invalid_input)?
         .to_string();
+    let exceptions = Exceptions::read(conn, user)?;
     for event in list(conn, user)? {
         // All-day dates float on the display calendar. Expand a small zone
         // margin, then compare dates; midnight in the event's own zone must
         // not hide an all-day event in a far-away display zone.
         // One event that cannot be expanded is left out, not the whole answer.
-        let occurrences = match event_occurrences(conn, &event, from - 2 * DAY_MS, to + 2 * DAY_MS)
-        {
+        let occurrences = match event_occurrences(
+            &exceptions,
+            &event,
+            from - 2 * DAY_MS,
+            to + 2 * DAY_MS,
+        ) {
             Ok(occurrences) => occurrences,
             Err(error) => {
                 crate::log::error(&format!(

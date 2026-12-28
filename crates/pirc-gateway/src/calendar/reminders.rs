@@ -7,7 +7,7 @@ use std::time::Duration;
 use rusqlite::params;
 use serde_json::json;
 
-use super::{DAY_MS, Event, event_occurrences, list};
+use super::{DAY_MS, Event, Exceptions, event_occurrences, list};
 use crate::app::{App, AppState};
 use crate::db::atomic;
 use crate::error::ApiResult;
@@ -86,8 +86,9 @@ fn scan_due(conn: &rusqlite::Connection, now: i64) -> ApiResult<Vec<Due>> {
     let to = now.saturating_add(MAX_OFFSET_MINUTES * 60_000 + TICK.as_millis() as i64);
     let mut due = Vec::new();
     for user in users {
+        let exceptions = Exceptions::read(conn, &user)?;
         for event in list(conn, &user)? {
-            let occurrences = event_occurrences(conn, &event, from, to)?;
+            let occurrences = event_occurrences(&exceptions, &event, from, to)?;
             for (occurrence, spec) in occurrences {
                 if occurrence.end_at <= now {
                     continue;
@@ -272,6 +273,30 @@ mod tests {
             count: Some(count),
         });
         spec
+    }
+
+    /// The timer reads the exceptions of all series at once.
+    #[test]
+    fn a_scan_runs_the_same_statements_for_1_and_500_events() {
+        let (db, _dir) = db();
+        let mut conn = db.lock();
+        subscribe(&conn, USER);
+        // Nothing of these is due yet.
+        let event = recurring(
+            spec("Later", "2026-12-21T09:00", "2026-12-21T10:00", vec![10]),
+            3,
+        );
+        let now = millis("2026-10-21T08:00");
+        let mut counts = Vec::new();
+        for (from, to) in [(0, 1), (1, 500)] {
+            for index in from..to {
+                create(&conn, USER, &format!("event-{index}"), &event, now).unwrap();
+            }
+            counts.push(crate::test_support::statements(&mut conn, |conn| {
+                assert!(scan_due(conn, now).unwrap().is_empty());
+            }));
+        }
+        assert_eq!(counts[0], counts[1]);
     }
 
     #[test]

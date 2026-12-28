@@ -134,3 +134,26 @@ async fn call_with(
         .unwrap();
     (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
+
+/// How many statements `run` executes on `conn`.
+pub fn statements(conn: &mut rusqlite::Connection, run: impl FnOnce(&rusqlite::Connection)) -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+
+    let count = Arc::new(AtomicU64::new(0));
+    let seen = count.clone();
+    conn.trace_v2(
+        TraceEventCodes::SQLITE_TRACE_PROFILE,
+        Some(move |event: TraceEvent<'_>| {
+            if let TraceEvent::Profile(..) = event {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+        }),
+    )
+    .expect("setup: trace");
+    run(conn);
+    conn.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)
+        .expect("setup: trace off");
+    count.load(Ordering::Relaxed)
+}

@@ -484,3 +484,39 @@ async fn threads_and_notices_run_the_same_statements_for_1_and_200_rows() {
     }
     assert_eq!(costs[0], costs[1], "{paths:?}");
 }
+
+/// The other timer: events the calendar-watching pots are told of.
+#[tokio::test]
+async fn the_calendar_poll_runs_the_same_statements_for_1_and_500_events() {
+    let (app, _dir, _meter) = app();
+    let pot = create(&app, "alice", "Tester").await;
+    let mut conn = app.db.lock();
+    conn.execute(
+        "INSERT OR IGNORE INTO pot_observe_scopes(pot_id,kind,ref,lead) VALUES(?1,'calendar','',0)",
+        [&pot],
+    )
+    .expect("setup: watch the calendar");
+    // A day away: nothing is starting soon.
+    let mut counts = Vec::new();
+    for (from, to) in [(0, 1), (1, 500)] {
+        for index in from..to {
+            conn.execute(
+                "INSERT INTO calendar_events(id,owner_user,creation_key,creation_hash,revision,
+                    spec_json,created_at,updated_at)
+                 VALUES(?1,'alice',?1,'',1,?2,1,1)",
+                params![
+                    format!("event-{index}"),
+                    json!({ "title": "Later", "description": "", "location": "",
+                        "start": "2026-10-21T09:00", "end": "2026-10-21T10:00",
+                        "timezone": "UTC", "allDay": false, "reminderMinutes": [] })
+                    .to_string()
+                ],
+            )
+            .expect("setup: event");
+        }
+        counts.push(crate::test_support::statements(&mut conn, |conn| {
+            super::super::observe::poll(conn, 0, "UTC").unwrap();
+        }));
+    }
+    assert_eq!(counts[0], counts[1]);
+}

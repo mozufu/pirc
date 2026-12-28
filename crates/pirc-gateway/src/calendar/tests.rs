@@ -219,7 +219,7 @@ fn daylight_saving_gap_overlap_and_all_day_are_wall_clock_based() {
     });
     let event = create(&c, "alice", "gap", &s, 0).unwrap();
     let items = event_occurrences(
-        &c,
+        &Exceptions::read(&c, "alice").unwrap(),
         &event,
         ms("2026-03-08T00:00:00Z"),
         ms("2026-03-09T00:00:00Z"),
@@ -1310,4 +1310,37 @@ fn another_zone_keeps_the_changed_and_cancelled_days() {
             at(24, "09:00", "Calendar test"),
         ]
     );
+}
+
+#[test]
+fn a_range_runs_the_same_statements_for_1_and_500_events() {
+    let db = Db::memory();
+    let mut c = db.lock();
+    let mut series = spec();
+    series.recurrence = Some(Rule {
+        frequency: "daily".into(),
+        interval: 1,
+        weekdays: vec![],
+        until: None,
+        count: Some(3),
+    });
+    let mut counts = Vec::new();
+    for (from, to) in [(0, 1), (1, 500)] {
+        for index in from..to {
+            let event = create(&c, "alice", &format!("event-{index}"), &series, 0).unwrap();
+            // One occurrence of each series is cancelled.
+            c.execute(
+                "INSERT INTO calendar_exceptions(event_id,original_start,cancelled)
+                 VALUES(?1,'2026-10-22T09:00',1)",
+                [&event.id],
+            )
+            .unwrap();
+        }
+        counts.push(crate::test_support::statements(&mut c, |c| {
+            range(c, "2026-10-21T00:00:00Z", "2026-10-25T00:00:00Z");
+        }));
+    }
+    assert_eq!(counts[0], counts[1]);
+    let shown = range(&c, "2026-10-22T00:00:00Z", "2026-10-23T00:00:00Z");
+    assert_eq!(shown["items"].as_array().unwrap().len(), 0);
 }
