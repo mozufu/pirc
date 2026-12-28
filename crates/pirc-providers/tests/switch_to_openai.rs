@@ -214,8 +214,10 @@ async fn switch(
     (ids, reply)
 }
 
+type Model = (&'static str, &'static str);
+
 /// From Claude, and from one model to another of the same provider.
-const SWITCHES: [((&str, &str), (&str, &str)); 6] = [
+const SWITCHES: [(Model, Model); 6] = [
     (CLAUDE, ("openai", "gpt-second")),
     (CLAUDE, ("codex", "gpt-second")),
     (("openai", "gpt-first"), ("openai", "gpt-second")),
