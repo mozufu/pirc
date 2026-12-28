@@ -61,6 +61,20 @@ impl CaptureService {
         super::recovery::RecoveryFactory::new(self.journal.clone(), limits)
     }
 
+    /// The checkpoints of a conversation which is being deleted.
+    pub(crate) async fn delete_session(
+        self: Arc<Self>,
+        owner: String,
+        session: String,
+    ) -> Result<(), String> {
+        // Not while a continuation is moving into one of its copies.
+        let _gate = self.continuation_gate.lock().await;
+        let journal = self.journal.clone();
+        tokio::task::spawn_blocking(move || journal.delete_session(&owner, &session))
+            .await
+            .map_err(|_| "checkpoint worker failed".to_owned())?
+    }
+
     pub(super) fn inherit(&self, id: &str, source: &str) {
         if self.enabled(source) {
             self.inherited

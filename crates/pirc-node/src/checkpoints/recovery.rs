@@ -728,15 +728,19 @@ impl Journal {
             Some("preparing") => return Err(err("recovery is still being prepared")),
             Some(_) => {}
         }
-        // The files first: a copy which cannot be removed stays listed.
+        self.remove_recovery(&db, id)?;
+        drop(db);
+        self.collect_orphans()
+    }
+    /// The files first: a copy which cannot be removed stays listed.
+    pub(super) fn remove_recovery(&self, db: &rusqlite::Connection, id: &str) -> Result<()> {
         match fs::remove_dir_all(self.root.join("workspaces").join(id)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
             _ => {}
         }
         db.execute("DELETE FROM recovery_jobs WHERE id=?1", [id])
             .map_err(err)?;
-        drop(db);
-        self.collect_orphans()
+        Ok(())
     }
     pub(super) fn set_job_state(&self, id: &str, state: &str) -> Result<()> {
         self.lock()?

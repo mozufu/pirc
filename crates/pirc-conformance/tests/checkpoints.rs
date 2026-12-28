@@ -767,6 +767,8 @@ struct RecoveryLab {
     web: Headers,
     id: String,
     generation: Value,
+    base: String,
+    operation: String,
 }
 
 impl RecoveryLab {
@@ -805,17 +807,53 @@ impl RecoveryLab {
             "agent edit\n",
         )
         .await;
-        sealed(&api, &web, &id).await;
+        let page = sealed(&api, &web, &id).await;
+        let (capture, operation) = selected(&page);
+        let base = base(&id, &capture);
         Some(Self {
             cluster,
             api,
             web,
             id,
             generation,
+            base,
+            operation,
         })
     }
     async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
         self.api.send(method, path, &self.web, body).await
+    }
+    async fn try_preview(&self) -> Response {
+        self.send(
+            "POST",
+            &format!("{}/preview", self.base),
+            Some(json!({"operations":[self.operation],"reviewObservational":true})),
+        )
+        .await
+    }
+    /// Preview and prepare under `key`.
+    async fn try_prepare(&self, key: &str) -> Response {
+        let preview = ok(self.try_preview().await, 200);
+        self.send(
+            "POST",
+            &format!("{}/recoveries", self.base),
+            Some(prepare_body(
+                &preview,
+                &self.operation,
+                key,
+                &self.generation,
+            )),
+        )
+        .await
+    }
+    async fn try_continue(&self, job: &Value) -> Response {
+        let path = format!(
+            "{}/recoveries/{}/continue",
+            self.base,
+            job["id"].as_str().unwrap()
+        );
+        let body = continue_body(job, "web", &self.generation, true);
+        self.send("POST", &path, Some(body)).await
     }
 }
 
@@ -893,4 +931,114 @@ async fn panel_journey(settings: &[(&str, &str)]) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_shipped_panel_recovers_a_change() {
     panel_journey(&[]).await;
+}
+
+/// Deletes the conversation, once with and once without a recovery copy.
+async fn delete_conversation(copy: bool) {
+    let _fixture = NATIVE_FIXTURE.lock().await;
+    let Some(mut f) = RecoveryLab::start(&[], vec![]).await else {
+        return;
+    };
+    let preview = ok(f.try_preview().await, 200);
+    let job = if copy {
+        let body = prepare_body(&preview, &f.operation, "lab", &f.generation);
+        let path = format!("{}/recoveries", f.base);
+        let job = ok(f.send("POST", &path, Some(body)).await, 200);
+        assert_eq!(job["state"], "ready");
+        Some(job)
+    } else {
+        None
+    };
+    let session = format!("/api/sessions/{}", f.id);
+    let mut report = Vec::new();
+    let mut deleted = f.send("DELETE", &session, None).await;
+    report.push(format!("DELETE {} {}", deleted.status, deleted.body));
+    if deleted.status != 204 {
+        // A refusal has to leave a usable conversation, or a retry has to help.
+        for path in [
+            format!("{session}/snapshot"),
+            format!("{session}/checkpoints"),
+        ] {
+            let answer = f.send("GET", &path, None).await;
+            let shown = answer.body["error"].clone();
+            report.push(format!("GET {path} {} {shown}", answer.status));
+        }
+        if let Some(job) = &job {
+            let answer = f.try_continue(job).await;
+            report.push(format!("continue {} {}", answer.status, answer.body));
+        }
+        f.cluster.restart_gateway(false).await;
+        f.cluster.restart_node(false).await;
+        for _ in 0..2 {
+            deleted = f.send("DELETE", &session, None).await;
+            report.push(format!("DELETE again {} {}", deleted.status, deleted.body));
+        }
+    }
+    let usable = f
+        .send("GET", &format!("{session}/snapshot"), None)
+        .await
+        .status
+        == 200;
+    let report = report.join("\n");
+    eprintln!("copy={copy}\n{report}");
+    assert!(
+        deleted.status == 204 || usable,
+        "the conversation is neither deleted nor usable:\n{report}"
+    );
+}
+
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn control_a_conversation_without_a_recovery_copy_is_deleted() {
+    delete_conversation(false).await;
+}
+
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_with_a_recovery_copy_is_deleted_or_stays_usable() {
+    delete_conversation(true).await;
+}
+
+/// The same after the user continued in the copy: the source conversation can be
+/// deleted, and the recovered conversation goes on.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_source_of_an_opened_recovery_is_deleted_and_the_recovery_stays() {
+    let _fixture = NATIVE_FIXTURE.lock().await;
+    let Some(f) = RecoveryLab::start(&[], vec![]).await else {
+        return;
+    };
+    let job = ok(f.try_prepare("opened").await, 200);
+    let continued = ok(f.try_continue(&job).await, 200);
+    let next = continued["session"]["id"].as_str().unwrap().to_owned();
+    let session = format!("/api/sessions/{}", f.id);
+    let mut answers = Vec::new();
+    // The Gateway repeats an unfinished cleanup every 5 seconds by itself.
+    for _ in 0..3 {
+        let deleted = f.send("DELETE", &session, None).await;
+        answers.push(deleted.status);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+    }
+    let generation = control(&f.api, &f.web, &next, "web").await;
+    run_write(
+        &f.cluster,
+        &f.api,
+        &f.web,
+        &next,
+        &generation,
+        "still alive",
+        "copy\n",
+    )
+    .await;
+    let copy = root(&f.cluster, &job).join("main.txt");
+    eprintln!(
+        "opened: DELETE {answers:?}, copy={:?}",
+        fs::read_to_string(&copy)
+    );
+    assert_eq!(fs::read(copy).unwrap(), b"copy\n");
+    assert_eq!(
+        answers.last(),
+        Some(&204),
+        "the source conversation is never deleted"
+    );
 }

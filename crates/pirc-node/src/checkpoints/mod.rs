@@ -744,12 +744,6 @@ impl Journal {
                 |r| r.get(0),
             )
             .map_err(err)?;
-        let retained: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM recovery_jobs r JOIN captures c ON c.id=r.capture WHERE c.owner=?1 AND c.session=?2)",params![owner,session],|r|r.get(0)).map_err(err)?;
-        if retained {
-            return Err(err(
-                "session has retained recovery inputs; review recovery jobs before deleting",
-            ));
-        }
         if pinned {
             return Err(err(
                 "session has pinned checkpoint evidence; review it before deleting",
@@ -758,6 +752,26 @@ impl Journal {
         tx.execute(
             "INSERT OR IGNORE INTO deleted_sessions(owner,session,created) VALUES(?1,?2,?3)",
             params![owner, session, now_ms()],
+        )
+        .map_err(err)?;
+        // A prepared copy goes with the conversation. One which was continued
+        // in is a conversation of its own and only lets go of its run.
+        let prepared: Vec<String> = {
+            let mut statement = tx
+                .prepare("SELECT id FROM recovery_jobs WHERE owner=?1 AND session=?2 AND claimed=0")
+                .map_err(err)?;
+            statement
+                .query_map(params![owner, session], |r| r.get(0))
+                .map_err(err)?
+                .collect::<std::result::Result<_, _>>()
+                .map_err(err)?
+        };
+        for id in prepared {
+            self.remove_recovery(&tx, &id)?;
+        }
+        tx.execute(
+            "UPDATE recovery_jobs SET capture=NULL WHERE owner=?1 AND session=?2",
+            params![owner, session],
         )
         .map_err(err)?;
         tx.execute(

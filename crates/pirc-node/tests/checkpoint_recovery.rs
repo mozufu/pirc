@@ -574,18 +574,12 @@ async fn unopened_output_edits_or_identity_replacements_are_preserved_and_refuse
     }
 }
 #[tokio::test]
-async fn retention_and_session_deletion_cannot_remove_recovery_inputs() {
+async fn retention_keeps_recovery_inputs_and_deleting_releases_the_copy() {
     let f = Fixture::new();
     f.write("main", b"baseline");
     let op = f.operation("main", Some(b"after"));
     f.seal();
     let job = f.recover(vec![op], true).await;
-    assert!(
-        f.journal
-            .delete_session("o", "s")
-            .unwrap_err()
-            .contains("retained recovery")
-    );
     rusqlite::Connection::open(f.state.join("checkpoints/index.sqlite"))
         .unwrap()
         .execute("UPDATE captures SET created=0", [])
@@ -597,6 +591,35 @@ async fn retention_and_session_deletion_cannot_remove_recovery_inputs() {
         b"baseline"
     );
     assert_eq!(read(&job, "main"), b"baseline");
+    f.journal.delete_session("o", "s").unwrap();
+    assert!(!job.output.unwrap().exists());
+    assert!(f.journal.read_blob(&digest(b"baseline")).is_err());
+}
+#[tokio::test]
+async fn deleting_the_source_leaves_a_copy_which_was_continued_in() {
+    let f = Fixture::new();
+    f.write("main", b"baseline");
+    let op = f.operation("main", Some(b"after"));
+    f.seal();
+    let job = f.recover(vec![op], true).await;
+    let ticket = f
+        .factory
+        .claim(
+            f.scope.clone(),
+            job.id.clone(),
+            job.revision,
+            true,
+            &FixtureSandbox,
+            &BTreeMap::new(),
+        )
+        .await
+        .unwrap();
+    f.journal.delete_session("o", "s").unwrap();
+    assert_eq!(fs::read(ticket.root().join("main")).unwrap(), b"baseline");
+    assert_eq!(
+        f.journal.recovery_job(&f.scope, &job.id).unwrap().state,
+        "opened"
+    );
 }
 #[tokio::test]
 async fn restarted_journal_preserves_ready_jobs_and_marks_half_prepared_output_interrupted() {
