@@ -58,6 +58,12 @@ const CATCH_UP: &str = "participant-catch-up";
 /// The file in the state directory with the ID of the plan whose new
 /// release the node's service has been restarted on.
 const RESTARTED: &str = "participant-restarted";
+/// The file in the state directory that says when the version a catch-up
+/// failed on may be tried again.
+const BACKOFF: &str = "participant-backoff";
+/// The first wait after a catch-up that failed; it doubles up to a day.
+const CATCH_UP_BACKOFF: Duration = Duration::from_secs(60);
+const CATCH_UP_BACKOFF_MAX: i64 = 24 * 3600;
 /// How long a rollback that failed waits before it is tried again.
 const RECOVERY_RETRY: Duration = Duration::from_secs(60);
 /// Prefix of a note that marks a plan this host could not carry out.
@@ -144,6 +150,7 @@ pub struct Setup {
     pub idle_poll: Duration,
     pub active_poll: Duration,
     pub catch_up_health: Duration,
+    pub catch_up_backoff: Duration,
     pub reply_wait: Duration,
 }
 
@@ -158,6 +165,7 @@ impl Setup {
             idle_poll: IDLE_POLL,
             active_poll: ACTIVE_POLL,
             catch_up_health: CATCH_UP_HEALTH,
+            catch_up_backoff: CATCH_UP_BACKOFF,
             reply_wait: REPLY_WAIT,
         }
     }
@@ -290,6 +298,62 @@ impl Participant {
         }
     }
 
+    /// The catch-ups tried for the version offered, if it is the one last
+    /// tried and approved as then: a new approval starts afresh.
+    fn attempts(&self, offered: &Plan, step: &Step) -> Option<Value> {
+        let text = std::fs::read(self.setup.state_dir.join(BACKOFF)).ok()?;
+        serde_json::from_slice::<Value>(&text).ok().filter(|kept| {
+            kept["version"] == json!(offered.to_version)
+                && kept["approvedAt"] == json!(step.approved_at)
+        })
+    }
+
+    /// The version offered failed here and is not due yet, or was withdrawn.
+    fn backing_off(&self, offered: &Plan, step: &Step) -> bool {
+        self.attempts(offered, step).is_some_and(|kept| {
+            kept["withdrawn"] == json!(true)
+                || kept["notBefore"]
+                    .as_i64()
+                    .is_some_and(|at| now().unix() < at)
+        })
+    }
+
+    /// Counts a try before it starts, so one that is cut short counts too.
+    /// A catch-up that commits forgets the count.
+    fn tried(&self, offered: &Plan, step: &Step) -> Result<(), String> {
+        let tries = self
+            .attempts(offered, step)
+            .and_then(|kept| kept["tries"].as_u64())
+            .unwrap_or(0);
+        let wait = i64::try_from(self.setup.catch_up_backoff.as_secs())
+            .unwrap_or(CATCH_UP_BACKOFF_MAX)
+            .saturating_mul(1 << tries.min(30))
+            .min(CATCH_UP_BACKOFF_MAX);
+        let kept = json!({
+            "version": offered.to_version,
+            "approvedAt": step.approved_at,
+            "tries": tries + 1,
+            "notBefore": now().unix() + wait,
+        });
+        native::write_private(&self.setup.state_dir.join(BACKOFF), &kept.to_string())
+    }
+
+    /// A release that was withdrawn is not tried again.
+    fn give_up_on_withdrawn(&self, problem: &str) -> Result<(), String> {
+        if !problem.ends_with("was withdrawn") {
+            return Ok(());
+        }
+        let path = self.setup.state_dir.join(BACKOFF);
+        let Ok(mut kept) = std::fs::read(&path)
+            .map_err(|_| ())
+            .and_then(|text| serde_json::from_slice::<Value>(&text).map_err(|_| ()))
+        else {
+            return Ok(());
+        };
+        kept["withdrawn"] = json!(true);
+        native::write_private(&path, &kept.to_string())
+    }
+
     /// The node's service was restarted on the new release of plan `id`.
     fn restarted(&self, id: &str) -> bool {
         std::fs::read_to_string(self.setup.state_dir.join(RESTARTED)).is_ok_and(|plan| plan == id)
@@ -405,7 +469,9 @@ impl Participant {
                     self.prepare(&native, plan, step.digest.as_deref(), None, line)
                 }
                 (StepKind::CatchUp, Some(_)) if returned_since(&journal, step)? => Ok(false),
+                (StepKind::CatchUp, Some(plan)) if self.backing_off(plan, step) => Ok(false),
                 (StepKind::CatchUp, Some(plan)) => {
+                    self.tried(plan, step)?;
                     self.prepare(&native, plan, step.digest.as_deref(), Some(()), line)
                 }
                 (StepKind::Lapsed, _) => {
@@ -558,6 +624,9 @@ impl Participant {
                     entry.plan.id
                 ));
                 entry.record(State::Aborted, &format!("{FAILED}{problem}"))?;
+                if catching {
+                    self.give_up_on_withdrawn(&problem)?;
+                }
             }
         }
         Ok(true)
@@ -674,6 +743,7 @@ impl Participant {
         }
         native::write_private(&native.state_dir.join(PREVIOUS), &entry.plan.from_version)?;
         entry.record(State::Done, "")?;
+        let _ = std::fs::remove_file(self.setup.state_dir.join(BACKOFF));
         native.prune_snapshots();
         native.releases.prune(&[entry.plan.from_version.as_str()]);
         log(&format!("plan {} is done on this host", entry.plan.id));

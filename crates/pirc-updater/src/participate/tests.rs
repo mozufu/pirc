@@ -563,6 +563,55 @@ fn a_version_taken_back_by_hand_is_not_installed_again() {
     }
 }
 
+/// A version that fails here is tried again after a wait that grows, and a
+/// withdrawn one not at all.
+#[test]
+fn a_failing_catch_up_waits_longer_each_time() {
+    for (problem, again) in [("no space left", true), ("0.11.1 was withdrawn", false)] {
+        let host = host();
+        let roster = Arc::new(Roster::new(host.coordinator.clone(), quick()));
+        walk(
+            &host.coordinator,
+            plan(&id(1), "0.11.0", "0.11.1"),
+            State::Done,
+            now(),
+        );
+        *host.prepare_fails.lock().unwrap() = Some(problem.to_owned());
+        let (registered, down) = (Cell::new(true), Cell::new(false));
+        let mut line = Direct {
+            roster: &roster,
+            registered: &registered,
+            down: &down,
+            count: 0,
+        };
+        let tries = || {
+            std::fs::read_dir(host.state.join("journal"))
+                .unwrap()
+                .count()
+        };
+        let mut participant = host.participant();
+        for _ in 0..8 {
+            participant.round(&mut line).unwrap();
+        }
+        assert_eq!(tries(), 1, "{problem}");
+        // The wait is over.
+        let path = host.state.join(BACKOFF);
+        let mut kept: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(kept["tries"], 1);
+        kept["notBefore"] = json!(0);
+        fs::write(&path, kept.to_string()).unwrap();
+        for _ in 0..8 {
+            participant.round(&mut line).unwrap();
+        }
+        assert_eq!(tries(), if again { 2 } else { 1 }, "{problem}");
+        if again {
+            let kept: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let wait = kept["notBefore"].as_i64().unwrap() - now().unix();
+            assert!((110..=120).contains(&wait), "{wait}");
+        }
+    }
+}
+
 impl Host {
     fn restarts(&self) -> usize {
         self.commands
