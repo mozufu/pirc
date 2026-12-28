@@ -94,6 +94,10 @@ async fn a_deleted_ones_id_is_not_taken_again_while_it_is_named() {
     let (status, anew) = post(&app, "alice", "/api/threads", &group).await;
     assert_eq!(status, 201, "{anew}");
     assert_ne!(anew["thread"]["id"], made.as_str());
+    // A pot that hosts a group is not retired before the group is settled.
+    let path = format!("/api/threads/{}", anew["thread"]["id"].as_str().unwrap());
+    let (status, _) = call(&app, "DELETE", &path, Some("alice"), None, None).await;
+    assert!(status < 300);
 
     let path = format!("/api/pots/{first}/retire");
     let pot_path = format!("/api/pots/{first}");
