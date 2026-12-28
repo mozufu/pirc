@@ -1595,33 +1595,6 @@
       }
     }
   },
-  "eventZone": "Time zone of this event: {zone}",
-  "@eventZone": {
-    "placeholders": {
-      "zone": {
-        "type": "String"
-      }
-    }
-  },
-  "eventTimesInZone": "The times are in {zone}.",
-  "@eventTimesInZone": {
-    "placeholders": {
-      "zone": {
-        "type": "String"
-      }
-    }
-  },
-  "eventSavedInCalendarZone": "Saved time in your calendar ({zone}): {time}",
-  "@eventSavedInCalendarZone": {
-    "placeholders": {
-      "zone": {
-        "type": "String"
-      },
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "eventReminder": "Reminder",
   "reminderNone": "None",
   "reminderAtStart": "At the start",
