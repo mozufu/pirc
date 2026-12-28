@@ -2998,3 +2998,42 @@ async fn a_call_with_incomplete_arguments_runs_nothing() {
         "all of it"
     );
 }
+
+#[tokio::test]
+async fn a_direct_call_with_an_unknown_argument_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    std::fs::write(workspace.join("log"), "first\n").unwrap();
+    let agent = mode_agent(
+        &workspace,
+        pirc_protocol::mode::default_work(),
+        json!({}),
+        None,
+    );
+    let call = |request: Value| {
+        let arguments = request.as_object().unwrap().clone();
+        let agent = agent.clone();
+        async move {
+            agent
+                .invoke_model_tool(
+                    "1",
+                    "write",
+                    arguments,
+                    &AbortSignal::never(),
+                    Rc::new(|_| {}),
+                )
+                .await
+        }
+    };
+    let result = call(json!({ "path": "log", "content": "second\n", "append": true })).await;
+    assert!(result.is_error);
+    let text = crate::tools::testing::text_of(&result);
+    assert!(text.contains("append"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("log")).unwrap(),
+        "first\n"
+    );
+    // A null still stands for an argument left out.
+    let result = call(json!({ "path": "log", "content": "second\n", "append": null })).await;
+    assert!(!result.is_error, "{result:?}");
+}

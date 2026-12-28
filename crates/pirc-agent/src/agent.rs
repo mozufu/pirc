@@ -409,31 +409,20 @@ fn parse_command(text: &str) -> Option<(String, String)> {
 
 use crate::tools::js::trim as js_trim;
 
-/// `lenientArgs`: a direct call's arguments as `main` accepted them before
-/// schemas were checked: null for an optional argument means absent, and a
-/// closed schema ignores unknown keys.
+/// `lenientArgs`: a direct call's null for an optional argument means absent.
+/// An unknown argument stays, so that a closed schema refuses the call.
 pub fn lenient_args(tool: Option<&Rc<dyn Tool>>, args: &Map<String, Value>) -> Map<String, Value> {
     let Some(tool) = tool else {
         return args.clone();
     };
     let schema = tool.parameters();
-    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
-        return args.clone();
-    };
-    if args.contains_key("__invalid_json") {
-        return args.clone();
-    }
     let required: Vec<&str> = schema
         .get("required")
         .and_then(Value::as_array)
         .map(|items| items.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let closed = schema.get("additionalProperties") == Some(&Value::Bool(false));
     args.iter()
-        .filter(|(key, value)| {
-            !(value.is_null() && !required.contains(&key.as_str()))
-                && (!closed || properties.contains_key(*key))
-        })
+        .filter(|(key, value)| !(value.is_null() && !required.contains(&key.as_str())))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
 }
