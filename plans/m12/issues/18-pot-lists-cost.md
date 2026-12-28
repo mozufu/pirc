@@ -1,6 +1,6 @@
 # 18 Lists do not get slower as history grows
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -57,3 +57,24 @@ them even `/api/health` does not answer.
 "Reliability items of the M9 review".
 
 **Done when.** A test with a slow image write reads a list at the same time.
+
+## Comments
+
+1. The pot list runs 17 statements with 1 pot and with 32 (before: 42 and 1,313).
+   Schema 1143 adds `causal_roots_suspended`. One assertion of the linked test
+   asked for a month's usage that costs nothing for each pot, which a list that
+   sums usage cannot meet; it now asks that the month's usage is read once for
+   the whole list.
+2. Threads, a pot's view and the notices run the same statements for 1 and for
+   200 rows.
+3. Schema 1144 adds `budget_reservations_open`, a partial index of held and
+   charged reservations. Settled rows are kept.
+4. A calendar range, the reminder timer and the calendar poll of pots read the
+   exceptions of one user with one statement. Schedules have no exceptions; the
+   schedule list still reads the workspace and runs of each schedule, which this
+   ticket does not cover.
+5. Submission attachments are written and synced before the lock is taken, and
+   what was written is removed if the submission was cancelled meanwhile. A
+   request that waits for the database now hands its runtime worker over, so
+   `GET /api/health` is answered however many wait. Images in messages are
+   stored in the database itself, so their write stays under the lock.
