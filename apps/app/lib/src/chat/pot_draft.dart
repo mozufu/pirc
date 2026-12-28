@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../platform/files.dart';
 import '../work/composer/model_sheet.dart';
@@ -16,6 +17,19 @@ import 'pot_look.dart';
 
 /// The personality templates of step ① (E7).
 enum PersonalityTemplate { rigorous, concise, friendly, custom }
+
+/// "Every day", "Every hour": how often a pot reviews, in the largest unit
+/// that says [intervalS] exactly (a pot may set any 1 hour to 30 days).
+String reviewIntervalText(AppLocalizations l10n, int intervalS) {
+  if (intervalS == 604800) return l10n.potProfileReviewWeekly;
+  if (intervalS % 86400 == 0) {
+    return l10n.potProfileReviewDays(intervalS ~/ 86400);
+  }
+  if (intervalS % 3600 == 0) {
+    return l10n.potProfileReviewHours(intervalS ~/ 3600);
+  }
+  return l10n.potProfileReviewMinutes((intervalS / 60).round());
+}
 
 /// Autonomy review intervals of step ③: off, 1 day, 2 days, 1 week.
 const reviewIntervals = <int?>[null, 86400, 172800, 604800];

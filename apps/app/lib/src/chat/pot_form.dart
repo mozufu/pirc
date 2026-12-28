@@ -1736,6 +1736,13 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
         onSelected: (value) => _set(_draft.withReview(value)),
       ),
     ),
+    // A pot may have set itself an interval none of the choices says.
+    if (_draft.reviewIntervalS case final interval?
+        when !reviewIntervals.contains(interval))
+      GroupNote(
+        reviewIntervalText(l10n, interval),
+        key: const ValueKey('review-current'),
+      ),
     // An answer-only pot with reviews off starts nothing by itself: the
     // note describes what a review does, so it waits until one is on.
     if (_draft.reach != 'answer' || _draft.reviewIntervalS != null)

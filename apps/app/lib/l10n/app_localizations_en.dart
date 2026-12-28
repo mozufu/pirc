@@ -4085,6 +4085,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String potProfileReviewHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Every $count hours',
+      one: 'Every hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String potProfileReviewMinutes(int count) {
+    return 'Every $count minutes';
+  }
+
+  @override
   String get potProfileReviewWeekly => 'Every week';
 
   @override

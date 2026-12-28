@@ -19,6 +19,7 @@ import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'pot_avatar_adapter.dart';
 import 'pot_conversation_screen.dart';
+import 'pot_draft.dart';
 import 'pot_form.dart';
 import 'pot_pause.dart';
 import 'thread_cards.dart';
@@ -448,11 +449,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
         l10n.potGroupReview,
         interval == null
             ? l10n.potReviewOff
-            : interval == 604800
-            ? l10n.potProfileReviewWeekly
-            : l10n.potProfileReviewDays(
-                (interval / 86400).round().clamp(1, 365),
-              ),
+            : reviewIntervalText(l10n, interval),
       ),
     ];
   }

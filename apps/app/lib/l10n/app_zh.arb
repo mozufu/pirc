@@ -1189,6 +1189,8 @@
   "potProfileMoneyMonth": "每月 {amount}",
   "potProfileTokensDay": "每天 {count} tokens",
   "potProfileReviewDays": "{count, plural, =1{每天} other{每 {count} 天}}",
+  "potProfileReviewHours": "{count, plural, =1{每小時} other{每 {count} 小時}}",
+  "potProfileReviewMinutes": "每 {count} 分鐘",
   "potProfileReviewWeekly": "每週",
   "potListSeparator": "、",
   "potProfileActivity": "最近動態",

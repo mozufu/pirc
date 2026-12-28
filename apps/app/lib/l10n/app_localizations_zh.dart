@@ -3895,6 +3895,22 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String potProfileReviewHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '每 $count 小時',
+      one: '每小時',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String potProfileReviewMinutes(int count) {
+    return '每 $count 分鐘';
+  }
+
+  @override
   String get potProfileReviewWeekly => '每週';
 
   @override

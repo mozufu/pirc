@@ -2420,6 +2420,22 @@
       }
     }
   },
+  "potProfileReviewHours": "{count, plural, =1{Every hour} other{Every {count} hours}}",
+  "@potProfileReviewHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "potProfileReviewMinutes": "Every {count} minutes",
+  "@potProfileReviewMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "potProfileReviewWeekly": "Every week",
   "potListSeparator": ", ",
   "potProfileActivity": "Recent activity",

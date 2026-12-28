@@ -7094,6 +7094,18 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{Every day} other{Every {count} days}}'**
   String potProfileReviewDays(int count);
 
+  /// No description provided for @potProfileReviewHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Every hour} other{Every {count} hours}}'**
+  String potProfileReviewHours(int count);
+
+  /// No description provided for @potProfileReviewMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {count} minutes'**
+  String potProfileReviewMinutes(int count);
+
   /// No description provided for @potProfileReviewWeekly.
   ///
   /// In en, this message translates to:

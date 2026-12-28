@@ -217,6 +217,33 @@ void main() {
       expect(find.byKey(const ValueKey('forget-n2')), findsOneWidget);
     });
 
+    for (final (seconds, shown) in [
+      (3600, 'Every hour'),
+      (129600, 'Every 36 hours'),
+      (5400, 'Every 90 minutes'),
+      (259200, 'Every 3 days'),
+    ]) {
+      appTest('a review interval of $seconds s reads "$shown"', (tester) async {
+        final fixture = PotProfileFixture();
+        fixture.pot = {
+          ...fixture.pot,
+          'autonomy': {'intervalS': seconds},
+        };
+        final (_, container) = await _pump(tester, fixture);
+        expect(_in('may-do-review', find.text(shown)), findsOne);
+        // The settings form says it too: no choice there stands for it.
+        container.read(routerProvider).go(_settings);
+        await tester.pumpAndSettle();
+        final current = find.byKey(const ValueKey('review-current'));
+        await tester.scrollUntilVisible(
+          current,
+          300,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(tester.widget<GroupNote>(current).text, shown);
+      });
+    }
+
     appTest('a pot that may start work lists where and how many', (
       tester,
     ) async {
