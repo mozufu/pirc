@@ -22,6 +22,39 @@ Existing repository ledgers remain read-only until an explicit cold cutover with
 | `maxTokens`           | `3000`     | Budget for the notes shown to a session, and the extraction target.                                   |
 | `rateLimitCooldownMs` | `900000`   | How long a rate-limited extraction model is skipped.                                                  |
 
+## What a repository's notes keep and show
+
+Notes belong to the repository and outlive the conversation that taught them.
+They can be removed one by one, replaced ones included, or all together. In a
+ledger that several users of a Node share, each sees and removes their own; a
+note whose conversation is gone is shown only when the Gateway holds it as
+that user's.
+
+A request gets the newest notes and those that share words or the folder with
+it, within `maxTokens` and 50 notes. A long note is shortened, and the answer
+says how many were left out. Another conversation writing at the same time
+does not cost the request its notes: the read is repeated.
+
+Learning goes on past a conversation that never started and past an edited
+message, which is taken from its present branch. An exchange that gives no
+usable answer three times, or is too large, is recorded as processed with
+nothing learned and listed as not learned from. The ledger's frames read the
+same in earlier versions; the reasons are kept beside it in
+`<key>.learning.json`, which earlier versions ignore.
+
+Settings, Memory, Project notes lists each repository's notes through the
+Gateway (`/api/memory/projects`, capability `projectMemory`). With the Node
+offline or older it shows the Gateway's copy and changes nothing.
+
+A Node restored from a backup holds less than the Gateway mirrored, and its
+conversations get no notes until the user chooses where to start, on that page:
+
+- From the Node's copy: notes learned after the backup are lost. Notes removed
+  one by one stay removed; notes removed all at once after the backup return.
+- From the Gateway's copy: the Gateway's notes replace the Node's. Restored
+  notes lose the link to the messages they were learned from. Notes from pots,
+  which the Gateway never holds, stay as the Node has them.
+
 ## Activation status and large histories
 
 The Web and Android memory panels expose repository write activation separately

@@ -76,6 +76,10 @@ Map<String, Object?> capabilitiesJson({
   /// (`features.transcriptRecovery`, version 1).
   bool transcriptRecovery = false,
 
+  /// The Gateway serves the notes of each repository
+  /// (`features.projectMemory`, version 1).
+  bool projectMemory = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -121,6 +125,8 @@ Map<String, Object?> capabilitiesJson({
       'potCommandDomains': {'supported': true, 'enabled': true, 'version': 1},
     if (potCreationId)
       'potCreationId': {'supported': true, 'enabled': true, 'version': 1},
+    if (projectMemory)
+      'projectMemory': {'supported': true, 'enabled': true, 'version': 1},
   },
 };
 

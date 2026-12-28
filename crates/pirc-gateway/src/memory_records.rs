@@ -745,6 +745,159 @@ fn projection(conn: &Connection, node: &str, key: &str) -> ApiResult<String> {
         Sha256::digest(serde_json::to_string(&rows).unwrap().as_bytes())
     ))
 }
+/// Whether `user` has had notes in the ledger.
+pub fn has_project(app: &App, user: &str, node: &str, key: &str) -> ApiResult<bool> {
+    let conn = app.db.lock();
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user=? LIMIT 1",
+            [node, key, user],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// The ledgers holding the user's notes.
+pub fn projects(app: &App, user: &str) -> ApiResult<Vec<Value>> {
+    let conn = app.db.lock();
+    let rows = conn
+        .prepare(
+            "SELECT node_id, ledger_key, max(workspace_id), sum(status='active') FROM memory_records WHERE owner_user=? GROUP BY node_id, ledger_key ORDER BY node_id, ledger_key",
+        )?
+        .query_map([user], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|(node, key, workspace, notes)| {
+            json!({
+                "name": label(&conn, workspace.as_deref(), Some(&node)),
+                "online": app.nodes.get(&node).is_some(),
+                "nodeId": node,
+                "ledgerKey": key,
+                "notes": notes,
+            })
+        })
+        .collect())
+}
+
+/// The user's notes of a ledger as held here, for when the Node cannot say.
+pub fn project_notes(app: &App, user: &str, node: &str, key: &str) -> ApiResult<Vec<Value>> {
+    let conn = app.db.lock();
+    let notes = conn
+        .prepare(
+            "SELECT id, content, recorded_at, status FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user=? AND status!='forgotten' ORDER BY status, rowid",
+        )?
+        .query_map([node, key, user], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "content": row.get::<_, String>(1)?,
+                "timestamp": row.get::<_, String>(2)?,
+                "replaced": row.get::<_, String>(3)? == "superseded",
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(notes)
+}
+
+/// What a restore of a ledger needs from here: the withdrawn ids, and the
+/// notes still held, of every owner.
+pub fn for_restore(app: &App, node: &str, key: &str) -> ApiResult<(Vec<String>, Vec<Value>)> {
+    let conn = app.db.lock();
+    let forgotten = conn
+        .prepare(
+            "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND status='forgotten'",
+        )?
+        .query_map([node, key], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let held = conn
+        .prepare(
+            "SELECT id, content, relevance, recorded_at, status, node_session_id FROM memory_records WHERE node_id=? AND ledger_key=? AND status!='forgotten' ORDER BY rowid",
+        )?
+        .query_map([node, key], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "content": row.get::<_, String>(1)?,
+                "relevance": row.get::<_, String>(2)?,
+                "timestamp": row.get::<_, String>(3)?,
+                "superseded": row.get::<_, String>(4)? == "superseded",
+                "sessionId": row.get::<_, Option<String>>(5)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((forgotten, held))
+}
+
+/// Take a restored ledger as the one to continue: its end is what was
+/// mirrored, and from the Node's copy its notes are the notes.
+pub fn restored(
+    app: &App,
+    node: &str,
+    key: &str,
+    from_node: bool,
+    answer: &Value,
+) -> ApiResult<()> {
+    let invalid = || ApiError::new(502, "node_error", "The Node's answer is not valid");
+    let bytes = answer["bytes"].as_u64().ok_or_else(invalid)?;
+    let digest = answer["digest"]
+        .as_str()
+        .filter(|digest| digest.len() == 64)
+        .ok_or_else(invalid)?;
+    let notes = answer["notes"].as_array().ok_or_else(invalid)?;
+    let unplaced = answer["unplaced"].as_array().ok_or_else(invalid)?;
+    let conn = app.db.lock();
+    atomic(&conn, |conn| {
+        if from_node {
+            let kept: Vec<&str> = notes.iter().filter_map(|n| n["id"].as_str()).collect();
+            let held: Vec<String> = conn
+                .prepare(
+                    "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND status!='forgotten'",
+                )?
+                .query_map([node, key], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            for id in held.iter().filter(|id| !kept.contains(&id.as_str())) {
+                conn.execute(
+                    "DELETE FROM memory_records WHERE node_id=? AND ledger_key=? AND id=?",
+                    [node, key, id],
+                )?;
+            }
+            let mut quota = Quota::of(conn, node, NODE_MAX_ROWS, NODE_MAX_BYTES)?;
+            apply(conn, node, key, Line::Recorded(notes), &mut quota)?;
+            for note in notes {
+                let status = if note["superseded"] == true {
+                    "superseded"
+                } else {
+                    "active"
+                };
+                conn.execute(
+                    "UPDATE memory_records SET status=? WHERE node_id=? AND ledger_key=? AND id=? AND status!='forgotten'",
+                    params![status, node, key, note["id"].as_str()],
+                )?;
+            }
+        }
+        // Their conversation is gone from the Node, which then shows them to
+        // nobody unless told whose they are.
+        for id in unplaced.iter().filter_map(Value::as_str) {
+            conn.execute(
+                "UPDATE memory_records SET session_id=NULL WHERE node_id=? AND ledger_key=? AND id=?",
+                [node, key, id],
+            )?;
+        }
+        conn.execute(
+            "INSERT INTO memory_mirrors (node_id,ledger_key,watermark,updated_at,digest) VALUES (?,?,?,?,?) ON CONFLICT(node_id,ledger_key) DO UPDATE SET watermark=excluded.watermark, updated_at=excluded.updated_at, digest=excluded.digest",
+            params![node, key, bytes as i64, now_ms(), digest],
+        )?;
+        Ok(())
+    })
+}
+
 pub fn mirror_state(app: &App, node: &str, key: &str, user: &str) -> ApiResult<Value> {
     let conn = app.db.lock();
     let row: Option<(u64, Option<String>)> = conn

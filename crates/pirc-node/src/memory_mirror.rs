@@ -154,6 +154,14 @@ impl MemoryMirror {
         self.with_io(|state, io| state.scan(io));
     }
 
+    /// The Gateway is taking a restored ledger as it now is: go on from there.
+    pub fn restart(&self, ledger_key: &str, watermark: u64) {
+        let mut state = self.lock();
+        state.acked.insert(ledger_key.to_owned(), watermark);
+        state.sent.remove(ledger_key);
+        state.verified.remove(ledger_key);
+    }
+
     /// The link dropped or the node closes: stop scanning.
     pub fn disconnect(&self) {
         let mut state = self.lock();

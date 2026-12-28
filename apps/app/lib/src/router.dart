@@ -12,6 +12,7 @@ import 'notifications/notification_check.dart';
 import 'notifications/notification_open.dart';
 import 'preferences.dart';
 import 'route_transition.dart';
+import 'settings/project_notes.dart';
 import 'settings/basic_pages.dart';
 import 'settings/device_page.dart';
 import 'settings/devices_page.dart';
@@ -308,6 +309,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           pageBuilder: (context, state) =>
               pircRoutePage(context: context, state: state, child: page),
         ),
+      GoRoute(
+        path: '/settings/memory/:node/:ledger',
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: ProjectNotesPage(
+            node: state.pathParameters['node']!,
+            ledger: state.pathParameters['ledger']!,
+            name: state.uri.queryParameters['name'],
+          ),
+        ),
+      ),
       GoRoute(
         path: '/upgrade',
         builder: (context, state) => const UpgradeScreen(),

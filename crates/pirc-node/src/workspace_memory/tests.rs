@@ -2636,3 +2636,126 @@ async fn notes_of_deleted_conversations_stay_with_their_owner() {
     assert_eq!(listed(&view(&mut f, "bob", &[his])), ["Bob keeps Postgres"]);
     f.node.close().await;
 }
+
+/// The memory page's request, as the Gateway sends it.
+fn page(f: &Fixture, mirror: &Value, action: &str, extra: Value) -> ApiResult<Value> {
+    let mut body = json!({"ledgerKey":f.scope.key,"action":action,"mirror":mirror});
+    body.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    project::handle(
+        &f.node,
+        "alice",
+        f.own.clone(),
+        serde_json::from_value(body).unwrap(),
+    )
+}
+/// What the Gateway holds of the ledger as it is now.
+fn mirrored(f: &Fixture) -> Value {
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    json!({"version":2,"watermark":state.bytes,"digest":state.hash})
+}
+fn texts(notes: &Value) -> Vec<String> {
+    notes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["content"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_project_lists_its_notes_and_removes_them_without_a_conversation() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("First");
+    commit_retiring(&f, "We use SQLite", &[]);
+    f.turn("Second");
+    commit_retiring(&f, "We deploy on Fridays", &[]);
+    let shown = page(&f, &mirrored(&f), "view", json!({})).unwrap();
+    assert_eq!(shown["state"], "active");
+    assert_eq!(
+        texts(&shown["notes"]),
+        ["We use SQLite", "We deploy on Fridays"]
+    );
+    assert!(shown["notes"][0].get("sessionDir").is_none());
+    let id = shown["notes"][0]["id"].clone();
+    page(&f, &mirrored(&f), "forget", json!({"id":id})).unwrap();
+    let shown = page(&f, &mirrored(&f), "view", json!({})).unwrap();
+    assert_eq!(texts(&shown["notes"]), ["We deploy on Fridays"]);
+    page(&f, &mirrored(&f), "clear", json!({})).unwrap();
+    let shown = page(&f, &mirrored(&f), "view", json!({})).unwrap();
+    assert_eq!(shown["total"], 0);
+    f.node.close().await;
+}
+
+/// A Node restored from a backup: one note learned and one withdrawn since.
+/// Returns the Gateway's state, the withdrawn id and the newer note's id.
+async fn restored_from_backup() -> (Fixture, Value, String, String) {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("First");
+    commit_retiring(&f, "We use SQLite", &[]);
+    let path = ledger(&f.node, &f.scope);
+    let backup = std::fs::read(&path).unwrap();
+    f.turn("Second");
+    commit_retiring(&f, "We deploy on Fridays", &[]);
+    let items = snapshot(&f.node, &f.scope).unwrap().items;
+    let old = items[0]["id"].as_str().unwrap().to_owned();
+    let new = items[1]["id"].as_str().unwrap().to_owned();
+    f.mutate("workspace.forget", json!({"id":old})).unwrap();
+    let gateway = mirrored(&f);
+    std::fs::write(&path, backup).unwrap();
+    let shown = page(&f, &gateway, "view", json!({})).unwrap();
+    assert_eq!(shown["state"], "rolled_back");
+    for action in ["clear", "forget"] {
+        assert_eq!(
+            page(&f, &gateway, action, json!({"id":old}))
+                .unwrap_err()
+                .code,
+            "mirror_rollback"
+        );
+    }
+    (f, gateway, old, new)
+}
+
+#[tokio::test]
+async fn a_restored_node_starts_again_from_its_own_copy() {
+    let (f, gateway, old, _) = restored_from_backup().await;
+    let answer = page(
+        &f,
+        &gateway,
+        "restore",
+        json!({"from":"node","forgotten":[old]}),
+    )
+    .unwrap();
+    // The withdrawn note stays withdrawn; the newer one is lost.
+    assert_eq!(answer["notes"], json!([]));
+    let taken = json!({"version":2,"watermark":answer["bytes"],"digest":answer["digest"]});
+    let shown = page(&f, &taken, "view", json!({})).unwrap();
+    assert_eq!(shown["state"], "active");
+    assert_eq!(shown["total"], 0);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_restored_node_starts_again_from_the_gateways_copy() {
+    let (f, gateway, old, new) = restored_from_backup().await;
+    let record = json!({"id":new,"content":"We deploy on Fridays","relevance":"high",
+        "timestamp":"2026-12-01 10:00","superseded":false,"sessionId":f.current});
+    let answer = page(
+        &f,
+        &gateway,
+        "restore",
+        json!({"from":"gateway","forgotten":[old],"records":[record]}),
+    )
+    .unwrap();
+    assert_eq!(texts(&answer["notes"]), ["We deploy on Fridays"]);
+    assert_eq!(answer["unplaced"], json!([]));
+    let taken = json!({"version":2,"watermark":answer["bytes"],"digest":answer["digest"]});
+    let shown = page(&f, &taken, "view", json!({})).unwrap();
+    assert_eq!(shown["state"], "active");
+    assert_eq!(texts(&shown["notes"]), ["We deploy on Fridays"]);
+    assert_eq!(f.context()["items"].as_array().unwrap().len(), 1);
+    f.node.close().await;
+}

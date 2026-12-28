@@ -735,6 +735,77 @@ fn search_ignores_width_and_capitals_beyond_ascii() {
 }
 
 #[test]
+fn a_project_is_listed_and_shown_to_its_owner_while_the_node_is_away() {
+    let (app, _dir) = setup();
+    let mut feed = Feeder {
+        app: &app,
+        key: KEY,
+        offset: 0,
+    };
+    let mine = item("Mine", json!({}));
+    let theirs = item("Theirs", json!({"sessionId": "s3"}));
+    feed.feed(json!([{ "type": "recorded", "items": [mine, theirs] }]));
+    let listed = projects(&app, ME).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["notes"], 1);
+    assert_eq!(listed[0]["online"], false);
+    let notes = project_notes(&app, ME, "n1", KEY).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["content"], "Mine");
+    assert!(has_project(&app, ME, "n1", KEY).unwrap());
+    assert!(!has_project(&app, ME, "n1", OTHER_KEY).unwrap());
+}
+
+#[test]
+fn a_restored_ledger_is_taken_from_the_node_or_held_as_it_is() {
+    let (app, _dir) = setup();
+    let mut feed = Feeder {
+        app: &app,
+        key: KEY,
+        offset: 0,
+    };
+    let old = item("Old", json!({}));
+    let newer = item("Newer", json!({}));
+    let gone = item("Withdrawn", json!({}));
+    feed.feed(json!([
+        { "type": "recorded", "items": [old, newer, gone] },
+        { "type": "retired", "ids": [hash_id("Withdrawn")], "reason": "forgotten" },
+    ]));
+    let (forgotten, held) = for_restore(&app, "n1", KEY).unwrap();
+    assert_eq!(forgotten, [hash_id("Withdrawn")]);
+    assert_eq!(held.len(), 2);
+    let answer = |notes: Value, unplaced: Value| json!({"bytes": 77, "digest": "0".repeat(64), "notes": notes, "unplaced": unplaced});
+    // From the Gateway's copy nothing here changes but where the ledger ends.
+    restored(
+        &app,
+        "n1",
+        KEY,
+        false,
+        &answer(json!([]), json!([hash_id("Old")])),
+    )
+    .unwrap();
+    assert_eq!(all(&app).len(), 3);
+    assert_eq!(watermarks(&app, "n1")[KEY], 77);
+    // Its conversation is not on the Node: named as the user's from now on.
+    assert_eq!(
+        mirror_state(&app, "n1", KEY, ME).unwrap()["own"],
+        json!([hash_id("Old")])
+    );
+    let mut kept = old.clone();
+    kept["superseded"] = json!(true);
+    restored(&app, "n1", KEY, true, &answer(json!([kept]), json!([]))).unwrap();
+    let mut left = all(&app);
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            format!("{}:forgotten:me@example.com", hash_id("Withdrawn")),
+            "Old:superseded:me@example.com".to_owned(),
+        ]
+    );
+}
+
+#[test]
 fn external_notes_are_never_found_or_recalled() {
     let (app, _dir) = setup();
     let mut feed = Feeder {

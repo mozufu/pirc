@@ -2173,6 +2173,85 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memoryRemoved => '已移除';
 
   @override
+  String get projectNotes => '專案筆記';
+
+  @override
+  String projectNotesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 則筆記',
+      zero: '沒有筆記',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get projectNotesOffline => 'Node 離線';
+
+  @override
+  String get projectNotesGatewayCopy =>
+      'Node 目前離線。這是 Gateway 上的副本，Node 上線後才能移除筆記。';
+
+  @override
+  String get projectNotesNodeUpdate => '更新 Node 後才能在這裡移除筆記。目前顯示 Gateway 上的副本。';
+
+  @override
+  String get projectNotesNotStarted => '這個儲存庫的對話執行過之後，才能移除筆記。';
+
+  @override
+  String get projectNotesRolledBack =>
+      'Node 上的筆記比 Gateway 的副本舊，例如從備份還原之後。選擇從哪一份開始之前，對話不會拿到筆記。';
+
+  @override
+  String get projectNotesFromNode => '從 Node 的副本開始';
+
+  @override
+  String get projectNotesFromNodeLoses =>
+      '備份之後學到的筆記會遺失。逐則移除的筆記維持移除。備份之後一次全部移除的筆記會回來。';
+
+  @override
+  String get projectNotesFromGateway => '從 Gateway 的副本開始';
+
+  @override
+  String get projectNotesFromGatewayLoses =>
+      '還原的筆記會失去與原始訊息的連結；Node 上有而 Gateway 已經沒有的內容也會遺失。';
+
+  @override
+  String get projectNotesReplaced => '已被較新的筆記取代';
+
+  @override
+  String get projectNotesRemoveAll => '移除全部筆記';
+
+  @override
+  String get projectNotesRemoveAllMessage => '你在這個儲存庫的筆記會全部移除，無法復原。';
+
+  @override
+  String projectNotesOmitted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '因篇幅限制，每次請求會略過 $count 則筆記；最新、最相關的優先。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get projectNotesNone => '沒有筆記。';
+
+  @override
+  String get projectNotesSkipped => '未能學習的對話';
+
+  @override
+  String get projectNotesSkippedInvalid => '模型沒有給出可用的回答';
+
+  @override
+  String get projectNotesSkippedCutOff => '模型的回答被截斷';
+
+  @override
+  String get projectNotesSkippedTooLarge => '這段對話太大';
+
+  @override
   String get pushTargets => '通知送到哪裡';
 
   @override

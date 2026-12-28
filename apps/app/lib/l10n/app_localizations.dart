@@ -4010,6 +4010,126 @@ abstract class AppLocalizations {
   /// **'Removed'**
   String get memoryRemoved;
 
+  /// No description provided for @projectNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Project notes'**
+  String get projectNotes;
+
+  /// No description provided for @projectNotesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No notes} =1{1 note} other{{count} notes}}'**
+  String projectNotesCount(int count);
+
+  /// No description provided for @projectNotesOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Node offline'**
+  String get projectNotesOffline;
+
+  /// No description provided for @projectNotesGatewayCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'The Node is offline. These are the Gateway\'s copies; you can remove notes when the Node is back.'**
+  String get projectNotesGatewayCopy;
+
+  /// No description provided for @projectNotesNodeUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Node to remove notes here. These are the Gateway\'s copies.'**
+  String get projectNotesNodeUpdate;
+
+  /// No description provided for @projectNotesNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes can be removed once a conversation in this repository has run.'**
+  String get projectNotesNotStarted;
+
+  /// No description provided for @projectNotesRolledBack.
+  ///
+  /// In en, this message translates to:
+  /// **'The Node\'s notes are older than the Gateway\'s copy, as after restoring a backup. Conversations get no notes until you choose where to start.'**
+  String get projectNotesRolledBack;
+
+  /// No description provided for @projectNotesFromNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Start from the Node\'s copy'**
+  String get projectNotesFromNode;
+
+  /// No description provided for @projectNotesFromNodeLoses.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes learned after the backup are lost. Notes you removed one by one stay removed. Notes you removed all at once after the backup come back.'**
+  String get projectNotesFromNodeLoses;
+
+  /// No description provided for @projectNotesFromGateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Start from the Gateway\'s copy'**
+  String get projectNotesFromGateway;
+
+  /// No description provided for @projectNotesFromGatewayLoses.
+  ///
+  /// In en, this message translates to:
+  /// **'The link from each restored note to the messages it was learned from is lost, and so is anything on the Node that the Gateway no longer has.'**
+  String get projectNotesFromGatewayLoses;
+
+  /// No description provided for @projectNotesReplaced.
+  ///
+  /// In en, this message translates to:
+  /// **'Replaced by a newer note'**
+  String get projectNotesReplaced;
+
+  /// No description provided for @projectNotesRemoveAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove all notes'**
+  String get projectNotesRemoveAll;
+
+  /// No description provided for @projectNotesRemoveAllMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Every note of yours for this repository is removed. This cannot be undone.'**
+  String get projectNotesRemoveAllMessage;
+
+  /// No description provided for @projectNotesOmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 note is left out of each request for size; the newest and most relevant go first.} other{{count} notes are left out of each request for size; the newest and most relevant go first.}}'**
+  String projectNotesOmitted(int count);
+
+  /// No description provided for @projectNotesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes.'**
+  String get projectNotesNone;
+
+  /// No description provided for @projectNotesSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Not learned from'**
+  String get projectNotesSkipped;
+
+  /// No description provided for @projectNotesSkippedInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The model gave no usable answer'**
+  String get projectNotesSkippedInvalid;
+
+  /// No description provided for @projectNotesSkippedCutOff.
+  ///
+  /// In en, this message translates to:
+  /// **'The model\'s answer was cut off'**
+  String get projectNotesSkippedCutOff;
+
+  /// No description provided for @projectNotesSkippedTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The exchange is too large'**
+  String get projectNotesSkippedTooLarge;
+
   /// No description provided for @pushTargets.
   ///
   /// In en, this message translates to:

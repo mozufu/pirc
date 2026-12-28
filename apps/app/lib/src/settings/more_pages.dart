@@ -11,6 +11,7 @@ import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/shown_error.dart';
 import 'memory_proposal_card.dart';
+import 'project_notes.dart';
 import 'settings_widgets.dart';
 
 /// Reads a settings page's data; read again on `memory_changed` for memory
@@ -224,6 +225,7 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
             ],
           ];
         }),
+        const ProjectNotesGroup(),
       ],
     );
   }

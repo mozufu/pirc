@@ -221,6 +221,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: the notes of each repository (`/api/memory/projects`
+            // and `.../{node}/{key}` with `forget`, `clear` and `restore`).
+            "projectMemory": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

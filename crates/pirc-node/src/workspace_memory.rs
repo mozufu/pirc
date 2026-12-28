@@ -388,13 +388,16 @@ impl View {
         Ok(())
     }
     fn verify_sources(&self, work: bool) -> ApiResult<()> {
-        if scope(
-            &self.node,
-            &self.scope.caller,
-            &self.scope.mode,
-            self.scope.epoch,
-            work,
-        )? != self.scope
+        // A user looking at a project has no conversation whose authority
+        // could change meanwhile.
+        if !self.scope.caller.is_empty()
+            && scope(
+                &self.node,
+                &self.scope.caller,
+                &self.scope.mode,
+                self.scope.epoch,
+                work,
+            )? != self.scope
         {
             return Err(ApiError::forbidden("Original caller authority changed"));
         }
@@ -1330,6 +1333,7 @@ fn public_control(view: &View, state: &Snapshot) -> ApiResult<Value> {
 }
 
 pub mod learning;
+pub mod project;
 mod selection;
 #[cfg(test)]
 pub(crate) mod tests;

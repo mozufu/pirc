@@ -2279,6 +2279,92 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memoryRemoved => 'Removed';
 
   @override
+  String get projectNotes => 'Project notes';
+
+  @override
+  String projectNotesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count notes',
+      one: '1 note',
+      zero: 'No notes',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get projectNotesOffline => 'Node offline';
+
+  @override
+  String get projectNotesGatewayCopy =>
+      'The Node is offline. These are the Gateway\'s copies; you can remove notes when the Node is back.';
+
+  @override
+  String get projectNotesNodeUpdate =>
+      'Update the Node to remove notes here. These are the Gateway\'s copies.';
+
+  @override
+  String get projectNotesNotStarted =>
+      'Notes can be removed once a conversation in this repository has run.';
+
+  @override
+  String get projectNotesRolledBack =>
+      'The Node\'s notes are older than the Gateway\'s copy, as after restoring a backup. Conversations get no notes until you choose where to start.';
+
+  @override
+  String get projectNotesFromNode => 'Start from the Node\'s copy';
+
+  @override
+  String get projectNotesFromNodeLoses =>
+      'Notes learned after the backup are lost. Notes you removed one by one stay removed. Notes you removed all at once after the backup come back.';
+
+  @override
+  String get projectNotesFromGateway => 'Start from the Gateway\'s copy';
+
+  @override
+  String get projectNotesFromGatewayLoses =>
+      'The link from each restored note to the messages it was learned from is lost, and so is anything on the Node that the Gateway no longer has.';
+
+  @override
+  String get projectNotesReplaced => 'Replaced by a newer note';
+
+  @override
+  String get projectNotesRemoveAll => 'Remove all notes';
+
+  @override
+  String get projectNotesRemoveAllMessage =>
+      'Every note of yours for this repository is removed. This cannot be undone.';
+
+  @override
+  String projectNotesOmitted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count notes are left out of each request for size; the newest and most relevant go first.',
+      one:
+          '1 note is left out of each request for size; the newest and most relevant go first.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get projectNotesNone => 'No notes.';
+
+  @override
+  String get projectNotesSkipped => 'Not learned from';
+
+  @override
+  String get projectNotesSkippedInvalid => 'The model gave no usable answer';
+
+  @override
+  String get projectNotesSkippedCutOff => 'The model\'s answer was cut off';
+
+  @override
+  String get projectNotesSkippedTooLarge => 'The exchange is too large';
+
+  @override
   String get pushTargets => 'Where notifications go';
 
   @override

@@ -19,7 +19,7 @@
 //!   `POST .../control/acquire|heartbeat|release`),
 //!   `GET .../interactions/:interactionId`,
 //!   `POST .../interactions/:interactionId/answer`, `POST .../uploads`.
-//! - `POST /api/workspace-memory/recall`.
+//! - `POST /api/workspace-memory/recall` and `/project`.
 //!
 //! Request bodies are checked as the TS zod schemas did: unknown keys are
 //! dropped unless the schema was strict, `.trim()` applies before the
@@ -173,6 +173,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             crate::command_domains::keep_route,
         ),
         post("/api/workspace-memory/recall", recall_workspace_memory),
+        post("/api/workspace-memory/project", project_memory),
         post(
             "/api/session-creations/:id/admission",
             crate::session_creation::admission::submit,
@@ -1233,6 +1234,23 @@ fn hex_id(text: &str, len: usize) -> bool {
 /// The gateway recalls a workspace-memory note the assistant found. Only
 /// the owner of the session that wrote it may read it; a forgotten note
 /// answers without its content.
+pub(crate) async fn project_memory(node: Node, request: Request) -> ApiResult<Response> {
+    let mut body = object(request.json())?.clone();
+    let own = match body.remove("own") {
+        Some(own) => serde_json::from_value(own).map_err(|_| ApiError::invalid_input())?,
+        None => Default::default(),
+    };
+    let body =
+        serde_json::from_value(Value::Object(body)).map_err(|_| ApiError::invalid_input())?;
+    let user = request.user.clone();
+    let answer = tokio::task::spawn_blocking(move || {
+        crate::workspace_memory::project::handle(&node, &user, own, body)
+    })
+    .await
+    .map_err(|_| ApiError::internal())??;
+    Ok(Response::json(answer))
+}
+
 pub(crate) async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Response> {
     let map = object(request.json())?;
     strict(map, &["ledgerKey", "id"])?;

@@ -40,4 +40,38 @@ class MemoryApi {
         }),
       ) ??
       const {};
+
+  static String _project(String node, String key) =>
+      '/api/memory/projects/${_id(node)}/${_id(key)}';
+
+  /// The repositories holding the user's notes:
+  /// `{projects: [{nodeId, ledgerKey, name, notes, online}]}`. Only where
+  /// the Gateway has the `projectMemory` feature.
+  Future<Map<String, Object?>> projects() async =>
+      object(await api.get('/api/memory/projects')) ?? const {};
+
+  /// `{state, notes, total, omitted, cursor, skipped}`; pass the `cursor` of
+  /// one page to read the next.
+  Future<Map<String, Object?>> project(
+    String node,
+    String key, {
+    Map<Object?, Object?>? cursor,
+  }) async {
+    final query = cursor == null
+        ? ''
+        : '?fingerprint=${_id('${cursor['fingerprint']}')}'
+              '&offset=${cursor['offset']}';
+    return object(await api.get('${_project(node, key)}$query')) ?? const {};
+  }
+
+  Future<void> forgetProjectNote(String node, String key, String id) =>
+      api.post('${_project(node, key)}/forget', {'id': id});
+
+  Future<void> clearProject(String node, String key) =>
+      api.post('${_project(node, key)}/clear');
+
+  /// Start again a project whose Node is behind the Gateway, [from] `node` or
+  /// `gateway`.
+  Future<void> restoreProject(String node, String key, String from) =>
+      api.post('${_project(node, key)}/restore', {'from': from});
 }

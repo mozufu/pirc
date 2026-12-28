@@ -119,7 +119,6 @@ pub(super) fn pass(ledger: &Path, to: &[Boundary]) -> ApiResult<()> {
 pub(super) fn passed(ledger: &Path, session: &str) -> Option<String> {
     load(ledger).passed.remove(session)
 }
-#[cfg(test)]
 pub(super) fn skipped(ledger: &Path) -> Vec<Skipped> {
     load(ledger).skipped
 }

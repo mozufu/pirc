@@ -5,6 +5,7 @@
 
 mod interactions;
 mod ops;
+mod projects;
 mod provenance;
 mod routes;
 pub(crate) mod schema;
@@ -43,7 +44,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
 
 /// `/api/memory*`.
 pub fn routes() -> Router<AppState> {
-    routes::routes()
+    routes::routes().merge(projects::routes())
 }
 
 /// Forget what memory learned from a deleted chat (`MemoryStore.forgetSession`),
