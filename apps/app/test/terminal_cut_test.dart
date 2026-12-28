@@ -105,6 +105,14 @@ void main() {
     expect(screen, r'$ back');
   });
 
+  appTest('the size on screen is sent when a terminal opens', (tester) async {
+    final gateway = await _terminal(tester);
+    final shown = _shown(tester);
+    expect((shown.viewWidth, shown.viewHeight), isNot((80, 24)));
+    final first = _sent(gateway, 'resize').first;
+    expect((first['cols'], first['rows']), (shown.viewWidth, shown.viewHeight));
+  });
+
   appTest('a terminal the host no longer has says so and stops', (
     tester,
   ) async {

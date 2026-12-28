@@ -328,6 +328,14 @@ class _TerminalPageState extends ConsumerState<TerminalPage>
     return next;
   }
 
+  /// The size on screen, for a shell that has not heard it: it starts at
+  /// 80x24, and a resize before the stream or the lease went nowhere.
+  void _sendSize() => _send({
+    'type': 'resize',
+    'cols': terminal.viewWidth,
+    'rows': terminal.viewHeight,
+  });
+
   @override
   String get streamPath => sessionPath(
     widget.sessionId,
@@ -349,6 +357,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage>
         _replayed = true;
         streamLive();
         terminal.write('${frame['replay'] ?? ''}');
+        _sendSize();
       case 'output':
         terminal.write('${frame['data'] ?? ''}');
       case 'exit':
@@ -419,6 +428,12 @@ class _TerminalPageState extends ConsumerState<TerminalPage>
     final control =
         ref.watch(sessionControllerProvider(widget.sessionId)).control ==
         ControlState.mine;
+    ref.listen(
+      sessionControllerProvider(widget.sessionId).select((v) => v.control),
+      (_, next) {
+        if (next == ControlState.mine) _sendSize();
+      },
+    );
     final live = !_exited && !cut && refused == null;
     final background = colors['terminal.bg'];
     Widget key(String label, String data) => TextButton(
