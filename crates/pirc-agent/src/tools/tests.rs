@@ -1170,7 +1170,9 @@ fn a_write_that_fails_leaves_the_old_file() {
     )
     .unwrap();
     // The signal of the limit would end the process before the error.
-    let status = std::process::Command::new(bash())
+    // Its output goes to a pipe: the limit would also stop it from writing to
+    // a log file which is already longer.
+    let output = std::process::Command::new(bash())
         .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\""])
         .arg(std::env::current_exe().unwrap())
         .args([
@@ -1178,9 +1180,13 @@ fn a_write_that_fails_leaves_the_old_file() {
             "tools::tests::a_write_that_fails_leaves_the_old_file",
         ])
         .env(WORKSPACE, f.ws())
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
     for name in ["plain", "linked"] {
         assert_eq!(
             fs::read_to_string(format!("{}/{name}", f.ws())).unwrap(),
