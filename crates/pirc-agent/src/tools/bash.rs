@@ -2,6 +2,7 @@
 
 use crate::child_signals::DefaultSignals as _;
 use std::borrow::Cow;
+use std::os::fd::OwnedFd;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use nix::unistd::Pid;
 use pirc_policy::truncate_output_of;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt;
+use tokio::net::unix::pipe;
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::js::{self, fs_error};
@@ -138,15 +140,29 @@ pub struct ShellOptions<'a> {
     pub on_output: Option<OnOutput<'a>>,
 }
 
+/// One pipe for a command's standard output and standard error, so that what
+/// it writes to both is read in the order it was written. The writing end is
+/// for the command; drop the `Command` that holds it once it has started.
+pub fn output_pipe() -> std::io::Result<(pipe::Receiver, Stdio, Stdio)> {
+    let (reader, writer) = std::io::pipe()?;
+    let reader = pipe::Receiver::from_owned_fd(OwnedFd::from(reader))?;
+    Ok((reader, writer.try_clone()?.into(), writer.into()))
+}
+
+/// The least between two reports of growing output; what arrived meanwhile
+/// is reported when it has passed, also if nothing more comes. Above the
+/// throttle of the observers, which would otherwise drop it.
+const REPORT_EVERY: Duration = Duration::from_millis(120);
+
 /// `TextDecoder` with `{stream: true}`: holds an incomplete sequence back,
 /// replaces invalid bytes with U+FFFD.
 #[derive(Default)]
-pub(crate) struct StreamDecoder {
+pub struct StreamDecoder {
     pending: Vec<u8>,
 }
 
 impl StreamDecoder {
-    pub(crate) fn decode(&mut self, chunk: &[u8]) -> String {
+    pub fn decode(&mut self, chunk: &[u8]) -> String {
         self.pending.extend_from_slice(chunk);
         let mut out = String::new();
         let mut rest: &[u8] = &self.pending;
@@ -179,7 +195,7 @@ impl StreamDecoder {
 
     /// The end of the stream (`decode()` without `stream`): an incomplete
     /// sequence held back becomes U+FFFD.
-    pub(crate) fn finish(&mut self) -> String {
+    pub fn finish(&mut self) -> String {
         if std::mem::take(&mut self.pending).is_empty() {
             String::new()
         } else {
@@ -195,14 +211,15 @@ pub async fn run_shell(
     command: &str,
     options: ShellOptions<'_>,
 ) -> Result<ShellResult, String> {
+    let (reader, out, err) = output_pipe().map_err(|error| fs_error(&error, "pipe", None))?;
     let mut child = tokio::process::Command::new(shell)
         .arg("-c")
         .arg(command)
         .current_dir(options.cwd)
         .envs(options.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(out)
+        .stderr(err)
         .process_group(0)
         .default_signals()
         .kill_on_drop(true)
@@ -212,8 +229,7 @@ pub async fn run_shell(
     // The shell exited (or the caller dropped us); orphaned descendants must
     // not linger.
     let _group = GroupGuard::new(pid);
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
+    let mut pipe = Some(reader);
     let mut output = String::new();
     let mut units = 0usize;
     let mut captured = 0usize;
@@ -230,10 +246,12 @@ pub async fn run_shell(
     let timer = sleep(Duration::from_millis(options.timeout_ms.max(1)));
     tokio::pin!(timer);
     let mut timer_armed = true;
-    let mut decoders = (StreamDecoder::default(), StreamDecoder::default());
-    let mut out_buffer = vec![0u8; 65_536];
-    let mut err_buffer = vec![0u8; 65_536];
+    let mut decoder = StreamDecoder::default();
+    let mut buffer = vec![0u8; 65_536];
     let mut status: Option<i32> = None;
+    // When the next report may be made, and one that waits for that.
+    let mut report_at = Instant::now();
+    let mut unreported = false;
     let stop = |kill_at: &mut Option<Instant>, drain_at: &mut Option<Instant>| {
         if drain_at.is_some() {
             return;
@@ -243,28 +261,22 @@ pub async fn run_shell(
             *kill_at = Some(Instant::now() + Duration::from_secs(1));
         }
     };
-    while stdout.is_some() || stderr.is_some() || status.is_none() {
-        let mut chunk: Option<(bool, usize)> = None;
+    while pipe.is_some() || status.is_none() {
+        let mut chunk = None;
         tokio::select! {
-            read = async { stdout.as_mut().expect("stdout").read(&mut out_buffer).await }, if stdout.is_some() => {
+            read = async { pipe.as_mut().expect("pipe").read(&mut buffer).await }, if pipe.is_some() => {
                 match read {
-                    Ok(0) | Err(_) => stdout = None,
-                    Ok(n) => chunk = Some((true, n)),
+                    Ok(0) | Err(_) => pipe = None,
+                    Ok(n) => chunk = Some(n),
                 }
             }
-            read = async { stderr.as_mut().expect("stderr").read(&mut err_buffer).await }, if stderr.is_some() => {
-                match read {
-                    Ok(0) | Err(_) => stderr = None,
-                    Ok(n) => chunk = Some((false, n)),
-                }
-            }
-            // The shell's status counts once both pipes are drained, like
-            // `await child.exited` after the pumps; after the group is killed,
-            // wait even while a process outside the group holds them.
+            // The shell's status counts once the output is drained; after the
+            // group is killed, wait even while a process outside the group
+            // holds it.
             exit = child.wait(), if status.is_none()
                 && (options.ends_with_shell
                     || drain_at.is_some()
-                    || (stdout.is_none() && stderr.is_none())) => {
+                    || pipe.is_none()) => {
                 status = Some(match exit {
                     Ok(exit) => exit_code(exit),
                     Err(_) => -1,
@@ -291,19 +303,15 @@ pub async fn run_shell(
                 kill_group(pid, Signal::SIGKILL);
                 drain_at = Some(Instant::now() + KILL_DRAIN);
             }
+            () = sleep_until(report_at), if unreported => {}
             () = async { sleep_until(drain_at.expect("a drain deadline")).await }, if drain_at.is_some() => {
                 // A process outside the group still holds the pipes; report
                 // what was read rather than waiting for its end.
                 break;
             }
         }
-        if let Some((is_stdout, n)) = chunk {
-            let (bytes, decoder) = if is_stdout {
-                (&out_buffer[..n], &mut decoders.0)
-            } else {
-                (&err_buffer[..n], &mut decoders.1)
-            };
-            let piece = decoder.decode(bytes);
+        if let Some(n) = chunk {
+            let piece = decoder.decode(&buffer[..n]);
             let added = js::len16(&piece);
             units += added;
             written += added;
@@ -319,9 +327,15 @@ pub async fn run_shell(
                 );
                 units = js::len16(&output);
             }
-            if let Some(on_output) = options.on_output {
-                on_output(&output, written);
-            }
+            unreported = options.on_output.is_some();
+        }
+        if unreported
+            && let Some(on_output) = options.on_output
+            && Instant::now() >= report_at
+        {
+            on_output(&output, written);
+            unreported = false;
+            report_at = Instant::now() + REPORT_EVERY;
         }
     }
     let (text, cut) = fit(

@@ -1349,3 +1349,40 @@ async fn cut_output_counts_all_that_is_left_out() {
         result.output
     );
 }
+
+#[tokio::test]
+async fn output_keeps_its_order_and_a_prompt_is_shown_while_the_command_waits() {
+    let f = Fixture::new();
+    let seen = std::cell::RefCell::new(Vec::new());
+    let observe = |output: &str, _: usize| seen.borrow_mut().push(output.to_owned());
+    let result = run_shell(
+        &bash(),
+        // The prompt follows at once on what was just reported.
+        "for i in 1 2 3; do echo out$i; echo err$i >&2; done; sleep 0.3; \
+         echo first; sleep 0.02; printf 'Password: '; sleep 1; echo; echo '' >&2",
+        ShellOptions {
+            cwd: &f.ws(),
+            env: &[],
+            timeout_ms: 30_000,
+            max_bytes: 10_000,
+            max_escaped_bytes: usize::MAX,
+            ends_with_shell: false,
+            signal: &AbortSignal::never(),
+            on_output: Some(&observe),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        result
+            .output
+            .starts_with("out1\nerr1\nout2\nerr2\nout3\nerr3\n"),
+        "{}",
+        result.output
+    );
+    let seen = seen.borrow();
+    assert!(
+        seen.iter().any(|output| output.ends_with("Password: ")),
+        "{seen:?}"
+    );
+}

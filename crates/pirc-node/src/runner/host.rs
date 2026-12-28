@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
+use pirc_agent::tools::bash::{StreamDecoder, output_pipe};
 use pirc_config::Env;
 use pirc_config::env_allowlist::without_secrets;
 use pirc_config::text::{utf16_head, utf16_len, utf16_tail as tail16};
@@ -37,20 +38,32 @@ struct Collector {
     head: String,
     tail: String,
     total: usize,
+    decoder: StreamDecoder,
 }
 
 impl Collector {
     fn collect(&mut self, chunk: &[u8]) {
+        // A character may arrive in two parts.
+        let text = self.decoder.decode(chunk);
+        self.total += text.len();
+        self.keep(&text);
+    }
+
+    fn finish(&mut self) {
+        let text = self.decoder.finish();
+        self.total += text.len();
+        self.keep(&text);
+    }
+
+    fn keep(&mut self, text: &str) {
         let half = HOST_EXEC_OUTPUT_BYTES / 2;
-        let text = String::from_utf8_lossy(chunk);
-        self.total += chunk.len();
         let head_len = utf16_len(&self.head);
         if head_len < half {
-            let (first, rest) = split16(&text, half - head_len);
+            let (first, rest) = split16(text, half - head_len);
             self.head.push_str(first);
             self.tail.push_str(rest);
         } else {
-            self.tail.push_str(&text);
+            self.tail.push_str(text);
         }
         if utf16_len(&self.tail) > half {
             self.tail = tail16(&self.tail, half).to_owned();
@@ -73,16 +86,22 @@ pub(crate) fn command(env: &Env, command: &str, cwd: &Path) -> CommandWrap {
         .env_clear()
         .envs(without_secrets(env, &[]))
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .default_signals()
         .kill_on_drop(true);
     let mut spawned = CommandWrap::from(spawned);
     spawned.wrap(ProcessSession);
     spawned
 }
-fn result(collector: Collector, exit_code: Option<i32>, timed_out: bool, aborted: bool) -> Value {
-    let Collector { head, tail, total } = collector;
+fn result(
+    mut collector: Collector,
+    exit_code: Option<i32>,
+    timed_out: bool,
+    aborted: bool,
+) -> Value {
+    collector.finish();
+    let Collector {
+        head, tail, total, ..
+    } = collector;
     let truncated = total > head.len() + tail.len();
     let output = if truncated {
         format!("{head}\n\n[… output truncated …]\n\n{tail}")
@@ -103,6 +122,24 @@ pub(crate) fn spawn_error(error: &std::io::Error) -> Value {
         false,
     )
 }
+/// A started host command and the one stream of its output.
+pub(crate) type Started = (
+    Box<dyn process_wrap::tokio::ChildWrapper>,
+    tokio::net::unix::pipe::Receiver,
+);
+
+pub(crate) fn spawn(command: &mut CommandWrap) -> std::io::Result<Started> {
+    let (output, out, err) = output_pipe()?;
+    command.command_mut().stdout(out).stderr(err);
+    let child = command.spawn();
+    // The command holds the writing ends; the output ends without them.
+    command
+        .command_mut()
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Ok((child?.into_inner(), output))
+}
+
 pub(crate) struct Observed {
     pub result: Value,
     pub complete: bool,
@@ -113,22 +150,21 @@ pub(crate) struct Observed {
 /// pins the numeric group identity. After the last signal, bound pipe/reap waits
 /// and report uncertainty instead of hanging on an escaped pipe holder forever.
 pub(crate) async fn observe(
-    mut child: Box<dyn process_wrap::tokio::ChildWrapper>,
+    (mut child, output): Started,
     timeout: Duration,
     mut source: watch::Receiver<bool>,
     mut cancel: watch::Receiver<bool>,
 ) -> Observed {
     let mut collector = Collector::default();
     let pid = child.id();
-    let mut stdout = child.stdout().take();
-    let mut stderr = child.stderr().take();
+    let mut output = Some(output);
     let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
     let mut stopping: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
     let mut drain: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
     let (mut timed_out, mut aborted, mut wait_ok, mut io_ok) = (false, false, false, true);
     let mut status = None;
-    let (mut out_buf, mut err_buf) = (vec![0; 64 * 1024], vec![0; 64 * 1024]);
+    let mut buffer = vec![0; 64 * 1024];
     if *source.borrow_and_update()
         || source.has_changed().is_err()
         || *cancel.borrow_and_update()
@@ -138,7 +174,7 @@ pub(crate) async fn observe(
         signal_group(pid, Signal::SIGTERM);
         stopping = Some(Box::pin(tokio::time::sleep(Duration::from_secs(1))));
     }
-    while status.is_none() || stdout.is_some() || stderr.is_some() {
+    while status.is_none() || output.is_some() {
         let mut stop = false;
         tokio::select! {
             biased;
@@ -159,21 +195,15 @@ pub(crate) async fn observe(
                 io_ok = false;
                 break;
             }
-            read = async { stdout.as_mut().unwrap().read(&mut out_buf).await },
-                if stdout.is_some() => match read {
-                Ok(0) => stdout = None,
-                Ok(n) => collector.collect(&out_buf[..n]),
-                Err(_) => { io_ok = false; stdout = None; }
-            },
-            read = async { stderr.as_mut().unwrap().read(&mut err_buf).await },
-                if stderr.is_some() => match read {
-                Ok(0) => stderr = None,
-                Ok(n) => collector.collect(&err_buf[..n]),
-                Err(_) => { io_ok = false; stderr = None; }
+            read = async { output.as_mut().unwrap().read(&mut buffer).await },
+                if output.is_some() => match read {
+                Ok(0) => output = None,
+                Ok(n) => collector.collect(&buffer[..n]),
+                Err(_) => { io_ok = false; output = None; }
             },
             waited = child.wait(),
                 if status.is_none() && stopping.is_none()
-                    && (drain.is_some() || (stdout.is_none() && stderr.is_none())) => {
+                    && (drain.is_some() || output.is_none()) => {
                 wait_ok = waited.is_ok();
                 status = Some(waited.ok().and_then(|s| s.code()));
             }
@@ -185,7 +215,7 @@ pub(crate) async fn observe(
     }
     Observed {
         result: result(collector, status.flatten(), timed_out, aborted),
-        complete: wait_ok && io_ok && stdout.is_none() && stderr.is_none(),
+        complete: wait_ok && io_ok && output.is_none(),
     }
 }
 
@@ -203,8 +233,8 @@ async fn run_on_host(
         return result(Collector::default(), None, false, true);
     }
     let mut command = command(env, command_text, cwd);
-    let child = match command.spawn() {
-        Ok(child) => child.into_inner(),
+    let child = match spawn(&mut command) {
+        Ok(child) => child,
         Err(error) => return spawn_error(&error),
     };
     let (_cancel, wait) = watch::channel(false);
@@ -355,7 +385,7 @@ mod tests {
             Path::new("/"),
         );
         command.command_mut().env("PIRC_HOST_PIPE_DONE", &done);
-        let child = command.spawn().unwrap().into_inner();
+        let child = spawn(&mut command).unwrap();
         let (_source, source) = watch::channel(false);
         let (_cancel, cancel) = watch::channel(false);
         let result = tokio::time::timeout(
@@ -531,5 +561,34 @@ mod tests {
         assert_eq!(split16("a😀b", 3), ("a😀", "b"));
         assert_eq!(tail16("a😀b", 3), "😀b");
         assert_eq!(tail16("ab", 5), "ab");
+    }
+
+    #[test]
+    fn a_character_that_arrives_in_two_parts_stays_one() {
+        let bytes = "\u{4e2d}\u{6587}".as_bytes();
+        let mut collector = Collector::default();
+        for byte in bytes {
+            collector.collect(std::slice::from_ref(byte));
+        }
+        let value = result(collector, Some(0), false, false);
+        assert_eq!(value["output"], "\u{4e2d}\u{6587}");
+        assert_eq!(value["truncated"], false);
+    }
+
+    #[tokio::test]
+    async fn both_outputs_arrive_as_one_stream_in_order() {
+        if !std::path::Path::new("/bin/bash").exists() {
+            return;
+        }
+        let (_stop, abort) = watch::channel(false);
+        let value = run_on_host(
+            &env(),
+            "for i in 1 2 3; do echo out$i; echo err$i >&2; done",
+            Path::new("/"),
+            Duration::from_secs(30),
+            abort,
+        )
+        .await;
+        assert_eq!(value["output"], "out1\nerr1\nout2\nerr2\nout3\nerr3\n");
     }
 }

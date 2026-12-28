@@ -207,8 +207,8 @@ impl Commands {
             cancel,
             result,
         });
-        let child = match command.spawn() {
-            Ok(child) => child.into_inner(),
+        let child = match crate::runner::host::spawn(command) {
+            Ok(child) => child,
             Err(error) => {
                 finish(db, &id, "not_started")?;
                 node.activity.notify_one();
