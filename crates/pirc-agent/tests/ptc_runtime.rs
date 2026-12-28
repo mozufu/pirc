@@ -15,11 +15,16 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pirc_agent::LocalBoxFuture;
+use pirc_agent::config::{AgentConfig, HooksConfig, Limits};
 use pirc_agent::ptc::contracts::{CONTRACT_VERSION, PtcError, budgets};
 use pirc_agent::ptc::runtime::{
     Broker, BrokerCall, ExecutionOptions, ExecutionReport, OnHumanWait, OnProgress, execute,
 };
 use pirc_agent::signal::{AbortController, AbortSignal};
+use pirc_agent::tools::files::EditTool;
+use pirc_agent::tools::{HumanWait, Tool, ToolContext};
+use pirc_agent::ui::{Choice, DialogOptions, NotifyLevel, Ui};
+use pirc_policy::{PathGuard, PathPolicy};
 use pirc_ptc::preflight::preflight;
 use serde_json::{Map, Value, json};
 
@@ -1341,6 +1346,126 @@ async fn the_store_is_kept_only_from_a_completed_script() {
     assert!(loaded.store_read);
 }
 
+// --- the real file tools
+
+struct NoUi;
+
+impl Ui for NoUi {
+    fn select<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a [String],
+        _: DialogOptions,
+    ) -> LocalBoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
+    fn choose<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a [Choice],
+        _: bool,
+        _: DialogOptions,
+    ) -> LocalBoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async { None })
+    }
+    fn confirm<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: DialogOptions,
+    ) -> LocalBoxFuture<'a, Option<bool>> {
+        Box::pin(async { None })
+    }
+    fn input<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: DialogOptions,
+    ) -> LocalBoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
+    fn editor<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: DialogOptions,
+    ) -> LocalBoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
+    fn notify(&self, _: &str, _: NotifyLevel) {}
+    fn set_status(&self, _: &str, _: Option<&str>) {}
+    fn set_widget(&self, _: &str, _: Option<&[String]>) {}
+}
+
+fn context(workspace: &str) -> ToolContext {
+    let policy = PathPolicy {
+        allow_write: vec![workspace.to_owned()],
+        ..PathPolicy::default()
+    };
+    let config = AgentConfig {
+        config_dir: format!("{workspace}/../config"),
+        workspace: workspace.to_owned(),
+        models: serde_json::from_value(json!({})).unwrap(),
+        default_model: None,
+        allowed_paths: vec![workspace.to_owned()],
+        protected_paths: Vec::new(),
+        project_root: workspace.to_owned(),
+        warnings: Vec::new(),
+        path_policy: policy.clone(),
+        sandboxed: false,
+        env: Vec::new(),
+        hooks: HooksConfig::default(),
+        limits: Limits::default(),
+        features: Map::new(),
+        role_dirs: Vec::new(),
+        system_prompt: Vec::new(),
+        mode: pirc_protocol::mode::default_work(),
+    };
+    ToolContext {
+        cwd: workspace.to_owned(),
+        guard: Rc::new(PathGuard::new(workspace, &policy, &[])),
+        config: Rc::new(config),
+        signal: AbortSignal::never(),
+        tool_call_id: "call-1".to_owned(),
+        parent_tool_call_id: None,
+        ui: Rc::new(NoUi),
+        has_ui: false,
+        env: Vec::new(),
+        acquire_write: Rc::new(|_| Box::pin(async { Ok(()) })),
+        update: Rc::new(|_| {}),
+        human_wait: Rc::new(HumanWait::none),
+    }
+}
+
+async fn an_edit_from_a_script_changes_only_the_replaced_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().canonicalize().unwrap().display().to_string();
+    let file = format!("{workspace}/latin1.txt");
+    std::fs::write(&file, b"caf\xe9\nold\n\xff\x00\n").unwrap();
+    let ctx = context(&workspace);
+    let edit = handler(move |call: BrokerCall| {
+        let ctx = ctx.clone();
+        async move {
+            let result = EditTool::new().execute(call.args.clone(), ctx).await;
+            ok(
+                &call,
+                &format!("{:?}", result.map(|result| result.is_error)),
+            )
+        }
+    });
+    let Run { report, .. } = run(
+        "await tools.edit({ path: \"latin1.txt\", oldText: \"old\", newText: \"new\" }); return 1;",
+        vec![("edit", edit)],
+        Options {
+            writes: vec!["edit"],
+            ..Options::default()
+        },
+    )
+    .await;
+    assert_eq!(report.status, "completed", "{:?}", report.error);
+    assert_eq!(std::fs::read(&file).unwrap(), b"caf\xe9\nnew\n\xff\x00\n");
+}
+
 type Test = (&'static str, fn() -> Pin<Box<dyn Future<Output = ()>>>);
 
 macro_rules! tests {
@@ -1394,6 +1519,7 @@ fn main() -> std::process::ExitCode {
         a_wait_still_open_at_the_end_is_counted_and_no_progress_follows,
         time_spent_waiting_for_a_human_does_not_count_against_the_budget,
         the_store_is_kept_only_from_a_completed_script,
+        an_edit_from_a_script_changes_only_the_replaced_bytes,
     ]
     .into_iter()
     .collect();

@@ -14,6 +14,8 @@ hmac = "0.12"
 # NFKC for the assistant's quote check (`String.prototype.normalize`), as the gateway's memory.
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 indexmap.workspace = true
+# Byte search: `edit` replaces bytes, whatever the file's encoding.
+memchr = "2"
 # kill(2) of a shell command's process group, and the workspace ledger's
 # flock(2), without unsafe code.
 nix = { version = "0.31", features = ["dir", "fs", "process", "signal", "user"] }

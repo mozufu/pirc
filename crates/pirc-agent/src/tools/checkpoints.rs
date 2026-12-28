@@ -16,7 +16,7 @@ impl Capture {
         ctx: &ToolContext,
         path: &str,
         tool: &str,
-        expected: Option<&str>,
+        expected: Option<&[u8]>,
     ) -> Result<Option<Self>, String> {
         if std::env::var("PIRC_CHECKPOINT_CAPTURE").as_deref() != Ok("1") {
             return Ok(None);
@@ -32,10 +32,10 @@ impl Capture {
         ctx: &ToolContext,
         path: &str,
         tool: &str,
-        expected: Option<&str>,
+        expected: Option<&[u8]>,
     ) -> Result<Option<Self>, String> {
         use sha2::{Digest, Sha256};
-        let expected = expected.map(|text| format!("{:x}", Sha256::digest(text.as_bytes())));
+        let expected = expected.map(|bytes| format!("{:x}", Sha256::digest(bytes)));
         let request = channel.gateway.request(
             "checkpoint.begin",
             json!({"path":path,"tool":tool,"expected":expected})
@@ -110,7 +110,7 @@ mod tests {
             &ctx,
             "/workspace/main",
             "edit",
-            Some("dirty preimage"),
+            Some(b"dirty preimage"),
         ));
         assert!(poll_once(begin.as_mut()).await.is_pending());
         let request = lines.borrow()[0].clone();
@@ -162,7 +162,7 @@ mod tests {
             &ctx,
             "/workspace/main",
             "edit",
-            Some("old"),
+            Some(b"old"),
         ));
         assert!(poll_once(begin.as_mut()).await.is_pending());
         let request = lines.borrow()[0].clone();

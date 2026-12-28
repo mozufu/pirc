@@ -1010,3 +1010,53 @@ fn decodes_streams_like_text_decoder() {
     assert_eq!(decoder.decode(b"a\xc3"), "a");
     assert_eq!(decoder.decode(b"\xa9b\xff"), "\u{e9}b\u{FFFD}");
 }
+
+/// Bytes that are not UTF-8 are not what the edit concerns, so they stay.
+#[tokio::test]
+async fn an_edit_changes_only_the_replaced_bytes() {
+    let f = Fixture::new();
+    for (name, before, old, new, after) in [
+        (
+            "latin1.txt",
+            &b"caf\xe9 = 1\nna\xefve = 1\n"[..],
+            " = 1\nna",
+            " = 2\nna",
+            &b"caf\xe9 = 2\nna\xefve = 1\n"[..],
+        ),
+        (
+            "big5.txt",
+            &b"\xa4\xa4\xa4\xe5: old\r\n\xb3o\xb8\xcc\r\n"[..],
+            "old",
+            "new",
+            &b"\xa4\xa4\xa4\xe5: new\r\n\xb3o\xb8\xcc\r\n"[..],
+        ),
+        (
+            "blob.bin",
+            &b"\0\x01\xff\xfekey=a\0\x80key=a\xc3"[..],
+            "key=a",
+            "key=b",
+            &b"\0\x01\xff\xfekey=b\0\x80key=b\xc3"[..],
+        ),
+    ] {
+        let path = format!("{}/{name}", f.ws());
+        fs::write(&path, before).unwrap();
+        f.call(
+            "edit",
+            json!({ "path": name, "oldText": old, "newText": new, "replaceAll": true }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), after, "{name}");
+    }
+    let path = format!("{}/latin1.txt", f.ws());
+    let before = fs::read(&path).unwrap();
+    let error = f
+        .call(
+            "edit",
+            json!({ "path": "latin1.txt", "oldText": "caf\u{e9}", "newText": "x" }),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("not UTF-8"), "{error}");
+    assert_eq!(fs::read(&path).unwrap(), before);
+}

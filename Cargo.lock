@@ -2027,6 +2027,7 @@ dependencies = [
  "hmac 0.12.1",
  "icu_normalizer",
  "indexmap",
+ "memchr",
  "nix",
  "pirc-agent-loop",
  "pirc-config",

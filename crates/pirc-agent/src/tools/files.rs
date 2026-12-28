@@ -412,7 +412,7 @@ async fn write_target(file: String, ctx: &ToolContext, shown: &str) -> Result<St
 
 /// Write `content` to `file` once its directory exists, re-checked against
 /// the guard; never through a symlink in the last component.
-async fn write_checked(file: &str, content: String, ctx: &ToolContext) -> Result<(), String> {
+async fn write_checked(file: &str, content: Vec<u8>, ctx: &ToolContext) -> Result<(), String> {
     let dir = js::dirname(file);
     let real = blocking(move || realpath(&dir)).await?;
     ctx.guard
@@ -427,7 +427,7 @@ async fn write_checked(file: &str, content: String, ctx: &ToolContext) -> Result
             .open(&file)
             .map_err(|error| fs_error(&error, "open", Some(&file)))?;
         handle
-            .write_all(content.as_bytes())
+            .write_all(&content)
             .map_err(|error| fs_error(&error, "write", None))
     })
     .await
@@ -483,7 +483,7 @@ impl WriteTool {
                 fs::create_dir_all(&dir).map_err(|e| fs_error(&e, "mkdir", Some(&dir)))
             })
             .await?;
-            write_checked(&file, content.clone(), &ctx).await
+            write_checked(&file, content.clone().into_bytes(), &ctx).await
         }
         .await;
         super::checkpoints::Capture::finish(capture, &ctx, written.is_ok()).await;
@@ -587,11 +587,22 @@ impl EditTool {
         };
         let before = {
             let file = file.clone();
-            blocking(move || read_text(&file)).await?
+            blocking(move || read_bytes(&file)).await?
         };
-        let count = before.matches(old_text.as_str()).count();
+        // Matched and replaced as bytes: what is not UTF-8 elsewhere in the
+        // file stays as it is.
+        let found: Vec<usize> = memchr::memmem::find_iter(&before, old_text.as_bytes()).collect();
+        let count = found.len();
         if count == 0 {
-            return Err(format!("oldText not found in {requested}"));
+            return Err(if std::str::from_utf8(&before).is_ok() {
+                format!("oldText not found in {requested}")
+            } else {
+                format!(
+                    "oldText not found in {requested}. The file is not UTF-8 and only the same \
+                     bytes can be replaced: read shows other bytes as U+FFFD. Use plain ASCII \
+                     text of the file as oldText, or change the file with bash."
+                )
+            });
         }
         let replace_all = js::truthy(args.get("replaceAll"));
         if count > 1 && !replace_all {
@@ -599,15 +610,22 @@ impl EditTool {
                 "oldText matches {count} times in {requested}; add context or set replaceAll"
             ));
         }
-        let after = if replace_all {
-            before.replace(old_text.as_str(), new_text)
-        } else {
-            before.replacen(old_text.as_str(), new_text, 1)
-        };
+        let mut after = Vec::with_capacity(before.len());
+        let mut copied = 0;
+        for at in found {
+            after.extend_from_slice(&before[copied..at]);
+            after.extend_from_slice(new_text.as_bytes());
+            copied = at + old_text.len();
+        }
+        after.extend_from_slice(&before[copied..]);
         (ctx.acquire_write)(file.clone()).await?;
         let capture =
             super::checkpoints::Capture::begin(&ctx, &file, "edit", Some(&before)).await?;
-        let diff = simple_diff(&before, &after, &requested);
+        let diff = simple_diff(
+            &String::from_utf8_lossy(&before),
+            &String::from_utf8_lossy(&after),
+            &requested,
+        );
         let written = write_checked(&file, after, &ctx).await;
         super::checkpoints::Capture::finish(capture, &ctx, written.is_ok()).await;
         written?;
