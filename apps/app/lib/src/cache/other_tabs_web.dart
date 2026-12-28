@@ -16,7 +16,7 @@ Stream<String?> otherTabChanges() {
       controller.add(key.substring(_prefix.length));
     }
   }).toJS;
-  controller = StreamController(
+  controller = StreamController.broadcast(
     onListen: () => web.window.addEventListener('storage', listener),
     onCancel: () => web.window.removeEventListener('storage', listener),
   );

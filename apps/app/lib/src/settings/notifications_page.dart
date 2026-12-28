@@ -74,6 +74,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   bool get _blocked => _checking || _failureUnknown;
 
+  /// The ID of this browser that the list read last did not have.
+  String? _goneId;
+
   /// This phone's target as the last save or conflict gave it.
   Map<String, Object?>? _saved;
   bool _conflict = false;
@@ -483,9 +486,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final webStatus = browser.status(
       shared: ref.watch(sharedComputerProvider),
       publicKey: data?['publicKey'] as String?,
-      targets: data == null
-          ? null
-          : {for (final t in _targets(data)) '${t['id']}'},
+      targets: _listedFor(value, browser.record?.id),
     );
     // This browser's target, once it really gets notifications.
     final browserId = webStatus == WebPushStatus.on ? browser.record?.id : null;
@@ -554,6 +555,20 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       },
     ];
     return SettingsPage(title: l10n.settingsNotifications, children: children);
+  }
+
+  /// The IDs to judge this browser's [id] against: only a list just read can
+  /// say that the Gateway no longer has it, and it goes on saying so while
+  /// the list is read again.
+  Set<String>? _listedFor(AsyncValue<Map<String, Object?>> value, String? id) {
+    final data = value.value;
+    if (data == null) return null;
+    final listed = {for (final t in _targets(data)) '${t['id']}'};
+    if (!value.isLoading && !value.hasError) {
+      _goneId = listed.contains(id) ? null : id;
+      return listed;
+    }
+    return id != null && id == _goneId ? listed : null;
   }
 
   static List<Map<String, Object?>> _targets(Map<String, Object?> data) => [

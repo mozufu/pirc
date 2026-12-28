@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/other_tabs.dart' show otherTabChangesProvider;
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/storage.dart';
@@ -294,6 +295,13 @@ class WebPushController extends Notifier<WebPushState> {
     });
     final lifecycle = AppLifecycleListener(onResume: () => unawaited(sync()));
     ref.onDispose(lifecycle.dispose);
+    // Turned on or off in another tab. Only read: that tab does the work.
+    final tabs = ref.watch(otherTabChangesProvider).listen((name) async {
+      if (name != null && name != PrefKeys.webPush) return;
+      await ref.read(sharedPreferencesProvider).reload();
+      if (ref.mounted && state.loaded) await _read();
+    });
+    ref.onDispose(tabs.cancel);
     scheduleMicrotask(() {
       if (ref.mounted) _follow(ref.read(connectionProvider).phase);
     });
@@ -397,13 +405,48 @@ class WebPushController extends Notifier<WebPushState> {
     final supported = platform.support == WebPushSupport.supported;
     final held = supported ? await _quietly(platform.subscription) : null;
     if (!ref.mounted) return;
+    final before = state.record;
+    final saved = _saved();
+    // Another account's is not this tab's to show.
+    final account = _online?.account;
+    final record = account == null || saved?.account == account ? saved : null;
+    final changed = before?.id != record?.id;
+    final confirmed = record?.id != null && record?.endpoint == held?.endpoint;
+    final listStale = state.loaded && changed;
     state = state.copyWith(
       loaded: true,
       permission: platform.permission,
       subscription: () => held,
-      record: _saved,
+      record: () => record,
       stillListed: _stillListed,
+      // Another tab got the answer this one is not sure of.
+      failure:
+          changed && confirmed && state.failure == WebPushFailure.gatewayUnknown
+          ? () => null
+          : null,
     );
+    if (listStale) _listChanged();
+  }
+
+  /// Whether the Gateway still takes this tab for its account. Another tab
+  /// may have signed in as someone else, and what is saved is then theirs.
+  Future<bool> _signedInHere(Connection connection) async {
+    try {
+      await PushApi(connection.api).status();
+      return true;
+    } on PircException catch (error) {
+      if (ref.mounted) ref.read(connectionProvider.notifier).report(error);
+      return false;
+    }
+  }
+
+  /// Ends push for [account], which left, unless the saved record has passed
+  /// to another one meanwhile.
+  Future<void> _endFor(String account) async {
+    await ref.read(sharedPreferencesProvider).reload();
+    if (ref.mounted && _saved()?.account == account) {
+      await end(anotherAccount: true);
+    }
   }
 
   void _listChanged() {
@@ -469,8 +512,10 @@ class WebPushController extends Notifier<WebPushState> {
     } else if (connection != null) {
       if (record.account != account) {
         // Another account is signed in: the one that left gets no more.
-        await end(anotherAccount: true);
-        return;
+        if (await _signedInHere(connection) && !stale()) {
+          await _endFor(record.account);
+        }
+        return _read();
       }
       await _oneAtATime(() => _repair(connection, stale));
     }
@@ -542,7 +587,7 @@ class WebPushController extends Notifier<WebPushState> {
       }
       _listChanged();
     } on AccountChanged {
-      await end(anotherAccount: true);
+      await _endFor(record.account);
     } on PircException catch (error) {
       // The page shows the state as it is; the next sync tries again.
       if (ref.mounted) ref.read(connectionProvider.notifier).report(error);
@@ -687,6 +732,19 @@ class WebPushController extends Notifier<WebPushState> {
 
     final account = connection.account ?? '';
     final saved = _saved();
+    // Nothing of another account's is touched from a tab that is no longer
+    // signed in as this one.
+    if (saved != null && saved.account != account) {
+      try {
+        await PushApi(connection.api).status();
+      } on TransportException {
+        return WebPushFailure.gatewayUnknown;
+      } on PircException catch (error) {
+        if (ref.mounted) ref.read(connectionProvider.notifier).report(error);
+        return WebPushFailure.gatewayRefused;
+      }
+      if (stale()) return null;
+    }
     final before = saved?.account == account ? saved : null;
     // Written first, so another tab does not take the new subscription for
     // one nobody asked for.
