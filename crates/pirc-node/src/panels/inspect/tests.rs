@@ -288,7 +288,8 @@ fn pathspecs_are_literal_and_contained() {
             "{path:?}"
         );
     }
-    assert_eq!(pathspec(&f.ws, "nowhere/x").unwrap_err().status, 404);
+    // A folder that is gone with its files still has a difference.
+    assert_eq!(pathspec(&f.ws, "nowhere/x").unwrap(), ":(literal)nowhere/x");
 }
 
 #[test]
@@ -602,6 +603,40 @@ async fn git_status_diff_log_and_show() {
     );
 }
 
+/// Every file the status lists has a diff: in a workspace below the top of
+/// the repository, and for files deleted together with their folder.
+#[tokio::test]
+async fn every_listed_change_opens() {
+    let f = fixture();
+    let env = env(&f.run);
+    let ws = f.ws.join("sub");
+    std::fs::create_dir_all(ws.join("gone/deeper")).unwrap();
+    std::fs::write(ws.join("kept.txt"), "one\n").unwrap();
+    std::fs::write(ws.join("gone/deeper/old.txt"), "old\n").unwrap();
+    run_git(&f.ws, &["init", "-q"]);
+    run_git(&f.ws, &["add", "."]);
+    run_git(&f.ws, &["commit", "-qm", "one"]);
+    std::fs::write(ws.join("kept.txt"), "two\n").unwrap();
+    std::fs::write(ws.join("new.txt"), "new\n").unwrap();
+    std::fs::remove_dir_all(ws.join("gone")).unwrap();
+
+    let status = git_status(&*HOST, &ws, &env).await.unwrap();
+    let mut opened = Vec::new();
+    for file in status["files"].as_array().unwrap() {
+        let path = file["path"].as_str().unwrap();
+        let diff = git_diff(&*HOST, &ws, &env, Some(path), false, file["index"] == "?")
+            .await
+            .unwrap();
+        assert_ne!(diff["diff"], "", "{path}");
+        opened.push(path.to_owned());
+    }
+    opened.sort();
+    assert_eq!(
+        opened,
+        ["sub/gone/deeper/old.txt", "sub/kept.txt", "sub/new.txt"]
+    );
+}
+
 /// Security audit S8: every git call goes through `prepare_readonly`
 /// (the workspace, git's flags) and is cleaned up; what the repository's
 /// config makes git run (a clean filter here) runs beneath the sandbox
@@ -645,8 +680,9 @@ async fn git_runs_in_the_sandbox() {
     assert!(!marks.is_empty());
     assert!(marks.lines().all(|line| line == "1 1"), "{marks}");
     let calls = sandbox.calls.lock().unwrap().clone();
-    // status: rev-parse + status; diff; log: rev-parse + log; show: 2.
-    assert_eq!(calls.len(), 7);
+    // status: rev-parse + status; diff: rev-parse + diff; log: rev-parse +
+    // log; show: 2.
+    assert_eq!(calls.len(), 8);
     for call in &calls {
         assert_eq!(call.workspace_root, *ws);
         assert_eq!(
@@ -665,7 +701,7 @@ async fn git_runs_in_the_sandbox() {
         );
     }
     assert_eq!(calls[1].command[8], "status");
-    assert_eq!(sandbox.cleaned.load(Ordering::SeqCst), 7);
+    assert_eq!(sandbox.cleaned.load(Ordering::SeqCst), 8);
 }
 
 /// Without a sandbox the Git panel is unavailable: 503, never "not a

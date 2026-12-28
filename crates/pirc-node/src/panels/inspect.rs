@@ -496,7 +496,8 @@ pub fn resolve_inside(root: &Path, relative: &str) -> ApiResult<PathBuf> {
 }
 
 /// `pathspec`: a git pathspec that never expands magic or globs; its
-/// directory must resolve inside the workspace (deleted files are fine).
+/// directory, or the nearest one that still exists, must resolve inside the
+/// workspace (deleted files and folders are fine).
 fn pathspec(root: &Path, relative: &str) -> ApiResult<String> {
     let normalized = path_normalize(&relative.replace('\\', "/"));
     let normalized = normalized.trim_start_matches('/');
@@ -507,7 +508,15 @@ fn pathspec(root: &Path, relative: &str) -> ApiResult<String> {
     {
         return Err(ApiError::bad_request("Invalid path"));
     }
-    resolve_inside(root, &dirname(normalized))?;
+    let gone = |dir: &str| {
+        std::fs::symlink_metadata(root.join(dir))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    let mut dir = dirname(normalized);
+    while dir != "." && gone(&dir) {
+        dir = dirname(&dir);
+    }
+    resolve_inside(root, &dir)?;
     Ok(format!(":(literal){normalized}"))
 }
 
@@ -633,6 +642,18 @@ pub async fn git_diff(
     let root = access::run(|| real_root(root))?;
     // `path` is falsy when empty (TS), so `?path=` is the whole workspace.
     let path = path.filter(|path| !path.is_empty());
+    // Status names files from the top of the repository, which may lie
+    // above the workspace; everything below is relative to the workspace.
+    let prefix = match path {
+        Some(_) => match git(sandbox, &root, &["rev-parse", "--show-prefix"], env).await {
+            Ok(found) => found.stdout.trim_end_matches('\n').to_owned(),
+            // Not a repository: the diff itself says so.
+            Err(GitError::Api(_)) => String::new(),
+            Err(error) => return Err(error.into()),
+        },
+        None => String::new(),
+    };
+    let path = path.map(|path| path.strip_prefix(&prefix).unwrap_or(path));
     if untracked && let Some(path) = path {
         let (file, is_file) = access::run(|| {
             let file = resolve_inside(&root, path)?;
