@@ -2105,6 +2105,7 @@ expression: s.t.into_value()
         {
           "createdAt": "<epoch-ms>",
           "expiresAt": "<epoch-ms>",
+          "expiresInMs": "<ms-left>",
           "id": "<proposal:1>",
           "kind": "confirm",
           "request": {

@@ -163,6 +163,7 @@ expression: t.into_value()
       "interactions": [
         {
           "expiresAt": "<epoch-ms>",
+          "expiresInMs": "<ms>",
           "id": "interaction_<uuid:3>",
           "kind": "select",
           "request": {
