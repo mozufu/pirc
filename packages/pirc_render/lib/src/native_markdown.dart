@@ -220,15 +220,13 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       _resetPreviewLayout();
     }
     if (oldWidget.streaming && !widget.streaming) {
-      // Completion renders the full final document once, even when its text
-      // equals the last streamed delta. A frozen preview keeps its
-      // already-fitting snapshot.
-      if (_previewFrozenSource == null) {
-        _previewSource = null;
-      } else if (!widget.source.startsWith(_previewFrozenSource!)) {
-        _previewFrozenSource = null;
-        _previewSource = null;
-      }
+      // The finished message is laid out afresh, like one that was loaded at
+      // once: a snapshot taken during the stream holds cut markup and part of
+      // the text behind its copy buttons.
+      _previewSource = null;
+      _previewLastFittingSource = null;
+      _resetPreviewLayout();
+      return;
     }
     if (widget.source != oldWidget.source) {
       if (_previewFrozenSource != null &&
@@ -377,7 +375,12 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     _previewFirstBounded = false;
     _previewFirstGuarded = false;
     if (_previewFrozenSource != null) {
-      _previewVisible = _previewBlocks.isEmpty ? 0 : _previewBlocks.length;
+      _previewVisible = _previewBlocks.length;
+      // A later code block may still be growing in the snapshot. Blocks after
+      // the first are shown only whole, so its copy button never has a part.
+      if (_previewBlocks.length > 1 && _isCode(_previewBlocks.last)) {
+        _previewVisible--;
+      }
     } else {
       if (_previewVisible < 1) _previewVisible = 1;
       if (_previewVisible > _previewBlocks.length) {
@@ -397,6 +400,15 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     });
   }
 
+  static bool _isCode(NativeMarkdownBlock block) => switch (block.nodes) {
+    [md.Element(tag: 'pirc-code', :final attributes)] =>
+      attributes['language'] != 'mermaid',
+    _ => false,
+  };
+
+  bool get _opensWithCode =>
+      _previewBlocks.isNotEmpty && _isCode(_previewBlocks.first);
+
   void _reportPreviewOverflow(bool value) {
     if (_previewReportedOverflow == value) {
       _previewOverflow = value;
@@ -404,7 +416,12 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     }
     _previewReportedOverflow = value;
     _previewOverflow = value;
-    if (value && widget.streaming && _previewFrozenSource == null) {
+    // A code block that opens the message is capped by itself, so it needs no
+    // snapshot, and its copy button keeps what has arrived.
+    if (value &&
+        widget.streaming &&
+        _previewFrozenSource == null &&
+        !_opensWithCode) {
       final last = _previewLastFittingSource;
       if (last != null && last != _previewSource) {
         _previewFrozenSource = last;
