@@ -1,13 +1,14 @@
 //! Repository knowledge transactions. Reads never repair; opening a writer is explicit.
 use crate::{
     handoff::{self, SourceRef},
-    journal::{self, Journal},
+    journal::{self, Journal, Stamp},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,7 +316,60 @@ pub fn parse(raw: &[u8]) -> Result<Snapshot, String> {
 pub fn validate_values(values: &[Value]) -> Result<(), String> {
     fold(values).map(|_| ())
 }
-pub fn read(path: &Path) -> Result<Snapshot, String> {
+/// A ledger's content as last read, with what was worked out from it.
+pub struct Ledger {
+    pub raw: Vec<u8>,
+    stamp: Option<Stamp>,
+    snapshot: OnceLock<Result<Snapshot, String>>,
+    digests: Mutex<HashMap<usize, String>>,
+}
+impl Ledger {
+    fn new(raw: Vec<u8>, stamp: Option<Stamp>) -> Self {
+        Self {
+            raw,
+            stamp,
+            snapshot: OnceLock::new(),
+            digests: Default::default(),
+        }
+    }
+    /// The content folded, once.
+    pub fn snapshot(&self) -> Result<&Snapshot, String> {
+        self.snapshot
+            .get_or_init(|| parse(&self.raw))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+    /// The digest of the first `length` bytes, worked out once for each.
+    pub fn digest(&self, length: usize) -> String {
+        let mut digests = self.digests.lock().unwrap_or_else(|p| p.into_inner());
+        digests
+            .entry(length)
+            .or_insert_with(|| journal::digest(&self.raw[..length.min(self.raw.len())]))
+            .clone()
+    }
+    /// What it was as a file, `None` while there is none.
+    pub fn stamp(&self) -> Option<&Stamp> {
+        self.stamp.as_ref()
+    }
+}
+
+/// Content kept in memory, over all ledgers.
+const KEPT_BYTES: usize = 128 * 1024 * 1024;
+static LEDGERS: LazyLock<Mutex<HashMap<PathBuf, Arc<Ledger>>>> = LazyLock::new(Default::default);
+
+fn keep(path: &Path, ledger: &Arc<Ledger>) {
+    let mut kept = LEDGERS.lock().unwrap_or_else(|p| p.into_inner());
+    kept.remove(path);
+    let held: usize = kept.values().map(|l| l.raw.len()).sum();
+    if held + ledger.raw.len() > KEPT_BYTES {
+        kept.clear();
+    }
+    kept.insert(path.to_owned(), ledger.clone());
+}
+
+/// The ledger at `path`. Its identity, size and times are compared first: it
+/// is read again only when they differ from the last read.
+pub fn load(path: &Path) -> Result<Arc<Ledger>, String> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
     let file = match std::fs::OpenOptions::new()
@@ -324,7 +378,9 @@ pub fn read(path: &Path) -> Result<Snapshot, String> {
         .open(path)
     {
         Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return parse(&[]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Arc::new(Ledger::new(Vec::new(), None)));
+        }
         Err(_) => return Err("workspace_unavailable".into()),
     };
     if !file
@@ -334,11 +390,26 @@ pub fn read(path: &Path) -> Result<Snapshot, String> {
     {
         return Err("workspace_unavailable".into());
     }
+    let stamp = journal::stamp(&file)?;
+    if let Some(kept) = LEDGERS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(path)
+        .filter(|kept| kept.stamp.as_ref() == Some(&stamp))
+    {
+        return Ok(kept.clone());
+    }
     let mut raw = Vec::new();
     file.take(journal::MAX_BYTES + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "workspace_unavailable")?;
-    parse(&raw)
+    journal::count_read(raw.len());
+    let ledger = Arc::new(Ledger::new(raw, Some(stamp)));
+    keep(path, &ledger);
+    Ok(ledger)
+}
+pub fn read(path: &Path) -> Result<Snapshot, String> {
+    load(path)?.snapshot().cloned()
 }
 /// An immutable job is replayed only when its exact frame is already durable.
 pub fn append(path: &Path, frame: &Commit, expected: &Snapshot) -> Result<Snapshot, String> {
@@ -361,45 +432,57 @@ pub fn append_checked<G>(
         .mode(0o700)
         .create(path.parent().ok_or("unsafe_journal_path")?)
         .map_err(|_| "workspace_directory_unavailable")?;
-    let writer = unless_busy(|| Journal::at_path_without_repair(path, validate_values))?;
+    let ledger = load(path)?;
+    let clean = ledger.raw.last().is_none_or(|b| *b == b'\n') && ledger.snapshot().is_ok();
+    // Anything in doubt is read and judged by opening the writer in full.
+    let writer = unless_busy(|| match ledger.stamp.clone() {
+        Some(stamp) if clean => Journal::at_path_known(path, &ledger.raw, stamp),
+        _ => Journal::at_path_without_repair(path, validate_values),
+    })?;
+    let current = ledger.snapshot()?;
+    if let Some(old) = current.jobs.get(&frame.job_id) {
+        if serde_json::to_value(old).unwrap() != serde_json::to_value(frame).unwrap() {
+            return Err("workspace_job_conflict".into());
+        }
+        // Synchronized again before it is acknowledged again.
+        return parse(&unless_busy(|| writer.snapshot())?);
+    }
+    let mut delta = serde_json::to_vec(frame).map_err(|_| "invalid_workspace_commit")?;
+    delta.push(b'\n');
+    let mut raw = ledger.raw.clone();
+    raw.extend_from_slice(&delta);
+    // Folding what the ledger is about to hold is the check of the frame.
+    let next = if current.hash == expected.hash {
+        parse(&raw)
+    } else {
+        Err("workspace_stale".into())
+    };
     let mut admission = None;
     let mut check = Some(check);
     unless_busy(|| {
-        writer.transaction(|raw| {
-            let current = parse(raw)?;
-            if let Some(old) = current.jobs.get(&frame.job_id) {
-                if serde_json::to_value(old).unwrap() != serde_json::to_value(frame).unwrap() {
-                    return Err("workspace_job_conflict".into());
+        writer
+            .append_after(&current.hash, &delta, |_| {
+                let check = check.take().ok_or("writer_busy")?;
+                admission = Some(check()?);
+                next.as_ref().map(drop).map_err(Clone::clone)
+            })
+            .map_err(|e| {
+                // The file changed since it was looked at: nothing is written.
+                if e == "writer_stale_reopen" {
+                    "workspace_stale".to_owned()
+                } else {
+                    e
                 }
-                return Ok(((), Vec::new()));
-            }
-            let check = check.take().ok_or("writer_busy")?;
-            admission = Some(check()?);
-            if current.hash != expected.hash {
-                return Err("workspace_stale".into());
-            }
-            let mut values = journal::parse(raw)?.values;
-            values.push(serde_json::to_value(frame).unwrap());
-            validate_values(&values)?;
-            let mut delta = serde_json::to_vec(frame).map_err(|_| "invalid_workspace_commit")?;
-            delta.push(b'\n');
-            Ok(((), delta))
-        })
+            })
     })?;
-    // Do not hold an admission lock while reacquiring this journal: another
-    // checked writer may already hold the journal and be waiting for admission.
     drop(admission);
-    // Re-read under the same OS mutex and synchronize before acknowledging.
-    // The frame is written by now, so a lock held by another writer leaves
-    // the outcome unconfirmed rather than refused.
-    let written = unless_busy(|| writer.snapshot()).map_err(|e| {
-        if e == "writer_busy" {
-            "commit_outcome_unknown_reopen".to_owned()
-        } else {
-            e
-        }
-    })?;
-    parse(&written)
+    let next = next?;
+    if let Some(stamp) = writer.written() {
+        let ledger = Ledger::new(raw, Some(stamp));
+        let _ = ledger.snapshot.set(Ok(next.clone()));
+        keep(path, &Arc::new(ledger));
+    }
+    Ok(next)
 }
 /// Writers hold the lock for one append. Wait for it rather than give up the
 /// work a commit ends.

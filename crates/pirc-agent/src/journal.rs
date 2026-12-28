@@ -113,6 +113,14 @@ fn legacy(parent: &File, name: &str, allow_directory: bool) -> Result<(), String
         _ => Err("writer_lock_unavailable".into()),
     }
 }
+fn parent_of(path: &Path) -> Result<File, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
+        .open(path.parent().ok_or("unsafe_journal_path")?)
+        .map_err(|_| "unsafe_journal_path".into())
+}
 /// A parsed prefix plus exact byte boundary; a read never repairs an incomplete tail.
 pub struct Prefix {
     pub values: Vec<Value>,
@@ -167,7 +175,7 @@ pub fn read(parent: &File, name: &str) -> Result<Vec<u8>, String> {
     read_identified(parent, name).map(|(bytes, _)| bytes)
 }
 /// The content with the identity of the file it came from, `None` for none.
-fn read_identified(parent: &File, name: &str) -> Result<(Vec<u8>, Option<(u64, u64)>), String> {
+fn read_identified(parent: &File, name: &str) -> Result<(Vec<u8>, Option<Identity>), String> {
     let mut file = match open(parent, name, OFlag::O_RDONLY) {
         Ok(f) => f,
         Err(e) if e.ends_with("ENOENT") => return Ok((Vec::new(), None)),
@@ -201,6 +209,8 @@ pub struct Journal {
     seen: RefCell<Option<Seen>>,
 }
 
+/// A file's device and inode.
+type Identity = (u64, u64);
 /// What a file was when its content was last known.
 struct Seen {
     stamp: Stamp,
@@ -211,15 +221,26 @@ struct Seen {
 
 const TAIL: usize = 4096;
 
-#[derive(PartialEq, Eq)]
-struct Stamp {
+/// A file's identity, size and times: while they are the same, what was read
+/// of it still stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stamp {
     identity: (u64, u64),
     length: u64,
     modified: (i64, i64),
     changed: (i64, i64),
 }
 
-fn stamp(file: &File) -> Result<Stamp, String> {
+impl Stamp {
+    pub fn length(&self) -> u64 {
+        self.length
+    }
+    pub fn identity(&self) -> (u64, u64) {
+        self.identity
+    }
+}
+
+pub fn stamp(file: &File) -> Result<Stamp, String> {
     let m = file.metadata().map_err(|_| "journal_metadata")?;
     Ok(Stamp {
         identity: (m.dev(), m.ino()),
@@ -230,7 +251,7 @@ fn stamp(file: &File) -> Result<Stamp, String> {
 }
 
 /// Whether the bytes of `file` at `offset` are `expected`.
-pub(crate) fn holds_at(file: &File, offset: u64, expected: &[u8]) -> bool {
+pub fn holds_at(file: &File, offset: u64, expected: &[u8]) -> bool {
     let mut bytes = vec![0; expected.len()];
     if file.read_exact_at(&mut bytes, offset).is_err() {
         return false;
@@ -239,11 +260,13 @@ pub(crate) fn holds_at(file: &File, offset: u64, expected: &[u8]) -> bool {
     bytes == expected
 }
 
-#[cfg(test)]
 thread_local! {static READ_BYTES: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
-fn count_read(_bytes: usize) {
-    #[cfg(test)]
-    READ_BYTES.set(READ_BYTES.get() + _bytes);
+pub(crate) fn count_read(bytes: usize) {
+    READ_BYTES.set(READ_BYTES.get() + bytes);
+}
+/// Bytes of journals this thread has read, for tests that count.
+pub fn read_bytes() -> usize {
+    READ_BYTES.get()
 }
 impl Journal {
     pub fn at_path(
@@ -265,14 +288,8 @@ impl Journal {
         validate: impl Fn(&[Value]) -> Result<(), String>,
         repair: bool,
     ) -> Result<Self, String> {
-        use std::os::unix::fs::OpenOptionsExt;
-        let parent = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
-            .open(path.parent().ok_or("unsafe_journal_path")?)
-            .map_err(|_| "unsafe_journal_path")?;
         Self::open_mode(
-            parent,
+            parent_of(path)?,
             path.file_name()
                 .and_then(|n| n.to_str())
                 .ok_or("unsafe_journal_path")?,
@@ -280,19 +297,29 @@ impl Journal {
             repair,
         )
     }
-    pub fn open(
-        parent: File,
-        name: &str,
-        validate: impl Fn(&[Value]) -> Result<(), String>,
-    ) -> Result<Self, String> {
-        Self::open_mode(parent, name, validate, true)
+    /// [`Journal::at_path_without_repair`] for a journal whose whole content
+    /// the caller holds, clean, as of `stamp`: nothing is read to open it, and
+    /// [`Journal::append_after`] reads only its end.
+    pub fn at_path_known(path: &Path, content: &[u8], stamp: Stamp) -> Result<Self, String> {
+        let parent = parent_of(path)?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("unsafe_journal_path")?;
+        let journal = Self::guards(parent, name)?.0;
+        *journal.seen.borrow_mut() = Some(Seen {
+            stamp,
+            hasher: Sha256::new_with_prefix(content),
+            tail: content[content.len().saturating_sub(TAIL)..].to_vec(),
+        });
+        Ok(journal)
     }
-    fn open_mode(
-        parent: File,
-        name: &str,
-        validate: impl Fn(&[Value]) -> Result<(), String>,
-        repair: bool,
-    ) -> Result<Self, String> {
+    /// The stamp after the last append, unless someone else wrote meanwhile.
+    pub fn written(&self) -> Option<Stamp> {
+        self.seen.borrow().as_ref().map(|seen| seen.stamp.clone())
+    }
+    /// The journal's lock and fence, taken and verified; returns the lock too.
+    fn guards(parent: File, name: &str) -> Result<(Self, Flock<File>), String> {
         if name.contains('/') || name == "." || name == ".." || name.is_empty() {
             return Err("unsafe_journal_path".into());
         }
@@ -310,10 +337,35 @@ impl Journal {
             Err(_) => return Err("writer_lock_unavailable".into()),
         }
         legacy(&parent, &fence_name, true)?;
-        let fence_file = open(&parent, &fence_name, OFlag::O_RDONLY | OFlag::O_DIRECTORY)?;
-        let fence = fence_file;
+        let fence = open(&parent, &fence_name, OFlag::O_RDONLY | OFlag::O_DIRECTORY)?;
         legacy(&parent, &format!("{fence_name}.recovery"), false)?;
-        let raw = read(&parent, name)?;
+        Ok((
+            Self {
+                parent,
+                name: name.into(),
+                mutex,
+                fence,
+                seen: RefCell::new(None),
+            },
+            guard,
+        ))
+    }
+    pub fn open(
+        parent: File,
+        name: &str,
+        validate: impl Fn(&[Value]) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        Self::open_mode(parent, name, validate, true)
+    }
+    fn open_mode(
+        parent: File,
+        name: &str,
+        validate: impl Fn(&[Value]) -> Result<(), String>,
+        repair: bool,
+    ) -> Result<Self, String> {
+        let (journal, guard) = Self::guards(parent, name)?;
+        let parent = &journal.parent;
+        let raw = read(parent, name)?;
         let parsed = parse(&raw)?;
         if !repair && (parsed.incomplete || parsed.needs_newline) {
             return Err("journal_repair_required".into());
@@ -322,7 +374,7 @@ impl Journal {
         if parsed.incomplete {
             let evidence = format!("{name}.incomplete-{}", crate::random_hex(8));
             let mut backup = open(
-                &parent,
+                parent,
                 &evidence,
                 OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL,
             )?;
@@ -330,10 +382,10 @@ impl Journal {
                 .write_all(&raw[parsed.valid_bytes..])
                 .and_then(|()| backup.sync_all())
                 .map_err(|_| "journal_evidence_sync_failed")?;
-            sync_dir(&parent)?;
+            sync_dir(parent)?;
         }
         if !raw.is_empty() {
-            let mut file = open(&parent, name, OFlag::O_RDWR)?;
+            let mut file = open(parent, name, OFlag::O_RDWR)?;
             if parsed.incomplete {
                 file.set_len(parsed.valid_bytes as u64)
                     .map_err(|_| "journal_repair_failed")?;
@@ -344,15 +396,9 @@ impl Journal {
             }
             file.sync_all().map_err(|_| "journal_sync_failed")?;
         }
-        sync_dir(&parent)?;
+        sync_dir(parent)?;
         drop(guard);
-        Ok(Self {
-            parent,
-            name: name.into(),
-            mutex,
-            fence,
-            seen: RefCell::new(None),
-        })
+        Ok(journal)
     }
     /// The writer lock, while the writer this journal opened still holds it.
     fn exclusive(&self) -> Result<Flock<File>, String> {

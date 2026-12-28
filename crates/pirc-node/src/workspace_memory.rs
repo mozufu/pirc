@@ -540,12 +540,16 @@ pub fn mirror_check(s: &Snapshot, remote: &Value, path: &Path) -> ApiResult<()> 
         return Ok(());
     }
     let hash = remote["digest"].as_str();
-    let raw = std::fs::read(path).map_err(|_| unavailable("mirror_unavailable"))?;
+    let ledger = journal::load(path).map_err(|_| unavailable("mirror_unavailable"))?;
+    if ledger.stamp().is_none() {
+        return Err(unavailable("mirror_unavailable"));
+    }
+    let raw = &ledger.raw;
     if raw.len() < watermark {
         return Err(unavailable("mirror_rollback"));
     }
     if let Some(hash) = hash {
-        if pirc_agent::journal::digest(&raw[..watermark]) != hash {
+        if ledger.digest(watermark) != hash {
             return Err(unavailable("mirror_rollback"));
         }
     } else if remote["legacyProjection"].as_str()
@@ -1276,16 +1280,19 @@ pub fn open_writer(node: &Node, s: &Scope, args: &Value, recover_only: bool) -> 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(_) => return Err(unavailable("workspace_fence_unavailable")),
     };
-    let raw = match std::fs::read(&path) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return Err(unavailable("workspace_unavailable")),
+    let ledger = journal::load(&path).map_err(err)?;
+    let clean = ledger.raw.ends_with(b"\n") && ledger.snapshot().is_ok();
+    let active = match ledger.snapshot() {
+        Ok(state) => state.control.is_some(),
+        // A torn tail, which opening a writer repairs.
+        Err(_) => {
+            let parsed = pirc_agent::journal::parse(&ledger.raw).map_err(err)?;
+            journal::fold(&parsed.values)
+                .map_err(err)?
+                .control
+                .is_some()
+        }
     };
-    let parsed = pirc_agent::journal::parse(&raw).map_err(err)?;
-    let active = journal::fold(&parsed.values)
-        .map_err(err)?
-        .control
-        .is_some();
     if !active && !has_marker && args["writersStopped"] != true {
         return if recover_only {
             Ok(())
@@ -1311,7 +1318,11 @@ pub fn open_writer(node: &Node, s: &Scope, args: &Value, recover_only: bool) -> 
         )
         .map_err(|_| unavailable("workspace_directory_unavailable"))?;
     }
-    pirc_agent::journal::Journal::at_path(&path, journal::validate_values).map_err(err)?;
+    let mut fence = path.clone().into_os_string();
+    fence.push(".writer-lock");
+    if !clean || !Path::new(&fence).is_dir() {
+        pirc_agent::journal::Journal::at_path(&path, journal::validate_values).map_err(err)?;
+    }
     Ok(())
 }
 
