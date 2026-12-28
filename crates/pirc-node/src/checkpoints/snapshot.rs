@@ -171,7 +171,7 @@ impl Walker<'_> {
                 let child = File::from(
                     openat(
                         dir,
-                        name.to_ascii_lowercase().as_str(),
+                        name.as_str(),
                         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                         Mode::empty(),
                     )
