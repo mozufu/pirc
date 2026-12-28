@@ -201,7 +201,8 @@ fn reminders_and_notes_keep_the_trust_they_were_written_at() {
         "alice",
         &w.pot,
         serde_json::from_value(json!({
-            "action": "update", "id": note.id, "content": "Deploys run at 10."
+            "action": "update", "id": note.id, "content": "Deploys run at 10.",
+            "baseRevision": note.revision
         }))
         .unwrap(),
     )
@@ -225,7 +226,8 @@ fn reminders_and_notes_keep_the_trust_they_were_written_at() {
         "alice",
         &w.pot,
         serde_json::from_value(json!({
-            "action": "update", "id": note.id, "content": "Deploys run at 11."
+            "action": "update", "id": note.id, "content": "Deploys run at 11.",
+            "baseRevision": changed.revision
         }))
         .unwrap(),
     )
