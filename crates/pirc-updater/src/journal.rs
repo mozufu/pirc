@@ -220,6 +220,16 @@ impl Journal {
             }))
     }
 
+    /// The newest plan that is done: what the install was last changed to.
+    pub fn last_done(&self) -> Result<Option<Entry>, String> {
+        Ok(self
+            .entries()?
+            .into_iter()
+            .rev()
+            .map(|(_, entry)| entry)
+            .find(|entry| entry.state == State::Done))
+    }
+
     /// The plan recorded last.
     pub fn last(&self) -> Result<Option<Entry>, String> {
         Ok(self.entries()?.pop().map(|(_, entry)| entry))

@@ -36,7 +36,7 @@ use pirc_update_plan::{Action, Consent, FORMAT as PLAN_FORMAT, Plan, State};
 use serde_json::{Value, json};
 
 use crate::cross::eligible;
-use crate::journal::{Entry, new_id, now};
+use crate::journal::{Entry, Journal, new_id, now};
 use crate::native::service::Runner;
 use crate::native::{self, Checked, Native, Options, PAUSE, PREVIOUS, Registration};
 
@@ -171,6 +171,22 @@ pub struct Participant {
     lapsed: Option<String>,
     /// When a rollback that needs recovery was last tried.
     retried: Option<Instant>,
+}
+
+/// This host was returned to an earlier release by hand after the update
+/// offered in `step` was approved: nothing installs that again until the
+/// owner approves a new update (P87).
+fn returned_since(journal: &Journal, step: &Step) -> Result<bool, String> {
+    let Some(returned) = journal
+        .last_done()?
+        .filter(|entry| entry.plan.action == Action::Rollback)
+    else {
+        return Ok(false);
+    };
+    let time = |text: &str| Timestamp::parse(text).ok().map(Timestamp::unix);
+    let approved = step.approved_at.as_deref().and_then(time);
+    Ok(approved
+        .is_none_or(|approved| time(&returned.plan.created_at).is_none_or(|at| approved <= at)))
 }
 
 /// The node still runs the release the plan starts from.
@@ -388,6 +404,7 @@ impl Participant {
                 (StepKind::Prepare, Some(plan)) => {
                     self.prepare(&native, plan, step.digest.as_deref(), None, line)
                 }
+                (StepKind::CatchUp, Some(_)) if returned_since(&journal, step)? => Ok(false),
                 (StepKind::CatchUp, Some(plan)) => {
                     self.prepare(&native, plan, step.digest.as_deref(), Some(()), line)
                 }

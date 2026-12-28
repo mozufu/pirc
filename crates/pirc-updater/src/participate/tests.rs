@@ -505,6 +505,64 @@ fn a_plan_ended_before_the_swap_leaves_the_host_as_it_was() {
     }
 }
 
+/// A finished return by hand in `dir`'s journal.
+fn returned(dir: &Path, n: u8, from: &str, to: &str) {
+    let mut back = plan(&id(n), from, to);
+    back.action = Action::Rollback;
+    back.consent = Consent::OwnerCli;
+    back.release = None;
+    back.created_at = now().to_rfc3339();
+    let journal = Journal::open(dir).unwrap();
+    let mut entry = journal.begin(back, None, None, false).unwrap();
+    for state in [
+        State::Ready,
+        State::Swapping,
+        State::Restarting,
+        State::AllHealthy,
+    ] {
+        entry.record(state, "").unwrap();
+    }
+    entry.record(State::Committed, "").unwrap();
+    entry.record(State::Done, "").unwrap();
+}
+
+/// A return by hand, on either host, is the last word: the version taken
+/// back is not installed again.
+#[test]
+fn a_version_taken_back_by_hand_is_not_installed_again() {
+    for on_the_node in [false, true] {
+        let host = host();
+        let roster = Arc::new(Roster::new(host.coordinator.clone(), quick()));
+        let approved = Timestamp::from_unix(now().unix() - 3600);
+        walk(
+            &host.coordinator,
+            plan(&id(1), "0.11.0", "0.11.1"),
+            State::Done,
+            approved,
+        );
+        // The journal orders plans by file time until it reads its own.
+        std::thread::sleep(Duration::from_millis(20));
+        if on_the_node {
+            returned(&host.state, 2, "0.11.1", "0.11.0");
+        } else {
+            returned(&host.coordinator, 2, "0.11.1", "0.11.0");
+        }
+        let (registered, down) = (Cell::new(true), Cell::new(false));
+        let mut line = Direct {
+            roster: &roster,
+            registered: &registered,
+            down: &down,
+            count: 0,
+        };
+        let mut participant = host.participant();
+        for _ in 0..5 {
+            participant.round(&mut line).unwrap();
+        }
+        assert_eq!(host.current(), "0.11.0", "on the node: {on_the_node}");
+        assert!(host.journal().active().unwrap().is_none());
+    }
+}
+
 impl Host {
     fn restarts(&self) -> usize {
         self.commands

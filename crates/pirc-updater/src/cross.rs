@@ -638,6 +638,14 @@ fn decide_hello(journal: &Journal, installed: &str, link: Link) -> Result<Step, 
             Step::new(StepKind::Idle, link)
         });
     }
+    // A return by hand is the last word (P87): no node is caught up to what
+    // was taken back.
+    if journal
+        .last_done()?
+        .is_some_and(|last| last.plan.action == Action::Rollback)
+    {
+        return Ok(Step::new(StepKind::Idle, link));
+    }
     let Some(done) = journal.last_done_update()? else {
         return Ok(Step::new(StepKind::Idle, link));
     };
