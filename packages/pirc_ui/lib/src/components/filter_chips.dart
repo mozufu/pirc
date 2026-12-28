@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -90,7 +92,15 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
   @override
   void initState() {
     super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
     if (widget.revealSelected) _scheduleReveal();
+  }
+
+  /// A font that loaded after the labels were measured, such as the Web's
+  /// Chinese one, changes their widths.
+  void _fontsChanged() {
+    setState(_labelWidths.clear);
+    if (widget.revealSelected && !_manualScroll) _restartReveal();
   }
 
   @override
@@ -115,6 +125,7 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -312,44 +323,50 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
           height: widget.height,
           child: NotificationListener<ScrollNotification>(
             onNotification: _onScrollNotification,
-            child: ListView.separated(
-              controller: _scroll,
-              scrollDirection: Axis.horizontal,
-              // The vertical padding belongs to the chips, so that a chip
-              // can be touched there too.
-              padding: EdgeInsets.only(
-                left: widget.padding.left,
-                right: widget.padding.right,
-              ),
-              itemCount: widget.items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (context, index) {
-                final item = widget.items[index];
-                final on = item.value == widget.selected;
-                final labelWidth = _labelWidth(context, item, selected: on);
-                return GestureDetector(
-                  key: ValueKey<Object?>(item.value),
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  onTap: () => widget.onSelected(item.value),
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      top: widget.padding.top,
-                      bottom: widget.padding.bottom,
-                    ),
-                    child: Center(
-                      child: _AnimatedFilterChip(
-                        item: item,
-                        selected: on,
-                        colors: colors,
-                        labelWidth: labelWidth,
-                        chipHeight: widget.chipHeight,
-                        onTap: () => widget.onSelected(item.value),
+            // A strip wider than its place is dragged with a mouse too.
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+              child: ListView.separated(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                // The vertical padding belongs to the chips, so that a chip
+                // can be touched there too.
+                padding: EdgeInsets.only(
+                  left: widget.padding.left,
+                  right: widget.padding.right,
+                ),
+                itemCount: widget.items.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (context, index) {
+                  final item = widget.items[index];
+                  final on = item.value == widget.selected;
+                  final labelWidth = _labelWidth(context, item, selected: on);
+                  return GestureDetector(
+                    key: ValueKey<Object?>(item.value),
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: () => widget.onSelected(item.value),
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        top: widget.padding.top,
+                        bottom: widget.padding.bottom,
+                      ),
+                      child: Center(
+                        child: _AnimatedFilterChip(
+                          item: item,
+                          selected: on,
+                          colors: colors,
+                          labelWidth: labelWidth,
+                          chipHeight: widget.chipHeight,
+                          onTap: () => widget.onSelected(item.value),
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         );

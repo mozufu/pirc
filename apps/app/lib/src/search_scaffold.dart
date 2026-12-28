@@ -93,6 +93,13 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
       animationBehavior: AnimationBehavior.preserve,
     );
     _focus.addListener(_onFocusChanged);
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  /// The cancel button is measured: a font that loads late changes it.
+  void _fontsChanged() {
+    setState(() {});
+    _scheduleMeasure();
   }
 
   @override
@@ -123,6 +130,7 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
     _focus.removeListener(_onFocusChanged);
     _focus.dispose();
     _controller.dispose();

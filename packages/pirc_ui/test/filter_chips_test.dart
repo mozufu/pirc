@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -590,5 +593,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(scroll.position.pixels, manualOffset);
     expect(find.byKey(const ValueKey('i7')), findsNothing);
+  });
+
+  testWidgets('a font that loads late measures the labels again', (
+    tester,
+  ) async {
+    const label = 'Waiting for you';
+    final base = PircTheme.of(Brightness.light);
+    await _pump(
+      tester,
+      Theme(
+        data: base.copyWith(
+          textTheme: base.textTheme.apply(fontFamily: 'PircLateFont'),
+        ),
+        child: const Material(
+          child: _Host(items: [FilterChipItem('a', label, key: Key('chip-a'))]),
+        ),
+      ),
+    );
+    double laidOut() => tester
+        .getSize(
+          find
+              .ancestor(of: find.text(label), matching: find.byType(SizedBox))
+              .first,
+        )
+        .width;
+    double text() =>
+        tester.renderObject<RenderBox>(find.text(label)).size.width;
+    final before = laidOut();
+    await tester.runAsync(() async {
+      final flutter = Platform.environment['FLUTTER_ROOT']!;
+      final bytes = await File(
+        '$flutter/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+      ).readAsBytes();
+      await (FontLoader(
+        'PircLateFont',
+      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    });
+    await tester.pumpAndSettle();
+    expect(laidOut(), isNot(before));
+    expect(laidOut(), moreOrLessEquals(text(), epsilon: 1));
+  });
+
+  testWidgets('a mouse drags a strip wider than its place', (tester) async {
+    await _pump(
+      tester,
+      _Host(
+        items: [
+          for (var i = 0; i < 8; i++) FilterChipItem('$i', 'Project number $i'),
+        ],
+      ),
+    );
+    ScrollPosition position() =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    expect(position().maxScrollExtent, greaterThan(0));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Project number 0')),
+      kind: ui.PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(const Offset(-20, 0));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(position().pixels, greaterThan(0));
   });
 }
