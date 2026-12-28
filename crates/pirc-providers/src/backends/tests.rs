@@ -2686,3 +2686,41 @@ async fn a_thinking_level_the_refreshed_model_lacks_is_sent_as_the_nearest() {
     // DeepSeek V4 Pro offers high and max alone.
     assert_eq!(seen.lock().unwrap()[0]["reasoning_effort"], "high");
 }
+
+#[tokio::test]
+async fn a_model_saved_without_reasoning_takes_the_catalogs_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let preset = backends
+        .presets()
+        .iter()
+        .find(|preset| preset.id == "anthropic")
+        .unwrap();
+    let id = preset
+        .models
+        .iter()
+        .find(|model| model.reasoning == Some(true))
+        .unwrap()
+        .id
+        .clone();
+    for (name, given, expected) in [
+        ("left-out", None, true),
+        ("yes", Some(true), true),
+        ("no", Some(false), false),
+    ] {
+        let mut model = json!({ "id": id });
+        if let Some(given) = given {
+            model["reasoning"] = json!(given);
+        }
+        backends
+            .save_provider(
+                name,
+                &json!({ "api": preset.api, "baseUrl": preset.base_url, "preset": preset.id,
+                    "apiKey": SECRET, "models": [model] }),
+                true,
+            )
+            .unwrap();
+        let resolved = resolve(&backends, name, &id).await;
+        assert_eq!(resolved.model.reasoning, expected, "{name}");
+    }
+}

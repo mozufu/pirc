@@ -772,7 +772,11 @@ impl BackendService {
                             context_window,
                         )
                     }),
-                    reasoning: input.reasoning.unwrap_or(false),
+                    // Left out, the catalog says; `false` stays `false`.
+                    reasoning: input
+                        .reasoning
+                        .or_else(|| listed.as_ref().and_then(|m| m.reasoning))
+                        .unwrap_or(false),
                     input: input
                         .input
                         .clone()
