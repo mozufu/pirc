@@ -3,6 +3,7 @@ use crate::{
     agent::Agent,
     compaction::{self, CompactionReason, CompactionResult, CompactionSettings},
     handoff::{self, Handoff, Output, SourceRef},
+    messages::split_by_tokens,
     session_store::EntryData,
     signal::AbortSignal,
     stream::StreamRequest,
@@ -25,6 +26,23 @@ fn cost(text: &str) -> u64 {
         content: UserContent::Text(text.into()),
         timestamp: 0,
     })
+}
+/// The most characters of one source in a page.
+const PAGE_CHARS: usize = 16_000;
+/// How often a refused request is halved before the compaction fails.
+const MAX_HALVINGS: u32 = 4;
+/// `page` in pages of at most `tokens`.
+fn halved(page: &Value, tokens: u64) -> Vec<Value> {
+    let start = page["offset"].as_u64().unwrap_or(0);
+    split_by_tokens(page["text"].as_str().unwrap_or(""), tokens, PAGE_CHARS)
+        .into_iter()
+        .map(|(offset, text)| {
+            let mut piece = page.clone();
+            piece["offset"] = json!(start + offset as u64);
+            piece["text"] = json!(text);
+            piece
+        })
+        .collect()
 }
 fn fail(message: impl Into<String>) -> CompactionResult {
     CompactionResult {
@@ -224,15 +242,15 @@ async fn build_snapshot(
         })
         .unwrap_or_default();
     let sources = handoff::sources_before(&branch[from..cut], &branch[cut..]);
-    let page_chars = (budget.handoff_input as usize * 2).clamp(256, 16000);
+    // Requests are filled to three quarters of what the model takes: the
+    // estimate can fall short of the provider's own count.
+    let mut room = budget.handoff_input / 4 * 3;
+    let mut page_tokens = (room / 4 * 3).max(64);
     let mut pages = Vec::new();
     for source in sources {
-        let chars: Vec<_> = source.text.chars().collect();
-        for (index, text) in chars.chunks(page_chars).enumerate() {
-            pages.push(json!({"entryId":source.entry_id,"sessionId":session,"role":source.role,"timestamp":source.timestamp,"derived":source.derived,"text":text.iter().collect::<String>(),"offset":index*page_chars,"totalChars":chars.len()}));
-        }
-        if chars.is_empty() {
-            pages.push(json!({"entryId":source.entry_id,"sessionId":session,"role":source.role,"timestamp":source.timestamp,"derived":source.derived,"text":"","offset":0,"totalChars":0}));
+        let total = source.text.chars().count();
+        for (offset, text) in split_by_tokens(&source.text, page_tokens, PAGE_CHARS) {
+            pages.push(json!({"entryId":source.entry_id,"sessionId":session,"role":source.role,"timestamp":source.timestamp,"derived":source.derived,"text":text,"offset":offset,"totalChars":total}));
         }
     }
     if pages.is_empty() {
@@ -240,6 +258,7 @@ async fn build_snapshot(
     }
     let mut offset = 0;
     let mut chunks = 0;
+    let mut halvings = 0;
     let mut resolutions: HashMap<String, handoff::Resolution> = HashMap::new();
     while offset < pages.len() {
         agent.refresh_route().await?;
@@ -266,9 +285,11 @@ async fn build_snapshot(
             json!({"base":base,"sources":&pages[offset..end],"focus":instructions,"limitations":"Text and tool metadata only. No private state, thinking or pixels; legacy prefix inherited, not verified."}).to_string()
         };
         let mut end = offset;
-        while end < pages.len()
-            && cost(&format!("{SYSTEM}{}", packet(end + 1))) <= budget.handoff_input
-        {
+        while end < pages.len() && cost(&format!("{SYSTEM}{}", packet(end + 1))) <= room {
+            end += 1
+        }
+        // What is established may leave one page no room within the margin.
+        if end == offset && cost(&format!("{SYSTEM}{}", packet(end + 1))) <= budget.handoff_input {
             end += 1
         }
         if end == offset {
@@ -301,6 +322,16 @@ async fn build_snapshot(
         agent.refresh_route().await?;
         current()?;
         let response = response.map_err(|_| "handoff_unavailable")?;
+        // The provider counts more than the estimate did: ask for less.
+        if pirc_agent_loop::is_context_overflow(&response) && halvings < MAX_HALVINGS {
+            halvings += 1;
+            chunks -= 1;
+            room /= 2;
+            page_tokens = (page_tokens / 2).max(64);
+            let rest = pages.split_off(offset);
+            pages.extend(rest.iter().flat_map(|page| halved(page, page_tokens)));
+            continue;
+        }
         if response.stop_reason != StopReason::Stop
             || response
                 .content

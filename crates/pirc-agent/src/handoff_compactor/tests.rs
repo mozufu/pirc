@@ -23,6 +23,9 @@ enum Action {
     LateOperation,
     /// The reply to the `n`th request, from its packet.
     Script(fn(usize, &Value) -> Value),
+    /// A provider that counts half as much again as the estimate and takes
+    /// this many tokens.
+    CountsMore(u64),
 }
 struct Model {
     action: Cell<Action>,
@@ -68,6 +71,16 @@ impl StreamFn for Model {
                     answer.error_message = Some("429 rate limit".into());
                     return answer;
                 }
+                Action::CountsMore(limit) => {
+                    let counted = crate::messages::estimate_tokens(&request.messages[0]) * 3 / 2;
+                    if counted > limit {
+                        answer.stop_reason = StopReason::Error;
+                        answer.error_message = Some(format!(
+                            "prompt is too long: {counted} tokens > {limit} maximum"
+                        ));
+                        return answer;
+                    }
+                }
                 _ => {}
             }
             let text = if matches!(self.action.get(), Action::Invalid | Action::SwitchInvalid) {
@@ -109,8 +122,27 @@ impl StreamFn for Model {
     }
 }
 fn make(dir: &std::path::Path, action: Action, settings: Value) -> (Rc<Agent>, Rc<Model>) {
+    make_with_windows(dir, action, settings, [("main", 8192), ("other", 4096)])
+}
+fn make_with_windows(
+    dir: &std::path::Path,
+    action: Action,
+    settings: Value,
+    windows: [(&str, u64); 2],
+) -> (Rc<Agent>, Rc<Model>) {
     let mut config = testing::config(dir.to_str().unwrap(), json!({"compaction":settings}));
-    config.models=serde_json::from_value(json!({"providers":{"fake":{"api":"openai-completions","baseUrl":"https://example.test","models":[{"id":"main","contextWindow":8192,"maxTokens":512},{"id":"other","contextWindow":4096,"maxTokens":512}]}},"defaultModel":{"provider":"fake","id":"main"}})).unwrap();
+    let models: Vec<Value> = windows
+        .iter()
+        .map(|(id, window)| {
+            // A large model's replies are larger too.
+            let output = if *window > 100_000 { 32_000 } else { 512 };
+            json!({"id": id, "contextWindow": window, "maxTokens": output})
+        })
+        .collect();
+    config.models = serde_json::from_value(json!({"providers": {"fake": {
+        "api": "openai-completions", "baseUrl": "https://example.test", "models": models}},
+        "defaultModel": {"provider": "fake", "id": "main"}}))
+    .unwrap();
     let model = Rc::new(Model {
         action: Cell::new(action),
         calls: Cell::new(0),
@@ -923,4 +955,25 @@ async fn a_changed_limit_counts_in_its_latest_form() {
         !summary.contains("Do not deploy \\[custom] builds."),
         "{summary}"
     );
+}
+
+#[tokio::test]
+async fn a_long_chinese_conversation_is_compacted_for_a_smaller_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let windows = [("main", 1_000_000), ("other", 128_000)];
+    // What a model of 128,000 tokens leaves beside its reply.
+    let (agent, model) =
+        make_with_windows(dir.path(), Action::CountsMore(119_808), json!({}), windows);
+    for turn in 0..6 {
+        say(
+            &agent,
+            format!("第{turn}步\n{}", "這是一段很長的中文紀錄。".repeat(8_000)),
+        );
+    }
+    say(&agent, "繼續".into());
+    agent.set_model("fake", "other").unwrap();
+    let result = compact(&agent).await;
+    assert!(result.ok, "{:?}", result.error);
+    // Seven requests would do by the estimate; the first was refused.
+    assert!(model.calls.get() > 7, "{}", model.calls.get());
 }

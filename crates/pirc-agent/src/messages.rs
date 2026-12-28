@@ -164,6 +164,25 @@ pub(crate) fn weighted_text_units(text: &str) -> usize {
         .sum()
 }
 
+/// `text` in pieces of at most `max_tokens` by the same estimate and at most
+/// `max_chars` characters, each with its offset in characters.
+pub(crate) fn split_by_tokens(text: &str, max_tokens: u64, max_chars: usize) -> Vec<(usize, &str)> {
+    let max_units = max_tokens.saturating_mul(4).max(4) as usize;
+    let mut pieces = Vec::new();
+    let (mut start, mut offset, mut chars, mut units) = (0, 0, 0, 0);
+    for (at, c) in text.char_indices() {
+        let cost = if is_cjk(c) { 4 } else { c.len_utf16() };
+        if chars > 0 && (units + cost > max_units || chars == max_chars) {
+            pieces.push((offset, &text[start..at]));
+            (start, offset, chars, units) = (at, offset + chars, 0, 0);
+        }
+        chars += 1;
+        units += cost;
+    }
+    pieces.push((offset, &text[start..]));
+    pieces
+}
+
 pub(crate) fn units_to_tokens(units: usize) -> u64 {
     units.div_ceil(4) as u64
 }
