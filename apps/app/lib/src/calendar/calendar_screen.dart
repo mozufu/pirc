@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide DrawerButton;
@@ -200,6 +202,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         centerTitle: true,
         title: l10n.tabCalendar,
         subtitle: zoneLabel(zone.name),
+        textScaler: MediaQuery.textScalerOf(context),
         actions: [
           PircActionMenu<String>(
             tooltip: l10n.calendarNew,
@@ -496,6 +499,14 @@ class _Month extends ConsumerWidget {
         Text(label, style: text.bodySmall),
       ],
     );
+    // The disc of a day number grows with large text, within its column.
+    final dayDisc = math.max(
+      30.0,
+      math.min(
+        44.0,
+        MediaQuery.textScalerOf(context).scale(PircType.row.size) * 1.5,
+      ),
+    );
     return ListView(
       children: [
         Row(
@@ -503,9 +514,12 @@ class _Month extends ConsumerWidget {
             for (var i = 0; i < 7; i++)
               Expanded(
                 child: Center(
-                  child: Text(
-                    DateFormat.E(locale).format(addDays(from, i)),
-                    style: text.labelSmall,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      DateFormat.E(locale).format(addDays(from, i)),
+                      style: text.labelSmall,
+                    ),
                   ),
                 ),
               ),
@@ -531,13 +545,13 @@ class _Month extends ConsumerWidget {
                         onTap: select,
                         onLongPress: () => onNewEvent(day),
                         child: SizedBox(
-                          height: 56,
+                          height: 56 + dayDisc - 30,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Container(
-                                width: 30,
-                                height: 30,
+                                width: dayDisc,
+                                height: dayDisc,
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
@@ -545,19 +559,22 @@ class _Month extends ConsumerWidget {
                                       ? colors['action.primary']
                                       : null,
                                 ),
-                                child: Text(
-                                  '${day.day}',
-                                  style: text.bodyMedium?.copyWith(
-                                    color: isSelected
-                                        ? colors['action.onPrimary']
-                                        : day == today
-                                        ? colors['accent.default']
-                                        : inMonth
-                                        ? colors['text.primary']
-                                        : colors['text.faint'],
-                                    fontWeight: day == today || isSelected
-                                        ? FontWeight.w600
-                                        : null,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '${day.day}',
+                                    style: text.bodyMedium?.copyWith(
+                                      color: isSelected
+                                          ? colors['action.onPrimary']
+                                          : day == today
+                                          ? colors['accent.default']
+                                          : inMonth
+                                          ? colors['text.primary']
+                                          : colors['text.faint'],
+                                      fontWeight: day == today || isSelected
+                                          ? FontWeight.w600
+                                          : null,
+                                    ),
                                   ),
                                 ),
                               ),

@@ -128,7 +128,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     return Container(
-      height: 26,
+      constraints: const BoxConstraints(minHeight: 26),
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
         color: colors['fill.hover'],

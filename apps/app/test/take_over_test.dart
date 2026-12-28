@@ -10,6 +10,7 @@ import 'package:pirc_app/src/work/work_data.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'support/fonts.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
@@ -27,6 +28,7 @@ Future<FixtureSession> _open(
   bool potKnown = true,
   String location = '/work?open=s2',
   double width = 1300,
+  double height = 900,
   String potName = 'Tester',
   bool withQuestion = false,
   bool withError = false,
@@ -104,6 +106,7 @@ Future<FixtureSession> _open(
     gateway: gateway,
     location: location,
     width: width,
+    height: height,
   );
   if (textScale != null) {
     _container.read(textScaleProvider.notifier).select(textScale);
@@ -207,6 +210,23 @@ void main() {
       );
     });
   }
+
+  appTest('at double size the bar folds to one line above the question', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.runAsync(loadGoldenFonts);
+    await _open(tester, width: 360, height: 640, withQuestion: true);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(find.byKey(const Key('pot-bar'))).height,
+      lessThan(80),
+    );
+    expect(find.text('Retry the failed cases?').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Tester coordinates this work'), findsOneWidget);
+  });
 
   appTest('pending question and error lead over the quiet coordination row', (
     tester,

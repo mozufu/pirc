@@ -568,6 +568,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
         centerTitle: true,
         title: l10n.tabActivity,
         subtitle: l10n.activitySubtitle,
+        textScaler: MediaQuery.textScalerOf(context),
         actions: [
           IconButton(
             key: const ValueKey('activity-kind'),

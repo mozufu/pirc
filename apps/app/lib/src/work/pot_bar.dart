@@ -170,6 +170,10 @@ class _PotBarState extends ConsumerState<PotBar> {
         ),
       );
     }
+    // With large text the sentence would fill a small phone and hide what
+    // waits below; it then folds to one line. A screen reader still hears it
+    // all, and the composer says what stays possible.
+    final folded = MediaQuery.textScalerOf(context).scale(100) >= 150;
     final bar = Padding(
       padding: const EdgeInsets.fromLTRB(
         PircSpacing.stackMd,
@@ -214,6 +218,8 @@ class _PotBarState extends ConsumerState<PotBar> {
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Text(
                             l10n.potCoordinates(name),
+                            maxLines: folded ? 1 : null,
+                            overflow: folded ? TextOverflow.ellipsis : null,
                             style: text.bodySmall?.copyWith(
                               color: colors['text.secondary'],
                             ),

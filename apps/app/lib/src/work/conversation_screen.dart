@@ -131,6 +131,7 @@ class ConversationScreen extends ConsumerWidget {
     );
     return Scaffold(
       appBar: PircTopBar.appBar(
+        textScaler: MediaQuery.textScalerOf(context),
         leading: showBack ? back : null,
         titleWidget: session == null
             ? null

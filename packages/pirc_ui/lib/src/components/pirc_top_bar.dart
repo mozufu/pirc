@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../token_types.dart';
 import '../tokens.g.dart';
 
 /// `c-top`: a 56 high top bar with a leading action, a centered or
@@ -30,6 +31,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.backgroundColor,
     this.foregroundColor,
     this.showDivider = false,
+    this.textScaler = TextScaler.noScaling,
   }) : _appBarGeometry = false;
 
   /// Material-compatible geometry for replacing [AppBar] screen by screen:
@@ -51,6 +53,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.backgroundColor,
     this.foregroundColor,
     this.showDivider = false,
+    this.textScaler = TextScaler.noScaling,
   }) : _appBarGeometry = true;
 
   final String title;
@@ -84,11 +87,41 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
   /// Draws a hairline under the bar (used by custom surfaces).
   final bool showDivider;
 
+  /// The page's text scale, for [preferredSize]. A bar with a second line (a
+  /// [subtitle] or a [titleWidget]) that a scaffold places must pass it, so
+  /// that both lines are given their height.
+  final TextScaler textScaler;
+
   final bool _appBarGeometry;
 
+  /// The height of a bar with two lines at [scaler]: 56 at the normal size,
+  /// more when the text no longer fits. Content placed against the bar uses it.
+  static double twoLineHeight(TextScaler scaler) =>
+      _contentHeight(scaler, PircType.caption);
+
+  static double _contentHeight(TextScaler scaler, PircTypeSpec? second) {
+    double line(PircTypeSpec spec) =>
+        scaler.scale(spec.size) * spec.lineHeight! / spec.size;
+    return math.max(
+      PircSize.topBar,
+      line(PircType.titleBar) +
+          (second == null ? 0 : line(second)) +
+          PircSpacing.stackSm +
+          2,
+    );
+  }
+
+  PircTypeSpec? get _secondLine => titleWidget != null
+      ? PircType.caption
+      : subtitle.isEmpty
+      ? null
+      : PircType.captionSmall;
+
   @override
-  Size get preferredSize =>
-      Size.fromHeight(PircSize.topBar + (bottom == null ? 0 : bottomHeight));
+  Size get preferredSize => Size.fromHeight(
+    _contentHeight(textScaler, _secondLine) +
+        (bottom == null ? 0 : bottomHeight),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -135,19 +168,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     final subtitleStyle = PircType.captionSmall.style(
       color: colors['text.muted'],
     );
-    double lineHeight(TextStyle? style, String value) {
-      if (value.isEmpty || style == null) return 0;
-      final size = style.fontSize ?? 14;
-      return scaler.scale(size) * (style.height ?? 1);
-    }
-
-    final contentHeight = math.max(
-      PircSize.topBar,
-      lineHeight(titleStyle, title) +
-          lineHeight(subtitleStyle, subtitle) +
-          PircSpacing.stackSm +
-          2,
-    );
+    final contentHeight = _contentHeight(scaler, _secondLine);
 
     Widget titleContent;
     if (titleWidget != null) {

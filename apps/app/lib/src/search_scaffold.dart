@@ -277,22 +277,23 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
     final policy = PircMotionPolicy.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final cancelWidth = _cancelWidth(context);
-    final activeFieldTop = math.max(0.0, (PircSize.topBar - _fieldHeight) / 2);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final barHeight = PircTopBar.twoLineHeight(textScaler);
+    final activeFieldTop = math.max(0.0, (barHeight - _fieldHeight) / 2);
     // The field keeps an even optical gap above the filter row: 8 below the
     // top bar when collapsed, and 8 between the raised field and the filters
     // while searching. The filters then leave 8 more below their own strip.
     final collapsedTop =
-        topInset + PircSize.topBar + _topHeight + PircSpacing.stackSm;
+        topInset + barHeight + _topHeight + PircSpacing.stackSm;
     final activeTop = topInset + activeFieldTop;
-    final cancelTop =
-        topInset + (PircSize.topBar - PircSize.touchTargetMin) / 2;
+    final cancelTop = topInset + (barHeight - PircSize.touchTargetMin) / 2;
     final collapsedSlot = _fieldHeight + PircSpacing.stackSm * 2;
     final activeSlot = math.max(
       0.0,
       activeFieldTop +
           _fieldHeight +
           PircSpacing.stackSm -
-          PircSize.topBar -
+          barHeight -
           _topHeight,
     );
     final clearStyle = _cancelStyle(context);
@@ -377,6 +378,7 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
       children: [
         Scaffold(
           appBar: PircTopBar.appBar(
+            textScaler: textScaler,
             leading: widget.leading,
             centerTitle: true,
             titleWidget: title,

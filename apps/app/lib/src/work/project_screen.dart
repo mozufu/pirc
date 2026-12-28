@@ -139,6 +139,7 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
               : null,
           title: workspace?.displayName ?? '',
           subtitle: workspace?.nodeId ?? '',
+          textScaler: MediaQuery.textScalerOf(context),
           actions: [
             PircActionMenu<String>(
               tooltip: l10n.moreActions,

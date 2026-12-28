@@ -52,6 +52,7 @@ class SettingsPage extends StatelessWidget {
       appBar: PircTopBar.appBar(
         title: title,
         subtitle: subtitle,
+        textScaler: MediaQuery.textScalerOf(context),
         backgroundColor: colors['surface.grouped'],
         actions: actions ?? const [],
       ),
