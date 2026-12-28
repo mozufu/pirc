@@ -508,3 +508,19 @@ fn a_node_that_fails_to_swap_or_to_be_healthy_rolls_the_plan_back() {
         assert_eq!(cross.events.lock().unwrap().last().unwrap(), "end");
     }
 }
+
+#[test]
+fn a_cancel_during_the_backup_ends_the_plan_before_the_swap() {
+    let f = fixture();
+    let native = f.open(None);
+    let mut entry = drained(&f, &native);
+    let roster = crate::cross::Roster::new(f.state.clone(), crate::cross::Limits::default());
+    assert!(roster.cancel(&entry.plan.id));
+    let error = native
+        .apply_with(&mut entry, Duration::ZERO, true, &roster)
+        .unwrap_err();
+    assert!(error.contains("cancelled by the owner"), "{error}");
+    assert_eq!(entry.state, State::Aborted);
+    assert_eq!(native.releases.current().unwrap(), "0.11.0");
+    assert!(!f.state.join("snapshots").join(&entry.plan.id).exists());
+}

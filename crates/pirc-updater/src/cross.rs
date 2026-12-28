@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use pirc_release_info::{Timestamp, Version};
 use pirc_update_plan::participant::{CATCH_UP_SECONDS, Link, Message, Phase, Step, StepKind};
-use pirc_update_plan::socket::Failure;
+use pirc_update_plan::socket::{Failure, HostState};
 use pirc_update_plan::{Action, Plan, State};
 use serde_json::{Value, json};
 
@@ -37,6 +37,14 @@ const ENVELOPE: u64 = 1;
 /// The largest envelope frame (`pirc_protocol::updater::ENVELOPE_MAX_BYTES`).
 const FRAME_MAX_BYTES: usize = 64 * 1024;
 
+/// The file in the coordinator's state directory that keeps what it must not
+/// forget over a restart about the node hosts.
+const HOSTS_FILE: &str = "participants.json";
+/// How long catching a node up waits for its answers to finish.
+const CATCH_UP_ANSWERS: Duration = Duration::from_secs(10 * 60);
+/// Why a cancelled plan ended.
+pub const CANCELLED: &str = "cancelled by the owner";
+
 /// How long each part of a plan waits for the participants.
 #[derive(Clone, Debug)]
 pub struct Limits {
@@ -46,6 +54,9 @@ pub struct Limits {
     pub backup: Duration,
     pub swap: Duration,
     pub health: Duration,
+    /// After the coordinator started, how long the node hosts it knows are
+    /// waited for before one counts as absent.
+    pub settle: Duration,
 }
 
 impl Default for Limits {
@@ -56,6 +67,7 @@ impl Default for Limits {
             backup: Duration::from_secs(15 * 60),
             swap: Duration::from_secs(10 * 60),
             health: Duration::from_secs(5 * 60),
+            settle: Duration::from_secs(45),
         }
     }
 }
@@ -91,6 +103,7 @@ impl Limits {
             backup: Duration::from_secs(backup),
             swap: Duration::from_secs(swap),
             health: Duration::from_secs(health),
+            settle: Duration::from_secs(present.min(45)),
         })
     }
 }
@@ -105,6 +118,11 @@ pub trait Cross: Sync {
     fn swap(&self, plan: &str) -> Result<(), String>;
     /// Every member runs it and is registered with the Gateway.
     fn healthy(&self, plan: &str) -> Result<(), String>;
+    /// The last point at which the owner can cancel: an error when they
+    /// have, and no later cancel is taken.
+    fn begin_swap(&self, _plan: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// The plan is over for this apply: members are answered from the
     /// journal alone.
     fn end(&self, plan: &str);
@@ -163,10 +181,77 @@ struct Run {
     members: BTreeSet<String>,
 }
 
+/// A node host that was backed up for a plan, until its plan commits or
+/// the next one starts.
+#[derive(Clone, Debug)]
+struct Member {
+    plan: String,
+    /// It has said that it runs the release from before the plan again.
+    confirmed: bool,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// Every node host heard from.
+    known: BTreeSet<String>,
+    members: BTreeMap<String, Member>,
+}
+
+impl Kept {
+    fn read(value: &Value) -> Self {
+        let known = value["known"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|node| node.as_str().map(str::to_owned))
+            .collect();
+        let members = value["members"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(node, member)| {
+                let plan = member["plan"].as_str()?.to_owned();
+                let confirmed = member["confirmed"] == json!(true);
+                Some((node.clone(), Member { plan, confirmed }))
+            })
+            .collect();
+        Self { known, members }
+    }
+
+    fn to_json(&self) -> Value {
+        let members: serde_json::Map<String, Value> = self
+            .members
+            .iter()
+            .map(|(node, member)| {
+                let member = json!({"plan": member.plan, "confirmed": member.confirmed});
+                (node.clone(), member)
+            })
+            .collect();
+        json!({"known": self.known, "members": members})
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     seen: BTreeMap<String, Seen>,
     run: Option<Run>,
+    kept: Kept,
+    /// The nodes asked to prepare a plan that have not answered it: a
+    /// download sends nothing while it runs.
+    preparing: BTreeMap<String, (String, Instant)>,
+    /// The nodes with a run in progress, once the Gateway has said.
+    busy: Option<BTreeSet<String>>,
+    /// Since when a catch-up has been held back for a node's answers.
+    deferred: BTreeMap<String, Instant>,
+    cancelled: Option<String>,
+    swapping: Option<String>,
+}
+
+fn rolls_back(state: State) -> bool {
+    matches!(
+        state,
+        State::RollingBack | State::RolledBack | State::RecoveryRequired
+    )
 }
 
 pub struct Roster {
@@ -174,6 +259,7 @@ pub struct Roster {
     limits: Limits,
     inner: Mutex<Inner>,
     changed: Condvar,
+    started: Instant,
 }
 
 fn log(message: &str) {
@@ -200,12 +286,113 @@ pub fn eligible(installed: &str, plan: &Plan) -> bool {
 
 impl Roster {
     pub fn new(state_dir: PathBuf, limits: Limits) -> Self {
+        let kept = std::fs::read(state_dir.join(HOSTS_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .map(|value| Kept::read(&value))
+            .unwrap_or_default();
         Self {
             state_dir,
             limits,
-            inner: Mutex::default(),
+            inner: Mutex::new(Inner {
+                kept,
+                ..Inner::default()
+            }),
             changed: Condvar::new(),
+            started: Instant::now(),
         }
+    }
+
+    /// Writes what must survive a restart, in one rename.
+    fn keep(&self, kept: &Kept) -> Result<(), String> {
+        let path = self.state_dir.join(HOSTS_FILE);
+        let next = self.state_dir.join(format!("{HOSTS_FILE}.new"));
+        crate::native::write_private(&next, &kept.to_json().to_string())?;
+        std::fs::rename(&next, &path)
+            .map_err(|error| format!("cannot write {}: {error}", path.display()))
+    }
+
+    /// The nodes whose plan was rolled back and that have not confirmed it.
+    fn held(&self, inner: &Inner) -> BTreeSet<String> {
+        let Ok(journal) = Journal::open(&self.state_dir) else {
+            return BTreeSet::new();
+        };
+        inner
+            .kept
+            .members
+            .iter()
+            .filter(|(_, member)| !member.confirmed)
+            .filter(|(_, member)| {
+                journal
+                    .find(&member.plan)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|entry| rolls_back(entry.state))
+            })
+            .map(|(node, _)| node.clone())
+            .collect()
+    }
+
+    /// Each member of the plan under way or rolled back, and how it is.
+    pub fn hosts(&self) -> Vec<HostState> {
+        let Ok(journal) = Journal::open(&self.state_dir) else {
+            return Vec::new();
+        };
+        let inner = self.lock();
+        inner
+            .kept
+            .members
+            .iter()
+            .filter_map(|(node, member)| {
+                let entry = journal.find(&member.plan).ok().flatten()?;
+                let seen = inner.seen.get(node);
+                let report = seen
+                    .and_then(|seen| seen.report.as_ref())
+                    .filter(|report| report.plan == member.plan);
+                let held = rolls_back(entry.state) && !member.confirmed;
+                let state = match (rolls_back(entry.state), member.confirmed) {
+                    (true, true) => "rolled_back",
+                    (true, false) => match report {
+                        _ if seen.is_none_or(|seen| seen.at.elapsed() > self.limits.present) => {
+                            "away"
+                        }
+                        Some(report) if report.phase == Phase::Restoring => match report.error {
+                            Some(_) => "failed",
+                            None => "restoring",
+                        },
+                        _ => "waiting",
+                    },
+                    (false, _) => match report.map(|report| report.phase) {
+                        Some(Phase::Swapped | Phase::Healthy | Phase::Done) => "updated",
+                        _ => "updating",
+                    },
+                };
+                Some(HostState {
+                    node: node.clone(),
+                    state: state.to_owned(),
+                    held,
+                    error: report.and_then(|report| report.error.clone()),
+                })
+            })
+            .collect()
+    }
+
+    /// The nodes with a run in progress, as the Gateway reports them.
+    pub fn activity(&self, busy: Vec<String>) {
+        self.lock().busy = Some(busy.into_iter().collect());
+    }
+
+    /// Takes the owner's cancel of `plan` while it backs up: false once its
+    /// swap has begun.
+    pub fn cancel(&self, plan: &str) -> bool {
+        let mut inner = self.lock();
+        if inner.swapping.as_deref() == Some(plan) {
+            return false;
+        }
+        inner.cancelled = Some(plan.to_owned());
+        drop(inner);
+        self.changed.notify_all();
+        true
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -218,7 +405,13 @@ impl Roster {
         inner
             .seen
             .iter()
-            .filter(|(_, seen)| seen.at.elapsed() <= self.limits.present)
+            .filter(|(node, seen)| {
+                seen.at.elapsed() <= self.limits.present
+                    || inner
+                        .preparing
+                        .get(*node)
+                        .is_some_and(|(_, since)| since.elapsed() <= self.limits.prepare)
+            })
             .map(|(node, _)| node.clone())
             .collect()
     }
@@ -307,18 +500,93 @@ impl Roster {
                     }
                 }
             }
+            self.note(&mut inner, node, plan, message)?;
             let run = inner.run.as_ref();
-            match (message, plan) {
+            let mut step = match (message, plan) {
                 (Message::Report { phase, .. }, Some(plan)) => {
                     decide_report(&journal, run, node, plan, *phase, link)?
                 }
                 (Message::Hello { installed, .. }, _) => decide_hello(&journal, installed, link)?,
                 // A report that names no plan.
                 (Message::Report { .. }, None) => Step::new(StepKind::Idle, link),
+            };
+            if step.step == StepKind::CatchUp && self.answering(&mut inner, node) {
+                step = Step::new(StepKind::Idle, link);
             }
+            if step.step == StepKind::Prepare
+                && let Some(offered) = &step.plan
+            {
+                inner
+                    .preparing
+                    .entry(node.to_owned())
+                    .and_modify(|(plan, since)| {
+                        if *plan != offered.id {
+                            (*plan, *since) = (offered.id.clone(), Instant::now());
+                        }
+                    })
+                    .or_insert_with(|| (offered.id.clone(), Instant::now()));
+            }
+            step
         };
         self.changed.notify_all();
         Ok(step)
+    }
+
+    /// What a message settles beyond the step it is answered with.
+    fn note(
+        &self,
+        inner: &mut Inner,
+        node: &str,
+        plan: Option<&str>,
+        message: &Message,
+    ) -> Result<(), String> {
+        let mut changed = inner.kept.known.insert(node.to_owned());
+        // A node that holds no plan, or has ended this one, runs what it
+        // ran before the plan: nothing of it is left to put back.
+        let ended = match message {
+            Message::Hello { .. } => {
+                inner.preparing.remove(node);
+                None
+            }
+            Message::Report { phase, .. } => {
+                if !matches!(phase, Phase::Other) {
+                    inner.preparing.remove(node);
+                }
+                Some(matches!(
+                    phase,
+                    Phase::RolledBack | Phase::Failed | Phase::Discarded
+                ))
+            }
+        };
+        if let Some(member) = inner.kept.members.get_mut(node)
+            && !member.confirmed
+            && (ended.is_none() || (ended == Some(true) && plan == Some(member.plan.as_str())))
+        {
+            member.confirmed = true;
+            changed = true;
+        }
+        if changed {
+            self.keep(&inner.kept)?;
+        }
+        Ok(())
+    }
+
+    /// Whether catching `node` up waits for the answers it is giving.
+    fn answering(&self, inner: &mut Inner, node: &str) -> bool {
+        let busy = match &inner.busy {
+            Some(busy) => busy.contains(node),
+            // The Gateway has not had the time to say.
+            None => self.started.elapsed() < self.limits.settle,
+        };
+        if !busy {
+            inner.deferred.remove(node);
+            return false;
+        }
+        let since = *inner
+            .deferred
+            .entry(node.to_owned())
+            .or_insert_with(Instant::now);
+        since.elapsed() < CATCH_UP_ANSWERS
     }
 
     fn plan_of(&self, id: &str) -> Result<Plan, String> {
@@ -417,10 +685,39 @@ fn members_reached(
 impl Cross for Roster {
     fn await_prepared(&self, plan: &str) -> Result<(), String> {
         let plan_doc = self.plan_of(plan)?;
+        let cancelled = || {
+            Journal::open(&self.state_dir)
+                .ok()
+                .and_then(|journal| journal.find(plan).ok().flatten())
+                .is_some_and(|entry| entry.state == State::Aborted)
+        };
+        // A coordinator that has just started has not heard from hosts that
+        // are there.
+        if let Some(left) = self.limits.settle.checked_sub(self.started.elapsed()) {
+            let until = Instant::now() + left;
+            while Instant::now() < until && !cancelled() {
+                let inner = self.lock();
+                if inner
+                    .kept
+                    .known
+                    .iter()
+                    .all(|node| inner.seen.contains_key(node))
+                {
+                    break;
+                }
+                drop(
+                    self.changed
+                        .wait_timeout(inner, Duration::from_millis(200))
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                );
+            }
+        }
         let need: BTreeSet<String> = {
             let inner = self.lock();
+            let held = self.held(&inner);
             self.present(&inner)
                 .into_iter()
+                .filter(|node| !held.contains(node))
                 .filter(|node| {
                     inner
                         .seen
@@ -442,6 +739,9 @@ impl Cross for Roster {
                 .join(", ")
         ));
         self.wait("preparing the nodes", self.limits.prepare, |inner| {
+            if cancelled() {
+                return Verdict::Failed(CANCELLED.to_owned());
+            }
             // A participant that finds itself ineligible reports `discarded`
             // and takes no part.
             let mut waiting = Vec::new();
@@ -475,9 +775,11 @@ impl Cross for Roster {
     fn backup(&self, plan: &str) -> Result<(), String> {
         let members: BTreeSet<String> = {
             let mut inner = self.lock();
+            let held = self.held(&inner);
             let members: BTreeSet<String> = self
                 .present(&inner)
                 .into_iter()
+                .filter(|node| !held.contains(node))
                 .filter(|node| {
                     inner
                         .seen
@@ -489,6 +791,19 @@ impl Cross for Roster {
                         })
                 })
                 .collect();
+            // Kept before any host swaps: a rollback must know whom to hold,
+            // also after a restart.
+            inner.kept.members.retain(|node, _| held.contains(node));
+            for node in &members {
+                inner.kept.members.insert(
+                    node.clone(),
+                    Member {
+                        plan: plan.to_owned(),
+                        confirmed: false,
+                    },
+                );
+            }
+            self.keep(&inner.kept)?;
             inner.run = Some(Run {
                 plan: plan.to_owned(),
                 step: RunStep::Backup,
@@ -509,6 +824,9 @@ impl Cross for Roster {
                 .join(", ")
         ));
         self.wait("the nodes' backups", self.limits.backup, |inner| {
+            if inner.cancelled.as_deref() == Some(plan) {
+                return Verdict::Failed(CANCELLED.to_owned());
+            }
             members_reached(inner, plan, &members, |phase| {
                 matches!(
                     phase,
@@ -574,8 +892,27 @@ impl Cross for Roster {
         })
     }
 
-    fn end(&self, plan: &str) {
+    fn begin_swap(&self, plan: &str) -> Result<(), String> {
         let mut inner = self.lock();
+        if inner.cancelled.as_deref() == Some(plan) {
+            return Err(CANCELLED.to_owned());
+        }
+        inner.swapping = Some(plan.to_owned());
+        Ok(())
+    }
+
+    fn end(&self, plan: &str) {
+        let committed = Journal::open(&self.state_dir)
+            .ok()
+            .and_then(|journal| journal.find(plan).ok().flatten())
+            .is_some_and(|entry| !rolls_back(entry.state));
+        let mut inner = self.lock();
+        if committed {
+            inner.kept.members.retain(|_, member| member.plan != plan);
+            if let Err(problem) = self.keep(&inner.kept) {
+                log(&problem);
+            }
+        }
         if inner.run.as_ref().is_some_and(|run| run.plan == plan) {
             inner.run = None;
         }

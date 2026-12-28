@@ -148,6 +148,7 @@ fn quick() -> Limits {
         backup: Duration::from_millis(600),
         swap: Duration::from_millis(600),
         health: Duration::from_millis(600),
+        settle: Duration::ZERO,
     }
 }
 
@@ -452,15 +453,137 @@ fn a_member_that_fails_or_does_not_answer_ends_the_wait() {
         present: Duration::from_millis(1),
         ..quick()
     });
+    ask(&roster, "gpu", &hello("0.11.0"), true);
     walk(
         dir.path(),
         plan(&plan_id, "0.11.0", "0.11.1"),
         State::Consented,
         now(),
     );
-    ask(&roster, "gpu", &hello("0.11.0"), true);
     std::thread::sleep(Duration::from_millis(20));
     roster.await_prepared(&plan_id).unwrap();
+}
+
+/// A host that was asked to prepare counts as present while it downloads,
+/// and a cancel ends the wait for it.
+#[test]
+fn a_host_that_is_preparing_is_waited_for() {
+    let (dir, roster) = fixture(Limits {
+        present: Duration::from_millis(1),
+        ..quick()
+    });
+    let plan_id = id(1);
+    let mut entry = walk(
+        dir.path(),
+        plan(&plan_id, "0.11.0", "0.11.1"),
+        State::Consented,
+        now(),
+    );
+    assert_eq!(ask(&roster, "gpu", &hello("0.11.0"), true).0, "prepare");
+    std::thread::sleep(Duration::from_millis(20));
+    let roster = Arc::new(roster);
+    let waiting = {
+        let roster = roster.clone();
+        let plan_id = plan_id.clone();
+        std::thread::spawn(move || roster.await_prepared(&plan_id))
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    entry
+        .record(State::Aborted, "cancelled by the owner")
+        .unwrap();
+    assert_eq!(waiting.join().unwrap().unwrap_err(), CANCELLED);
+}
+
+/// A restarted coordinator waits a moment for the hosts it knows before one
+/// counts as absent.
+#[test]
+fn a_restarted_coordinator_waits_for_the_hosts_it_knows() {
+    let (dir, roster) = fixture(quick());
+    ask(&roster, "gpu", &hello("0.11.0"), true);
+    let plan_id = id(1);
+    walk(
+        dir.path(),
+        plan(&plan_id, "0.11.0", "0.11.1"),
+        State::Consented,
+        now(),
+    );
+    let restarted = Arc::new(Roster::new(
+        dir.path().to_path_buf(),
+        Limits {
+            settle: Duration::from_secs(3),
+            prepare: Duration::from_millis(200),
+            ..quick()
+        },
+    ));
+    let waiting = {
+        let restarted = restarted.clone();
+        let plan_id = plan_id.clone();
+        std::thread::spawn(move || restarted.await_prepared(&plan_id))
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    ask(&restarted, "gpu", &hello("0.11.0"), true);
+    // It is waited for, not left out.
+    assert!(waiting.join().unwrap().unwrap_err().contains("gpu"));
+}
+
+/// The nodes whose plan rolled back are held until they say they went back,
+/// over a restart of the coordinator too, and each is named with its state.
+#[test]
+fn a_host_is_held_until_it_confirms_the_rollback() {
+    for confirmation in [
+        report(&id(1), "rolled_back"),
+        report(&id(1), "failed"),
+        hello("0.11.0"),
+    ] {
+        let (dir, roster) = fixture(quick());
+        let plan_id = id(1);
+        let mut entry = walk(
+            dir.path(),
+            plan(&plan_id, "0.11.0", "0.11.1"),
+            State::BackingUp,
+            now(),
+        );
+        ask(&roster, "gpu", &report(&plan_id, "backed_up"), true);
+        roster.backup(&plan_id).unwrap();
+        entry.record_backed_up().unwrap();
+        ask(&roster, "gpu", &report(&plan_id, "swapped"), true);
+        assert_eq!(roster.hosts()[0].state, "updated");
+        entry.record(State::RollingBack, "").unwrap();
+        entry.record(State::RolledBack, "").unwrap();
+        roster.end(&plan_id);
+        let roster = Roster::new(dir.path().to_path_buf(), quick());
+        let hosts = roster.hosts();
+        assert_eq!((hosts[0].state.as_str(), hosts[0].held), ("away", true));
+        ask(&roster, "gpu", &report(&plan_id, "restoring"), true);
+        let hosts = roster.hosts();
+        assert_eq!(
+            (hosts[0].state.as_str(), hosts[0].held),
+            ("restoring", true)
+        );
+        ask(&roster, "gpu", &confirmation, true);
+        let hosts = roster.hosts();
+        assert_eq!(
+            (hosts[0].state.as_str(), hosts[0].held),
+            ("rolled_back", false),
+            "{confirmation}"
+        );
+    }
+}
+
+/// Catching a node up waits for the answers it is giving.
+#[test]
+fn a_busy_node_is_not_caught_up_yet() {
+    let (dir, roster) = fixture(quick());
+    walk(
+        dir.path(),
+        plan(&id(1), "0.11.0", "0.11.1"),
+        State::Done,
+        now(),
+    );
+    roster.activity(vec!["gpu".to_owned()]);
+    assert_eq!(ask(&roster, "gpu", &hello("0.11.0"), true).0, "idle");
+    roster.activity(Vec::new());
+    assert_eq!(ask(&roster, "gpu", &hello("0.11.0"), true).0, "catch_up");
 }
 
 #[test]

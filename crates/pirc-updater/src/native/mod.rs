@@ -30,7 +30,7 @@ use pirc_update_plan::{
 use serde_json::{Value, json};
 
 use crate::backup::{Hosts, NodeHost, Snapshots};
-use crate::cross::{Alone, Cross};
+use crate::cross::{Alone, CANCELLED, Cross};
 use crate::journal::{Entry, Journal, new_id, now};
 use crate::target::{self, Request};
 use releases::Releases;
@@ -225,6 +225,33 @@ impl Registration {
         write_private(&temporary, &text)?;
         fs::rename(&temporary, &path)
             .map_err(|error| format!("cannot write {}: {error}", path.display()))
+    }
+
+    /// The roles a plan restarts.
+    pub fn roles(&self) -> Vec<String> {
+        self.ordered()
+            .into_iter()
+            .map(|service| role_name(service.role).to_owned())
+            .collect()
+    }
+
+    /// The services a plan restarts whose state the backup does not hold.
+    pub fn unsaved(&self) -> Vec<String> {
+        self.services
+            .iter()
+            .filter(|service| service.role == Role::Node && !self.saves_node())
+            .map(|service| service.name.clone())
+            .collect()
+    }
+
+    /// Whether the state of a coding node on this host is in the backup:
+    /// with its state directory registered, and not in system mode, where
+    /// the state job reaches the Gateway's and the chat node's alone.
+    fn saves_node(&self) -> bool {
+        self.mode == NativeMode::User
+            && self
+                .service(Role::Node)
+                .is_some_and(|service| service.state.is_some())
     }
 
     fn service(&self, role: Role) -> Option<&Registered> {
@@ -605,11 +632,15 @@ impl Native {
                 .and_then(|()| {
                     cross
                         .backup(&id)
+                        .and_then(|()| cross.begin_swap(&id))
                         .inspect_err(|_| self.discard_snapshot(&id))
                 });
             if let Err(problem) = backed_up {
                 cross.end(&id);
-                let problem = format!("the backup failed: {problem}; nothing was changed");
+                let problem = match problem == CANCELLED {
+                    true => format!("{CANCELLED}; nothing was changed"),
+                    false => format!("the backup failed: {problem}; nothing was changed"),
+                };
                 entry.record(State::Aborted, &problem)?;
                 return Err(problem);
             }

@@ -21,7 +21,7 @@ use pirc_update_plan::{
 };
 
 use crate::backup::{Hosts, Snapshots};
-use crate::cross::{Alone, Cross};
+use crate::cross::{Alone, CANCELLED, Cross};
 use crate::docker;
 use crate::images::{FILE, ImageRef, Images, PREVIOUS, WEB_VAR};
 use crate::journal::{DEFAULT_STATE_DIR, Entry, Journal, new_id, now};
@@ -644,10 +644,18 @@ pub fn apply_with(
                     entry.snapshot_transcripts,
                 )
             })
-            .and_then(|()| cross.backup(&id).inspect_err(|_| snapshots.discard(&id)));
+            .and_then(|()| {
+                cross
+                    .backup(&id)
+                    .and_then(|()| cross.begin_swap(&id))
+                    .inspect_err(|_| snapshots.discard(&id))
+            });
         if let Err(problem) = backed_up {
             cross.end(&id);
-            let problem = format!("the backup failed: {problem}; nothing was changed");
+            let problem = match problem == CANCELLED {
+                true => format!("{CANCELLED}; nothing was changed"),
+                false => format!("the backup failed: {problem}; nothing was changed"),
+            };
             entry.record(State::Aborted, &problem)?;
             return Err(problem);
         }

@@ -40,7 +40,7 @@ use pirc_update_plan::socket::{
 use pirc_update_plan::{Consent, Plan, State};
 
 use crate::compose::{self, Install, LOCK, Options};
-use crate::cross::{Cross, Limits, Roster};
+use crate::cross::{CANCELLED, Cross, Limits, Roster};
 use crate::images::{FILE, Images};
 use crate::journal::{Entry, Journal, now};
 use crate::native::{self, Native};
@@ -460,7 +460,11 @@ impl Server {
             Op::Status {} => self
                 .journal()
                 .and_then(|journal| status(&journal))
-                .map(Response::status),
+                .map(|status| Response::status(self.with_hosts(status))),
+            Op::Activity { busy } => {
+                self.roster.activity(busy);
+                Ok(Response::relayed(None))
+            }
             Op::Prepare {
                 version,
                 prereleases,
@@ -472,9 +476,7 @@ impl Server {
                 }
                 consented.map(Response::plan)
             }
-            Op::Cancel { plan } => self
-                .locked(|journal| cancel(journal, &plan))
-                .map(Response::plan),
+            Op::Cancel { plan } => self.cancel_plan(&plan).map(Response::plan),
             Op::Idle { plan } => {
                 let waiting = self.journal().and_then(|journal| idle(&journal, &plan));
                 if waiting.is_ok() {
@@ -502,6 +504,48 @@ impl Server {
             ));
             Response::failure(failure)
         })
+    }
+
+    /// Adds what the status says about the hosts of the install.
+    fn with_hosts(&self, mut status: Status) -> Status {
+        status.hosts = self.roster.hosts();
+        status.accepts = vec!["activity".to_owned()];
+        if let Kind::Native = self.kind
+            && let Ok(registration) = native::Registration::read(&self.state_dir)
+        {
+            status.restarts = registration.roles();
+            status.unsaved = registration.unsaved();
+        }
+        status
+    }
+
+    /// The owner's cancel, taken until the swap begins: also while the
+    /// updater's own workers hold the install for a download, the wait for
+    /// the nodes or the backup.
+    fn cancel_plan(&self, plan: &str) -> Result<PlanView, Failure> {
+        let _writing = self.writing();
+        let held = hold_install(&self.lock);
+        let working = self.pulling.load(Ordering::SeqCst)
+            || self.starting.load(Ordering::SeqCst)
+            || self.applying.load(Ordering::SeqCst);
+        if let Err(failure) = &held
+            && !working
+        {
+            return Err(failure.clone());
+        }
+        let journal = self.journal()?;
+        let entry = named(&journal, plan)?;
+        if entry.state == State::BackingUp && entry.plan.consent == Consent::BoundGrant {
+            // The worker owns the journal: it ends the plan before swapping.
+            return match self.roster.cancel(plan) {
+                true => Ok(entry.view()),
+                false => Err(Failure::new(
+                    Failure::CONFLICT,
+                    format!("plan {plan} is swapping and cannot be cancelled now"),
+                )),
+            };
+        }
+        cancel(&journal, plan)
     }
 
     /// Runs `act` on the journal as its only writer.
@@ -961,6 +1005,10 @@ pub fn status(journal: &Journal) -> Result<Status, Failure> {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         active: active.as_ref().map(Entry::view),
         last: last.as_ref().map(Entry::view),
+        hosts: Vec::new(),
+        restarts: Vec::new(),
+        unsaved: Vec::new(),
+        accepts: Vec::new(),
     })
 }
 
@@ -1312,7 +1360,7 @@ pub fn drained(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
 }
 
 /// Aborts a plan prepared through the Gateway that has not started backing
-/// up. A plan run by hand, or one under way, is not touched.
+/// up (one backing up is cancelled by its worker). A plan run by hand, or one under way, is not touched.
 pub fn cancel(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
     let mut entry = named(journal, plan)?;
     if entry.plan.consent != Consent::BoundGrant {
@@ -1322,10 +1370,12 @@ pub fn cancel(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
         ));
     }
     match entry.state {
-        State::Ready | State::Consented | State::WaitingIdle | State::Draining => {
-            entry
-                .record(State::Aborted, "cancelled by the owner")
-                .map_err(internal)?;
+        State::Preparing
+        | State::Ready
+        | State::Consented
+        | State::WaitingIdle
+        | State::Draining => {
+            entry.record(State::Aborted, CANCELLED).map_err(internal)?;
             log(&format!("plan {plan} was cancelled"));
             Ok(entry.view())
         }

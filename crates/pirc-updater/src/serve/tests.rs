@@ -133,9 +133,10 @@ fn a_plan_run_by_hand_or_not_ready_takes_no_consent() {
         code(consent(&journal, &request(&preparing, Choice::Now), now())),
         Failure::CONFLICT
     );
+    // A download can be cancelled.
     assert_eq!(
-        code(cancel(&journal, &preparing.plan.id)),
-        Failure::CONFLICT
+        cancel(&journal, &preparing.plan.id).unwrap().state,
+        State::Aborted
     );
 }
 
@@ -761,4 +762,37 @@ fn an_updater_killed_after_drain_or_while_backing_up_recovers_the_same_plan() {
             .unwrap(),
         "0.11.0"
     );
+}
+
+/// Cancel is taken while the updater's own worker holds the install (the
+/// download and the wait for the nodes), and during the backup until the
+/// swap begins; a run by hand still keeps it out.
+#[test]
+fn cancel_works_until_the_swap() {
+    let scratch = Scratch::new();
+    let server = server(&scratch);
+    let journal = Journal::open(&server.state_dir).unwrap();
+    let mut entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let held = hold_install(&server.lock).unwrap();
+    assert_eq!(
+        server.cancel_plan(&entry.plan.id).unwrap_err().code,
+        Failure::BUSY
+    );
+    server.starting.store(true, Ordering::SeqCst);
+    assert_eq!(
+        server.cancel_plan(&entry.plan.id).unwrap().state,
+        State::Aborted
+    );
+    entry = ready(&journal, Consent::BoundGrant, HOUR);
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(&journal, &entry.plan.id, Ok(()), now()).unwrap();
+    drained(&journal, &entry.plan.id).unwrap();
+    let id = entry.plan.id.clone();
+    assert_eq!(server.cancel_plan(&id).unwrap().state, State::BackingUp);
+    assert_eq!(server.roster.begin_swap(&id).unwrap_err(), CANCELLED);
+    // Once the swap has begun it is refused.
+    server.roster.cancel("another");
+    server.roster.begin_swap(&id).unwrap();
+    assert_eq!(server.cancel_plan(&id).unwrap_err().code, Failure::CONFLICT);
+    drop(held);
 }

@@ -225,6 +225,7 @@ fn quick() -> Limits {
         backup: Duration::from_secs(5),
         swap: Duration::from_secs(5),
         health: Duration::from_secs(5),
+        settle: Duration::ZERO,
     }
 }
 

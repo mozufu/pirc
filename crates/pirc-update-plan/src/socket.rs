@@ -87,6 +87,10 @@ pub enum Op {
     /// The Gateway holds its drain fence for this `draining` plan and no run
     /// is in progress.
     Drained { plan: String },
+    /// The nodes that have a run in progress, so that a node that was away
+    /// is not restarted in the middle of an answer. Sent only to an updater
+    /// whose status lists `activity` under `accepts`.
+    Activity { busy: Vec<String> },
     /// A participant's message (P48, P69), passed on by the Gateway from the
     /// link of node `node` without reading its body: `envelope` is the whole
     /// `updater` frame, at most `pirc_protocol::updater::ENVELOPE_MAX_BYTES`.
@@ -232,6 +236,35 @@ pub struct Status {
     /// The plan recorded last, when none is active.
     #[serde(default)]
     pub last: Option<PlanView>,
+    /// The node hosts of the plan under way or rolled back, and how each is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<HostState>,
+    /// The roles of the services a native plan restarts on this host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restarts: Vec<String>,
+    /// The services a plan restarts on this host whose state its backup
+    /// does not hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsaved: Vec<String>,
+    /// The requests of a later release this updater takes (`activity`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepts: Vec<String>,
+}
+
+/// One node host of a plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostState {
+    pub node: String,
+    /// `updating`, `updated`, `restoring`, `failed`, `away`, `waiting` or
+    /// `rolled_back`; a later updater may add more.
+    pub state: String,
+    /// The plan was rolled back and this host has not confirmed it: it takes
+    /// no work until it does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// A plan as the journal holds it. `plan` is the plan's JSON as written, so

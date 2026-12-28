@@ -96,6 +96,7 @@ impl Coordinator {
                 version: "0.11.0".to_owned(),
                 active: self.active.clone(),
                 last: self.last.clone(),
+                ..Status::default()
             }),
             Op::Drained { plan } => match self.active.as_mut() {
                 Some(active)
