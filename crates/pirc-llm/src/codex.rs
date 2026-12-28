@@ -868,14 +868,16 @@ mod tests {
     }
 
     #[test]
-    fn codex_sse_needs_lf_blank_lines() {
+    fn codex_sse_ends_events_at_blank_lines_of_either_ending() {
         let mut parser = CodexSse::default();
         let mut events = parser.push(b"event: x\ndata: {\"a\":1}\n\ndata: [DONE]\n\ndata: {\"b\"");
-        events.extend(parser.push(b":2}\r\n\r\ndata: 3\n\n"));
-        // CRLF blank lines do not end an event: two data lines, joined.
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0], Ok(json!({ "a": 1 })));
-        assert!(events[1].is_err());
+        // The chunk ends between a CR and its LF.
+        events.extend(parser.push(b":2}\r\n\r"));
+        events.extend(parser.push(b"\ndata: 3\n\n"));
+        assert_eq!(
+            events,
+            [Ok(json!({ "a": 1 })), Ok(json!({ "b": 2 })), Ok(json!(3))]
+        );
         let mut parser = CodexSse::default();
         let events = parser.push("data: \"\u{e9}\"\n\n".as_bytes().split_at(8).0);
         assert!(events.is_empty());
