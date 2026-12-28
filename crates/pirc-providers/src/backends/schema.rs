@@ -71,16 +71,6 @@ pub fn endpoint(value: &Value) -> Option<String> {
     ok.then_some(text)
 }
 
-/// Whether parsing `value` with a schema holding [`endpoint`] throws: zod
-/// still runs the endpoint's refinement after `.url()` failed, and its
-/// `new URL()` throws on a string that is not a URL (a 500, not a 400).
-pub fn endpoint_throws(value: &Value) -> bool {
-    value
-        .get("baseUrl")
-        .and_then(Value::as_str)
-        .is_some_and(|url| value.is_object() && reqwest::Url::parse(url).is_err())
-}
-
 /// The APIs a web-managed backend may use (not the Codex subscription's).
 pub fn ui_api(value: &Value) -> Option<ModelApi> {
     match value.as_str()? {
@@ -358,14 +348,6 @@ mod tests {
         }
         let long = format!("https://a.example/{}", "x".repeat(4096));
         assert!(endpoint(&json!(long)).is_none());
-    }
-
-    #[test]
-    fn unparsable_endpoints_throw() {
-        assert!(endpoint_throws(&json!({ "baseUrl": "not a url" })));
-        assert!(!endpoint_throws(&json!({ "baseUrl": "ftp://a.example" })));
-        assert!(!endpoint_throws(&json!({ "baseUrl": 5 })));
-        assert!(!endpoint_throws(&json!(["not a url"])));
     }
 
     #[test]

@@ -65,7 +65,7 @@ async fn persists_ui_backends_privately_and_keys_are_write_only() {
         backends
             .save_provider("bad", &credentials, true)
             .unwrap_err(),
-        invalid_settings()
+        refused_url()
     );
     let mut command = model.clone();
     command["apiKeyCommand"] = json!(["cat"]);
@@ -650,7 +650,7 @@ async fn probes_reuse_only_the_edited_web_backend_key() {
             .discover(&form(json!({ "baseUrl": "ftp://a.example" })))
             .await
             .unwrap_err(),
-        invalid_settings()
+        refused_url()
     );
 }
 
@@ -2819,4 +2819,42 @@ async fn a_price_of_the_users_own_model_is_saved_shown_and_kept() {
                 .is_err()
         );
     }
+}
+
+#[tokio::test]
+async fn a_base_url_without_a_scheme_is_refused_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    for url in [
+        "api.example.com/v1",
+        "localhost:11434/v1",
+        "",
+        "ftp://a.example",
+    ] {
+        let form = json!({ "api": "openai-completions", "baseUrl": url });
+        let mut saved = form.clone();
+        saved["models"] = json!([{ "id": "m" }]);
+        let mut test = form.clone();
+        test["model"] = json!({ "id": "m" });
+        for error in [
+            backends.save_provider("p", &saved, true).unwrap_err(),
+            backends.discover(&form).await.unwrap_err(),
+            backends.test_provider(&test).await.map(|_| ()).unwrap_err(),
+        ] {
+            assert_eq!(error.status, 400, "{url}");
+            assert!(
+                error.message.starts_with("baseUrl:"),
+                "{url}: {}",
+                error.message
+            );
+        }
+    }
+}
+
+fn refused_url() -> BackendError {
+    BackendError::new(
+        400,
+        "invalid_input",
+        "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment",
+    )
 }

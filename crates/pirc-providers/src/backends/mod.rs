@@ -72,14 +72,15 @@ fn invalid_settings() -> BackendError {
     invalid("Invalid backend settings")
 }
 
-/// Run a schema check of the settings form: [`schema::endpoint_throws`]
-/// bodies are an internal error, anything else that fails is invalid.
+/// Run a schema check of the settings form. A base URL that is refused is
+/// named.
 fn parse<T>(input: &Value, check: impl FnOnce(&Value) -> Option<T>) -> Result<T, BackendError> {
-    if schema::endpoint_throws(input) {
-        return Err(BackendError::new(
-            500,
-            "internal_error",
-            "Internal server error",
+    let refused = input
+        .get("baseUrl")
+        .is_some_and(|url| url.is_string() && schema::endpoint(url).is_none());
+    if refused {
+        return Err(invalid(
+            "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment",
         ));
     }
     check(input).ok_or_else(invalid_settings)
