@@ -85,8 +85,10 @@ fn session_targets(
              JOIN pot_observe_scopes s ON s.pot_id=p.id
              WHERE p.owner_user=?1 AND p.state IN ('active','paused')
                AND perm.reach IN ('observe','work')
+               -- A project is a repository that conversations belong to, or
+               -- the workspace they are in, each in a folder of its own.
                AND ((s.kind='session' AND s.ref=?2)
-                 OR (s.kind='workspace' AND s.ref=?3)
+                 OR (s.kind IN ('workspace','project') AND s.ref=?3)
                  OR (s.kind='project' AND ?4 IS NOT NULL AND s.ref=?4))
                -- Not the pot's own session, nor any pot's, nor work it coordinates.
                AND NOT EXISTS(SELECT 1 FROM pot_runtime r WHERE r.session_id=?2)
