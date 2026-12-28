@@ -3,7 +3,9 @@ import 'gantt_model.dart';
 
 /// Parses the native Mermaid Gantt subset synchronously.
 ///
-/// Supported date formats are YYYY-MM-DD, YYYY-MM-DD HH:mm, and HH:mm. Unsupported
+/// Supported date formats are YYYY-MM-DD, YYYY-MM-DD HH:mm, and HH:mm. A task
+/// ends at a date, after a length (ms, s, m, h, d, w, M or y) or `until`
+/// another task starts. Unsupported
 /// directives, task forms and date formats raise FormatException rather than
 /// being omitted from the diagram.
 NativeMermaidGanttDiagram parseNativeMermaidGantt(
@@ -236,7 +238,7 @@ NativeMermaidGanttDiagram parseNativeMermaidGantt(
 
   final idForRaw = <_RawTask, String>{...explicitIds};
   for (final raw in rawTasks) {
-    for (final dependency in raw.dependencies) {
+    for (final dependency in [...raw.dependencies, ...?raw.endpoint?.until]) {
       if (!rawById.containsKey(dependency)) {
         invalid(raw.sourceLine, tr("Unknown dependency \"{0}\"", [dependency]));
       }
@@ -280,11 +282,11 @@ NativeMermaidGanttDiagram parseNativeMermaidGantt(
     late final DateTime end;
     DateTime? renderEnd;
     Duration? duration;
-    if (endpoint.duration != null) {
-      duration = endpoint.duration;
+    if (endpoint.unit != null) {
+      duration = endpoint.duration ?? _calendarLength(start, endpoint);
       final interval = _addDuration(
         start,
-        duration!,
+        duration,
         endpoint.unit!,
         excludesWeekends: excludesWeekends,
         excludedDates: excludedDates,
@@ -294,7 +296,12 @@ NativeMermaidGanttDiagram parseNativeMermaidGantt(
       end = interval.end;
       renderEnd = interval.renderEnd;
     } else {
-      final sourceEnd = endpoint.date!;
+      var sourceEnd = endpoint.date;
+      for (final id in endpoint.until ?? const <String>[]) {
+        final other = resolve(rawById[id]!).start;
+        if (sourceEnd == null || other.isBefore(sourceEnd)) sourceEnd = other;
+      }
+      sourceEnd!;
       if (raw.statuses.contains(NativeMermaidGanttTaskStatus.milestone)) {
         if (sourceEnd != start) {
           invalid(
@@ -305,7 +312,7 @@ NativeMermaidGanttDiagram parseNativeMermaidGantt(
         end = start;
         renderEnd = null;
       } else {
-        end = inclusiveEndDates
+        end = inclusiveEndDates && endpoint.date != null
             ? sourceEnd.add(const Duration(days: 1))
             : sourceEnd;
         renderEnd = null;
@@ -411,9 +418,22 @@ class _RawTask {
     }
     final fields = all.skip(tagCount).toList();
 
-    if (fields.length == 1 && _parseDuration(fields.single) != null) {
+    _GanttEndpoint endpointOf(String field) =>
+        _parseEndpoint(field, dateFormat, clockAnchor) ??
+        (_isLength(field)
+            ? invalid(
+                sourceLine,
+                tr("Task duration exceeds the supported range"),
+              )
+            : invalid(
+                sourceLine,
+                tr("A task needs exactly one end date or duration"),
+              ));
+
+    if (fields.length == 1 &&
+        (_isLength(fields.single) || _untilWords(fields.single) != null)) {
       implicitStart = true;
-      endpoint = _parseEndpoint(fields.single, dateFormat, clockAnchor);
+      endpoint = endpointOf(fields.single);
       return;
     }
 
@@ -451,7 +471,8 @@ class _RawTask {
       var endpointIndex = -1;
       for (var index = 0; index < remaining.length; index++) {
         if (_parseDate(remaining[index], dateFormat, clockAnchor) != null ||
-            _parseDuration(remaining[index]) != null) {
+            _isLength(remaining[index]) ||
+            _untilWords(remaining[index]) != null) {
           endpointIndex = index;
           break;
         }
@@ -465,11 +486,7 @@ class _RawTask {
       if (remaining.length != endpointIndex + 1) {
         invalid(sourceLine, tr("Unexpected task fields after its endpoint"));
       }
-      endpoint = _parseEndpoint(
-        remaining[endpointIndex],
-        dateFormat,
-        clockAnchor,
-      );
+      endpoint = endpointOf(remaining[endpointIndex]);
     } else {
       startDate = _parseDate(startField, dateFormat, clockAnchor);
       if (remaining.length != 1) {
@@ -478,9 +495,12 @@ class _RawTask {
           tr("A task needs exactly one end date or duration"),
         );
       }
-      endpoint = _parseEndpoint(remaining.single, dateFormat, clockAnchor);
+      endpoint = endpointOf(remaining.single);
     }
 
+    if (endpoint!.until?.any((id) => !_validId.hasMatch(id)) ?? false) {
+      invalid(sourceLine, tr("Invalid dependency id"));
+    }
     if (dependencies.toSet().length != dependencies.length) {
       invalid(sourceLine, tr("A dependency is listed more than once"));
     }
@@ -506,14 +526,42 @@ List<String> _dependencyWords(
 }
 
 class _GanttEndpoint {
-  const _GanttEndpoint.date(this.date) : duration = null, unit = null;
-  const _GanttEndpoint.length(this.duration, this.unit) : date = null;
+  const _GanttEndpoint.date(this.date)
+    : duration = null,
+      unit = null,
+      months = 0,
+      until = null;
+  const _GanttEndpoint.length(this.duration, this.unit, [this.months = 0])
+    : date = null,
+      until = null;
+  const _GanttEndpoint.until(this.until)
+    : date = null,
+      duration = null,
+      unit = null,
+      months = 0;
 
   final DateTime? date;
+
+  /// Null for months and years, whose length depends on the start.
   final Duration? duration;
   final String? unit;
+  final int months;
+  final List<String>? until;
 }
 
+final _length = RegExp(r'^(\d+(?:\.\d+)?)(ms|s|m|h|d|w|M|y)$');
+
+/// Longer lengths are mistakes, and past what a date can hold.
+const _maxLength = Duration(days: 366 * 1000);
+
+bool _isLength(String value) => _length.hasMatch(value);
+
+List<String>? _untilWords(String value) {
+  if (!value.startsWith('until ')) return null;
+  return value.substring(6).trim().split(RegExp(r'\s+'));
+}
+
+/// Null when [value] is no end of a task, or too long a one.
 _GanttEndpoint? _parseEndpoint(
   String value,
   String format,
@@ -521,25 +569,45 @@ _GanttEndpoint? _parseEndpoint(
 ) {
   final date = _parseDate(value, format, clockAnchor);
   if (date != null) return _GanttEndpoint.date(date);
-  final parsed = _parseDuration(value);
-  if (parsed != null) return _GanttEndpoint.length(parsed.$1, parsed.$2);
-  return null;
+  final until = _untilWords(value);
+  if (until != null) return _GanttEndpoint.until(until);
+  final match = _length.firstMatch(value);
+  if (match == null) return null;
+  final amount = double.parse(match.group(1)!);
+  final unit = match.group(2)!;
+  if (unit == 'M' || unit == 'y') {
+    final months = amount * (unit == 'y' ? 12 : 1);
+    if (months > 12000) return null;
+    return _GanttEndpoint.length(null, unit, months.round());
+  }
+  final microseconds =
+      amount *
+      switch (unit) {
+        'w' => 7 * Duration.microsecondsPerDay,
+        'd' => Duration.microsecondsPerDay,
+        'h' => Duration.microsecondsPerHour,
+        'm' => Duration.microsecondsPerMinute,
+        's' => Duration.microsecondsPerSecond,
+        _ => Duration.microsecondsPerMillisecond,
+      };
+  if (microseconds > _maxLength.inMicroseconds) return null;
+  return _GanttEndpoint.length(
+    Duration(microseconds: microseconds.round()),
+    unit,
+  );
 }
 
-(Duration, String)? _parseDuration(String value) {
-  final match = RegExp(r'^(\d+(?:\.\d+)?)(d|w|h|m)$').firstMatch(value);
-  if (match == null) return null;
-  final amount = double.tryParse(match.group(1)!);
-  if (amount == null) return null;
-  final unit = match.group(2)!;
-  final microseconds = switch (unit) {
-    'd' => amount * Duration.microsecondsPerDay,
-    'w' => amount * 7 * Duration.microsecondsPerDay,
-    'h' => amount * Duration.microsecondsPerHour,
-    'm' => amount * Duration.microsecondsPerMinute,
-    _ => 0,
-  };
-  return (Duration(microseconds: microseconds.round()), unit);
+/// Months keep the day of the month, or its last day when that is shorter.
+Duration _calendarLength(DateTime start, _GanttEndpoint endpoint) {
+  final month = start.month + endpoint.months;
+  final last = DateTime.utc(start.year, month + 1, 0).day;
+  return DateTime.utc(
+    start.year,
+    month,
+    start.day < last ? start.day : last,
+    start.hour,
+    start.minute,
+  ).difference(start);
 }
 
 DateTime? _parseDate(String value, String format, DateTime clockAnchor) {
@@ -605,7 +673,7 @@ DateTime _day(DateTime value) =>
   final rawEnd = start.add(duration);
   if (duration == Duration.zero) return (end: start, renderEnd: null);
   final hasExclusions = excludesWeekends || excludedDates.isNotEmpty;
-  if (!hasExclusions || (unit != 'd' && unit != 'w')) {
+  if (!hasExclusions || !const {'d', 'w', 'M', 'y'}.contains(unit)) {
     return (end: rawEnd, renderEnd: null);
   }
 

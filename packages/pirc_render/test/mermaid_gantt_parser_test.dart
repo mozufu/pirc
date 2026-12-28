@@ -211,5 +211,45 @@ Task : 2024-03-01, 1d
         throwsFormatException,
       );
     });
+
+    DateTime endOf(String tasks) =>
+        parseNativeMermaidGantt('gantt\nsection A\n$tasks').tasks.first.end;
+
+    test('accepts lengths in every unit and until', () {
+      for (final (length, end) in [
+        ('500ms', DateTime.utc(2024, 1, 31, 0, 0, 0, 500)),
+        ('50s', DateTime.utc(2024, 1, 31, 0, 0, 50)),
+        ('1M', DateTime.utc(2024, 2, 29)),
+        ('1y', DateTime.utc(2025, 1, 31)),
+      ]) {
+        expect(endOf('A :a, 2024-01-31, $length'), end, reason: length);
+      }
+      expect(
+        endOf(
+          'A :a, 2024-01-01, until b c\nB :b, 2024-03-01, 1d\n'
+          'C :c, 2024-02-01, 1d',
+        ),
+        DateTime.utc(2024, 2, 1),
+      );
+      final after = parseNativeMermaidGantt(
+        'gantt\nsection A\nA :a, 2024-01-01, 1d\nB :after a, 1M\nC :1d',
+      );
+      expect(after.tasks.last.start, DateTime.utc(2024, 2, 2));
+    });
+
+    test('refuses a missing date, an unknown end and endless lengths', () {
+      for (final task in [
+        'A :a',
+        'A :2024-01-01',
+        'A :done, a, 3d',
+        'A :a, 2024-01-01, soon',
+        'A :a, 2024-01-01, until nowhere',
+        'A :a, 2024-01-01, until a',
+        'A :a, 2024-01-01, 100000y',
+        'A :a, 2024-01-01, 999999999999d',
+      ]) {
+        expect(() => endOf(task), throwsFormatException, reason: task);
+      }
+    });
   });
 }

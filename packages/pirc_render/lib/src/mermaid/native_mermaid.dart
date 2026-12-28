@@ -247,6 +247,10 @@ class NativeMermaid extends StatelessWidget {
         }
       } on FormatException catch (e) {
         error = 'Mermaid: ${e.message.split('\n').first}';
+      } catch (_) {
+        // A diagram the parser or layout fails on keeps its source in view.
+        figure = null;
+        error = 'Mermaid: ${tr("Content could not be rendered")}';
       }
     }
     return Container(
