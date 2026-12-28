@@ -1,6 +1,6 @@
 # 25 Files, Git and Tasks panels show the present state
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -102,3 +102,26 @@ every 3 s and all work stops.
 app shows it. The guide says to stop the old one.
 
 **Done when.** A test registers the same identity twice.
+
+## Comments
+
+1. Every listed change opens, also below the top of the repository and for files
+   deleted with their folder.
+2. A failed reload keeps the content, says from when it is and offers to try
+   again. The output of a running task follows while its page is open.
+3. Each case has its own sentence. A Node that predates this answers without the
+   new codes and gets the old sentence.
+4. Lines of a difference are built as they scroll into view.
+5. An SVG shows its picture, and its source on request.
+6. A picture that failed loads again on tap.
+7. Deleting a conversation removes later uploads only it used. Copies placed in
+   the project folder are kept.
+8. A folder that was a project can be added again, also outside the home folder;
+   the clean-up of a conversation ends when its project was removed.
+9. The Gateway keeps the first machine and refuses a second one with the reason,
+   which the app shows under Hosts. A first link that no longer answers within
+   20 s makes way. Two processes on one machine, and Nodes that report no machine
+   identity, replace each other as before.
+
+Owner checks: start a second Node with a connected Node's identity on another
+machine; break a picture link on Android and macOS and tap it.
