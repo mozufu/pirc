@@ -164,9 +164,13 @@ pub fn parse(raw: &[u8]) -> Result<Prefix, String> {
     })
 }
 pub fn read(parent: &File, name: &str) -> Result<Vec<u8>, String> {
+    read_identified(parent, name).map(|(bytes, _)| bytes)
+}
+/// The content with the identity of the file it came from, `None` for none.
+fn read_identified(parent: &File, name: &str) -> Result<(Vec<u8>, Option<(u64, u64)>), String> {
     let mut file = match open(parent, name, OFlag::O_RDONLY) {
         Ok(f) => f,
-        Err(e) if e.ends_with("ENOENT") => return Ok(Vec::new()),
+        Err(e) if e.ends_with("ENOENT") => return Ok((Vec::new(), None)),
         Err(e) => return Err(e),
     };
     let metadata = file.metadata().map_err(|_| "journal_metadata")?;
@@ -185,7 +189,7 @@ pub fn read(parent: &File, name: &str) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err("journal_capacity".into());
     }
-    Ok(bytes)
+    Ok((bytes, Some((metadata.dev(), metadata.ino()))))
 }
 pub struct Journal {
     parent: File,
@@ -368,26 +372,54 @@ impl Journal {
         }
         Ok(guard)
     }
+    /// The file to append to, if it is still the one that was `read`. A
+    /// program that ignores the lock may have replaced it since, and nothing
+    /// is known of what the replacement holds.
+    fn append_target(&self, read: Option<(u64, u64)>, access: OFlag) -> Result<File, String> {
+        let flags = access
+            | OFlag::O_APPEND
+            | match read {
+                Some(_) => OFlag::empty(),
+                None => OFlag::O_CREAT | OFlag::O_EXCL,
+            };
+        let file = match open(&self.parent, &self.name, flags) {
+            Err(e) if e.ends_with("ENOENT") || e.ends_with("EEXIST") => {
+                return Err("writer_identity_changed_reopen".into());
+            }
+            file => file?,
+        };
+        if read.is_some_and(|read| identity(&file).ok() != Some(read)) {
+            return Err("writer_identity_changed_reopen".into());
+        }
+        Ok(file)
+    }
+    /// Whether what was written to `file` is what the journal's name leads to.
+    fn still_named(&self, file: &File) -> Result<(), String> {
+        let named = open(&self.parent, &self.name, OFlag::O_RDONLY)
+            .and_then(|named| identity(&named))
+            .map_err(|_| "commit_outcome_unknown_reopen")?;
+        if identity(file).ok() != Some(named) {
+            return Err("commit_outcome_unknown_reopen".into());
+        }
+        Ok(())
+    }
     pub fn transaction<T>(
         &self,
         work: impl FnOnce(&[u8]) -> Result<(T, Vec<u8>), String>,
     ) -> Result<T, String> {
         let _guard = self.exclusive()?;
-        let raw = read(&self.parent, &self.name)?;
+        let (raw, read) = read_identified(&self.parent, &self.name)?;
         let (result, delta) = work(&raw)?;
         if !delta.is_empty() {
             if raw.len() + delta.len() > MAX_BYTES as usize {
                 return Err("journal_capacity".into());
             }
-            let mut file = open(
-                &self.parent,
-                &self.name,
-                OFlag::O_WRONLY | OFlag::O_APPEND | OFlag::O_CREAT,
-            )?;
+            let mut file = self.append_target(read, OFlag::O_WRONLY)?;
             file.write_all(&delta)
                 .and_then(|()| file.sync_all())
                 .map_err(|_| "commit_outcome_unknown_reopen")?;
             sync_dir(&self.parent).map_err(|_| "commit_outcome_unknown_reopen")?;
+            self.still_named(&file)?;
         } else if !raw.is_empty() {
             open(&self.parent, &self.name, OFlag::O_RDONLY)?
                 .sync_all()
@@ -418,16 +450,23 @@ impl Journal {
                     && holds_at(file, seen.stamp.length - seen.tail.len() as u64, &seen.tail)
             })
         });
-        let (mut hasher, length, mut tail, raw) = match unchanged {
-            Some(seen) => (seen.hasher, seen.stamp.length, seen.tail, None),
+        let (mut hasher, length, mut tail, raw, read) = match unchanged {
+            Some(seen) => (
+                seen.hasher,
+                seen.stamp.length,
+                seen.tail,
+                None,
+                Some(seen.stamp.identity),
+            ),
             None => {
-                let raw = read(&self.parent, &self.name)?;
+                let (raw, read) = read_identified(&self.parent, &self.name)?;
                 let tail = raw[raw.len().saturating_sub(TAIL)..].to_vec();
                 (
                     Sha256::new_with_prefix(&raw),
                     raw.len() as u64,
                     tail,
                     Some(raw),
+                    read,
                 )
             }
         };
@@ -444,11 +483,7 @@ impl Journal {
             return Err("journal_capacity".into());
         }
         check(raw.as_deref())?;
-        let mut file = open(
-            &self.parent,
-            &self.name,
-            OFlag::O_RDWR | OFlag::O_APPEND | OFlag::O_CREAT,
-        )?;
+        let mut file = self.append_target(read, OFlag::O_RDWR)?;
         file.write_all(delta)
             .and_then(|()| file.sync_all())
             .map_err(|_| "commit_outcome_unknown_reopen")?;
@@ -457,6 +492,7 @@ impl Journal {
         if !holds_at(&file, length, delta) {
             return Err("commit_outcome_unknown_reopen".into());
         }
+        self.still_named(&file)?;
         hasher.update(delta);
         let digest = format!("{:x}", hasher.clone().finalize());
         tail.extend_from_slice(delta);
@@ -541,6 +577,40 @@ mod tests {
             "writer_stale_reopen"
         );
         assert_eq!(std::fs::read(&p).unwrap(), b"[]\n");
+    }
+    #[test]
+    fn an_append_refuses_a_file_replaced_before_the_write() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.jsonl");
+        let replace = || {
+            std::fs::write(d.path().join("other"), b"unchecked\n").unwrap();
+            std::fs::rename(d.path().join("other"), &p).unwrap();
+        };
+        let j = Journal::at_path(&p, |_| Ok(())).unwrap();
+        let refused = |result: Result<(), String>| {
+            assert_eq!(result.unwrap_err(), "writer_identity_changed_reopen");
+            assert_eq!(std::fs::read(&p).unwrap(), b"unchecked\n");
+        };
+        // One that appeared where there was none.
+        refused(j.transaction(|_| {
+            replace();
+            Ok(((), b"{}\n".to_vec()))
+        }));
+        std::fs::write(&p, b"{}\n").unwrap();
+        refused(j.transaction(|_| {
+            replace();
+            Ok(((), b"{}\n".to_vec()))
+        }));
+        // Both when the whole file is read and when only its end is.
+        std::fs::write(&p, b"").unwrap();
+        let first = j.append_after(&digest(b""), b"{}\n", |_| Ok(())).unwrap();
+        refused(
+            j.append_after(&first, b"{}\n", |_| {
+                replace();
+                Ok(())
+            })
+            .map(drop),
+        );
     }
     #[test]
     fn transaction_cas_and_identity_checks() {
