@@ -49,7 +49,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('project-notes-remove-all')));
     await tester.pumpAndSettle();
     expect(gateway.sent('POST', '$projectPath/clear'), isEmpty);
-    await tester.tap(find.text('Remove all notes').last);
+    await tester.tap(find.text('Forget all notes').last);
     await tester.pumpAndSettle();
     expect(gateway.sent('POST', '$projectPath/clear'), hasLength(1));
   });
@@ -61,15 +61,7 @@ void main() {
       await tester.tap(find.byKey(ValueKey('project-notes-from-$from')));
       await tester.pumpAndSettle();
       expect(gateway.sent('POST', '$projectPath/restore'), isEmpty);
-      await tester.tap(
-        find
-            .text(
-              from == 'node'
-                  ? "Start from the Node's copy"
-                  : "Start from the Gateway's copy",
-            )
-            .last,
-      );
+      await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
       expect(_body(gateway, 'restore'), {'from': from});
     });

@@ -150,14 +150,15 @@ class _ProjectNotesPageState extends ConsumerState<ProjectNotesPage> {
   Future<void> _confirmed(
     String title,
     String message,
-    Future<void> Function(MemoryApi api) action,
-  ) async {
+    Future<void> Function(MemoryApi api) action, {
+    String? confirm,
+  }) async {
     final l10n = AppLocalizations.of(context);
     final sure = await showPircConfirmSheet(
       context,
       title: title,
       message: message,
-      confirmLabel: title,
+      confirmLabel: confirm ?? title,
       cancelLabel: l10n.cancel,
       danger: true,
     );
@@ -237,6 +238,7 @@ class _ProjectNotesPageState extends ConsumerState<ProjectNotesPage> {
                     loses,
                     (api) =>
                         api.restoreProject(widget.node, widget.ledger, from),
+                    confirm: l10n.projectNotesStart,
                   ),
                 ),
         );

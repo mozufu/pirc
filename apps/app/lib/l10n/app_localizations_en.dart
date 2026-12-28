@@ -2298,15 +2298,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get projectNotesGatewayCopy =>
-      'The Node is offline. These are the Gateway\'s copies; you can remove notes when the Node is back.';
+      'The Node is offline. These are the Gateway\'s copies; you can forget notes when the Node is back.';
 
   @override
   String get projectNotesNodeUpdate =>
-      'Update the Node to remove notes here. These are the Gateway\'s copies.';
+      'Update the Node to forget notes here. These are the Gateway\'s copies.';
 
   @override
   String get projectNotesNotStarted =>
-      'Notes can be removed once a conversation in this repository has run.';
+      'Notes can be forgotten once a conversation in this repository has run.';
 
   @override
   String get projectNotesRolledBack =>
@@ -2317,7 +2317,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get projectNotesFromNodeLoses =>
-      'Notes learned after the backup are lost. Notes you removed one by one stay removed. Notes you removed all at once after the backup come back.';
+      'Notes learned after the backup are lost. Notes you forgot one by one stay forgotten. Notes you forgot all at once after the backup come back.';
 
   @override
   String get projectNotesFromGateway => 'Start from the Gateway\'s copy';
@@ -2327,14 +2327,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'The link from each restored note to the messages it was learned from is lost, and so is anything on the Node that the Gateway no longer has.';
 
   @override
+  String get projectNotesStart => 'Start';
+
+  @override
   String get projectNotesReplaced => 'Replaced by a newer note';
 
   @override
-  String get projectNotesRemoveAll => 'Remove all notes';
+  String get projectNotesRemoveAll => 'Forget all notes';
 
   @override
   String get projectNotesRemoveAllMessage =>
-      'Every note of yours for this repository is removed. This cannot be undone.';
+      'Every note of yours for this repository is forgotten. This cannot be undone.';
 
   @override
   String projectNotesOmitted(int count) {

@@ -2191,13 +2191,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get projectNotesGatewayCopy =>
-      'Node 目前離線。這是 Gateway 上的副本，Node 上線後才能移除筆記。';
+      'Node 目前離線。這是 Gateway 上的副本，Node 上線後才能忘記筆記。';
 
   @override
-  String get projectNotesNodeUpdate => '更新 Node 後才能在這裡移除筆記。目前顯示 Gateway 上的副本。';
+  String get projectNotesNodeUpdate => '更新 Node 後才能在這裡忘記筆記。目前顯示 Gateway 上的副本。';
 
   @override
-  String get projectNotesNotStarted => '這個儲存庫的對話執行過之後，才能移除筆記。';
+  String get projectNotesNotStarted => '這個儲存庫的對話執行過之後，才能忘記筆記。';
 
   @override
   String get projectNotesRolledBack =>
@@ -2208,7 +2208,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get projectNotesFromNodeLoses =>
-      '備份之後學到的筆記會遺失。逐則移除的筆記維持移除。備份之後一次全部移除的筆記會回來。';
+      '備份之後學到的筆記會遺失。逐則忘記的筆記維持忘記。備份之後一次全部忘記的筆記會回來。';
 
   @override
   String get projectNotesFromGateway => '從 Gateway 的副本開始';
@@ -2218,13 +2218,16 @@ class AppLocalizationsZh extends AppLocalizations {
       '還原的筆記會失去與原始訊息的連結；Node 上有而 Gateway 已經沒有的內容也會遺失。';
 
   @override
+  String get projectNotesStart => '開始';
+
+  @override
   String get projectNotesReplaced => '已被較新的筆記取代';
 
   @override
-  String get projectNotesRemoveAll => '移除全部筆記';
+  String get projectNotesRemoveAll => '忘記全部筆記';
 
   @override
-  String get projectNotesRemoveAllMessage => '你在這個儲存庫的筆記會全部移除，無法復原。';
+  String get projectNotesRemoveAllMessage => '你在這個儲存庫的筆記會全部忘記，無法復原。';
 
   @override
   String projectNotesOmitted(int count) {

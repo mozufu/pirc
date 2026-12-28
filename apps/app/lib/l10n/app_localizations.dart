@@ -4031,19 +4031,19 @@ abstract class AppLocalizations {
   /// No description provided for @projectNotesGatewayCopy.
   ///
   /// In en, this message translates to:
-  /// **'The Node is offline. These are the Gateway\'s copies; you can remove notes when the Node is back.'**
+  /// **'The Node is offline. These are the Gateway\'s copies; you can forget notes when the Node is back.'**
   String get projectNotesGatewayCopy;
 
   /// No description provided for @projectNotesNodeUpdate.
   ///
   /// In en, this message translates to:
-  /// **'Update the Node to remove notes here. These are the Gateway\'s copies.'**
+  /// **'Update the Node to forget notes here. These are the Gateway\'s copies.'**
   String get projectNotesNodeUpdate;
 
   /// No description provided for @projectNotesNotStarted.
   ///
   /// In en, this message translates to:
-  /// **'Notes can be removed once a conversation in this repository has run.'**
+  /// **'Notes can be forgotten once a conversation in this repository has run.'**
   String get projectNotesNotStarted;
 
   /// No description provided for @projectNotesRolledBack.
@@ -4061,7 +4061,7 @@ abstract class AppLocalizations {
   /// No description provided for @projectNotesFromNodeLoses.
   ///
   /// In en, this message translates to:
-  /// **'Notes learned after the backup are lost. Notes you removed one by one stay removed. Notes you removed all at once after the backup come back.'**
+  /// **'Notes learned after the backup are lost. Notes you forgot one by one stay forgotten. Notes you forgot all at once after the backup come back.'**
   String get projectNotesFromNodeLoses;
 
   /// No description provided for @projectNotesFromGateway.
@@ -4076,6 +4076,12 @@ abstract class AppLocalizations {
   /// **'The link from each restored note to the messages it was learned from is lost, and so is anything on the Node that the Gateway no longer has.'**
   String get projectNotesFromGatewayLoses;
 
+  /// No description provided for @projectNotesStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get projectNotesStart;
+
   /// No description provided for @projectNotesReplaced.
   ///
   /// In en, this message translates to:
@@ -4085,13 +4091,13 @@ abstract class AppLocalizations {
   /// No description provided for @projectNotesRemoveAll.
   ///
   /// In en, this message translates to:
-  /// **'Remove all notes'**
+  /// **'Forget all notes'**
   String get projectNotesRemoveAll;
 
   /// No description provided for @projectNotesRemoveAllMessage.
   ///
   /// In en, this message translates to:
-  /// **'Every note of yours for this repository is removed. This cannot be undone.'**
+  /// **'Every note of yours for this repository is forgotten. This cannot be undone.'**
   String get projectNotesRemoveAllMessage;
 
   /// No description provided for @projectNotesOmitted.
