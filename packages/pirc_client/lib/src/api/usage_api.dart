@@ -158,8 +158,9 @@ class UsageApi {
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
-  /// The days [from] to [to], both included (1 to 400 days). [tz] is an
-  /// IANA zone; without it the Gateway uses its own.
+  /// The days [from] to [to], both included (1 to 400 days). [tz] is an IANA
+  /// zone or, where the Gateway takes it, an offset (`+08:00`); without it the
+  /// Gateway uses its own zone.
   Future<UsageReport> usage({
     required DateTime from,
     required DateTime to,

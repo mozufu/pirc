@@ -1694,7 +1694,7 @@ async fn a_request_keeps_the_price_it_began_with() {
     let remove = async {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         let mut models = (*app.backends.merged()).clone();
-        models.providers.remove("work-anthropic");
+        models.providers.shift_remove("work-anthropic");
         app.backends.set_baseline(models);
     };
     tokio::join!(run, remove);
@@ -1763,4 +1763,39 @@ async fn a_pots_requests_are_recorded_under_the_chain_they_belong_to() {
         .unwrap();
     assert_eq!(rows, 1);
     assert!(cost > 0);
+}
+
+#[test]
+fn a_devices_today_is_the_day_at_its_own_offset() {
+    let (app, _dir) = app();
+    session(&app, "remote");
+    let message = answer(10, 5);
+    record(
+        &app,
+        "node",
+        "remote",
+        &inference("work-anthropic", "claude-fable-5", Some(100)),
+        &message,
+    );
+    let db = app.db.lock();
+    // 20:00 on 10 March where the Gateway is.
+    let at = chrono::DateTime::parse_from_rfc3339("2026-03-10T20:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    db.execute("UPDATE usage_events SET at=?1", [at]).unwrap();
+    let requests = |zone: &str, day: &str| {
+        let day = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap();
+        let days = api::days_in(zone, day, day).unwrap();
+        api::report(&db, "alice", &days).unwrap()["total"]["requests"].clone()
+    };
+    // A device a day ahead, and one that is still in the morning.
+    assert_eq!(requests("+14:00", "2026-03-11"), 1);
+    assert_eq!(requests("+14:00", "2026-03-10"), 0);
+    assert_eq!(requests("-12:00", "2026-03-10"), 1);
+    assert_eq!(requests("-12:00", "2026-03-11"), 0);
+    assert_eq!(requests("Asia/Taipei", "2026-03-11"), 1);
+    for bad in ["+25:00", "Mars/Base", ""] {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+        assert!(api::days_in(bad, day, day).is_err(), "{bad}");
+    }
 }

@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../calendar/calendar_data.dart' show zoneOffset;
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
 
@@ -39,6 +41,18 @@ DateTime weekStart(DateTime day) =>
   );
 }
 
+/// The device's offset, so that the days shown are the device's own. Null on a
+/// Gateway that takes only zone names, which then uses its own zone.
+String? _deviceZone(Ref ref) =>
+    ref.watch(
+      connectionProvider.select(
+        (state) =>
+            state.connection?.capabilities.supportsUsageZoneOffset ?? false,
+      ),
+    )
+    ? zoneOffset(ref.watch(clockProvider)())
+    : null;
+
 /// The owner's usage over the shown range of [weeks] weeks. No usage hint
 /// exists; it is read when the page opens.
 final usageRangeProvider = FutureProvider.autoDispose.family<UsageReport, int>((
@@ -46,7 +60,9 @@ final usageRangeProvider = FutureProvider.autoDispose.family<UsageReport, int>((
   weeks,
 ) {
   final range = usageRange(ref.watch(clockProvider)(), weeks);
-  return UsageApi(requireApi(ref)).usage(from: range.from, to: range.to);
+  return UsageApi(
+    requireApi(ref),
+  ).usage(from: range.from, to: range.to, tz: _deviceZone(ref));
 });
 
 /// The owner's usage from the 1st of this month to today: the money spent
@@ -56,7 +72,7 @@ final usageMonthProvider = FutureProvider.autoDispose<UsageReport>((ref) {
   final now = ref.watch(clockProvider)();
   return UsageApi(
     requireApi(ref),
-  ).usage(from: DateTime(now.year, now.month), to: now);
+  ).usage(from: DateTime(now.year, now.month), to: now, tz: _deviceZone(ref));
 });
 
 /// A large count in three significant digits: en `1.24B`, `108M`, `4.1K`;

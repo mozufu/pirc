@@ -4,7 +4,7 @@
 //! unless a client chooses to show the estimate.
 
 use axum::extract::{Extension, Query, State};
-use chrono::{Duration, NaiveDate, TimeZone};
+use chrono::{Duration, FixedOffset, NaiveDate, TimeZone};
 use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -29,7 +29,7 @@ fn invalid(message: &str) -> ApiError {
 }
 
 /// Each local day in `from..=to` as `(date, start_ms, end_ms)` in `zone`.
-fn day_bounds(from: NaiveDate, to: NaiveDate, zone: chrono_tz::Tz) -> Vec<(String, i64, i64)> {
+fn day_bounds<Z: TimeZone>(from: NaiveDate, to: NaiveDate, zone: Z) -> Vec<(String, i64, i64)> {
     let start_of = |day: NaiveDate| {
         let midnight = day.and_hms_opt(0, 0, 0).expect("midnight exists");
         // A zone that skips midnight starts the day at the first valid instant.
@@ -75,9 +75,25 @@ fn sums(row: &rusqlite::Row, at: usize) -> rusqlite::Result<Value> {
     }))
 }
 
+/// The days `from..=to` in the zone named: an IANA name, which follows daylight
+/// saving, or the fixed offset a device reports.
+pub(super) fn days_in(
+    zone: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> ApiResult<Vec<(String, i64, i64)>> {
+    if let Ok(zone) = zone.parse::<chrono_tz::Tz>() {
+        Ok(day_bounds(from, to, zone))
+    } else if let Ok(offset) = zone.parse::<FixedOffset>() {
+        Ok(day_bounds(from, to, offset))
+    } else {
+        Err(invalid("Unknown time zone"))
+    }
+}
+
 #[cfg(test)]
 pub fn day_bounds_for_tests(from: NaiveDate, to: NaiveDate, zone: &str) -> Vec<(String, i64, i64)> {
-    day_bounds(from, to, zone.parse().unwrap())
+    day_bounds(from, to, zone.parse::<chrono_tz::Tz>().unwrap())
 }
 
 pub fn report(
@@ -186,10 +202,7 @@ pub async fn get(
         return Err(invalid("The range must be 1 to 400 days, from before to"));
     }
     let zone_name = range.tz.unwrap_or_else(|| app.config.timezone.clone());
-    let zone: chrono_tz::Tz = zone_name
-        .parse()
-        .map_err(|_| invalid("Unknown time zone"))?;
-    let days = day_bounds(from, to, zone);
+    let days = days_in(&zone_name, from, to)?;
     let mut out = report(&app.db.lock(), &identity.user, &days)?;
     out["timezone"] = json!(zone_name);
     Ok(axum::Json(out))

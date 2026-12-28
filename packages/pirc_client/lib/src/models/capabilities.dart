@@ -259,6 +259,17 @@ class Capabilities {
     return providerModelPrices.usable && version != null && version >= 1;
   }
 
+  Feature get usageZoneOffset =>
+      features['usageZoneOffset'] ?? const Feature();
+
+  /// Whether usage is asked for in a fixed offset
+  /// (`features.usageZoneOffset` version 1 or later). A missing, below 1 or
+  /// malformed version counts as no.
+  bool get supportsUsageZoneOffset {
+    final version = usageZoneOffset.version;
+    return usageZoneOffset.usable && version != null && version >= 1;
+  }
+
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 

@@ -170,10 +170,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
-            // Version 1: `POST` and `PUT` of a provider and the model list
-            // request take `noEndEvent`, for a server whose streams never
-            // send their end event; the provider's entry of
-            // `GET /api/providers` says it.
+            // Version 1: `GET /api/usage` takes a fixed offset (`+08:00`) as
+            // `tz`, beside an IANA zone name.
+            "usageZoneOffset": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: `POST` and `PUT` of a provider take a `cost`
             // (input, output, cacheRead, cacheWrite in US dollars per million
             // tokens, or `null`) on each model, and `GET /api/providers`
@@ -183,6 +186,10 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `POST` and `PUT` of a provider and the model list
+            // request take `noEndEvent`, for a server whose streams never
+            // send their end event; the provider's entry of
+            // `GET /api/providers` says it.
             "providerNoEndEvent": {
                 "supported": true,
                 "enabled": true,

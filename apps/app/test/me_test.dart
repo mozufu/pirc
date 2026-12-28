@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/chat/pot_draft.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -22,8 +23,9 @@ Future<(FakeGateway, ProviderContainer)> _pump(
   String location = '/me',
   double width = 375,
   double height = 1800,
+  FakeGateway? base,
 }) async {
-  final gateway = fixture.install();
+  final gateway = fixture.install(base);
   final container = await pumpApp(
     tester,
     gateway: gateway,
@@ -59,6 +61,19 @@ FilledButton _save(WidgetTester tester) =>
     tester.widget<FilledButton>(find.byKey(const ValueKey('me-edit-save')));
 
 void main() {
+  appTest('usage is asked for in the offset of this device', (tester) async {
+    final (gateway, _) = await _pump(
+      tester,
+      MeFixture(),
+      base: FakeGateway(capabilities: capabilitiesJson(usageZoneOffset: true)),
+    );
+    final reads = gateway.sent('GET', '/api/usage');
+    expect(reads, isNotEmpty);
+    for (final read in reads) {
+      expect(read.query['tz'], zoneOffset(fixedNow));
+    }
+  });
+
   appTest('the six numbers come from the shown range and this month', (
     tester,
   ) async {

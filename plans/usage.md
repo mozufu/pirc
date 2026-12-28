@@ -81,7 +81,8 @@ Used by pots (and later any capped actor):
 
 `GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD[&tz=Area/City]` (implemented in
 `crates/pirc-gateway/src/usage/api.rs`) returns the signed-in owner's usage for 1 to
-400 local days (default zone: the Gateway's): per day, per model (with how it was
+400 local days (`tz` is an IANA name or an offset such as `+08:00`, which the app
+sends for the device it runs on; default zone: the Gateway's): per day, per model (with how it was
 paid), per actor and per purpose, totals, the streak of consecutive active days
 ending on the last day, and the pricing revision. The usage page builds the
 overview numbers, the heatmap (one request covering 18–40 weeks), the 12-week
