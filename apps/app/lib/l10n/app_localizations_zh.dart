@@ -2025,7 +2025,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersSignInWaiting => '等待登入完成';
 
   @override
-  String get providersSignInExpired => '登入已逾時。請關閉後重新登入。';
+  String get providersSignInExpired => '登入已逾時。請重新開始。';
+
+  @override
+  String get providersSignInGone => '這次登入已經不存在，例如 Gateway 重新啟動過。請重新開始。';
+
+  @override
+  String get providersSignInCancelled => '這次登入已取消，可能是被較新的登入取代。要繼續的話請重新開始。';
+
+  @override
+  String get providersSignInAccessEnded =>
+      '瀏覽器核准的存取權已經結束，這次登入因此停止。請先請求存取，再重新登入。';
+
+  @override
+  String get providersSignInUnreachable => '連不上 Gateway，正在重試。';
+
+  @override
+  String get providersSignInStartAgain => '重新開始';
 
   @override
   String get providersSignInFailed => '登入沒有成功。';

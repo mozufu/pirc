@@ -308,12 +308,7 @@ void main() {
     });
 
     for (final (name, status, error, words) in [
-      (
-        'an expiry',
-        'expired',
-        null,
-        'The sign-in expired. Close this and sign in again.',
-      ),
+      ('an expiry', 'expired', null, 'The sign-in expired. Start it again.'),
       (
         'a failure',
         'failed',
@@ -324,8 +319,8 @@ void main() {
         'an end without a reason',
         'cancelled',
         null,
-        'The sign-in did not '
-            'succeed.',
+        'This sign-in was cancelled. A newer one may have replaced it. Start '
+            'it again to go on.',
       ),
     ]) {
       appTest('says why after $name', (tester) async {

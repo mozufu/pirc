@@ -2122,8 +2122,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersSignInWaiting => 'Waiting for the sign-in';
 
   @override
-  String get providersSignInExpired =>
-      'The sign-in expired. Close this and sign in again.';
+  String get providersSignInExpired => 'The sign-in expired. Start it again.';
+
+  @override
+  String get providersSignInGone =>
+      'This sign-in no longer exists, for example because the Gateway restarted. Start it again.';
+
+  @override
+  String get providersSignInCancelled =>
+      'This sign-in was cancelled. A newer one may have replaced it. Start it again to go on.';
+
+  @override
+  String get providersSignInAccessEnded =>
+      'The access from the browser ended, so this sign-in stopped. Ask for access, then sign in again.';
+
+  @override
+  String get providersSignInUnreachable =>
+      'The Gateway can\'t be reached. Trying again.';
+
+  @override
+  String get providersSignInStartAgain => 'Start again';
 
   @override
   String get providersSignInFailed => 'The sign-in did not succeed.';

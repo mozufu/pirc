@@ -3737,8 +3737,38 @@ abstract class AppLocalizations {
   /// No description provided for @providersSignInExpired.
   ///
   /// In en, this message translates to:
-  /// **'The sign-in expired. Close this and sign in again.'**
+  /// **'The sign-in expired. Start it again.'**
   String get providersSignInExpired;
+
+  /// No description provided for @providersSignInGone.
+  ///
+  /// In en, this message translates to:
+  /// **'This sign-in no longer exists, for example because the Gateway restarted. Start it again.'**
+  String get providersSignInGone;
+
+  /// No description provided for @providersSignInCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'This sign-in was cancelled. A newer one may have replaced it. Start it again to go on.'**
+  String get providersSignInCancelled;
+
+  /// No description provided for @providersSignInAccessEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'The access from the browser ended, so this sign-in stopped. Ask for access, then sign in again.'**
+  String get providersSignInAccessEnded;
+
+  /// No description provided for @providersSignInUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway can\'t be reached. Trying again.'**
+  String get providersSignInUnreachable;
+
+  /// No description provided for @providersSignInStartAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Start again'**
+  String get providersSignInStartAgain;
 
   /// No description provided for @providersSignInFailed.
   ///

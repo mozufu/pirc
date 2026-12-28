@@ -12,10 +12,12 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
 import '../connection/storage.dart';
+import 'management_access.dart';
 
 /// A provider account sign-in: open the address, answer the prompts, and
 /// wait until it succeeds, fails or expires. Closing it while it waits cancels
-/// the sign-in.
+/// the sign-in. It also ends when the Gateway no longer has the sign-in or
+/// the access to it is gone.
 class SignInDialog extends ConsumerStatefulWidget {
   const SignInDialog({
     super.key,
@@ -42,10 +44,27 @@ class SignInDialog extends ConsumerStatefulWidget {
   ConsumerState<SignInDialog> createState() => _SignInDialogState();
 }
 
+/// Why the dialog gave up on a sign-in the Gateway never ended for it.
+enum _Lost {
+  /// The Gateway does not know it any more.
+  gone,
+
+  /// The management access it needs ended.
+  access,
+}
+
 class _SignInDialogState extends ConsumerState<SignInDialog> {
   Map<String, Object?>? _session;
   Timer? _poll;
   ShownError? _error;
+
+  /// The prompt [_error] is about; null for another failure.
+  String? _errorPrompt;
+
+  _Lost? _lost;
+
+  /// The last read did not reach the Gateway.
+  bool _unreachable = false;
 
   /// What is typed to each prompt, by its ID.
   final _answers = <String, TextEditingController>{};
@@ -53,14 +72,34 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
   bool _otherAccount = false;
   bool _starting = false;
 
-  // Held, so that the sign-in can be cancelled as the dialog is disposed.
-  late final ProvidersApi _api = ProvidersApi(ref.read(apiProvider)!);
-  bool get _pending => _session?['status'] == 'pending';
+  /// Numbers what was asked, in the order it was sent, and the newest one
+  /// whose answer was taken: an older answer that arrives later is dropped.
+  int _asked = 0;
+  int _taken = 0;
+
+  /// Held, so that the sign-in can be cancelled as the dialog is disposed.
+  ProvidersApi? _held;
+
+  /// The API of the current connection; a reconnection replaces it.
+  ProvidersApi get _api {
+    final current = ref.read(apiProvider);
+    if (current != null) _held = ProvidersApi(current);
+    return _held!;
+  }
+
+  bool get _pending => _lost == null && _session?['status'] == 'pending';
 
   Future<void> _start() async {
+    _poll?.cancel();
     setState(() {
       _starting = true;
+      _session = null;
+      _lost = null;
+      _unreachable = false;
       _error = null;
+      for (final field in _answers.values) {
+        field.clear();
+      }
     });
     final api = _api;
     try {
@@ -74,34 +113,89 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
         api.cancelSignIn('${session['id']}').ignore();
         return;
       }
-      setState(() {
-        _starting = false;
-        _session = session;
-      });
-      _poll = Timer.periodic(const Duration(seconds: 1), (_) async {
-        try {
-          final next = await api.signInStatus('${_session!['id']}');
-          if (!mounted) return;
-          _show(next);
-        } on PircException {
-          // Try again on the next tick.
-        }
-      });
+      setState(() => _starting = false);
+      // The access may have ended while this was asked.
+      if (_lost != null) return;
+      setState(() => _session = session);
+      _poll = Timer.periodic(const Duration(seconds: 1), (_) => _look());
+      _afterAnswer();
     } on PircException catch (error) {
       if (!mounted) return;
-      _starting = false;
+      setState(() => _starting = false);
       _fail(error);
     }
   }
 
+  Future<void> _look() async {
+    if (!_pending) return;
+    final id = '${_session!['id']}';
+    final asked = ++_asked;
+    try {
+      _show(await _api.signInStatus(id), asked);
+    } on PircException catch (error) {
+      if (!mounted || !_pending || asked < _taken) return;
+      if (_over(error)) return;
+      setState(() => _unreachable = true);
+    }
+  }
+
+  /// Ends the dialog's sign-in when [error] says that it is over.
+  bool _over(PircException error) {
+    if (ref.read(connectionProvider.notifier).report(error)) {
+      _poll?.cancel();
+      Navigator.pop(context);
+      return true;
+    }
+    final lost = switch (error) {
+      ApiError(status: 404) => _Lost.gone,
+      ApiError(status: 403) when !ref.read(isWebProvider) => _Lost.access,
+      _ => null,
+    };
+    if (lost == null) return false;
+    _lose(lost);
+    return true;
+  }
+
+  void _lose(_Lost lost) {
+    _poll?.cancel();
+    setState(() {
+      _lost = lost;
+      _error = null;
+      _unreachable = false;
+    });
+  }
+
+  /// Takes an answer to the question numbered [asked], unless a newer one was
+  /// already taken or the sign-in ended.
+  void _show(Map<String, Object?> session, int asked) {
+    if (!mounted ||
+        !_pending ||
+        asked < _taken ||
+        session['id'] != _session!['id']) {
+      return;
+    }
+    _taken = asked;
+    setState(() {
+      _session = session;
+      _unreachable = false;
+      // A complaint about an answer goes with its question.
+      final prompts = (session['prompts'] as List? ?? const []).cast<Map>();
+      if (session['status'] != 'pending' ||
+          (_errorPrompt != null &&
+              !prompts.any((p) => '${p['id']}' == _errorPrompt))) {
+        _error = null;
+      }
+    });
+    _afterAnswer();
+  }
+
   /// The first ChatGPT sign-in on this device closes the dialog with `true`:
   /// the page then explains the use of the plan, which says it worked.
-  void _show(Map<String, Object?> session) {
-    setState(() => _session = session);
+  void _afterAnswer() {
     if (_pending) return;
     _poll?.cancel();
     if (widget.chatGpt &&
-        session['status'] == 'succeeded' &&
+        _session?['status'] == 'succeeded' &&
         ref
                 .read(sharedPreferencesProvider)
                 .getBool(PrefKeys.chatGptPlanExplained) !=
@@ -110,34 +204,33 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
     }
   }
 
-  void _fail(PircException error) {
-    if (ref.read(connectionProvider.notifier).report(error)) {
-      Navigator.pop(context);
-      return;
-    }
-    setState(() => _error = ShownError.of(error));
+  void _fail(PircException error, {String? prompt}) {
+    if (_over(error)) return;
+    setState(() {
+      _error = ShownError.of(error);
+      _errorPrompt = prompt;
+    });
   }
 
   Future<void> _answer(String promptId, TextEditingController field) async {
+    if (!_pending) return;
+    final id = '${_session!['id']}';
+    final asked = ++_asked;
     try {
-      final next = await _api.answerSignIn(
-        '${_session!['id']}',
-        promptId,
-        field.text,
-      );
+      final next = await _api.answerSignIn(id, promptId, field.text);
       if (!mounted) return;
       field.clear();
-      _error = null;
-      _show(next);
+      setState(() => _error = null);
+      _show(next, asked);
     } on PircException catch (error) {
-      if (mounted) _fail(error);
+      if (mounted && _pending) _fail(error, prompt: promptId);
     }
   }
 
   @override
   void dispose() {
     _poll?.cancel();
-    if (_pending) _api.cancelSignIn('${_session!['id']}').ignore();
+    if (_pending) _held?.cancelSignIn('${_session!['id']}').ignore();
     for (final field in _answers.values) {
       field.dispose();
     }
@@ -197,24 +290,51 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final session = _session;
-    final auth = session?['auth'] as Map?;
+    // Unpaired or signed out: nothing is left to ask.
+    ref.listen(connectionProvider.select((s) => s.phase), (_, phase) {
+      if (phase == ConnectionPhase.unpaired ||
+          phase == ConnectionPhase.signedOut ||
+          phase == ConnectionPhase.upgradeRequired) {
+        _poll?.cancel();
+        Navigator.pop(context);
+      }
+    });
+    ref.listen(managementAccessProvider, (_, access) {
+      final done = _session != null && !_pending;
+      if (!access.covers('providers') && !done) _lose(_Lost.access);
+    });
+    final lost = _lost;
+    // A sign-in the dialog gave up on shows none of its address or prompts.
+    final session = lost == null ? _session : null;
+    final auth = _pending ? (session?['auth'] as Map?) : null;
     final url = auth?['url'];
     final code = auth?['userCode'];
     final prompts = (session?['prompts'] as List? ?? const []).cast<Map>();
     final status = session?['status'];
+    final unsuccessful =
+        lost == _Lost.gone ||
+        (session != null && !_pending && status != 'succeeded');
+    final fresh = session == null && lost == null;
     return PircFormDialog(
       key: const ValueKey('sign-in'),
       // Short, beside the wider "Continue with ChatGPT" on a phone.
       title: widget.chatGpt ? 'ChatGPT' : l10n.providersSignInTo(widget.name),
-      cancelLabel: session == null || _pending ? l10n.cancel : l10n.done,
-      saveLabel: session != null
+      cancelLabel: fresh || _pending ? l10n.cancel : l10n.done,
+      saveLabel: lost == _Lost.access
+          ? l10n.accessAsk
+          : unsuccessful
+          ? l10n.providersSignInStartAgain
+          : session != null
           ? null
           : widget.chatGpt
           ? l10n.providersContinueChatGpt
           : l10n.providersSignIn,
       onCancel: () => Navigator.pop(context),
-      onSave: _starting || (widget.consent && !_agreed) ? null : _start,
+      onSave: lost == _Lost.access
+          ? _askAccess
+          : _starting || (widget.consent && !_agreed)
+          ? null
+          : _start,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -226,7 +346,20 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
               text: _error!.text,
               reference: requestReference(context, _error!.requestId),
             ),
-          if (session == null) ...[
+          if (lost != null)
+            PircInlineNotice(
+              key: const ValueKey('sign-in-lost'),
+              text: lost == _Lost.gone
+                  ? l10n.providersSignInGone
+                  : l10n.providersSignInAccessEnded,
+            ),
+          if (_unreachable && _pending)
+            PircInlineNotice(
+              key: const ValueKey('sign-in-unreachable'),
+              tone: PircInlineNoticeTone.warning,
+              text: l10n.providersSignInUnreachable,
+            ),
+          if (fresh) ...[
             if (widget.consent)
               PircOptionRow(
                 key: const ValueKey('sign-in-consent'),
@@ -289,11 +422,21 @@ class _SignInDialogState extends ConsumerState<SignInDialog> {
                 text: l10n.providersSignedIn,
               ),
               'expired' => PircInlineNotice(text: l10n.providersSignInExpired),
+              'cancelled' => PircInlineNotice(
+                text: l10n.providersSignInCancelled,
+              ),
               _ => PircInlineNotice(text: _failureText(l10n, session)),
             },
         ],
       ),
     );
+  }
+
+  /// Closes the dialog and asks for the access again: the page behind shows
+  /// the address to approve it at.
+  void _askAccess() {
+    ref.read(managementAccessProvider.notifier).request(const ['providers']);
+    Navigator.pop(context);
   }
 
   /// Why the sign-in failed, in the app's language where the Gateway names
