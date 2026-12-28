@@ -395,10 +395,49 @@ Widget nativeHeldMarkdownImage(Uri uri, String? title, String? alt) {
   return NativeRemoteContentGate(
     source: uri.toString(),
     alt: alt,
-    builder: (_) => Image(
-      image: publicNetworkImage(uri.toString()),
-      semanticLabel: alt,
-      errorBuilder: (_, _, _) => Text(alt ?? ''),
-    ),
+    builder: (_) => NativeRemoteImage(uri.toString(), alt: alt),
   );
+}
+
+/// A remote picture. One that failed to load says so, and a tap loads it
+/// again.
+class NativeRemoteImage extends StatefulWidget {
+  const NativeRemoteImage(this.url, {super.key, this.scale = 1, this.alt});
+
+  final String url;
+  final double scale;
+  final String? alt;
+
+  @override
+  State<NativeRemoteImage> createState() => _NativeRemoteImageState();
+}
+
+class _NativeRemoteImageState extends State<NativeRemoteImage> {
+  int _attempt = 0;
+
+  Future<void> _retry(ImageProvider<Object> image) async {
+    await image.evict();
+    if (mounted) setState(() => _attempt++);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = publicNetworkImage(widget.url, scale: widget.scale);
+    final alt = widget.alt ?? '';
+    return Image(
+      key: ValueKey((widget.url, _attempt)),
+      image: image,
+      semanticLabel: widget.alt,
+      errorBuilder: (context, _, _) => InkWell(
+        onTap: () => _retry(image),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            [if (alt.isNotEmpty) alt, tr("Tap to try again")].join(' · '),
+            style: TextStyle(color: Theme.of(context).colorScheme.primary),
+          ),
+        ),
+      ),
+    );
+  }
 }

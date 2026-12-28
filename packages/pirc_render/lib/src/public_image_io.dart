@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -46,11 +47,17 @@ class PublicNetworkImage extends ImageProvider<PublicNetworkImage> {
     PublicNetworkImage key,
     ImageDecoderCallback decode,
   ) async {
-    final uri = Uri.tryParse(key.url);
-    if (uri == null) throw const PublicImageRefused('not an address');
-    final bytes = await PublicImageFetcher.shared.fetch(uri);
-    if (bytes.isEmpty) throw const PublicImageRefused('an empty image');
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    try {
+      final uri = Uri.tryParse(key.url);
+      if (uri == null) throw const PublicImageRefused('not an address');
+      final bytes = await PublicImageFetcher.shared.fetch(uri);
+      if (bytes.isEmpty) throw const PublicImageRefused('an empty image');
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (_) {
+      // As NetworkImage: a failure is not kept, the next use loads again.
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    }
   }
 
   @override
