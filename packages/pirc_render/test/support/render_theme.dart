@@ -33,6 +33,7 @@ ThemeData renderTestTheme([Brightness brightness = Brightness.light]) {
     ])
       'web.hl-$group',
     'web.line',
+    'web.line-dark',
     'web.muted',
   ];
   return ThemeData(

@@ -784,7 +784,6 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           documentStart: false,
           documentEnd: false,
           reportParse: false,
-          codePreviewReady: false,
         );
       } else {
         child = _body(
@@ -798,7 +797,6 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           documentStart: false,
           documentEnd: false,
           reportParse: false,
-          codePreviewReady: false,
         );
       }
     } else {
@@ -813,7 +811,6 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
         documentStart: false,
         documentEnd: false,
         reportParse: false,
-        codePreviewReady: isFirst,
       );
       if (isFirst) {
         final lineHeight = _blockLineHeight(context, block);
@@ -1165,7 +1162,6 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     bool documentEnd = true,
     bool reportParse = true,
     double? codePreviewMaxHeight,
-    bool codePreviewReady = true,
   }) {
     final colors = Theme.of(context).extension<RenderColors>()!;
     final phone = MediaQuery.sizeOf(context).width <= 650;
@@ -1207,7 +1203,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           lineHeight: height,
         ),
         'pirc-code': _CodeBuilder(
-          ready: codePreviewReady && !streaming,
+          ready: !streaming,
           fontSize: size,
           lineHeight: height,
           maxHeight: codePreviewMaxHeight,
