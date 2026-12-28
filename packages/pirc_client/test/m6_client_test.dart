@@ -258,7 +258,7 @@ void main() {
       var status = 403;
       var code = 'forbidden';
       final transport = FakeTransport(
-        config: TransportConfig(
+        givenConfig: TransportConfig(
           baseUri: _base,
           managementGrant: () => 'grant-1',
           managementGrantRefused: (grant, id) => refused.add('$grant $id'),
