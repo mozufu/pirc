@@ -168,6 +168,16 @@ fn read_source(row: &SessionRow) -> ApiResult<(std::sync::Arc<Vec<SessionEntry>>
 fn source_available(db: &impl Store, row: &SessionRow, owner: &str) -> ApiResult<bool> {
     Ok(row.owner_user.as_deref() == Some(owner) && db.session_deletion(&row.id)?.is_none())
 }
+/// A conversation whose agent never started (a first message stopped before
+/// it): it has no log and can have taught nothing. A log missing after a
+/// start is damage, and stays an error.
+fn never_ran(row: &SessionRow) -> bool {
+    row.pi_session_id.is_none()
+        && std::fs::symlink_metadata(
+            Path::new(&row.private_session_path).join(session_store::SESSION_FILE),
+        )
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
 fn rows(node: &Node, s: &Scope) -> ApiResult<Vec<SessionRow>> {
     let workspaces: Vec<_> = node
         .db
@@ -195,6 +205,7 @@ fn rows(node: &Node, s: &Scope) -> ApiResult<Vec<SessionRow>> {
             let db = node.db.lock();
             db.workspace_sessions(&w.id)?
                 .into_iter()
+                .filter(|row| !never_ran(row))
                 .filter_map(|row| match source_available(&*db, &row, &s.owner) {
                     Ok(true) => Some(Ok(row)),
                     Ok(false) => None,

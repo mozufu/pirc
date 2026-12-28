@@ -2023,3 +2023,88 @@ async fn a_pot_work_whose_every_retirement_is_dropped_still_moves_on() {
     );
     f.node.close().await;
 }
+
+/// What the agent does after every settled message (`sync_inner`), with a model that finds
+/// nothing worth a note: how many interactions were processed.
+fn learn(f: &Fixture) -> Result<usize, String> {
+    let mut learned = 0;
+    while !execute(&f.view(), "workspace.next", &json!({}))
+        .map_err(|e| e.code.into_owned())?
+        .is_null()
+    {
+        f.commit(true);
+        learned += 1;
+    }
+    Ok(learned)
+}
+
+/// A repository with one note gets a second session, and the first session goes on.
+/// Returns what an agent is shown and how many interactions are processed.
+async fn beside_a_peer(started: bool) -> (Result<usize, String>, Result<usize, String>) {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let peer = f._dir.path().join("peer");
+    std::fs::create_dir(&peer).unwrap();
+    if started {
+        SessionStore::open(peer.clone(), "/").unwrap();
+    }
+    f.node
+        .db
+        .lock()
+        .create_session("repo", peer.to_str().unwrap(), "alice")
+        .unwrap();
+    f.turn("Tests run offline");
+    let shown = execute(&f.view(), "workspace.context", &json!({}))
+        .map(|v| v["items"].as_array().unwrap().len())
+        .map_err(|e| e.code.into_owned());
+    let learned = learn(&f);
+    f.node.close().await;
+    (shown, learned)
+}
+/// The control of the test below.
+#[tokio::test]
+async fn learning_goes_on_beside_a_session_that_started() {
+    assert_eq!(beside_a_peer(true).await, (Ok(1), Ok(1)));
+}
+/// A first message stopped before its agent starts leaves a session with an empty
+/// directory (`session_creation::initialize` makes the directory, the agent makes the log).
+#[tokio::test]
+async fn learning_goes_on_beside_a_session_that_never_started() {
+    assert_eq!(
+        beside_a_peer(false).await,
+        (Ok(1), Ok(1)),
+        "UNSTARTED-SESSION-STOPS-MEMORY: (notes shown, interactions processed)"
+    );
+}
+
+/// A control for a fix of the test above: the node knows that this session's agent ran, so
+/// a log that is gone is damage and not a session that never started.
+#[tokio::test]
+async fn a_log_that_went_missing_after_a_start_is_still_an_error() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    let peer = f._dir.path().join("peer");
+    SessionStore::open(peer.clone(), "/").unwrap();
+    let row = f
+        .node
+        .db
+        .lock()
+        .create_session("repo", peer.to_str().unwrap(), "alice")
+        .unwrap();
+    let agent = f.view().source_id(&row).unwrap();
+    f.node
+        .db
+        .lock()
+        .set_pi_session(&row.id, Some(&agent))
+        .unwrap();
+    assert!(execute(&f.view(), "workspace.context", &json!({})).is_ok());
+    std::fs::remove_file(peer.join(session_store::SESSION_FILE)).unwrap();
+    let refused = execute(&f.view(), "workspace.context", &json!({}))
+        .unwrap_err()
+        .code;
+    f.node.close().await;
+    assert_eq!(refused, "source_unavailable");
+}
+
