@@ -3611,7 +3611,7 @@ abstract class AppLocalizations {
   /// No description provided for @providersRow.
   ///
   /// In en, this message translates to:
-  /// **'{api} · {count} models'**
+  /// **'{api} · {count, plural, =1{1 model} other{{count} models}}'**
   String providersRow(String api, int count);
 
   /// No description provided for @providersReplaceKey.

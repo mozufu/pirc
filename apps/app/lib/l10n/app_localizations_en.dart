@@ -2057,7 +2057,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String providersRow(String api, int count) {
-    return '$api · $count models';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count models',
+      one: '1 model',
+    );
+    return '$api · $_temp0';
   }
 
   @override

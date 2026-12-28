@@ -988,4 +988,13 @@ void main() {
     expect(model.containsKey('cost'), isTrue);
     expect(model['cost'], isNull);
   });
+
+  appTest('one model is counted in the singular', (tester) async {
+    await openProviders(
+      tester,
+      ProvidersState(row: routerRow([savedModel('a')]), listed: const []),
+    );
+    expect(find.textContaining('· 1 model'), findsOneWidget);
+    expect(find.textContaining('1 models'), findsNothing);
+  });
 }
