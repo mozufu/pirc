@@ -4,6 +4,7 @@
 //! transports keep around it.
 use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::RunRequest as StreamRequest;
+use std::collections::HashSet;
 
 use pirc_llm_types::{AssistantContent, AssistantDelta, AssistantMessage, StopReason, UserBlock};
 use serde_json::{Map, Value, json};
@@ -136,6 +137,10 @@ pub fn convert_messages(
         out.push(json!({ "role": role, "content": system }));
     }
     let mut msg_index = 0usize;
+    // The API refuses a request with two items of one id. One message can
+    // hold several text blocks, as when another model's thinking is sent as
+    // text, so a made-up or repeated message id is told apart.
+    let mut message_ids = HashSet::new();
     for message in &transformed {
         match message {
             PiMessage::User(UserContent::Text(text)) => {
@@ -185,11 +190,16 @@ pub fn convert_messages(
                             text_signature,
                         } => {
                             let parsed = parse_text_signature(text_signature.as_deref());
-                            let id = match parsed.as_ref().map(|(id, _)| id.as_str()) {
+                            let mut id = match parsed.as_ref().map(|(id, _)| id.as_str()) {
                                 None | Some("") => format!("msg_{msg_index}"),
                                 Some(id) if js_len(id) > 64 => format!("msg_{}", short_hash(id)),
                                 Some(id) => id.to_owned(),
                             };
+                            let mut copy = 1;
+                            while !message_ids.insert(id.clone()) {
+                                id = format!("msg_{msg_index}_{copy}");
+                                copy += 1;
+                            }
                             let mut item = Map::new();
                             item.insert("type".to_owned(), json!("message"));
                             item.insert("role".to_owned(), json!("assistant"));
