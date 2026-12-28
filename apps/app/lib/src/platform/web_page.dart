@@ -8,6 +8,9 @@ import 'web_page_stub.dart' if (dart.library.js_interop) 'web_page_web.dart';
 abstract interface class WebPage {
   void open(Uri address);
   void reload();
+
+  /// Gives the page behind the app this colour (`#rrggbb`).
+  void paint(String color);
 }
 
 final webPageProvider = Provider<WebPage?>((ref) => browserPage());
@@ -22,4 +25,10 @@ class FakeWebPage implements WebPage {
 
   @override
   void reload() => reloads++;
+
+  /// The colour last given to the page.
+  String? color;
+
+  @override
+  void paint(String color) => this.color = color;
 }

@@ -63,4 +63,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(found.updates, 1);
   });
+
+  appTest('the page behind the app follows the theme', (tester) async {
+    final (_, page) = await open(tester);
+    expect(page.color, '#ffffff');
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpAndSettle();
+    expect(page.color, '#151517');
+  });
 }

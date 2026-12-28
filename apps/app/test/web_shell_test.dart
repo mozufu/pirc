@@ -29,6 +29,12 @@ void main() {
     return directives;
   }
 
+  test('index.html shows the page colour of each theme before the app', () {
+    expect(index, contains('background: #ffffff'));
+    expect(index, contains('prefers-color-scheme: dark'));
+    expect(index, contains('background: #151517'));
+  });
+
   test('index.html has exactly one policy and no inline script', () {
     expect(
       RegExp('http-equiv="Content-Security-Policy"').allMatches(index),

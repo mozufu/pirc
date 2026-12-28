@@ -56,6 +56,21 @@
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="favicon.png" />
 
+    <!--
+    The page behind the app, which a phone shows under its gesture bar. These
+    are surface.page before the app starts; the app then keeps it to its theme.
+  -->
+    <style>
+      html {
+        background: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        html {
+          background: #151517;
+        }
+      }
+    </style>
+
     <title>pirc</title>
     <link rel="manifest" href="manifest.json" crossorigin="use-credentials" />
   </head>

@@ -25,6 +25,7 @@ import 'notifications/notification_open.dart';
 import 'notifications/web_push_controller.dart';
 import 'platform/app_icon.dart';
 import 'platform/shell_worker.dart';
+import 'platform/web_page.dart';
 import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
@@ -133,12 +134,14 @@ class PircApp extends ConsumerWidget {
                   enabled: haptics,
                   child: Theme(
                     data: withResponsiveAppBar(Theme.of(context), width),
-                    child: WebCjkFontsScope(
-                      child: AppIconSync(
-                        child: _WorkerLanguage(
-                          language: language,
-                          child: PairingSuccessFeedback(
-                            child: ConnectionFrame(child: child!),
+                    child: _PageColour(
+                      child: WebCjkFontsScope(
+                        child: AppIconSync(
+                          child: _WorkerLanguage(
+                            language: language,
+                            child: PairingSuccessFeedback(
+                              child: ConnectionFrame(child: child!),
+                            ),
                           ),
                         ),
                       ),
@@ -150,6 +153,28 @@ class PircApp extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Keeps the browser around the Web app in the theme's page colour: the page
+/// behind it, and through [Title] the `theme-color` the browser's bars take.
+class _PageColour extends ConsumerWidget {
+  const _PageColour({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final page = ref.watch(webPageProvider);
+    if (page == null) return child;
+    final color = Theme.of(context).scaffoldBackgroundColor.withAlpha(255);
+    final rgb = color.toARGB32() & 0xffffff;
+    page.paint('#${rgb.toRadixString(16).padLeft(6, '0')}');
+    return Title(
+      title: AppLocalizations.of(context).appTitle,
+      color: color,
+      child: child,
     );
   }
 }

@@ -11,4 +11,11 @@ class _BrowserPage implements WebPage {
 
   @override
   void reload() => web.window.location.reload();
+
+  @override
+  void paint(String color) {
+    final root = web.document.documentElement as web.HTMLElement?;
+    root?.style.backgroundColor = color;
+    web.document.body?.style.backgroundColor = color;
+  }
 }
