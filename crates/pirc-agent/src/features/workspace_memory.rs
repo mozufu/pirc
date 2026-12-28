@@ -420,7 +420,7 @@ impl Workspace {
         agent: &Agent,
     ) {
         if message.is_some_and(|m| {
-            let m = m.to_ascii_lowercase();
+            let m = pirc_agent_loop::own_words(m).to_ascii_lowercase();
             m.contains("429")
                 || m.contains("rate limit")
                 || m.contains("rate_limit")

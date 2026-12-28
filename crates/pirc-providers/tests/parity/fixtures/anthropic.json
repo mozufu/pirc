@@ -10791,7 +10791,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed (HTTP 529)."
+        "errorMessage": "Model provider request failed (HTTP 529). Provider said: [overloaded_error] Overloaded"
       }
     }
   },
@@ -12014,7 +12014,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider is overloaded."
       }
     }
   },
@@ -13777,7 +13777,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },
@@ -13988,7 +13988,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },
@@ -14181,8 +14181,9 @@
           "cacheWrite": 0,
           "totalTokens": 12
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },
@@ -14352,8 +14353,9 @@
           "cacheWrite": 0,
           "totalTokens": 0
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The provider's answer was not an event stream."
       }
     }
   },

@@ -3,8 +3,13 @@
 
 use std::sync::LazyLock;
 
+use pirc_llm::types::{
+    NOT_A_STREAM_MESSAGE, PROVIDER_OVERLOADED_MESSAGE, PROVIDER_REASON_MARK,
+    STREAM_INTERRUPTED_MESSAGE,
+};
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use regex_lite::Regex;
+use serde_json::Value;
 
 use crate::backends::chatgpt::{RENEWAL_FAILED, SESSION_ENDED};
 use crate::claude_token::CLAUDE_TOKEN_REFUSED;
@@ -13,11 +18,6 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("valid pattern")
 }
 
-static SAFE_OVERFLOW: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r"(?i)context.?length|context.?window|too many tokens|prompt is too long|input is too long|request too large|HTTP 413",
-    )
-});
 static SAFE_STATUS: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)HTTP\s*(4\d\d|5\d\d)\b"));
 static SAFE_RATE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)rate.?limit|overloaded"));
 static SAFE_TIMEOUT: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)timed? ?out|timeout"));
@@ -33,12 +33,15 @@ pub fn safe_inference_error(text: &str) -> String {
         CLAUDE_TOKEN_REFUSED,
         SESSION_ENDED,
         RENEWAL_FAILED,
+        PROVIDER_OVERLOADED_MESSAGE,
+        STREAM_INTERRUPTED_MESSAGE,
+        NOT_A_STREAM_MESSAGE,
     ]
     .contains(&text)
     {
         return text.to_owned();
     }
-    if SAFE_OVERFLOW.is_match(text) {
+    if pirc_llm::is_context_overflow_text(text) || text.contains("HTTP 413") {
         return "Model context window exceeded".to_owned();
     }
     if let Some(status) = SAFE_STATUS.captures(text).and_then(|c| c.get(1)) {
@@ -56,9 +59,114 @@ pub fn safe_inference_error(text: &str) -> String {
     "Model request failed; check backend configuration or sign in again".to_owned()
 }
 
+/// The longest reason that is shown.
+const REASON_CHARS: usize = 160;
+
+static REDACTIONS: LazyLock<[(Regex, &str); 4]> = LazyLock::new(|| {
+    [
+        (regex(r"(?i)\b(?:https?|wss?)://\S+"), "[link]"),
+        (
+            regex(r"[^\s@'\x22]+@[^\s@'\x22]+\.[A-Za-z]{2,}"),
+            "[address]",
+        ),
+        (regex(r"(?i)\bbearer\s+\S+"), "[removed]"),
+        // Keys by their prefix, and anything already partly masked.
+        (
+            regex(r"(?i)\b(?:sk|rk|pk|key|tok|sess|org|proj)[-_][A-Za-z0-9._*-]{6,}|\S*\*{3,}\S*"),
+            "[removed]",
+        ),
+    ]
+});
+
+/// A run of letters and digits this long, with both, is taken for a secret or
+/// an identifier and left out.
+fn opaque(word: &str) -> bool {
+    word.split(|c: char| !c.is_ascii_alphanumeric()).any(|run| {
+        run.len() >= 32
+            || (run.len() >= 16
+                && run.bytes().any(|b| b.is_ascii_digit())
+                && run.bytes().any(|b| b.is_ascii_alphabetic()))
+    })
+}
+
+/// A provider's sentence as it may be shown: one short line without the
+/// request's credentials, links, addresses or long opaque strings.
+fn filtered(text: &str, secrets: &[&str]) -> String {
+    let mut text = text.to_owned();
+    for secret in secrets.iter().filter(|secret| secret.len() >= 4) {
+        text = text.replace(secret, "[removed]");
+    }
+    for (pattern, stand_in) in REDACTIONS.iter() {
+        text = pattern.replace_all(&text, *stand_in).into_owned();
+    }
+    let text = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .map(|word| if opaque(word) { "[removed]" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ");
+    match text.char_indices().nth(REASON_CHARS) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text,
+    }
+}
+
+/// The code and reason of a refusal, from the body or the stream event the
+/// provider sent. Only the fields an API error has are read: a page or a
+/// plain text is not shown.
+pub fn provider_reason(diagnostics: &str, secrets: &[&str]) -> Option<String> {
+    // The native routes put the status before the body.
+    let body = &diagnostics[diagnostics.find('{')?..];
+    let value: Value = serde_json::from_str(body).ok()?;
+    let error = [value.get("error"), value.pointer("/response/error")]
+        .into_iter()
+        .flatten()
+        .find(|error| !error.is_null())
+        .unwrap_or(&value);
+    let field = |name: &str| error.get(name).and_then(Value::as_str);
+    let code = [field("code"), field("type")]
+        .into_iter()
+        .flatten()
+        .find(|code| {
+            (1..=64).contains(&code.len())
+                && code
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+                // An event's own name says nothing about the refusal.
+                && *code != "error"
+                && !code.starts_with("response.")
+        });
+    let message = field("message")
+        .or_else(|| error.as_str())
+        .map(|message| filtered(message, secrets))
+        .filter(|message| !message.is_empty());
+    match (code, message) {
+        (Some(code), Some(message)) => Some(format!("[{code}] {message}")),
+        (Some(code), None) => Some(format!("[{code}]")),
+        (None, message) => message,
+    }
+}
+
+/// Adds the provider's reason to an error message that does not say why.
+pub fn with_provider_reason(message: &str, diagnostics: &str, secrets: &[&str]) -> Option<String> {
+    let unexplained = [
+        "Model provider request failed",
+        "Model request failed (HTTP",
+        "ChatGPT could not complete the reply.",
+    ]
+    .iter()
+    .any(|start| message.starts_with(start));
+    if !unexplained {
+        return None;
+    }
+    let reason = provider_reason(diagnostics, secrets)?;
+    Some(format!("{message}{PROVIDER_REASON_MARK}{reason}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn classifies_without_echoing() {
@@ -90,9 +198,63 @@ mod tests {
         ] {
             assert_eq!(safe_inference_error(own), own);
         }
+        for sentence in [
+            "request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it",
+            "prompt token count of 150000 exceeds the limit of 128000",
+            "Please reduce the length of the messages or completion.",
+            "This model's maximum prompt length is 131072 but the request contains 537812 tokens.",
+            "Your request exceeded model token limit: 262144 (requested: 291351)",
+        ] {
+            assert_eq!(
+                safe_inference_error(&format!("HTTP 400: {sentence}")),
+                "Model context window exceeded",
+                "{sentence}"
+            );
+        }
         assert_eq!(
             safe_inference_error("sk-secret"),
             "Model request failed; check backend configuration or sign in again"
+        );
+    }
+
+    #[test]
+    fn a_reason_is_a_short_filtered_line() {
+        let body = json!({ "error": { "type": "invalid_request_error", "message":
+            "Model gpt-5.6-mini is not available.\nKey sk-proj-abcdefgh12345678 and Bearer tok.en, \
+             see https://example.com/x?key=1 or mail a.b@example.com id 7f3a9c2e1b4d5e6f8a9b my-key-value" } });
+        let reason = provider_reason(&body.to_string(), &["my-key-value"]).unwrap();
+        assert_eq!(
+            reason,
+            "[invalid_request_error] Model gpt-5.6-mini is not available. Key [removed] and \
+             [removed] see [link] or mail [address] id [removed] [removed]"
+        );
+        let long = json!({ "error": { "code": "x", "message": "word ".repeat(100) } });
+        let reason = provider_reason(&long.to_string(), &[]).unwrap();
+        assert_eq!(reason.chars().count(), "[x] ".len() + 160 + 3);
+        // A stream event, a native body and what is not an API error.
+        assert_eq!(
+            provider_reason(
+                r#"{"type":"response.failed","response":{"error":{"code":"bad","message":"No."}}}"#,
+                &[]
+            )
+            .unwrap(),
+            "[bad] No."
+        );
+        assert_eq!(
+            provider_reason(r#"HTTP 400: {"error":{"message":"No."}}"#, &[]).unwrap(),
+            "No."
+        );
+        for other in [
+            "<html>secret page</html>",
+            "503 secret",
+            "{\"other\":1}",
+            "",
+        ] {
+            assert_eq!(provider_reason(other, &[]), None, "{other}");
+        }
+        assert_eq!(
+            with_provider_reason("Model provider rate limit reached.", &body.to_string(), &[]),
+            None
         );
     }
 }

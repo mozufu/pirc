@@ -7,8 +7,9 @@
 mod request;
 mod sse;
 
+use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
-use crate::runtime::RunRequest as StreamRequest;
+use crate::runtime::{ResolvedEndpoint, RunRequest as StreamRequest};
 use std::time::Duration;
 
 use pirc_llm_types::{AssistantContent, AssistantDelta, AssistantMessage, StopReason};
@@ -195,7 +196,6 @@ pub struct AnthropicRun {
     at_start: Option<AssistantMessage>,
     scratch: Vec<Scratch>,
     started: bool,
-    saw_start: bool,
     saw_stop: bool,
     status: Option<u16>,
 }
@@ -221,7 +221,6 @@ impl AnthropicRun {
             at_start: None,
             scratch: Vec::new(),
             started: false,
-            saw_start: false,
             saw_stop: false,
             status: None,
         }
@@ -309,7 +308,7 @@ impl AnthropicRun {
                 return Ok(self.failed(&upstream));
             }
         };
-        match self.stream(client, http, emit).await {
+        match self.stream(client, http, request.endpoint, emit).await {
             Ok(result) => Ok(result),
             Err(Failure::Cancelled) => Err(Cancelled),
             Err(Failure::Upstream(upstream)) => {
@@ -323,6 +322,7 @@ impl AnthropicRun {
         &mut self,
         client: &reqwest::Client,
         http: HttpRequest,
+        endpoint: &ResolvedEndpoint,
         emit: &mut Emitter<'_>,
     ) -> Result<AssistantMessage, Failure> {
         let headers = http.headers.to_map().ok_or_else(|| {
@@ -368,14 +368,20 @@ impl AnthropicRun {
         self.at_start = Some(self.out.clone());
 
         let mut decoder = Decoder::default();
+        let mut end = StreamEnd::default();
         loop {
             let (messages, ended) = match response.chunk().await {
-                Ok(Some(bytes)) => (decoder.push(&bytes), false),
-                Ok(None) => (decoder.finish(), true),
-                Err(error) => {
-                    emit.record_error(LlmError::from_reqwest(&error));
-                    return Err(Failure::upstream("terminated"));
+                Ok(Some(bytes)) => {
+                    let messages = decoder.push(&bytes);
+                    end.read(&bytes, messages.len());
+                    (messages, false)
                 }
+                Ok(None) => {
+                    let messages = decoder.finish();
+                    end.finished(messages.len());
+                    (messages, true)
+                }
+                Err(error) => return Err(Failure::upstream(broken(&error, emit))),
             };
             for message in messages {
                 self.sse(&message, emit)?;
@@ -384,10 +390,8 @@ impl AnthropicRun {
                 break;
             }
         }
-        if self.saw_start && !self.saw_stop {
-            return Err(Failure::upstream(
-                "Anthropic stream ended before message_stop",
-            ));
+        if let Some(failure) = end.failure(self.saw_stop, endpoint, emit) {
+            return Err(Failure::upstream(failure));
         }
         // A call whose block was never closed has only what arrived.
         for (scratch, part) in self.scratch.iter_mut().zip(&mut self.out.content) {
@@ -431,10 +435,8 @@ impl AnthropicRun {
                 "TypeError: null is not an object (evaluating 'event.type')",
             ));
         }
-        match get(Some(&event), "type").and_then(Value::as_str) {
-            Some("message_start") => self.saw_start = true,
-            Some("message_stop") => self.saw_stop = true,
-            _ => {}
+        if get(Some(&event), "type").and_then(Value::as_str) == Some("message_stop") {
+            self.saw_stop = true;
         }
         self.event(&event, emit)
     }

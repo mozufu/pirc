@@ -1,6 +1,7 @@
 //! The gateway's native Chat Completions transport for providers configured
 //! with the legacy `openai-chat` API (`agent/providers/openai-chat.ts`).
 
+use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::{ResolvedModel, RunRequest as StreamRequest};
 use pirc_llm_types::{
@@ -456,19 +457,25 @@ impl ChatRun {
         }
         let mut decoder = NativeDecoder::default();
         let mut finish: Option<Value> = None;
+        let mut done = false;
+        let mut end = StreamEnd::default();
         'read: loop {
             let (events, ended) = match response.chunk().await {
-                Ok(Some(bytes)) => (decoder.push(&bytes), false),
-                Ok(None) => (decoder.finish().into_iter().collect(), true),
-                Err(error) => {
-                    emit.record_error(LlmError::from_reqwest(&error));
-                    return Err(Failure::upstream(
-                        "The socket connection was closed unexpectedly.",
-                    ));
+                Ok(Some(bytes)) => {
+                    let events = decoder.push(&bytes);
+                    end.read(&bytes, events.len());
+                    (events, false)
                 }
+                Ok(None) => {
+                    let events: Vec<_> = decoder.finish().into_iter().collect();
+                    end.finished(events.len());
+                    (events, true)
+                }
+                Err(error) => return Err(Failure::upstream(broken(&error, emit))),
             };
             for event in events {
                 if event.data == "[DONE]" {
+                    done = true;
                     break 'read;
                 }
                 self.chunk(&event.data, &mut finish, emit)?;
@@ -476,6 +483,9 @@ impl ChatRun {
             if ended {
                 break;
             }
+        }
+        if let Some(failure) = end.failure(done || finish.is_some(), request.endpoint, emit) {
+            return Err(Failure::upstream(failure));
         }
         if finish.as_ref().and_then(Value::as_str) == Some("length") {
             self.message.stop_reason = StopReason::Length;
@@ -501,7 +511,7 @@ impl ChatRun {
                 Some(message) => js::to_js_string(message),
                 None => error.map(Value::to_string).unwrap_or_default(),
             };
-            emit.record_error(LlmError::upstream(message.clone()));
+            emit.record_error(LlmError::upstream(json!({ "error": error }).to_string()));
             return Err(Failure::Upstream(message));
         }
         let usage = get(chunk, "usage");

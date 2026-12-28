@@ -5143,7 +5143,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed."
+        "errorMessage": "Model provider is overloaded."
       }
     }
   },
@@ -5799,11 +5799,6 @@
           "type": "text_delta",
           "contentIndex": 0,
           "delta": " there"
-        },
-        {
-          "type": "text_end",
-          "contentIndex": 0,
-          "content": "Hello there"
         }
       ],
       "message": {
@@ -5825,8 +5820,9 @@
           "cacheWrite": 0,
           "totalTokens": 0
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },

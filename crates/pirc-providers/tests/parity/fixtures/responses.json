@@ -1387,7 +1387,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_2"
+                "id": "msg_2_1"
               },
               {
                 "type": "function_call",
@@ -1442,7 +1442,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_6"
+                "id": "msg_6_1"
               },
               {
                 "type": "function_call",
@@ -2164,7 +2164,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_2"
+                "id": "msg_2_1"
               },
               {
                 "type": "function_call",
@@ -2229,7 +2229,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_6"
+                "id": "msg_6_1"
               },
               {
                 "type": "function_call",
@@ -9148,8 +9148,9 @@
           "cacheWrite": 0,
           "totalTokens": 0
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },

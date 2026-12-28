@@ -13,9 +13,9 @@ use tokio::sync::watch;
 
 use crate::backends::chatgpt::PLAN_COMPAT;
 use crate::claude_token::{CLAUDE_TOKEN_REFUSED, carries_claude_token};
-use crate::errors::safe_inference_error;
+use crate::errors::{safe_inference_error, with_provider_reason};
 use pirc_llm::{
-    Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, Route, RunRequest,
+    Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, Route, RunRequest, Termination,
     TextVerbosity, Transport, api_name, assistant,
 };
 
@@ -325,11 +325,15 @@ impl Inference {
             },
         };
         let native = matches!(route, Route::Chat | Route::NativeAnthropic);
-        let mut message = self
+        let outcome = self
             .transport
             .run_request_with_usage(route, &stream_request, cancel, on_delta, on_usage)
-            .await
-            .into_legacy_message();
+            .await;
+        let diagnostics = match &outcome.termination {
+            Termination::Failed(error) => error.diagnostics().map(str::to_owned),
+            _ => None,
+        };
+        let mut message = outcome.into_legacy_message();
         // Native errors may contain upstream bodies; only fixed classifications
         // leave the gateway. Pi paths retain their compatibility classifications.
         if native
@@ -337,6 +341,22 @@ impl Inference {
             && let Some(error) = message.error_message.as_ref().filter(|e| !e.is_empty())
         {
             message.error_message = Some(safe_inference_error(error));
+        }
+        if message.stop_reason == StopReason::Error {
+            let secrets: Vec<&str> = resolved
+                .api_key
+                .as_deref()
+                .into_iter()
+                .chain(endpoint.headers.values().map(String::as_str))
+                .collect();
+            if let Some(explained) = message
+                .error_message
+                .as_deref()
+                .zip(diagnostics.as_deref())
+                .and_then(|(error, body)| with_provider_reason(error, body, &secrets))
+            {
+                message.error_message = Some(explained);
+            }
         }
         message
     }

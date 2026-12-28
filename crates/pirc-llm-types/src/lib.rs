@@ -33,6 +33,18 @@ pub use models::{
 /// writes it and the agent loop reads it: the same model is not asked again,
 /// but a fallback the user configured may take over.
 pub const CHATGPT_USAGE_LIMIT_MESSAGE: &str = "Your ChatGPT plan's usage limit is reached. Open Manage usage to check it: https://chatgpt.com/settings/usage";
+/// The model is too busy to answer. A later attempt may work.
+pub const PROVIDER_OVERLOADED_MESSAGE: &str = "Model provider is overloaded.";
+/// The provider's stream stopped before its end signal. The words make it
+/// retryable while nothing of the answer was shown; the app recognizes the
+/// sentence and marks the answer as interrupted.
+pub const STREAM_INTERRUPTED_MESSAGE: &str =
+    "The reply was interrupted: the connection terminated before the provider finished it.";
+/// A successful status whose body is not an event stream.
+pub const NOT_A_STREAM_MESSAGE: &str = "The provider's answer was not an event stream.";
+/// What follows it in an error message is the provider's own code and reason.
+/// It is shown to the user and never decides how the failure is handled.
+pub const PROVIDER_REASON_MARK: &str = " Provider said: ";
 
 /// Preserve explicit null separately from an absent opaque field.
 mod opaque {

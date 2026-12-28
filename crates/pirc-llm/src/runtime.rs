@@ -96,6 +96,16 @@ impl ResolvedEndpoint {
     }
 }
 
+impl ResolvedEndpoint {
+    /// The server never says that a reply is complete.
+    pub(crate) fn ends_without_signal(&self) -> bool {
+        self.compat
+            .get(crate::NO_END_EVENT_COMPAT)
+            .and_then(Value::as_bool)
+            == Some(true)
+    }
+}
+
 /// Runtime metadata for one model; no endpoint overrides, keys or model list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedModel {

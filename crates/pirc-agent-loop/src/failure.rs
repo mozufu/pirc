@@ -2,7 +2,9 @@
 
 use std::sync::LazyLock;
 
-use pirc_llm_types::{AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, StopReason};
+use pirc_llm_types::{
+    AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, PROVIDER_REASON_MARK, StopReason,
+};
 use regex_lite::Regex;
 
 use crate::{Failure, FailureKind};
@@ -24,11 +26,19 @@ static OVERFLOW: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// The part of an error message that pirc wrote. What a provider said about
+/// itself is for the user and decides nothing.
+pub fn own_words(message: &str) -> &str {
+    message
+        .split_once(PROVIDER_REASON_MARK)
+        .map_or(message, |(own, _)| own)
+}
+
 /// An error a later attempt may not get: a rate limit, an overload, a
 /// 408/409/5xx, a dropped connection, a timeout. Says nothing about
 /// whether retrying is safe (what was streamed, what the host allows).
 pub fn is_retryable(message: &str) -> bool {
-    !message.is_empty() && RETRYABLE.is_match(message)
+    !message.is_empty() && RETRYABLE.is_match(own_words(message))
 }
 
 /// A subscription plan's usage limit is reached. The same model is not asked
@@ -40,7 +50,9 @@ pub fn is_plan_limit(message: &str) -> bool {
 /// `reply` failed because the request did not fit the model's context.
 pub fn is_context_overflow(reply: &AssistantMessage) -> bool {
     reply.stop_reason == StopReason::Error
-        && OVERFLOW.is_match(reply.error_message.as_deref().unwrap_or_default())
+        && OVERFLOW.is_match(own_words(
+            reply.error_message.as_deref().unwrap_or_default(),
+        ))
 }
 
 impl Failure {
@@ -55,7 +67,7 @@ impl Failure {
         let message = reply.error_message.clone().unwrap_or_default();
         let kind = if is_context_overflow(reply) {
             FailureKind::ContextOverflow
-        } else if RATE_LIMITED.is_match(&message) {
+        } else if RATE_LIMITED.is_match(own_words(&message)) {
             FailureKind::RateLimited
         } else if is_retryable(&message) {
             FailureKind::Transport
@@ -75,6 +87,20 @@ impl Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_provider_said_does_not_decide_the_handling() {
+        use pirc_llm_types::{PROVIDER_OVERLOADED_MESSAGE, STREAM_INTERRUPTED_MESSAGE};
+        assert!(is_retryable(PROVIDER_OVERLOADED_MESSAGE));
+        assert!(is_retryable(STREAM_INTERRUPTED_MESSAGE));
+        let refused = format!(
+            "Model provider request failed (HTTP 400).{PROVIDER_REASON_MARK}[x] network timeout, \
+             context length, rate limit"
+        );
+        assert!(!is_retryable(&refused));
+        assert!(!RATE_LIMITED.is_match(own_words(&refused)));
+        assert!(!OVERFLOW.is_match(own_words(&refused)));
+    }
 
     #[test]
     fn a_plan_limit_is_never_retried_on_the_same_model() {

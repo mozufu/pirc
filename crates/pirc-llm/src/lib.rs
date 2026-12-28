@@ -38,6 +38,10 @@ pub use stream::{StreamRequest, assistant};
 #[cfg(feature = "_transport")]
 pub use transport::{Route, Transport};
 
+#[cfg(feature = "_transport")]
+mod classify;
+#[cfg(feature = "_transport")]
+pub use classify::{NO_END_EVENT_COMPAT, is_context_overflow_text, is_overload_text};
 #[cfg(feature = "anthropic-messages")]
 mod anthropic;
 #[cfg(feature = "anthropic-messages")]

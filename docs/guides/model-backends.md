@@ -12,6 +12,21 @@
 
   To change which models a provider offers later, open its menu and choose **Edit models**. It lists what the address serves, using the saved API key, with the saved models chosen and listed first. A saved model the address no longer lists stays chosen, and says so, until you clear it. When the address cannot be listed, you can still remove saved models. Models that stay keep their saved settings and order, new ones follow them, and **Save** changes nothing else about the provider. If you remove the default model or the reader model, the app says so before it saves. To change the key, choose **Replace the API key**; an empty key is not accepted. `models.json` providers and accounts have no such menu.
 
+## Replies and refusals
+
+A reply counts as complete only when the server says so: `[DONE]` or a
+`finish_reason` on the Chat Completions APIs, `message_stop` on the Anthropic API
+and `response.completed` or `response.incomplete` on the Responses APIs. A stream
+that stops before that keeps its text and is shown as interrupted. A successful
+status whose body is not an event stream is an error, in the connection test too.
+
+Some servers never send the end signal. Say so for them, and the end of the
+stream is taken as the end of the reply: in `models.json`, set
+`"compat": { "sendsNoEndEvent": true }` on the provider or on a model.
+
+A refusal that pirc does not know shows the provider's code and a shortened
+reason, with keys, links, addresses and long identifiers left out.
+
 ## Built-in provider model lists
 
 The model metadata was refreshed on **2026-12-23** from the published,

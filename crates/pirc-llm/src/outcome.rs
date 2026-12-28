@@ -77,24 +77,11 @@ impl LlmError {
             "usage limit",
             "usage_limit",
             "quota",
-            "overloaded",
         ]
         .iter()
-        .any(|needle| lower.contains(needle));
-        let context = [
-            "context length",
-            "context_length",
-            "context window",
-            "context_window",
-            "maximum context",
-            "too many tokens",
-            "prompt is too long",
-            "input is too long",
-            "request too large",
-            "max_tokens exceed",
-        ]
-        .iter()
-        .any(|needle| lower.contains(needle));
+        .any(|needle| lower.contains(needle))
+            || crate::is_overload_text(&diagnostics);
+        let context = crate::is_context_overflow_text(&diagnostics);
         let kind = if rate {
             ErrorKind::RateLimited
         } else if context {

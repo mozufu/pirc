@@ -2,8 +2,9 @@
 //! mapping around pi-ai 0.73.1's `streamOpenAIResponses` (client headers,
 //! request body, `openai-responses-shared`) and the `openai` 6.26.0 SDK's
 //! `responses.create` (headers, URL, error texts, SSE decoding).
+use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
-use crate::runtime::RunRequest as StreamRequest;
+use crate::runtime::{ResolvedEndpoint, RunRequest as StreamRequest};
 
 use crate::responses_common::{Failure, tool_choice_name};
 use crate::responses_shared as shared;
@@ -231,7 +232,7 @@ impl ResponsesRun {
                 return Ok(self.shell.failed(&upstream));
             }
         };
-        match self.stream(client, http, emit).await {
+        match self.stream(client, http, request.endpoint, emit).await {
             Ok(result) => Ok(result),
             Err(Failure::Cancelled) => Err(Cancelled),
             Err(Failure::Upstream(upstream)) => Ok(self.shell.failed(&upstream)),
@@ -242,6 +243,7 @@ impl ResponsesRun {
         &mut self,
         client: &reqwest::Client,
         http: HttpRequest,
+        endpoint: &ResolvedEndpoint,
         emit: &mut Emitter<'_>,
     ) -> Result<AssistantMessage, Failure> {
         let headers = http.headers.to_map().ok_or_else(|| {
@@ -285,14 +287,21 @@ impl ResponsesRun {
 
         let mut decoder = SdkDecoder::default();
         let mut done = false;
+        let mut signalled = false;
+        let mut end = StreamEnd::default();
         loop {
             let (events, ended) = match response.chunk().await {
-                Ok(Some(bytes)) => (decoder.push(&bytes), false),
-                Ok(None) => (decoder.finish(), true),
-                Err(error) => {
-                    emit.record_error(LlmError::from_reqwest(&error));
-                    return Err(Failure::upstream("terminated"));
+                Ok(Some(bytes)) => {
+                    let events = decoder.push(&bytes);
+                    end.read(&bytes, events.len());
+                    (events, false)
                 }
+                Ok(None) => {
+                    let events = decoder.finish();
+                    end.finished(events.len());
+                    (events, true)
+                }
+                Err(error) => return Err(Failure::upstream(broken(&error, emit))),
             };
             for event in events {
                 if done {
@@ -339,6 +348,7 @@ impl ResponsesRun {
                     get(Some(&parsed), "type").and_then(Value::as_str),
                     Some("response.completed" | "response.incomplete")
                 );
+                signalled |= terminal;
                 if terminal && self.shell.out.stop_reason == StopReason::Error {
                     emit.record_error(LlmError::upstream(parsed.to_string()));
                 }
@@ -353,6 +363,9 @@ impl ResponsesRun {
             if ended {
                 break;
             }
+        }
+        if let Some(failure) = end.failure(signalled, endpoint, emit) {
+            return Err(Failure::upstream(failure));
         }
         if matches!(
             self.shell.out.stop_reason,

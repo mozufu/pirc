@@ -1471,7 +1471,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_2"
+                "id": "msg_2_1"
               },
               {
                 "type": "function_call",
@@ -1536,7 +1536,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_6"
+                "id": "msg_6_1"
               },
               {
                 "type": "function_call",
@@ -2249,7 +2249,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_2"
+                "id": "msg_2_1"
               },
               {
                 "type": "function_call",
@@ -2304,7 +2304,7 @@
                   }
                 ],
                 "status": "completed",
-                "id": "msg_6"
+                "id": "msg_6_1"
               },
               {
                 "type": "function_call",
@@ -5226,7 +5226,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model provider request failed (status 400)."
+        "errorMessage": "Model provider request failed (status 400). Provider said: [usage_limit_reached]"
       }
     }
   },
@@ -7181,23 +7181,50 @@
           }
         }
       ],
-      "deltas": [],
+      "deltas": [
+        {
+          "type": "text_start",
+          "contentIndex": 0
+        },
+        {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": "h"
+        },
+        {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": "i"
+        },
+        {
+          "type": "text_end",
+          "contentIndex": 0,
+          "content": "hi"
+        }
+      ],
       "message": {
         "role": "assistant",
         "api": "openai-codex-responses",
         "provider": "fake",
         "canonicalProvider": "fake",
         "model": "fake-model",
-        "content": [],
+        "content": [
+          {
+            "type": "text",
+            "text": "hi",
+            "textSignature": "{\"v\":1,\"id\":\"msg_1\"}"
+          }
+        ],
         "usage": {
-          "input": 0,
-          "output": 0,
-          "cacheRead": 0,
+          "input": 60,
+          "output": 10,
+          "cacheRead": 40,
           "cacheWrite": 0,
-          "totalTokens": 0
+          "totalTokens": 110
         },
         "stopReason": "stop",
-        "timestamp": 0
+        "timestamp": 0,
+        "responseId": "resp_1"
       }
     }
   },
@@ -7375,8 +7402,9 @@
           "cacheWrite": 0,
           "totalTokens": 0
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },

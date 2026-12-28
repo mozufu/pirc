@@ -2,6 +2,7 @@
 //! `anthropic-messages` providers (`agent/providers/anthropic.ts`): no
 //! `piProvider` and no model-level `api`.
 
+use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::{ResolvedModel, RunRequest as StreamRequest};
 use pirc_llm_types::{
@@ -353,6 +354,8 @@ pub struct NativeAnthropicRun {
     message: AssistantMessage,
     /// The `blocks` map, in insertion order.
     blocks: Vec<Block>,
+    /// `message_stop` came.
+    signalled: bool,
 }
 
 impl NativeAnthropicRun {
@@ -365,6 +368,7 @@ impl NativeAnthropicRun {
                 StopReason::Stop,
             ),
             blocks: Vec::new(),
+            signalled: false,
         }
     }
 
@@ -494,16 +498,20 @@ impl NativeAnthropicRun {
         }
         let mut decoder = NativeDecoder::default();
         let mut stop: Option<Value> = None;
+        let mut end = StreamEnd::default();
         loop {
             let (events, ended) = match response.chunk().await {
-                Ok(Some(bytes)) => (decoder.push(&bytes), false),
-                Ok(None) => (decoder.finish().into_iter().collect(), true),
-                Err(error) => {
-                    emit.record_error(LlmError::from_reqwest(&error));
-                    return Err(Failure::upstream(
-                        "The socket connection was closed unexpectedly.",
-                    ));
+                Ok(Some(bytes)) => {
+                    let events = decoder.push(&bytes);
+                    end.read(&bytes, events.len());
+                    (events, false)
                 }
+                Ok(None) => {
+                    let events: Vec<_> = decoder.finish().into_iter().collect();
+                    end.finished(events.len());
+                    (events, true)
+                }
+                Err(error) => return Err(Failure::upstream(broken(&error, emit))),
             };
             for event in events {
                 self.event(&event.data, &mut stop, emit)?;
@@ -511,6 +519,9 @@ impl NativeAnthropicRun {
             if ended {
                 break;
             }
+        }
+        if let Some(failure) = end.failure(self.signalled, request.endpoint, emit) {
+            return Err(Failure::upstream(failure));
         }
         self.message.stop_reason = match stop.as_ref().and_then(Value::as_str) {
             Some("tool_use") => StopReason::ToolUse,
@@ -584,6 +595,7 @@ impl NativeAnthropicRun {
                     emit.usage(&self.message.usage);
                 }
             }
+            Some("message_stop") => self.signalled = true,
             Some("error") => {
                 let error = get(event, "error");
                 let message = match present(get(error, "message")) {
@@ -591,7 +603,7 @@ impl NativeAnthropicRun {
                     // `JSON.stringify(undefined)` makes `new Error(undefined)`.
                     None => error.map(Value::to_string).unwrap_or_default(),
                 };
-                emit.record_error(LlmError::upstream(message.clone()));
+                emit.record_error(LlmError::upstream(json!({ "error": error }).to_string()));
                 return Err(Failure::Upstream(message));
             }
             _ => {}

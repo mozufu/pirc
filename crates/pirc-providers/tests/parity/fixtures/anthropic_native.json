@@ -7978,8 +7978,9 @@
           "cacheWrite": 0,
           "totalTokens": 0
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },
@@ -8539,12 +8540,6 @@
           {
             "type": "text",
             "text": "unfinished"
-          },
-          {
-            "type": "toolCall",
-            "id": "toolu_t",
-            "name": "read",
-            "arguments": {}
           }
         ],
         "api": "anthropic-messages",
@@ -8557,8 +8552,9 @@
           "cacheWrite": 0,
           "totalTokens": 101
         },
-        "stopReason": "stop",
-        "timestamp": 0
+        "stopReason": "error",
+        "timestamp": 0,
+        "errorMessage": "The reply was interrupted: the connection terminated before the provider finished it."
       }
     }
   },
@@ -8784,7 +8780,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model rate limit exceeded"
+        "errorMessage": "Model provider is overloaded."
       }
     }
   },
@@ -10208,7 +10204,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model request failed (HTTP 529)"
+        "errorMessage": "Model request failed (HTTP 529) Provider said: [overloaded_error] Overloaded"
       }
     }
   },
@@ -10365,7 +10361,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model request failed (HTTP 429)"
+        "errorMessage": "Model request failed (HTTP 429) Provider said: [rate_limit_error] Rate limit exceeded"
       }
     }
   },
@@ -10672,7 +10668,7 @@
         },
         "stopReason": "error",
         "timestamp": 0,
-        "errorMessage": "Model request failed (HTTP 401)"
+        "errorMessage": "Model request failed (HTTP 401) Provider said: [authentication_error] invalid x-api-key"
       }
     }
   },

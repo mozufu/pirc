@@ -3,8 +3,9 @@
 //! `fail`) around pi-ai 0.73.1's `streamOpenAICompletions` (request body,
 //! compat detection, message conversion, streaming) and the `openai` 6.26.0
 //! SDK it calls (headers, URL, error texts, SSE decoding).
+use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
-use crate::runtime::RunRequest as StreamRequest;
+use crate::runtime::{ResolvedEndpoint, RunRequest as StreamRequest};
 
 use crate::sdk::{SDK_TIMEOUT, SDK_USER_AGENT, api_error_message, cloudflare_base_url};
 use std::collections::HashMap;
@@ -883,6 +884,8 @@ pub struct PiRun {
     by_id: HashMap<String, usize>,
     started: bool,
     status: Option<u16>,
+    /// A choice gave its `finish_reason`, which ends a reply without `[DONE]`.
+    finish_seen: bool,
 }
 
 /// Arguments as the wire carries them (an object).
@@ -919,6 +922,7 @@ impl PiRun {
             by_id: HashMap::new(),
             started: false,
             status: None,
+            finish_seen: false,
         }
     }
 
@@ -999,7 +1003,7 @@ impl PiRun {
                 return Ok(self.failed(&upstream));
             }
         };
-        match self.stream(client, http, emit).await {
+        match self.stream(client, http, request.endpoint, emit).await {
             Ok(result) => Ok(result),
             Err(Failure::Cancelled) => Err(Cancelled),
             Err(Failure::Upstream(upstream)) => Ok(self.failed(&upstream)),
@@ -1010,6 +1014,7 @@ impl PiRun {
         &mut self,
         client: &reqwest::Client,
         http: HttpRequest,
+        endpoint: &ResolvedEndpoint,
         emit: &mut Emitter<'_>,
     ) -> Result<AssistantMessage, Failure> {
         let headers = http.headers.to_map().ok_or_else(|| {
@@ -1055,14 +1060,20 @@ impl PiRun {
 
         let mut decoder = SdkDecoder::default();
         let mut done = false;
+        let mut end = StreamEnd::default();
         loop {
             let (events, ended) = match response.chunk().await {
-                Ok(Some(bytes)) => (decoder.push(&bytes), false),
-                Ok(None) => (decoder.finish(), true),
-                Err(error) => {
-                    emit.record_error(LlmError::from_reqwest(&error));
-                    return Err(Failure::upstream("terminated"));
+                Ok(Some(bytes)) => {
+                    let events = decoder.push(&bytes);
+                    end.read(&bytes, events.len());
+                    (events, false)
                 }
+                Ok(None) => {
+                    let events = decoder.finish();
+                    end.finished(events.len());
+                    (events, true)
+                }
+                Err(error) => return Err(Failure::upstream(broken(&error, emit))),
             };
             for event in events {
                 if done {
@@ -1079,6 +1090,9 @@ impl PiRun {
             if ended {
                 break;
             }
+        }
+        if let Some(failure) = end.failure(done || self.finish_seen, endpoint, emit) {
+            return Err(Failure::upstream(failure));
         }
         self.finish(emit)
     }
@@ -1187,6 +1201,7 @@ impl PiRun {
         }
         let finish = get(choice, "finish_reason");
         if let Some(reason) = finish.filter(|reason| truthy(Some(reason))) {
+            self.finish_seen = true;
             let (stop_reason, error) = map_stop_reason(reason);
             self.out.stop_reason = stop_reason;
             if let Some(error) = error {

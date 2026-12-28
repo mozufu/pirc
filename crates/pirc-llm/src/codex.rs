@@ -6,6 +6,7 @@
 //! mapping), reusing `openai-responses-shared`. The WebSocket transport is
 //! never selected by the adapter and is not ported.
 
+use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::RunRequest as StreamRequest;
 use std::sync::LazyLock;
@@ -318,6 +319,10 @@ impl CodexSse {
     /// the first invalid one.
     fn push(&mut self, bytes: &[u8]) -> Vec<Result<Value, String>> {
         self.decode(bytes);
+        // Lines may end in CRLF. A `\r` at a chunk's end meets its `\n` here.
+        if self.buffer.contains("\r\n") {
+            self.buffer = self.buffer.replace("\r\n", "\n");
+        }
         let mut events = Vec::new();
         while let Some(index) = self.buffer.find("\n\n") {
             let chunk: String = self.buffer[..index].to_owned();
@@ -551,16 +556,16 @@ impl CodexRun {
         self.shell.started = true;
 
         let mut parser = CodexSse::default();
+        let mut end = StreamEnd::default();
         loop {
             let bytes = match response.chunk().await {
                 Ok(Some(bytes)) => bytes,
                 Ok(None) => break,
-                Err(error) => {
-                    emit.record_error(LlmError::from_reqwest(&error));
-                    return Err(Failure::upstream("terminated"));
-                }
+                Err(error) => return Err(Failure::upstream(broken(&error, emit))),
             };
-            for event in parser.push(&bytes) {
+            let events = parser.push(&bytes);
+            end.read(&bytes, events.len());
+            for event in events {
                 let event = event.map_err(|error| {
                     emit.record_error(LlmError::diagnostic(ErrorKind::Protocol, error.clone()));
                     Failure::Upstream(error)
@@ -570,7 +575,10 @@ impl CodexRun {
                 }
             }
         }
-        Ok(self.shell.out.clone())
+        match end.failure(false, request.endpoint, emit) {
+            Some(failure) => Err(Failure::upstream(failure)),
+            None => Ok(self.shell.out.clone()),
+        }
     }
 
     /// Map and process one event without changing the compatibility error text.

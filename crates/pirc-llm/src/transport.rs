@@ -158,6 +158,17 @@ impl Transport {
             message.stop_reason = StopReason::Aborted;
             message.error_message = Some("Model request cancelled".to_owned());
         }
+        // An overload is often named only in the event's type, which the
+        // message built from it does not keep.
+        if message.stop_reason == StopReason::Error
+            && emitter.error.as_ref().is_some_and(|error| {
+                error.status().is_none()
+                    && error.kind() == ErrorKind::RateLimited
+                    && error.diagnostics().is_some_and(crate::is_overload_text)
+            })
+        {
+            message.error_message = Some(pirc_llm_types::PROVIDER_OVERLOADED_MESSAGE.to_owned());
+        }
         RunOutcome::new(message, emitter.error)
     }
 }

@@ -230,6 +230,10 @@ pub fn millis(value: Duration) -> u64 {
 /// The class of a model error text, and the HTTP status it names. The text
 /// itself is never logged: it may quote a request.
 pub fn model_error_class(text: &str) -> (&'static str, Option<u16>) {
+    // What the provider said about itself does not class the failure.
+    let text = text
+        .split_once(" Provider said: ")
+        .map_or(text, |(own, _)| own);
     let lower = text.to_ascii_lowercase();
     let status = lower.match_indices("http ").find_map(|(at, found)| {
         let digits = lower.get(at + found.len()..at + found.len() + 3)?;

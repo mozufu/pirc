@@ -10,9 +10,12 @@
 
 use std::time::Duration;
 
-use pirc_llm_types::{AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, StopReason};
+use pirc_llm_types::{
+    AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, NOT_A_STREAM_MESSAGE, StopReason,
+};
 use serde_json::{Map, Value, json};
 
+use crate::classify::StreamEnd;
 use crate::http::Headers;
 use crate::js::{get, truthy};
 use crate::outcome::{ErrorKind, LlmError};
@@ -283,10 +286,19 @@ impl PlanRun {
         self.shell.started = true;
 
         let mut decoder = SdkDecoder::default();
+        let mut stream = StreamEnd::default();
         loop {
             let (events, ended) = match response.chunk().await {
-                Ok(Some(bytes)) => (decoder.push(&bytes), false),
-                Ok(None) => (decoder.finish(), true),
+                Ok(Some(bytes)) => {
+                    let events = decoder.push(&bytes);
+                    stream.read(&bytes, events.len());
+                    (events, false)
+                }
+                Ok(None) => {
+                    let events = decoder.finish();
+                    stream.finished(events.len());
+                    (events, true)
+                }
                 Err(error) => {
                     emit.record_error(LlmError::from_reqwest(&error));
                     return Err(Failure::upstream(ENDED_EARLY));
@@ -309,6 +321,9 @@ impl PlanRun {
             }
         }
         // Only a terminal event ends a reply.
+        if let Some(NOT_A_STREAM_MESSAGE) = stream.failure(false, request.endpoint, emit) {
+            return Err(Failure::upstream(NOT_A_STREAM_MESSAGE));
+        }
         emit.record_error(LlmError::diagnostic(ErrorKind::Protocol, ENDED_EARLY));
         Err(Failure::upstream(ENDED_EARLY))
     }
