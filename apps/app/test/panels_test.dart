@@ -883,16 +883,31 @@ void main() {
       expect(find.text('No browser is open for this work.'), findsOneWidget);
     });
 
-    appTest('browser: a closed stream says the browser is unavailable', (
+    appTest('browser: a refusing stream says the browser is unavailable', (
       tester,
     ) async {
       final s = await _open(tester, PanelSection.browser);
-      s.gateway!.socket('$_base/browser/stream')!.serverClose(1011);
+      s.gateway!.socket('$_base/browser/stream')!.serverClose(4403);
       await tester.pumpAndSettle();
       expect(
         find.text('The browser is not available on this host.'),
         findsOneWidget,
       );
+    });
+
+    appTest('browser: a cut stream says so and attaches again', (tester) async {
+      final s = await _open(tester, PanelSection.browser);
+      s.gateway!.socket('$_base/browser/stream')!.serverClose(1011);
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump();
+      expect(find.text('Disconnected. Reconnecting…'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      s.gateway!.socket('$_base/browser/stream')!.push({
+        'type': 'state',
+        'state': {'url': 'about:blank', 'mode': 'agent'},
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Disconnected. Reconnecting…'), findsNothing);
     });
 
     appTest('browser: a refused stream shows the reason', (tester) async {

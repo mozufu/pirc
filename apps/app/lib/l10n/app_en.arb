@@ -953,6 +953,7 @@
   "panelHostOffline": "The host is offline.",
   "panelFailed": "This panel could not be loaded.",
   "panelReadOnly": "Read only: another device controls this work.",
+  "panelDisconnected": "Disconnected. Reconnecting…",
   "panelsOpen": "Panels",
   "filesRoot": "Root",
   "refresh": "Refresh",
@@ -1027,6 +1028,8 @@
   },
   "terminalClose": "Close terminal",
   "terminalReadOnly": "Read only: take control to type here.",
+  "terminalGone": "This terminal is no longer running on the host.",
+  "terminalRefused": "The host refused to open this terminal.",
   "terminalIsolatedUnavailable": "This Node cannot start an isolated work terminal. No command was started.",
   "terminalNotStarted": "The terminal did not start ({reason}).",
   "@terminalNotStarted": {

@@ -1466,6 +1466,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get panelReadOnly => '唯讀：另一台裝置控制著這個工作。';
 
   @override
+  String get panelDisconnected => '已中斷連線，正在重新連線…';
+
+  @override
   String get panelsOpen => '面板';
 
   @override
@@ -1564,6 +1567,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get terminalReadOnly => '唯讀：取得控制權才能輸入。';
+
+  @override
+  String get terminalGone => '主機上已經沒有這個終端機。';
+
+  @override
+  String get terminalRefused => '主機拒絕開啟這個終端機。';
 
   @override
   String get terminalIsolatedUnavailable => '這個 Node 無法啟動隔離的工作終端，沒有執行任何指令。';

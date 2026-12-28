@@ -2708,6 +2708,12 @@ abstract class AppLocalizations {
   /// **'Read only: another device controls this work.'**
   String get panelReadOnly;
 
+  /// No description provided for @panelDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected. Reconnecting…'**
+  String get panelDisconnected;
+
   /// No description provided for @panelsOpen.
   ///
   /// In en, this message translates to:
@@ -2887,6 +2893,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read only: take control to type here.'**
   String get terminalReadOnly;
+
+  /// No description provided for @terminalGone.
+  ///
+  /// In en, this message translates to:
+  /// **'This terminal is no longer running on the host.'**
+  String get terminalGone;
+
+  /// No description provided for @terminalRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The host refused to open this terminal.'**
+  String get terminalRefused;
 
   /// No description provided for @terminalIsolatedUnavailable.
   ///

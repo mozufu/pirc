@@ -1548,6 +1548,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panelReadOnly => 'Read only: another device controls this work.';
 
   @override
+  String get panelDisconnected => 'Disconnected. Reconnecting…';
+
+  @override
   String get panelsOpen => 'Panels';
 
   @override
@@ -1646,6 +1649,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get terminalReadOnly => 'Read only: take control to type here.';
+
+  @override
+  String get terminalGone => 'This terminal is no longer running on the host.';
+
+  @override
+  String get terminalRefused => 'The host refused to open this terminal.';
 
   @override
   String get terminalIsolatedUnavailable =>

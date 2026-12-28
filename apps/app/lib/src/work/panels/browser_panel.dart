@@ -10,12 +10,12 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../diagnostics/shown_error.dart';
 import '../../platform/files.dart';
 import '../../platform/media.dart';
 import 'panel_common.dart';
+import 'panel_stream.dart';
 import 'recording_player.dart';
 
 /// `Saved recording <path>` browser log entries name a recording file.
@@ -43,57 +43,36 @@ class BrowserPanel extends ConsumerStatefulWidget {
   ConsumerState<BrowserPanel> createState() => _BrowserPanelState();
 }
 
-class _BrowserPanelState extends ConsumerState<BrowserPanel> {
-  EventSocket? _socket;
-  StreamSubscription<Object?>? _frames;
+class _BrowserPanelState extends ConsumerState<BrowserPanel>
+    with PanelStreamState {
   Map? _state;
   List<String> _recordings = const [];
   Uint8List? _frame;
   Size _frameSize = const Size(1280, 800);
   ShownError? _error;
-  bool _closed = false;
-  bool _connecting = true;
   final _url = TextEditingController();
   final _text = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    unawaited(_connect());
+    unawaited(connectStream());
   }
 
-  Future<void> _connect() async {
-    final transport = ref.read(connectionProvider).connection?.transport;
-    if (transport == null) return;
-    try {
-      final socket = await transport.connectEvents(
-        Uri(path: sessionPath(widget.sessionId, 'browser/stream')),
-      );
-      if (!mounted) {
-        unawaited(socket.close());
-        return;
-      }
-      _socket = socket;
-      _frames = socket.messages.listen(
-        _onFrame,
-        onDone: () {
-          if (mounted) setState(() => _closed = true);
-        },
-      );
-    } on PircException catch (error) {
-      if (mounted && ref.read(connectionProvider.notifier).report(error)) {
-        return;
-      }
-      if (mounted) setState(() => _error = ShownError.of(error));
-    } finally {
-      if (mounted) setState(() => _connecting = false);
-    }
-  }
+  @override
+  String get streamPath => sessionPath(widget.sessionId, 'browser/stream');
 
-  void _onFrame(Object? frame) {
+  @override
+  void onFrame(Object? frame) {
     if (frame is! Map) return;
     switch (frame['type']) {
       case 'state':
+        // The picture from before a cut may be of a page that is gone.
+        if (cut) {
+          _frame = null;
+          _error = null;
+        }
+        streamLive();
         setState(() => _state = frame['state'] as Map?);
         final url = '${_state?['url'] ?? ''}';
         if (_url.text != url) _url.text = url;
@@ -123,13 +102,11 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
   void _send(Map<String, Object?> message) {
     final body = leaseBody(ref, widget.sessionId);
     if (body == null) return;
-    _socket?.send({...message, ...body});
+    sendFrame({...message, ...body});
   }
 
   @override
   void dispose() {
-    unawaited(_frames?.cancel());
-    unawaited(_socket?.close(1000, 'Closed'));
     _url.dispose();
     _text.dispose();
     super.dispose();
@@ -139,18 +116,26 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final control = canControl(ref, widget.sessionId);
+    final live = control && !cut && refused == null;
     final state = _state;
     final mine = state?['mode'] == 'user';
     final recording = state?['recording'] is Map;
-    if (_connecting) {
+    if (connecting) {
       return const Center(child: PircProgress(size: PircProgressSize.block));
     }
     if (state == null) {
+      if (cut) {
+        return Align(
+          alignment: Alignment.topCenter,
+          child: disconnectedNotice(context),
+        );
+      }
+      final failure = _error ?? connectFailure;
       return PanelNote(
         text:
-            _error?.text ??
-            (_closed ? l10n.browserUnavailable : l10n.browserEmpty),
-        requestId: _error?.requestId,
+            failure?.text ??
+            (refused != null ? l10n.browserUnavailable : l10n.browserEmpty),
+        requestId: failure?.requestId,
         icon: LucideIcons.globe,
       );
     }
@@ -159,6 +144,13 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!control) ReadOnlyNote(sessionId: widget.sessionId),
+          if (cut) disconnectedNotice(context),
+          if (refused != null)
+            PanelNote(
+              text: l10n.browserUnavailable,
+              icon: LucideIcons.globe,
+              compact: true,
+            ),
           Padding(
             padding: const EdgeInsets.all(8),
             child: Row(
@@ -167,7 +159,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
                   child: TextField(
                     key: const Key('browser-url'),
                     controller: _url,
-                    enabled: control && mine,
+                    enabled: live && mine,
                     decoration: const InputDecoration(isDense: true),
                     onSubmitted: (url) =>
                         _send({'type': 'navigate', 'url': url}),
@@ -176,7 +168,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
                 const SizedBox(width: 8),
                 FilledButton.tonal(
                   key: const Key('browser-control'),
-                  onPressed: control
+                  onPressed: live
                       ? () => _send({'type': mine ? 'release' : 'takeover'})
                       : null,
                   child: Text(mine ? l10n.browserReturn : l10n.browserTake),
@@ -185,7 +177,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
                   tooltip: recording
                       ? l10n.browserStopRecording
                       : l10n.browserRecord,
-                  onPressed: control
+                  onPressed: live
                       ? () => _send({
                           'type': 'record',
                           'action': recording ? 'stop' : 'start',
@@ -244,7 +236,7 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
                         box.maxHeight / _frameSize.height,
                       );
                       return GestureDetector(
-                        onTapUp: control && mine
+                        onTapUp: live && mine
                             ? (details) {
                                 final x = details.localPosition.dx / scale;
                                 final y = details.localPosition.dy / scale;
@@ -291,6 +283,8 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
                   hintText: l10n.browserType,
                 ),
                 onSubmitted: (text) {
+                  // Not sent while disconnected, and kept in the field.
+                  if (!live) return;
                   _send({'type': 'text', 'text': text});
                   _send({'type': 'key', 'key': 'Enter'});
                   _text.clear();

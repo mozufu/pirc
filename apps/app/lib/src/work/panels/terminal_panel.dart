@@ -13,6 +13,7 @@ import '../../connection/data.dart';
 import '../../diagnostics/shown_error.dart';
 import '../session_controller.dart';
 import 'panel_common.dart';
+import 'panel_stream.dart';
 
 /// How long to wait between reads of a terminal still being prepared.
 final terminalPollProvider = Provider<Duration>(
@@ -300,10 +301,12 @@ class TerminalPage extends ConsumerStatefulWidget {
   ConsumerState<TerminalPage> createState() => _TerminalPageState();
 }
 
-class _TerminalPageState extends ConsumerState<TerminalPage> {
-  final terminal = Terminal(maxLines: 5000);
-  EventSocket? _socket;
-  StreamSubscription<Object?>? _frames;
+class _TerminalPageState extends ConsumerState<TerminalPage>
+    with PanelStreamState {
+  late Terminal terminal = _newTerminal();
+
+  /// The terminal already shows the replay of an earlier connection.
+  bool _replayed = false;
   int? _exitCode;
   bool _exited = false;
   ShownError? _error;
@@ -312,46 +315,44 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   @override
   void initState() {
     super.initState();
-    terminal.onOutput = _input;
-    terminal.onResize = (cols, rows, _, _) =>
+    unawaited(connectStream());
+  }
+
+  Terminal _newTerminal([Terminal? before]) {
+    final next = Terminal(maxLines: 5000);
+    // The replay is written at the size it is shown in.
+    if (before != null) next.resize(before.viewWidth, before.viewHeight);
+    next.onOutput = _input;
+    next.onResize = (cols, rows, _, _) =>
         _send({'type': 'resize', 'cols': cols, 'rows': rows});
-    unawaited(_connect());
+    return next;
   }
 
-  Future<void> _connect() async {
-    final transport = ref.read(connectionProvider).connection?.transport;
-    if (transport == null) return;
-    try {
-      final socket = await transport.connectEvents(
-        Uri(
-          path: sessionPath(
-            widget.sessionId,
-            'terminals/${Uri.encodeComponent(widget.terminalId)}/stream',
-          ),
-        ),
-      );
-      if (!mounted) {
-        unawaited(socket.close());
-        return;
-      }
-      _socket = socket;
-      _frames = socket.messages.listen(_onFrame);
-    } on PircException catch (error) {
-      if (mounted && ref.read(connectionProvider.notifier).report(error)) {
-        return;
-      }
-      if (mounted) setState(() => _error = ShownError.of(error));
-    }
-  }
+  @override
+  String get streamPath => sessionPath(
+    widget.sessionId,
+    'terminals/${Uri.encodeComponent(widget.terminalId)}/stream',
+  );
 
-  void _onFrame(Object? frame) {
+  @override
+  void onFrame(Object? frame) {
     if (frame is! Map) return;
     switch (frame['type']) {
       case 'ready':
+        // A new replay holds everything the last one did.
+        if (_replayed) {
+          setState(() {
+            terminal = _newTerminal(terminal);
+            _error = null;
+          });
+        }
+        _replayed = true;
+        streamLive();
         terminal.write('${frame['replay'] ?? ''}');
       case 'output':
         terminal.write('${frame['data'] ?? ''}');
       case 'exit':
+        stopStream();
         setState(() {
           _exited = true;
           _exitCode = (frame['exitCode'] as num?)?.toInt();
@@ -370,7 +371,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   void _send(Map<String, Object?> message) {
     final body = leaseBody(ref, widget.sessionId);
     if (body == null || _exited) return;
-    _socket?.send({...message, ...body});
+    sendFrame({...message, ...body});
   }
 
   Future<void> _takeControl() async {
@@ -412,23 +413,17 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   }
 
   @override
-  void dispose() {
-    unawaited(_frames?.cancel());
-    unawaited(_socket?.close(1000, 'Closed'));
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final control =
         ref.watch(sessionControllerProvider(widget.sessionId)).control ==
         ControlState.mine;
+    final live = !_exited && !cut && refused == null;
     final background = colors['terminal.bg'];
     Widget key(String label, String data) => TextButton(
       style: TextButton.styleFrom(foregroundColor: colors['terminal.text']),
-      onPressed: control && !_exited ? () => _input(data) : null,
+      onPressed: control && live ? () => _input(data) : null,
       child: Text(label),
     );
     return Theme(
@@ -458,7 +453,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                     child: Text(l10n.takeControl),
                   ),
                 ),
-              if (_error case final error?)
+              if (cut && !_exited) disconnectedNotice(context),
+              if (_error ?? (cut ? null : connectFailure) case final error?)
                 ListTile(
                   dense: true,
                   title: Text(error.text),
@@ -469,14 +465,19 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
               Expanded(
                 child: TerminalView(
                   terminal,
-                  readOnly: !control || _exited,
+                  key: ObjectKey(terminal),
+                  readOnly: !control || !live,
                   backgroundOpacity: 1,
                   theme: TerminalThemes.defaultTheme,
                 ),
               ),
-              if (_exited)
+              if (_exited || refused != null)
                 ListTile(
-                  title: Text(l10n.terminalExited('${_exitCode ?? '?'}')),
+                  title: Text(switch (refused) {
+                    4404 => l10n.terminalGone,
+                    4403 || 4401 => l10n.terminalRefused,
+                    _ => l10n.terminalExited('${_exitCode ?? '?'}'),
+                  }),
                   trailing: TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: Text(l10n.close),
@@ -490,7 +491,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                       key('Esc', '\x1b'),
                       key('Tab', '\t'),
                       TextButton(
-                        onPressed: control
+                        onPressed: control && live
                             ? () => setState(() => _ctrl = !_ctrl)
                             : null,
                         child: Text(_ctrl ? 'Ctrl ●' : 'Ctrl'),
