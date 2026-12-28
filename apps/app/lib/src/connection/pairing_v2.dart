@@ -406,9 +406,9 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     }
   }
 
-  /// Saves the claimed token as the v1 path does. The request is claimed
-  /// now, so a failed save (the Keystore refused) ends it: the user starts
-  /// again.
+  /// Saves the claimed token and connects with it. The request is claimed
+  /// now, so a save that keeps failing (the Keystore refused) ends it: the
+  /// user starts again.
   Future<void> _save(
     int generation,
     PairingV2State before,
