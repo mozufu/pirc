@@ -157,6 +157,11 @@ final pairingV2Provider = NotifierProvider<PairingV2Controller, PairingV2State>(
   PairingV2Controller.new,
 );
 
+/// Whether [error] is from something between the app and the Gateway, so it
+/// answers nothing about the request: a proxy's rate limit or gateway error.
+bool _passing(ApiError error) =>
+    error.status == 429 || (error.status >= 502 && error.status <= 504);
+
 /// Pairing v2 (plans/roadmap.md M8 step 2): the app makes a random
 /// verifier and sends only its SHA-256, a browser approves and shows a
 /// 6-digit code, and the app claims its token with the verifier and the
@@ -331,9 +336,8 @@ class PairingV2Controller extends Notifier<PairingV2State> {
         state = state.copyWith(phase: PairingV2Phase.approved);
       }
     } on ApiError catch (error) {
-      // 429 is a proxy's rate limit, not an answer about the request: read it
-      // again on the next tick.
-      if (generation == _generation && error.status != 429) {
+      // Read it again on the next tick.
+      if (generation == _generation && !_passing(error)) {
         _ended(error, afterCode: false);
       }
     } on PircException {
@@ -386,9 +390,12 @@ class PairingV2Controller extends Notifier<PairingV2State> {
           attemptsLeft: left,
         );
         _expireIfDue();
-      } else if (error.status == 429) {
-        // A proxy's rate limit: the code was not checked.
-        state = before.copyWith(problem: PairingV2Problem.tooManyRequests);
+      } else if (_passing(error)) {
+        state = before.copyWith(
+          problem: error.status == 429
+              ? PairingV2Problem.tooManyRequests
+              : PairingV2Problem.unreachable,
+        );
         _expireIfDue();
       } else {
         state = before;

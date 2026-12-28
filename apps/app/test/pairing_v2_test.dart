@@ -539,6 +539,41 @@ void main() {
       expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
     }, variant: _hosts);
 
+    for (final status in [502, 503, 504]) {
+      for (final (name, answer) in [
+        ('page', ApiResponse(status, utf8.encode('<h1>Bad gateway</h1>'))),
+        ('answer', apiError(status, 'unavailable')),
+      ]) {
+        appTest('a $status $name on a state read keeps the request', (
+          tester,
+        ) async {
+          final p = _Pairing();
+          await p.pump(tester);
+          await p.begin(tester);
+          p.ended = answer;
+          await tester.pump(_poll);
+          await tester.pumpAndSettle();
+          p.ended = null;
+          await p.approve(tester);
+          await p.sendCode(tester, '123456');
+          expect(p.saved.secrets.values[deviceTokenKey], p.token);
+        });
+
+        appTest('a $status $name on the code keeps the request', (
+          tester,
+        ) async {
+          final p = _Pairing()..codeReply = answer;
+          await p.pump(tester);
+          await p.begin(tester);
+          await p.approve(tester);
+          await p.sendCode(tester, '123456');
+          p.codeReply = null;
+          await p.sendCode(tester, '123456');
+          expect(p.saved.secrets.values[deviceTokenKey], p.token);
+        });
+      }
+    }
+
     appTest('a saved pairing waits offline and retries the connection', (
       tester,
     ) async {
