@@ -522,12 +522,14 @@ impl ChatRun {
         if truthy(usage) {
             let number =
                 |value: Option<&Value>| present(value).and_then(Value::as_f64).unwrap_or(0.0);
-            let cached = number(get(get(usage, "prompt_tokens_details"), "cached_tokens"));
+            let details = get(usage, "prompt_tokens_details");
+            let cached = number(get(details, "cached_tokens"));
+            let written = number(get(details, "cache_write_tokens"));
             let usage_out = &mut self.message.usage;
-            usage_out.input = js::to_u64(number(get(usage, "prompt_tokens")) - cached);
+            usage_out.input = js::to_u64(number(get(usage, "prompt_tokens")) - cached - written);
             usage_out.output = js::to_u64(number(get(usage, "completion_tokens")));
             usage_out.cache_read = js::to_u64(cached);
-            usage_out.cache_write = 0;
+            usage_out.cache_write = js::to_u64(written);
             usage_out.total_tokens = js::to_u64(number(get(usage, "total_tokens")));
             emit.usage(&self.message.usage);
         }

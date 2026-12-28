@@ -783,13 +783,19 @@ impl Processor {
                 if truthy(usage) {
                     let cached =
                         number_or_zero(get(get(usage, "input_tokens_details"), "cached_tokens"));
-                    let input = number_or_zero(get(usage, "input_tokens")) - cached;
+                    // Writes are part of the input count, and billed apart.
+                    let written = number_or_zero(get(
+                        get(usage, "input_tokens_details"),
+                        "cache_write_tokens",
+                    ));
+                    let input = number_or_zero(get(usage, "input_tokens")) - cached - written;
                     let output = number_or_zero(get(usage, "output_tokens"));
                     let mut parsed = empty_usage();
                     parsed.input = js::to_u64(input);
                     parsed.output = js::to_u64(output);
                     parsed.cache_read = js::to_u64(cached);
-                    parsed.total_tokens = usage_total(&parsed, false);
+                    parsed.cache_write = js::to_u64(written);
+                    parsed.total_tokens = usage_total(&parsed, true);
                     out.usage = parsed;
                 }
                 out.stop_reason = map_stop_reason(get(response, "status"))?;

@@ -490,6 +490,7 @@ impl AnthropicRun {
                 out.output = field("output_tokens");
                 out.cache_read = field("cache_read_input_tokens");
                 out.cache_write = field("cache_creation_input_tokens");
+                out.cache_write_1h = crate::anthropic_native::one_hour_writes(Some(usage));
                 out.total_tokens = crate::stream::usage_total(out, true);
                 emit.usage(&self.out.usage);
             }

@@ -576,6 +576,7 @@ impl NativeAnthropicRun {
                 usage_out.cache_read = number("cache_read_input_tokens");
                 usage_out.cache_write = number("cache_creation_input_tokens");
                 usage_out.output = number("output_tokens");
+                usage_out.cache_write_1h = one_hour_writes(usage);
                 emit.usage(&self.message.usage);
             }
             Some("content_block_start") => self.block_start(event, emit)?,
@@ -587,11 +588,26 @@ impl NativeAnthropicRun {
                 {
                     *stop = Some(reason.clone());
                 }
-                let output = get(get(event, "usage"), "output_tokens");
-                if truthy(output)
-                    && let Some(output) = output.and_then(Value::as_f64)
-                {
-                    self.message.usage.output = js::to_u64(output);
+                // The counts are running totals. Some endpoints report the
+                // input ones only here.
+                let usage = get(event, "usage");
+                let out = &mut self.message.usage;
+                let mut counted = false;
+                for (name, slot) in [
+                    ("input_tokens", &mut out.input),
+                    ("output_tokens", &mut out.output),
+                    ("cache_read_input_tokens", &mut out.cache_read),
+                    ("cache_creation_input_tokens", &mut out.cache_write),
+                ] {
+                    let value = get(usage, name);
+                    if truthy(value)
+                        && let Some(value) = value.and_then(Value::as_f64)
+                    {
+                        *slot = js::to_u64(value);
+                        counted = true;
+                    }
+                }
+                if counted {
                     emit.usage(&self.message.usage);
                 }
             }
@@ -801,6 +817,13 @@ impl From<Cancelled> for Failure {
     fn from(Cancelled: Cancelled) -> Self {
         Self::Cancelled
     }
+}
+
+/// The cache writes an Anthropic usage report says are kept for an hour.
+pub(crate) fn one_hour_writes(usage: Option<&Value>) -> u64 {
+    get(get(usage, "cache_creation"), "ephemeral_1h_input_tokens")
+        .and_then(Value::as_f64)
+        .map_or(0, js::to_u64)
 }
 
 #[cfg(test)]

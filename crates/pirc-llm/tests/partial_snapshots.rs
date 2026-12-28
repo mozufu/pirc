@@ -61,10 +61,11 @@ fn expected() -> Vec<(AssistantDelta, AssistantMessage)> {
     let mut final_snapshot = second.clone();
     final_snapshot.stop_reason = StopReason::ToolUse;
     final_snapshot.usage = Usage {
-        input: 5,
+        input: 4,
         output: 3,
-        cache_read: 2,
+        cache_read: 3,
         cache_write: 1,
+        cache_write_1h: 0,
         total_tokens: 11,
     };
     let mut events = Vec::new();

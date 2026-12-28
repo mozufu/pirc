@@ -4271,6 +4271,7 @@ mod tests {
             output: 1,
             cache_read: 4000,
             cache_write: 200,
+            cache_write_1h: 0,
             total_tokens: 5201,
         };
         let message = |stop: pirc_protocol::StopReason, usage: Usage| AssistantMessage {
@@ -4292,6 +4293,7 @@ mod tests {
             output: 0,
             cache_read: 0,
             cache_write: 0,
+            cache_write_1h: 0,
             total_tokens: 0,
         };
         for stop in [
@@ -4323,6 +4325,7 @@ mod tests {
             output: 1,
             cache_read: 4000,
             cache_write: 200,
+            cache_write_1h: 0,
             total_tokens: 5201,
         };
         observed.set(&reported);
@@ -4331,6 +4334,7 @@ mod tests {
             output: 0,
             cache_read: 0,
             cache_write: 0,
+            cache_write_1h: 0,
             total_tokens: 0,
         });
         assert_eq!(observed.take(), Some(reported));

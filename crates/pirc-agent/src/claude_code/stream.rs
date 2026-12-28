@@ -161,6 +161,7 @@ fn no_usage() -> Usage {
         output: 0,
         cache_read: 0,
         cache_write: 0,
+        cache_write_1h: 0,
         total_tokens: 0,
     }
 }

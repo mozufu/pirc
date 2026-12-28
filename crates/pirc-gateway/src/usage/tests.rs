@@ -163,6 +163,7 @@ fn usage(input: u64, output: u64, cache_read: u64, cache_write: u64) -> Usage {
         output,
         cache_read,
         cache_write,
+        cache_write_1h: 0,
         total_tokens: input + output + cache_read + cache_write,
     }
 }
@@ -183,6 +184,27 @@ fn micro_dollars_are_tokens_times_dollars_per_million() {
         10_000 + 10_000 + 3_000 + 500
     );
     assert_eq!(micros(&usage(0, 0, 0, 0), &price), 0);
+}
+
+#[test]
+fn cache_writes_are_priced_by_how_long_they_are_kept() {
+    let price = |cache_write| ModelCost {
+        input: 10.0,
+        output: 50.0,
+        cache_read: 1.0,
+        cache_write,
+        tiers: vec![],
+    };
+    let written = |hour| Usage {
+        cache_write_1h: hour,
+        ..usage(0, 0, 0, 1_000)
+    };
+    assert_eq!(micros(&written(0), &price(12.5)), 12_500);
+    // An hour costs twice the input price.
+    assert_eq!(micros(&written(400), &price(12.5)), 600 * 125 / 10 + 8_000);
+    assert_eq!(micros(&written(1_000), &price(12.5)), 20_000);
+    // A model without a write price charges writes as input.
+    assert_eq!(micros(&written(0), &price(0.0)), 10_000);
 }
 
 #[test]

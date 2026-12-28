@@ -132,6 +132,7 @@ pub fn empty_usage() -> Usage {
         output: 0,
         cache_read: 0,
         cache_write: 0,
+        cache_write_1h: 0,
         total_tokens: 0,
     }
 }
@@ -193,6 +194,7 @@ mod tests {
             output: 3,
             cache_read: 5,
             cache_write: 7,
+            cache_write_1h: 0,
             total_tokens: 999,
         };
         assert_eq!(usage_total(&usage, false), 10);

@@ -148,6 +148,7 @@ impl Resolve for Resolved {
 /// flight.
 pub struct Inference {
     transport: Transport,
+    long_cache: bool,
     generation: watch::Sender<u64>,
 }
 
@@ -164,6 +165,12 @@ impl Inference {
         Self::with_cache_retention(long)
     }
 
+    /// Whether requests ask providers to keep their cache for longer, which
+    /// costs more where writes are charged.
+    pub fn long_cache_retention(&self) -> bool {
+        self.long_cache
+    }
+
     /// As [`Inference::new`], with `PI_CACHE_RETENTION=long` given explicitly.
     pub fn with_cache_retention(long: bool) -> Self {
         // ring, not aws-lc: no C toolchain for cmake/NASM, smaller binary.
@@ -174,6 +181,7 @@ impl Inference {
             .expect("the HTTP client builds with the ring provider installed");
         Self {
             transport: Transport::new(client, long),
+            long_cache: long,
             generation: watch::Sender::new(0),
         }
     }

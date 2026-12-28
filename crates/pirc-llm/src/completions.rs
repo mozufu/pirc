@@ -1474,11 +1474,8 @@ fn parse_usage(raw: Option<&Value>) -> pirc_llm_types::Usage {
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     let cache_write = number_or_zero(get(details, "cache_write_tokens"));
-    let cache_read = if cache_write > 0.0 {
-        (reported - cache_write).max(0.0)
-    } else {
-        reported
-    };
+    // Reads and writes are counted apart, each a part of the prompt.
+    let cache_read = reported;
     let input = (prompt - cache_read - cache_write).max(0.0);
     let output = number_or_zero(get(raw, "completion_tokens"));
     let mut usage = empty_usage();
@@ -1681,7 +1678,7 @@ mod tests {
                 usage.cache_write,
                 usage.total_tokens
             ),
-            (30, 7, 15, 5, 57)
+            (25, 7, 20, 5, 57)
         );
         let usage = parse_usage(Some(
             &json!({ "prompt_tokens": 10, "prompt_cache_hit_tokens": 4 }),

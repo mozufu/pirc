@@ -126,10 +126,19 @@ pub fn micros(usage: &Usage, price: &ModelCost) -> i64 {
             .saturating_add(usage.cache_read)
             .saturating_add(usage.cache_write),
     );
+    // Writes of a model without a write price are charged as input. Writes
+    // kept for an hour cost twice the input price (Anthropic's rule).
+    let write_price = if price.cache_write > 0.0 {
+        price.cache_write
+    } else {
+        price.input
+    };
+    let hour = usage.cache_write_1h.min(usage.cache_write);
     let total = usage.input as f64 * price.input
         + usage.output as f64 * price.output
         + usage.cache_read as f64 * price.cache_read
-        + usage.cache_write as f64 * price.cache_write;
+        + (usage.cache_write - hour) as f64 * write_price
+        + hour as f64 * price.input * 2.0;
     total.round().max(0.0) as i64
 }
 
@@ -242,6 +251,7 @@ fn estimate(request: &pirc_protocol::InferenceRequest, message: &AssistantMessag
         output,
         cache_read: 0,
         cache_write: 0,
+        cache_write_1h: 0,
         total_tokens: input + output,
     }
 }

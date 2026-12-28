@@ -43,6 +43,9 @@ pirc 0.11.0 needs a ledger for pot budgets and for the user and usage pages.
   cache reads and cache writes) is longer than prices all of the request, output
   included. Admission reserves at the dearest rates the prompt's upper bound can
   reach; settlement uses the tier the response reports.
+- **Cache writes**: a model without a write price charges writes as input. Writes a
+  provider reports as kept for an hour cost twice the input price; with
+  `PI_CACHE_RETENTION=long` admission reserves at that rate.
 - **Revision**: `pricing_revision` is the catalog's version with a digest of its
   prices, or `custom-` with a digest of the model's own price.
 - **Subscriptions** (P7): rows record tokens and the plan label. `api_equiv_micros` is

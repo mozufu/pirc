@@ -151,19 +151,29 @@ fn money_price(pricing: &Pricing, count_subscription_money: bool) -> Option<Mode
 
 /// What a request of at most these tokens costs at `rates`, at most. Input can
 /// be charged as ordinary input, cache read or cache write; the dearest of the
-/// three bounds all of them. Output stands alone.
-fn money_bound(input_tokens: i64, output_tokens: i64, rates: TokenRates) -> i64 {
-    let input_rate = rates.input.max(rates.cache_read).max(rates.cache_write);
+/// three bounds all of them. A model that charges more to write its cache may
+/// be asked to keep it for an hour, at twice the input price. Output stands
+/// alone.
+fn money_bound(input_tokens: i64, output_tokens: i64, rates: TokenRates, hour: bool) -> i64 {
+    let mut input_rate = rates.input.max(rates.cache_read).max(rates.cache_write);
+    if hour && rates.cache_write > rates.input {
+        input_rate = input_rate.max(rates.input * 2.0);
+    }
     let total = input_tokens as f64 * input_rate + output_tokens as f64 * rates.output.max(0.0);
     total.round().max(0.0) as i64
 }
 
 /// The dearest rates among the tiers a prompt of at most `input_tokens` can
 /// reach, with the bound they give.
-fn dearest(input_tokens: i64, output_tokens: i64, price: &ModelCost) -> (i64, TokenRates) {
+fn dearest(
+    input_tokens: i64,
+    output_tokens: i64,
+    price: &ModelCost,
+    hour: bool,
+) -> (i64, TokenRates) {
     price
         .reachable(input_tokens.max(0) as u64)
-        .map(|rates| (money_bound(input_tokens, output_tokens, rates), rates))
+        .map(|rates| (money_bound(input_tokens, output_tokens, rates, hour), rates))
         .max_by_key(|(bound, _)| *bound)
         .unwrap_or_else(|| (0, price.base()))
 }
@@ -171,7 +181,8 @@ fn dearest(input_tokens: i64, output_tokens: i64, price: &ModelCost) -> (i64, To
 fn bound(request: &InferenceRequest, app: &AppState, price: &ModelCost) -> Bound {
     let input_tokens = input_bound(request);
     let output_tokens = output_limit(app, request);
-    let money_micros = dearest(input_tokens, output_tokens, price).0;
+    let hour = app.inference.long_cache_retention();
+    let money_micros = dearest(input_tokens, output_tokens, price, hour).0;
     Bound {
         input_tokens,
         output_tokens,
@@ -663,9 +674,23 @@ mod tests {
             output: 100,
             cache_read: 0,
             cache_write: 0,
+            cache_write_1h: 0,
             total_tokens: 1_100,
         };
         // 1,000 input at $10/M + 100 output at $50/M.
         assert_eq!(actual_money(&reservation, &usage), 15_000);
+    }
+
+    #[test]
+    fn a_long_kept_cache_raises_the_bound_of_a_model_that_charges_writes() {
+        let rates = |cache_write| TokenRates {
+            input: 10.0,
+            output: 50.0,
+            cache_read: 1.0,
+            cache_write,
+        };
+        assert_eq!(money_bound(1_000, 0, rates(12.5), false), 12_500);
+        assert_eq!(money_bound(1_000, 0, rates(12.5), true), 20_000);
+        assert_eq!(money_bound(1_000, 0, rates(0.0), true), 10_000);
     }
 }

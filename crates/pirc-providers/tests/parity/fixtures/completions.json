@@ -1695,9 +1695,9 @@
           }
         ],
         "usage": {
-          "input": 30,
+          "input": 25,
           "output": 7,
-          "cacheRead": 15,
+          "cacheRead": 20,
           "cacheWrite": 5,
           "totalTokens": 57
         },

@@ -332,6 +332,7 @@ mod tests {
                 input: 100,
                 cache_read: 200,
                 cache_write: 50,
+                cache_write_1h: 0,
                 output: 999,
                 total_tokens: 1349,
             },
@@ -431,6 +432,7 @@ mod tests {
                 output: 0,
                 cache_read: 0,
                 cache_write: 0,
+                cache_write_1h: 0,
                 total_tokens: 3,
             },
         );
