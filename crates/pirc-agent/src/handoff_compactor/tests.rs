@@ -977,3 +977,41 @@ async fn a_long_chinese_conversation_is_compacted_for_a_smaller_model() {
     // Seven requests would do by the estimate; the first was refused.
     assert!(model.calls.get() > 7, "{}", model.calls.get());
 }
+
+#[tokio::test]
+async fn a_pots_instructions_after_the_users_work_are_compacted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, _model) = make(dir.path(), Action::Valid, json!({}));
+    say(&agent, "Start the report.".into());
+    let reply = |text: &str| {
+        let mut reply = agent.empty_assistant();
+        reply.content = vec![AssistantContent::Text {
+            text: text.into(),
+            text_signature: None,
+        }];
+        reply.stop_reason = StopReason::Stop;
+        agent
+            .append_entry(EntryData::Message(Message::Assistant(reply)))
+            .unwrap();
+    };
+    reply("Started.");
+    let mut last = String::new();
+    for step in 0..3 {
+        last = format!("Step {step}. {}", "detail ".repeat(1500));
+        agent
+            .append_entry(EntryData::Message(Message::Custom {
+                custom_type: crate::effect_gate::POT_INSTRUCTION.into(),
+                content: last.clone(),
+                display: true,
+                details: None,
+                timestamp: 1,
+            }))
+            .unwrap();
+        reply("Done.");
+    }
+    let result = compact(&agent).await;
+    assert!(result.ok, "{:?}", result.error);
+    let kept = agent.context_entries();
+    assert_eq!(kept.len(), 3, "{kept:?}");
+    assert!(matches!(&kept[1].1, Message::Custom { content, .. } if *content == last));
+}

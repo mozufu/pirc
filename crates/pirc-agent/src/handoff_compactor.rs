@@ -3,7 +3,7 @@ use crate::{
     agent::Agent,
     compaction::{self, CompactionReason, CompactionResult, CompactionSettings},
     handoff::{self, Handoff, Output, SourceRef},
-    messages::split_by_tokens,
+    messages::{json_answer, split_by_tokens},
     session_store::EntryData,
     signal::AbortSignal,
     stream::StreamRequest,
@@ -351,8 +351,7 @@ async fn build_snapshot(
                 }
             })
             .collect::<String>();
-        let mut output: Output =
-            serde_json::from_str(text.trim()).map_err(|_| "handoff_invalid_output")?;
+        let mut output: Output = json_answer(&text, |_| true).ok_or("handoff_invalid_output")?;
         output.neutralize();
         let allowed: HashSet<_> = inherited
             .iter()

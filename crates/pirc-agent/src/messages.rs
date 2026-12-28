@@ -164,6 +164,26 @@ pub(crate) fn weighted_text_units(text: &str) -> usize {
         .sum()
 }
 
+/// The JSON answer a model was asked for, also from a reply that puts words or
+/// a code fence around it: the whole text, else the first object in it that
+/// reads as one and that `accept` takes.
+pub(crate) fn json_answer<T: serde::de::DeserializeOwned>(
+    text: &str,
+    accept: impl Fn(&T) -> bool,
+) -> Option<T> {
+    if let Ok(answer) = serde_json::from_str(text.trim()) {
+        return Some(answer);
+    }
+    // Bounded: a reply full of braces is no answer.
+    text.match_indices('{').take(64).find_map(|(at, _)| {
+        serde_json::Deserializer::from_str(&text[at..])
+            .into_iter::<T>()
+            .next()?
+            .ok()
+            .filter(&accept)
+    })
+}
+
 /// `text` in pieces of at most `max_tokens` by the same estimate and at most
 /// `max_chars` characters, each with its offset in characters.
 pub(crate) fn split_by_tokens(text: &str, max_tokens: u64, max_chars: usize) -> Vec<(usize, &str)> {
@@ -274,6 +294,28 @@ mod tests {
 
     fn message(value: serde_json::Value) -> Message {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_json_answer_is_found_inside_words_and_fences() {
+        let accept = |v: &serde_json::Value| v["items"].is_array();
+        let expected = Some(json!({"items": ["a{b}"]}));
+        for text in [
+            r#"{"items":["a{b}"]}"#,
+            "```json\n{\"items\":[\"a{b}\"]}\n```",
+            "Here it is: {\"items\":[\"a{b}\"]} Done.",
+            "I kept {braces} in mind.\n\n{\"items\":[\"a{b}\"]}",
+            "{\"note\":1}\n{\"items\":[\"a{b}\"]}",
+        ] {
+            assert_eq!(json_answer(text, accept), expected, "{text}");
+        }
+        for text in ["", "no handoff", "{\"items\":[", "{\"note\":1} only"] {
+            assert_eq!(
+                json_answer::<serde_json::Value>(&format!("x {text}"), accept),
+                None,
+                "{text}"
+            );
+        }
     }
 
     #[test]

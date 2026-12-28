@@ -82,8 +82,9 @@ fn extraction(response: &AssistantMessage, context: &Value, job: &Value) -> Resu
             _ => None,
         })
         .collect::<String>();
-    let output: Value = serde_json::from_str(text.trim())
-        .map_err(|_| "Invalid repository extraction JSON; coverage unchanged")?;
+    let output: Value =
+        crate::messages::json_answer(&text, |output: &Value| output["items"].is_array())
+            .ok_or("Invalid repository extraction JSON; coverage unchanged")?;
     validate_extraction(&output, context)?;
     let quotable = |reference: &Value| {
         reference.as_object().is_some_and(|r| r.len() == 2)
