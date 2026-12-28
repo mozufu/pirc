@@ -53,7 +53,7 @@ function generate(web: string) {
   return spawnSync('python3', ['-I', tool, '--web', web], { encoding: 'utf8' });
 }
 
-type Listing = { precache: string[]; lazy: string[] };
+type Listing = { precache: string[]; lazy: string[]; engine: Record<string, string[]> };
 
 /** Reads the generated worker's build id and manifest back out of its text. */
 function describeWorker(source: string): { build: string; manifest: Listing } {
@@ -259,6 +259,11 @@ function scope(
     Request,
     Response,
     Headers,
+    // Only V8 has the break iterator by which flutter.js knows Chromium.
+    Intl: {
+      Segmenter: Intl.Segmenter,
+      ...(userAgent === CHROME && { v8BreakIterator: class {} }),
+    },
     TextEncoder,
     MessageChannel,
     Promise,
@@ -354,8 +359,8 @@ describe('the generated worker', () => {
   it('lists the static files of the build, with the page first, and the fonts to load on demand', () => {
     expect(listing.precache[0]).toBe('index.html');
     expect(listing.precache).toContain('main.dart.js');
-    expect(listing.precache).toContain('canvaskit/chromium/canvaskit.wasm');
-    expect(listing.precache).toContain('canvaskit/canvaskit.wasm');
+    expect(listing.engine.chromium).toContain('canvaskit/chromium/canvaskit.wasm');
+    expect(listing.engine.other).toContain('canvaskit/canvaskit.wasm');
     expect(listing.precache).toContain('assets/AssetManifest.bin.json');
     expect(listing.precache).toContain('icons/Icon-192.png');
     // The engine's own font is there before the first text is drawn.
@@ -364,7 +369,7 @@ describe('the generated worker', () => {
   });
 
   it('leaves out what the build does not use', () => {
-    const all = [...listing.precache, ...listing.lazy];
+    const all = [...listing.precache, ...listing.lazy, ...Object.values(listing.engine).flat()];
     expect(all).not.toContain('canvaskit/skwasm.wasm');
     expect(all).not.toContain('canvaskit/canvaskit.js.symbols');
     expect(all).not.toContain('fonts/LICENSE.txt');
@@ -428,8 +433,21 @@ describe('install and activate', () => {
     const s = scope(source, server());
     await s.dispatch('install');
     expect([...s.stores.keys()]).toEqual([`pirc-shell-${build}`]);
-    expect(s.fetched.sort()).toEqual(listing.precache.map((name) => `${ORIGIN}/${name}`).sort());
-    expect(s.stores.get(`pirc-shell-${build}`)!.items.size).toBe(listing.precache.length);
+    const listed = [...listing.precache, ...listing.engine.chromium!];
+    expect(s.fetched.sort()).toEqual(listed.map((name) => `${ORIGIN}/${name}`).sort());
+    expect(s.stores.get(`pirc-shell-${build}`)!.items.size).toBe(listed.length);
+  });
+
+  it("stores only the CanvasKit its browser uses", async () => {
+    for (const [agent, used, unused] of [
+      [CHROME, 'canvaskit/chromium/canvaskit.wasm', 'canvaskit/canvaskit.wasm'],
+      [FIREFOX, 'canvaskit/canvaskit.wasm', 'canvaskit/chromium/canvaskit.wasm'],
+    ] as const) {
+      const s = scope(source, server(), agent);
+      await s.dispatch('install');
+      expect(s.fetched).toContain(`${ORIGIN}/${used}`);
+      expect(s.fetched).not.toContain(`${ORIGIN}/${unused}`);
+    }
   });
 
   it('fails to install when the proxy answers with a login redirect', async () => {

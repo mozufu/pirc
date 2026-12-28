@@ -11,9 +11,10 @@ build/web/sw.js from the template apps/app/web/sw.js with both filled in:
 
 The manifest has two lists:
 
-  precache  the files the worker stores when it installs: the page, the
-            bootstrap, the engine entry points CanvasKit needs in Chrome and in
-            the other browsers, the app, its assets and icons, and Roboto,
+  engine    CanvasKit's two builds, for Chromium and for the other browsers;
+            the worker stores the one its browser uses when it installs.
+  precache  the other files it stores then: the page, the bootstrap, the app,
+            its assets and icons, and Roboto,
             without which no text is drawn. A bundle without the core files is
             refused.
   lazy      files stored the first time they are asked for: the fallback font
@@ -50,12 +51,16 @@ CORE = [
 # CanvasKit: `canvaskit/chromium` serves Chrome and its relatives, `canvaskit`
 # every other browser. The Skwasm and Wimp builds and every `.symbols` file are
 # not used by this build.
-ENGINE = [
-    "canvaskit/canvaskit.js",
-    "canvaskit/canvaskit.wasm",
-    "canvaskit/chromium/canvaskit.js",
-    "canvaskit/chromium/canvaskit.wasm",
-]
+ENGINE = {
+    "chromium": [
+        "canvaskit/chromium/canvaskit.js",
+        "canvaskit/chromium/canvaskit.wasm",
+    ],
+    "other": [
+        "canvaskit/canvaskit.js",
+        "canvaskit/canvaskit.wasm",
+    ],
+}
 PLACEHOLDER_ID = "'__PIRC_BUILD__'"
 PLACEHOLDER_MANIFEST = "/* PIRC_MANIFEST */ null"
 # Files under fonts/ that are not fonts.
@@ -74,7 +79,8 @@ def files_under(root: Path, folder: str) -> list[str]:
 
 
 def manifest(web: Path, template: str) -> dict[str, object]:
-    precache = CORE + ENGINE + files_under(web, "assets") + files_under(web, "icons")
+    engine = [name for names in ENGINE.values() for name in names]
+    precache = CORE + files_under(web, "assets") + files_under(web, "icons")
     # The engine's own font: a first visit reads it before there is a worker.
     precache += files_under(web, "fonts/roboto")
     lazy = [
@@ -82,10 +88,10 @@ def manifest(web: Path, template: str) -> dict[str, object]:
         for name in files_under(web, "fonts")
         if Path(name).name not in NOT_FONTS and name not in precache
     ]
-    missing = [name for name in CORE + ENGINE if not (web / name).is_file()]
+    missing = [name for name in CORE + engine if not (web / name).is_file()]
     if missing:
         raise SystemExit(f"the bundle lacks files the worker needs: {', '.join(missing)}")
-    names = sorted(set(precache + lazy))
+    names = sorted(set(precache + engine + lazy))
     digest = hashlib.sha256(template.encode())
     for name in names:
         digest.update(name.encode() + b"\0")
@@ -94,6 +100,7 @@ def manifest(web: Path, template: str) -> dict[str, object]:
         "build": digest.hexdigest()[:16],
         "precache": sorted(set(precache), key=lambda name: (name != PAGE, name)),
         "lazy": lazy,
+        "engine": ENGINE,
     }
 
 
@@ -102,7 +109,7 @@ def render(template: str, build: str, listing: dict[str, object]) -> str:
         if template.count(placeholder) != 1:
             raise SystemExit(f"the template must contain {placeholder} exactly once")
     text = template.replace(PLACEHOLDER_ID, json.dumps(build))
-    payload = {"precache": listing["precache"], "lazy": listing["lazy"]}
+    payload = {key: listing[key] for key in ("precache", "lazy", "engine")}
     return text.replace(
         PLACEHOLDER_MANIFEST, json.dumps(payload, separators=(",", ":"))
     )
@@ -126,7 +133,8 @@ def main() -> int:
     )
     print(
         f"service worker {listing['build']}: "
-        f"{len(listing['precache'])} files precached, {len(listing['lazy'])} on demand"
+        f"{len(listing['precache'])} files precached and one CanvasKit, "
+        f"{len(listing['lazy'])} on demand"
     )
     return 0
 

@@ -47,6 +47,19 @@ const NOT_OURS = ['api/', 'node/', '_pirc_auth', 'sandbox.html'];
 
 const configured = MANIFEST !== null;
 
+// Which CanvasKit the page loads here, as flutter.js chooses it.
+const VARIANT =
+  typeof Intl.v8BreakIterator !== 'undefined' && typeof Intl.Segmenter !== 'undefined'
+    ? 'chromium'
+    : 'other';
+/** The files stored when the worker installs. */
+const PRECACHE = configured ? [...MANIFEST.precache, ...MANIFEST.engine[VARIANT]] : [];
+/** The files stored the first time they are asked for: the other CanvasKit too,
+ * should a browser load it after all. */
+const LAZY = configured
+  ? [...MANIFEST.lazy, ...MANIFEST.engine[VARIANT === 'chromium' ? 'other' : 'chromium']]
+  : [];
+
 const scopeUrl = () => new URL(self.registration.scope);
 /** A path of the build, relative to the scope, as a URL. */
 const urlOf = (path) => new URL(path, scopeUrl()).href;
@@ -75,7 +88,7 @@ async function keepFonts(cache) {
     const from = await caches.open(key);
     for (const request of await from.keys()) {
       const path = relative(new URL(request.url));
-      if (path === null || !path.startsWith('fonts/') || !MANIFEST.lazy.includes(path)) continue;
+      if (path === null || !path.startsWith('fonts/') || !LAZY.includes(path)) continue;
       const response = await from.match(request);
       // Without room for it, it is fetched again when it is asked for.
       if (response) await cache.put(urlOf(path), response).catch(() => undefined);
@@ -85,7 +98,7 @@ async function keepFonts(cache) {
 
 async function precache() {
   const cache = await caches.open(CACHE);
-  const queue = [...MANIFEST.precache];
+  const queue = [...PRECACHE];
   const take = async () => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
       const response = await fetch(new Request(urlOf(path), { cache: 'reload' }));
@@ -183,8 +196,8 @@ self.addEventListener('fetch', (event) => {
   }
   // A range request (media) is the network's business.
   if (request.headers.has('range')) return;
-  const own = MANIFEST.precache.includes(path);
-  const lazy = MANIFEST.lazy.includes(path);
+  const own = PRECACHE.includes(path);
+  const lazy = LAZY.includes(path);
   if (own || lazy) event.respondWith(file(request, path, lazy));
 });
 
