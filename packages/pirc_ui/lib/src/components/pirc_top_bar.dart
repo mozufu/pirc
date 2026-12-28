@@ -151,11 +151,16 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
 
     Widget titleContent;
     if (titleWidget != null) {
-      titleContent = DefaultTextStyle(
-        style: titleStyle ?? const TextStyle(),
-        overflow: TextOverflow.ellipsis,
-        maxLines: 1,
-        child: titleWidget!,
+      // Its own node: a tappable title would otherwise merge into the
+      // page's, whose area is the whole screen.
+      titleContent = Semantics(
+        container: true,
+        child: DefaultTextStyle(
+          style: titleStyle ?? const TextStyle(),
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+          child: titleWidget!,
+        ),
       );
     } else {
       titleContent = Column(

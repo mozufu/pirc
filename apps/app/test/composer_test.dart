@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -191,6 +192,58 @@ Future<void> _openDock(WidgetTester tester, String text) async {
 }
 
 void main() {
+  appTest(
+    'on a phone no accessibility area of the composer covers the screen',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final composer = _Composer(
+        running: false,
+        queue: const [],
+        lease: null,
+        checking: false,
+      );
+      await pumpApp(
+        tester,
+        gateway: composer.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        reduceMotion: true,
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+
+      // Nothing that can be tapped or focused is as large as the screen.
+      final large = <String>[];
+      void walk(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        if (node.rect.height >= 700 &&
+            (data.hasAction(SemanticsAction.tap) ||
+                data.hasAction(SemanticsAction.focus))) {
+          large.add(data.label);
+        }
+        node.visitChildren((child) {
+          walk(child);
+          return true;
+        });
+      }
+
+      walk(
+        tester
+            .binding
+            .renderViews
+            .first
+            .owner!
+            .semanticsOwner!
+            .rootSemanticsNode!,
+      );
+      expect(large, isEmpty);
+      expect(tester.getSemantics(field).rect.height, lessThan(120));
+      semantics.dispose();
+    },
+  );
+
   group('waiting messages', () {
     appTest('a stop puts back what it cleared, not what was last seen', (
       tester,
