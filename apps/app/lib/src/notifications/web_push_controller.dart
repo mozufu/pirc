@@ -72,6 +72,7 @@ class _Removal {
     this.id,
     this.endpoint,
     this.ended = false,
+    this.keepSettings = false,
   });
 
   final String account;
@@ -81,6 +82,9 @@ class _Removal {
   /// Push ended here and the Gateway may still list this browser; an entry
   /// that another one replaced is removed without a word.
   final bool ended;
+
+  /// The user turned push off: read the entry's settings before it goes.
+  final bool keepSettings;
 
   static List<_Removal> decode(String? saved) {
     if (saved == null) return const [];
@@ -97,6 +101,7 @@ class _Removal {
                     ? item['endpoint'] as String
                     : null,
                 ended: item['ended'] == true,
+                keepSettings: item['keepSettings'] == true,
               ),
       ];
     } on FormatException {
@@ -115,6 +120,7 @@ class _Removal {
     'id': ?id,
     'endpoint': ?endpoint,
     if (ended) 'ended': true,
+    if (keepSettings) 'keepSettings': true,
   };
 
   @override
@@ -390,6 +396,105 @@ class WebPushController extends Notifier<WebPushState> {
     );
   }
 
+  static Map<String, Object?>? _targetIn(
+    Map<String, Object?> gateway,
+    String? id,
+  ) {
+    for (final target in gateway['subscriptions'] as List? ?? const []) {
+      if (target is Map && id != null && target['id'] == id) {
+        return target.cast<String, Object?>();
+      }
+    }
+    return null;
+  }
+
+  /// Keeps the settings of [target], an entry of [account] that is going, for
+  /// the one that takes its place. A shared computer keeps nothing.
+  Future<void> _remember(String account, Map<String, Object?>? target) async {
+    if (target == null || _shared) return;
+    await ref
+        .read(sharedPreferencesProvider)
+        .setString(
+          PrefKeys.webPushSettings,
+          jsonEncode({
+            'account': account,
+            'from': target['id'],
+            'levels': target['levels'],
+            'quietHours': target['quietHours'],
+            'digestAt': target['digestAt'],
+          }),
+        );
+  }
+
+  Map<Object?, Object?>? _remembered(String account) {
+    final saved = ref
+        .read(sharedPreferencesProvider)
+        .getString(PrefKeys.webPushSettings);
+    if (saved == null) return null;
+    try {
+      final json = jsonDecode(saved);
+      return json is Map && json['account'] == account ? json : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> _forgetSettings() =>
+      ref.read(sharedPreferencesProvider).remove(PrefKeys.webPushSettings);
+
+  /// Gives [target], this browser's entry, the browser's time zone when it
+  /// has another, and a new entry the settings of the one it replaces.
+  /// Quiet hours and the summary time are read in that zone, as on a phone.
+  Future<void> _bringUpToDate(
+    PushApi api,
+    String account,
+    Map<String, Object?> target,
+  ) async {
+    final id = target['id'];
+    if (id is! String) return;
+    final revision = (target['revision'] as num?)?.toInt() ?? 0;
+    var settings = _remembered(account);
+    // The same entry has them still, and one changed since it was made has
+    // its own.
+    if (settings != null && (settings['from'] == id || revision > 1)) {
+      await _forgetSettings();
+      settings = null;
+    }
+    final zone = _platform?.timeZone;
+    if (settings == null && (zone == null || target['timeZone'] == zone)) {
+      return;
+    }
+    final levels = settings?['levels'];
+    final quiet = settings?['quietHours'];
+    final digestAt = settings?['digestAt'];
+    Future<void> send(String? timeZone) => api.update(
+      id,
+      revision: revision,
+      levels: levels is Map
+          ? {for (final e in levels.entries) '${e.key}': '${e.value}'}
+          : null,
+      setQuietHours: quiet is Map,
+      quietHours: quiet is Map
+          ? (start: '${quiet['start']}', end: '${quiet['end']}')
+          : null,
+      digestAt: digestAt is String ? digestAt : null,
+      timeZone: timeZone,
+    );
+    try {
+      try {
+        await send(zone);
+      } on ApiError {
+        // A zone the Gateway does not know: its own stays.
+        if (settings == null || zone == null) rethrow;
+        await send(null);
+      }
+      if (settings != null) await _forgetSettings();
+      _listChanged();
+    } on PircException {
+      // The next sync tries again.
+    }
+  }
+
   /// A browser call that must not hold up or break what ends push.
   Future<T?> _quietly<T>(Future<T> Function() call) async {
     try {
@@ -559,6 +664,7 @@ class WebPushController extends Notifier<WebPushState> {
         // Nothing can be delivered to the Gateway's entry any more; the
         // record stays so the page can say why push is off.
         if (record.id == null) return;
+        await _remember(record.account, _targetIn(gateway, record.id));
         await _queueRemoval(_Removal(account: record.account, id: record.id));
         if (stale()) return;
         await _save(
@@ -566,10 +672,20 @@ class WebPushController extends Notifier<WebPushState> {
         );
         return;
       }
-      if (record.id != null && record.endpoint == held.endpoint) return;
+      final listed = _targetIn(gateway, record.id);
+      if (record.id != null && record.endpoint == held.endpoint) {
+        // The browser may be in another time zone now.
+        if (listed != null) {
+          await _bringUpToDate(api, record.account, listed);
+        }
+        return;
+      }
       // The browser gave it another endpoint, or the Gateway's answer to
       // turning it on never came.
-      final target = await _register(api, held);
+      if (record.endpoint != held.endpoint) {
+        await _remember(record.account, listed);
+      }
+      final target = await _register(api, record.account, held);
       final id = target['id'];
       if (id is! String) return;
       if (stale()) {
@@ -604,6 +720,7 @@ class WebPushController extends Notifier<WebPushState> {
 
   Future<Map<String, Object?>> _register(
     PushApi api,
+    String account,
     WebPushSubscription held,
   ) async {
     final target = await api.subscribeBrowser(
@@ -612,22 +729,7 @@ class WebPushController extends Notifier<WebPushState> {
       auth: held.auth,
       name: _deviceName(),
     );
-    // Quiet hours and the summary time are read in the browser's zone, as on
-    // a phone.
-    final zone = _platform?.timeZone;
-    final id = target['id'];
-    if (zone == null || id is! String || target['timeZone'] == zone) {
-      return target;
-    }
-    try {
-      await api.update(
-        id,
-        revision: (target['revision'] as num?)?.toInt() ?? 0,
-        timeZone: zone,
-      );
-    } on PircException {
-      // A zone the Gateway does not know: its own stays.
-    }
+    await _bringUpToDate(api, account, target);
     return target;
   }
 
@@ -646,6 +748,12 @@ class WebPushController extends Notifier<WebPushState> {
         continue;
       }
       try {
+        if (removal.keepSettings && removal.id != null) {
+          await _remember(
+            removal.account,
+            _targetIn(await api.status(), removal.id),
+          );
+        }
         if (removal.id case final id?) {
           await api.remove(id);
         } else if (removal.endpoint case final endpoint?) {
@@ -772,24 +880,39 @@ class WebPushController extends Notifier<WebPushState> {
     );
 
     return _oneAtATime(
-      () => _confirm(platform, connection, held, before?.id, stale),
+      () => _confirm(
+        platform,
+        connection,
+        held,
+        before?.id,
+        replaces: before?.endpoint != held.endpoint,
+        stale: stale,
+      ),
     );
   }
 
   /// Sends the new subscription to the Gateway, the last part of turning
-  /// push on; [old] is the entry it replaces.
+  /// push on; [old] is the entry from before, which it [replaces] when the
+  /// browser gave another endpoint.
   Future<WebPushFailure?> _confirm(
     WebPushPlatform platform,
     Connection connection,
     WebPushSubscription held,
-    String? old,
-    bool Function() stale,
-  ) async {
+    String? old, {
+    required bool replaces,
+    required bool Function() stale,
+  }) async {
     if (stale()) return null;
     final account = connection.account ?? '';
     final api = PushApi(connection.api);
     try {
-      final target = await _register(api, held);
+      // First what is still to remove, which may hold the settings to keep.
+      await _retryRemovals();
+      if (replaces && old != null) {
+        await _remember(account, _targetIn(await api.status(), old));
+      }
+      if (stale()) return null;
+      final target = await _register(api, account, held);
       final id = target['id'];
       if (id is! String) return WebPushFailure.gatewayUnknown;
       if (stale()) {
@@ -807,6 +930,7 @@ class WebPushController extends Notifier<WebPushState> {
             account: removal.account,
             id: removal.id,
             endpoint: removal.endpoint,
+            keepSettings: removal.keepSettings,
           ),
       ]);
       if (old != null && old != id) {
@@ -850,6 +974,7 @@ class WebPushController extends Notifier<WebPushState> {
             id: record.id,
             endpoint: record.endpoint,
             ended: true,
+            keepSettings: true,
           ),
         );
         await _retryRemovals();
@@ -878,6 +1003,8 @@ class WebPushController extends Notifier<WebPushState> {
     _generation++;
     final record = _saved();
     await _save(null);
+    // Signed out, another account or a shared computer: nothing to keep.
+    await _forgetSettings();
     if (platform.support == WebPushSupport.supported) {
       await _quietly(platform.unsubscribe);
       await _quietly(platform.clearShown);

@@ -78,6 +78,9 @@ abstract final class PrefKeys {
   /// Web Push entries the Gateway still has to remove.
   static const webPushRemovals = 'webPushRemovals';
 
+  /// The settings of a Web Push entry that went, for the next one.
+  static const webPushSettings = 'webPushSettings';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';

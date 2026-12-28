@@ -88,6 +88,13 @@ class _LateList {
   final waiting = <Completer<void>>[];
 }
 
+/// The tab comes back to the front.
+Future<void> _comeBack(WidgetTester tester) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _run(WidgetTester tester) async {
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 20));
@@ -162,6 +169,82 @@ void main() {
     expect(_isOn(tester), isTrue);
   });
 
+  appTest('the time zone is sent again when it changed', (tester) async {
+    final server = _server(['push-this']);
+    final browser = _browser(held());
+    await _open(tester, server, browser, saved: subscribed());
+    final patch = ('PATCH', '/api/push/subscriptions/push-this');
+    expect(server.gateway.sent(patch.$1, patch.$2), isEmpty);
+
+    browser.timeZone = 'Europe/Berlin';
+    await _comeBack(tester);
+    expect(server.gateway.sent(patch.$1, patch.$2).single.json, {
+      'revision': 1,
+      'timeZone': 'Europe/Berlin',
+    });
+    expect(find.textContaining('Europe/Berlin'), findsOneWidget);
+  });
+
+  const levels = {
+    'needs_you': 'immediate',
+    'done': 'off',
+    'progress': 'digest',
+    'calendar': 'immediate',
+  };
+  const quiet = {'start': '23:00', 'end': '07:30'};
+
+  PushGateway withSettings() {
+    final server = _server(['push-this']);
+    server.targets.single.addAll({
+      'levels': levels,
+      'quietHours': quiet,
+      'digestAt': '07:45',
+      'revision': 4,
+    });
+    server.endpoints['push-this'] = held().endpoint;
+    return server;
+  }
+
+  void expectSettings(PushGateway server) {
+    final target = server.targets.single;
+    expect(target['id'], isNot('push-this'));
+    expect(target['levels'], levels);
+    expect(target['quietHours'], quiet);
+    expect(target['digestAt'], '07:45');
+    expect(target['timeZone'], 'Asia/Taipei');
+  }
+
+  for (final away in [false, true]) {
+    appTest('off and on keeps the settings, Gateway away at off: $away', (
+      tester,
+    ) async {
+      final server = withSettings();
+      final browser = _browser(held());
+      await _open(tester, server, browser, saved: subscribed());
+      if (away) server.deleteFails = const TransportException('down');
+      await tester.tap(find.byKey(_switch));
+      await tester.pumpAndSettle();
+      expect(browser.current, isNull);
+      server.deleteFails = null;
+      browser.endpoint = 'https://push.example.test/second';
+      await tester.tap(find.byKey(_switch));
+      await tester.pumpAndSettle();
+      expectSettings(server);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(PrefKeys.webPushSettings), isNull);
+    });
+  }
+
+  appTest('a new Gateway key keeps the settings', (tester) async {
+    final server = withSettings()..publicKey = 'BNew';
+    final browser = _browser(held());
+    await _open(tester, server, browser, saved: subscribed());
+    browser.endpoint = 'https://push.example.test/second';
+    await tester.tap(find.byKey(const ValueKey('web-push-again-action')));
+    await tester.pumpAndSettle();
+    expectSettings(server);
+  });
+
   // This tab is signed in as ana; since it was opened, bob has signed in and
   // turned notifications on in another tab.
   for (final turnOn in [false, true]) {
@@ -184,12 +267,7 @@ void main() {
       if (turnOn) {
         await tester.tap(find.byKey(_switch));
       } else {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        await _comeBack(tester);
       }
       await tester.pumpAndSettle();
 

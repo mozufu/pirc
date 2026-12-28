@@ -75,6 +75,10 @@ class PushGateway {
           ...targets[at],
           for (final MapEntry(:key, :value) in body.entries)
             if (key != 'revision' && key != 'levels') '$key': value,
+          'levels': {
+            ...targets[at]['levels']! as Map,
+            ...body['levels'] as Map? ?? const {},
+          },
           'revision': (targets[at]['revision'] as int) + 1,
         };
         return reply(200, {'subscription': targets[at]});
