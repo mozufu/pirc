@@ -3,7 +3,7 @@ use crate::{
     agent::Agent,
     compaction::{self, CompactionReason, CompactionResult, CompactionSettings},
     handoff::{self, Handoff, Output, SourceRef},
-    messages::{json_answer, split_by_tokens},
+    messages::{json_answer, split_by_tokens, units_to_tokens, weighted_text_units},
     session_store::EntryData,
     signal::AbortSignal,
     stream::StreamRequest,
@@ -284,13 +284,25 @@ async fn build_snapshot(
         let packet = |end| {
             json!({"base":base,"sources":&pages[offset..end],"focus":instructions,"limitations":"Text and tool metadata only. No private state, thinking or pixels; legacy prefix inherited, not verified."}).to_string()
         };
+        // Each page is measured once, beside what every request repeats, so
+        // that filling one does not write out the pages before it again.
+        let frame = weighted_text_units(SYSTEM) + weighted_text_units(&packet(offset));
+        let mut units = frame;
         let mut end = offset;
-        while end < pages.len() && cost(&format!("{SYSTEM}{}", packet(end + 1))) <= room {
-            end += 1
-        }
-        // What is established may leave one page no room within the margin.
-        if end == offset && cost(&format!("{SYSTEM}{}", packet(end + 1))) <= budget.handoff_input {
-            end += 1
+        while end < pages.len() {
+            // The one is for the comma before the page.
+            let next = units + weighted_text_units(&pages[end].to_string()) + 1;
+            // What is established may leave one page no room within the margin.
+            let limit = if end == offset {
+                budget.handoff_input
+            } else {
+                room
+            };
+            if units_to_tokens(next) > limit {
+                break;
+            }
+            units = next;
+            end += 1;
         }
         if end == offset {
             return Err("handoff_input_budget_exceeded".into());
