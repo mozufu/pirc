@@ -2058,6 +2058,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersNoModelMatch => '沒有符合搜尋的模型。';
 
   @override
+  String get providersPrice => '價格';
+
+  @override
+  String providersPriceSet(String model) {
+    return '設定 $model 的價格';
+  }
+
+  @override
+  String get providersPriceHint => '每百萬 token 的美元價格。全部留空表示沒有價格。';
+
+  @override
+  String get providersPriceInput => '輸入';
+
+  @override
+  String get providersPriceOutput => '輸出';
+
+  @override
+  String get providersPriceCacheRead => '快取讀取（選填）';
+
+  @override
+  String get providersPriceCacheWrite => '快取寫入（選填）';
+
+  @override
+  String get providersPriceInvalid => '請輸入零或以上的數字。';
+
+  @override
+  String providersPriceNote(String input, String output) {
+    return '輸入 US\$$input、輸出 US\$$output';
+  }
+
+  @override
   String get providersNoEndEvent => '伺服器不送結束訊號';
 
   @override

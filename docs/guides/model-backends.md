@@ -12,6 +12,8 @@
 
   To change which models a provider offers later, open its menu and choose **Edit models**. It lists what the address serves, using the saved API key, with the saved models chosen and listed first. A saved model the address no longer lists stays chosen, and says so, until you clear it. When the address cannot be listed, you can still remove saved models. Models that stay keep their saved settings and order, new ones follow them, and **Save** changes nothing else about the provider. If you remove the default model or the reader model, the app says so before it saves. To change the key, choose **Replace the API key**; an empty key is not accepted. `models.json` providers and accounts have no such menu.
 
+  A model at your own address can be given a price with the tag button beside it, when you add the provider or under **Edit models**: input, output, cache read and cache write, in US dollars for a million tokens. Cache read left empty costs the input price, and cache writes left empty are charged as input. The price is used for requests that begin after you save.
+
 ## Replies and refusals
 
 A reply counts as complete only when the server says so: `[DONE]` or a

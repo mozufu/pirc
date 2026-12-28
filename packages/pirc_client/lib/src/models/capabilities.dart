@@ -248,6 +248,17 @@ class Capabilities {
     return providerNoEndEvent.usable && version != null && version >= 1;
   }
 
+  Feature get providerModelPrices =>
+      features['providerModelPrices'] ?? const Feature();
+
+  /// Whether a provider takes a `cost` on each model
+  /// (`features.providerModelPrices` version 1 or later). A missing, below 1
+  /// or malformed version counts as no.
+  bool get supportsProviderModelPrices {
+    final version = providerModelPrices.version;
+    return providerModelPrices.usable && version != null && version >= 1;
+  }
+
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 

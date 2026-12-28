@@ -2164,6 +2164,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersNoModelMatch => 'No models match your search.';
 
   @override
+  String get providersPrice => 'Price';
+
+  @override
+  String providersPriceSet(String model) {
+    return 'Set price of $model';
+  }
+
+  @override
+  String get providersPriceHint =>
+      'US dollars for a million tokens. Leave every field empty for no price.';
+
+  @override
+  String get providersPriceInput => 'Input';
+
+  @override
+  String get providersPriceOutput => 'Output';
+
+  @override
+  String get providersPriceCacheRead => 'Cache read (optional)';
+
+  @override
+  String get providersPriceCacheWrite => 'Cache write (optional)';
+
+  @override
+  String get providersPriceInvalid => 'Enter a number, zero or more.';
+
+  @override
+  String providersPriceNote(String input, String output) {
+    return 'US\$$input in, US\$$output out';
+  }
+
+  @override
   String get providersNoEndEvent => 'Server sends no end signal';
 
   @override

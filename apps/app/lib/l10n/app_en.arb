@@ -1322,6 +1322,32 @@
   },
   "providersModelChooseOne": "Choose at least one model.",
   "providersNoModelMatch": "No models match your search.",
+  "providersPrice": "Price",
+  "providersPriceSet": "Set price of {model}",
+  "@providersPriceSet": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "providersPriceHint": "US dollars for a million tokens. Leave every field empty for no price.",
+  "providersPriceInput": "Input",
+  "providersPriceOutput": "Output",
+  "providersPriceCacheRead": "Cache read (optional)",
+  "providersPriceCacheWrite": "Cache write (optional)",
+  "providersPriceInvalid": "Enter a number, zero or more.",
+  "providersPriceNote": "US${input} in, US${output} out",
+  "@providersPriceNote": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  },
   "providersNoEndEvent": "Server sends no end signal",
   "providersNoEndEventDetail": "Turn this on only for a server whose replies always show as interrupted. A reply that is cut off then looks complete.",
   "providersNoModels": "This address listed no models.",

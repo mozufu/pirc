@@ -124,6 +124,17 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
               .supportsProviderNoEndEvent ??
           false);
 
+  /// A known service's prices are in the built-in catalog.
+  bool get _offersPrices =>
+      _preset != null &&
+      _preset!['catalog'] != true &&
+      (ref
+              .read(connectionProvider)
+              .connection
+              ?.capabilities
+              .supportsProviderModelPrices ??
+          false);
+
   /// [id], numbered if a provider already has it.
   String _freeId(String id) {
     var free = id;
@@ -244,7 +255,8 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       'id': name,
       'models': [
         for (final m in _models!)
-          if (_choice.chosen.contains('${m['id']}')) newModel(m),
+          if (_choice.chosen.contains('${m['id']}'))
+            _choice.priced(newModel(m)),
       ],
     };
     setState(() {
@@ -540,7 +552,12 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
             ],
           ),
         ),
-        ModelChoiceList(choice: _choice, busy: _saving, changed: changed),
+        ModelChoiceList(
+          choice: _choice,
+          busy: _saving,
+          changed: changed,
+          pricing: _offersPrices,
+        ),
       ],
     );
   }

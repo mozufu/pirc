@@ -83,6 +83,9 @@ Map<String, Object?> capabilitiesJson({
   /// A provider takes `noEndEvent` (`features.providerNoEndEvent`).
   bool providerNoEndEvent = false,
 
+  /// A provider takes a price on each model (`features.providerModelPrices`).
+  bool providerModelPrices = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -122,6 +125,8 @@ Map<String, Object?> capabilitiesJson({
       'offlineNodes': {'supported': true, 'enabled': true, 'version': 1},
     if (runChecks)
       'runChecks': {'supported': true, 'enabled': true, 'version': 1},
+    if (providerModelPrices)
+      'providerModelPrices': {'supported': true, 'enabled': true, 'version': 1},
     if (providerNoEndEvent)
       'providerNoEndEvent': {'supported': true, 'enabled': true, 'version': 1},
     if (potNoLimits)

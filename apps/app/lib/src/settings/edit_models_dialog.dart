@@ -90,6 +90,26 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
               .supportsProviderNoEndEvent ??
           false);
 
+  /// A known service's prices are in the built-in catalog.
+  bool get _offersPrices =>
+      _row['preset'] == null &&
+      (ref
+              .read(connectionProvider)
+              .connection
+              ?.capabilities
+              .supportsProviderModelPrices ??
+          false);
+
+  /// Whether a chosen model's price was set to other than the saved one.
+  bool get _repriced {
+    final saved = {for (final m in _saved) '${m['id']}': m['cost'] as Map?};
+    return _choice.prices.entries.any(
+      (price) =>
+          _choice.chosen.contains(price.key) &&
+          !mapEquals(price.value, saved[price.key]),
+    );
+  }
+
   bool get _savedNoEndEvent => _row['noEndEvent'] == true;
 
   List<Map> get _saved => (_row['models'] as List? ?? const []).cast<Map>();
@@ -257,7 +277,8 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
         // An edit that changes nothing would still stop requests in flight.
         (chosen.length != _saved.length ||
             !chosen.containsAll(_savedIds) ||
-            (_noEndEvent ?? _savedNoEndEvent) != _savedNoEndEvent) &&
+            (_noEndEvent ?? _savedNoEndEvent) != _savedNoEndEvent ||
+            _repriced) &&
         !_saving &&
         !_gone &&
         _unknown == null;
@@ -274,7 +295,8 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
       final id = '${m['id']}';
       if (!chosen.contains(id)) continue;
       ids.add(id);
-      models.add(saved.containsKey(id) ? editableModel(m) : newModel(m));
+      final model = saved.containsKey(id) ? editableModel(m) : newModel(m);
+      models.add(_choice.priced(model));
     }
     final removed = saved.keys.toSet().difference(chosen);
     setState(() {
@@ -476,6 +498,7 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
             choice: _choice,
             busy: busy,
             changed: changed,
+            pricing: _offersPrices,
             noteFor: (id) =>
                 unlisted.contains(id) ? l10n.providersModelNotListed : null,
           ),

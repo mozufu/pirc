@@ -949,4 +949,43 @@ void main() {
     await _save(tester);
     expect(_sent(g)['noEndEvent'], isTrue);
   });
+
+  appTest('a saved price is shown, and removed by emptying it', (tester) async {
+    final state = ProvidersState(
+      row: routerRow([
+        {
+          ...savedModel('a'),
+          'cost': {'input': 2, 'output': 8, 'cacheRead': 2, 'cacheWrite': 0},
+        },
+      ])..remove('preset'),
+      listed: [
+        {'id': 'a'},
+      ],
+    );
+    final g = await openProviders(
+      tester,
+      state,
+      capabilities: capabilitiesJson(providerModelPrices: true),
+    );
+    await pickProviderAction(tester, 'Edit models');
+    expect(find.textContaining('US\$2 in, US\$8 out'), findsOneWidget);
+    expect(_button(tester, 'Save').onPressed, isNull);
+    await _tap(tester, find.byKey(const ValueKey('provider-model-price-a')));
+    for (final rate in ['input', 'output', 'cacheRead', 'cacheWrite']) {
+      await tester.enterText(find.byKey(ValueKey('model-price-$rate')), '');
+    }
+    await tester.pumpAndSettle();
+    await _tap(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('model-price')),
+        matching: find.widgetWithText(FilledButton, 'Save'),
+      ),
+    );
+    expect(find.textContaining('US\$2 in'), findsNothing);
+    await _save(tester);
+    final model = ((_sent(g)['models'] as List).single as Map);
+    expect(model.containsKey('cost'), isTrue);
+    expect(model['cost'], isNull);
+  });
 }

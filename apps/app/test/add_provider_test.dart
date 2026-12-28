@@ -76,6 +76,55 @@ Future<void> _save(WidgetTester tester) =>
     _tap(tester, find.widgetWithText(FilledButton, 'Save'));
 
 void main() {
+  group('a price', () {
+    Future<void> type(WidgetTester tester, String rate, String value) async {
+      await tester.enterText(find.byKey(ValueKey('model-price-$rate')), value);
+      await tester.pumpAndSettle();
+    }
+
+    appTest('of a model at the user\'s own address is saved', (tester) async {
+      final g = await openAddProvider(
+        tester,
+        found: numberedModels(2),
+        capabilities: capabilitiesJson(providerModelPrices: true),
+      );
+      await _find(tester, 'Ollama (local)');
+      final id = numberedId(1);
+      await _tap(tester, find.byKey(ValueKey('provider-model-price-$id')));
+      final dialog = find.byKey(const ValueKey('model-price'));
+      final save = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(FilledButton, 'Save'),
+      );
+      // Input and output go together.
+      await type(tester, 'input', '1.5');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await type(tester, 'output', 'six');
+      expect(find.text('Enter a number, zero or more.'), findsOneWidget);
+      await type(tester, 'output', '6');
+      await _tap(tester, save);
+      expect(find.textContaining('US\$1.5 in, US\$6 out'), findsOneWidget);
+      await _save(tester);
+      final sent = g.sent('POST', '/api/providers').single.json! as Map;
+      final models = (sent['models'] as List).cast<Map>();
+      expect(models.first['cost'], {
+        'input': 1.5,
+        'output': 6,
+        'cacheRead': 1.5,
+        'cacheWrite': 0,
+      });
+      expect(models.last.containsKey('cost'), isFalse);
+    });
+
+    appTest('is not asked for a known service or on an older Gateway', (
+      tester,
+    ) async {
+      await openAddProvider(tester, found: numberedModels(1));
+      await _find(tester, 'Ollama (local)');
+      expect(find.byType(IconButton), findsNothing);
+    });
+  });
+
   group('a server without an end signal', () {
     const row = ValueKey('provider-no-end-event');
     appTest('is said for an address of the user\'s, and saved', (tester) async {

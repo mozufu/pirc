@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'model_price.dart';
 import 'provider_edit.dart';
 
 /// The height of the desktop dialog while it lists models.
@@ -33,6 +34,21 @@ class ModelChoice {
   /// The IDs of the models to save.
   final chosen = <String>{};
 
+  /// The prices the user set here, by model; null for one removed.
+  final prices = <String, Map<String, Object?>?>{};
+
+  /// The price of [model], a row of [models].
+  Map? priceOf(Map<String, Object?> model) {
+    final id = '${model['id']}';
+    return prices.containsKey(id) ? prices[id] : model['cost'] as Map?;
+  }
+
+  /// [body], what is saved for a model, with the price set here.
+  Map<String, Object?> priced(Map<String, Object?> body) {
+    final id = '${body['id']}';
+    return prices.containsKey(id) ? {...body, 'cost': prices[id]} : body;
+  }
+
   bool get full => chosen.length >= maxProviderModels;
 
   /// Lists [listed]. The search and the choices among them stay.
@@ -48,6 +64,7 @@ class ModelChoice {
   void clear() {
     show(const []);
     search.clear();
+    prices.clear();
   }
 
   void _match() {
@@ -258,6 +275,7 @@ class ModelChoiceList extends StatelessWidget {
     required this.busy,
     required this.changed,
     this.noteFor,
+    this.pricing = false,
   });
 
   final ModelChoice choice;
@@ -266,6 +284,23 @@ class ModelChoiceList extends StatelessWidget {
 
   /// What to say of a model below its name, beside its ID.
   final String? Function(String id)? noteFor;
+
+  /// Whether a chosen model can be given a price.
+  final bool pricing;
+
+  Future<void> _price(BuildContext context, Map<String, Object?> model) async {
+    final id = '${model['id']}';
+    final price = await showDialog<ModelPrice>(
+      context: context,
+      builder: (_) => ModelPriceDialog(
+        model: '${model['name'] ?? id}',
+        cost: choice.priceOf(model),
+      ),
+    );
+    if (price == null) return;
+    choice.prices[id] = price.cost;
+    changed();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -295,8 +330,13 @@ class ModelChoiceList extends StatelessWidget {
         final name = '${byId[id]!['name'] ?? id}';
         final chosen = choice.chosen.contains(id);
         final note = noteFor?.call(id);
-        final below = [if (name != id) id, ?note].join(' · ');
-        return PircOptionRow(
+        final cost = pricing && chosen ? choice.priceOf(byId[id]!) : null;
+        final below = [
+          if (name != id) id,
+          ?note,
+          if (cost != null) modelPriceNote(l10n, cost),
+        ].join(' · ');
+        final row = PircOptionRow(
           key: ValueKey('provider-model-$id'),
           label: name,
           subtitle: below.isEmpty ? null : below,
@@ -306,6 +346,30 @@ class ModelChoiceList extends StatelessWidget {
             choice.toggle(id);
             changed();
           },
+        );
+        if (!pricing) return row;
+        return Row(
+          key: ValueKey('provider-model-row-$id'),
+          children: [
+            Expanded(child: row),
+            // The room stays, so that choosing a model moves nothing.
+            Visibility(
+              visible: chosen,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: IconButton(
+                key: ValueKey('provider-model-price-$id'),
+                tooltip: l10n.providersPriceSet(name),
+                onPressed: busy ? null : () => _price(context, byId[id]!),
+                icon: Icon(
+                  LucideIcons.tag,
+                  size: PircSize.iconRow,
+                  color: colors[cost == null ? 'text.muted' : 'text.primary'],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

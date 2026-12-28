@@ -3794,6 +3794,60 @@ abstract class AppLocalizations {
   /// **'No models match your search.'**
   String get providersNoModelMatch;
 
+  /// No description provided for @providersPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Price'**
+  String get providersPrice;
+
+  /// No description provided for @providersPriceSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Set price of {model}'**
+  String providersPriceSet(String model);
+
+  /// No description provided for @providersPriceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'US dollars for a million tokens. Leave every field empty for no price.'**
+  String get providersPriceHint;
+
+  /// No description provided for @providersPriceInput.
+  ///
+  /// In en, this message translates to:
+  /// **'Input'**
+  String get providersPriceInput;
+
+  /// No description provided for @providersPriceOutput.
+  ///
+  /// In en, this message translates to:
+  /// **'Output'**
+  String get providersPriceOutput;
+
+  /// No description provided for @providersPriceCacheRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache read (optional)'**
+  String get providersPriceCacheRead;
+
+  /// No description provided for @providersPriceCacheWrite.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache write (optional)'**
+  String get providersPriceCacheWrite;
+
+  /// No description provided for @providersPriceInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number, zero or more.'**
+  String get providersPriceInvalid;
+
+  /// No description provided for @providersPriceNote.
+  ///
+  /// In en, this message translates to:
+  /// **'US\${input} in, US\${output} out'**
+  String providersPriceNote(String input, String output);
+
   /// No description provided for @providersNoEndEvent.
   ///
   /// In en, this message translates to:

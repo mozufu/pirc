@@ -20,6 +20,7 @@ const _editableModelFields = [
   'maxTokens',
   'reasoning',
   'input',
+  'cost',
 ];
 
 /// [m], a model as discovery or the providers list gives it, with the fields an
