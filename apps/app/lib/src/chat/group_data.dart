@@ -42,7 +42,8 @@ Set<GroupIssue> groupIssues({
   required String? host,
 }) => {
   if (name.trim().isEmpty) GroupIssue.nameMissing,
-  if (name.trim().characters.length > groupNameMax) GroupIssue.nameTooLong,
+  // The Gateway counts code points: a composed emoji is several.
+  if (name.trim().runes.length > groupNameMax) GroupIssue.nameTooLong,
   if (members.length < groupMinMembers || members.length > groupMaxMembers)
     GroupIssue.memberCount,
   if (host == null || !members.contains(host)) GroupIssue.hostMissing,

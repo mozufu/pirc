@@ -96,6 +96,20 @@ final _potBubble = find.byWidgetPredicate((w) => w is Bubble && !w.mine);
 final _myBubble = find.byWidgetPredicate((w) => w is Bubble && w.mine);
 
 void main() {
+  test('a composed emoji counts its code points, as the Gateway does', () {
+    // A family of four: one character, seven code points.
+    const family =
+        '\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}';
+    Set<GroupIssue> issues(String name) =>
+        groupIssues(name: name, members: ['a', 'b'], host: 'a');
+    expect(issues('${'x' * 53}$family'), isEmpty);
+    expect(issues('${'x' * 54}$family'), {GroupIssue.nameTooLong});
+    // A flag is two.
+    const flag = '\u{1F1F9}\u{1F1FC}';
+    expect(issues('${'x' * 58}$flag'), isEmpty);
+    expect(issues('${'x' * 59}$flag'), {GroupIssue.nameTooLong});
+  });
+
   group('New group (E32)', () {
     appTest('offers the pots that are not archived and creates the group '
         'once, then opens it', (tester) async {
