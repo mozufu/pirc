@@ -1543,9 +1543,11 @@ async fn opencode_catalog_routes_stream_through_all_three_local_wire_apis() {
         "anthropic/v1/messages",
     ]) {
         assert_eq!(request["path"], format!("/inference/go/{suffix}"));
-        assert_eq!(
-            request["session"],
-            json!(["test-node", "catalog-test", "go"]).to_string()
+        // A hash of the node, session and provider, so it names none of them.
+        let session = request["session"].as_str().unwrap();
+        assert!(
+            session.starts_with("pirc-") && session.len() == 37,
+            "{session}"
         );
         assert_eq!(request["body"]["model"], id);
         assert_eq!(

@@ -22,6 +22,7 @@ use axum::response::{IntoResponse, Response};
 use pirc_protocol::{AssistantDelta, InferenceRequest, Models};
 use pirc_providers::Inference;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 
 #[derive(Default)]
@@ -249,7 +250,24 @@ async fn run_scenario(scenario: &Value) -> Result<(), String> {
     .map_err(|_| format!("{name}: timed out"))?;
     task.abort();
 
-    let expected = &scenario["expected"];
+    // The recordings name a session by the TS gateway's list of node, session
+    // and provider; the Gateway now sends a short hash of the same list.
+    let parts = serde_json::to_string(&[
+        node_id,
+        request.session_id.as_str(),
+        request.provider_name.as_str(),
+    ])
+    .unwrap();
+    let digest = Sha256::digest(parts.as_bytes());
+    let identity: String = digest[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let expected = &serde_json::from_str::<Value>(&scenario["expected"].to_string().replace(
+        &json!(parts).to_string(),
+        &json!(format!("pirc-{identity}")).to_string(),
+    ))
+    .unwrap();
     let mut problems = Vec::new();
     let mut actual_message = unsubstitute(&serde_json::to_value(&message).unwrap());
     actual_message["timestamp"] = json!(0);

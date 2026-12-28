@@ -9,6 +9,7 @@ use pirc_protocol::{
     RequestPurpose, StopReason, ThinkingLevel, Usage,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
 use crate::backends::chatgpt::PLAN_COMPAT;
@@ -83,6 +84,19 @@ fn reply_detail(purpose: RequestPurpose, chosen: TextVerbosity) -> TextVerbosity
         | RequestPurpose::Memory
         | RequestPurpose::Reader => TextVerbosity::Low,
     }
+}
+
+/// What a provider knows one session by, for its prompt cache and routing: a
+/// hash that names no node, session or provider, and is within the 64
+/// characters OpenAI accepts.
+fn cache_identity(node_id: &str, session_id: &str, provider_name: &str) -> String {
+    let parts = serde_json::to_string(&[node_id, session_id, provider_name]).unwrap_or_default();
+    let digest = Sha256::digest(parts.as_bytes());
+    let hex: String = digest[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("pirc-{hex}")
 }
 
 /// A provider and model a request runs against, with the key to send.
@@ -270,12 +284,7 @@ impl Inference {
             (true, ModelApi::OpenaiCodexResponses) if chatgpt_plan => Route::ChatGptPlan,
             (true, ModelApi::OpenaiCodexResponses) => Route::Codex,
         };
-        let session_id = serde_json::to_string(&[
-            node_id,
-            request.session_id.as_str(),
-            request.provider_name.as_str(),
-        ])
-        .unwrap_or_default();
+        let session_id = cache_identity(node_id, &request.session_id, &request.provider_name);
         let codex_user_agent = if matches!(route, Route::Codex) {
             user_agent()
         } else {
@@ -365,6 +374,24 @@ impl Inference {
 #[cfg(test)]
 mod fingerprint_tests {
     use super::*;
+
+    #[test]
+    fn the_cache_identity_is_short_and_stable() {
+        let node = "n".repeat(64);
+        let key = cache_identity(&node, "0123456789abcdef", "a provider with a long name");
+        assert_eq!(key.len(), 37);
+        assert_eq!(
+            key,
+            cache_identity(&node, "0123456789abcdef", "a provider with a long name")
+        );
+        for other in [
+            cache_identity("other", "0123456789abcdef", "a provider with a long name"),
+            cache_identity(&node, "fedcba9876543210", "a provider with a long name"),
+            cache_identity(&node, "0123456789abcdef", "another"),
+        ] {
+            assert_ne!(key, other);
+        }
+    }
 
     #[test]
     fn codex_fingerprint_preserves_the_pi_format() {
