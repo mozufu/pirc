@@ -498,7 +498,7 @@ void main() {
     });
 
     appTest(
-      'keyboard focus rejects predictive takeover before closing content',
+      'an open keyboard rejects predictive takeover before closing content',
       (tester) async {
         final gateway = _sessionGateway(composer: true);
         final container = await pumpApp(
@@ -509,7 +509,8 @@ void main() {
           overrides: [clockProvider.overrideWithValue(() => fixedNow)],
         );
         await tester.tap(find.byKey(const Key('composer-field')));
-        await tester.pump();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
         expect(hasEditableFocus(), isTrue);
 
         expect(await _start(tester), isFalse);

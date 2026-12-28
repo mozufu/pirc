@@ -255,7 +255,6 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     bool canStartBackGesture() {
       if (!paneBackEnabled) return false;
       if (_keyboardInsetOpen(context)) return false;
-      if (hasEditableFocus()) return false;
       return true;
     }
 
@@ -558,8 +557,10 @@ class _BackPopScopeState extends ConsumerState<_BackPopScope> {
   @override
   Widget build(BuildContext context) {
     // Keep the route from popping while this page owns Back: an open item,
-    // an editable field (the keyboard closes first) or a blocked restore.
-    final canPop = !widget.blocked && !_editing && !widget.canGoBack;
+    // the soft keyboard of a focused field or a blocked restore.
+    final keyboardOpen = softKeyboardShown(context);
+    final canPop =
+        !widget.blocked && !(_editing && keyboardOpen) && !widget.canGoBack;
     final blocksRoot = !canPop || widget.drawerOpen;
     if (widget.activeBranch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -574,7 +575,10 @@ class _BackPopScopeState extends ConsumerState<_BackPopScope> {
         // PushDrawer has its own PopScope and closes itself; this page must
         // not also close the item or panel under it.
         if (widget.drawerOpen) return;
-        if (dismissEditableFocus()) return;
+        final used = dismissEditableFocus(
+          keyboardOpen: softKeyboardShown(context),
+        );
+        if (used) return;
         if (ComposerOverlays.dismissTop()) return;
         if (widget.canGoBack) widget.onBack?.call();
       },
@@ -689,8 +693,7 @@ bool _sideDismissAllowed({
   if (ref.read(drawerOpenProvider) ||
       isBackInputBlocked(ref.read(connectionProvider)) ||
       _keyboardInsetOpen(context) ||
-      !isBackRouteTopmost(context) ||
-      hasEditableFocus()) {
+      !isBackRouteTopmost(context)) {
     return false;
   }
   final current = ref.read(routerProvider).routeInformationProvider.value.uri;

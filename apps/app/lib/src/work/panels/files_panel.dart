@@ -70,7 +70,10 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
         if (!isBackRouteTopmost(context)) return false;
         if (ref.read(drawerOpenProvider)) return false;
         if (isBackInputBlocked(ref.read(connectionProvider))) return false;
-        if (hasEditableFocus()) return false;
+        // The keyboard closes first (tab_screen.dart).
+        if (hasEditableFocus() && softKeyboardShown(context)) {
+          return false;
+        }
         if (_file == null && _dir.isEmpty) return false;
         setState(() {
           if (_file != null) {

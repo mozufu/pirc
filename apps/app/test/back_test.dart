@@ -685,10 +685,14 @@ void main() {
       await tester.tap(field);
       await tester.pump();
       await tester.enterText(field, 'Keep this draft');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pump();
       expect(hasEditableFocus(), isTrue);
 
+      // The keyboard is up: Back closes it first.
       await _back(tester);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
       expect(hasEditableFocus(), isFalse);
       expect(_location(container).toString(), '/work?open=s2');
       expect(find.byType(WorkConversation), findsOneWidget);

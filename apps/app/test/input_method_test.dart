@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/back_resolver.dart';
 import 'package:pirc_app/src/chat/thread_view.dart';
 import 'package:pirc_app/src/composer/composer_drafts.dart';
 import 'package:pirc_app/src/composer/ime_keys.dart';
 import 'package:pirc_app/src/expanded_draft.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/render_bridge.dart';
+import 'package:pirc_app/src/router.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
@@ -235,5 +237,67 @@ void main() {
     expect(sent, ['你好']);
     compositionJustEnded = before;
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  group('Back on Android with a field that kept its focus', () {
+    for (final (name, location, field, back) in const [
+      (
+        'a chat',
+        '/chat?open=pot:p-butler',
+        ValueKey('thread-composer-field'),
+        '/chat',
+      ),
+    ]) {
+      appTest('leaves $name once the keyboard was closed', (tester) async {
+        final container = await pumpApp(
+          tester,
+          gateway: ConversationFixture().install(),
+          width: 375,
+          height: 812,
+          location: location,
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+          reduceMotion: true,
+        );
+        String at() => container
+            .read(routerProvider)
+            .routeInformationProvider
+            .value
+            .uri
+            .toString();
+        await tester.tap(find.byKey(field));
+        await tester.pump();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        // Android closes its keyboard itself and leaves the focus.
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        expect(hasEditableFocus(), isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(at(), back);
+      });
+    }
+
+    appTest('closes the keyboard first while it is up', (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: ConversationFixture().install(),
+        width: 375,
+        height: 812,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('thread-composer-field')));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(hasEditableFocus(), isFalse);
+      expect(
+        container.read(routerProvider).routeInformationProvider.value.uri.query,
+        contains('open='),
+      );
+    });
   });
 }

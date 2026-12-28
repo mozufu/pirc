@@ -77,17 +77,23 @@ bool isBackRouteTopmost(BuildContext context) {
   return true;
 }
 
-/// Whether the primary focus is in an editable text field (the soft
-/// keyboard's first Back step).
+/// Whether the primary focus is in an editable text field.
 bool hasEditableFocus() {
   final context = FocusManager.instance.primaryFocus?.context;
   return context != null &&
       context.findAncestorWidgetOfExactType<EditableText>() != null;
 }
 
-/// Clears an editable field's focus, returning whether there was one to
-/// dismiss. Back calls this before closing any page or overlay.
-bool dismissEditableFocus() {
+/// Whether the soft keyboard is up, also below a scaffold that took its inset.
+bool softKeyboardShown(BuildContext context) =>
+    MediaQuery.viewInsetsOf(context).bottom > 0 ||
+    View.of(context).viewInsets.bottom > 0;
+
+/// Clears an editable field's focus, and returns whether that used up Back: it
+/// does while the soft keyboard is up. A field that only kept its focus after
+/// the keyboard was closed must not cost a press that seems to do nothing.
+/// Back calls this before closing any page or overlay.
+bool dismissEditableFocus({required bool keyboardOpen}) {
   final focus = FocusManager.instance.primaryFocus;
   final context = focus?.context;
   if (focus == null ||
@@ -96,5 +102,5 @@ bool dismissEditableFocus() {
     return false;
   }
   focus.unfocus();
-  return true;
+  return keyboardOpen;
 }
