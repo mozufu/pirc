@@ -1,6 +1,6 @@
 # 30 Automatic compaction succeeds and does not repeat
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 26
 
@@ -65,3 +65,24 @@ message.
 **Want.** It waits until the conversation has grown by 5% of the window.
 
 **Done when.** A test with a failing model.
+
+## Comments
+
+All six were handled, with a fake model; no real provider was called.
+
+1. Escaping a block header twice now changes nothing, a quoted limit is compared
+   in the same form as the summary records it, and an accepted change needs no
+   proof on later pages.
+2. Pages are measured in estimated tokens and requests are filled to three
+   quarters of the model's room. A request refused as too long is halved, up to
+   four times.
+3. Automatic compaction now waits until the conversation has grown by a fifth of
+   the window since the last one.
+4. The handoff and the repository extraction answers are read out of fences and
+   surrounding words. The retry limit of a compaction is recorded in its own
+   conversation, so nothing changed there. A pot's instructions already could be
+   compacted: a later change made them begin a task. A test now covers it.
+5. A change since the report already stopped a page from copying the history.
+   What remained was that filling a request wrote its earlier pages out again
+   for each page; each page is now measured once.
+6. A failed compaction below the hard limit waits for a twentieth of the window.
