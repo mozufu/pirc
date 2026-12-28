@@ -110,6 +110,7 @@ class ConnectionStatus {
     this.connection,
     this.error,
     this.pairingExpired = false,
+    this.pairingUnreadable = false,
     this.restoringSession = false,
     this.pairingSucceeded = false,
     this.pairingInProgress = false,
@@ -121,6 +122,10 @@ class ConnectionStatus {
   /// expired or was revoked), not because the user unpaired or never paired.
   /// The settings are kept.
   final bool pairingExpired;
+
+  /// [ConnectionPhase.unpaired] because the saved token could not be read for
+  /// so long that it was given up. The settings are kept.
+  final bool pairingUnreadable;
 
   /// The last good connection; kept while offline so screens can show what
   /// they had, marked as possibly out of date. Cleared when connecting, so
@@ -171,6 +176,13 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   String? _account;
   int _attempts = 0;
   int _generation = 0;
+
+  /// Moves whenever the pairing itself changes: saved, unpaired or refused.
+  int _pairingEpoch = 0;
+
+  /// A rotated token the store has not taken yet.
+  String? _unsaved;
+  Completer<void>? _saveAgain;
   ({Uri gateway, String? account})? _session;
 
   /// A genuinely new pairing saved its token and is waiting for its first
@@ -185,6 +197,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     ref.onDispose(() {
       _retry?.cancel();
       _transport?.close();
+      _wakeSave();
     });
     ref.listen(reconnectSignalProvider, (_, _) => retryNow());
     scheduleMicrotask(start);
@@ -251,7 +264,12 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     if (saved == null) {
       _pairing = false;
       _session = null;
-      state = const ConnectionStatus(ConnectionPhase.unpaired);
+      final lost = await _tokenLost();
+      if (generation != _generation) return;
+      state = ConnectionStatus(
+        ConnectionPhase.unpaired,
+        pairingUnreadable: lost,
+      );
       return;
     }
     final (gateway, tokens, startedWith) = saved;
@@ -281,6 +299,49 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       pairingInProgress: _pairing,
     );
     await _connect(generation, gateway, transport);
+  }
+
+  /// Whether this native build has a Gateway but gave up its token.
+  Future<bool> _tokenLost() async {
+    final secrets = ref.read(secretStoreProvider);
+    if (ref.read(isWebProvider) || secrets is! SilentSecretStore) return false;
+    if (ref.read(sharedPreferencesProvider).getString(PrefKeys.gatewayUrl) ==
+        null) {
+      return false;
+    }
+    try {
+      return await secrets.wasLost();
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// Reads the token that could not be read again, without showing anything
+  /// until it works or is given up.
+  Future<void> _readAgain() async {
+    final generation = _generation;
+    _retry?.cancel();
+    try {
+      await ref.read(secretStoreProvider).read(deviceTokenKey);
+    } on Exception {
+      if (generation == _generation) _readLater();
+      return;
+    }
+    if (generation != _generation) return;
+    if (state.phase == ConnectionPhase.tokenUnreadable) await start();
+  }
+
+  void _readLater() {
+    // While a rotated token waits to be saved, its save connects again.
+    if (ref.read(secretStoreProvider) is! SilentSecretStore ||
+        _unsaved != null) {
+      return;
+    }
+    _retry?.cancel();
+    _retry = Timer(
+      reconnectDelay(_attempts++, _random.nextDouble()),
+      () => unawaited(_readAgain()),
+    );
   }
 
   Future<void> _connect(
@@ -362,6 +423,14 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// the pairing page completes the pending new pairing; an ordinary offline
   /// saved pairing stays ordinary and never reports pairing success.
   void retryNow() {
+    _wakeSave();
+    if (state.phase == ConnectionPhase.tokenUnreadable &&
+        ref.read(secretStoreProvider) is SilentSecretStore &&
+        _unsaved == null) {
+      _attempts = 0;
+      unawaited(_readAgain());
+      return;
+    }
     if (state.phase != ConnectionPhase.offline) return;
     _attempts = 0;
     unawaited(_start(pairing: _pairing));
@@ -428,6 +497,16 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       await start();
       return;
     }
+    if (_unsaved != null) {
+      // The token that replaced the refused one is still to be saved: the
+      // pairing is not over, and saving it connects again.
+      _set(
+        ConnectionPhase.tokenUnreadable,
+        const PairingRequired('The new token is not saved yet'),
+      );
+      return;
+    }
+    _pairingEpoch++;
     unawaited(_forgetToken());
     unawaited(ref.read(snapshotIdentityProvider.notifier).ended());
     // The Gateway refused the token, so it is not asked to forget the
@@ -457,34 +536,82 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       error: error,
       pairingExpired: pairingExpired,
     );
+    if (phase == ConnectionPhase.tokenUnreadable) _readLater();
   }
 
   /// The device token the transport sends now; null without one.
   Future<String?> currentToken() async => _tokens?.read();
 
   /// Token rotation: saves [token] in the secret store and only then sends
-  /// it, in place of [previous]. Returns false and keeps nothing when the
-  /// pairing changed meanwhile (the user unpaired or paired again).
+  /// it, in place of [previous]. A store that fails is asked again, with a
+  /// backoff and when the app comes back, for as long as the pairing stays:
+  /// the old token dies some minutes from now. Returns false and keeps
+  /// nothing when the pairing changed meanwhile (the user unpaired or paired
+  /// again).
   Future<bool> replaceToken(String token, {required String previous}) async {
-    final generation = _generation;
-    final tokens = _tokens;
-    if (tokens == null) return false;
+    if (_tokens == null) return false;
     final secrets = ref.read(secretStoreProvider);
-    final String? saved;
-    try {
-      saved = await secrets.read(deviceTokenKey);
-    } on Exception {
-      return false;
+    final epoch = _pairingEpoch;
+    var attempt = 0;
+    while (true) {
+      var reading = true;
+      try {
+        final saved = await secrets.read(deviceTokenKey);
+        reading = false;
+        if (saved != previous || epoch != _pairingEpoch) break;
+        await secrets.write(deviceTokenKey, token);
+      } on Exception {
+        // macOS may prompt: it is not asked again unasked.
+        if (secrets is! SilentSecretStore) {
+          if (reading) return false;
+          rethrow;
+        }
+        _unsaved = token;
+        await _pause(reconnectDelay(attempt++, _random.nextDouble()));
+        if (!ref.mounted || epoch != _pairingEpoch) break;
+        continue;
+      }
+      final waited = _unsaved != null;
+      _unsaved = null;
+      if (epoch != _pairingEpoch) {
+        // Unpaired while the write ran: do not bring the pairing back.
+        if (state.phase == ConnectionPhase.unpaired) await _forgetToken();
+        return false;
+      }
+      _tokens?.replace(token);
+      if (waited && state.phase == ConnectionPhase.tokenUnreadable) {
+        unawaited(start());
+      }
+      return true;
     }
-    if (saved != previous || generation != _generation) return false;
-    await secrets.write(deviceTokenKey, token);
-    if (generation != _generation) {
-      // Unpaired while the write ran: do not bring the pairing back.
-      if (state.phase == ConnectionPhase.unpaired) await _forgetToken();
-      return false;
+    _unsaved = null;
+    return false;
+  }
+
+  Future<void> _pause(Duration delay) {
+    final wake = _saveAgain = Completer<void>();
+    final timer = Timer(delay, _wakeSave);
+    return wake.future.whenComplete(timer.cancel);
+  }
+
+  void _wakeSave() {
+    final wake = _saveAgain;
+    _saveAgain = null;
+    if (wake != null && !wake.isCompleted) wake.complete();
+  }
+
+  /// Saves [token], a few times over where asking again costs the user
+  /// nothing.
+  Future<void> _keep(String token) async {
+    final secrets = ref.read(secretStoreProvider);
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await secrets.write(deviceTokenKey, token);
+      } on Exception {
+        if (secrets is! SilentSecretStore || attempt >= 2) rethrow;
+        await Future<void>.delayed(reconnectDelay(attempt, 0));
+      }
     }
-    tokens.replace(token);
-    return true;
   }
 
   Future<void> _forgetToken() =>
@@ -527,6 +654,8 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// Saves a checked pairing and connects with it. A pairing change is a
   /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
+    _pairingEpoch++;
+    _wakeSave();
     _pairing = false;
     _session = null;
     // Another Gateway is another set of lists: none of the old one's stay.
@@ -535,7 +664,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       await ref.read(snapshotIdentityProvider.notifier).ended();
     }
     await _closeMedia();
-    await ref.read(secretStoreProvider).write(deviceTokenKey, token);
+    await _keep(token);
     await ref
         .read(sharedPreferencesProvider)
         .setString(PrefKeys.gatewayUrl, gateway.toString());
@@ -545,6 +674,8 @@ class ConnectionController extends Notifier<ConnectionStatus> {
 
   /// "Unpair this device…": removes the token and the local data.
   Future<void> unpair() async {
+    _pairingEpoch++;
+    _wakeSave();
     await _forgetPush();
     await _forgetToken();
     await _closeMedia();

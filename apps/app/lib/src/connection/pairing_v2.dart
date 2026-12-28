@@ -70,6 +70,9 @@ enum PairingV2Problem {
 
   /// The request's place on the Gateway went to a newer one.
   replaced,
+
+  /// This device could not keep the token.
+  notSaved,
   failed,
 }
 
@@ -423,7 +426,7 @@ class PairingV2Controller extends Notifier<PairingV2State> {
       _close();
       state = before.copyWith(
         phase: PairingV2Phase.failed,
-        problem: PairingV2Problem.failed,
+        problem: PairingV2Problem.notSaved,
       );
       return;
     }

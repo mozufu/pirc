@@ -5768,6 +5768,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairNotACodeV2 => 'This QR code is not a Gateway address.';
 
   @override
+  String get pairUnreadable =>
+      'This device can no longer read its saved sign-in. Pair again; your settings are kept.';
+
+  @override
   String get pairExpired => 'Pairing expired; your settings are kept.';
 
   @override
@@ -5862,6 +5866,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pairV2TooManyPhones =>
       'This account already has 10 paired devices. Remove one in a browser, then send the code again.';
+
+  @override
+  String get pairV2NotSaved =>
+      'This device could not save the pairing, so it was not kept. Start again. If it keeps failing, restart the device.';
 
   @override
   String get pairV2Failed => 'Pairing failed. Start again.';

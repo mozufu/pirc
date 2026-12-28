@@ -160,9 +160,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     AppLocalizations l10n,
     TextTheme text,
     PairingV2State flow,
-    Scanner? scanner,
-    bool expired,
-  ) {
+    Scanner? scanner, {
+    required bool expired,
+    required bool unreadable,
+  }) {
     final problem =
         _scanProblem ??
         (flow.problem == null
@@ -201,6 +202,15 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           tone: PairingFeedbackTone.warning,
           icon: LucideIcons.clock,
           text: l10n.pairExpired,
+        ),
+      ],
+      if (unreadable) ...[
+        const SizedBox(height: PircSpacing.stackMd),
+        PairingFeedback(
+          key: const Key('pairing-unreadable'),
+          tone: PairingFeedbackTone.warning,
+          icon: LucideIcons.keyRound,
+          text: l10n.pairUnreadable,
         ),
       ],
       if (manualVisible) const _PairingIntro(),
@@ -332,9 +342,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     final text = Theme.of(context).textTheme;
     final flow = ref.watch(pairingV2Provider);
     final scanner = ref.watch(scannerProvider);
-    final (expired, connectionPhase) = ref.watch(
+    final (expired, unreadable, connectionPhase) = ref.watch(
       connectionProvider.select(
-        (status) => (status.pairingExpired, status.phase),
+        (status) =>
+            (status.pairingExpired, status.pairingUnreadable, status.phase),
       ),
     );
     final children = flow.phase != PairingV2Phase.address
@@ -344,11 +355,19 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               onHelp: () => unawaited(showPairingHelp(context)),
             ),
           ]
-        : _v2AddressChildren(context, l10n, text, flow, scanner, expired);
+        : _v2AddressChildren(
+            context,
+            l10n,
+            text,
+            flow,
+            scanner,
+            expired: expired,
+            unreadable: unreadable,
+          );
     final mood = _avatarMood(
       flow: flow,
       connection: connectionPhase,
-      expired: expired,
+      expired: expired || unreadable,
     );
     return PairingPage(
       children: [
@@ -421,6 +440,7 @@ String pairingV2ProblemText(AppLocalizations l10n, PairingV2Problem problem) =>
       PairingV2Problem.tooManyRequests => l10n.pairV2TooManyRequests,
       PairingV2Problem.tooManyPhones => l10n.pairV2TooManyPhones,
       PairingV2Problem.replaced => l10n.pairV2Replaced,
+      PairingV2Problem.notSaved => l10n.pairV2NotSaved,
       PairingV2Problem.failed => l10n.pairV2Failed,
     };
 

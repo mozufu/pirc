@@ -198,6 +198,14 @@ abstract interface class SecretStore {
   Future<void> delete(String key);
 }
 
+/// A store whose reads and writes never ask the user anything, so one that
+/// failed can be repeated unasked. The macOS keychain is not one: it may
+/// prompt, and a refused prompt is the user's answer.
+abstract interface class SilentSecretStore implements SecretStore {
+  /// Whether the saved token was given up as unreadable since the last save.
+  Future<bool> wasLost();
+}
+
 class SecureSecretStore implements SecretStore {
   const SecureSecretStore([
     this._storage = const FlutterSecureStorage(
@@ -223,7 +231,7 @@ class SecureSecretStore implements SecretStore {
 
 /// Android: the device token through the `org.mozufu.pirc/credentials`
 /// channel, which holds only that one secret.
-class CredentialsSecretStore implements SecretStore {
+class CredentialsSecretStore implements SilentSecretStore {
   const CredentialsSecretStore([
     this._credentials = const ChannelCredentials(),
   ]);
@@ -235,6 +243,9 @@ class CredentialsSecretStore implements SecretStore {
       throw ArgumentError.value(key, 'key', 'only the device token is kept');
     }
   }
+
+  @override
+  Future<bool> wasLost() => _credentials.tokenLost();
 
   @override
   Future<String?> read(String key) {

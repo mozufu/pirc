@@ -9770,6 +9770,12 @@ abstract class AppLocalizations {
   /// **'This QR code is not a Gateway address.'**
   String get pairNotACodeV2;
 
+  /// No description provided for @pairUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'This device can no longer read its saved sign-in. Pair again; your settings are kept.'**
+  String get pairUnreadable;
+
   /// No description provided for @pairExpired.
   ///
   /// In en, this message translates to:
@@ -9919,6 +9925,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This account already has 10 paired devices. Remove one in a browser, then send the code again.'**
   String get pairV2TooManyPhones;
+
+  /// No description provided for @pairV2NotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'This device could not save the pairing, so it was not kept. Start again. If it keeps failing, restart the device.'**
+  String get pairV2NotSaved;
 
   /// No description provided for @pairV2Failed.
   ///

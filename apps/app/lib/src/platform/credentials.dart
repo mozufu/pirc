@@ -8,6 +8,9 @@ abstract interface class Credentials {
   Future<String?> readToken();
   Future<void> saveToken(String token);
   Future<void> deleteToken();
+
+  /// Whether the saved token was given up as unreadable since the last save.
+  Future<bool> tokenLost();
 }
 
 class ChannelCredentials implements Credentials {
@@ -24,6 +27,10 @@ class ChannelCredentials implements Credentials {
 
   @override
   Future<void> deleteToken() => channel.invokeMethod<void>('delete');
+
+  @override
+  Future<bool> tokenLost() async =>
+      await channel.invokeMethod<bool>('lost') ?? false;
 }
 
 /// For tests: the token in memory.
@@ -40,4 +47,7 @@ class FakeCredentials implements Credentials {
 
   @override
   Future<void> deleteToken() async => token = null;
+
+  @override
+  Future<bool> tokenLost() async => false;
 }

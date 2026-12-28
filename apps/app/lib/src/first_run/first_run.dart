@@ -114,4 +114,5 @@ bool firstRunNeedsWelcome({
     !isWeb &&
     !seen &&
     status.phase == ConnectionPhase.unpaired &&
-    !status.pairingExpired;
+    !status.pairingExpired &&
+    !status.pairingUnreadable;

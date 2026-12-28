@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -171,16 +173,28 @@ void main() {
       );
       secrets.refuses = true;
 
-      final replaced = await container
-          .read(connectionProvider.notifier)
-          .replaceToken('rotated-token', previous: 'device-token');
+      bool? replaced;
+      unawaited(
+        container
+            .read(connectionProvider.notifier)
+            .replaceToken('rotated-token', previous: 'device-token')
+            .then((value) => replaced = value),
+      );
+      await tester.pump(const Duration(minutes: 2));
 
-      expect(replaced, isFalse);
+      // The Keystore is asked again later; the keychain is not.
+      final silent = defaultTargetPlatform == TargetPlatform.android;
+      expect(replaced, silent ? null : false);
       expect(secrets.changes, isEmpty);
       expect(
         await container.read(connectionProvider.notifier).currentToken(),
         'device-token',
       );
+
+      secrets.refuses = false;
+      await tester.pump(const Duration(minutes: 2));
+      expect(replaced, silent);
+      expect(secrets.changes, silent ? ['save'] : isEmpty);
     },
     variant: _platforms,
   );

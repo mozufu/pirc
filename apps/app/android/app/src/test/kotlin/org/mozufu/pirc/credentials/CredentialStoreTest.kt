@@ -4,6 +4,7 @@ import android.content.Context
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.Executor
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,9 +28,18 @@ class CredentialStoreTest {
         .getSharedPreferences("credentials", Context.MODE_PRIVATE)
     private var key = newKey()
     private var keystoreFails = false
-    private val store = KeystoreCredentialStore(prefs) {
+    private var unrecoverable = false
+    private var time = 1_000_000L
+    private val store = KeystoreCredentialStore(prefs, { time }) {
         if (keystoreFails) throw KeyStoreException("busy")
+        if (unrecoverable) throw UnrecoverableKeyException("key service")
         key
+    }
+
+    /** Reads that fail, each [seconds] after the last, until one gives up. */
+    private fun failingReads(count: Int, seconds: Long) = repeat(count) {
+        assertThrows(Exception::class.java) { store.read() }
+        time += seconds * 1000
     }
 
     private fun newKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
@@ -69,8 +79,55 @@ class CredentialStoreTest {
         assertEquals("pirc_dev_first", store.read())
     }
 
-    @Test fun aDamagedValueIsDeleted() {
+    @Test fun oneFailureThatLooksPermanentDeletesNothing() {
+        store.save("pirc_dev_first")
+        unrecoverable = true
+        assertThrows(UnrecoverableKeyException::class.java) { store.read() }
+        unrecoverable = false
+        assertEquals("pirc_dev_first", store.read())
+        assertFalse(store.wasLost())
+    }
+
+    @Test fun failuresWithinAMinuteDeleteNothing() {
+        store.save("pirc_dev_first")
+        unrecoverable = true
+        failingReads(count = 6, seconds = 10)
+        assertTrue(prefs.contains("sealed"))
+    }
+
+    @Test fun aReadThatWorksStartsTheCountAgain() {
+        store.save("pirc_dev_first")
+        unrecoverable = true
+        failingReads(count = 3, seconds = 25)
+        unrecoverable = false
+        assertEquals("pirc_dev_first", store.read())
+        unrecoverable = true
+        failingReads(count = 2, seconds = 20)
+        assertTrue(prefs.contains("sealed"))
+    }
+
+    @Test fun failuresFarApartAreNotOneRun() {
+        store.save("pirc_dev_first")
+        unrecoverable = true
+        failingReads(count = 3, seconds = 3600)
+        assertTrue(prefs.contains("sealed"))
+    }
+
+    @Test fun failuresOverAMinuteGiveTheTokenUpAndSaySo() {
+        store.save("pirc_dev_first")
+        unrecoverable = true
+        failingReads(count = 2, seconds = 30)
+        assertNull(store.read())
+        assertFalse(prefs.contains("sealed"))
+        assertTrue(store.wasLost())
+        unrecoverable = false
+        store.save("pirc_dev_second")
+        assertFalse(store.wasLost())
+    }
+
+    @Test fun aDamagedValueIsDeletedOnceItStaysDamaged() {
         prefs.edit().putString("sealed", "AA==").commit()
+        failingReads(count = 2, seconds = 30)
         assertNull(store.read())
         assertFalse(prefs.contains("sealed"))
     }
@@ -78,6 +135,7 @@ class CredentialStoreTest {
     @Test fun aLostKeyDeletesTheTokenSoTheUserPairsAgain() {
         store.save("pirc_dev_first")
         key = newKey()
+        failingReads(count = 2, seconds = 30)
         assertNull(store.read())
         assertFalse(prefs.contains("sealed"))
     }

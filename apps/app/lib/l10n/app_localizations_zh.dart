@@ -5440,6 +5440,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairNotACodeV2 => '這個 QR 碼不是 Gateway 網址。';
 
   @override
+  String get pairUnreadable => '這部裝置已無法讀取儲存的登入資料。請重新配對；你的設定會保留。';
+
+  @override
   String get pairExpired => '配對已過期；你的設定都保留著。';
 
   @override
@@ -5525,6 +5528,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairV2TooManyPhones => '這個帳號已配對 10 台裝置。請在瀏覽器移除一台，再送出代碼。';
+
+  @override
+  String get pairV2NotSaved => '這部裝置無法儲存配對，因此沒有保留。請重新開始。如果一直失敗，請重新啟動裝置。';
 
   @override
   String get pairV2Failed => '配對失敗，請重新開始。';

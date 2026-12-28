@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
@@ -48,8 +49,32 @@ class _Secrets implements SecretStore {
   Future<void> delete(String key) => inner.delete(key);
 }
 
+/// A store that can be asked again without asking the user, as the Android
+/// Keystore, and whose next [failingWrites] writes fail.
+class _SilentSecrets extends _Secrets implements SilentSecretStore {
+  int failingWrites = 0;
+  int writes = 0;
+
+  @override
+  Future<void> write(String key, String value) async {
+    writes++;
+    if (failingWrites > 0) {
+      failingWrites--;
+      throw PlatformException(code: 'CREDENTIALS');
+    }
+    await super.write(key, value);
+  }
+
+  @override
+  Future<bool> wasLost() async => false;
+}
+
 class _Rotation {
-  _Rotation({required Duration max, Duration idle = const Duration(days: 7)}) {
+  _Rotation({
+    required Duration max,
+    Duration idle = const Duration(days: 7),
+    _Secrets? secrets,
+  }) : secrets = secrets ?? _Secrets() {
     device = _device(max: max, idle: idle);
     gateway.json['GET /api/device'] = (_) => {'device': device};
     gateway.routes.add((request) async {
@@ -66,7 +91,7 @@ class _Rotation {
   }
 
   final gateway = FakeGateway();
-  final secrets = _Secrets();
+  final _Secrets secrets;
   late Map<String, Object?> device;
   int rotations = 0;
   DateTime now = _now;
@@ -228,6 +253,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(r.rotations, 1);
     expect(await r.sending(), 'pirc_dev_rotated');
+  });
+
+  appTest('a new token the store refuses is saved as soon as it can be', (
+    tester,
+  ) async {
+    final secrets = _SilentSecrets()..failingWrites = 3;
+    final r = _Rotation(max: const Duration(days: 22), secrets: secrets);
+    final container = await r.pump(tester);
+    // Not sent before it is saved.
+    expect(await r.sending(), 'device-token');
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 30));
+    }
+    await tester.pumpAndSettle();
+
+    expect(r.rotations, 1);
+    expect(await secrets.inner.read(deviceTokenKey), 'pirc_dev_rotated');
+    expect(await r.sending(), 'pirc_dev_rotated');
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+  });
+
+  appTest('a return to the app saves a waiting token at once', (tester) async {
+    final secrets = _SilentSecrets()..failingWrites = 1000;
+    final r = _Rotation(max: const Duration(days: 22), secrets: secrets);
+    await r.pump(tester);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 30));
+    }
+    secrets.failingWrites = 0;
+    final writes = secrets.writes;
+    _background(tester);
+    _foreground(tester);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(secrets.writes, writes + 1);
+    expect(await secrets.inner.read(deviceTokenKey), 'pirc_dev_rotated');
+  });
+
+  appTest('the old token refused while the new one waits keeps the pairing', (
+    tester,
+  ) async {
+    final secrets = _SilentSecrets()..failingWrites = 1000;
+    final r = _Rotation(max: const Duration(days: 22), secrets: secrets);
+    final container = await r.pump(tester);
+    r.gateway.socket('/api/hints')!.serverClose(4401);
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      container.read(connectionProvider).phase,
+      ConnectionPhase.tokenUnreadable,
+    );
+    expect(await secrets.inner.read(deviceTokenKey), 'device-token');
+
+    secrets.failingWrites = 0;
+    await tester.pump(const Duration(seconds: 90));
+    await tester.pumpAndSettle();
+    expect(await secrets.inner.read(deviceTokenKey), 'pirc_dev_rotated');
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    expect(await r.gateway.tokens.last!.read(), 'pirc_dev_rotated');
+  });
+
+  appTest('unpairing stops a waiting save', (tester) async {
+    final secrets = _SilentSecrets()..failingWrites = 1000;
+    final r = _Rotation(max: const Duration(days: 22), secrets: secrets);
+    final container = await r.pump(tester);
+    await container.read(connectionProvider.notifier).unpair();
+    secrets.failingWrites = 0;
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pumpAndSettle();
+    expect(secrets.inner.values.containsKey(deviceTokenKey), isFalse);
+    expect(container.read(connectionProvider).phase, ConnectionPhase.unpaired);
   });
 
   appTest('a lost reply is asked again with the old token', (tester) async {

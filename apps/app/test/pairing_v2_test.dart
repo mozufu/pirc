@@ -759,10 +759,31 @@ void main() {
       await p.begin(tester);
       await p.approve(tester);
       await p.sendCode(tester, '123456');
-      expect(_status(tester), 'Pairing failed. Start again.');
+      // The write is tried a few times before it is given up.
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(secrets.writes, 3);
+      expect(
+        _status(tester),
+        'This device could not save the pairing, so it was not kept. Start '
+        'again. If it keeps failing, restart the device.',
+      );
       await tester.tap(find.byKey(const Key('pairing-v2-restart')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
+    }, variant: _hosts);
+
+    appTest('a save refused once is tried again and pairs', (tester) async {
+      final p = _Pairing();
+      final secrets = _FailingSecrets(failures: 1);
+      final container = await p.pump(tester, secrets: secrets);
+      await p.begin(tester);
+      await p.approve(tester);
+      await p.sendCode(tester, '123456');
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(secrets.saved, p.token);
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
     }, variant: _hosts);
 
     appTest('a reply without a token is refused', (tester) async {
@@ -1006,15 +1027,31 @@ void main() {
   });
 }
 
-/// A secret store whose writes fail, as a broken Keystore does.
-class _FailingSecrets implements SecretStore {
-  @override
-  Future<String?> read(String key) async => null;
+/// A secret store whose first [failures] writes fail, as a broken Keystore
+/// does.
+class _FailingSecrets implements SilentSecretStore {
+  _FailingSecrets({this.failures = 1000});
+
+  int failures;
+  int writes = 0;
+  String? saved;
 
   @override
-  Future<void> write(String key, String value) async =>
+  Future<bool> wasLost() async => false;
+
+  @override
+  Future<String?> read(String key) async => saved;
+
+  @override
+  Future<void> write(String key, String value) async {
+    writes++;
+    if (failures > 0) {
+      failures--;
       throw PlatformException(code: 'CREDENTIALS');
+    }
+    saved = value;
+  }
 
   @override
-  Future<void> delete(String key) async {}
+  Future<void> delete(String key) async => saved = null;
 }

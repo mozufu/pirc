@@ -10,7 +10,8 @@ import java.util.concurrent.Executors
 import org.mozufu.pirc.PlatformFeature
 
 /**
- * `org.mozufu.pirc/credentials`: `read` → the token or null, `save {token}`, `delete`.
+ * `org.mozufu.pirc/credentials`: `read` → the token or null, `save {token}`, `delete`,
+ * `lost` → whether the saved token was given up as unreadable.
  * The Keystore work runs on one background thread, in call order; replies go back on
  * [reply] (the main thread).
  */
@@ -24,6 +25,7 @@ class CredentialsChannel(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val action: () -> Any? = when (call.method) {
             "read" -> store::read
+            "lost" -> store::wasLost
             "save" -> {
                 val token = call.argument<String>("token")
                 if (token.isNullOrEmpty()) {
