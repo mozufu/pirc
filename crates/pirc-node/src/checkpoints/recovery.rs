@@ -80,6 +80,8 @@ pub struct RecoveryFactory {
     pub(super) journal: Arc<Journal>,
     limits: CopyLimits,
     #[cfg(test)]
+    before_copy: Option<Arc<dyn Fn() -> Result<()> + Send + Sync>>,
+    #[cfg(test)]
     after_copy: Option<Arc<dyn Fn() -> Result<()> + Send + Sync>>,
 }
 impl RecoveryFactory {
@@ -88,6 +90,8 @@ impl RecoveryFactory {
         Ok(Self {
             journal,
             limits,
+            #[cfg(test)]
+            before_copy: None,
             #[cfg(test)]
             after_copy: None,
         })
@@ -260,6 +264,14 @@ impl RecoveryFactory {
         request: &PrepareRequest,
         git: Option<&BTreeSet<String>>,
     ) -> Result<Job> {
+        let _copying = self
+            .journal
+            .copying
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.journal.session_deleted(scope)? {
+            return Err(err("checkpoint session was deleted"));
+        }
         let (source, ops) = self.observe(scope, &request.selection, git)?;
         if revision(scope, &source, &ops, &request.selection)? != request.preview_revision {
             return Err(err("stale recovery preview; refresh before preparing"));
@@ -318,6 +330,10 @@ impl RecoveryFactory {
                 retain(&self.journal, &tx, &id, file)?;
             }
             tx.commit().map_err(err)?;
+        }
+        #[cfg(test)]
+        if let Some(hook) = &self.before_copy {
+            hook()?;
         }
         let result = (|| -> Result<()> {
             let dir =
@@ -493,6 +509,10 @@ impl RecoveryFactory {
             fs::remove_dir_all(&scratch).map_err(err)?;
             Ok(())
         })();
+        if self.journal.session_deleted(scope)? {
+            self.journal.remove_recovery(&*self.journal.lock()?, &id)?;
+            return Err(err("checkpoint session was deleted"));
+        }
         if result.is_err() {
             self.journal.set_job_state(&id, "failed")?;
         }
@@ -871,6 +891,57 @@ mod tests {
             .join(&job.id)
             .join("root/main");
         assert_eq!(fs::read(output).unwrap(), b"current");
+    }
+    #[tokio::test]
+    async fn deleting_the_conversation_during_a_copy_leaves_nothing() {
+        let (_dir, scope, mut factory) = setup();
+        let journal = factory.journal.clone();
+        let deletion = Arc::new(std::sync::Mutex::new(None));
+        let (slot, session) = (deletion.clone(), scope.session.clone());
+        let (deleting, owner) = (journal.clone(), scope.owner.clone());
+        // Between the job's row and its folder.
+        factory.before_copy = Some(Arc::new(move || {
+            let (journal, owner, session) = (deleting.clone(), owner.clone(), session.clone());
+            *slot.lock().unwrap() = Some(std::thread::spawn(move || {
+                journal.delete_session(&owner, &session)
+            }));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Ok(())
+        }));
+        let sandbox = UnavailableSandbox::new("not used");
+        let env = ChildEnv::new();
+        let selection = Selection {
+            operations: vec![],
+            review_observational: false,
+        };
+        let preview = factory
+            .preview(scope.clone(), selection.clone(), &sandbox, &env)
+            .await
+            .unwrap();
+        let request = PrepareRequest {
+            version: 1,
+            key: "deleted".into(),
+            preview_revision: preview.revision,
+            selection,
+        };
+        let refused = factory
+            .prepare(scope.clone(), request.clone(), &sandbox, &env)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("session was deleted"), "{refused}");
+        let thread = deletion.lock().unwrap().take().unwrap();
+        thread.join().unwrap().unwrap();
+        let left = fs::read_dir(journal.root.join("workspaces"))
+            .unwrap()
+            .count();
+        assert_eq!(left, 0);
+        // Nor is another copy of it started.
+        factory.before_copy = None;
+        let refused = factory
+            .prepare(scope, request, &sandbox, &env)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("session was deleted"), "{refused}");
     }
     #[tokio::test]
     async fn a_listing_which_fails_does_not_make_a_copy_stale() {

@@ -146,6 +146,9 @@ pub struct Journal {
     root: PathBuf,
     db: Mutex<Connection>,
     limits: Limits,
+    /// Held shared while a recovery copy is written, and alone by a deletion
+    /// while it removes one. Taken before `db`.
+    copying: std::sync::RwLock<()>,
     // Drop after `db`: a second live process must never interrupt our journal.
     _lease: JournalLease,
 }
@@ -273,6 +276,7 @@ impl Journal {
             root,
             db: Mutex::new(db),
             limits,
+            copying: Default::default(),
             _lease: lease,
         };
         journal.sweep()?;
@@ -785,6 +789,15 @@ impl Journal {
             params![owner, session, now_ms()],
         )
         .map_err(err)?;
+        tx.commit().map_err(err)?;
+        drop(db);
+        // A copy being written sees the mark above, removes itself and lets
+        // go; none is started after it.
+        let _copies = self.copying.write().unwrap_or_else(|e| e.into_inner());
+        let mut db = self.lock()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
         // A prepared copy goes with the conversation. One which was continued
         // in is a conversation of its own and only lets go of its run.
         let prepared: Vec<String> = {
@@ -813,6 +826,16 @@ impl Journal {
         tx.commit().map_err(err)?;
         drop(db);
         self.collect_orphans()
+    }
+
+    fn session_deleted(&self, scope: &Scope) -> Result<bool> {
+        self.lock()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM deleted_sessions WHERE owner=?1 AND session=?2)",
+                params![scope.owner, scope.session],
+                |r| r.get(0),
+            )
+            .map_err(err)
     }
 
     fn prune(&self, db: &Connection, workspace: &str, reserve: bool) -> Result<()> {
