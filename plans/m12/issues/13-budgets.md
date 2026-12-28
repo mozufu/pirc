@@ -140,5 +140,5 @@ Not done:
 
 For the owner to check:
 
-- The waiting line, the two usage-page notes and the new notices have not been looked at
-  on a device.
+- The waiting line, the two usage-page notes and the new notices have golden images
+  (`budget_*.png`) and have not been looked at on a device.
