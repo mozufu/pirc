@@ -28,6 +28,19 @@ impl Unreported {
     }
 }
 
+/// The runs each node had when its link dropped: its first report afterwards
+/// says which of them ended meanwhile.
+#[derive(Default)]
+struct LostRuns(Mutex<HashMap<String, Vec<String>>>);
+
+impl LostRuns {
+    fn nodes(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<String>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 /// A session's open run and write lease, as its node reported them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LiveActivity {
@@ -219,6 +232,12 @@ impl App {
         };
         let lowered = crate::pots::trust::events_lost(&self.db.lock(), node_id, &running);
         self.tell_lowered(node_id, "the link dropped", lowered);
+        self.slots
+            .get_or_init(LostRuns::default)
+            .nodes()
+            .entry(node_id.to_owned())
+            .or_default()
+            .extend(running);
         self.replace_activity(node_id, HashMap::new(), false);
         crate::run_checks::node_lost(self, node_id);
         let sessions = self
@@ -391,7 +410,14 @@ impl App {
             .slots
             .get::<Unreported>()
             .is_some_and(|unreported| unreported.nodes().remove(node_id));
+        let mut ended = Vec::new();
         if first {
+            if let Some(lost) = self.slots.get::<LostRuns>() {
+                ended = lost.nodes().remove(node_id).unwrap_or_default();
+                ended.retain(|session| next.get(session).is_none_or(|live| live.run.is_none()));
+                ended.sort();
+                ended.dedup();
+            }
             // The Node sends this report as soon as it has registered: what
             // runs in it was going on while the link or the Gateway was down.
             let running: Vec<String> = next
@@ -403,6 +429,12 @@ impl App {
             self.tell_lowered(node_id, "it registered", lowered);
         }
         self.replace_activity(node_id, next, true);
+        // Their end happened unheard; the pots observing them are told now.
+        let occurrence = crate::util::now_ms().to_string();
+        for session_id in ended {
+            let condition = crate::pots::observe::SessionCondition::RunFinished;
+            crate::pots::observe::on_session(self, &session_id, condition, &occurrence);
+        }
     }
 
     /// Tell the owners whose pot or work trust the loss of a node's events

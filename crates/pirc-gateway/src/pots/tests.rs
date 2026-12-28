@@ -7196,6 +7196,31 @@ mod observe {
     }
 
     #[test]
+    fn a_paused_lead_does_not_keep_the_user_from_being_told() {
+        let (db, lead, other, session) = setup();
+        let conn = db.lock();
+        observe::emit_session(&conn, &session, SessionCondition::RunFinished, "1", "UTC").unwrap();
+        let event: String = conn
+            .query_row("SELECT id FROM obs_events", [], |r| r.get(0))
+            .unwrap();
+        conn.execute("UPDATE pots SET state='paused' WHERE id=?1", [&lead])
+            .unwrap();
+        let noted = observe::note(
+            &conn,
+            "alice",
+            &other,
+            Note {
+                event_id: event,
+                note: "It failed".into(),
+                evidence: vec![],
+                notify: true,
+            },
+        )
+        .unwrap();
+        assert_eq!((noted.notified, noted.lead_pot), (true, None));
+    }
+
+    #[test]
     fn a_lead_tells_the_user_once_and_other_notes_are_attached() {
         let (db, lead, other, session) = setup();
         let conn = db.lock();
@@ -9194,6 +9219,130 @@ mod hints {
 mod dispatch {
     use super::super::{observe, work};
     use crate::db::Store;
+
+    /// A pot observing a conversation, and the event of a run that finished
+    /// in it.
+    fn observed_run(app: &crate::app::AppState, pots: &[&str]) {
+        let conn = app.db.lock();
+        let session = conn
+            .create_session("node:repo", "node://node/o1", "node", "o1", "alice")
+            .unwrap()
+            .id;
+        for pot in pots {
+            conn.execute(
+                "INSERT INTO pot_observe_scopes(pot_id,kind,ref,lead) VALUES(?1,'session',?2,0)",
+                [pot, session.as_str()],
+            )
+            .unwrap();
+        }
+        observe::emit_session(
+            &conn,
+            &session,
+            observe::SessionCondition::RunFinished,
+            "1",
+            "UTC",
+        )
+        .unwrap();
+    }
+
+    fn start(title: &str) -> work::Open {
+        serde_json::from_value(serde_json::json!({
+            "workspaceId": "node:repo", "title": title, "instruction": "Fix the failure.",
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_start_that_names_no_event_still_claims_the_one_being_handled() {
+        let (app, _dir, _fake) = super::work::setup_for_dispatch();
+        let first = super::work::pot_for_dispatch(&app, "Tester");
+        let second = super::work::pot_for_dispatch(&app, "Helper");
+        observed_run(&app, &[&first, &second]);
+        // Both pots are handling the event's wake.
+        app.db
+            .lock()
+            .execute(
+                "UPDATE pot_wakes SET state='delivered' WHERE source='event'",
+                [],
+            )
+            .unwrap();
+        work::open(&app, "alice", &first, start("Fix it"))
+            .await
+            .unwrap();
+        let refused = work::open(&app, "alice", &second, start("Fix it too"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, "already_handled");
+    }
+
+    #[tokio::test]
+    async fn an_ended_work_no_longer_counts_against_the_limit() {
+        let (app, _dir, _fake) = super::work::setup_for_dispatch();
+        let pot = super::work::pot_for_dispatch(&app, "Tester");
+        app.db
+            .lock()
+            .execute("UPDATE pot_permissions SET max_concurrent_works=1", [])
+            .unwrap();
+        let started = work::open(&app, "alice", &pot, start("First"))
+            .await
+            .unwrap();
+        assert_eq!(started["state"], "started");
+        let session: String = app
+            .db
+            .lock()
+            .query_row("SELECT session_id FROM pot_works", [], |r| r.get(0))
+            .unwrap();
+        let refused = work::open(&app, "alice", &pot, start("Second"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, "limit_reached");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app.db.lock().mark_session_activity(&session).unwrap();
+        work::open(&app, "alice", &pot, start("Second"))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_run_that_ended_while_its_node_was_away_reaches_the_observer() {
+        use pirc_protocol::{SessionActivity, SessionRun};
+        let (app, _dir, _fake) = super::work::setup_for_dispatch();
+        let pot = super::work::pot_for_dispatch(&app, "Tester");
+        let session = {
+            let conn = app.db.lock();
+            let session = conn
+                .create_session("node:repo", "node://node/o1", "node", "o1", "alice")
+                .unwrap()
+                .id;
+            conn.execute(
+                "INSERT INTO pot_observe_scopes(pot_id,kind,ref,lead) VALUES(?1,'session',?2,0)",
+                rusqlite::params![pot, session],
+            )
+            .unwrap();
+            session
+        };
+        let running = [SessionActivity {
+            id: "o1".into(),
+            run: Some(SessionRun::Running),
+            write_lease: None,
+        }];
+        let node = app.nodes.get("node").unwrap();
+        app.on_node_register(&node);
+        app.on_node_activity("node", &running);
+        app.on_node_disconnect("node");
+        app.on_node_register(&node);
+        app.on_node_activity("node", &[]);
+        let seen: Vec<String> = app
+            .db
+            .lock()
+            .prepare("SELECT condition_key FROM obs_events WHERE source_ref=?1")
+            .unwrap()
+            .query_map([&session], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(seen, ["run_finished"]);
+    }
 
     #[tokio::test]
     async fn one_pot_handles_an_events_purpose_and_a_take_over_frees_it() {

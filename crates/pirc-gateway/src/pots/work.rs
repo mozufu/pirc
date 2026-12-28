@@ -163,21 +163,24 @@ pub(super) fn check_instruction(text: &str) -> ApiResult<&str> {
 
 /// Works of the pot that are running or just started.
 fn running(app: &App, conn: &Connection, pot_id: &str) -> ApiResult<u32> {
-    let works: Vec<(String, i64)> = conn
+    let works: Vec<(String, i64, bool)> = conn
+        // A run marks its conversation when it ends.
         .prepare(
-            "SELECT session_id, created_at FROM pot_works WHERE pot_id=?1 AND state='open'
-               AND session_id NOT IN (SELECT session_id FROM session_deletions)",
+            "SELECT w.session_id, w.created_at, COALESCE(s.activity_at,0) > w.created_at
+             FROM pot_works w LEFT JOIN sessions s ON s.id=w.session_id
+             WHERE w.pot_id=?1 AND w.state='open'
+               AND w.session_id NOT IN (SELECT session_id FROM session_deletions)",
         )?
-        .query_map([pot_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([pot_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
     let now = now_ms();
     let mut count = 0;
-    for (session_id, created_at) in works {
+    for (session_id, created_at, ended) in works {
         let node = conn.get_session(&session_id).ok().and_then(|s| s.node_id);
         let live = app
             .activity_of(node.as_deref(), &session_id)
             .is_some_and(|activity| activity.run.is_some());
-        if live || now - created_at < STARTING_MS {
+        if live || (!ended && now - created_at < STARTING_MS) {
             count += 1;
         }
     }
@@ -477,8 +480,12 @@ pub async fn open_call(
 ) -> ApiResult<Value> {
     // While an update drains, no work starts; the pot hears why.
     crate::updates::drain::require_unfenced(&app.db.lock())?;
-    let admitted = {
+    let (admitted, event) = {
         let conn = app.db.lock();
+        let event = match &input.event_id {
+            Some(event) => Some(event.clone()),
+            None => super::observe::handled_event(&conn, owner, pot_id)?,
+        };
         let effect = Effect::OpenWork {
             workspace_id: &input.workspace_id,
             event_id: input.event_id.as_deref(),
@@ -541,7 +548,7 @@ pub async fn open_call(
                     // An `ask` model without an approval asks the user first.
                     (None, ModelMode::Ask) => Ok(Err(plan)),
                     _ => {
-                        let dispatch = match &input.event_id {
+                        let dispatch = match &event {
                             Some(event) => Some(super::observe::claim_dispatch(
                                 tx,
                                 owner,
@@ -555,7 +562,7 @@ pub async fn open_call(
                     }
                 }
             })?;
-        match admitted {
+        let admitted = match admitted {
             effects::Admitted::Done(admitted) => admitted,
             effects::Admitted::Refused(error) => {
                 // A refusal is recorded in the pot's activity.
@@ -565,13 +572,14 @@ pub async fn open_call(
             effects::Admitted::Awaiting(approval) => {
                 return Ok(gate::announce(app, &conn, owner, &approval));
             }
-        }
+        };
+        (admitted, event)
     };
     let (plan, approval_revision, dispatch) =
         match admitted {
             Ok(admitted) => admitted,
             Err(plan) => {
-                if let Some(event) = &input.event_id {
+                if let Some(event) = &event {
                     super::observe::check_dispatch(
                         &app.db.lock(),
                         owner,

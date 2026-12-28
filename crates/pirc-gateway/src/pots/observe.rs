@@ -660,8 +660,13 @@ pub fn note(conn: &Connection, owner: &str, pot_id: &str, input: Note) -> ApiRes
     let notify = input.notify;
     let event_id = input.event_id.clone();
     let observation = keep_note(conn, owner, pot_id, input)?;
+    // A lead that was paused or retired since the event tells nobody, so it
+    // holds no other pot back.
     let leads: Vec<String> = conn
-        .prepare("SELECT pot_id FROM obs_targets WHERE event_id=?1 AND lead=1 ORDER BY pot_id")?
+        .prepare(
+            "SELECT t.pot_id FROM obs_targets t JOIN pots p ON p.id=t.pot_id
+             WHERE t.event_id=?1 AND t.lead=1 AND p.state='active' ORDER BY t.pot_id",
+        )?
         .query_map([&event_id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     let mut lead_pot = None;
@@ -1167,6 +1172,23 @@ fn already_handled(name: &str) -> ApiError {
         "already_handled",
         format!("{name} is already handling this; add what you know with observe_note"),
     )
+}
+
+/// The observed event behind what the pot is handling now, for a start that
+/// does not name it: without it, a second pot could take the same event.
+pub fn handled_event(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Option<String>> {
+    let Some(root) = super::roots::handling(conn, owner, pot_id)?.root else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT t.event_id FROM causal_roots r
+             JOIN obs_targets t ON t.event_id=r.origin_ref AND t.pot_id=?2
+             WHERE r.id=?1 AND r.origin_kind='event'",
+            [root.as_str(), pot_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// Before asking for an approval: is this purpose already someone's?
