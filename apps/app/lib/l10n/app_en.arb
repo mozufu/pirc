@@ -1070,6 +1070,42 @@
   "checkpointsPreviewAction": "Preview",
   "checkpointsRecover": "Recover",
   "checkpointsContinue": "Continue in a new conversation",
+  "checkpointsUndoNote": "The ticked changes are undone in a copy. Your files stay as they are.",
+  "checkpointsNotCopied": "Access lists and other file attributes are not copied.",
+  "checkpointsOnlyFirst": "Only the first {count} changes of this run are listed.",
+  "@checkpointsOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkpointsCopies": "Prepared copies",
+  "checkpointsLeftOut": "Files left out of the copy: {count}",
+  "@checkpointsLeftOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkpointsKeep": "Keep the files which are not undone as they are now",
+  "checkpointsRelease": "Release",
+  "checkpointsOpen": "Open the conversation",
+  "checkpointPathUndone": "Undone in the copy",
+  "checkpointPathConflict": "Kept as now: changed again since",
+  "checkpointPathExcluded": "Kept as now: cannot be undone",
+  "checkpointPathNotReviewed": "Kept as now: not reviewed",
+  "checkpointWhyUntracked": "What it changes is not recorded",
+  "checkpointWhyUnfinished": "Cannot be undone: not finished",
+  "checkpointWhyFailed": "Cannot be undone: the write failed",
+  "checkpointWhyStoreFull": "Cannot be undone: the checkpoint store was full",
+  "checkpointWhyUnreadable": "Cannot be undone: the file could not be read",
+  "checkpointWhyTooLarge": "Cannot be undone: the file is too large",
+  "checkpointWhyRepository": "Cannot be undone: it is in another repository",
+  "checkpointWhyIgnored": "Cannot be undone: Git ignores it",
+  "checkpointWhyNotRecorded": "Cannot be undone: not recorded",
+  "checkpointWhySamePath": "Another change of this file: one at a time",
   "settingsGeneral": "General",
   "textSize": "Text size",
   "textSmall": "Small",

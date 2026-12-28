@@ -1600,6 +1600,76 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkpointsContinue => '在新對話繼續';
 
   @override
+  String get checkpointsUndoNote => '勾選的變更會在副本中撤銷。你的檔案維持原狀。';
+
+  @override
+  String get checkpointsNotCopied => '存取控制清單和其他檔案屬性不會複製。';
+
+  @override
+  String checkpointsOnlyFirst(int count) {
+    return '這次執行只列出前 $count 項變更。';
+  }
+
+  @override
+  String get checkpointsCopies => '準備好的副本';
+
+  @override
+  String checkpointsLeftOut(int count) {
+    return '沒放進副本的檔案：$count 個';
+  }
+
+  @override
+  String get checkpointsKeep => '沒有撤銷的檔案保留目前內容';
+
+  @override
+  String get checkpointsRelease => '釋放';
+
+  @override
+  String get checkpointsOpen => '開啟對話';
+
+  @override
+  String get checkpointPathUndone => '已在副本中撤銷';
+
+  @override
+  String get checkpointPathConflict => '維持目前內容：之後又改過';
+
+  @override
+  String get checkpointPathExcluded => '維持目前內容：無法撤銷';
+
+  @override
+  String get checkpointPathNotReviewed => '維持目前內容：未經確認';
+
+  @override
+  String get checkpointWhyUntracked => '它改了什麼沒有紀錄';
+
+  @override
+  String get checkpointWhyUnfinished => '無法撤銷：沒有完成';
+
+  @override
+  String get checkpointWhyFailed => '無法撤銷：寫入失敗';
+
+  @override
+  String get checkpointWhyStoreFull => '無法撤銷：檢查點儲存空間已滿';
+
+  @override
+  String get checkpointWhyUnreadable => '無法撤銷：讀不到檔案';
+
+  @override
+  String get checkpointWhyTooLarge => '無法撤銷：檔案太大';
+
+  @override
+  String get checkpointWhyRepository => '無法撤銷：位於另一個儲存庫';
+
+  @override
+  String get checkpointWhyIgnored => '無法撤銷：Git 忽略此檔案';
+
+  @override
+  String get checkpointWhyNotRecorded => '無法撤銷：沒有紀錄';
+
+  @override
+  String get checkpointWhySamePath => '同一個檔案的另一項變更：一次只能選一項';
+
+  @override
   String get settingsGeneral => '一般';
 
   @override

@@ -759,3 +759,138 @@ async fn killed_node_marks_unfinished_capture_incomplete_instead_of_inventing_a_
     assert!(page["jobs"].as_array().unwrap().is_empty());
     live.close().await;
 }
+
+/// A conversation whose agent changed `main.txt` once in the source workspace.
+struct RecoveryLab {
+    cluster: Cluster,
+    api: Api,
+    web: Headers,
+    id: String,
+    generation: Value,
+}
+
+impl RecoveryLab {
+    async fn start(files: &[(&str, &str)], node_env: Vec<(&'static str, String)>) -> Option<Self> {
+        if !native_available() {
+            return None;
+        }
+        let mut env = vec![
+            ("PIRC_SANDBOX_SRT", String::new()),
+            ("PIRC_AGENT_FEATURES", "workspace-memory".into()),
+            ("PIRC_CHECKPOINT_WORKSPACES", r#"["test"]"#.into()),
+        ];
+        env.extend(node_env);
+        let cluster = Cluster::start_with(GatewayOptions {
+            node_env: env,
+            ..Default::default()
+        })
+        .await?;
+        let (api, web) = (cluster.api(), browser_headers());
+        let source = cluster.dir.path().join("workspace");
+        fs::write(source.join("main.txt"), "user baseline\n").unwrap();
+        for (path, text) in files {
+            let path = source.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let id = create(&api, &web, WORKSPACE_ID).await;
+        let generation = control(&api, &web, &id, "web").await;
+        run_write(
+            &cluster,
+            &api,
+            &web,
+            &id,
+            &generation,
+            "one edit",
+            "agent edit\n",
+        )
+        .await;
+        sealed(&api, &web, &id).await;
+        Some(Self {
+            cluster,
+            api,
+            web,
+            id,
+            generation,
+        })
+    }
+    async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+        self.api.send(method, path, &self.web, body).await
+    }
+}
+
+/// The capture list once the run is sealed (sealing is asynchronous).
+async fn sealed(api: &Api, headers: &Headers, id: &str) -> Value {
+    let started = Instant::now();
+    loop {
+        let page = list(api, headers, id).await;
+        if page["captures"][0]["state"] != "capturing" {
+            eprintln!("sealed after {:?}", started.elapsed());
+            return page;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "{page}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// The shipped panel itself, in the Flutter test shell, against this Gateway
+/// and Node. `RECOVERY_APP` is `apps/app` of the workspace under test; `settings`
+/// tell test/recovery_panel_test.dart what to press.
+async fn panel(f: &RecoveryLab, settings: &[(&str, &str)]) -> bool {
+    // Nobody holds the conversation, so the app takes control by itself.
+    let path = format!("/api/sessions/{}/control/release", f.id);
+    let lease = json!({"clientId":"web","generation":f.generation});
+    let released = f.send("POST", &path, Some(lease)).await;
+    assert_eq!(released.status, 204, "{}", released.body);
+    let headers: BTreeMap<_, _> = f.web.iter().cloned().collect();
+    let output = tokio::process::Command::new("flutter")
+        .args(["test", "--no-pub"])
+        .arg("test/recovery_panel_test.dart")
+        .current_dir(std::env::var("RECOVERY_APP").unwrap())
+        .envs(settings.iter().copied())
+        .env("RECOVERY_GATEWAY", f.cluster.base_url())
+        .env("RECOVERY_HEADERS", serde_json::to_string(&headers).unwrap())
+        .env("RECOVERY_SESSION", &f.id)
+        .output()
+        .await
+        .unwrap();
+    println!("{}", String::from_utf8_lossy(&output.stdout));
+    println!("{}", String::from_utf8_lossy(&output.stderr));
+    output.status.success()
+}
+
+/// A Gateway and a Node for the panel, or nothing without `RECOVERY_APP`.
+async fn panel_start() -> Option<RecoveryLab> {
+    if std::env::var_os("RECOVERY_APP").is_none() {
+        eprintln!("panel journey not requested");
+        return None;
+    }
+    // The app renews its lease with timers, and a widget test's clock is not real.
+    let lease = ("PIRC_LEASE_TTL_MS", "3600000".into());
+    RecoveryLab::start(&[], vec![lease]).await
+}
+
+async fn panel_journey(settings: &[(&str, &str)]) {
+    let _fixture = NATIVE_FIXTURE.lock().await;
+    let Some(f) = panel_start().await else {
+        return;
+    };
+    let finished = panel(&f, settings).await;
+    let page = list(&f.api, &f.web, &f.id).await;
+    for job in page["jobs"].as_array().unwrap() {
+        let copy = root(&f.cluster, job).join("main.txt");
+        println!(
+            "job on the Node: state={} paths={} main.txt={:?}",
+            job["state"],
+            job["manifest"]["paths"],
+            fs::read_to_string(copy)
+        );
+    }
+    assert!(finished, "the panel's journey failed");
+}
+
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_shipped_panel_recovers_a_change() {
+    panel_journey(&[]).await;
+}

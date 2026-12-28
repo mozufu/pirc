@@ -2942,6 +2942,138 @@ abstract class AppLocalizations {
   /// **'Continue in a new conversation'**
   String get checkpointsContinue;
 
+  /// No description provided for @checkpointsUndoNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The ticked changes are undone in a copy. Your files stay as they are.'**
+  String get checkpointsUndoNote;
+
+  /// No description provided for @checkpointsNotCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Access lists and other file attributes are not copied.'**
+  String get checkpointsNotCopied;
+
+  /// No description provided for @checkpointsOnlyFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the first {count} changes of this run are listed.'**
+  String checkpointsOnlyFirst(int count);
+
+  /// No description provided for @checkpointsCopies.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepared copies'**
+  String get checkpointsCopies;
+
+  /// No description provided for @checkpointsLeftOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Files left out of the copy: {count}'**
+  String checkpointsLeftOut(int count);
+
+  /// No description provided for @checkpointsKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the files which are not undone as they are now'**
+  String get checkpointsKeep;
+
+  /// No description provided for @checkpointsRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Release'**
+  String get checkpointsRelease;
+
+  /// No description provided for @checkpointsOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the conversation'**
+  String get checkpointsOpen;
+
+  /// No description provided for @checkpointPathUndone.
+  ///
+  /// In en, this message translates to:
+  /// **'Undone in the copy'**
+  String get checkpointPathUndone;
+
+  /// No description provided for @checkpointPathConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept as now: changed again since'**
+  String get checkpointPathConflict;
+
+  /// No description provided for @checkpointPathExcluded.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept as now: cannot be undone'**
+  String get checkpointPathExcluded;
+
+  /// No description provided for @checkpointPathNotReviewed.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept as now: not reviewed'**
+  String get checkpointPathNotReviewed;
+
+  /// No description provided for @checkpointWhyUntracked.
+  ///
+  /// In en, this message translates to:
+  /// **'What it changes is not recorded'**
+  String get checkpointWhyUntracked;
+
+  /// No description provided for @checkpointWhyUnfinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: not finished'**
+  String get checkpointWhyUnfinished;
+
+  /// No description provided for @checkpointWhyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: the write failed'**
+  String get checkpointWhyFailed;
+
+  /// No description provided for @checkpointWhyStoreFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: the checkpoint store was full'**
+  String get checkpointWhyStoreFull;
+
+  /// No description provided for @checkpointWhyUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: the file could not be read'**
+  String get checkpointWhyUnreadable;
+
+  /// No description provided for @checkpointWhyTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: the file is too large'**
+  String get checkpointWhyTooLarge;
+
+  /// No description provided for @checkpointWhyRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: it is in another repository'**
+  String get checkpointWhyRepository;
+
+  /// No description provided for @checkpointWhyIgnored.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: Git ignores it'**
+  String get checkpointWhyIgnored;
+
+  /// No description provided for @checkpointWhyNotRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone: not recorded'**
+  String get checkpointWhyNotRecorded;
+
+  /// No description provided for @checkpointWhySamePath.
+  ///
+  /// In en, this message translates to:
+  /// **'Another change of this file: one at a time'**
+  String get checkpointWhySamePath;
+
   /// No description provided for @settingsGeneral.
   ///
   /// In en, this message translates to:

@@ -186,6 +186,14 @@ class Capabilities {
     return antigravity.supported && version != null && version >= 1;
   }
 
+  /// Whether a prepared recovery copy can be removed
+  /// (`features.checkpointRelease` version 1 or later).
+  bool get supportsCheckpointRelease {
+    final feature = features['checkpointRelease'] ?? const Feature();
+    final version = feature.version;
+    return feature.usable && version != null && version >= 1;
+  }
+
   /// The owner's command domains (`/api/pots/settings/command-domains`).
   /// Without it, the app offers no list to edit.
   Feature get potCommandDomains =>

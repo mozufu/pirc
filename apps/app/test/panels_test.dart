@@ -1987,6 +1987,7 @@ void main() {
             as Map;
     expect(recover['previewRevision'], 'rev1');
     expect(recover['operations'], ['op1']);
+    expect(recover['reviewObservational'], isTrue);
     expect(recover['generation'], 1);
     // States are words, not codes.
     expect(find.text('Recovery: Ready'), findsOneWidget);

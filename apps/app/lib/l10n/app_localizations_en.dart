@@ -1675,6 +1675,83 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkpointsContinue => 'Continue in a new conversation';
 
   @override
+  String get checkpointsUndoNote =>
+      'The ticked changes are undone in a copy. Your files stay as they are.';
+
+  @override
+  String get checkpointsNotCopied =>
+      'Access lists and other file attributes are not copied.';
+
+  @override
+  String checkpointsOnlyFirst(int count) {
+    return 'Only the first $count changes of this run are listed.';
+  }
+
+  @override
+  String get checkpointsCopies => 'Prepared copies';
+
+  @override
+  String checkpointsLeftOut(int count) {
+    return 'Files left out of the copy: $count';
+  }
+
+  @override
+  String get checkpointsKeep =>
+      'Keep the files which are not undone as they are now';
+
+  @override
+  String get checkpointsRelease => 'Release';
+
+  @override
+  String get checkpointsOpen => 'Open the conversation';
+
+  @override
+  String get checkpointPathUndone => 'Undone in the copy';
+
+  @override
+  String get checkpointPathConflict => 'Kept as now: changed again since';
+
+  @override
+  String get checkpointPathExcluded => 'Kept as now: cannot be undone';
+
+  @override
+  String get checkpointPathNotReviewed => 'Kept as now: not reviewed';
+
+  @override
+  String get checkpointWhyUntracked => 'What it changes is not recorded';
+
+  @override
+  String get checkpointWhyUnfinished => 'Cannot be undone: not finished';
+
+  @override
+  String get checkpointWhyFailed => 'Cannot be undone: the write failed';
+
+  @override
+  String get checkpointWhyStoreFull =>
+      'Cannot be undone: the checkpoint store was full';
+
+  @override
+  String get checkpointWhyUnreadable =>
+      'Cannot be undone: the file could not be read';
+
+  @override
+  String get checkpointWhyTooLarge => 'Cannot be undone: the file is too large';
+
+  @override
+  String get checkpointWhyRepository =>
+      'Cannot be undone: it is in another repository';
+
+  @override
+  String get checkpointWhyIgnored => 'Cannot be undone: Git ignores it';
+
+  @override
+  String get checkpointWhyNotRecorded => 'Cannot be undone: not recorded';
+
+  @override
+  String get checkpointWhySamePath =>
+      'Another change of this file: one at a time';
+
+  @override
   String get settingsGeneral => 'General';
 
   @override
