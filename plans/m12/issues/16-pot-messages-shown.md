@@ -1,6 +1,6 @@
 # 16 The chat shows every message in order, in full and at once
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -111,3 +111,34 @@ mention a "previous step" that is not there.
 **Want.** The area is the composer's own.
 
 **Done when.** A semantics test on a phone size.
+
+## Comments
+
+1. A reply keeps up to 32 KiB; a longer one says it was cut and opens in full,
+   where the whole text can be copied. The full text is the reply on the message's
+   wake, so no schema step, and answers an older version cut at 8,192 characters
+   open in full too. When the pot is deleted its wakes go with it, and its cut
+   messages no longer say they are cut. The `messageFullText` capability announces
+   `GET /api/threads/{id}/messages/{messageId}/full`.
+2. Older pages of a chat, a point of view and the activity list are joined by
+   cursor; a page that no longer connects is read again.
+3. A failed older page shows the reason and "Try again" and is not asked for
+   again by itself.
+4. Every message written into a thread, cards and notices included, and a read
+   mark that changed something send the thread hint.
+5. Stop takes no tap for half a second after it replaces Send, in a chat. The
+   work composer was not changed.
+6. Chat drafts (the text) are kept on the device, not on a shared computer.
+7. Notes written before the lead pot notified are attached; Activity lists each
+   pot's note and opens a long one.
+8. `observe_read` and `work_status` say when an answer goes on and take
+   `answerFrom` to read on. A node of an older version does not show the mark.
+9. The three wordings are corrected. Under a million, tokens read as M only when
+   that says the number exactly.
+10. What covered the screen in a test was the conversation's title: a tappable
+    title merged into the page's node once the composer had focus. The title has a
+    node of its own now.
+
+Owner checks: item 10 on the emulated phone where it was seen; drafts after the
+app is closed by the system.
+
