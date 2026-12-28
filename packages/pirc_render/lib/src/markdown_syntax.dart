@@ -93,11 +93,55 @@ class NativeTableElement extends md.Element {
 /// instead of falling back to a paragraph.
 final nativeGitHubFlavored = md.ExtensionSet(
   List<md.BlockSyntax>.unmodifiable([
+    const NativeLinkReferenceSyntax(),
     for (final syntax in md.ExtensionSet.gitHubFlavored.blockSyntaxes)
       if (syntax is! md.TableSyntax) syntax,
   ]),
   md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
 );
+
+/// The package reads past the end of a paragraph that opens with `[` and ends
+/// with a backslash, and the failure would take the whole message with it.
+/// This syntax takes only such text, as an ordinary paragraph.
+class NativeLinkReferenceSyntax extends md.LinkReferenceDefinitionSyntax {
+  const NativeLinkReferenceSyntax();
+
+  @override
+  bool canParse(md.BlockParser parser) {
+    if (!super.canParse(parser)) return false;
+    // Only a backslash leads the package astray.
+    final upcoming = <md.Line>[];
+    var backslash = false;
+    for (var i = 0; parser.peek(i) != null; i++) {
+      final line = parser.peek(i)!;
+      upcoming.add(line);
+      if (line.isBlankLine) break;
+      backslash = backslash || line.content.contains(r'\');
+    }
+    if (!backslash) return false;
+    try {
+      super.parse(parser);
+      return false;
+    } on RangeError {
+      return true;
+    } finally {
+      final at = upcoming.indexWhere(
+        (line) => !parser.isDone && identical(line, parser.current),
+      );
+      parser.retreatBy(at < 0 ? upcoming.length : at);
+    }
+  }
+
+  @override
+  md.Node? parse(md.BlockParser parser) {
+    final lines = <String>[];
+    do {
+      lines.add(parser.current.content);
+      parser.advance();
+    } while (!md.BlockSyntax.isAtBlockEnd(parser));
+    return md.Element('p', [md.UnparsedContent(lines.join('\n').trimRight())]);
+  }
+}
 
 class NativeTableSyntax extends md.TableSyntax {
   const NativeTableSyntax();

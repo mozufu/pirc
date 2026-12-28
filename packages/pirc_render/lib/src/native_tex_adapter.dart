@@ -126,6 +126,12 @@ class NativeResolvedMath {
   final List<NativeTexEquationTag> tags;
 }
 
+bool _holdsTemporaryNode(GreenNode node) =>
+    node is TemporaryNode ||
+    node.children.any(
+      (child) => child != null && _holdsTemporaryNode(child),
+    );
+
 /// Parses TeX and resolves mathchoice branches using the options from this
 /// widget's final build context. Keeping this as a widget is important for
 /// Markdown inline math, where a parent builder may insert a no-scaling
@@ -180,6 +186,13 @@ class NativeMathTex extends StatelessWidget {
       ast = nativeSelectableMathTree(
         resolveNativeMathChoices(ast, resolvedOptions),
       );
+      // A command the parser only hands to an environment, such as a `\\`
+      // line break outside one, cannot be drawn. Building it throws past the
+      // formula, so it is shown as source like any other error.
+      if (_holdsTemporaryNode(ast.greenRoot)) {
+        ast = null;
+        parseError = ParseException(r'Line breaks need an environment');
+      }
     } on ParseException catch (error) {
       parseError = error;
     } on Object catch (error) {
