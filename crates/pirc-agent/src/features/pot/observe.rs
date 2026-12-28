@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
-use super::{answered, from_elsewhere, result_schema};
+use super::{answer_from, answered, from_elsewhere, goes_on, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
 use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
@@ -54,8 +54,9 @@ fn describe_read(result: &Value) -> String {
         return match run["result"].as_str() {
             Some(text) if !text.is_empty() => {
                 format!(
-                    "A run of \"{title}\" ended: {status}. {}",
-                    from_elsewhere(text)
+                    "A run of \"{title}\" ended: {status}. {}{}",
+                    from_elsewhere(text),
+                    goes_on(result, READ_TOOL)
                 )
             }
             _ => format!("A run of \"{title}\" ended: {status}."),
@@ -87,8 +88,9 @@ fn describe_read(result: &Value) -> String {
     let run = result["run"].as_str().unwrap_or("unknown");
     match result["lastAnswer"].as_str() {
         Some(answer) => format!(
-            "\"{name}\" (run {run}). Its last answer: {}",
-            from_elsewhere(answer)
+            "\"{name}\" (run {run}). Its last answer: {}{}",
+            from_elsewhere(answer),
+            goes_on(result, READ_TOOL)
         ),
         None => format!("\"{name}\" (run {run}) has no answer yet."),
     }
@@ -125,7 +127,7 @@ impl ObserveTool {
                 READ_TOOL,
                 json!({
                     "type": "object",
-                    "properties": { "eventId": event_id() },
+                    "properties": { "eventId": event_id(), "answerFrom": answer_from() },
                     "required": ["eventId"],
                     "additionalProperties": false,
                 }),
@@ -174,6 +176,17 @@ impl Tool for ObserveTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_answer_says_how_to_read_on() {
+        let shown = describe_read(&json!({
+            "session": { "name": "Nightly" }, "run": "over",
+            "lastAnswer": "First part", "answerNext": 4000,
+        }));
+        assert!(shown.ends_with(
+            "</content>\nThe answer is longer than this part. Call observe_read again with answerFrom 4000 to read on."
+        ));
+    }
 
     #[test]
     fn a_read_shows_the_sessions_last_answer() {

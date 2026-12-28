@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
-use super::{answered, from_elsewhere, result_schema};
+use super::{answer_from, answered, from_elsewhere, goes_on, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
 use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
@@ -68,7 +68,11 @@ fn describe_status(result: &Value) -> String {
         Some("over") => {
             let status = result["status"].as_str().unwrap_or("?");
             match result["answer"].as_str().filter(|text| !text.is_empty()) {
-                Some(answer) => format!("finished ({status}). {}", from_elsewhere(answer)),
+                Some(answer) => format!(
+                    "finished ({status}). {}{}",
+                    from_elsewhere(answer),
+                    goes_on(result, STATUS_TOOL)
+                ),
                 None => format!("finished ({status})."),
             }
         }
@@ -136,7 +140,10 @@ impl WorkTool {
                 STATUS_TOOL,
                 json!({
                     "type": "object",
-                    "properties": { "sessionId": string("A work session you opened") },
+                    "properties": {
+                        "sessionId": string("A work session you opened"),
+                        "answerFrom": answer_from(),
+                    },
                     "required": ["sessionId"],
                     "additionalProperties": false,
                 }),

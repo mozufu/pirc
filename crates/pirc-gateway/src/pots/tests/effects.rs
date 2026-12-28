@@ -754,7 +754,7 @@ async fn work_status_returns_only_the_run_state_once_the_pot_may_not_direct_that
                 }
             }
         }
-        let status = work::status(&w.app, "alice", &w.actor, &session)
+        let status = work::status(&w.app, "alice", &w.actor, &session, 0)
             .await
             .unwrap();
         let cell = format!("status after {withdrawn:?}");

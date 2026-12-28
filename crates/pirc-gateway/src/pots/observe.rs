@@ -756,9 +756,24 @@ fn keep_note(conn: &Connection, owner: &str, pot_id: &str, input: Note) -> ApiRe
     })
 }
 
+/// The part of an answer a pot is shown, `from` characters in, and where the
+/// next part starts when the answer goes on.
+pub(super) fn answer_part(text: &str, from: usize) -> (String, Option<usize>) {
+    let mut rest = text.chars().skip(from);
+    let part = rest.by_ref().take(MAX_ANSWER).collect();
+    let next = rest.next().map(|_| from + MAX_ANSWER);
+    (part, next)
+}
+
 /// What an observed session shows, read only: its name, run status and last
 /// answer.
-pub async fn read(app: &App, owner: &str, pot_id: &str, event_id: &str) -> ApiResult<Value> {
+pub async fn read(
+    app: &App,
+    owner: &str,
+    pot_id: &str,
+    event_id: &str,
+    answer_from: usize,
+) -> ApiResult<Value> {
     let (kind, source, condition) = reached(&app.db.lock(), owner, pot_id, event_id)?;
     match kind.as_str() {
         "schedule_run" => {
@@ -775,12 +790,22 @@ pub async fn read(app: &App, owner: &str, pot_id: &str, event_id: &str) -> ApiRe
             let Some((title, status, result, session)) = run else {
                 return Ok(json!({ "eventId": event_id, "condition": condition, "gone": true }));
             };
-            let result: Option<String> = result.map(|text| text.chars().take(MAX_ANSWER).collect());
-            return Ok(json!({
+            let (result, next) = match result {
+                Some(text) => {
+                    let (part, next) = answer_part(&text, answer_from);
+                    (Some(part), next)
+                }
+                None => (None, None),
+            };
+            let mut out = json!({
                 "eventId": event_id,
                 "condition": condition,
                 "scheduleRun": { "id": source, "title": title, "status": status, "result": result, "sessionId": session },
-            }));
+            });
+            if let Some(next) = next {
+                out["answerNext"] = json!(next);
+            }
+            return Ok(out);
         }
         "calendar" => {
             let event = crate::calendar::list(&app.db.lock(), owner)?
@@ -829,8 +854,11 @@ pub async fn read(app: &App, owner: &str, pot_id: &str, event_id: &str) -> ApiRe
                 .rev()
                 .find(|m| m["role"] == "assistant" && !text_of(m).is_empty())
         })
-        .map(|m| text_of(m).chars().take(MAX_ANSWER).collect::<String>());
-    out["lastAnswer"] = json!(answer);
+        .map(|m| answer_part(&text_of(m), answer_from));
+    if let Some(next) = answer.as_ref().and_then(|(_, next)| *next) {
+        out["answerNext"] = json!(next);
+    }
+    out["lastAnswer"] = json!(answer.map(|(part, _)| part));
     Ok(out)
 }
 

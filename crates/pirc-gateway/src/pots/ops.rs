@@ -65,6 +65,8 @@ pub struct MemorySearch {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ObserveRead {
     event_id: String,
+    #[serde(default)]
+    answer_from: usize,
 }
 
 #[derive(serde::Deserialize)]
@@ -78,6 +80,8 @@ pub struct WorkSend {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkStatus {
     session_id: String,
+    #[serde(default)]
+    answer_from: usize,
 }
 
 #[derive(serde::Deserialize)]
@@ -915,7 +919,8 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
                 decision.into_result()?;
                 pot
             };
-            let result = super::observe::read(app, owner, &pot.id, &read.event_id).await?;
+            let result =
+                super::observe::read(app, owner, &pot.id, &read.event_id, read.answer_from).await?;
             // An observed source's own text is outside content.
             admit(
                 app,
@@ -929,7 +934,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
         }
         Op::WorkStatus(status) => {
             let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
-            super::work::status(app, owner, &pot.id, &status.session_id).await
+            super::work::status(app, owner, &pot.id, &status.session_id, status.answer_from).await
         }
         Op::BudgetStatus => {
             let conn = app.db.lock();

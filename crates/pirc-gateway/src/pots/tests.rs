@@ -6277,10 +6277,14 @@ mod work {
             404
         );
         // Status follows the last instruction to its answer.
-        let status = work::status(&app, "alice", &pot, &session).await.unwrap();
+        let status = work::status(&app, "alice", &pot, &session, 0)
+            .await
+            .unwrap();
         assert_eq!(status["run"], "working");
         *fake.answered.lock().unwrap() = true;
-        let status = work::status(&app, "alice", &pot, &session).await.unwrap();
+        let status = work::status(&app, "alice", &pot, &session, 0)
+            .await
+            .unwrap();
         assert_eq!(
             (status["run"].as_str(), status["answer"].as_str()),
             (Some("over"), Some("Fixed the build."))

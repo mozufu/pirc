@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::LocalBoxFuture;
 use crate::agent::Agent;
@@ -84,6 +84,23 @@ fn answered(tool: &str, answer: &Value, describe: impl FnOnce(&Value) -> String)
         None,
         false,
     )
+}
+
+/// Said after a part of a long answer: that it goes on, and how to read the
+/// rest (`answerNext` in the Gateway's result).
+fn goes_on(result: &Value, call: &str) -> String {
+    match result["answerNext"].as_u64() {
+        Some(next) => format!(
+            "\nThe answer is longer than this part. Call {call} again with answerFrom {next} to read on."
+        ),
+        None => String::new(),
+    }
+}
+
+/// The parameter that reads on in a long answer.
+fn answer_from() -> Value {
+    json!({ "type": "integer", "minimum": 0,
+            "description": "Read a long answer from this character on, as a result told you to" })
 }
 
 fn text(value: &Value, key: &str) -> String {

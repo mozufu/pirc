@@ -53,7 +53,6 @@ pub const MAX_INSTRUCTION: usize = 32 * 1024;
 /// A work opened this recently counts as running while its run is reported.
 const STARTING_MS: i64 = 2 * 60_000;
 /// The longest answer `pot.work.status` returns.
-const MAX_ANSWER: usize = 4000;
 
 fn invalid(message: &str) -> ApiError {
     ApiError::new(400, "invalid_input", message)
@@ -754,7 +753,13 @@ fn may_read(conn: &Connection, owner: &str, pot_id: &str, session_id: &str) -> A
     Ok(effects::may_read_work(&pot, &work))
 }
 
-pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<Value> {
+pub async fn status(
+    app: &App,
+    owner: &str,
+    pot_id: &str,
+    session_id: &str,
+    answer_from: usize,
+) -> ApiResult<Value> {
     let (work, last) = {
         let conn = app.db.lock();
         // Record what the work's own tools read before its trust is used.
@@ -800,7 +805,11 @@ pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> A
             super::trust::drain_observed(app, &conn, session_id)?;
             if may_read(&conn, owner, pot_id, session_id)? {
                 out["failureReason"] = json!(failure_reason);
-                out["answer"] = json!(answer.chars().take(MAX_ANSWER).collect::<String>());
+                let (part, next) = super::observe::answer_part(&answer, answer_from);
+                out["answer"] = json!(part);
+                if let Some(next) = next {
+                    out["answerNext"] = json!(next);
+                }
                 // The result inherits the work's trust and enters the pot's context.
                 let trust = pot_work(&conn, owner, pot_id, session_id)?.trust;
                 out["work"]["trust"] = json!(trust);

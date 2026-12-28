@@ -165,6 +165,7 @@ pub fn result_schema(tool: &str) -> Option<Value> {
                 ("status", string()),
                 ("failureReason", nullable("string")),
                 ("answer", string()),
+                ("answerNext", integer()),
                 ("contentAvailable", json!({ "type": "boolean" })),
             ],
             &[
@@ -172,6 +173,7 @@ pub fn result_schema(tool: &str) -> Option<Value> {
                 "status",
                 "failureReason",
                 "answer",
+                "answerNext",
                 "contentAvailable",
             ],
         ),
@@ -228,8 +230,10 @@ pub fn result_schema(tool: &str) -> Option<Value> {
                 ("session", record(vec![("id", string())])),
                 ("run", nullable("string")),
                 ("lastAnswer", nullable("string")),
+                ("answerNext", integer()),
             ],
             &[
+                "answerNext",
                 "gone",
                 "scheduleRun",
                 "calendarEvent",
