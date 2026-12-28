@@ -6134,7 +6134,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String limitUnpriced(String tokens) {
-    return '沒有這個模型的價格資料，金額上限算不到它。已設定每日 $tokens 個 token 的上限，可在這個 pot 的設定裡修改。';
+    return '沒有這個模型的價格資料，金額上限算不到它。已設定每日 $tokens 個 token 的上限，可在 pot 設定修改。';
   }
 
   @override
