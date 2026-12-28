@@ -1,6 +1,6 @@
 # 19 Editing an event changes only what the user changed
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -109,3 +109,22 @@ dates. Midnight belongs to the day before.
 ## Out of scope
 
 - Choosing a time zone in the form.
+
+## Comments
+
+- 1, 2: the form starts from the chosen occurrence's own dates and sends only
+  what was changed; the Gateway sends each item's own start and end.
+- 3: the form has reminders and keeps the ones it does not show.
+- 4: a new start day or rule replaces the cut of a shortened series. A change of
+  time of day alone keeps the cut. Rows cut before this change still hold the
+  count that was written then.
+- 5: the split carries the new content to an occurrence changed before.
+- 6: forms stay open until the save is confirmed; what needs the Gateway is off
+  with the reason.
+- 7: an event of several days is a top row on each of its days; one that ends at
+  midnight belongs to the day before.
+- 8: the zone is named where its clock times are not the calendar's. There is no zone
+  picker (out of scope).
+- Not changed: changing the time of a whole series still drops its earlier
+  single changes and cancellations. An older app still drops reminders when it
+  edits an event.

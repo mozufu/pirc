@@ -1,6 +1,6 @@
 # 20 Times stay right across clock changes
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 19
 
@@ -88,3 +88,23 @@ day.
 **Want.** Line and bars use the same zone.
 
 **Done when.** A renderer test at 07:00 in Taipei.
+
+## Comments
+
+- 1: the app sends the device's IANA zone name (a small channel on Android and
+  macOS, `Intl` on the Web; no new package). Editing keeps the stored zone. For a
+  fixed offset that is one of the device zone's own, the form offers the name;
+  it is off until chosen.
+- 2, 3: the next time is always later than now; a repeated wall time means its
+  first pass in every zone; a time with an explicit offset keeps it; an entry
+  that cannot be read is left out of the calendar answer.
+- 4, 5: days are counted by date. CI runs `calendar_days_test.dart` in New York
+  and London, since the runner's zone has no clock change.
+- 6: the date is made at each model call, in the zone of the gateway once a
+  schedule list has named it. Before that it is the node's (`PIRC_TIMEZONE`,
+  else the system's).
+- 7: done. CI runs its test in Taipei.
+- Owner checks: on a real Android device, in a browser and in the macOS app, a
+  new event shows the right zone name. Tests cover the Dart side of the channel
+  and the Kotlin handler; the Swift handler was only type-checked, and the Web
+  call was only compiled.
