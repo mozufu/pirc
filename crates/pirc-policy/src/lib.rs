@@ -417,6 +417,12 @@ impl PathGuard {
 /// errors at the end stay visible. Cuts are byte offsets; a split
 /// character becomes U+FFFD, as Node's decoder makes it.
 pub fn truncate_output(text: &str, max_bytes: usize) -> (String, bool) {
+    truncate_output_of(text, max_bytes, text.len())
+}
+
+/// As [`truncate_output`], for a `text` that is itself the head and tail of
+/// `total_bytes` of output: the marker counts all that is left out.
+pub fn truncate_output_of(text: &str, max_bytes: usize, total_bytes: usize) -> (String, bool) {
     let bytes = text.as_bytes();
     if bytes.len() <= max_bytes {
         return (text.to_owned(), false);
@@ -426,7 +432,7 @@ pub fn truncate_output(text: &str, max_bytes: usize) -> (String, bool) {
     let out = format!(
         "{}\n\n[… {} bytes truncated …]\n\n{}",
         String::from_utf8_lossy(&bytes[..head]),
-        bytes.len() - max_bytes,
+        total_bytes.max(bytes.len()) - max_bytes,
         String::from_utf8_lossy(&bytes[bytes.len() - tail..])
     );
     (out, true)

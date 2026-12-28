@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use pirc_policy::truncate_output;
+use pirc_policy::truncate_output_of;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt;
 use tokio::time::{Instant, sleep, sleep_until};
@@ -217,6 +217,7 @@ pub async fn run_shell(
     let mut output = String::new();
     let mut units = 0usize;
     let mut captured = 0usize;
+    let mut decoded = 0usize;
     // Everything read, in UTF-16 units, however much of it is kept.
     let mut written = 0usize;
     let cap = options.max_bytes * 4;
@@ -308,6 +309,7 @@ pub async fn run_shell(
             written += added;
             output.push_str(&piece);
             captured += n;
+            decoded += piece.len();
             // Keep a bounded head+tail window; the final cut trims to max_bytes.
             if units > cap {
                 output = format!(
@@ -322,7 +324,12 @@ pub async fn run_shell(
             }
         }
     }
-    let (text, cut) = fit(&output, options.max_bytes, options.max_escaped_bytes);
+    let (text, cut) = fit(
+        &output,
+        options.max_bytes,
+        options.max_escaped_bytes,
+        decoded,
+    );
     Ok(ShellResult {
         output: text.into_owned(),
         exit_code: if timed_out || aborted { None } else { status },
@@ -332,14 +339,14 @@ pub async fn run_shell(
     })
 }
 
-/// `text` as [`truncate_output`] cuts it to `max_bytes`, and further until
+/// `text`, kept of `total` bytes, as [`truncate_output_of`] cuts it to `max_bytes`, and further until
 /// its JSON string is at most `max_escaped` bytes.
-fn fit(text: &str, mut max_bytes: usize, max_escaped: usize) -> (Cow<'_, str>, bool) {
+fn fit(text: &str, mut max_bytes: usize, max_escaped: usize, total: usize) -> (Cow<'_, str>, bool) {
     if text.len() <= max_bytes && text.len().saturating_mul(6) <= max_escaped {
         return (Cow::Borrowed(text), false);
     }
     loop {
-        let (cut, was_cut) = truncate_output(text, max_bytes);
+        let (cut, was_cut) = truncate_output_of(text, max_bytes, total);
         let escaped = escaped_len(&cut);
         if escaped <= max_escaped || max_bytes == 0 {
             return (Cow::Owned(cut), was_cut);

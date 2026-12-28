@@ -23,6 +23,9 @@ use super::{
     string_or, typed,
 };
 
+/// Characters of one line `read` shows.
+const READ_LINE_UNITS: usize = 4000;
+
 /// Bytes of `content` (as JSON) a `read` result carries at most.
 const READ_CONTENT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -327,12 +330,18 @@ impl ReadTool {
         let stop = (offset - 1.0 + limit).min(total) as usize;
         let slice = &lines[start..stop.max(start)];
         let width = js::float_text(offset + slice.len() as f64).len();
+        let cut_lines: Vec<String> = slice
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| js::head16(line, READ_LINE_UNITS).len() < line.len())
+            .map(|(index, _)| js::float_text(offset + index as f64))
+            .collect();
         let mut body = slice
             .iter()
             .enumerate()
             .map(|(index, line)| {
                 let number = js::float_text(offset + index as f64);
-                format!("{number:>width$}\t{}", js::head16(line, 4000))
+                format!("{number:>width$}\t{}", js::head16(line, READ_LINE_UNITS))
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -347,8 +356,25 @@ impl ReadTool {
                 js::float_text(end + 1.0)
             ));
         }
-        let (shown, truncated) =
+        if let Some(first) = cut_lines.first() {
+            body.push_str(&format!(
+                "\n\n[{} cut at {READ_LINE_UNITS} characters: {}{}. See the rest with bash, e.g. \
+                 sed -n '{first}p' FILE | cut -c{}-]",
+                if cut_lines.len() == 1 {
+                    "Line"
+                } else {
+                    "Lines"
+                },
+                cut_lines[..cut_lines.len().min(20)].join(", "),
+                if cut_lines.len() > 20 { ", ..." } else { "" },
+                READ_LINE_UNITS + 1,
+            ));
+        }
+        let (mut shown, truncated) =
             truncate_output(&body, (ctx.config.limits.tool_output_bytes * 2) as usize);
+        if truncated {
+            shown.push_str("\n[Read fewer lines with offset and limit to see the part left out.]");
+        }
         let content = slice.join("\n");
         let content_truncated = json_len(&content) > READ_CONTENT_BYTES;
         let content = if content_truncated {
@@ -758,13 +784,13 @@ const SKIP_DIRS: [&str; 6] = [
 
 /// `walk(root, {left})`: files depth-first (the last directory found
 /// first), skipping `SKIP_DIRS`, at most `left`; `visit` returns false to
-/// stop.
+/// stop. `true` when files were left because of `left`.
 fn walk(
     root: &str,
     stop: &AtomicBool,
     mut left: i64,
     mut visit: impl FnMut(String) -> Result<bool, String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut stack = vec![root.to_owned()];
     while left > 0 {
         check(stop)?;
@@ -786,16 +812,16 @@ fn walk(
                 }
             } else if kind.is_file() {
                 if left <= 0 {
-                    return Ok(());
+                    return Ok(true);
                 }
                 left -= 1;
                 if !visit(full)? {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
     }
-    Ok(())
+    Ok(!stack.is_empty())
 }
 
 pub struct FindTool {
@@ -833,7 +859,7 @@ impl FindTool {
                                 ),
                             ),
                         ),
-                        ("truncated", bool_(Some("The 500-match limit was reached"))),
+                        ("truncated", bool_(Some("Not all files were listed"))),
                     ],
                     &[],
                 )),
@@ -847,7 +873,7 @@ impl FindTool {
         // TS walked synchronously and could not be stopped; an abort here
         // ends the walk, as grep's does.
         let aborted = stop_flag(&ctx.signal);
-        let mut matches = blocking(move || {
+        let (mut matches, unwalked) = blocking(move || {
             let mut matches = Vec::new();
             walk(&root, &aborted, 200_000, |file| {
                 check(&aborted)?;
@@ -857,7 +883,7 @@ impl FindTool {
                 }
                 Ok(matches.len() < 500)
             })
-            .map(|()| matches)
+            .map(|unwalked| (matches, unwalked))
         })
         .await?;
         matches.sort();
@@ -866,7 +892,14 @@ impl FindTool {
         } else {
             matches.join("\n")
         };
-        let truncated = matches.len() >= 500;
+        let full = matches.len() >= 500;
+        let mut text = text;
+        if full {
+            text.push_str("\n[stopped at 500 files; narrow the pattern or path for the rest]");
+        } else if unwalked {
+            text.push_str("\n[stopped after 200000 files; search a narrower path]");
+        }
+        let truncated = full || unwalked;
         Ok(typed(
             text,
             json!({ "paths": matches, "truncated": truncated }),
@@ -890,6 +923,11 @@ struct Found {
     matches: Vec<Value>,
     cut_lines: usize,
     out_of_time: bool,
+    unwalked: bool,
+    /// The named file is not text.
+    binary: bool,
+    /// Files walked past because of their size.
+    large: Vec<String>,
 }
 
 pub struct GrepTool {
@@ -935,7 +973,7 @@ impl GrepTool {
                                 None,
                             ),
                         ),
-                        ("truncated", bool_(Some("The match limit was reached"))),
+                        ("truncated", bool_(Some("Matches may be missing"))),
                     ],
                     &[],
                 )),
@@ -988,6 +1026,7 @@ impl GrepTool {
                     return Ok(true);
                 };
                 if !info.is_file() && size > WALKED_FILE_BYTES {
+                    found.large.push(relative);
                     return Ok(true);
                 }
                 let Ok(opened) = open_regular(&file) else {
@@ -1006,7 +1045,14 @@ impl GrepTool {
                     let line = String::from_utf8_lossy(&line);
                     if regex.is_match(&line) {
                         let text = js::head16(&line, 300);
-                        found.results.push(format!("{relative}:{number}: {text}"));
+                        let mark = if text.len() < line.len() {
+                            " [...]"
+                        } else {
+                            ""
+                        };
+                        found
+                            .results
+                            .push(format!("{relative}:{number}: {text}{mark}"));
                         found
                             .matches
                             .push(json!({ "path": relative, "line": number, "text": text }));
@@ -1017,6 +1063,7 @@ impl GrepTool {
                     }
                 }
                 if lines.binary {
+                    found.binary |= info.is_file();
                     found.results.truncate(kept);
                     found.matches.truncate(kept);
                 } else {
@@ -1027,7 +1074,7 @@ impl GrepTool {
             if info.is_file() {
                 search(root.clone())?;
             } else {
-                walk(&root, &aborted, 100_000, search)?;
+                found.unwalked = walk(&root, &aborted, 100_000, search)?;
             }
             Ok::<_, String>(found)
         })
@@ -1037,6 +1084,9 @@ impl GrepTool {
             matches,
             cut_lines,
             out_of_time,
+            unwalked,
+            binary,
+            large,
         } = found;
         let reached = results.len() as f64 >= limit;
         let text = if results.is_empty() {
@@ -1057,6 +1107,20 @@ impl GrepTool {
                  searched only that far; search them with bash]"
             ));
         }
+        if binary {
+            text.push_str("\n[a binary file, not searched; use bash]");
+        }
+        if !large.is_empty() {
+            text.push_str(&format!(
+                "\n[skipped {} files over 2 MiB: {}{}. Name one as path to search it]",
+                large.len(),
+                large[..large.len().min(10)].join(", "),
+                if large.len() > 10 { ", ..." } else { "" },
+            ));
+        }
+        if unwalked {
+            text.push_str("\n[stopped after 100000 files; search a narrower path]");
+        }
         if out_of_time {
             text.push_str(&format!(
                 "\n[stopped after {} s with files left; narrow path or glob]",
@@ -1065,7 +1129,7 @@ impl GrepTool {
         }
         Ok(typed(
             text,
-            json!({ "matches": matches, "truncated": reached || out_of_time }),
+            json!({ "matches": matches, "truncated": reached || out_of_time || unwalked }),
             None,
             false,
         ))

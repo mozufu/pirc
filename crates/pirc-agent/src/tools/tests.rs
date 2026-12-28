@@ -727,10 +727,10 @@ async fn aborts_shell_commands_and_caps_output() {
     )
     .await
     .unwrap();
-    // The 4x window keeps 4,000 characters, then the cut keeps 1,000 bytes.
+    // 1,000 of the 5,005 bytes are kept; the marker counts all the others.
     assert!(big.truncated);
     assert!(
-        big.output.contains("[… 3000 bytes truncated …]"),
+        big.output.contains("[… 4005 bytes truncated …]"),
         "{}",
         big.output
     );
@@ -1271,4 +1271,81 @@ async fn stop_ends_a_search_within_a_second() {
     controller.abort();
     assert_eq!(search.await.unwrap_err(), "Aborted");
     assert!(stopped.elapsed() < std::time::Duration::from_secs(1));
+}
+
+#[tokio::test]
+async fn a_read_names_the_lines_it_cut() {
+    let f = Fixture::new();
+    fs::write(
+        format!("{}/long.txt", f.ws()),
+        format!("short\n{}\n", "x".repeat(5000)),
+    )
+    .unwrap();
+    let said = f.text("read", json!({ "path": "long.txt" })).await;
+    assert!(said.contains("[Line cut at 4000 characters: 2."), "{said}");
+    assert!(said.contains("cut -c4001-"), "{said}");
+}
+
+#[tokio::test]
+async fn find_says_when_it_stopped_at_its_limit() {
+    let f = Fixture::new();
+    for index in 0..501 {
+        fs::write(format!("{}/B/{index}.many", f.ws()), "").unwrap();
+    }
+    let said = f.text("find", json!({ "pattern": "**/*.many" })).await;
+    assert!(
+        said.ends_with("narrow the pattern or path for the rest]"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn grep_says_which_files_it_skipped_and_searches_a_named_one() {
+    let f = Fixture::new();
+    let large = format!("{}needle {}\n", "pad\n".repeat(600_000), "y".repeat(400));
+    fs::write(format!("{}/src/large.log", f.ws()), large).unwrap();
+    let said = f.text("grep", json!({ "pattern": "needle" })).await;
+    assert!(
+        said.contains("skipped 1 files over 2 MiB: src/large.log"),
+        "{said}"
+    );
+    let said = f
+        .text(
+            "grep",
+            json!({ "pattern": "needle", "path": "src/large.log" }),
+        )
+        .await;
+    assert!(said.starts_with("large.log:600001: needle "), "{said}");
+    assert!(said.ends_with(" [...]"), "{said}");
+    let said = f
+        .text("grep", json!({ "pattern": "TODO", "path": "bin.dat" }))
+        .await;
+    assert!(said.contains("a binary file, not searched"), "{said}");
+}
+
+#[tokio::test]
+async fn cut_output_counts_all_that_is_left_out() {
+    let dir = Fixture::new();
+    let signal = AbortSignal::never();
+    let result = run_shell(
+        &bash(),
+        "head -c 100000 /dev/zero | tr '\\0' x",
+        ShellOptions {
+            cwd: &dir.ws(),
+            env: &[],
+            timeout_ms: 20_000,
+            max_bytes: 1000,
+            max_escaped_bytes: 100_000,
+            ends_with_shell: false,
+            signal: &signal,
+            on_output: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        result.output.contains("99000 bytes truncated"),
+        "{}",
+        result.output
+    );
 }
