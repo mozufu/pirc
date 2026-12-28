@@ -12626,6 +12626,24 @@ abstract class AppLocalizations {
   /// **'The change could not be saved.'**
   String get claudeCodeSaveFailed;
 
+  /// No description provided for @switchSaveNoAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved: the Gateway did not accept this device\'s access. Ask for access again, then try again.'**
+  String get switchSaveNoAccess;
+
+  /// No description provided for @switchSaveNoticeChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved: the notice has changed. Update the app, then switch it on again.'**
+  String get switchSaveNoticeChanged;
+
+  /// No description provided for @switchSaveDisk.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved: the Gateway could not write the setting to its disk. Check its free space and permissions, then try again.'**
+  String get switchSaveDisk;
+
   /// No description provided for @claudeCodeSaveUnknown.
   ///
   /// In en, this message translates to:

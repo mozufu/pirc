@@ -16,18 +16,27 @@ const accountHeader = 'x-pirc-account';
 const managementHeader = 'x-pirc-management';
 const requestIdHeader = 'X-Pirc-Request-Id';
 
-/// Whether [path] is a route that needs the management grant: the same rule
-/// the Gateway uses (`/api/devices`, `/api/providers`, `/api/provider-auth`,
-/// exactly or followed by `/`, raw or percent-decoded).
-bool isManagementPath(String path) {
+/// Whether [method] on [path] needs the management grant: the same rule as
+/// the Gateway's (`device_denied`), raw or percent-decoded.
+/// `/api/devices`, `/api/providers` and `/api/provider-auth` need it for
+/// everything, exactly or followed by `/`; `/api/claude-code` and
+/// `/api/antigravity` only to change them. The test compares this with the
+/// Gateway's list (`test/device_refused_routes.json`).
+bool isManagementRoute(String method, String path) {
   String decoded;
   try {
     decoded = Uri.decodeComponent(path);
   } on ArgumentError {
     decoded = path;
   }
+  final reads = const ['GET', 'HEAD'].contains(method.toUpperCase());
   return [path, decoded].any(
     (candidate) =>
+        (!reads &&
+            const [
+              '/api/claude-code',
+              '/api/antigravity',
+            ].contains(candidate)) ||
         const ['/api/devices', '/api/providers', '/api/provider-auth'].any((
           prefix,
         ) {
@@ -42,7 +51,7 @@ bool isManagementPath(String path) {
 Map<String, String> policyHeaders(ApiRequest request, TransportConfig config) {
   final account = config.account?.call();
   // The grant goes only to the routes that need it, never anywhere else.
-  final grant = isManagementPath(request.path)
+  final grant = isManagementRoute(request.method, request.path)
       ? config.managementGrant?.call()
       : null;
   return {

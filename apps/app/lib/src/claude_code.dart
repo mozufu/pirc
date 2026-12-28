@@ -9,6 +9,7 @@ import 'package:pirc_client/pirc_client.dart';
 import '../l10n/app_localizations.dart';
 import 'cache/snapshot_reads.dart';
 import 'connection/data.dart';
+import 'diagnostics/shown_error.dart';
 
 /// Whether the Gateway has Claude Code conversations.
 final claudeCodeSupportedProvider = Provider<bool>(
@@ -31,6 +32,20 @@ final claudeCodeNodeProvider = FutureProvider.autoDispose
     .family<ClaudeCodeStatus, String>(
       (ref, nodeId) => ClaudeCodeApi(requireApi(ref)).node(nodeId),
     );
+
+/// Why switching Claude Code or Antigravity on or off failed, with the next
+/// step and the request's ID, also where the ID is left out elsewhere.
+ShownError switchSaveFailure(AppLocalizations l10n, PircException error) {
+  final text = switch (error) {
+    TransportException() => l10n.claudeCodeSaveUnknown,
+    ApiError(status: 403) => l10n.switchSaveNoAccess,
+    ApiError(code: 'antigravity_notice_required') =>
+      l10n.switchSaveNoticeChanged,
+    ApiError(status: 500, code: 'node_error') => l10n.switchSaveDisk,
+    _ => l10n.claudeCodeSaveFailed,
+  };
+  return ShownError(text, requestId: error.requestId);
+}
 
 /// The choice of Claude Code, as the model picker and the chip hold it. It is
 /// not a catalog model.

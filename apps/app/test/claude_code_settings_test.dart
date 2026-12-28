@@ -172,15 +172,39 @@ void main() {
   appTest('a refused switch stays off and says so', (tester) async {
     final gateway = await _page(tester, (g) {
       installClaudeCode(g, enabled: false);
-      g.json['PUT /api/claude-code'] = (_) =>
-          apiError(403, 'management_required');
+      g.json['PUT /api/claude-code'] = (_) => apiError(403, 'forbidden');
     });
     await tester.tap(_switch);
     await tester.pumpAndSettle();
     expect(tester.widget<GroupedSwitchRow>(_switch).value, false);
-    expect(find.text('The change could not be saved.'), findsOneWidget);
+    expect(
+      find.textContaining("did not accept this device's access"),
+      findsOneWidget,
+    );
     expect(gateway.sent('PUT', '/api/claude-code'), hasLength(1));
   });
+
+  for (final (status, code, words) in [
+    (403, 'forbidden', 'Ask for access again'),
+    (500, 'node_error', 'could not write the setting to its disk'),
+    (500, 'internal_error', 'The change could not be saved.'),
+  ]) {
+    appTest('a save that fails with $code says why, with its request ID', (
+      tester,
+    ) async {
+      await _page(tester, (g) {
+        installClaudeCode(g, enabled: false);
+        g.json['PUT /api/claude-code'] = (_) => apiError(status, code);
+      });
+      await tester.tap(_switch);
+      await tester.pumpAndSettle();
+      final notice = tester.widget<PircInlineNotice>(
+        find.byKey(const ValueKey('claude-code-save-error')),
+      );
+      expect(notice.text, contains(words));
+      expect(notice.reference, startsWith('ID '));
+    });
+  }
 
   appTest('a switch that cannot be read is retried', (tester) async {
     var fail = true;

@@ -234,8 +234,7 @@ void main() {
   appTest('a refused switch stays off and says so', (tester) async {
     await _page(tester, (g) {
       installAntigravity(g, enabled: false);
-      g.json['PUT /api/antigravity'] = (_) =>
-          apiError(403, 'management_required');
+      g.json['PUT /api/antigravity'] = (_) => apiError(403, 'forbidden');
     });
     await _show(tester, _switch);
     await tester.tap(_switch);
@@ -245,8 +244,37 @@ void main() {
     await tester.tap(_turnOn);
     await tester.pumpAndSettle();
     expect(tester.widget<GroupedSwitchRow>(_switch).value, false);
-    expect(find.text('The change could not be saved.'), findsOneWidget);
+    expect(
+      find.textContaining("did not accept this device's access"),
+      findsOneWidget,
+    );
   });
+
+  for (final (status, code, words) in [
+    (409, 'antigravity_notice_required', 'the notice has changed'),
+    (500, 'node_error', 'could not write the setting to its disk'),
+  ]) {
+    appTest('a save that fails with $code says why, with its request ID', (
+      tester,
+    ) async {
+      await _page(tester, (g) {
+        installAntigravity(g, enabled: false);
+        g.json['PUT /api/antigravity'] = (_) => apiError(status, code);
+      });
+      await _show(tester, _switch);
+      await tester.tap(_switch);
+      await tester.pumpAndSettle();
+      await tester.tap(_accept);
+      await tester.pumpAndSettle();
+      await tester.tap(_turnOn);
+      await tester.pumpAndSettle();
+      final notice = tester.widget<PircInlineNotice>(
+        find.byKey(const ValueKey('antigravity-save-error')),
+      );
+      expect(notice.text, contains(words));
+      expect(notice.reference, startsWith('ID '));
+    });
+  }
 
   appTest('the terms open in the browser', (tester) async {
     final links = FakeAppLinks();

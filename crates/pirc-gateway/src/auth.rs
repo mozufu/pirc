@@ -144,24 +144,27 @@ pub(crate) fn device_token(headers: &HeaderMap) -> Option<String> {
     is_device_bearer(&authorization).then(|| bearer_token(&authorization).to_owned())
 }
 
-/// Routes a device token may not reach: device management, model
-/// backends/credentials, changing the Claude Code or Antigravity switch and
-/// releasing the chat node binding.
+// What a device token may not reach. The app keeps the same list of routes to
+// send its grant to (`packages/pirc_client/test/device_refused_routes.json`,
+// compared by the tests here and there).
+/// Refused with everything below them unless a management grant is presented:
+/// device management and model backends and credentials.
+const GRANT_PREFIXES: &[&str] = &["/api/devices", "/api/providers", "/api/provider-auth"];
+/// Readable by a device; changing them needs a management grant (the Claude
+/// Code and Antigravity switches).
+const GRANT_WRITES: &[&str] = &["/api/claude-code", "/api/antigravity"];
+/// Refused with or without a grant: releasing the chat node binding.
+const BROWSER_ONLY: &[&str] = &["/api/assistant/node/release"];
+
+/// Routes a device token may not reach on its own.
 fn device_denied(method: &str, path: &str) -> bool {
     let decoded = percent_decode(path);
     let reads = matches!(method, "GET" | "HEAD");
     [path, decoded.as_str()].iter().any(|path| {
-        if !reads && matches!(*path, "/api/claude-code" | "/api/antigravity") {
+        if !reads && GRANT_WRITES.contains(path) {
             return true;
         }
-        [
-            "/api/devices",
-            "/api/providers",
-            "/api/provider-auth",
-            "/api/assistant/node/release",
-        ]
-        .iter()
-        .any(|prefix| {
+        GRANT_PREFIXES.iter().chain(BROWSER_ONLY).any(|prefix| {
             path.strip_prefix(prefix)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
         })
@@ -663,6 +666,28 @@ mod tests {
         with.push((PROXY_SECRET_HEADER, &secret));
         assert!(check("127.0.0.1", &with, "/", Some(&secret), false).is_ok());
         assert!(!proxy_secret_matches(Some("s"), &secret));
+    }
+
+    #[test]
+    fn the_apps_list_of_refused_routes_is_this_one() {
+        let listed: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../packages/pirc_client/test/device_refused_routes.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            listed,
+            serde_json::json!({
+                "grantPrefixes": GRANT_PREFIXES,
+                "grantWrites": GRANT_WRITES,
+                "browserOnly": BROWSER_ONLY,
+            })
+        );
+        // What the app is told to send no grant to has none that opens it.
+        for path in BROWSER_ONLY {
+            for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+                assert!(crate::management::capability_for_route(method, path).is_none());
+            }
+        }
     }
 
     #[test]

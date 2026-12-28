@@ -1,0 +1,5 @@
+{
+  "grantPrefixes": ["/api/devices", "/api/providers", "/api/provider-auth"],
+  "grantWrites": ["/api/claude-code", "/api/antigravity"],
+  "browserOnly": ["/api/assistant/node/release"]
+}

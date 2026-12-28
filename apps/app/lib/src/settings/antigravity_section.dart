@@ -11,6 +11,7 @@ import '../claude_code.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/shown_error.dart';
 import '../platform/links.dart';
 import '../platform/web_page.dart';
 
@@ -31,7 +32,7 @@ class AntigravitySection extends ConsumerStatefulWidget {
 class _AntigravitySectionState extends ConsumerState<AntigravitySection> {
   /// The position being saved.
   bool? _saving;
-  String? _failure;
+  ShownError? _failure;
   bool _failureUnknown = false;
 
   /// The terms' address, when no browser could open it.
@@ -65,9 +66,7 @@ class _AntigravitySectionState extends ConsumerState<AntigravitySection> {
         final l10n = AppLocalizations.of(context);
         setState(() {
           _failureUnknown = error is TransportException;
-          _failure = _failureUnknown
-              ? l10n.claudeCodeSaveUnknown
-              : l10n.claudeCodeSaveFailed;
+          _failure = switchSaveFailure(l10n, error);
         });
       }
     }
@@ -186,7 +185,8 @@ class _AntigravitySectionState extends ConsumerState<AntigravitySection> {
               tone: _failureUnknown
                   ? PircInlineNoticeTone.warning
                   : PircInlineNoticeTone.danger,
-              text: _failure!,
+              text: _failure!.text,
+              reference: requestReference(context, _failure!.requestId),
             ),
           ),
         // A node is asked only once the owner has switched it on: the

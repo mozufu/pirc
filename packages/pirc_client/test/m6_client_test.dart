@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_client/src/transport/policy.dart';
 import 'package:test/test.dart';
@@ -215,6 +217,39 @@ void main() {
         '/api/%zz',
       ]) {
         expect(sent(path), isNull, reason: path);
+      }
+    });
+
+    test('follows the list of what the Gateway refuses to devices', () {
+      final routes =
+          jsonDecode(File('test/device_refused_routes.json').readAsStringSync())
+              as Map<String, Object?>;
+      List<String> list(String name) => (routes[name]! as List).cast<String>();
+      String? grantFor(String method, String path) =>
+          policyHeaders(ApiRequest(method, path), config)[managementHeader];
+      const reads = ['GET', 'HEAD'];
+      const writes = ['POST', 'PUT', 'PATCH', 'DELETE'];
+      for (final path in list('grantPrefixes')) {
+        for (final method in [...reads, ...writes]) {
+          expect(grantFor(method, path), 'grant-1', reason: '$method $path');
+          expect(grantFor(method, '$path/x'), 'grant-1', reason: '$path/x');
+        }
+      }
+      for (final path in list('grantWrites')) {
+        for (final method in writes) {
+          expect(grantFor(method, path), 'grant-1', reason: '$method $path');
+        }
+        // Reading it, and the nodes under it, is open to a device.
+        for (final method in reads) {
+          expect(grantFor(method, path), isNull, reason: '$method $path');
+          expect(grantFor(method, '$path/nodes/n'), isNull, reason: path);
+        }
+        expect(grantFor('PUT', '${path}x'), isNull);
+      }
+      for (final path in list('browserOnly')) {
+        for (final method in [...reads, ...writes]) {
+          expect(grantFor(method, path), isNull, reason: '$method $path');
+        }
       }
     });
 

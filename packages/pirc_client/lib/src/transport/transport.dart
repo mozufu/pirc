@@ -173,8 +173,8 @@ class TransportConfig {
   final String? Function()? account;
 
   /// The management grant, held in memory only. It is sent as
-  /// `x-pirc-management` to `/api/devices*`, `/api/providers*` and
-  /// `/api/provider-auth/*` and never to another path.
+  /// `x-pirc-management` to the routes that need it (`isManagementRoute`)
+  /// and never to another.
   final String? Function()? managementGrant;
 }
 

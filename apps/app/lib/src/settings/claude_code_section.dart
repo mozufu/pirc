@@ -53,12 +53,7 @@ class _ClaudeCodeSectionState extends ConsumerState<ClaudeCodeSection> {
         final l10n = AppLocalizations.of(context);
         setState(() {
           _failureUnknown = error is TransportException;
-          _failure = ShownError.of(
-            error,
-            _failureUnknown
-                ? l10n.claudeCodeSaveUnknown
-                : l10n.claudeCodeSaveFailed,
-          );
+          _failure = switchSaveFailure(l10n, error);
         });
       }
     }

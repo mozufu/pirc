@@ -713,7 +713,7 @@ fn valid_grant_token(value: &str) -> bool {
 }
 
 /// The exact route/method set that a browser-approved grant can access.
-fn capability_for_route(method: &str, pathname: &str) -> Option<ManagementCapability> {
+pub(crate) fn capability_for_route(method: &str, pathname: &str) -> Option<ManagementCapability> {
     let method = method.to_ascii_uppercase();
     if (method == "GET" && matches!(pathname, "/api/providers" | "/api/providers/presets"))
         || (method == "POST"

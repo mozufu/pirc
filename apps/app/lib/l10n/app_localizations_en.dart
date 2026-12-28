@@ -7560,6 +7560,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get claudeCodeSaveFailed => 'The change could not be saved.';
 
   @override
+  String get switchSaveNoAccess =>
+      'Not saved: the Gateway did not accept this device\'s access. Ask for access again, then try again.';
+
+  @override
+  String get switchSaveNoticeChanged =>
+      'Not saved: the notice has changed. Update the app, then switch it on again.';
+
+  @override
+  String get switchSaveDisk =>
+      'Not saved: the Gateway could not write the setting to its disk. Check its free space and permissions, then try again.';
+
+  @override
   String get claudeCodeSaveUnknown =>
       'Not sure the change arrived. The switch shows what the Gateway has now.';
 

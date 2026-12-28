@@ -7100,6 +7100,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get claudeCodeSaveFailed => '無法儲存變更。';
 
   @override
+  String get switchSaveNoAccess => '沒有儲存：Gateway 不接受這台裝置的存取權。請重新請求存取，再試一次。';
+
+  @override
+  String get switchSaveNoticeChanged => '沒有儲存：須知內容已經更新。請更新 App，再重新開啟。';
+
+  @override
+  String get switchSaveDisk => '沒有儲存：Gateway 無法把設定寫入磁碟。請檢查剩餘空間與權限，再試一次。';
+
+  @override
   String get claudeCodeSaveUnknown => '不確定變更是否送達。開關顯示的是 Gateway 目前的設定。';
 
   @override
