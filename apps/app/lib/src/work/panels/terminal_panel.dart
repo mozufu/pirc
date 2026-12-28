@@ -191,6 +191,18 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
       if (!mounted) return;
       if (routed) return;
       final l10n = AppLocalizations.of(context);
+      // The host never had the request: the wait is over.
+      if (error is ApiError && error.code == 'terminal_request_not_found') {
+        setState(() {
+          _failure = (
+            text: l10n.terminalRequestLost,
+            unknown: false,
+            action: () => _create(),
+            requestId: null,
+          );
+        });
+        return;
+      }
       setState(() {
         _failure = (
           text: l10n.terminalStartUnknown,

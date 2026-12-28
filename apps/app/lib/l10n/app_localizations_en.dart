@@ -1657,6 +1657,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get terminalRefused => 'The host refused to open this terminal.';
 
   @override
+  String get terminalRequestLost =>
+      'The host never received the request, so no terminal was started.';
+
+  @override
   String get terminalIsolatedUnavailable =>
       'This Node cannot start an isolated work terminal. No command was started.';
 

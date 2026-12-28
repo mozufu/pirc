@@ -1575,6 +1575,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get terminalRefused => '主機拒絕開啟這個終端機。';
 
   @override
+  String get terminalRequestLost => '主機沒有收到這個要求，沒有啟動任何終端機。';
+
+  @override
   String get terminalIsolatedUnavailable => '這個 Node 無法啟動隔離的工作終端，沒有執行任何指令。';
 
   @override

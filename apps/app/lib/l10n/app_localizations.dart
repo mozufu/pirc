@@ -2906,6 +2906,12 @@ abstract class AppLocalizations {
   /// **'The host refused to open this terminal.'**
   String get terminalRefused;
 
+  /// No description provided for @terminalRequestLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The host never received the request, so no terminal was started.'**
+  String get terminalRequestLost;
+
   /// No description provided for @terminalIsolatedUnavailable.
   ///
   /// In en, this message translates to:

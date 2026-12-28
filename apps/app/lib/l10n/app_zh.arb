@@ -491,6 +491,7 @@
   "terminalReadOnly": "唯讀：取得控制權才能輸入。",
   "terminalGone": "主機上已經沒有這個終端機。",
   "terminalRefused": "主機拒絕開啟這個終端機。",
+  "terminalRequestLost": "主機沒有收到這個要求，沒有啟動任何終端機。",
   "terminalIsolatedUnavailable": "這個 Node 無法啟動隔離的工作終端，沒有執行任何指令。",
   "terminalNotStarted": "終端沒有啟動（{reason}）。",
   "browserUnavailable": "這台主機沒有瀏覽器。",

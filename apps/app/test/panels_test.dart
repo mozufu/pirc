@@ -1274,6 +1274,48 @@ void main() {
     },
   );
 
+  appTest('terminal: a start the host never received can be tried again', (
+    tester,
+  ) async {
+    var posts = 0;
+    final s = await _open(
+      tester,
+      PanelSection.terminal,
+      route: (r) {
+        if (r.method == 'POST' && r.path == '$_base/terminals') {
+          if (posts++ == 0) throw const TransportException('request lost');
+          return reply(200, {
+            'terminal': {'id': 'new1', 'title': 'zsh'},
+          });
+        }
+        if (r.method == 'GET' &&
+            r.path == '$_base/terminals' &&
+            r.query.containsKey('workRequestId')) {
+          return apiError(
+            404,
+            'terminal_request_not_found',
+            'No terminal request with this ID was admitted for this session',
+          );
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.text('New terminal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('terminal-error-action')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'The host never received the request, so no terminal was started.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(s.gateway!.sent('POST', '$_base/terminals'), hasLength(2));
+    expect(find.byType(TerminalPage), findsOneWidget);
+  });
+
   appTest(
     'terminal: a delayed or failed status check keeps the unknown start and never posts again',
     (tester) async {
