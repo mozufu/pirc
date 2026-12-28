@@ -394,6 +394,8 @@ struct Operation {
 struct ScopeInfo {
     parent: String,
     cancelled: bool,
+    /// Every item of the par has settled.
+    closed: bool,
 }
 
 /// Everything `execute`'s closure kept in TS.
@@ -482,10 +484,14 @@ impl Exec {
         false
     }
 
+    /// Whether an operation of `scope` may no longer start: it belongs to a
+    /// cancelled par, or a failed par inside it has items still settling.
+    /// Such an item may have waited for something it did not start itself,
+    /// and then asks from the scope of what it waited for.
     fn cancelled_scope(&self, scope: &str) -> bool {
-        self.scopes
-            .iter()
-            .any(|(id, info)| info.cancelled && self.within(scope, id))
+        self.scopes.iter().any(|(id, info)| {
+            info.cancelled && (self.within(scope, id) || !info.closed && self.within(id, scope))
+        })
     }
 
     /// `summary(final)`: running operations count as `unknown` once the
@@ -981,6 +987,7 @@ fn on_message(
                 ScopeInfo {
                     parent: parent.clone(),
                     cancelled: false,
+                    closed: false,
                 },
             );
             let (node, parent_node) = (state.node_id_of(&scope), state.node_id_of(&parent));
@@ -1018,9 +1025,10 @@ fn on_message(
         Some("scope_close") => {
             let mut state = context.state.borrow_mut();
             let scope = text_of(&message["scope"]);
-            let Some(info) = state.scopes.get(scope) else {
+            let Some(info) = state.scopes.get_mut(scope) else {
                 return Next::Continue;
             };
+            info.closed = true;
             let parent = info.parent.clone();
             let (node, parent_node) = (state.node_id_of(scope), state.node_id_of(&parent));
             let status = if message["status"] == "completed" {

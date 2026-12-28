@@ -561,6 +561,50 @@ async fn after_a_par_fails_its_siblings_cannot_start_new_operations() {
     );
 }
 
+/// An item that waited for something started outside it asks from there.
+async fn after_a_par_fails_an_item_that_waited_for_a_shared_read_starts_nothing() {
+    let written = Rc::new(RefCell::new(Vec::new()));
+    let seen = written.clone();
+    let Run { report, .. } = run(
+        "const shared = tools.read({});
+       let code;
+       try {
+         await tools.par([1, 2], async (n) => {
+           if (n === 1) { await tools.fail({}); return; }
+           await shared;
+           await tools.write({ n });
+         });
+       } catch (e) { code = e.code; }
+       await tools.write({ n: 'after' });
+       return code;",
+        vec![
+            ("fail", failing_after(5, "x")),
+            (
+                "read",
+                handler(|call: BrokerCall| async move {
+                    sleep(60).await;
+                    ok(&call, "r")
+                }),
+            ),
+            (
+                "write",
+                handler(move |call: BrokerCall| {
+                    seen.borrow_mut().push(call.args["n"].clone());
+                    async move { ok(&call, "w") }
+                }),
+            ),
+        ],
+        Options {
+            writes: vec!["write"],
+            ..Options::default()
+        },
+    )
+    .await;
+    assert_eq!(value(&report), json!("OperationFailed"));
+    // The item starts nothing; the script goes on once the par has failed.
+    assert_eq!(*written.borrow(), [json!("after")]);
+}
+
 async fn writes_take_one_slot_at_a_time_also_outside_par() {
     let writing = Rc::new(Cell::new(0));
     let overlap = Rc::new(Cell::new(false));
@@ -1497,6 +1541,7 @@ fn main() -> std::process::ExitCode {
         a_failing_par_cancels_only_its_own_operations,
         after_a_par_fails_its_siblings_cannot_start_new_operations,
         writes_take_one_slot_at_a_time_also_outside_par,
+        after_a_par_fails_an_item_that_waited_for_a_shared_read_starts_nothing,
         calls_past_the_in_flight_limit_wait_their_turn,
         the_call_quota_counts_every_reservation,
         a_script_that_keeps_calling_past_the_quota_is_stopped,
