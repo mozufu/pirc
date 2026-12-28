@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use pirc_llm::TextVerbosity;
+use pirc_llm::{NO_END_EVENT_COMPAT, TextVerbosity};
 use pirc_protocol::{Model, ModelRef, Models, Provider, REMOVED_SIGN_IN_MESSAGE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -349,6 +349,10 @@ fn same_connection(saved: &Provider, listed: &Provider, connection: &schema::Con
 /// before an update.
 fn replaces_key_only(saved: &Provider, listed: &Provider, edit: &schema::CustomProvider) -> bool {
     edit.connection.api_key.is_some()
+        && edit
+            .connection
+            .no_end_event
+            .is_none_or(|flag| flag == sends_no_end_event(saved))
         && same_connection(saved, listed, &edit.connection)
         && edit.models.len() == saved.models.len()
         && edit
@@ -358,6 +362,10 @@ fn replaces_key_only(saved: &Provider, listed: &Provider, edit: &schema::CustomP
             .all(|(edit, (saved, listed))| {
                 edit.id == saved.id && (edit.leaves(saved) || edit.leaves(listed))
             })
+}
+
+fn sends_no_end_event(provider: &Provider) -> bool {
+    provider.compat.get(NO_END_EVENT_COMPAT) == Some(&Value::Bool(true))
 }
 
 fn has_model(providers: &IndexMap<String, Provider>, reference: &ModelRef) -> bool {
@@ -579,6 +587,9 @@ impl BackendService {
                         view["preset"] = json!(preset);
                     }
                 }
+                if source == "ui" && sends_no_end_event(provider) {
+                    view["noEndEvent"] = json!(true);
+                }
                 view["hasApiKey"] = json!(
                     provider.api_key.as_deref().is_some_and(|k| !k.is_empty())
                         || oauth_id.is_some()
@@ -797,7 +808,11 @@ impl BackendService {
             opencode_go: connection.opencode_go,
             base_url: connection.base_url.clone(),
             headers: IndexMap::new(),
-            compat: Map::new(),
+            compat: connection
+                .no_end_event
+                .filter(|flag| *flag)
+                .map(|flag| Map::from_iter([(NO_END_EVENT_COMPAT.to_owned(), flag.into())]))
+                .unwrap_or_default(),
             models,
             api_key,
         })
@@ -824,6 +839,9 @@ impl BackendService {
         {
             connection.preset = None;
         }
+        connection
+            .no_end_event
+            .get_or_insert_with(|| sends_no_end_event(saved));
         let known = connection.preset.as_deref().map_or(&[][..], catalog_models);
         let mut provider = self.provider_config(&connection, &edit.models, api_key)?;
         provider.pi_provider.clone_from(&edit.connection.preset);

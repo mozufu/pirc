@@ -2724,3 +2724,40 @@ async fn a_model_saved_without_reasoning_takes_the_catalogs_answer() {
         assert_eq!(resolved.model.reasoning, expected, "{name}");
     }
 }
+
+#[tokio::test]
+async fn a_server_without_an_end_event_is_saved_shown_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (backends, _) = service(dir.path());
+    let body = |extra: Value| {
+        let mut body = json!({ "api": "openai-completions", "baseUrl": "http://localhost:1/v1",
+            "apiKey": SECRET, "models": [{ "id": "m" }] });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body
+    };
+    let flag = || backends.snapshot()["providers"][0]["noEndEvent"].clone();
+    let told = async || {
+        let resolved = resolve(&backends, "local", "m").await;
+        resolved.provider.compat.get("sendsNoEndEvent") == Some(&json!(true))
+    };
+    backends
+        .save_provider("local", &body(json!({ "noEndEvent": true })), true)
+        .unwrap();
+    assert_eq!((flag(), told().await), (json!(true), true));
+    // An app that does not know the field leaves it as it is, whether it
+    // replaces the key or changes the models.
+    backends
+        .save_provider("local", &body(json!({})), false)
+        .unwrap();
+    assert!(told().await);
+    let mut more = body(json!({}));
+    more["models"] = json!([{ "id": "m" }, { "id": "n" }]);
+    backends.save_provider("local", &more, false).unwrap();
+    assert!(told().await);
+    backends
+        .save_provider("local", &body(json!({ "noEndEvent": false })), false)
+        .unwrap();
+    assert_eq!((flag(), told().await), (Value::Null, false));
+}

@@ -175,6 +175,9 @@ pub struct Connection {
     /// `None`: not given; `Some("")`: cleared.
     pub api_key: Option<String>,
     pub preset: Option<String>,
+    /// The server never sends a stream's end event. `None`: not given, which
+    /// an edit of the same endpoint takes as unchanged.
+    pub no_end_event: Option<bool>,
 }
 
 fn connection(object: &Map<String, Value>) -> Option<Connection> {
@@ -184,6 +187,7 @@ fn connection(object: &Map<String, Value>) -> Option<Connection> {
         opencode_go: optional(object, "opencodeGo", Value::as_bool).ok()?,
         api_key: optional(object, "apiKey", |v| string(v, 0, 32_768)).ok()?,
         preset: optional(object, "preset", |v| string(v, 0, 100)).ok()?,
+        no_end_event: optional(object, "noEndEvent", Value::as_bool).ok()?,
     })
 }
 
@@ -197,7 +201,15 @@ pub struct CustomProvider {
 pub fn custom_provider(value: &Value) -> Option<CustomProvider> {
     let object = strict(
         value,
-        &["api", "baseUrl", "opencodeGo", "apiKey", "preset", "models"],
+        &[
+            "api",
+            "baseUrl",
+            "opencodeGo",
+            "apiKey",
+            "preset",
+            "noEndEvent",
+            "models",
+        ],
     )?;
     let connection = connection(object)?;
     let items = object.get("models")?.as_array()?;
@@ -236,6 +248,7 @@ fn probe_with<'a>(value: &'a Value, extra: &[&str]) -> Option<(Probe, &'a Map<St
         "opencodeGo",
         "apiKey",
         "preset",
+        "noEndEvent",
         "backendId",
     ];
     allowed.extend_from_slice(extra);
