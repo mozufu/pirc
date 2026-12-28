@@ -1,7 +1,6 @@
 //! A pot's allowance with real executables: a message the allowance does not
 //! cover waits and is answered once it does.
 
-#[allow(dead_code)]
 mod pot_delivery_support;
 
 use std::time::{Duration, Instant};

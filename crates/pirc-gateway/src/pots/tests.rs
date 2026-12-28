@@ -1019,22 +1019,23 @@ mod exhaustion {
         let db = db();
         let mut conn = db.lock();
         let pot = create(&mut conn, "alice", input("Tester")).unwrap();
-        for scope in [Scope::Owner] {
-            let notice = budget::note_exhausted(
-                &conn,
-                "alice",
-                &pot.id,
-                Exhaustion {
-                    scope,
-                    unit: Unit::Money,
-                },
-                0,
-                1,
-            )
-            .unwrap();
-            assert!(notice.recorded, "{scope:?} still gets its thread notice");
-            assert!(notice.push.is_none(), "{scope:?} has no push of its own");
-        }
+        let notice = budget::note_exhausted(
+            &conn,
+            "alice",
+            &pot.id,
+            Exhaustion {
+                scope: Scope::Owner,
+                unit: Unit::Money,
+            },
+            0,
+            1,
+        )
+        .unwrap();
+        assert!(
+            notice.recorded,
+            "the owner's cap still gets its thread notice"
+        );
+        assert!(notice.push.is_none(), "it has no push of its own");
         let notice = budget::note_exhausted(
             &conn,
             "alice",
