@@ -1,10 +1,10 @@
 //! `read`, `write`, `edit`, `ls`, `find`, `grep` (`agent/tools/files.ts`).
 
 use std::fs;
-use std::io::Read;
+use std::io::BufReader;
 use std::os::unix::fs::MetadataExt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use pirc_policy::truncate_output;
@@ -12,9 +12,12 @@ use pirc_protocol::UserBlock;
 use serde_json::{Map, Value, json};
 
 use super::glob::Glob;
-use super::js::{self, JsRegex, fs_error};
+use super::js::{self, fs_error};
 use super::replace::replace_file;
 use super::result_schema::{arr, bool_, fields, int, nullable, obj, one_of_strings, str_};
+use super::search::{
+    Lines, SEARCHED_LINE_BYTES, check, linear_regex, open_regular, read_all, stop_flag,
+};
 use super::{
     ToolContext, ToolResult, ToolSpec, blocking, optional_number, require_string, spec_tool,
     string_or, typed,
@@ -200,20 +203,6 @@ fn stat(path: &str) -> Result<fs::Metadata, String> {
     fs::metadata(path).map_err(|error| fs_error(&error, "stat", Some(path)))
 }
 
-/// `fs.readFile(path)`.
-fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
-    let mut file = fs::File::open(path).map_err(|error| fs_error(&error, "open", Some(path)))?;
-    let mut out = Vec::new();
-    file.read_to_end(&mut out)
-        .map_err(|error| fs_error(&error, "read", None))?;
-    Ok(out)
-}
-
-/// `fs.readFile(path, 'utf8')`.
-pub(crate) fn read_text(path: &str) -> Result<String, String> {
-    read_bytes(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-}
-
 /// `fs.realpath`.
 fn realpath(path: &str) -> Result<String, String> {
     fs::canonicalize(path)
@@ -299,7 +288,8 @@ impl ReadTool {
             if info.size() > 5 * 1024 * 1024 {
                 return Err("Image is larger than 5 MiB".to_owned());
             }
-            let bytes = blocking(move || read_bytes(&file)).await?;
+            let stop = stop_flag(&ctx.signal);
+            let bytes = blocking(move || read_all(&file, &stop)).await?;
             let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
             let result = ToolResult {
                 content: vec![
@@ -320,7 +310,9 @@ impl ReadTool {
             check_read_result_limit(&ctx, &requested, &result)?;
             return Ok(result);
         }
-        let raw = blocking(move || read_text(&file)).await?;
+        let stop = stop_flag(&ctx.signal);
+        let raw = blocking(move || read_all(&file, &stop)).await?;
+        let raw = String::from_utf8_lossy(&raw);
         let lines: Vec<&str> = raw.split('\n').collect();
         let offset = optional_number(&args, "offset")?
             .unwrap_or(1.0)
@@ -590,7 +582,8 @@ impl EditTool {
         };
         let before = {
             let file = file.clone();
-            blocking(move || read_bytes(&file)).await?
+            let stop = stop_flag(&ctx.signal);
+            blocking(move || read_all(&file, &stop)).await?
         };
         // Matched and replaced as bytes: what is not UTF-8 elsewhere in the
         // file stays as it is.
@@ -768,11 +761,13 @@ const SKIP_DIRS: [&str; 6] = [
 /// stop.
 fn walk(
     root: &str,
+    stop: &AtomicBool,
     mut left: i64,
     mut visit: impl FnMut(String) -> Result<bool, String>,
 ) -> Result<(), String> {
     let mut stack = vec![root.to_owned()];
     while left > 0 {
+        check(stop)?;
         let Some(dir) = stack.pop() else {
             break;
         };
@@ -851,18 +846,11 @@ impl FindTool {
         let glob = Glob::new(require_string(&args, "pattern")?);
         // TS walked synchronously and could not be stopped; an abort here
         // ends the walk, as grep's does.
-        let aborted = Arc::new(AtomicBool::new(false));
-        {
-            let aborted = aborted.clone();
-            ctx.signal
-                .on_abort(move || aborted.store(true, Ordering::Relaxed));
-        }
+        let aborted = stop_flag(&ctx.signal);
         let mut matches = blocking(move || {
             let mut matches = Vec::new();
-            walk(&root, 200_000, |file| {
-                if aborted.load(Ordering::Relaxed) {
-                    return Err("Aborted".to_owned());
-                }
+            walk(&root, &aborted, 200_000, |file| {
+                check(&aborted)?;
                 let relative = js::relative(&root, &file);
                 if glob.is_match(&relative) {
                     matches.push(relative);
@@ -889,6 +877,20 @@ impl FindTool {
 }
 
 spec_tool!(FindTool, ptc: true);
+
+/// A file `grep` comes across and searches; a named file is searched always.
+const WALKED_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// The longest one `grep` call searches.
+const SEARCH_TIME: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct Found {
+    results: Vec<String>,
+    matches: Vec<Value>,
+    cut_lines: usize,
+    out_of_time: bool,
+}
 
 pub struct GrepTool {
     spec: ToolSpec,
@@ -943,12 +945,10 @@ impl GrepTool {
 
     async fn run(&self, args: Map<String, Value>, ctx: ToolContext) -> Result<ToolResult, String> {
         let root = ctx.guard.resolve(string_or(&args, "path", "."), false)?;
-        let flags = if js::truthy(args.get("ignoreCase")) {
-            "i"
-        } else {
-            ""
-        };
-        let regex = JsRegex::new(require_string(&args, "pattern")?, flags)?;
+        let regex = linear_regex(
+            require_string(&args, "pattern")?,
+            js::truthy(args.get("ignoreCase")),
+        )?;
         let filter = match args.get("glob") {
             Some(Value::String(glob)) if !glob.is_empty() => Some(Glob::new(glob)),
             _ => None,
@@ -957,24 +957,25 @@ impl GrepTool {
             .unwrap_or(200.0)
             .floor()
             .max(1.0);
-        let aborted = Arc::new(AtomicBool::new(false));
-        {
-            let aborted = aborted.clone();
-            ctx.signal
-                .on_abort(move || aborted.store(true, Ordering::Relaxed));
-        }
-        let (results, matches) = blocking(move || {
+        let aborted = stop_flag(&ctx.signal);
+        let found = blocking(move || {
             let info = stat(&root)?;
+            if !info.is_file() && !info.is_dir() {
+                open_regular(&root)?;
+            }
             let base = if info.is_file() {
                 js::dirname(&root)
             } else {
                 root.clone()
             };
-            let mut results: Vec<String> = Vec::new();
-            let mut matches: Vec<Value> = Vec::new();
+            let mut found = Found::default();
+            let deadline = Instant::now() + SEARCH_TIME;
+            let mut line = Vec::new();
             let mut search = |file: String| -> Result<bool, String> {
-                if aborted.load(Ordering::Relaxed) {
-                    return Err("Aborted".to_owned());
+                check(&aborted)?;
+                if Instant::now() > deadline {
+                    found.out_of_time = true;
+                    return Ok(false);
                 }
                 let relative = js::relative(&base, &file);
                 if let Some(filter) = &filter
@@ -986,35 +987,57 @@ impl GrepTool {
                 let Ok(size) = fs::metadata(&file).map(|info| info.size()) else {
                     return Ok(true);
                 };
-                if size > 2 * 1024 * 1024 {
+                if !info.is_file() && size > WALKED_FILE_BYTES {
                     return Ok(true);
                 }
-                let Ok(content) = read_text(&file) else {
+                let Ok(opened) = open_regular(&file) else {
                     return Ok(true);
                 };
-                if content.contains('\0') {
-                    return Ok(true);
-                }
-                for (index, line) in content.split('\n').enumerate() {
-                    if regex.test(line) {
-                        let text = js::head16(line, 300);
-                        results.push(format!("{relative}:{}: {text}", index + 1));
-                        matches.push(json!({ "path": relative, "line": index + 1, "text": text }));
-                        if results.len() as f64 >= limit {
-                            break;
-                        }
+                let mut lines = Lines::new(BufReader::new(opened));
+                let kept = found.results.len();
+                let mut cut = 0;
+                let mut number = 0;
+                while (found.results.len() as f64) < limit {
+                    let Some(long) = lines.next(&mut line, SEARCHED_LINE_BYTES, &aborted)? else {
+                        break;
+                    };
+                    number += 1;
+                    cut += usize::from(long);
+                    let line = String::from_utf8_lossy(&line);
+                    if regex.is_match(&line) {
+                        let text = js::head16(&line, 300);
+                        found.results.push(format!("{relative}:{number}: {text}"));
+                        found
+                            .matches
+                            .push(json!({ "path": relative, "line": number, "text": text }));
+                    }
+                    if Instant::now() > deadline {
+                        found.out_of_time = true;
+                        break;
                     }
                 }
-                Ok((results.len() as f64) < limit)
+                if lines.binary {
+                    found.results.truncate(kept);
+                    found.matches.truncate(kept);
+                } else {
+                    found.cut_lines += cut;
+                }
+                Ok((found.results.len() as f64) < limit && !found.out_of_time)
             };
             if info.is_file() {
                 search(root.clone())?;
             } else {
-                walk(&root, 100_000, search)?;
+                walk(&root, &aborted, 100_000, search)?;
             }
-            Ok::<_, String>((results, matches))
+            Ok::<_, String>(found)
         })
         .await?;
+        let Found {
+            results,
+            matches,
+            cut_lines,
+            out_of_time,
+        } = found;
         let reached = results.len() as f64 >= limit;
         let text = if results.is_empty() {
             "No matches".to_owned()
@@ -1027,9 +1050,22 @@ impl GrepTool {
         } else {
             results.join("\n")
         };
+        let mut text = text;
+        if cut_lines > 0 {
+            text.push_str(&format!(
+                "\n[{cut_lines} lines are longer than {SEARCHED_LINE_BYTES} bytes and were \
+                 searched only that far; search them with bash]"
+            ));
+        }
+        if out_of_time {
+            text.push_str(&format!(
+                "\n[stopped after {} s with files left; narrow path or glob]",
+                SEARCH_TIME.as_secs()
+            ));
+        }
         Ok(typed(
             text,
-            json!({ "matches": matches, "truncated": reached }),
+            json!({ "matches": matches, "truncated": reached || out_of_time }),
             None,
             false,
         ))

@@ -150,6 +150,10 @@ macro_rules! js_regex {
 }
 pub(crate) use js_regex;
 
+pub fn is_digits(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 // ---------------------------------------------------------------------------
 // Paths (POSIX `path`)
 

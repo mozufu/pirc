@@ -435,11 +435,12 @@ async fn greps_with_javascript_regexes() {
         .await,
         "a.txt:2: beta\n[limit 1 reached]"
     );
-    assert_eq!(
-        f.text("grep", json!({ "pattern": "(?<=a)l", "path": "a.txt" }))
-            .await,
-        "a.txt:1: alpha"
-    );
+    // Look-around would need backtracking, which no time limit can stop.
+    let error = f
+        .call("grep", json!({ "pattern": "(?<=a)l", "path": "a.txt" }))
+        .await
+        .unwrap_err();
+    assert!(error.contains("without look-around"), "{error}");
     assert_eq!(
         f.call("grep", json!({ "pattern": "(" })).await.unwrap_err(),
         "Invalid regular expression: Unbalanced parenthesis"
@@ -1187,4 +1188,87 @@ fn a_write_that_fails_leaves_the_old_file() {
             "{name}"
         );
     }
+}
+
+fn pipe(path: &str) {
+    nix::unistd::mkfifo(path, nix::sys::stat::Mode::S_IRWXU).unwrap();
+}
+
+#[tokio::test]
+async fn special_files_are_refused_without_waiting() {
+    let f = Fixture::new();
+    pipe(&format!("{}/pipe", f.ws()));
+    pipe(&format!("{}/pipe.png", f.ws()));
+    symlink("pipe", format!("{}/to-pipe", f.ws())).unwrap();
+    for (tool, request) in [
+        ("read", json!({ "path": "pipe" })),
+        ("read", json!({ "path": "pipe.png" })),
+        ("read", json!({ "path": "to-pipe" })),
+        ("grep", json!({ "path": "pipe", "pattern": "x" })),
+        (
+            "edit",
+            json!({ "path": "pipe", "oldText": "a", "newText": "b" }),
+        ),
+        ("write", json!({ "path": "pipe", "content": "b" })),
+    ] {
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            f.call(tool, request.clone()),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{tool} waits on a pipe"));
+        let error = outcome.unwrap_err();
+        assert!(error.contains("not a regular file"), "{request}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn a_search_of_a_very_long_line_ends_and_says_what_it_left_out() {
+    let f = Fixture::new();
+    fs::write(
+        format!("{}/bundle.js", f.ws()),
+        "var a=1;".repeat(5 * 1024 * 1024 / 8),
+    )
+    .unwrap();
+    // Written without its size limit so that the line is reached.
+    fs::write(format!("{}/short.js", f.ws()), "x\n").unwrap();
+    let request = json!({ "path": "bundle.js", "pattern": ".*Controller" });
+    let started = std::time::Instant::now();
+    let said = f.text("grep", request).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(said.contains("searched only that far"), "{said}");
+}
+
+#[tokio::test]
+async fn stop_ends_a_search_within_a_second() {
+    let f = Fixture::new();
+    // Enough long lines that the search takes far longer than the test.
+    fs::write(
+        format!("{}/many.js", f.ws()),
+        format!("{}\n", "var a=1;".repeat(1000)).repeat(250),
+    )
+    .unwrap();
+    for index in 0..200 {
+        fs::hard_link(
+            format!("{}/many.js", f.ws()),
+            format!("{}/src/{index}.js", f.ws()),
+        )
+        .unwrap();
+    }
+    let controller = AbortController::new();
+    let context = testing::context(testing::config(&f.ws(), json!({})), controller.signal());
+    let tools = builtin_tools();
+    let grep = tools.iter().find(|tool| tool.name() == "grep").unwrap();
+    let search = grep.execute(args(json!({ "pattern": ".*Controller" })), context.ctx);
+    tokio::pin!(search);
+    let early = tokio::time::timeout(std::time::Duration::from_millis(100), &mut search).await;
+    assert!(early.is_err(), "the search ended before Stop");
+    let stopped = std::time::Instant::now();
+    controller.abort();
+    assert_eq!(search.await.unwrap_err(), "Aborted");
+    assert!(stopped.elapsed() < std::time::Duration::from_secs(1));
 }

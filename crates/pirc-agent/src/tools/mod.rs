@@ -10,6 +10,7 @@ pub mod progress;
 pub mod prompts;
 mod replace;
 pub mod result_schema;
+mod search;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]

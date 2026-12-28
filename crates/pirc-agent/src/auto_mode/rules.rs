@@ -2866,7 +2866,8 @@ fn read_script(file: Option<&str>) -> Option<String> {
     if !info.is_file() || info.len() > MAX_SCRIPT_BYTES {
         return None;
     }
-    crate::tools::files::read_text(file).ok()
+    let bytes = std::fs::read(file).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// One recipe: its dependencies and body.
