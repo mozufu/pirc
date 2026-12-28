@@ -393,7 +393,12 @@ fn members_reached(
                     report.error.as_deref().unwrap_or("no reason given")
                 ));
             }
-            Some(report) if matches!(report.phase, Phase::RolledBack | Phase::Discarded) => {
+            Some(report)
+                if matches!(
+                    report.phase,
+                    Phase::RolledBack | Phase::Restoring | Phase::Discarded
+                ) =>
+            {
                 return Verdict::Failed(format!(
                     "node {node:?} dropped out of the plan ({})",
                     report.error.as_deref().unwrap_or("it put its release back")
@@ -548,7 +553,7 @@ impl Cross for Roster {
                     .and_then(|seen| seen.report.as_ref())
                     .filter(|report| report.plan == plan);
                 match report {
-                    Some(report) if report.phase == Phase::Failed => {
+                    Some(report) if matches!(report.phase, Phase::Failed | Phase::Restoring) => {
                         return Verdict::Failed(format!(
                             "node {node:?} cannot go on: {}",
                             report.error.as_deref().unwrap_or("no reason given")
@@ -728,7 +733,7 @@ fn decide_report(
             (Some(RunStep::Hold), true) => step(StepKind::Wait),
         },
         State::Restarting | State::Migrating | State::AllHealthy => {
-            if swapped {
+            if swapped || phase == Phase::Restoring {
                 step(StepKind::Wait)
             } else if finished {
                 Step::new(StepKind::Idle, link)

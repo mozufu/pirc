@@ -37,6 +37,10 @@ pub enum Phase {
     Healthy,
     Done,
     RolledBack,
+    /// Putting the previous release and the backup back; `error` says why
+    /// it did not work the last time. A coordinator that does not know this
+    /// phase reads it as `Other` and keeps asking for the rollback.
+    Restoring,
     /// What was prepared is dropped, or this host takes no part.
     Discarded,
     /// This host cannot go on; `error` says why.

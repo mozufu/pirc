@@ -55,6 +55,11 @@ const CATCH_UP_HEALTH: Duration = Duration::from_secs(5 * 60);
 const ACK: &str = "participant-ack";
 /// The file in the state directory with the ID of the catch-up under way.
 const CATCH_UP: &str = "participant-catch-up";
+/// The file in the state directory with the ID of the plan whose new
+/// release the node's service has been restarted on.
+const RESTARTED: &str = "participant-restarted";
+/// How long a rollback that failed waits before it is tried again.
+const RECOVERY_RETRY: Duration = Duration::from_secs(60);
 /// Prefix of a note that marks a plan this host could not carry out.
 const FAILED: &str = "failed: ";
 
@@ -164,6 +169,8 @@ pub struct Participant {
     link: Link,
     /// A lapsed approval is logged once.
     lapsed: Option<String>,
+    /// When a rollback that needs recovery was last tried.
+    retried: Option<Instant>,
 }
 
 /// The node still runs the release the plan starts from.
@@ -188,8 +195,8 @@ fn phase_of(entry: &Entry) -> (Phase, Option<String>) {
             Some(reason) => (Phase::Failed, Some(reason)),
             None => (Phase::Discarded, Some(Message::error_text(&entry.note))),
         },
-        // Not finished: the coordinator decides.
-        State::RollingBack | State::RecoveryRequired => (Phase::Swapped, None),
+        State::RollingBack => (Phase::Restoring, None),
+        State::RecoveryRequired => (Phase::Restoring, Some(Message::error_text(&entry.note))),
         State::Consented | State::WaitingIdle | State::Draining => (Phase::Prepared, None),
     }
 }
@@ -200,6 +207,7 @@ impl Participant {
             setup,
             link: Link::UpdateOnly,
             lapsed: None,
+            retried: None,
         }
     }
 
@@ -221,7 +229,7 @@ impl Participant {
 
     /// At start: a plan left while preparing is over (the next offer is the
     /// coordinator's to make); everything else continues from its state.
-    pub fn recover(&self) -> Result<(), String> {
+    pub fn recover(&mut self) -> Result<(), String> {
         let native = self.open()?;
         let journal = native.journal()?;
         if let Some(mut entry) = journal.active()?
@@ -232,7 +240,43 @@ impl Participant {
                 &format!("{FAILED}the updater stopped while preparing"),
             )?;
         }
+        drop(native);
+        self.resume()?;
         Ok(())
+    }
+
+    /// Goes on with a step this host had begun when it was interrupted,
+    /// without the coordinator: the node the coordinator is reached through
+    /// may be the service that is stopped. True when something was done.
+    pub fn resume(&mut self) -> Result<bool, String> {
+        let native = match self.open() {
+            Ok(native) => native,
+            Err(problem) if problem.starts_with("another pirc-updater") => return Ok(false),
+            Err(problem) => return Err(problem),
+        };
+        let Some(mut entry) = native.journal()?.active()? else {
+            return Ok(false);
+        };
+        match entry.state {
+            // The release was switched and the journal does not say so.
+            State::Swapping if !not_switched(&native, &entry)? => self.swap(&native, &mut entry),
+            State::Restarting => self.swap(&native, &mut entry),
+            State::RollingBack => self.roll_back(&native, &mut entry),
+            State::RecoveryRequired => {
+                if self.retried.is_some_and(|at| at.elapsed() < RECOVERY_RETRY) {
+                    return Ok(false);
+                }
+                self.retried = Some(Instant::now());
+                self.roll_back(&native, &mut entry)
+            }
+            State::Committed => self.commit(&native, &mut entry),
+            _ => Ok(false),
+        }
+    }
+
+    /// The node's service was restarted on the new release of plan `id`.
+    fn restarted(&self, id: &str) -> bool {
+        std::fs::read_to_string(self.setup.state_dir.join(RESTARTED)).is_ok_and(|plan| plan == id)
     }
 
     fn ack_path(&self) -> PathBuf {
@@ -268,6 +312,11 @@ impl Participant {
         };
         let held = plan.is_some();
         let answer = line.ask(plan.as_deref(), &message)?;
+        // What this host had begun goes on whatever the answer says; the
+        // coordinator has just heard what that is.
+        if self.resume()? {
+            return Ok(Duration::ZERO);
+        }
         let Some(step) = answer else {
             return Ok(self.setup.active_poll.min(self.setup.idle_poll));
         };
@@ -525,7 +574,7 @@ impl Participant {
     /// Switches the release and restarts the node's service. When it does
     /// not stay up, this host puts its previous release back at once: it
     /// cannot go on, and the coordinator is told.
-    fn swap(&self, native: &Native, entry: &mut Entry) -> Result<bool, String> {
+    fn swap(&mut self, native: &Native, entry: &mut Entry) -> Result<bool, String> {
         match entry.state {
             State::Swapping | State::Restarting => {}
             _ => return Ok(false),
@@ -535,8 +584,10 @@ impl Participant {
             entry.plan.from_version.clone(),
             entry.plan.to_version.clone(),
         );
-        // Asked again after it swapped: nothing to do while it runs.
-        if entry.state == State::Restarting && native.services_running() {
+        // Asked again after it swapped: nothing to do while it runs. A cut
+        // between the record and the restart leaves the old release running,
+        // so the restart itself is recorded too.
+        if entry.state == State::Restarting && self.restarted(&id) && native.services_running() {
             return Ok(false);
         }
         native.releases.switch(&to)?;
@@ -546,6 +597,7 @@ impl Participant {
         if let Err(problem) = native.start(self.setup.settle) {
             return self.fail_after_swap(native, entry, &from, &problem);
         }
+        native::write_private(&self.setup.state_dir.join(RESTARTED), &id)?;
         log(&format!("plan {id}: the node runs {to}"));
         Ok(true)
     }
@@ -553,7 +605,10 @@ impl Participant {
     /// The node came up registered with the Gateway (the link is an
     /// ordinary one): it is healthy.
     fn watch_health(&self, entry: &mut Entry) -> Result<bool, String> {
-        if entry.state == State::Restarting && self.link == Link::Work {
+        if entry.state == State::Restarting
+            && self.link == Link::Work
+            && self.restarted(&entry.plan.id)
+        {
             entry.record(State::AllHealthy, "registered with the Gateway")?;
             log(&format!("plan {}: the node is registered", entry.plan.id));
             return Ok(true);
@@ -562,7 +617,7 @@ impl Participant {
     }
 
     fn fail_after_swap(
-        &self,
+        &mut self,
         native: &Native,
         entry: &mut Entry,
         from: &str,
@@ -573,6 +628,7 @@ impl Participant {
             entry.plan.id
         ));
         entry.record(State::RollingBack, &format!("{FAILED}{problem}"))?;
+        self.retried = Some(Instant::now());
         match native.put_back(entry, from, self.setup.settle, true) {
             Ok(()) => {
                 entry.record(State::RolledBack, &format!("{FAILED}{problem}"))?;
@@ -621,6 +677,11 @@ impl Participant {
             | State::RecoveryRequired
             | State::RollingBack => {
                 let from = entry.plan.from_version.clone();
+                // Why this host gave up is kept through a retry.
+                let note = match entry.note.starts_with(FAILED) {
+                    true => entry.note.clone(),
+                    false => "the plan was rolled back".to_owned(),
+                };
                 if !matches!(entry.state, State::RollingBack | State::RecoveryRequired) {
                     entry.record(State::RollingBack, "the coordinator rolled the plan back")?;
                 }
@@ -629,7 +690,7 @@ impl Participant {
                         if entry.state == State::RecoveryRequired {
                             entry.record(State::RollingBack, "")?;
                         }
-                        entry.record(State::RolledBack, "the coordinator rolled the plan back")?;
+                        entry.record(State::RolledBack, &note)?;
                         native.prune_snapshots();
                         log(&format!(
                             "plan {} is rolled back on this host: it runs {from} again",
@@ -817,7 +878,8 @@ impl Line for Socket {
 /// takes part, for as long as it runs. The node may be down or restarting
 /// (it is, during a swap): the connection is made again, and the journal
 /// carries the plan across.
-pub fn run(mut participant: Participant, socket: &Path) -> Result<(), String> {
+pub fn run(participant: Participant, socket: &Path) -> Result<(), String> {
+    let mut participant = participant;
     participant.recover()?;
     let reply_wait = participant.setup.reply_wait;
     log(&format!(
@@ -840,6 +902,10 @@ pub fn run(mut participant: Participant, socket: &Path) -> Result<(), String> {
                 if told.elapsed() > Duration::from_secs(300) {
                     log(&format!("{problem}; trying again"));
                     told = Instant::now();
+                }
+                // The node may be down because a step stopped half-way.
+                if let Err(problem) = participant.resume() {
+                    log(&problem);
                 }
             }
         }

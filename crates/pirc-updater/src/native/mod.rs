@@ -44,6 +44,10 @@ pub const LOCK: &str = "native.lock";
 /// The release `current` named before the last update, in the state
 /// directory: what `native rollback` returns to.
 pub(crate) const PREVIOUS: &str = "native-previous";
+/// The plan whose snapshot has been restored, in the state directory: a
+/// rollback that was interrupted afterwards does not restore it a second
+/// time over what was written since.
+pub(crate) const RESTORED: &str = "native-restored";
 /// How often a settling service is looked at.
 pub const PAUSE: Duration = Duration::from_secs(1);
 
@@ -536,13 +540,16 @@ impl Native {
         restore: bool,
     ) -> Result<(), String> {
         if entry.backed_up && restore {
-            self.stop()?;
-            self.restore_snapshot(&entry.plan.id, entry.snapshot_transcripts)?;
-            println!(
-                "the gateway's and the chat node's state from before plan {} is restored",
-                entry.plan.id
-            );
-            self.releases.switch(version)?;
+            let done = self.state_dir.join(RESTORED);
+            if fs::read_to_string(&done).is_ok_and(|plan| plan == entry.plan.id) {
+                self.releases.switch(version)?;
+            } else {
+                self.stop()?;
+                self.restore_snapshot(&entry.plan.id, entry.snapshot_transcripts)?;
+                println!("the state from before plan {} is restored", entry.plan.id);
+                self.releases.switch(version)?;
+                write_private(&done, &entry.plan.id)?;
+            }
             for service in self.registration.ordered() {
                 self.registration
                     .manager

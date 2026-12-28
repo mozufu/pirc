@@ -495,10 +495,130 @@ fn a_plan_ended_before_the_swap_leaves_the_host_as_it_was() {
         assert_eq!(rows(&host.node_state.join("gateway.sqlite")), 2);
         assert!(!host.state.join("snapshots").join(&plan_id).exists());
         // Nothing was stopped or restarted.
-        assert!(host.commands.lock().unwrap().iter().all(|command| {
-            !command.contains(" stop ") && !command.contains(" restart ")
-        }));
+        assert!(
+            host.commands
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|command| { !command.contains(" stop ") && !command.contains(" restart ") })
+        );
     }
+}
+
+impl Host {
+    fn restarts(&self) -> usize {
+        self.commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|command| command.contains("restart pirc-node.service"))
+            .count()
+    }
+
+    fn write_row(&self, text: &str) {
+        Connection::open(self.node_state.join("gateway.sqlite"))
+            .unwrap()
+            .execute("INSERT INTO notes VALUES (?1)", [text])
+            .unwrap();
+    }
+
+    fn rows(&self) -> i64 {
+        rows(&self.node_state.join("gateway.sqlite"))
+    }
+
+    /// The participant's own unfinished entry, moved on by `change`, as if
+    /// the updater was cut right after it.
+    fn cut_after(&self, change: impl FnOnce(&mut Entry)) {
+        let mut entry = self.journal().active().unwrap().unwrap();
+        change(&mut entry);
+    }
+}
+
+/// The updater is cut between recording the swap and restarting the node,
+/// or between switching the release and recording it: the node is restarted
+/// on the new release before anything counts.
+#[test]
+fn a_swap_cut_short_is_finished_at_the_next_start() {
+    for recorded in [false, true] {
+        let (host, ..) = backed_up_host();
+        Releases::new(&host.root).switch("0.11.1").unwrap();
+        if recorded {
+            host.cut_after(|entry| entry.record(State::Restarting, "").unwrap());
+        }
+        let mut participant = host.participant();
+        participant.recover().unwrap();
+        assert_eq!(host.restarts(), 1, "recorded: {recorded}");
+        assert_eq!(
+            host.journal().active().unwrap().unwrap().state,
+            State::Restarting
+        );
+        assert!(!participant.resume().unwrap());
+        assert_eq!(host.restarts(), 1);
+    }
+}
+
+/// A rollback cut at any point goes on by itself, also while the node is
+/// down, and reports what it is doing.
+#[test]
+fn a_rollback_cut_short_is_finished_without_the_coordinator() {
+    let (host, ..) = backed_up_host();
+    Releases::new(&host.root).switch("0.11.1").unwrap();
+    host.cut_after(|entry| entry.record(State::Restarting, "").unwrap());
+    host.write_row("by the new release");
+    host.cut_after(|entry| entry.record(State::RollingBack, "").unwrap());
+    let mut participant = host.participant();
+    let native = participant.open().unwrap();
+    let (_, message, _) = participant.what_to_say(&native).unwrap();
+    assert!(matches!(
+        message,
+        Message::Report {
+            phase: Phase::Restoring,
+            ..
+        }
+    ));
+    drop(native);
+    participant.recover().unwrap();
+    assert_eq!(host.current(), "0.11.0");
+    assert_eq!(host.rows(), 1);
+    assert_eq!(host.last().unwrap().state, State::RolledBack);
+}
+
+/// Cut after the state was restored and before that was recorded: what the
+/// node wrote since is kept.
+#[test]
+fn a_restored_snapshot_is_not_restored_again() {
+    let (host, ..) = backed_up_host();
+    Releases::new(&host.root).switch("0.11.1").unwrap();
+    host.cut_after(|entry| entry.record(State::Restarting, "").unwrap());
+    host.cut_after(|entry| entry.record(State::RollingBack, "").unwrap());
+    let participant = host.participant();
+    let native = participant.open().unwrap();
+    let entry = native.journal().unwrap().active().unwrap().unwrap();
+    native
+        .put_back(&entry, "0.11.0", Duration::ZERO, true)
+        .unwrap();
+    drop(native);
+    host.write_row("after the restore");
+    host.participant().recover().unwrap();
+    assert_eq!(host.rows(), 2);
+    assert_eq!(host.last().unwrap().state, State::RolledBack);
+}
+
+/// A rollback that could not be done is tried again after a start.
+#[test]
+fn a_failed_rollback_is_tried_again() {
+    let (host, ..) = backed_up_host();
+    Releases::new(&host.root).switch("0.11.1").unwrap();
+    host.cut_after(|entry| entry.record(State::Restarting, "").unwrap());
+    *host.failing_on.lock().unwrap() = Some("0.11.0".to_owned());
+    host.cut_after(|entry| entry.record(State::RollingBack, "").unwrap());
+    host.participant().recover().unwrap();
+    let entry = host.journal().active().unwrap().unwrap();
+    assert_eq!(entry.state, State::RecoveryRequired);
+    assert!(entry.note.contains("pirc-node.service"), "{}", entry.note);
+    *host.failing_on.lock().unwrap() = None;
+    host.participant().recover().unwrap();
+    assert_eq!(host.last().unwrap().state, State::RolledBack);
 }
 
 impl Host {
