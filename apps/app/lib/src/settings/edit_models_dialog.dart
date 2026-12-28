@@ -49,6 +49,9 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
   /// Why the address could not be listed.
   ShownError? _listError;
 
+  /// What the user set the switch to; null while it is as saved.
+  bool? _noEndEvent;
+
   /// Counts discoveries. A reply for an earlier address is not of this form.
   int _form = 0;
   bool _finding = false;
@@ -76,6 +79,18 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
     _choice.dispose();
     super.dispose();
   }
+
+  /// A known service always ends its replies.
+  bool get _offersNoEndEvent =>
+      _row['preset'] == null &&
+      (ref
+              .read(connectionProvider)
+              .connection
+              ?.capabilities
+              .supportsProviderNoEndEvent ??
+          false);
+
+  bool get _savedNoEndEvent => _row['noEndEvent'] == true;
 
   List<Map> get _saved => (_row['models'] as List? ?? const []).cast<Map>();
 
@@ -240,7 +255,9 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
     return chosen.isNotEmpty &&
         chosen.length <= maxProviderModels &&
         // An edit that changes nothing would still stop requests in flight.
-        (chosen.length != _saved.length || !chosen.containsAll(_savedIds)) &&
+        (chosen.length != _saved.length ||
+            !chosen.containsAll(_savedIds) ||
+            (_noEndEvent ?? _savedNoEndEvent) != _savedNoEndEvent) &&
         !_saving &&
         !_gone &&
         _unknown == null;
@@ -281,7 +298,10 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
           if (snapshot == null || !mounted) return;
         }
       }
-      final edit = providerEdit(_row, models: models);
+      final edit = {
+        ...providerEdit(_row, models: models),
+        'noEndEvent': ?_noEndEvent,
+      };
       sent = true;
       await api.edit(widget.id, edit);
       if (mounted) Navigator.pop(context, ProviderDialogOutcome.saved);
@@ -409,6 +429,14 @@ class _EditModelsDialogState extends ConsumerState<EditModelsDialog> {
             ),
           if (_listed?.isEmpty ?? false)
             Text(l10n.providersNoModels, style: muted),
+          if (_offersNoEndEvent)
+            NoEndEventRow(
+              key: const ValueKey('edit-provider-no-end-event'),
+              value: _noEndEvent ?? _savedNoEndEvent,
+              onChanged: _saving || _gone
+                  ? null
+                  : (value) => setState(() => _noEndEvent = value),
+            ),
         ],
       ),
     );

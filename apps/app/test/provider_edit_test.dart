@@ -925,4 +925,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  appTest('that a server sends no end signal is changed with the models', (
+    tester,
+  ) async {
+    final state = ProvidersState(
+      row: routerRow([savedModel('a')])..remove('preset'),
+      listed: [
+        {'id': 'a'},
+      ],
+    );
+    final g = await openProviders(
+      tester,
+      state,
+      capabilities: capabilitiesJson(providerNoEndEvent: true),
+    );
+    await pickProviderAction(tester, 'Edit models');
+    expect(_button(tester, 'Save').onPressed, isNull);
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('edit-provider-no-end-event')),
+    );
+    await _save(tester);
+    expect(_sent(g)['noEndEvent'], isTrue);
+  });
 }

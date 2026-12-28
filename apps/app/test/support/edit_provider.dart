@@ -87,8 +87,9 @@ Future<FakeGateway> openProviders(
   ThemeMode mode = ThemeMode.light,
   bool web = false,
   bool reduceMotion = false,
+  Map<String, Object?>? capabilities,
 }) async {
-  final gateway = FakeGateway();
+  final gateway = FakeGateway(capabilities: capabilities);
   gateway.json['GET /api/providers'] = (_) => state.snapshot;
   gateway.json['POST /api/providers/discover'] = (_) => {
     'models': state.listed,

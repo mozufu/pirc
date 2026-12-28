@@ -56,6 +56,7 @@ Map<String, Object?> listedConnection(Map p) => {
   'preset': ?p['preset'],
   // The list says false for a provider saved without it.
   if (p['opencodeGo'] == true) 'opencodeGo': true,
+  if (p['noEndEvent'] == true) 'noEndEvent': true,
 };
 
 /// The edit of [p], a row of the providers list, with [models] in place of its

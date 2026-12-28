@@ -3788,6 +3788,18 @@ abstract class AppLocalizations {
   /// **'No models match your search.'**
   String get providersNoModelMatch;
 
+  /// No description provided for @providersNoEndEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Server sends no end signal'**
+  String get providersNoEndEvent;
+
+  /// No description provided for @providersNoEndEventDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn this on only for a server whose replies always show as interrupted. A reply that is cut off then looks complete.'**
+  String get providersNoEndEventDetail;
+
   /// No description provided for @providersNoModels.
   ///
   /// In en, this message translates to:

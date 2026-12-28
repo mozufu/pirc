@@ -311,3 +311,34 @@ class ModelChoiceList extends StatelessWidget {
     );
   }
 }
+
+/// Says that a server never sends a reply's end signal. Shown only for an
+/// address the user gave, on a Gateway that takes it.
+class NoEndEventRow extends StatelessWidget {
+  const NoEndEventRow({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    return Material(
+      color: colors['surface.layer'],
+      borderRadius: BorderRadius.circular(PircRadius.lg),
+      clipBehavior: Clip.antiAlias,
+      child: GroupedSwitchRow(
+        title: l10n.providersNoEndEvent,
+        subtitle: l10n.providersNoEndEventDetail,
+        wrapSubtitle: true,
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}

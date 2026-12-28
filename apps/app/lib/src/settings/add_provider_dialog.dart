@@ -52,6 +52,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
   final _key = TextEditingController();
   final _id = TextEditingController();
   final _choice = ModelChoice();
+  bool _noEndEvent = false;
   final _noticeKey = GlobalKey();
 
   /// Whether the choice of models is shown, rather than the connection.
@@ -105,11 +106,23 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
     // A preset is named for its built-in catalog. The Gateway refuses the name
     // of one without, which the local servers are.
     if (_preset!['catalog'] == true) 'preset': _preset!['id'],
+    if (_offersNoEndEvent && _noEndEvent) 'noEndEvent': true,
     // A local server has no key field, so a key typed for another provider
     // does not go to it.
     if (_preset!['keyless'] != true && _key.text.isNotEmpty)
       'apiKey': _key.text,
   };
+
+  /// A preset of a known service always ends its replies.
+  bool get _offersNoEndEvent =>
+      _preset != null &&
+      _preset!['catalog'] != true &&
+      (ref
+              .read(connectionProvider)
+              .connection
+              ?.capabilities
+              .supportsProviderNoEndEvent ??
+          false);
 
   /// [id], numbered if a provider already has it.
   String _freeId(String id) {
@@ -141,6 +154,7 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
       }
       // A key belongs to the provider it was typed for.
       if (previous != null) _key.clear();
+      _noEndEvent = false;
       _preset = preset;
       _baseUrl.text = '${preset['baseUrl'] ?? ''}';
       _discardModels();
@@ -448,6 +462,18 @@ class _AddProviderDialogState extends ConsumerState<AddProviderDialog> {
               enableSuggestions: false,
               onChanged: (_) => setState(_discardModels),
               decoration: InputDecoration(labelText: l10n.providersApiKey),
+            ),
+          ),
+        if (_offersNoEndEvent)
+          field(
+            'no-end-event',
+            NoEndEventRow(
+              key: const ValueKey('provider-no-end-event'),
+              value: _noEndEvent,
+              onChanged: (value) => setState(() {
+                _noEndEvent = value;
+                _discardModels();
+              }),
             ),
           ),
         if (_finding)

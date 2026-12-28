@@ -93,8 +93,9 @@ Future<FakeGateway> openAddProvider(
   String language = 'en',
   ThemeMode mode = ThemeMode.light,
   bool reduceMotion = false,
+  Map<String, Object?>? capabilities,
 }) async {
-  final gateway = FakeGateway();
+  final gateway = FakeGateway(capabilities: capabilities);
   final snapshot = providersSnapshot(existing);
   gateway.json['GET /api/providers'] = (_) => snapshot;
   gateway.json['GET /api/providers/presets'] = (_) => {'presets': _presets};

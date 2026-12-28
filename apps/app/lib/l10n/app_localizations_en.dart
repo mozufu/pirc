@@ -2161,6 +2161,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersNoModelMatch => 'No models match your search.';
 
   @override
+  String get providersNoEndEvent => 'Server sends no end signal';
+
+  @override
+  String get providersNoEndEventDetail =>
+      'Turn this on only for a server whose replies always show as interrupted. A reply that is cut off then looks complete.';
+
+  @override
   String get providersNoModels => 'This address listed no models.';
 
   @override

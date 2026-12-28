@@ -2055,6 +2055,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersNoModelMatch => '沒有符合搜尋的模型。';
 
   @override
+  String get providersNoEndEvent => '伺服器不送結束訊號';
+
+  @override
+  String get providersNoEndEventDetail =>
+      '只有在這個伺服器的回覆一律顯示為中斷時才開啟。開啟後，被截斷的回覆看起來會像是完整的。';
+
+  @override
   String get providersNoModels => '這個位址沒有列出任何模型。';
 
   @override

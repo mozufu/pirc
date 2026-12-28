@@ -238,6 +238,16 @@ class Capabilities {
     return potCreationId.usable && version != null && version >= 1;
   }
 
+  Feature get providerNoEndEvent =>
+      features['providerNoEndEvent'] ?? const Feature();
+
+  /// Whether a provider takes `noEndEvent` (`features.providerNoEndEvent`
+  /// version 1 or later). A missing, below 1 or malformed version counts as no.
+  bool get supportsProviderNoEndEvent {
+    final version = providerNoEndEvent.version;
+    return providerNoEndEvent.usable && version != null && version >= 1;
+  }
+
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 

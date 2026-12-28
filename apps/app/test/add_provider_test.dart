@@ -76,6 +76,31 @@ Future<void> _save(WidgetTester tester) =>
     _tap(tester, find.widgetWithText(FilledButton, 'Save'));
 
 void main() {
+  group('a server without an end signal', () {
+    const row = ValueKey('provider-no-end-event');
+    appTest('is said for an address of the user\'s, and saved', (tester) async {
+      final g = await openAddProvider(
+        tester,
+        found: numberedModels(1),
+        capabilities: capabilitiesJson(providerNoEndEvent: true),
+      );
+      await pickPreset(tester, 'OpenRouter');
+      expect(find.byKey(row), findsNothing);
+      await pickPreset(tester, 'Ollama (local)');
+      await _tap(tester, find.byKey(row));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Find models'));
+      await _save(tester);
+      final sent = g.sent('POST', '/api/providers').single.json! as Map;
+      expect(sent['noEndEvent'], isTrue);
+    });
+
+    appTest('is not offered by an older Gateway', (tester) async {
+      await openAddProvider(tester, found: numberedModels(1));
+      await pickPreset(tester, 'Ollama (local)');
+      expect(find.byKey(row), findsNothing);
+    });
+  });
+
   group('choosing models', () {
     appTest('200 found are all chosen and saved in the listed order', (
       tester,
