@@ -361,6 +361,13 @@ class SnapshotStore {
       await _delete([_id(scope, key)]);
       return;
     }
+    // Another tab of a newer (or older) build wrote its marker: this one gives
+    // way, so that the two never mix what they save.
+    final marker = await _backend.readMarker();
+    if (marker != null && marker != _marker) {
+      _closed = true;
+      return;
+    }
     final id = _id(scope, key);
     await _keepUses();
     final used = _nextUse();

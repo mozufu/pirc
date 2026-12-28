@@ -12,8 +12,9 @@
 //     if no worker existed.
 //   - A page navigation goes to the network first (so the proxy in front of the
 //     Gateway can still send a signed-out user to its login page); only when
-//     the network fails or is too slow is the cached page served. A redirect or
-//     an error page is never stored.
+//     the network fails or is too slow, or it already has the page of another
+//     build, is the cached page served. A redirect or an error page is never
+//     stored, and no file but the one this build was made with.
 //   - A new build installs next to the old one and never takes over by itself:
 //     it waits until the old build's pages are closed, or until the user presses
 //     Reload, which sends the message below and then reloads the page (no
@@ -75,6 +76,13 @@ const storable = (response) => response.ok && response.type === 'basic' && !resp
 const isPage = (response) =>
   storable(response) && (response.headers.get('content-type') ?? '').includes('text/html');
 
+/** Whether `response` holds the bytes of `path` as this build has them. */
+async function ofThisBuild(path, response) {
+  const bytes = await response.clone().arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return btoa(String.fromCharCode(...digest)) === MANIFEST.hashes[path];
+}
+
 /** How many files are fetched at once while installing (a browser allows about six per host). */
 const PRECACHE_PARALLEL = 6;
 
@@ -103,9 +111,10 @@ async function precache() {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
       const response = await fetch(new Request(urlOf(path), { cache: 'reload' }));
       // One bad file (signed out, a deploy in progress) fails the install, and
-      // the build already running keeps its cache.
-      if (!(path === SHELL ? isPage(response) : storable(response)))
-        throw new Error(`not cached: ${path}`);
+      // the build already running keeps its cache. A file of another build,
+      // or a page in a file's place, is one.
+      const type = path === SHELL ? isPage(response) : storable(response) && !isPage(response);
+      if (!type || !(await ofThisBuild(path, response))) throw new Error(`not cached: ${path}`);
       await cache.put(urlOf(path), response);
     }
   };
@@ -147,11 +156,21 @@ self.addEventListener('message', (event) => {
     event.waitUntil(rememberLanguage(event.data.language));
 });
 
-/** The cached page, for a start with no network. */
+/** The cached page, for a start with no network or during a deployment. */
 const shell = () => caches.open(CACHE).then((cache) => cache.match(urlOf(SHELL)));
 
+/** The network's answer to a navigation; the cached page where the answer is
+ * the app's page of another build, whose program this worker does not have. */
+async function sameBuild(response) {
+  if (!isPage(response)) return response;
+  const text = await response.clone().text();
+  if (!text.includes('flutter_bootstrap.js') || (await ofThisBuild(SHELL, response)))
+    return response;
+  return (await shell()) ?? response;
+}
+
 async function navigate(request) {
-  const network = fetch(request);
+  const network = fetch(request).then(sameBuild);
   // A late failure after the cached page was served is not an error to report.
   network.catch(() => undefined);
   let timer;

@@ -240,6 +240,22 @@ void main() {
     );
   });
 
+  test('a store of another version on the same data takes it over', () async {
+    final backend = MemorySnapshotBackend();
+    final old = SnapshotStore(backend, appVersion: '1');
+    const scope = SnapshotScope(gateway: 'https://g.test', account: 'a');
+    await old.write(scope, 'sessions', 'old');
+
+    final newer = SnapshotStore(backend, appVersion: '2');
+    await newer.write(scope, 'sessions', 'new');
+    await old.write(scope, 'sessions', 'stale');
+    await old.write(scope, 'pots', 'stale');
+
+    expect((await newer.read(scope, 'sessions'))?.data, 'new');
+    expect(await newer.read(scope, 'pots'), isNull);
+    expect(await backend.list(), hasLength(1));
+  });
+
   group('clearing', () {
     Future<SnapshotStore> filled() async {
       final store = SnapshotStore.memory();

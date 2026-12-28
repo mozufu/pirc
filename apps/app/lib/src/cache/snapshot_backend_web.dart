@@ -53,7 +53,11 @@ class IndexedDbSnapshotBackend implements SnapshotBackend {
       db.createObjectStore(_meta);
     }).toJS;
     request.onsuccess = ((web.Event _) {
-      _database = request.result as web.IDBDatabase;
+      final db = request.result as web.IDBDatabase;
+      // A tab of a newer build upgrades the database: it waits for every
+      // other connection to close, and this one has nothing more to save.
+      db.onversionchange = ((web.Event _) => db.close()).toJS;
+      _database = db;
       done.complete();
     }).toJS;
     request.onerror = ((web.Event _) {

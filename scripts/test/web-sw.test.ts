@@ -53,7 +53,14 @@ function generate(web: string) {
   return spawnSync('python3', ['-I', tool, '--web', web], { encoding: 'utf8' });
 }
 
-type Listing = { precache: string[]; lazy: string[]; engine: Record<string, string[]> };
+type Listing = {
+  precache: string[];
+  lazy: string[];
+  engine: Record<string, string[]>;
+  hashes: Record<string, string>;
+};
+/** The bytes [name] has in the bundle the tests build. */
+const bytesOf = (name: string) => `${name} one`;
 
 /** Reads the generated worker's build id and manifest back out of its text. */
 function describeWorker(source: string): { build: string; manifest: Listing } {
@@ -112,6 +119,8 @@ type Reply = {
   headers: Headers;
   body: string;
   clone(): Reply;
+  arrayBuffer(): Promise<ArrayBufferLike>;
+  text(): Promise<string>;
 };
 
 function reply(body: string, over: Partial<Reply> = {}, contentType = 'text/plain'): Reply {
@@ -123,6 +132,8 @@ function reply(body: string, over: Partial<Reply> = {}, contentType = 'text/plai
     headers: new Headers({ 'content-type': contentType }),
     body,
     clone: () => response,
+    arrayBuffer: async () => new TextEncoder().encode(response.body).buffer,
+    text: async () => response.body,
     ...over,
   };
   return response;
@@ -265,6 +276,9 @@ function scope(
       ...(userAgent === CHROME && { v8BreakIterator: class {} }),
     },
     TextEncoder,
+    Uint8Array,
+    crypto,
+    btoa,
     MessageChannel,
     Promise,
     Error,
@@ -339,7 +353,10 @@ function scope(
   };
 }
 
-const files = (url: string) => reply(`network ${new URL(url).pathname}`);
+const files = (url: string) => {
+  const name = new URL(url).pathname.slice(1);
+  return reply(BUNDLE.includes(name) ? bytesOf(name) : `network /${name}`);
+};
 const shellPage = (body = 'shell') => reply(body, {}, 'text/html; charset=utf-8');
 
 /** Answers every file of the bundle (the page as a page) and nothing else. */
@@ -347,7 +364,7 @@ function server(over: Record<string, Reply | Error> = {}) {
   return (url: string): Reply | Error => {
     const pathname = new URL(url).pathname;
     if (pathname in over) return over[pathname]!;
-    if (pathname === '/index.html') return shellPage('the stored page');
+    if (pathname === '/index.html') return shellPage(bytesOf('index.html'));
     if (pathname === '/chat') return shellPage('the page from the network');
     return files(url);
   };
@@ -387,7 +404,7 @@ describe('the generated worker', () => {
       expect(generate(other).status).toBe(0);
       const next = describeWorker(readFileSync(path.join(other, 'sw.js'), 'utf8'));
       expect(next.build).not.toBe(build);
-      expect(next.manifest).toEqual(listing);
+      expect({ ...next.manifest, hashes: listing.hashes }).toEqual(listing);
       // The same files give the same worker.
       makeBundle(other, 'one');
       expect(generate(other).status).toBe(0);
@@ -438,7 +455,7 @@ describe('install and activate', () => {
     expect(s.stores.get(`pirc-shell-${build}`)!.items.size).toBe(listed.length);
   });
 
-  it("stores only the CanvasKit its browser uses", async () => {
+  it('stores only the CanvasKit its browser uses', async () => {
     for (const [agent, used, unused] of [
       [CHROME, 'canvaskit/chromium/canvaskit.wasm', 'canvaskit/canvaskit.wasm'],
       [FIREFOX, 'canvaskit/canvaskit.wasm', 'canvaskit/chromium/canvaskit.wasm'],
@@ -471,6 +488,16 @@ describe('install and activate', () => {
     expect(await refusal(s.dispatch('install'))).toContain('index.html');
   });
 
+  it("does not keep a file of another build, or a page in a file's place", async () => {
+    for (const bad of [
+      reply('main.dart.js two'),
+      reply(bytesOf('main.dart.js'), {}, 'text/html'),
+    ]) {
+      const s = scope(source, server({ '/main.dart.js': bad }));
+      expect(await refusal(s.dispatch('install'))).toContain('main.dart.js');
+    }
+  });
+
   it('drops the caches of earlier builds and of the old client, and keeps its own', async () => {
     const s = scope(source, server());
     await s.dispatch('install');
@@ -481,7 +508,7 @@ describe('install and activate', () => {
   });
 
   it('keeps the font slices an earlier build stored', async () => {
-    const s = scope(source, (url) => reply(`network ${new URL(url).pathname}`, {}, 'text/html'));
+    const s = scope(source, server());
     const earlier = new FakeCache();
     await earlier.put(`${ORIGIN}/fonts/notosanstc/v39/b.woff2`, reply('slice'));
     await earlier.put(`${ORIGIN}/fonts/notosanstc/v38/gone.woff2`, reply('old'));
@@ -525,16 +552,20 @@ describe('what it answers', () => {
       request: s.request('/main.dart.js?v=1'),
     });
     expect(handled).toBe(true);
-    expect((await answered)!.body).toBe('network /main.dart.js');
+    expect((await answered)!.body).toBe(bytesOf('main.dart.js'));
     expect(s.fetched).toEqual([]);
   });
 
   it('stores a font slice the first time it is asked for, then serves it', async () => {
     const s = await installed();
-    const first = await s.dispatch('fetch', { request: s.request('/fonts/notosanstc/v39/b.woff2') });
-    expect((await first.answered)!.body).toBe('network /fonts/notosanstc/v39/b.woff2');
+    const first = await s.dispatch('fetch', {
+      request: s.request('/fonts/notosanstc/v39/b.woff2'),
+    });
+    expect((await first.answered)!.body).toBe(bytesOf('fonts/notosanstc/v39/b.woff2'));
     expect(s.fetched).toEqual([`${ORIGIN}/fonts/notosanstc/v39/b.woff2`]);
-    const second = await s.dispatch('fetch', { request: s.request('/fonts/notosanstc/v39/b.woff2') });
+    const second = await s.dispatch('fetch', {
+      request: s.request('/fonts/notosanstc/v39/b.woff2'),
+    });
     await second.answered;
     expect(s.fetched).toHaveLength(1);
   });
@@ -584,8 +615,18 @@ describe('what it answers', () => {
     expect((await answered)!.body).toBe('the page from the network');
     expect(s.fetched).toEqual([`${ORIGIN}/chat`]);
     const cache = s.stores.get(`pirc-shell-${build}`)!;
-    expect((await cache.match(`${ORIGIN}/index.html`))!.body).toBe('the stored page');
+    expect((await cache.match(`${ORIGIN}/index.html`))!.body).toBe(bytesOf('index.html'));
     expect(await cache.match(`${ORIGIN}/chat`)).toBeUndefined();
+  });
+
+  it('opens the page of its own build while a newer one is being published', async () => {
+    const newer = shellPage('<script src="flutter_bootstrap.js"></script> two');
+    const s = scope(source, server({ '/chat': newer }));
+    await s.dispatch('install');
+    const { answered } = await s.dispatch('fetch', {
+      request: s.request('/chat', { mode: 'navigate' }),
+    });
+    expect((await answered)!.body).toBe(bytesOf('index.html'));
   });
 
   it('passes a login redirect of the proxy on as it is', async () => {
@@ -607,7 +648,7 @@ describe('what it answers', () => {
     const { answered } = await offline.dispatch('fetch', {
       request: offline.request('/chat?open=x', { mode: 'navigate' }),
     });
-    expect((await answered)!.body).toBe('the stored page');
+    expect((await answered)!.body).toBe(bytesOf('index.html'));
   });
 
   it('opens the cached page when the network is too slow, and the network page when it answers in time', async () => {
@@ -623,7 +664,7 @@ describe('what it answers', () => {
     const timer = slow.timers.find((t) => t.ms === 3000);
     expect(timer).toBeDefined();
     timer!.fn(...timer!.args);
-    expect((await answered)!.body).toBe('the stored page');
+    expect((await answered)!.body).toBe(bytesOf('index.html'));
 
     const quick = scope(source, server());
     await quick.dispatch('install');

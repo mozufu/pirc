@@ -28,6 +28,7 @@ new build gives the browser a new worker.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import sys
@@ -96,7 +97,12 @@ def manifest(web: Path, template: str) -> dict[str, object]:
     for name in names:
         digest.update(name.encode() + b"\0")
         digest.update(hashlib.sha256((web / name).read_bytes()).digest())
+    hashes = {
+        name: base64.b64encode(hashlib.sha256((web / name).read_bytes()).digest()).decode()
+        for name in sorted(set(precache + engine))
+    }
     return {
+        "hashes": hashes,
         "build": digest.hexdigest()[:16],
         "precache": sorted(set(precache), key=lambda name: (name != PAGE, name)),
         "lazy": lazy,
@@ -109,7 +115,7 @@ def render(template: str, build: str, listing: dict[str, object]) -> str:
         if template.count(placeholder) != 1:
             raise SystemExit(f"the template must contain {placeholder} exactly once")
     text = template.replace(PLACEHOLDER_ID, json.dumps(build))
-    payload = {key: listing[key] for key in ("precache", "lazy", "engine")}
+    payload = {key: listing[key] for key in ("precache", "lazy", "engine", "hashes")}
     return text.replace(
         PLACEHOLDER_MANIFEST, json.dumps(payload, separators=(",", ":"))
     )
