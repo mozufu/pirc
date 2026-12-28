@@ -289,7 +289,7 @@ async fn by_history(kind: History) -> (f64, f64) {
 #[tokio::test]
 async fn the_list_does_not_read_history_it_does_not_show() {
     let roots = by_history(History::RootsOfAnotherOwner).await;
-    let _reservations = by_history(History::SettledReservationsOfPastMonths).await;
+    let reservations = by_history(History::SettledReservationsOfPastMonths).await;
     let usage = by_history(History::UsageRowsOfThisMonth).await;
     let plans = {
         let (app, _dir, _meter) = app();
@@ -350,6 +350,11 @@ async fn the_list_does_not_read_history_it_does_not_show() {
         "causal_roots of another owner cost {:.2} VM steps for each pot and row",
         roots.0
     );
+    assert!(
+        reservations.0 < 0.05,
+        "settled budget_reservations of past months cost {:.2} VM steps for each pot and row",
+        reservations.0
+    );
     // The month's usage is what the list sums: each row is read once for the
     // whole list, not once for each pot, so a row costs no more than it does
     // one pot's read.
@@ -359,4 +364,43 @@ async fn the_list_does_not_read_history_it_does_not_show() {
         usage.0 * POTS as f64,
         usage.1
     );
+}
+
+/// Before each model request: what the owner and the pot still hold.
+#[test]
+fn a_model_request_reads_only_open_reservations() {
+    let (app, _dir, _meter) = app();
+    let conn = app.db.lock();
+    let plan = |sql: &str| -> String {
+        conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join(" / ")
+    };
+    // The owner's day, which no index bounded: settled rows of every month
+    // were read.
+    let owner = plan(
+        "SELECT COALESCE(SUM(CASE WHEN state='charged' THEN COALESCE(actual_tokens,tokens)
+             ELSE tokens END),0) FROM budget_reservations
+         WHERE owner_user='alice' AND day_start=1 AND state IN ('held','charged')",
+    );
+    assert!(
+        owner.contains("budget_reservations_open (owner_user=? AND day_start=?)"),
+        "{owner}"
+    );
+    for sql in [
+        "SELECT sum(money_micros) FROM budget_reservations
+         WHERE owner_user='alice' AND month_start=1 AND state IN ('held','charged')",
+        "SELECT sum(tokens) FROM budget_reservations
+         WHERE owner_user='alice' AND day_start=1 AND state IN ('held','charged') AND pot_id='p'",
+    ] {
+        let found = plan(sql);
+        assert!(
+            found.contains("month_start=?") || found.contains("day_start=?"),
+            "{found}"
+        );
+    }
 }

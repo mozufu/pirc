@@ -54,6 +54,7 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
     assert_eq!(
         added,
         [
+            "budget_reservations_open",
             "causal_roots_suspended",
             "pot_session_cleanups_thread",
             "gateway_interaction_answers",
