@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1145;
+pub const SCHEMA_VERSION: i64 = 1146;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -113,8 +113,8 @@ pub(super) const HANDOVER_RECEIVER_NAME: &str = include_str!("../pots/handover_r
 /// (pots/session_cleanups.sql).
 pub(super) const HANDOVER_RECEIVER_NAME_SCHEMA_VERSION: i64 = 1144;
 pub(super) const SESSION_CLEANUPS: &str = include_str!("../pots/session_cleanups.sql");
-/// Schema 1144, without the names of deleted noting pots (pots/deleted_noters.sql).
-pub(super) const SESSION_CLEANUPS_SCHEMA_VERSION: i64 = 1144;
+/// Schema 1145, without the names of deleted noting pots (pots/deleted_noters.sql).
+pub(super) const SESSION_CLEANUPS_SCHEMA_VERSION: i64 = 1145;
 pub(super) const DELETED_NOTERS: &str = include_str!("../pots/deleted_noters.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
