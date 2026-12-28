@@ -1617,6 +1617,9 @@ impl Agent {
                 available.join(", ")
             ));
         };
+        if let Some(error) = preset.error {
+            return Err(error);
+        }
         if let Some(patterns) = &preset.models {
             let candidates = expand_models(patterns, &self.models.borrow());
             let Some((provider, id)) = candidates.first().cloned() else {

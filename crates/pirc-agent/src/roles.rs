@@ -25,6 +25,8 @@ pub struct RolePreset {
     pub source: Option<String>,
     /// `node` or `builtin`: the role that workspace role replaced.
     pub overrides: Option<String>,
+    /// Why the role's file cannot be used; asking for the role fails with it.
+    pub error: Option<String>,
 }
 
 /// `AgentRole`: the role an agent runs in.
@@ -274,6 +276,7 @@ pub fn parse_role(name: &str, text: &str) -> Result<RolePreset, String> {
         tools,
         source: None,
         overrides: None,
+        error: None,
     })
 }
 
@@ -351,9 +354,15 @@ pub fn read_roles(dirs: &[RoleDir]) -> Result<IndexMap<String, RolePreset>, Stri
             }
             let file = js::path_join(&[&item.dir, &entry]);
             let name = &entry[..entry.len() - 3];
+            // A broken file takes its role's place all the same: the one it
+            // was to replace may allow more.
             let role = js::read_text(std::path::Path::new(&file))
                 .and_then(|text| parse_role(name, &text))
-                .map_err(|error| format!("{file}: {error}"))?;
+                .unwrap_or_else(|error| RolePreset {
+                    description: Some(format!("Cannot be used. {file}: {error}")),
+                    error: Some(format!("{file}: {error}")),
+                    ..RolePreset::default()
+                });
             if item.source == "workspace" {
                 let replaced = roles
                     .contains_key(name)
@@ -733,12 +742,15 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(node_only["docs"].source, None);
-        // An invalid file names itself.
+        // An invalid file names itself, and the other roles stay.
         write_roles(
             &config_dir.join("roles"),
             &[("broken", "---\nmodel: x\n---\n")],
         );
-        let error = read_roles(&dirs).unwrap_err();
+        let roles = read_roles(&dirs).unwrap();
+        assert_eq!(roles["planner"].error, None);
+        let error = roles["broken"].error.clone().unwrap();
+        assert!(describe_roles(&role_briefs(&roles)).contains(&error));
         assert!(error.starts_with(&format!(
             "{}/roles/broken.md: Invalid model for role broken: x",
             config_dir.display()

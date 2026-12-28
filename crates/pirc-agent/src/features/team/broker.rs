@@ -990,6 +990,9 @@ impl Team {
                 roles.keys().cloned().collect::<Vec<_>>().join(", ")
             ));
         };
+        if let Some(error) = preset.error {
+            return Err(error);
+        }
         let kind = js::string_of(&kind);
         let mut model = defaults.model.clone();
         if let Some(patterns) = &preset.models {
