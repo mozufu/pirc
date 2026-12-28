@@ -163,12 +163,28 @@ async fn run_write(
     name: &str,
     contents: &str,
 ) {
+    run_write_at(
+        cluster, api, headers, id, generation, name, "main.txt", contents,
+    )
+    .await;
+}
+#[allow(clippy::too_many_arguments)]
+async fn run_write_at(
+    cluster: &Cluster,
+    api: &Api,
+    headers: &Headers,
+    id: &str,
+    generation: &Value,
+    name: &str,
+    path: &str,
+    contents: &str,
+) {
     let mut live = events(api, headers, id).await;
     cluster.llm.push([
         Reply::Tool {
             id: format!("{name}-write"),
             name: "write".into(),
-            args: json!({"path":"main.txt","content":contents}),
+            args: json!({"path":path,"content":contents}),
         },
         Reply::Text("Done.".into()),
     ]);
@@ -1041,4 +1057,89 @@ async fn the_source_of_an_opened_recovery_is_deleted_and_the_recovery_stays() {
         Some(&204),
         "the source conversation is never deleted"
     );
+}
+
+/// The workspace is a folder inside a repository, whose rules say what is
+/// ignored.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_inside_a_repository_records_no_ignored_file() {
+    let _fixture = NATIVE_FIXTURE.lock().await;
+    let Some(f) = cluster().await else {
+        return;
+    };
+    let (api, web) = (f.api(), browser_headers());
+    git(f.dir.path(), &["init", "-q"]);
+    fs::write(f.dir.path().join(".gitignore"), "*.log\n").unwrap();
+    let source = f.dir.path().join("workspace");
+    fs::write(source.join("run.log"), "the user's log\n").unwrap();
+    let id = create(&api, &web, WORKSPACE_ID).await;
+    let generation = control(&api, &web, &id, "web").await;
+    run_write_at(
+        &f,
+        &api,
+        &web,
+        &id,
+        &generation,
+        "log",
+        "run.log",
+        "agent\n",
+    )
+    .await;
+    let page = sealed(&api, &web, &id).await;
+    let operation = &page["captures"][0]["operations"][0];
+    let left_out = json!({"kind":"excluded","reason":"git_ignored"});
+    assert_eq!(operation["before"], left_out, "{page}");
+    assert_eq!(operation["after"], left_out, "{page}");
+    // Nor is it copied: a recovery of a later change lists it as left out.
+    run_write(&f, &api, &web, &id, &generation, "main", "agent\n").await;
+    let (capture, operation) = selected(&sealed(&api, &web, &id).await);
+    let found = preview(&api, &web, &base(&id, &capture), &operation).await;
+    assert_eq!(
+        found["exclusions"]["run.log"], "git_ignored_or_unlisted",
+        "{found}"
+    );
+}
+
+/// Git cannot say what a submodule ignores: the write happens, unrecorded.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_in_a_submodule_happens_and_cannot_be_undone() {
+    let _fixture = NATIVE_FIXTURE.lock().await;
+    let Some(f) = cluster().await else {
+        return;
+    };
+    let (api, web) = (f.api(), browser_headers());
+    let source = f.dir.path().join("workspace");
+    let module = source.join("module");
+    fs::create_dir(&module).unwrap();
+    fs::write(module.join("file"), "user\n").unwrap();
+    for repository in [&module, &source] {
+        git(repository, &["init", "-q"]);
+    }
+    git(&module, &["add", "file"]);
+    let author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    git(
+        &module,
+        &[&author[..], &["commit", "-qm", "module"]].concat(),
+    );
+    // A nested repository is added as a submodule entry.
+    git(&source, &["add", "module"]);
+    let id = create(&api, &web, WORKSPACE_ID).await;
+    let generation = control(&api, &web, &id, "web").await;
+    run_write_at(
+        &f,
+        &api,
+        &web,
+        &id,
+        &generation,
+        "sub",
+        "module/file",
+        "agent\n",
+    )
+    .await;
+    assert_eq!(fs::read(module.join("file")).unwrap(), b"agent\n");
+    let page = sealed(&api, &web, &id).await;
+    let operation = &page["captures"][0]["operations"][0];
+    assert_eq!(operation["before"]["kind"], "excluded", "{page}");
 }

@@ -472,6 +472,19 @@ impl Journal {
         tool: &str,
         expected: Option<&str>,
     ) -> Result<String> {
+        self.begin_left_out(scope, path, tool, expected, None)
+    }
+
+    /// [`Self::begin`] for a file whose content the journal must not keep,
+    /// for the reason `left_out`.
+    pub fn begin_left_out(
+        &self,
+        scope: &Scope,
+        path: &Path,
+        tool: &str,
+        expected: Option<&str>,
+        left_out: Option<&str>,
+    ) -> Result<String> {
         if !matches!(tool, "write" | "edit") || expected.is_some_and(|s| !valid_hash(s)) {
             return Err(err("invalid file operation"));
         }
@@ -501,6 +514,11 @@ impl Journal {
             return Err(err(
                 "workspace changed during checkpoint capture; no file write attempted",
             ));
+        }
+        if let Some(reason) = left_out
+            && !matches!(observation.version, FileVersion::Excluded { .. })
+        {
+            observation = files::excluded(reason);
         }
         if let Some(expected) = expected
             && !matches!(observation.version, FileVersion::Excluded { .. })
@@ -590,7 +608,20 @@ impl Journal {
         if state != "open" {
             return Ok(());
         } // idempotent; never resample a completed postimage
-        let observation = files::observe(scope, &path, self.limits.file_bytes)?;
+        // What was not kept before the write is not kept after it either.
+        let before: String = tx
+            .query_row(
+                "SELECT before_json FROM operations WHERE id=?1",
+                [operation],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        let observation = match serde_json::from_str(&before).map_err(err)? {
+            FileVersion::Excluded { reason } if reason.starts_with("git_") => {
+                files::excluded(&reason)
+            }
+            _ => files::observe(scope, &path, self.limits.file_bytes)?,
+        };
         self.save_blob(&tx, &observation)?;
         tx.execute(
             "UPDATE operations SET state=?2,after_json=?3,post_blob=?4 WHERE id=?1",

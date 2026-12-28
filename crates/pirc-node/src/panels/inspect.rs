@@ -105,6 +105,32 @@ pub(crate) async fn checkpoint_eligible(
     Ok(result.exit_code == 1) // tracked files are not ignored by check-ignore
 }
 
+/// Whether the ignore rules of a repository apply to the folder `root`: its
+/// own, or those of one above it, as in the Git panel. A folder which that
+/// repository ignores as a whole is not part of it.
+pub(crate) async fn checkpoint_repository(
+    sandbox: &dyn Sandbox,
+    root: &Path,
+    env: &ChildEnv,
+) -> ApiResult<bool> {
+    let mut found = None;
+    for folder in root.ancestors() {
+        match std::fs::symlink_metadata(folder.join(".git")) {
+            Ok(_) => {
+                found = Some(folder);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(internal("cannot look for a repository", error)),
+        }
+    }
+    match found {
+        None => Ok(false),
+        Some(folder) if folder == root => Ok(true),
+        Some(_) => checkpoint_eligible(sandbox, root, ".", env).await,
+    }
+}
+
 /// Complete eligibility list for checkpoint copies. No checkout, filters or hooks.
 pub(crate) async fn checkpoint_files(
     sandbox: &dyn Sandbox,

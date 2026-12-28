@@ -5,7 +5,7 @@ use super::snapshot::{Content, Snapshot};
 use super::{
     FileVersion, Journal, Operation, Result, Scope, digest, err, files, inverse, snapshot,
 };
-use crate::panels::inspect::{ChildEnv, checkpoint_files};
+use crate::panels::inspect::{ChildEnv, checkpoint_files, checkpoint_repository};
 use crate::sandbox::Sandbox;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -98,15 +98,17 @@ impl RecoveryFactory {
         sandbox: &dyn Sandbox,
         env: &ChildEnv,
     ) -> Result<Option<BTreeSet<String>>> {
-        match fs::symlink_metadata(scope.root.join(".git")) {
-            Ok(_) => Ok(Some(
-                checkpoint_files(sandbox, &scope.root, env)
-                    .await
-                    .map_err(|e| err(e.message))?,
-            )),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(err(e)),
+        if !checkpoint_repository(sandbox, &scope.root, env)
+            .await
+            .map_err(|e| err(e.message))?
+        {
+            return Ok(None);
         }
+        Ok(Some(
+            checkpoint_files(sandbox, &scope.root, env)
+                .await
+                .map_err(|e| err(e.message))?,
+        ))
     }
     pub async fn preview(
         &self,

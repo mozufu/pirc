@@ -135,6 +135,31 @@ fn a_file_which_cannot_be_read_is_recorded_as_one_which_cannot_be_undone() {
 }
 
 #[test]
+fn a_file_which_is_left_out_is_kept_neither_before_nor_after() {
+    let f = Fixture::new();
+    let j = f.journal();
+    f.write("run.log", "before");
+    let op = j
+        .begin_left_out(
+            &f.scope,
+            &f.path("run.log"),
+            "write",
+            None,
+            Some("git_ignored"),
+        )
+        .unwrap();
+    f.write("run.log", "after");
+    j.finish(&f.scope, &op, true).unwrap();
+    let recorded = &j.operations(&f.scope).unwrap()[0];
+    let left_out = FileVersion::Excluded {
+        reason: "git_ignored".into(),
+    };
+    assert_eq!(recorded.before, left_out);
+    assert_eq!(recorded.after, Some(left_out));
+    assert_eq!(f.sql("SELECT COUNT(*) FROM blobs"), 0);
+}
+
+#[test]
 fn stale_preimage_rejects_before_any_file_mutation() {
     let f = Fixture::new();
     let j = f.journal();

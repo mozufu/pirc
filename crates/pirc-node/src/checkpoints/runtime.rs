@@ -1,5 +1,6 @@
 //! Runner capture opt-in and durable recovery service; no agent-chosen roots.
 use super::{Journal, Limits, Scope};
+use crate::panels::inspect::{checkpoint_eligible, checkpoint_repository};
 use crate::runner::Runner;
 use crate::services::Node;
 use pirc_config::{Env, NodeConfig};
@@ -159,7 +160,7 @@ impl CaptureService {
         op: String,
         args: Value,
     ) -> Result<Value, String> {
-        let mut scope = runner.checkpoint_scope(&node)?;
+        let scope = runner.checkpoint_scope(&node)?;
         if !self.enabled(&scope.workspace) {
             return Err("checkpoint capture is disabled for this workspace".into());
         }
@@ -213,22 +214,25 @@ impl CaptureService {
             return Ok(json!({"excluded":"outside_workspace","operation":null}));
         }
         let relative = super::files::relative(&scope, &path)?;
-        if std::fs::symlink_metadata(scope.root.join(".git")).is_ok() {
+        // Why the file is left out of the journal. It is written either way.
+        let mut left_out = None;
+        if op == "checkpoint.begin" {
             let env = pirc_config::env_allowlist::without_secrets(&node.env, &[]);
-            let eligible = crate::panels::inspect::checkpoint_eligible(
-                node.sandbox.as_ref(),
-                &scope.root,
-                &relative,
-                &env,
-            )
-            .await
-            .map_err(|e| e.message)?;
-            if !eligible {
-                scope
-                    .policy
-                    .deny_read
-                    .push(path.to_string_lossy().into_owned());
-            }
+            let sandbox = node.sandbox.as_ref();
+            let eligible = match checkpoint_repository(sandbox, &scope.root, &env).await {
+                Ok(true) => checkpoint_eligible(sandbox, &scope.root, &relative, &env).await,
+                Ok(false) => Ok(true),
+                Err(error) => Err(error),
+            };
+            left_out = match eligible {
+                Ok(true) => None,
+                Ok(false) => Some("git_ignored"),
+                // Git cannot say, as for a file in a submodule.
+                Err(error) => {
+                    crate::log::warn(&error.message);
+                    Some("git_unavailable")
+                }
+            };
         }
         // Sandbox classification can yield; recheck runner authority afterward.
         let current = runner.checkpoint_scope(&node)?;
@@ -241,20 +245,27 @@ impl CaptureService {
         {
             return Err("checkpoint scope changed during classification".into());
         }
-        tokio::task::spawn_blocking(move || self.perform(&scope, &op, args))
+        tokio::task::spawn_blocking(move || self.perform(&scope, &op, args, left_out))
             .await
             .map_err(|_| "checkpoint worker failed".to_owned())?
     }
 
-    fn perform(&self, scope: &Scope, op: &str, args: Value) -> Result<Value, String> {
+    fn perform(
+        &self,
+        scope: &Scope,
+        op: &str,
+        args: Value,
+        left_out: Option<&str>,
+    ) -> Result<Value, String> {
         if op == "checkpoint.begin" {
             let request: Begin =
                 serde_json::from_value(args).map_err(|_| "invalid checkpoint begin arguments")?;
-            match self.journal.begin(
+            match self.journal.begin_left_out(
                 scope,
                 Path::new(&request.path),
                 &request.tool,
                 request.expected.as_deref(),
+                left_out,
             ) {
                 Ok(operation) => Ok(json!({"operation":operation,"coverage":"observational"})),
                 // A store with no room left does not stop the write.
@@ -355,7 +366,9 @@ mod tests {
         };
         let begin = || {
             let args = json!({"path":scope.root.join("main"),"tool":"write","expected":null});
-            service.perform(&scope, "checkpoint.begin", args).unwrap()
+            service
+                .perform(&scope, "checkpoint.begin", args, None)
+                .unwrap()
         };
         // No room for the old content: the entry says it cannot be undone.
         assert!(begin()["operation"].is_string());
