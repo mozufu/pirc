@@ -4165,6 +4165,18 @@
       "left": { "type": "String" }
     }
   },
+  "limitPotMoneyNearly": "This pot's monthly money limit is nearly used up: {left} left.",
+  "@limitPotMoneyNearly": {
+    "placeholders": {
+      "left": { "type": "String" }
+    }
+  },
+  "limitPotTokensNearly": "This pot's daily token limit is nearly used up: {left} tokens left.",
+  "@limitPotTokensNearly": {
+    "placeholders": {
+      "left": { "type": "String" }
+    }
+  },
   "limitMessagesWait": " Messages wait meanwhile: raise the limit, choose another model, or take them back.",
   "threadChecking": "Checking that the message arrived…",
   "threadTakeBackFailed": "The message could not be taken back.",

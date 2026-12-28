@@ -6474,6 +6474,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String limitPotMoneyNearly(String left) {
+    return 'This pot\'s monthly money limit is nearly used up: $left left.';
+  }
+
+  @override
+  String limitPotTokensNearly(String left) {
+    return 'This pot\'s daily token limit is nearly used up: $left tokens left.';
+  }
+
+  @override
   String get limitMessagesWait =>
       ' Messages wait meanwhile: raise the limit, choose another model, or take them back.';
 

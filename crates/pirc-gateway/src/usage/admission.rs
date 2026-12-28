@@ -204,6 +204,26 @@ fn window_start(exhaustion: Exhaustion, windows: &Windows) -> i64 {
     }
 }
 
+/// Warn once when this request brought a limit of the pot close to its end.
+fn note_near(app: &AppState, reservation: &Reservation) {
+    let notice = {
+        let db = app.db.lock();
+        budget::note_nearly(
+            &db,
+            &reservation.owner,
+            &reservation.pot_id,
+            &reservation.windows,
+        )
+        .unwrap_or_default()
+    };
+    if notice.recorded {
+        app.threads_changed(&reservation.owner);
+    }
+    if let Some(push) = notice.push {
+        crate::push::notify(app, &reservation.owner, push);
+    }
+}
+
 /// Record a refused cap and send its owner push after the database lock is
 /// released. A notice failure never changes the admission outcome.
 fn note_cap(
@@ -560,6 +580,7 @@ fn settle(app: &AppState, reservation: &Reservation, usage: Option<&Usage>) {
             .flatten()
     };
     let Some(exhaustion) = exhausted else {
+        note_near(app, reservation);
         return;
     };
     note_cap(

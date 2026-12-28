@@ -465,7 +465,9 @@ pub fn note_exhausted(
 }
 
 /// How full a pot's limits are, for its next run's prompt: the units at or
-/// past 80 % of their cap.
+/// past 80 % of their cap, and those half used whose rest does not cover two
+/// requests like the pot's last one. With large requests the rest stops
+/// covering one before 80 % is reached.
 pub fn nearly_exhausted(
     conn: &Connection,
     owner: &str,
@@ -476,31 +478,103 @@ pub fn nearly_exhausted(
     let (money_used, tokens_used) = used(conn, owner, Some(pot_id), windows)?;
     let money_reserved = money_reserved(conn, owner, Some(pot_id), windows.month_start)?;
     let tokens_reserved = tokens_reserved(conn, owner, Some(pot_id), windows.day_start)?;
+    let (last_money, last_tokens): (i64, i64) = conn
+        .query_row(
+            "SELECT money_micros,tokens FROM budget_reservations
+             WHERE owner_user=?1 AND pot_id=?2 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            params![owner, pot_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default();
     let mut out = Vec::new();
-    let percent = |used: i64, reserved: i64, cap: i64| -> i64 {
-        if cap <= 0 {
-            0
-        } else {
-            (used.saturating_add(reserved)).saturating_mul(100) / cap
-        }
-    };
-    if let Some(cap) = caps.pot_money {
-        let pct = percent(money_used, money_reserved, cap);
-        if pct >= 80 {
-            out.push(
-                serde_json::json!({ "unit": "money", "percent": pct.min(100), "window": "month" }),
-            );
-        }
-    }
-    if let Some(cap) = caps.pot_tokens {
-        let pct = percent(tokens_used, tokens_reserved, cap);
-        if pct >= 80 {
-            out.push(
-                serde_json::json!({ "unit": "tokens", "percent": pct.min(100), "window": "day" }),
-            );
+    for (unit, window, cap, spent, request) in [
+        (
+            "money",
+            "month",
+            caps.pot_money,
+            money_used.saturating_add(money_reserved),
+            last_money,
+        ),
+        (
+            "tokens",
+            "day",
+            caps.pot_tokens,
+            tokens_used.saturating_add(tokens_reserved),
+            last_tokens,
+        ),
+    ] {
+        let Some(cap) = cap.filter(|cap| *cap > 0) else {
+            continue;
+        };
+        let percent = spent.saturating_mul(100) / cap;
+        if percent >= 80 || (percent >= 50 && cap - spent < request.saturating_mul(2)) {
+            out.push(serde_json::json!({
+                "unit": unit, "percent": percent.min(100), "window": window,
+            }));
         }
     }
     Ok(out)
+}
+
+/// Tell the user, once per limit and window, that a pot's limit is nearly
+/// used up: a notice in its chat and one push.
+pub fn note_nearly(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    windows: &Windows,
+) -> ApiResult<ExhaustionNotice> {
+    let near = nearly_exhausted(conn, owner, pot_id, windows)?;
+    if near.is_empty() {
+        return Ok(ExhaustionNotice::default());
+    }
+    let status = status(conn, owner, pot_id, *windows)?;
+    atomic(conn, |conn| {
+        let mut notice = ExhaustionNotice::default();
+        for found in &near {
+            let (limit, start, left) = if found["unit"] == "money" {
+                let left = status["money"]["remainingMicros"].as_i64().unwrap_or(0);
+                (
+                    "monthly money limit",
+                    windows.month_start,
+                    format!("US${}.{:02}", left / 1_000_000, left % 1_000_000 / 10_000),
+                )
+            } else {
+                let left = status["tokens"]["remaining"].as_i64().unwrap_or(0);
+                (
+                    "daily token limit",
+                    windows.day_start,
+                    format!("{left} tokens"),
+                )
+            };
+            let opening = format!("This pot's {limit} is nearly used up");
+            let thread = super::threads::direct(conn, owner, pot_id)?;
+            let told: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id=?1 AND author_kind='system'
+                   AND created_at>=?2 AND substr(body,1,?3)=?4)",
+                params![thread.id, start, opening.len() as i64, opening],
+                |r| r.get(0),
+            )?;
+            if told {
+                continue;
+            }
+            let message = super::threads::post_system(
+                conn,
+                owner,
+                pot_id,
+                &format!("{opening}: {left} left."),
+            )?;
+            notice.recorded = true;
+            notice.push = Some(super::notify::budget_nearly(
+                conn,
+                pot_id,
+                &message.thread_id,
+                &format!("{limit}:{start}"),
+            ));
+        }
+        Ok(notice)
+    })
 }
 
 /// The used-up cap that keeps a pot's model wakes queued. A model that costs

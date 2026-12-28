@@ -10874,6 +10874,18 @@ abstract class AppLocalizations {
   /// **'Your daily token limit for all pots has {left} tokens left, too little for the next request.'**
   String limitAccountTokens(String left);
 
+  /// No description provided for @limitPotMoneyNearly.
+  ///
+  /// In en, this message translates to:
+  /// **'This pot\'s monthly money limit is nearly used up: {left} left.'**
+  String limitPotMoneyNearly(String left);
+
+  /// No description provided for @limitPotTokensNearly.
+  ///
+  /// In en, this message translates to:
+  /// **'This pot\'s daily token limit is nearly used up: {left} tokens left.'**
+  String limitPotTokensNearly(String left);
+
   /// No description provided for @limitMessagesWait.
   ///
   /// In en, this message translates to:

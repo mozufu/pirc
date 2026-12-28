@@ -1467,3 +1467,48 @@ fn pictures_are_reserved_by_the_picture_not_by_their_bytes() {
     let bound = admission::input_bound(&with_pictures);
     assert!((18_000..30_000).contains(&bound), "{bound}");
 }
+
+/// With large requests the rest stops covering one before 80 % of a limit is
+/// used: the warning comes while one still fits, reaches the pot's next run,
+/// and the user is told once.
+#[test]
+fn a_limit_is_warned_of_while_the_next_request_still_fits() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    let pot = pot_session(&app, "remote-pot", 100_000_000, 1_000_000);
+    let request = inference("work-anthropic", "claude-fable-5", None);
+    let one = admission::input_bound(&request) + 32_000;
+    app.db
+        .lock()
+        .execute(
+            "UPDATE pot_permissions SET budget_tokens_day=?2 WHERE pot_id=?1",
+            rusqlite::params![pot, one * 5 / 2],
+        )
+        .unwrap();
+    let windows = budget::windows(&app.config.timezone, crate::util::now_ms());
+    let warned = || budget::nearly_exhausted(&app.db.lock(), "alice", &pot, &windows).unwrap();
+    let notices = || -> i64 {
+        app.db
+            .lock()
+            .query_row(
+                "SELECT count(*) FROM messages WHERE body LIKE '%nearly used up%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    for round in 0..2 {
+        let held = admission::begin(&app, "node", "remote-pot", &request)
+            .unwrap()
+            .expect("a pot request");
+        let used = if round == 0 { one * 3 / 2 } else { 1 };
+        let answered = answer(used as u64 - 1, 1);
+        record(&app, "node", "remote-pot", &request, &answered);
+        admission::finish(&app, &held, &answered);
+        if round == 0 {
+            // 60 % used: one more request fits, two do not.
+            assert_eq!(warned()[0]["percent"], 60);
+        }
+    }
+    assert_eq!(notices(), 1);
+}

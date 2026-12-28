@@ -6115,6 +6115,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String limitPotMoneyNearly(String left) {
+    return '這個 pot 的每月金額上限快用完了：剩下 $left。';
+  }
+
+  @override
+  String limitPotTokensNearly(String left) {
+    return '這個 pot 的每日 token 上限快用完了：剩下 $left 個 token。';
+  }
+
+  @override
   String get limitMessagesWait => '訊息會先等著：提高上限、改用其他模型，或收回訊息。';
 
   @override

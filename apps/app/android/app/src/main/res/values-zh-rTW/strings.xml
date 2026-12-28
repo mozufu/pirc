@@ -75,6 +75,8 @@
     <string name="push_question_body">需要你的回答才能繼續。</string>
     <string name="push_pot_approval_title">%1$s 想使用模型</string>
     <string name="push_pot_approval_body">開啟查看它要用的模型和工作。</string>
+    <string name="push_pot_budget_nearly_title">%1$s 的預算快用完了</string>
+    <string name="push_pot_budget_nearly_body">有一項預算上限快用完了。開啟對話查看它的上限。</string>
     <string name="push_pot_budget_blocked_title">%1$s 的預算已用完</string>
     <string name="push_pot_budget_blocked_body">有一項預算上限已用完。開啟對話查看它的上限。</string>
     <string name="push_pot_budget_request_title">%1$s 申請更多預算</string>

@@ -73,6 +73,8 @@ object KnownText {
     private val FIXED = mapOf(
         "It needs your answer to go on." to R.string.push_question_body,
         "A budget limit is used up. Open the thread to review its limits." to R.string.push_pot_budget_blocked_body,
+        "A budget limit is nearly used up. Open the thread to review its limits." to
+            R.string.push_pot_budget_nearly_body,
         "Open it to approve or deny." to R.string.push_pot_budget_request_body,
         "Open it to review the model and the work it asks for." to R.string.push_pot_approval_body,
         "Open the thread to see it." to R.string.push_pot_opened_work_body,
@@ -95,6 +97,7 @@ object KnownText {
         return when (text.key) {
             "potApproval" -> named(R.string.push_pot_approval_title, "pot")
             "potBudgetBlocked" -> named(R.string.push_pot_budget_blocked_title, "pot")
+            "potBudgetNearly" -> named(R.string.push_pot_budget_nearly_title, "pot")
             "potBudgetRequest" -> named(R.string.push_pot_budget_request_title, "pot")
             "potEffectApproval" -> named(R.string.push_pot_effect_approval_title, "pot")
             "potHandover" -> named(R.string.push_pot_handover_title, "pot")

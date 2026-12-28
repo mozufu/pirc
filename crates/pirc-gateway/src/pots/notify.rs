@@ -79,6 +79,20 @@ pub fn budget_exhausted(
     }
 }
 
+/// One of a pot's own caps is nearly used up, once per cap and window.
+pub fn budget_nearly(conn: &Connection, pot_id: &str, thread_id: &str, key: &str) -> PushMessage {
+    let pot = pot_name(conn, pot_id);
+    PushMessage {
+        title: format!("{pot} has nearly used up its budget"),
+        body: text::BUDGET_NEARLY_BODY.to_owned(),
+        tag: format!("budget-nearly:{pot_id}:{key}"),
+        target: json!({ "potId": pot_id, "threadId": thread_id }),
+        category: Some(Category::NeedsYou),
+        interaction: None,
+        text: Some(PushText::new(text::POT_BUDGET_NEARLY, &[("pot", &pot)])),
+    }
+}
+
 /// A pot asks for more budget: it needs the user.
 pub fn budget_request(conn: &Connection, request: &super::budget::BudgetRequest) -> PushMessage {
     let pot = pot_name(conn, &request.pot_id);

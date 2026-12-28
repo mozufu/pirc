@@ -78,6 +78,8 @@
     <string name="push_question_body">It needs your answer to go on.</string>
     <string name="push_pot_approval_title">%1$s asks to use a model</string>
     <string name="push_pot_approval_body">Open it to review the model and the work it asks for.</string>
+    <string name="push_pot_budget_nearly_title">%1$s has nearly used up its budget</string>
+    <string name="push_pot_budget_nearly_body">A budget limit is nearly used up. Open the thread to review its limits.</string>
     <string name="push_pot_budget_blocked_title">%1$s is blocked by its budget</string>
     <string name="push_pot_budget_blocked_body">A budget limit is used up. Open the thread to review its limits.</string>
     <string name="push_pot_budget_request_title">%1$s asks for more budget</string>

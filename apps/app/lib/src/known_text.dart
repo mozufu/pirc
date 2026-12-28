@@ -188,7 +188,23 @@ const _messagesWait =
 
 /// A system message for display: the Gateway's sentence about a limit in the
 /// app's words, anything else as sent.
-String systemNotice(AppLocalizations l10n, String text) => text
+String systemNotice(AppLocalizations l10n, String text) {
+  final near = _nearlySentence.firstMatch(text);
+  if (near != null) {
+    final left = near[2]!;
+    return near[1] == 'monthly money'
+        ? l10n.limitPotMoneyNearly(left)
+        : l10n.limitPotTokensNearly(left.split(' ').first);
+  }
+  return _limitNotice(l10n, text);
+}
+
+final _nearlySentence = RegExp(
+  r"^This pot's (monthly money|daily token) limit is nearly used up: "
+  r'(US\$\d+\.\d\d|\d+ tokens) left\.$',
+);
+
+String _limitNotice(AppLocalizations l10n, String text) => text
     .replaceAll(_messagesWait, l10n.limitMessagesWait)
     .replaceAllMapped(_limitSentence, (match) {
       final account = match[1] == "The account's";

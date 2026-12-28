@@ -34,6 +34,8 @@ pub const POT_APPROVAL: &str = "potApproval";
 pub const POT_EFFECT_APPROVAL: &str = "potEffectApproval";
 /// `{pot}`: "<pot> is blocked by its budget".
 pub const POT_BUDGET_BLOCKED: &str = "potBudgetBlocked";
+/// `{pot}`: "<pot> has nearly used up its budget".
+pub const POT_BUDGET_NEARLY: &str = "potBudgetNearly";
 /// `{pot}`: "<pot> asks for more budget".
 pub const POT_BUDGET_REQUEST: &str = "potBudgetRequest";
 /// `{pot}`: "<pot> proposes a handover".
@@ -61,6 +63,8 @@ pub const CALENDAR_STARTS: &str = "calendarStarts";
 pub const QUESTION_BODY: &str = "It needs your answer to go on.";
 pub const BUDGET_BLOCKED_BODY: &str =
     "A budget limit is used up. Open the thread to review its limits.";
+pub const BUDGET_NEARLY_BODY: &str =
+    "A budget limit is nearly used up. Open the thread to review its limits.";
 pub const BUDGET_REQUEST_BODY: &str = "Open it to approve or deny.";
 pub const HANDOVER_BODY: &str = "Open the thread to review it.";
 pub const APPROVAL_BODY: &str = "Open it to review the model and the work it asks for.";

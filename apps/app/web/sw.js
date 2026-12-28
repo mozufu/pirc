@@ -202,6 +202,7 @@ const ZH_WORDS = {
   potApproval: { title: '{pot} 想使用模型' },
   potEffectApproval: { title: '{pot} 需要你核准' },
   potBudgetBlocked: { title: '{pot} 的預算已用完' },
+  potBudgetNearly: { title: '{pot} 的預算快用完了' },
   potBudgetRequest: { title: '{pot} 申請更多預算' },
   potHandover: { title: '{pot} 提出交接' },
   potReplied: { title: '{pot} 回覆了' },
@@ -220,6 +221,8 @@ const ZH_FIXED = {
   'It needs your answer to go on.': '需要你的回答才能繼續。',
   'A budget limit is used up. Open the thread to review its limits.':
     '有一項預算上限已用完。開啟對話查看它的上限。',
+  'A budget limit is nearly used up. Open the thread to review its limits.':
+    '有一項預算上限快用完了。開啟對話查看它的上限。',
   'Open it to approve or deny.': '開啟來核准或拒絕。',
   'Open the thread to review it.': '開啟對話查看。',
   'Open it to review the model and the work it asks for.': '開啟查看它要用的模型和工作。',
