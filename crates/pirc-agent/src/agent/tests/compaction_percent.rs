@@ -247,7 +247,10 @@ async fn a_turn_compacts_once_past_the_point_and_not_before() {
                     session.fill_to(if past { point + margin } else { point - margin });
                     session.say("Go on").await;
                     let case = format!("{window} at {percent:?}, past: {past}");
-                    assert_eq!(session.compactions(), usize::from(past), "{case}");
+                    // A small window takes the text in more than one request.
+                    let branch = session.agent.branch();
+                    let written = crate::handoff::valid_snapshots(&branch).len();
+                    assert_eq!(written, usize::from(past), "{case}");
                     assert_eq!(session.turns(), 1, "{case}");
                     assert!(session.errors.borrow().is_empty(), "{case}");
                 }
@@ -289,16 +292,16 @@ async fn a_long_first_message_past_the_point_is_still_sent() {
         .await;
 }
 
-/// The most recent 20,000 tokens are kept, which alone is past half of a
-/// 40,000-token window: compaction cannot get under the percentage there.
+/// The most recent 20,000 tokens are kept, which alone is past a quarter of an
+/// 80,000-token window: compaction cannot get under the percentage there.
 #[tokio::test]
 async fn compaction_that_stays_past_the_point_waits_for_the_conversation_to_grow() {
     local()
         .run_until(async {
-            let window = 40_000;
-            let session = Session::new(window, Some(50), json!({}));
+            let window = 80_000;
+            let session = Session::new(window, Some(25), json!({}));
             let (limit, point) = session.limit_and_point();
-            assert_eq!((limit, point), (30_000, 20_000));
+            assert_eq!((limit, point), (63_616, 20_000));
             for _ in 0..11 {
                 session.turn_of(2_000);
             }
@@ -307,12 +310,12 @@ async fn compaction_that_stays_past_the_point_waits_for_the_conversation_to_grow
             assert_eq!(session.compactions(), 1);
             assert_eq!(session.turns(), 1);
             assert!(session.used() > point, "{}", session.used());
-            // Under a tenth of the window since: sent as it is.
-            session.say(&words(2_500)).await;
+            // Under a fifth of the window since: sent as it is.
+            session.say(&words(10_000)).await;
             assert_eq!(session.compactions(), 1);
             assert_eq!(session.turns(), 2);
-            // Over a tenth: compacted again.
-            session.say(&words(2_500)).await;
+            // Over a fifth: compacted again.
+            session.say(&words(7_000)).await;
             assert_eq!(session.compactions(), 2);
             assert_eq!(session.turns(), 3);
             assert!(session.used() < limit);
@@ -342,6 +345,27 @@ async fn a_failed_compaction_stops_a_turn_only_past_the_input_limit() {
                 errors[0].contains("Automatic compaction stopped: handoff_invalid_output"),
                 "{errors:?}"
             );
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn messages_near_the_point_do_not_compact_each_time() {
+    local()
+        .run_until(async {
+            // Compaction keeps the latest turn, which leaves less than a fifth
+            // of the window free below the point of 25,000.
+            let session = Session::new(
+                100_000,
+                Some(25),
+                json!({"compaction": {"keepRecentTokens": 1, "warmCache": false}}),
+            );
+            for _ in 0..20 {
+                session.say(&words(15_000)).await;
+            }
+            assert_eq!(session.turns(), 20, "{:?}", session.errors.borrow());
+            let count = session.compactions();
+            assert!((5..=10).contains(&count), "{count} compactions");
         })
         .await;
 }

@@ -342,10 +342,10 @@ pub fn compaction_point(window: u64, percent: Option<u64>, input_limit: u64) -> 
         .min(input_limit)
 }
 
-/// Whether the conversation has gained less than a tenth of the window since
-/// its latest compaction. A compaction can end above the percentage (a large
-/// system prompt, a long latest turn, a small window), and the percentage must
-/// not then compact again on every turn.
+/// Whether the conversation has gained less than a fifth of the window since
+/// its latest compaction. A compaction can end near or above the percentage (a
+/// large system prompt, a long latest turn, a small window), and the
+/// percentage must not then compact again on every turn.
 pub fn compacted_recently(agent: &Agent, window: u64) -> bool {
     let store = agent.store();
     let branch = store.branch_refs();
@@ -358,7 +358,7 @@ pub fn compacted_recently(agent: &Agent, window: u64) -> bool {
         .filter_map(|entry| entry.message())
         .map(estimate_tokens)
         .sum();
-    added < window / 10
+    added < window / 5
 }
 
 /// What is left of a shortened tool result, at least.
