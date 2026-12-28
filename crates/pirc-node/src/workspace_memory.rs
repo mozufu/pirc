@@ -13,10 +13,12 @@ use pirc_agent::{
 use pirc_protocol::{Message, StopReason};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io::{BufRead, BufReader, Read},
+    ops::Deref,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -130,7 +132,20 @@ fn verify_file(path: &Path, before: &std::fs::Metadata) -> ApiResult<()> {
     }
     Ok(())
 }
-fn read_source(row: &SessionRow) -> ApiResult<(std::sync::Arc<Vec<SessionEntry>>, Fingerprint)> {
+/// A conversation's log: its present branch, and the parents of the entries
+/// an edit or a change of branch left aside.
+#[derive(Debug)]
+pub struct Transcript {
+    branch: Vec<SessionEntry>,
+    aside: HashMap<String, Option<String>>,
+}
+impl Deref for Transcript {
+    type Target = [SessionEntry];
+    fn deref(&self) -> &[SessionEntry] {
+        &self.branch
+    }
+}
+fn read_source(row: &SessionRow) -> ApiResult<(Arc<Transcript>, Fingerprint)> {
     let (f, before, path) = source_file(row)?;
     let mut raw = Vec::new();
     f.take(pirc_agent::journal::MAX_BYTES + 1)
@@ -152,7 +167,7 @@ fn read_source(row: &SessionRow) -> ApiResult<(std::sync::Arc<Vec<SessionEntry>>
         return Err(unavailable("source_identity_changed"));
     }
     // A branch edit changes ancestry; use the same branch as the session reader.
-    let by: std::collections::HashMap<_, _> = entries.iter().map(|e| (e.id.as_str(), e)).collect();
+    let by: HashMap<_, _> = entries.iter().map(|e| (e.id.as_str(), e)).collect();
     let mut branch = Vec::new();
     let mut current = entries.last();
     while let Some(e) = current {
@@ -163,7 +178,17 @@ fn read_source(row: &SessionRow) -> ApiResult<(std::sync::Arc<Vec<SessionEntry>>
         }
     }
     branch.reverse();
-    Ok((std::sync::Arc::new(branch), Fingerprint::of(&before)))
+    let on: HashSet<_> = branch.iter().map(|e| e.id.as_str()).collect();
+    let aside = entries
+        .iter()
+        .filter(|e| !on.contains(e.id.as_str()))
+        .map(|e| (e.id.clone(), e.parent_id.clone()))
+        .collect();
+    drop(on);
+    Ok((
+        Arc::new(Transcript { branch, aside }),
+        Fingerprint::of(&before),
+    ))
 }
 fn source_available(db: &impl Store, row: &SessionRow, owner: &str) -> ApiResult<bool> {
     Ok(row.owner_user.as_deref() == Some(owner) && db.session_deletion(&row.id)?.is_none())
@@ -242,7 +267,7 @@ impl Fingerprint {
     }
 }
 /// One authority/source snapshot per host operation; cache is request-local, never durable.
-type CachedSource = (std::sync::Arc<Vec<SessionEntry>>, Fingerprint);
+type CachedSource = (Arc<Transcript>, Fingerprint);
 pub struct View {
     node: Node,
     scope: Scope,
@@ -288,7 +313,7 @@ impl View {
             identities: Default::default(),
         })
     }
-    fn source(&self, row: &SessionRow) -> ApiResult<std::sync::Arc<Vec<SessionEntry>>> {
+    fn source(&self, row: &SessionRow) -> ApiResult<Arc<Transcript>> {
         if let Some((branch, _)) = self.cache.borrow().get(&row.id) {
             return Ok(branch.clone());
         }
@@ -559,6 +584,8 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
         json!({"control":public_control(view,state)?,"items":result,"omitted":omitted,"total":items.len(),"cursor":if paged&&end<items.len(){json!({"fingerprint":inventory,"offset":end})}else{Value::Null},"boundaries":if args["includeBoundaries"]==true {Some(boundaries(view)?)}else{None},"jobs":jobs,"snapshot":state.hash,"legacy":state.control.is_none()}),
     )
 }
+/// The most of one exchange an extraction reads.
+const SOURCES_MAX: usize = 128 * 1024;
 fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
     if state.control.is_none() {
         return Err(unavailable("workspace_cold_cutover_required"));
@@ -572,14 +599,23 @@ fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
             .enumerate()
             .map(|(at, entry)| (entry.id.as_str(), at))
             .collect();
+        // Where an entry stands in the present branch: at itself or, after an
+        // edit left it aside, at the last entry both branches share.
         let index = |id: Option<&str>| -> ApiResult<Option<usize>> {
-            id.map(|id| {
-                positions
-                    .get(id)
-                    .copied()
-                    .ok_or_else(|| unavailable("workspace_source_gap"))
-            })
-            .transpose()
+            let Some(mut id) = id else {
+                return Ok(None);
+            };
+            for _ in 0..=branch.aside.len() {
+                if let Some(at) = positions.get(id) {
+                    return Ok(Some(*at));
+                }
+                match branch.aside.get(id) {
+                    Some(Some(parent)) => id = parent,
+                    Some(None) => return Ok(None),
+                    None => break,
+                }
+            }
+            Err(unavailable("workspace_source_gap"))
         };
         let cut = index(
             state
@@ -602,9 +638,9 @@ fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
             branch.len()
         };
         let mut processed = HashSet::new();
+        // A receipt of an edited exchange names entries that are no longer
+        // on the branch, and so covers nothing of it.
         for receipt in state.receipts.iter().filter(|r| r.session_id == sid) {
-            index(Some(&receipt.from_entry_id))?;
-            index(Some(&receipt.through_entry_id))?;
             if !catchup
                 || (receipt.mode.as_deref() == Some("catchup")
                     && Some(&receipt.generation) == state.control.as_ref().map(|c| &c.generation))
@@ -630,8 +666,10 @@ fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
             .iter()
             .filter(|r| r.session_id == sid)
         {
-            let from = index(Some(&receipt.from_entry_id))?.unwrap();
-            let through = index(Some(&receipt.through_entry_id))?.unwrap();
+            let Some(&from) = positions.get(receipt.from_entry_id.as_str()) else {
+                continue;
+            };
+            let through = index(Some(&receipt.through_entry_id))?.unwrap_or(from);
             for (at, entry) in branch.iter().enumerate().take(through + 1).skip(from) {
                 if matches!(entry.data, EntryData::Message(Message::User { .. })) {
                     revoked.insert(at);
@@ -703,8 +741,18 @@ fn next_job(view: &View, state: &Snapshot, catchup: bool) -> ApiResult<Value> {
             let raw = &branch[from..=through];
             let sources: Vec<_> = history.sources(|at, admission| at >= from && at <= through && eligible(admission))
                 .into_iter().map(|source| json!({"sessionId":sid,"entryId":source.entry_id,"role":source.role,"text":source.text,"derived":source.derived,"timestamp":source.timestamp})).collect();
-            if serde_json::to_vec(&sources).unwrap().len() > 128 * 1024 {
-                return Err(unavailable("workspace_turn_too_large"));
+            if serde_json::to_vec(&sources).unwrap().len() > SOURCES_MAX {
+                learning::skip(
+                    &ledger(&view.node, &view.scope),
+                    learning::Skipped {
+                        session_id: sid.clone(),
+                        from_entry_id: branch[admitted_from].id.clone(),
+                        through_entry_id: branch[through].id.clone(),
+                        reason: "too_large".into(),
+                        at: crate::util::now_ms() as u64,
+                    },
+                )?;
+                continue;
             }
             let job = pirc_agent::journal::digest(
                 json!([journal::control(state), sid, raw, catchup])
@@ -987,6 +1035,41 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
     .map_err(err)?;
     Ok(json!({"committed":true,"control":public_control(view,&new)?}))
 }
+/// The agent could not learn from an exchange: the extraction's answer was
+/// not usable, or the exchange does not fit its model. After
+/// [`learning::ATTEMPTS`] failures the exchange is recorded as processed with
+/// nothing learned, so the ones after it are.
+fn failed(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
+    let reason = args["reason"]
+        .as_str()
+        .filter(|r| ["invalid_output", "incomplete", "too_large"].contains(r))
+        .ok_or_else(ApiError::invalid_input)?;
+    let job = next_job(view, state, args["catchup"] == true)?;
+    if job["jobId"] != args["jobId"] || job["sourceHash"] != args["sourceHash"] {
+        return Err(unavailable("workspace_source_changed"));
+    }
+    let [session, from, through] =
+        ["sessionId", "fromEntryId", "throughEntryId"].map(|key| job[key].as_str().unwrap_or(""));
+    let file = ledger(&view.node, &view.scope);
+    if learning::failed(&file, session, from, through)? < learning::ATTEMPTS {
+        return Ok(json!({"skipped":false}));
+    }
+    let mut commit = args.clone();
+    commit["items"] = json!([]);
+    commit["retire"] = json!([]);
+    mutation(view, &commit, state, "commit")?;
+    learning::skip(
+        &file,
+        learning::Skipped {
+            session_id: session.into(),
+            from_entry_id: from.into(),
+            through_entry_id: through.into(),
+            reason: reason.into(),
+            at: crate::util::now_ms() as u64,
+        },
+    )?;
+    Ok(json!({"skipped":true}))
+}
 pub fn execute(view: &View, op: &str, args: &Value) -> ApiResult<Value> {
     let node = &view.node;
     let s = &view.scope;
@@ -1008,6 +1091,7 @@ pub fn execute(view: &View, op: &str, args: &Value) -> ApiResult<Value> {
         "workspace.open" => Ok(json!({"legacy":state.control.is_none()})),
         "workspace.context" => context(view, args, state),
         "workspace.next" => next_job(view, state, args["catchup"] == true),
+        "workspace.failed" => failed(view, args, state),
         "workspace.cold" | "workspace.clear" | "workspace.forget" | "workspace.commit" => {
             mutation(view, args, state, op.split('.').nth(1).unwrap())
         }
@@ -1153,6 +1237,7 @@ fn public_control(view: &View, state: &Snapshot) -> ApiResult<Value> {
     Ok(control)
 }
 
+pub mod learning;
 mod selection;
 #[cfg(test)]
 pub(crate) mod tests;

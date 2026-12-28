@@ -70,6 +70,55 @@ fn validate_extraction(output: &Value, context: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The model's answer as an extraction of `job`: everything the Node would
+/// refuse in it is refused here, so that it counts against the exchange.
+fn extraction(response: &AssistantMessage, context: &Value, job: &Value) -> Result<Value, String> {
+    let text = response
+        .content
+        .iter()
+        .filter_map(|p| match p {
+            AssistantContent::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<String>();
+    let output: Value = serde_json::from_str(text.trim())
+        .map_err(|_| "Invalid repository extraction JSON; coverage unchanged")?;
+    validate_extraction(&output, context)?;
+    let quotable = |reference: &Value| {
+        reference.as_object().is_some_and(|r| r.len() == 2)
+            && reference["sessionId"] == job["sessionId"]
+            && job["sources"].as_array().is_some_and(|sources| {
+                sources.iter().any(|source| {
+                    source["entryId"] == reference["entryId"] && source["derived"] != true
+                })
+            })
+    };
+    let items = output["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let usable = items.len() <= 20
+        && items.iter().all(|item| {
+            item["content"]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty() && text.len() <= 20000)
+                && item["sources"].as_array().is_some_and(|refs| {
+                    !refs.is_empty() && refs.len() <= 100 && refs.iter().all(quotable)
+                })
+        });
+    if !usable {
+        return Err("Invalid repository extraction schema; coverage unchanged".into());
+    }
+    Ok(output)
+}
+
+/// Tell the Node an exchange could not be learned from; whether it now counts
+/// as skipped. A Node that does not count failures keeps it pending.
+async fn skipped(job: &Map<String, Value>, reason: &str, signal: &AbortSignal) -> bool {
+    let mut args = job.clone();
+    args.insert("reason".into(), json!(reason));
+    request("workspace.failed", Value::Object(args), signal)
+        .await
+        .is_ok_and(|answer| answer["skipped"] == true)
+}
+
 struct HistoryTool {
     agent: Weak<Agent>,
     read: bool,
@@ -524,9 +573,11 @@ impl Workspace {
                 // forbidden/not_found can be post-commit final checks; neither proves prewrite failure.
                 // A retry rejection only describes this attempt. The original
                 // timed-out request may still commit; context must prove its outcome.
+                // The Node reports a busy ledger only before it writes.
                 if !retry
-                    && e.code()
-                        .is_some_and(crate::workspace_journal::mutation_rejected)
+                    && e.code().is_some_and(|code| {
+                        code == "writer_busy" || crate::workspace_journal::mutation_rejected(code)
+                    })
                 {
                     self.pending.borrow_mut().remove(&id);
                     return Err(format!(
@@ -611,7 +662,16 @@ impl Workspace {
                 content: UserContent::Text(format!("{SYSTEM}{payload}")),
                 timestamp: 0,
             });
+            let mut args = job.as_object().cloned().ok_or("Invalid repository job")?;
+            args.remove("sources");
+            args.remove("control");
+            for k in ["epoch", "generation", "revision"] {
+                args.insert(k.into(), job["control"][k].clone());
+            }
             if tokens > budget.handoff_input {
+                if skipped(&args, "too_large", signal).await {
+                    continue;
+                }
                 return Err(
                     "Repository extraction turn exceeds model budget; coverage unchanged".into(),
                 );
@@ -668,35 +728,33 @@ impl Workspace {
             if response.stop_reason == StopReason::Error {
                 self.note_rate_limit(&selected.resolved, response.error_message.as_deref(), agent);
             }
-            if response.stop_reason != StopReason::Stop
+            // Only what the exchange itself brings about counts against it: a
+            // provider that fails or does not answer is tried again.
+            let cut_off = response.stop_reason == StopReason::Length
                 || response
                     .content
                     .iter()
-                    .any(|c| matches!(c, AssistantContent::ToolCall { .. }))
-            {
+                    .any(|c| matches!(c, AssistantContent::ToolCall { .. }));
+            if !cut_off && response.stop_reason != StopReason::Stop {
                 return Err("Repository extraction incomplete; coverage unchanged".into());
             }
-            let text = response
-                .content
-                .iter()
-                .filter_map(|p| {
-                    if let AssistantContent::Text { text, .. } = p {
-                        Some(text.as_str())
-                    } else {
-                        None
+            let answer = if cut_off {
+                Err((
+                    "incomplete",
+                    "Repository extraction incomplete; coverage unchanged".to_owned(),
+                ))
+            } else {
+                extraction(&response, &context, &job).map_err(|e| ("invalid_output", e))
+            };
+            let output = match answer {
+                Ok(output) => output,
+                Err((reason, message)) => {
+                    if skipped(&args, reason, signal).await {
+                        continue;
                     }
-                })
-                .collect::<String>();
-            let output: Value = serde_json::from_str(text.trim())
-                .map_err(|_| "Invalid repository extraction JSON; coverage unchanged")?;
-            validate_extraction(&output, &context)?;
-            let mut args = job.as_object().cloned().ok_or("Invalid repository job")?;
-            args.remove("sources");
-            args.remove("control");
-            let control = &job["control"];
-            for k in ["epoch", "generation", "revision"] {
-                args.insert(k.into(), control[k].clone());
-            }
+                    return Err(message);
+                }
+            };
             args.insert("items".into(), output["items"].clone());
             args.insert(
                 "retire".into(),

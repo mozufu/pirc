@@ -41,7 +41,13 @@ fn shortened(item: &Value, cap: usize) -> (Value, usize) {
         return (item.clone(), length);
     }
     let mut item = item.clone();
-    item["content"] = json!(content.chars().take(cap - 1).chain(['…']).collect::<String>());
+    item["content"] = json!(
+        content
+            .chars()
+            .take(cap - 1)
+            .chain(['…'])
+            .collect::<String>()
+    );
     item["shortened"] = json!(true);
     (item, cap)
 }

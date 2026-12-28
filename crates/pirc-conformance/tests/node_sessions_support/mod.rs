@@ -134,6 +134,12 @@ impl HeldLlm {
         self.script.lock().unwrap().queue.extend(steps);
     }
 
+    /// Drop the replies still queued.
+    #[allow(dead_code)]
+    pub fn clear(&self) {
+        self.script.lock().unwrap().queue.clear();
+    }
+
     pub fn requests(&self) -> Vec<Value> {
         self.script.lock().unwrap().requests.clone()
     }

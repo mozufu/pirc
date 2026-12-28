@@ -422,6 +422,7 @@ impl Runner {
                     "workspace.clear",
                     "workspace.forget",
                     "workspace.commit",
+                    "workspace.failed",
                     "workspace.open",
                 ]
                 .contains(&op.as_str())

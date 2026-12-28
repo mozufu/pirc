@@ -355,32 +355,59 @@ pub fn append_checked<G>(
         .mode(0o700)
         .create(path.parent().ok_or("unsafe_journal_path")?)
         .map_err(|_| "workspace_directory_unavailable")?;
-    let writer = Journal::at_path_without_repair(path, validate_values)?;
+    let writer = unless_busy(|| Journal::at_path_without_repair(path, validate_values))?;
     let mut admission = None;
-    writer.transaction(|raw| {
-        let current = parse(raw)?;
-        if let Some(old) = current.jobs.get(&frame.job_id) {
-            if serde_json::to_value(old).unwrap() != serde_json::to_value(frame).unwrap() {
-                return Err("workspace_job_conflict".into());
+    let mut check = Some(check);
+    unless_busy(|| {
+        writer.transaction(|raw| {
+            let current = parse(raw)?;
+            if let Some(old) = current.jobs.get(&frame.job_id) {
+                if serde_json::to_value(old).unwrap() != serde_json::to_value(frame).unwrap() {
+                    return Err("workspace_job_conflict".into());
+                }
+                return Ok(((), Vec::new()));
             }
-            return Ok(((), Vec::new()));
-        }
-        admission = Some(check()?);
-        if current.hash != expected.hash {
-            return Err("workspace_stale".into());
-        }
-        let mut values = journal::parse(raw)?.values;
-        values.push(serde_json::to_value(frame).unwrap());
-        validate_values(&values)?;
-        let mut delta = serde_json::to_vec(frame).map_err(|_| "invalid_workspace_commit")?;
-        delta.push(b'\n');
-        Ok(((), delta))
+            let check = check.take().ok_or("writer_busy")?;
+            admission = Some(check()?);
+            if current.hash != expected.hash {
+                return Err("workspace_stale".into());
+            }
+            let mut values = journal::parse(raw)?.values;
+            values.push(serde_json::to_value(frame).unwrap());
+            validate_values(&values)?;
+            let mut delta = serde_json::to_vec(frame).map_err(|_| "invalid_workspace_commit")?;
+            delta.push(b'\n');
+            Ok(((), delta))
+        })
     })?;
     // Do not hold an admission lock while reacquiring this journal: another
     // checked writer may already hold the journal and be waiting for admission.
     drop(admission);
     // Re-read under the same OS mutex and synchronize before acknowledging.
-    parse(&writer.snapshot()?)
+    // The frame is written by now, so a lock held by another writer leaves
+    // the outcome unconfirmed rather than refused.
+    let written = unless_busy(|| writer.snapshot()).map_err(|e| {
+        if e == "writer_busy" {
+            "commit_outcome_unknown_reopen".to_owned()
+        } else {
+            e
+        }
+    })?;
+    parse(&written)
+}
+/// Writers hold the lock for one append. Wait for it rather than give up the
+/// work a commit ends.
+fn unless_busy<T>(mut attempt: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    let mut left = 50;
+    loop {
+        match attempt() {
+            Err(e) if e == "writer_busy" && left > 0 => {
+                left -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
 }
 pub fn frame(s: &Snapshot, job: &str) -> Commit {
     let new = || format!("{:032x}", rand_id());
@@ -549,6 +576,33 @@ mod outcome_tests {
         ] {
             assert!(!mutation_rejected(code), "{code}");
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    #[test]
+    fn a_commit_waits_for_another_writer_of_the_ledger() {
+        use nix::fcntl::{Flock, FlockArg};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.jsonl");
+        let state = read(&path).unwrap();
+        let mut cold = frame(&state, "cold");
+        cold.cutover = Some(vec![]);
+        Journal::at_path(&path, validate_values).unwrap();
+        let mutex = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.path().join("workspace.jsonl.writer-mutex"))
+            .unwrap();
+        let held = Flock::lock(mutex, FlockArg::LockExclusiveNonblock).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(held);
+        });
+        assert!(append(&path, &cold, &state).is_ok());
+        release.join().unwrap();
     }
 }
 

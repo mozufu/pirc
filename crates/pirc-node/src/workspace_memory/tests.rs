@@ -2108,7 +2108,6 @@ async fn a_log_that_went_missing_after_a_start_is_still_an_error() {
     assert_eq!(refused, "source_unavailable");
 }
 
-
 /// A new interaction that records `notes`.
 fn learn_notes(f: &Fixture, notes: &[String]) {
     f.turn("Decisions");
@@ -2153,7 +2152,10 @@ async fn of_eighty_notes_the_newest_and_the_ones_about_the_message_are_given() {
             .collect();
         learn_notes(&f, &notes);
     }
-    let (notes, answer) = shown(&f, json!({"query":"Where are INVOICES kept? 如何做資料庫遷移"}));
+    let (notes, answer) = shown(
+        &f,
+        json!({"query":"Where are INVOICES kept? 如何做資料庫遷移"}),
+    );
     assert_eq!((notes.len(), answer["omitted"].as_u64()), (50, Some(30)));
     assert!(notes.contains(&"Rule number 79".into()), "{notes:?}");
     assert!(notes.iter().any(|n| n.contains("invoices")), "{notes:?}");
@@ -2181,4 +2183,133 @@ async fn one_oversized_note_is_shortened_and_leaves_room_for_the_others() {
     assert!(notes[0].ends_with('…'));
     assert_eq!(answer["items"][0]["shortened"], true);
     f.node.close().await;
+}
+
+/// What the agent sends about the next exchange: the job without its sources.
+fn job_args(f: &Fixture) -> Value {
+    let job = execute(&f.view(), "workspace.next", &json!({})).unwrap();
+    let mut args = job.as_object().unwrap().clone();
+    args.remove("control");
+    args.remove("sources");
+    for k in ["epoch", "generation", "revision"] {
+        args.insert(k.into(), job["control"][k].clone());
+    }
+    Value::Object(args)
+}
+fn skipped_reasons(f: &Fixture) -> Vec<String> {
+    learning::skipped(&path(&f.node, &f.scope))
+        .into_iter()
+        .map(|skipped| skipped.reason)
+        .collect()
+}
+
+#[tokio::test]
+async fn three_failures_skip_one_exchange_and_the_next_one_is_learned() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("First exchange");
+    f.turn("Second exchange");
+    let first = job_args(&f)["fromEntryId"].clone();
+    for attempt in 1..=3 {
+        let mut args = job_args(&f);
+        assert_eq!(args["fromEntryId"], first, "attempt {attempt}");
+        args["reason"] = json!("invalid_output");
+        let answer = execute(&f.view(), "workspace.failed", &args).unwrap();
+        assert_eq!(answer["skipped"], attempt == 3);
+    }
+    assert_ne!(job_args(&f)["fromEntryId"], first);
+    assert_eq!(skipped_reasons(&f), ["invalid_output"]);
+    f.commit(false);
+    // A skipped exchange reads as processed to a version without the note.
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(state.receipts[0].outcome, "empty");
+    assert!(
+        execute(&f.view(), "workspace.next", &json!({}))
+            .unwrap()
+            .is_null()
+    );
+    f.node.close().await;
+}
+#[tokio::test]
+async fn an_oversized_exchange_is_skipped_and_noted() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn(&"x".repeat(200_000));
+    f.turn("We use SQLite");
+    assert_eq!(learn(&f), Ok(1));
+    assert_eq!(skipped_reasons(&f), ["too_large"]);
+    f.node.close().await;
+}
+
+/// How many interactions of the session that asks were processed.
+fn learned_here(f: &Fixture) -> usize {
+    let view = f.view();
+    let row = view.rows.iter().find(|r| r.id == f.current).unwrap();
+    let sid = view.source_id(row).unwrap();
+    let of_this = |r: &&Receipt| r.session_id == sid;
+    view.state.receipts.iter().filter(of_this).count()
+}
+/// The user edits the last message and the agent answers the new version. The node does the
+/// first step (`Runners::change_branch`) once the runner has stopped.
+fn edit_last_message(f: &Fixture, text: &str) {
+    let store = SessionStore::open(f.dir.clone(), "/").unwrap();
+    let branch = store.branch();
+    drop(store);
+    let last = |user: bool| {
+        let is = |e: &&SessionEntry| match e.data {
+            EntryData::Message(Message::User { .. }) => user,
+            EntryData::Message(Message::Assistant(_)) => !user,
+            _ => false,
+        };
+        branch.iter().rev().find(is).unwrap()
+    };
+    session_store::edit_session_message(&f.dir, &last(true).id, text, None).unwrap();
+    let mut store = SessionStore::open(f.dir.clone(), "/").unwrap();
+    store.append(last(false).data.clone()).unwrap();
+}
+
+/// The control of the two tests below: a further message instead of an edited one.
+#[tokio::test]
+async fn learning_goes_on_in_a_newer_session_after_a_further_message() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    assert_eq!(learn(&f), Ok(1));
+    f.turn("We use SQLite with WAL");
+    next_session(&mut f, "second");
+    f.turn("Tests run offline");
+    assert_eq!((learn(&f), learned_here(&f)), (Ok(2), 1));
+    f.node.close().await;
+}
+#[tokio::test]
+async fn learning_goes_on_in_a_newer_session_after_an_edited_message() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    assert_eq!(learn(&f), Ok(1));
+    edit_last_message(&f, "We use SQLite with WAL");
+    next_session(&mut f, "second");
+    f.turn("Tests run offline");
+    let outcome = (learn(&f), learned_here(&f));
+    f.node.close().await;
+    assert_eq!(
+        outcome.1, 1,
+        "EDIT-STOPS-LEARNING: {outcome:?} after editing a processed message of an older session"
+    );
+}
+/// The same for a message from before the cutover, whose end is the session's boundary.
+#[tokio::test]
+async fn learning_goes_on_in_a_newer_session_after_an_edit_from_before_the_cutover() {
+    let mut f = Fixture::new().await;
+    f.turn("We use SQLite");
+    f.mutate("workspace.cold", json!({})).unwrap();
+    edit_last_message(&f, "We use SQLite with WAL");
+    next_session(&mut f, "second");
+    f.turn("Tests run offline");
+    let outcome = (learn(&f), learned_here(&f));
+    f.node.close().await;
+    assert_eq!(
+        outcome.1, 1,
+        "EDIT-STOPS-LEARNING: {outcome:?} after editing the last message before the cutover"
+    );
 }
