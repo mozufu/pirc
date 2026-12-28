@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../platform/web_page.dart';
+import 'new_build.dart';
 import 'security_tag.dart';
 import 'updates.dart';
 import 'web_reload.dart';
@@ -20,8 +21,13 @@ class UpdateBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final match = ref.watch(bannerAdvisoryProvider);
-    if (match == null) return const PircStatusBannerSlot(child: null);
+    final newer = ref.watch(newBuildProvider);
     final l10n = AppLocalizations.of(context);
+    if (match == null) {
+      return PircStatusBannerSlot(
+        child: newer ? const _NewBuildBanner() : null,
+      );
+    }
     final language = releaseLanguage(context);
     final advisory = match.advisory;
     final url = fixUrl(ref.watch(updatesProvider).value, advisory);
@@ -66,6 +72,31 @@ class UpdateBanner extends ConsumerWidget {
                 key: const Key('update-banner-reload-failed'),
               ),
       ),
+    );
+  }
+}
+
+/// Offers the newer build of the Web page that waits.
+class _NewBuildBanner extends ConsumerWidget {
+  const _NewBuildBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final failure = ref.watch(webReloadProvider).failure;
+    return PircStatusBanner(
+      key: const Key('new-build-banner'),
+      kind: PircStatusBannerKind.info,
+      icon: const Icon(Icons.refresh),
+      title: l10n.newVersionReady,
+      actions: [
+        ReloadButton(
+          key: const Key('new-build-reload'),
+          builder: (onPressed, child) =>
+              TextButton(onPressed: onPressed, child: child),
+        ),
+      ],
+      child: failure == null ? null : Text(reloadFailureText(l10n, failure)),
     );
   }
 }

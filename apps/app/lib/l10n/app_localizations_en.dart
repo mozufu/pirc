@@ -6445,6 +6445,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updatesReload => 'Reload';
 
   @override
+  String get newVersionReady => 'A new version is ready';
+
+  @override
   String get reloadWorking => 'Getting the new version…';
 
   @override

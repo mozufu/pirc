@@ -1808,6 +1808,7 @@
   "updatesNeedsNewer": "有些更新資訊需要較新版本的 pirc 才能顯示。",
   "updatesViewRelease": "查看發行版",
   "updatesReload": "重新載入",
+  "newVersionReady": "新版本已經準備好",
   "reloadWorking": "正在取得新版本…",
   "reloadOffline": "目前沒有網路連線。連上網路後再試一次。",
   "reloadDownloadFailed": "新版本下載失敗，請再試一次。",

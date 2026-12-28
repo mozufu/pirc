@@ -10808,6 +10808,12 @@ abstract class AppLocalizations {
   /// **'Reload'**
   String get updatesReload;
 
+  /// No description provided for @newVersionReady.
+  ///
+  /// In en, this message translates to:
+  /// **'A new version is ready'**
+  String get newVersionReady;
+
   /// No description provided for @reloadWorking.
   ///
   /// In en, this message translates to:

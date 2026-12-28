@@ -4051,6 +4051,7 @@
   "updatesNeedsNewer": "Some update information needs a newer version of pirc.",
   "updatesViewRelease": "View release",
   "updatesReload": "Reload",
+  "newVersionReady": "A new version is ready",
   "reloadWorking": "Getting the new version…",
   "reloadOffline": "No internet connection. Connect, then try again.",
   "reloadDownloadFailed": "The new version did not download. Try again.",

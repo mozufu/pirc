@@ -18,7 +18,47 @@ class _BrowserShellWorker implements ShellWorker {
     container.addEventListener('message', _receive.toJS);
     // A listener added this way gets nothing before this.
     container.startMessages();
+    // A first visit gets its first worker: that is no new build.
+    var controller = container.controller;
+    container.addEventListener(
+      'controllerchange',
+      ((web.Event _) {
+        final had = controller;
+        controller = container.controller;
+        if (had != null) _takenOver.add(null);
+      }).toJS,
+    );
+    unawaited(_watch());
   }
+
+  final _waits = StreamController<void>.broadcast();
+  final _takenOver = StreamController<void>.broadcast();
+
+  /// Tells when a worker installed beside the one in charge.
+  Future<void> _watch() async {
+    final container = web.window.navigator.serviceWorker;
+    final registration = await container.ready.toDart;
+    void follow(web.ServiceWorker? worker) {
+      worker?.addEventListener(
+        'statechange',
+        ((web.Event _) {
+          if (worker.state == 'installed') _waits.add(null);
+        }).toJS,
+      );
+    }
+
+    follow(registration.installing);
+    registration.addEventListener(
+      'updatefound',
+      ((web.Event _) => follow(registration.installing)).toJS,
+    );
+  }
+
+  @override
+  Stream<void> get waits => _waits.stream;
+
+  @override
+  Stream<void> get takenOver => _takenOver.stream;
 
   final _opens = StreamController<String>.broadcast();
 

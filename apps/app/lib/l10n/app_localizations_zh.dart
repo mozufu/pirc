@@ -6074,6 +6074,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updatesReload => '重新載入';
 
   @override
+  String get newVersionReady => '新版本已經準備好';
+
+  @override
   String get reloadWorking => '正在取得新版本…';
 
   @override

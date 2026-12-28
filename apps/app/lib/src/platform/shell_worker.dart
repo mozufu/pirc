@@ -57,6 +57,12 @@ abstract interface class ShellWorker {
   /// Tells the worker the language the app shows (`en` or `zh-TW`); it keeps
   /// it and words notifications in it.
   Future<void> tellLanguage(String language);
+
+  /// A newer build's worker has its files and waits.
+  Stream<void> get waits;
+
+  /// Another worker took over this page: a tab asked the newer build to.
+  Stream<void> get takenOver;
 }
 
 final shellWorkerProvider = Provider<ShellWorker?>(
@@ -80,6 +86,21 @@ class FakeShellWorker implements ShellWorker {
 
   /// What the app told the worker, in order.
   final languages = <String>[];
+
+  final _waits = StreamController<void>.broadcast(sync: true);
+  final _takenOver = StreamController<void>.broadcast(sync: true);
+
+  @override
+  Stream<void> get waits => _waits.stream;
+
+  @override
+  Stream<void> get takenOver => _takenOver.stream;
+
+  /// A newer build's worker finished installing.
+  void install() => _waits.add(null);
+
+  /// The newer build took over.
+  void takeOver() => _takenOver.add(null);
 
   /// A click on a notification, as the worker posts it.
   void open(String target) => _opens.add(target);
