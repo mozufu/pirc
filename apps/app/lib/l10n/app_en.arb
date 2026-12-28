@@ -1377,6 +1377,7 @@
   "projectNotesFromNodeLoses": "Notes learned after the backup are lost. Notes you forgot one by one stay forgotten. Notes you forgot all at once after the backup come back.",
   "projectNotesFromGateway": "Start from the Gateway's copy",
   "projectNotesFromGatewayLoses": "The link from each restored note to the messages it was learned from is lost, and so is anything on the Node that the Gateway no longer has.",
+  "projectNotesShared": "Other people also have notes in this repository.",
   "projectNotesStart": "Start",
   "projectNotesReplaced": "Replaced by a newer note",
   "projectNotesRemoveAll": "Forget all notes",

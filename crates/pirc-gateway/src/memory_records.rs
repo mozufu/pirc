@@ -835,10 +835,38 @@ pub fn for_restore(app: &App, node: &str, key: &str) -> ApiResult<(Vec<String>, 
     Ok((forgotten, held))
 }
 
+/// Whether someone besides `user` has notes in this ledger, current or
+/// replaced.
+pub fn shared(app: &App, user: &str, node: &str, key: &str) -> ApiResult<bool> {
+    others_have_notes(&app.db.lock(), user, node, key)
+}
+
+fn others_have_notes(conn: &Connection, user: &str, node: &str, key: &str) -> ApiResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user!=? AND status!='forgotten' LIMIT 1",
+            [node, key, user],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Starting again from the Node's copy would drop other people's notes.
+pub fn shared_ledger() -> ApiError {
+    ApiError::new(
+        409,
+        "workspace_shared",
+        "Other people also have notes in this repository; start from the Gateway's copy",
+    )
+}
+
 /// Take a restored ledger as the one to continue: its end is what was
-/// mirrored, and from the Node's copy its notes are the notes.
+/// mirrored, and from the Node's copy the user's notes are the Node's. Nobody
+/// else's note is ever removed here.
 pub fn restored(
     app: &App,
+    user: &str,
     node: &str,
     key: &str,
     from_node: bool,
@@ -855,12 +883,16 @@ pub fn restored(
     let conn = app.db.lock();
     atomic(&conn, |conn| {
         if from_node {
+            // Looked at again: one may have arrived while the Node worked.
+            if others_have_notes(conn, user, node, key)? {
+                return Err(shared_ledger());
+            }
             let kept: Vec<&str> = notes.iter().filter_map(|n| n["id"].as_str()).collect();
             let held: Vec<String> = conn
                 .prepare(
-                    "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND status!='forgotten'",
+                    "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user=? AND status!='forgotten'",
                 )?
-                .query_map([node, key], |row| row.get(0))?
+                .query_map([node, key, user], |row| row.get(0))?
                 .collect::<Result<_, _>>()?;
             for id in held.iter().filter(|id| !kept.contains(&id.as_str())) {
                 conn.execute(

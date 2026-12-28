@@ -25,8 +25,8 @@ Existing repository ledgers remain read-only until an explicit cold cutover with
 ## What a repository's notes keep and show
 
 Notes belong to the repository and outlive the conversation that taught them.
-They can be removed one by one, replaced ones included, or all together. In a
-ledger that several users of a Node share, each sees and removes their own; a
+They can be forgotten one by one, replaced ones included, or all together. In a
+ledger that several users of a Node share, each sees and forgets their own; a
 note whose conversation is gone is shown only when the Gateway holds it as
 that user's.
 
@@ -49,11 +49,16 @@ offline or older it shows the Gateway's copy and changes nothing.
 A Node restored from a backup holds less than the Gateway mirrored, and its
 conversations get no notes until the user chooses where to start, on that page:
 
-- From the Node's copy: notes learned after the backup are lost. Notes removed
-  one by one stay removed; notes removed all at once after the backup return.
+- From the Node's copy: notes learned after the backup are lost. Notes
+  forgotten one by one stay forgotten; notes forgotten all at once after the
+  backup return.
 - From the Gateway's copy: the Gateway's notes replace the Node's. Restored
   notes lose the link to the messages they were learned from. Notes from pots,
   which the Gateway never holds, stay as the Node has them.
+
+While other people also have notes in the ledger, only the Gateway's copy is
+offered and the Node's is refused (`workspace_shared`): nobody's notes are
+removed by someone else starting it again.
 
 ## Activation status and large histories
 

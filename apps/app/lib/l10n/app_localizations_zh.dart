@@ -2218,6 +2218,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '還原的筆記會失去與原始訊息的連結；Node 上有而 Gateway 已經沒有的內容也會遺失。';
 
   @override
+  String get projectNotesShared => '其他人在這個儲存庫也有筆記。';
+
+  @override
   String get projectNotesStart => '開始';
 
   @override

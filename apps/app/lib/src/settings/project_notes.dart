@@ -215,6 +215,8 @@ class _ProjectNotesPageState extends ConsumerState<ProjectNotesPage> {
       skipped[reason] = (skipped[reason] ?? 0) + 1;
     }
     final changeable = state == 'active';
+    // Then only the Gateway's copy keeps everyone's notes.
+    final shared = data['shared'] == true;
     final notice = switch (state) {
       'rolled_back' => l10n.projectNotesRolledBack,
       'node_offline' => l10n.projectNotesGatewayCopy,
@@ -257,11 +259,12 @@ class _ProjectNotesPageState extends ConsumerState<ProjectNotesPage> {
         const SizedBox(height: PircSpacing.stackLg),
         GroupedList(
           children: [
-            restore(
-              'node',
-              l10n.projectNotesFromNode,
-              l10n.projectNotesFromNodeLoses,
-            ),
+            if (!shared)
+              restore(
+                'node',
+                l10n.projectNotesFromNode,
+                l10n.projectNotesFromNodeLoses,
+              ),
             restore(
               'gateway',
               l10n.projectNotesFromGateway,
@@ -269,6 +272,7 @@ class _ProjectNotesPageState extends ConsumerState<ProjectNotesPage> {
             ),
           ],
         ),
+        if (shared) GroupNote(l10n.projectNotesShared),
       ],
       const SizedBox(height: PircSpacing.stackLg),
       GroupedList(

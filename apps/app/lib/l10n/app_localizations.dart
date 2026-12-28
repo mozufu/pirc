@@ -4076,6 +4076,12 @@ abstract class AppLocalizations {
   /// **'The link from each restored note to the messages it was learned from is lost, and so is anything on the Node that the Gateway no longer has.'**
   String get projectNotesFromGatewayLoses;
 
+  /// No description provided for @projectNotesShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people also have notes in this repository.'**
+  String get projectNotesShared;
+
   /// No description provided for @projectNotesStart.
   ///
   /// In en, this message translates to:

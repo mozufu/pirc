@@ -9,8 +9,12 @@ Future<FakeGateway> _open(
   String state = 'active',
   String location = projectLocation,
   bool offered = true,
+  bool shared = false,
 }) async {
-  final gateway = ProjectNotesFixture(state: state).install(offered: offered);
+  final gateway = ProjectNotesFixture(
+    state: state,
+    shared: shared,
+  ).install(offered: offered);
   await pumpApp(tester, gateway: gateway, location: location);
   return gateway;
 }
@@ -66,6 +70,21 @@ void main() {
       expect(_body(gateway, 'restore'), {'from': from});
     });
   }
+
+  appTest('a shared repository starts only from the Gateway copy', (
+    tester,
+  ) async {
+    await _open(tester, state: 'rolled_back', shared: true);
+    expect(find.byKey(const ValueKey('project-notes-from-node')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('project-notes-from-gateway')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Other people also have notes in this repository.'),
+      findsOneWidget,
+    );
+  });
 
   appTest('with the Node offline the notes are only read', (tester) async {
     await _open(tester, state: 'node_offline');

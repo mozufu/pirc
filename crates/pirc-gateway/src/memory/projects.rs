@@ -126,12 +126,18 @@ async fn view(
         json!({ "action": "view", "cursor": cursor }),
     )
     .await;
+    // Says only that the ledger is shared, never with whom.
+    let shared = records::shared(&app, &identity.user, &node, &key)?;
     match asked {
-        Ok(page) => Ok(ok(page)),
+        Ok(mut page) => {
+            page["shared"] = json!(shared);
+            Ok(ok(page))
+        }
         Err(error) if matches!(error.code, "node_offline" | "node_update_required") => {
             let notes = records::project_notes(&app, &identity.user, &node, &key)?;
             Ok(ok(json!({
                 "state": error.code,
+                "shared": shared,
                 "total": notes.len(),
                 "notes": notes,
                 "cursor": null,
@@ -193,13 +199,21 @@ async fn restore(
         "gateway" => false,
         _ => return Err(ApiError::invalid_input().into()),
     };
+    // Refused before the Node changes anything: what its copy holds is not
+    // known yet, so any note of another person counts.
+    if from_node
+        && records::has_project(&app, &identity.user, &node, &key)?
+        && records::shared(&app, &identity.user, &node, &key)?
+    {
+        return Err(records::shared_ledger().into());
+    }
     let (forgotten, held) = records::for_restore(&app, &node, &key)?;
     let mut payload = json!({ "action": "restore", "from": from, "forgotten": forgotten });
     if !from_node {
         payload["records"] = json!(held);
     }
     let answer = ask(&app, &identity.user, &node, &key, payload).await?;
-    records::restored(&app, &node, &key, from_node, &answer)?;
+    records::restored(&app, &identity.user, &node, &key, from_node, &answer)?;
     app.memory_changed(&identity.user);
     Ok(ok(json!({ "done": true })))
 }
@@ -213,4 +227,57 @@ fn field(body: &Body, name: &str) -> ApiResult<String> {
         _ => None,
     }
     .ok_or_else(ApiError::invalid_input)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::response::IntoResponse;
+
+    use super::*;
+
+    /// The refusal does not wait for the Node, which would change its ledger.
+    #[tokio::test]
+    async fn a_shared_ledger_is_not_started_from_the_nodes_copy() {
+        const KEY: &str = "0123456789abcdef";
+        let (app, _dir) = crate::memory::tests::app();
+        for (id, owner) in [("a", "me@example.com"), ("b", "other@example.com")] {
+            app.db
+                .lock()
+                .execute(
+                    "INSERT INTO memory_records (node_id,ledger_key,id,content,relevance,recorded_at,source_ids_json,owner_user,status) VALUES ('n1',?,?,'note','high','','[]',?,'active')",
+                    [KEY, id, owner],
+                )
+                .unwrap();
+        }
+        for user in ["me@example.com", "other@example.com"] {
+            let answer = async |from: &str| {
+                restore(
+                    State(app.clone()),
+                    Extension(Identity {
+                        user: user.into(),
+                        device_id: None,
+                        management_authorized: false,
+                    }),
+                    Path(("n1".into(), KEY.into())),
+                    ReqBody(Body::Json(json!({ "from": from }))),
+                )
+                .await
+                .map_err(IntoResponse::into_response)
+                .unwrap_err()
+            };
+            let refused = answer("node").await;
+            assert_eq!(refused.status(), 409);
+            let body = axum::body::to_bytes(refused.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["error"]["code"], "workspace_shared", "{body}");
+            // The Gateway's copy keeps everyone's, so only the Node is missed.
+            let body = axum::body::to_bytes(answer("gateway").await.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["error"]["code"], "node_offline", "{body}");
+        }
+    }
 }

@@ -686,6 +686,7 @@
   "projectNotesFromNodeLoses": "備份之後學到的筆記會遺失。逐則忘記的筆記維持忘記。備份之後一次全部忘記的筆記會回來。",
   "projectNotesFromGateway": "從 Gateway 的副本開始",
   "projectNotesFromGatewayLoses": "還原的筆記會失去與原始訊息的連結；Node 上有而 Gateway 已經沒有的內容也會遺失。",
+  "projectNotesShared": "其他人在這個儲存庫也有筆記。",
   "projectNotesStart": "開始",
   "projectNotesReplaced": "已被較新的筆記取代",
   "projectNotesRemoveAll": "忘記全部筆記",

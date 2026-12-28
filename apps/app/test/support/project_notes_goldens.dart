@@ -7,6 +7,47 @@ import 'fonts.dart';
 import 'harness.dart';
 import 'project_notes_fixtures.dart';
 
+/// A ledger shared with others, after a restore: one image a language.
+void projectNotesSharedGolden(
+  String language,
+  double width,
+  ThemeMode mode, {
+  String? textFont,
+}) {
+  final chinese = language.startsWith('zh');
+  final name = 'project_notes_shared${chinese ? '_zh' : ''}';
+  appTest('$name ${width.toInt()} ${mode.name}', (tester) async {
+    await tester.runAsync(
+      () => textFont == null
+          ? loadGoldenFonts()
+          : loadGoldenFonts(textFont: textFont),
+    );
+    final container = await pumpApp(
+      tester,
+      gateway: ProjectNotesFixture(
+        state: 'rolled_back',
+        shared: true,
+      ).install(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          if (chinese) PrefKeys.language: language,
+        },
+      ),
+      width: width,
+      height: 900,
+      location: projectLocation,
+      reduceMotion: true,
+    );
+    container.read(themeModeProvider.notifier).select(mode);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/${name}_${width.toInt()}_${mode.name}.png'),
+    );
+  }, tags: ['golden']);
+}
+
 /// A phone and a wide window.
 const _sizes = [(375.0, 900.0), (1300.0, 900.0)];
 

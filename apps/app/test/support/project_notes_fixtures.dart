@@ -5,9 +5,12 @@ const projectLocation = '/settings/memory/n1/0123456789abcdef?name=pirc';
 
 /// A Gateway with one repository's notes, in [state].
 class ProjectNotesFixture {
-  ProjectNotesFixture({this.state = 'active'});
+  ProjectNotesFixture({this.state = 'active', this.shared = false});
 
   String state;
+
+  /// Whether other people have notes in the repository too.
+  bool shared;
 
   FakeGateway install({bool offered = true}) {
     final gateway = FakeGateway(
@@ -32,6 +35,7 @@ class ProjectNotesFixture {
     };
     gateway.json['GET $projectPath'] = (_) => {
       'state': state,
+      'shared': shared,
       'total': 2,
       'omitted': state == 'active' ? 12 : 0,
       'cursor': null,

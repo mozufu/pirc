@@ -778,6 +778,7 @@ fn a_restored_ledger_is_taken_from_the_node_or_held_as_it_is() {
     // From the Gateway's copy nothing here changes but where the ledger ends.
     restored(
         &app,
+        ME,
         "n1",
         KEY,
         false,
@@ -793,7 +794,7 @@ fn a_restored_ledger_is_taken_from_the_node_or_held_as_it_is() {
     );
     let mut kept = old.clone();
     kept["superseded"] = json!(true);
-    restored(&app, "n1", KEY, true, &answer(json!([kept]), json!([]))).unwrap();
+    restored(&app, ME, "n1", KEY, true, &answer(json!([kept]), json!([]))).unwrap();
     let mut left = all(&app);
     left.sort();
     assert_eq!(
@@ -803,6 +804,44 @@ fn a_restored_ledger_is_taken_from_the_node_or_held_as_it_is() {
             "Old:superseded:me@example.com".to_owned(),
         ]
     );
+}
+
+#[test]
+fn starting_a_shared_ledger_again_keeps_everyones_notes() {
+    let (app, _dir) = setup();
+    let mut feed = Feeder {
+        app: &app,
+        key: KEY,
+        offset: 0,
+    };
+    let mine = item("Mine", json!({}));
+    let theirs = item("Theirs", json!({"sessionId": "s3"}));
+    feed.feed(json!([{ "type": "recorded", "items": [mine, theirs] }]));
+    assert!(shared(&app, ME, "n1", KEY).unwrap());
+    assert!(shared(&app, OTHER, "n1", KEY).unwrap());
+    let mut before = all(&app);
+    before.sort();
+    let answer = json!({"bytes": 77, "digest": "0".repeat(64), "notes": [], "unplaced": []});
+    // From the Node's copy, which lacks both: refused, and nothing changes.
+    let refused = restored(&app, ME, "n1", KEY, true, &answer).unwrap_err();
+    assert_eq!((refused.status, refused.code), (409, "workspace_shared"));
+    assert_ne!(watermarks(&app, "n1")[KEY], 77);
+    // From the Gateway's copy the Node gets everyone's, and all are kept here.
+    assert_eq!(for_restore(&app, "n1", KEY).unwrap().1.len(), 2);
+    restored(&app, ME, "n1", KEY, false, &answer).unwrap();
+    let mut after = all(&app);
+    after.sort();
+    assert_eq!(after, before);
+    assert_eq!(watermarks(&app, "n1")[KEY], 77);
+    // Once the other person has forgotten theirs, the ledger is the user's.
+    app.db
+        .lock()
+        .execute(
+            "UPDATE memory_records SET content='', status='forgotten' WHERE id=?",
+            [hash_id("Theirs")],
+        )
+        .unwrap();
+    assert!(!shared(&app, ME, "n1", KEY).unwrap());
 }
 
 #[test]
