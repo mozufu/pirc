@@ -45,6 +45,38 @@ void main() {
     await disposeApp(tester);
   }, tags: ['golden']);
 
+  testWidgets('pot deleted source zh 375 light', (tester) async {
+    await tester.runAsync(() => loadGoldenFonts(textFont: cjkGoldenFont));
+    const locale = Locale('zh', 'TW');
+    tester.platformDispatcher.localesTestValue = const [locale];
+    tester.platformDispatcher.localeTestValue = locale;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    final fixture = PotProfileFixture();
+    fixture.pot = {
+      ...fixture.pot,
+      'permissions': {
+        ...fixture.pot['permissions']! as Map<String, Object?>,
+        'observe': [
+          {'kind': 'session', 'ref': 's-gone', 'lead': false},
+        ],
+      },
+    };
+    await pumpApp(
+      tester,
+      gateway: fixture.install(),
+      width: 375,
+      height: goldenHeight(375),
+      location: '/chat?open=settings:p-butler&section=reach',
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      reduceMotion: true,
+    );
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/pot_deleted_source_zh_375_light.png'),
+    );
+    await disposeApp(tester);
+  }, tags: ['golden']);
+
   testWidgets('chat cleanup zh 375 light', (tester) async {
     await tester.runAsync(() => loadGoldenFonts(textFont: cjkGoldenFont));
     const locale = Locale('zh', 'TW');

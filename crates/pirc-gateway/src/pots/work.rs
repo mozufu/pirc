@@ -165,7 +165,10 @@ pub(super) fn check_instruction(text: &str) -> ApiResult<&str> {
 /// Works of the pot that are running or just started.
 fn running(app: &App, conn: &Connection, pot_id: &str) -> ApiResult<u32> {
     let works: Vec<(String, i64)> = conn
-        .prepare("SELECT session_id, created_at FROM pot_works WHERE pot_id=?1 AND state='open'")?
+        .prepare(
+            "SELECT session_id, created_at FROM pot_works WHERE pot_id=?1 AND state='open'
+               AND session_id NOT IN (SELECT session_id FROM session_deletions)",
+        )?
         .query_map([pot_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let now = now_ms();

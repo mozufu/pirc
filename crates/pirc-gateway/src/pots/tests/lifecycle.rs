@@ -452,3 +452,41 @@ fn the_sheet_names_the_consents_that_end() {
         .collect();
     assert_eq!(targets, ["example.net", "example.org"]);
 }
+
+#[test]
+fn a_work_whose_conversation_was_deleted_is_not_handed_over() {
+    let w = world();
+    let conn = w.db.lock();
+    let works = |conn: &Connection| -> Vec<String> {
+        handover::held(conn, "alice", &w.a)
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.kind == handover::ItemKind::Work)
+            .map(|item| item.r#ref)
+            .collect()
+    };
+    let session: String = conn
+        .query_row(
+            "SELECT session_id FROM pot_works WHERE id='w-here'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(works(&conn), ["w-here", "w-else"]);
+    for status in ["deleting", "deleted"] {
+        conn.execute(
+            "INSERT OR REPLACE INTO session_deletions(session_id,owner_user,status,created_at)
+             VALUES(?1,'alice',?2,0)",
+            params![session, status],
+        )
+        .unwrap();
+        assert_eq!(works(&conn), ["w-else"], "{status}");
+    }
+    assert_eq!(works(&conn), ["w-else"]);
+    let plan = Plan {
+        mode: Mode::Delete,
+        targets: retire::to_nobody(&conn, "alice", &w.a),
+    };
+    let preview = retire::preview(&conn, "alice", &w.a, &plan).unwrap();
+    assert!(!preview.to_string().contains("w-here"), "{preview}");
+}

@@ -134,7 +134,10 @@ pub fn held(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Vec<Held>
     )?;
     add(
         ItemKind::Work,
-        "SELECT id, title FROM pot_works WHERE pot_id=?1 AND state='open' ORDER BY created_at",
+        // A work whose conversation was deleted is gone.
+        "SELECT id, title FROM pot_works WHERE pot_id=?1 AND state='open'
+           AND session_id NOT IN (SELECT session_id FROM session_deletions)
+         ORDER BY created_at",
     )?;
     add(
         ItemKind::GroupHost,
@@ -824,7 +827,8 @@ fn move_item(conn: &Connection, owner: &str, from: &Pot, item: &Item, to: &To) -
         )?,
         (ItemKind::Work, To::Pot { pot_id }) => {
             let moved = conn.execute(
-                "UPDATE pot_works SET pot_id=?2, updated_at=?4 WHERE id=?1 AND pot_id=?3 AND state='open'",
+                "UPDATE pot_works SET pot_id=?2, updated_at=?4 WHERE id=?1 AND pot_id=?3 AND state='open'
+                   AND session_id NOT IN (SELECT session_id FROM session_deletions)",
                 params![item.r#ref, pot_id, from.id, now_ms()],
             )?;
             // The event the work was opened for stays claimed, by its receiver.
@@ -836,7 +840,8 @@ fn move_item(conn: &Connection, owner: &str, from: &Pot, item: &Item, to: &To) -
         }
         (ItemKind::Work, To::User) => {
             let open: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pot_works WHERE id=?1 AND pot_id=?2 AND state='open')",
+                "SELECT EXISTS(SELECT 1 FROM pot_works WHERE id=?1 AND pot_id=?2 AND state='open'
+                   AND session_id NOT IN (SELECT session_id FROM session_deletions))",
                 params![item.r#ref, from.id],
                 |r| r.get(0),
             )?;

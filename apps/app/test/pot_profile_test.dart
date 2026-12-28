@@ -129,6 +129,20 @@ Map<String, Object?> _permissionsJson({
   'budgetTokensDay': 2000000,
 };
 
+/// Butler observes a conversation that has been deleted.
+PotProfileFixture _withDeletedSource() {
+  final fixture = PotProfileFixture();
+  fixture.pot = {
+    ...fixture.pot,
+    'permissions': _permissionsJson(
+      extraObserve: [
+        {'kind': 'session', 'ref': 's-gone', 'lead': false},
+      ],
+    ),
+  };
+  return fixture;
+}
+
 void main() {
   group('the profile', () {
     appTest('shows the header, the actions, the responsibilities, what it '
@@ -1555,6 +1569,19 @@ void main() {
       });
     });
 
+    appTest('an observed conversation that was deleted is named as deleted', (
+      tester,
+    ) async {
+      final fixture = _withDeletedSource();
+      await _pump(tester, fixture, location: '$_settings&section=reach');
+      final row = find.byKey(const ValueKey('scope-session-s-gone'));
+      expect(
+        find.descendant(of: row, matching: find.text('Deleted')),
+        findsOne,
+      );
+      expect(find.textContaining('s-gone'), findsNothing);
+    });
+
     appTest('section=reach opens the settings at step ③', (tester) async {
       await _pump(
         tester,
@@ -1960,6 +1987,29 @@ void main() {
   }
 
   group('golden images', () {
+    for (final width in [375.0, 1300.0]) {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        final name = '${width.toInt()}_${mode.name}';
+        testWidgets('pot deleted source $name', (tester) async {
+          await tester.runAsync(loadGoldenFonts);
+          final (_, container) = await _pump(
+            tester,
+            _withDeletedSource(),
+            location: '$_settings&section=reach',
+            width: width,
+            height: goldenHeight(width),
+          );
+          container.read(themeModeProvider.notifier).select(mode);
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile('goldens/pot_deleted_source_$name.png'),
+          );
+          await disposeApp(tester);
+        }, tags: ['golden']);
+      }
+    }
+
     for (final name in ['pot_settings', 'pot_pause']) {
       for (final width in goldenWidths) {
         for (final mode in [ThemeMode.light, ThemeMode.dark]) {

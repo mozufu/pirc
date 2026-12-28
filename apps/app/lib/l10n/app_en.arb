@@ -1875,6 +1875,7 @@
   "potObserveWorkspace": "Project",
   "potObserveProject": "Chat project",
   "potObserveSession": "Work",
+  "potSourceDeleted": "Deleted",
   "potObserveWorkspaces": "Projects",
   "potObserveProjects": "Chat projects",
   "potObserveSessions": "Works",

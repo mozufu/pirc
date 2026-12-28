@@ -471,6 +471,22 @@ impl PotInput {
     }
 }
 
+/// Whether a conversation or folder was deleted.
+pub(super) fn gone(conn: &Connection, kind: ScopeKind, id: &str) -> ApiResult<bool> {
+    let sql = match kind {
+        ScopeKind::Session => {
+            "SELECT NOT EXISTS(SELECT 1 FROM sessions WHERE id=?1)
+                 OR EXISTS(SELECT 1 FROM session_deletions WHERE session_id=?1)"
+        }
+        ScopeKind::Workspace | ScopeKind::Project => {
+            "SELECT NOT EXISTS(SELECT 1 FROM workspaces WHERE id=?1)
+                 OR EXISTS(SELECT 1 FROM workspace_deletions WHERE workspace_id=?1)"
+        }
+        ScopeKind::Calendar | ScopeKind::Schedules => return Ok(false),
+    };
+    Ok(conn.query_row(sql, [id], |r| r.get(0))?)
+}
+
 /// Peers must be the owner's other pots; locations known workspaces (the API
 /// also checks the owner can see them).
 fn validate_references(
@@ -499,7 +515,13 @@ fn validate_references(
             [&location.workspace_id],
             |r| r.get(0),
         )?;
-        if !owned {
+        // One the pot already has and that was deleted since may stay.
+        let kept: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pot_work_locations WHERE pot_id=?1 AND workspace_id=?2)",
+            params![pot_id, location.workspace_id],
+            |r| r.get(0),
+        )?;
+        if !owned && !kept {
             return Err(invalid("Work locations must be your workspaces"));
         }
     }

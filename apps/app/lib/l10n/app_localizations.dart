@@ -5966,6 +5966,12 @@ abstract class AppLocalizations {
   /// **'Work'**
   String get potObserveSession;
 
+  /// No description provided for @potSourceDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get potSourceDeleted;
+
   /// No description provided for @potObserveWorkspaces.
   ///
   /// In en, this message translates to:

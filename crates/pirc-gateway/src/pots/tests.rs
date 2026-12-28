@@ -1269,6 +1269,60 @@ mod http {
         );
     }
 
+    /// What a pot observed or worked in and that was deleted since does not
+    /// block saving its other settings.
+    #[tokio::test]
+    async fn a_deleted_source_does_not_block_saving_the_pot() {
+        use crate::db::Store;
+        let (app, _dir) = app();
+        let pot = create_pot(&app).await;
+        let session = app
+            .db
+            .lock()
+            .create_session("node:repo", "node://node/gone", "node", "gone", "alice")
+            .unwrap()
+            .id;
+        let path = format!("/api/pots/{pot}");
+        let save = async |edit: &dyn Fn(&mut Value)| {
+            let (_, read) = call(&app, "GET", &path, Some("alice"), None, None).await;
+            let mut permissions = read["pot"]["permissions"].clone();
+            edit(&mut permissions);
+            let body = json!({ "revision": read["pot"]["revision"], "permissions": permissions,
+                "confirmCombination": true });
+            call(&app, "PATCH", &path, Some("alice"), None, Some(body)).await
+        };
+        let observed = json!([{ "kind": "session", "ref": session }]);
+        let (status, saved) = save(&|p| {
+            p["observe"] = observed.clone();
+        })
+        .await;
+        assert_eq!(status, 200, "{saved}");
+        {
+            let conn = app.db.lock();
+            conn.begin_session_deletion(&session, "alice").unwrap();
+            conn.finish_session_deletion(&session).unwrap();
+        }
+        let (status, saved) = save(&|p| p["maxConcurrentWorks"] = json!(3)).await;
+        assert_eq!(status, 200, "{saved}");
+        // The same for the folder it works in.
+        app.db
+            .lock()
+            .execute(
+                "INSERT INTO workspace_deletions(workspace_id,owner_user,status,created_at)
+                 VALUES('node:repo','alice','deleted',0)",
+                [],
+            )
+            .unwrap();
+        let (status, saved) = save(&|p| p["maxConcurrentWorks"] = json!(2)).await;
+        assert_eq!(status, 200, "{saved}");
+        // A conversation the pot did not have is still refused.
+        let (status, refused) = save(&|p| {
+            p["observe"] = json!([{ "kind": "session", "ref": "nothing" }]);
+        })
+        .await;
+        assert_eq!(status, 400, "{refused}");
+    }
+
     #[tokio::test]
     async fn observation_notifications_are_listed_and_read_over_http() {
         let (app, _dir) = app();

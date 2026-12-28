@@ -3396,6 +3396,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potObserveSession => 'Work';
 
   @override
+  String get potSourceDeleted => 'Deleted';
+
+  @override
   String get potObserveWorkspaces => 'Projects';
 
   @override

@@ -1658,11 +1658,18 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
       return null;
     }
 
+    // Once the lists are read, one they do not hold was deleted.
+    final noSession = ref.watch(sessionsProvider).hasValue
+        ? l10n.potSourceDeleted
+        : null;
+    final noWorkspace = ref.watch(workspacesProvider).hasValue
+        ? l10n.potSourceDeleted
+        : null;
     String sessionName(String id) {
       for (final s in sessions) {
         if (s.id == id) return sessionTitle(l10n, s.name);
       }
-      return id;
+      return noSession ?? id;
     }
 
     return GroupedList(
@@ -1675,7 +1682,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
               key: ValueKey('scope-${scope.kind}-${scope.ref}'),
               title: scope.kind == 'session'
                   ? sessionName(scope.ref)
-                  : _workspaceName(workspaces, scope.ref),
+                  : _workspaceName(workspaces, scope.ref, noWorkspace),
               subtitle: [
                 switch (scope.kind) {
                   'project' => l10n.potObserveProject,
@@ -1858,6 +1865,9 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
       return null;
     }
 
+    final gone = ref.watch(workspacesProvider).hasValue
+        ? l10n.potSourceDeleted
+        : null;
     final count = _draft.maxConcurrentWorks;
     // A Gateway that cannot save a pot without limits keeps one of them on.
     final mayBeNone = ref.watch(potNoLimitsEnabledProvider);
@@ -1874,7 +1884,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
           for (final (i, location) in _draft.workLocations.indexed)
             GroupedRow(
               key: ValueKey('location-row-${location.workspaceId}'),
-              title: _workspaceName(workspaces, location.workspaceId),
+              title: _workspaceName(workspaces, location.workspaceId, gone),
               subtitle: host(location.workspaceId),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1907,7 +1917,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                   ),
                   IconButton(
                     tooltip: l10n.potRemoveNamed(
-                      _workspaceName(workspaces, location.workspaceId),
+                      _workspaceName(workspaces, location.workspaceId, gone),
                     ),
                     icon: Icon(
                       LucideIcons.x,
@@ -2040,11 +2050,15 @@ Future<bool> showNoLimitsSheet(BuildContext context, String name) {
   );
 }
 
-String _workspaceName(List<WorkspaceInfo> workspaces, String id) {
+String _workspaceName(
+  List<WorkspaceInfo> workspaces,
+  String id, [
+  String? gone,
+]) {
   for (final w in workspaces) {
     if (w.id == id) return w.displayName;
   }
-  return id;
+  return gone ?? id;
 }
 
 /// The other pots as chips, for DMs to or from "selected".

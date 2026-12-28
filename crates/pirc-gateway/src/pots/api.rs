@@ -98,7 +98,29 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Models must be ones the Gateway serves; locations workspaces the owner sees.
-fn check(app: &AppState, identity: &Identity, input: &PotInput) -> ApiResult<()> {
+/// A source or location of `stored` that was deleted since is not checked again,
+/// so it does not block saving the rest.
+fn check(
+    app: &AppState,
+    identity: &Identity,
+    input: &PotInput,
+    stored: Option<&PotInput>,
+) -> ApiResult<()> {
+    let deleted = |kind: ScopeKind, id: &str| -> ApiResult<bool> {
+        let had = stored.is_some_and(|stored| {
+            let permissions = &stored.permissions;
+            permissions
+                .observe
+                .iter()
+                .any(|s| s.kind == kind && s.r#ref == id)
+                || (kind == ScopeKind::Workspace
+                    && permissions
+                        .work_locations
+                        .iter()
+                        .any(|l| l.workspace_id == id))
+        });
+        Ok(had && super::store::gone(&app.db.lock(), kind, id)?)
+    };
     let config = app.backends.merged();
     let served = |provider: &str, model: &str| {
         config
@@ -123,9 +145,14 @@ fn check(app: &AppState, identity: &Identity, input: &PotInput) -> ApiResult<()>
         }
     }
     for location in &input.permissions.work_locations {
-        crate::routes::require_workspace_visible(app, identity, &location.workspace_id)?;
+        if !deleted(ScopeKind::Workspace, &location.workspace_id)? {
+            crate::routes::require_workspace_visible(app, identity, &location.workspace_id)?;
+        }
     }
     for scope in &input.permissions.observe {
+        if deleted(scope.kind, &scope.r#ref)? {
+            continue;
+        }
         match scope.kind {
             ScopeKind::Workspace | ScopeKind::Project if !scope.r#ref.is_empty() => {
                 app.db.lock().get_workspace(&scope.r#ref)?;
@@ -270,7 +297,7 @@ async fn create(
     let confirm_no_limits =
         take_confirmation(&mut body, "confirmNoLimits")? && writes_no_limits(Some(&body));
     let input: PotInput = serde_json::from_value(body).map_err(|_| ApiError::invalid_input())?;
-    check(&app, &identity, &input)?;
+    check(&app, &identity, &input, None)?;
     // Step 5: all three legs and unattended action need the user's
     // confirmation; the store checks it after its own refusals and stores
     // it with the revision the create made.
@@ -322,7 +349,8 @@ async fn update(
     patch.confirm_no_limits &= writes_no_limits(body.json());
     // Check against the current pot without holding the lock (the visibility
     // check takes it); the store's revision check covers a change in between.
-    let mut next = store::read(&app.db.lock(), &identity.user, &id)?.input;
+    let stored = store::read(&app.db.lock(), &identity.user, &id)?.input;
+    let mut next = stored.clone();
     let kept_before = next.trust.keep_browser_logins;
     if let Some(models) = &patch.models {
         next.models = models.clone();
@@ -330,7 +358,7 @@ async fn update(
     if let Some(permissions) = &patch.permissions {
         next.permissions = permissions.clone();
     }
-    check(&app, &identity, &next)?;
+    check(&app, &identity, &next, Some(&stored))?;
     // Step 5: a save of the sections the combination comes from needs the
     // user's confirmation when the result holds all three legs and acts
     // unattended. The store checks it after its own refusals (a stale

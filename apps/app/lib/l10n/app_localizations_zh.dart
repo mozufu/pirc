@@ -3227,6 +3227,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potObserveSession => '工作';
 
   @override
+  String get potSourceDeleted => '已刪除';
+
+  @override
   String get potObserveWorkspaces => '專案';
 
   @override
