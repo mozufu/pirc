@@ -793,6 +793,10 @@ class HandoverFixture extends PotProfileFixture {
   /// Answers the next retire with this refusal.
   ApiResponse? retireRefusal;
 
+  /// Whether Mobile team has another member who could host it, so that the
+  /// preview blocks leaving it without a host (`retire.rs`).
+  bool groupNeedsHost = false;
+
   static const _names = {'p-research': 'Researcher', 'p-tester': 'Tester'};
 
   /// An item's fit at a receiver, as `handover.rs` decides it for these
@@ -837,7 +841,19 @@ class HandoverFixture extends PotProfileFixture {
         (target as Map).cast<String, Object?>(),
     ];
     final mode = body['mode'];
+    final hostKept = targets.any(
+      (t) => t['kind'] == 'group_host' && (t['to']! as Map)['kind'] == 'pot',
+    );
     return {
+      'blocked': [
+        if (groupNeedsHost && !hostKept)
+          {
+            'kind': 'group_host',
+            'ref': 't-mobile',
+            'label': 'Mobile team',
+            'reason': 'Choose a new host for the group first',
+          },
+      ],
       'mode': mode,
       'revision': pot['revision'],
       'items': [

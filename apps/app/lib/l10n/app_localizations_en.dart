@@ -4499,6 +4499,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get retireGiveAll => 'Give everything to…';
 
   @override
+  String get retireBlocked =>
+      'These can\'t be handed over yet. Pick another receiver, or end them:';
+
+  @override
+  String retireBlockedItem(String item, String reason) {
+    return '$item: $reason';
+  }
+
+  @override
   String get retireStops => 'Will stop';
 
   @override

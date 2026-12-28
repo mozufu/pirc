@@ -1,7 +1,9 @@
 //! Archive and delete (plans/pots.md, Handover, pause, archive, delete).
 //!
 //! First each item the pot holds gets a target (another pot, the user, or
-//! none) and the preview shows what moves, what stops and what is kept; then,
+//! none) and the preview shows what moves, what stops and what is kept. What a
+//! receiver cannot take is listed there and refuses the retirement until the
+//! user ends it or picks another, and a group gets a new host first. Then,
 //! in order: hand over, drop what has no target, fail the queued wakes, and
 //! archive, or delete the pot's session and the pot. Restoring an archived pot
 //! does not take handed-over items back.
@@ -92,6 +94,42 @@ fn check_targets(held: &[Held], targets: &[ItemTarget]) -> ApiResult<()> {
     Ok(())
 }
 
+/// Whether an item goes to nobody: it has no target, or the user is its
+/// target and only a work can go to the user.
+fn ends(item: &Held, target: &Target) -> bool {
+    match target {
+        Target::None => true,
+        Target::User => item.kind != ItemKind::Work,
+        Target::Pot { .. } => false,
+    }
+}
+
+/// Whether the group has a pot that could host it instead of `pot_id`.
+fn another_member(conn: &Connection, thread_id: &str, pot_id: &str) -> ApiResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM thread_members m JOIN pots p ON p.id=m.pot_id
+          WHERE m.thread_id=?1 AND m.pot_id<>?2 AND p.state<>'archived')",
+        params![thread_id, pot_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Why a group cannot lose its host with nobody taking over.
+const NEEDS_HOST: &str = "Choose a new host for the group first";
+
+/// The refusal of a retirement that would leave items behind.
+fn cannot_hand_over(items: &[(String, String)]) -> ApiError {
+    let lines: Vec<String> = items
+        .iter()
+        .map(|(label, reason)| format!("{label}: {reason}"))
+        .collect();
+    ApiError::new(
+        409,
+        "cannot_hand_over",
+        format!("Not everything can be handed over. {}", lines.join("; ")),
+    )
+}
+
 /// What happens to an item that goes nowhere.
 fn dropped(item: &Held, mode: Mode) -> &'static str {
     match (item.kind, mode) {
@@ -109,30 +147,38 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
     let held = handover::held(conn, owner, pot_id)?;
     check_targets(&held, &plan.targets)?;
     let mut items = Vec::new();
+    let mut blocked = Vec::new();
     let mut groups: BTreeMap<String, (To, Vec<ItemRef>)> = BTreeMap::new();
     for item in &held {
-        match target_of(&plan.targets, item) {
-            Target::None => items.push(json!({
-                "kind": item.kind, "ref": item.r#ref, "label": item.label,
-                "to": { "kind": "none" }, "fit": "stop", "reason": dropped(item, plan.mode),
-            })),
-            target => {
-                let to = match target {
-                    Target::Pot { pot_id } => To::Pot {
-                        pot_id: pot_id.clone(),
-                    },
-                    _ => To::User,
-                };
-                let key = serde_json::to_string(&to).expect("targets serialize");
-                groups
-                    .entry(key)
-                    .or_insert_with(|| (to, Vec::new()))
-                    .1
-                    .push(ItemRef {
-                        kind: item.kind,
-                        r#ref: item.r#ref.clone(),
-                    });
+        let target = target_of(&plan.targets, item);
+        if ends(item, target) {
+            let mut reason = dropped(item, plan.mode);
+            if item.kind == ItemKind::GroupHost && another_member(conn, &item.r#ref, pot_id)? {
+                reason = NEEDS_HOST;
+                blocked.push(json!({
+                    "kind": item.kind, "ref": item.r#ref, "label": item.label, "reason": reason,
+                }));
             }
+            items.push(json!({
+                "kind": item.kind, "ref": item.r#ref, "label": item.label,
+                "to": target, "fit": "stop", "reason": reason,
+            }));
+        } else {
+            let to = match target {
+                Target::Pot { pot_id } => To::Pot {
+                    pot_id: pot_id.clone(),
+                },
+                _ => To::User,
+            };
+            let key = serde_json::to_string(&to).expect("targets serialize");
+            groups
+                .entry(key)
+                .or_insert_with(|| (to, Vec::new()))
+                .1
+                .push(ItemRef {
+                    kind: item.kind,
+                    r#ref: item.r#ref.clone(),
+                });
         }
     }
     // Fits come from a handover proposal that is never saved.
@@ -150,6 +196,12 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
             ProposedBy::User,
         )?;
         for item in proposed.items {
+            if item.fit == handover::Fit::Stop {
+                blocked.push(json!({
+                    "kind": item.kind, "ref": item.r#ref, "label": item.label,
+                    "reason": item.reason,
+                }));
+            }
             items.push(json!({
                 "kind": item.kind, "ref": item.r#ref, "label": item.label,
                 "to": to, "fit": item.fit, "reason": item.reason,
@@ -177,7 +229,8 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
         }
     }
     Ok(
-        json!({ "mode": plan.mode, "revision": pot.revision, "items": items, "stops": stops, "kept": kept }),
+        json!({ "mode": plan.mode, "revision": pot.revision, "items": items, "stops": stops,
+            "kept": kept, "blocked": blocked }),
     )
 }
 
@@ -230,7 +283,15 @@ pub fn retire(
     let mut nowhere = Vec::new();
     for item in &held {
         match target_of(&input.targets, item) {
-            Target::None => nowhere.push(item.clone()),
+            target if ends(item, target) => {
+                if item.kind == ItemKind::GroupHost && another_member(&tx, &item.r#ref, pot_id)? {
+                    return Err(cannot_hand_over(&[(
+                        item.label.clone(),
+                        NEEDS_HOST.to_owned(),
+                    )]));
+                }
+                nowhere.push(item.clone());
+            }
             target => {
                 let to = match target {
                     Target::Pot { pot_id } => To::Pot {
@@ -265,6 +326,16 @@ pub fn retire(
             ProposedBy::User,
         )?;
         let (applied, kick) = handover::apply(&tx, owner, &proposed.id, proposed.revision)?;
+        // Nothing stays behind unseen: the whole retirement is undone.
+        let left: Vec<(String, String)> = applied
+            .items
+            .iter()
+            .filter(|item| item.fit == handover::Fit::Stop)
+            .map(|item| (item.label.clone(), item.reason.clone().unwrap_or_default()))
+            .collect();
+        if !left.is_empty() {
+            return Err(cannot_hand_over(&left));
+        }
         handovers.push(applied);
         woken.extend(kick);
     }

@@ -7796,6 +7796,18 @@ abstract class AppLocalizations {
   /// **'Give everything to…'**
   String get retireGiveAll;
 
+  /// No description provided for @retireBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'These can\'t be handed over yet. Pick another receiver, or end them:'**
+  String get retireBlocked;
+
+  /// No description provided for @retireBlockedItem.
+  ///
+  /// In en, this message translates to:
+  /// **'{item}: {reason}'**
+  String retireBlockedItem(String item, String reason);
+
   /// No description provided for @retireStops.
   ///
   /// In en, this message translates to:

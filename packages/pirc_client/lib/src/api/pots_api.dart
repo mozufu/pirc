@@ -1158,6 +1158,7 @@ class RetirePreview {
     this.items = const [],
     this.stops = const [],
     this.kept = const [],
+    this.blocked = const [],
   });
 
   factory RetirePreview.fromJson(Object? json) => RetirePreview(
@@ -1169,6 +1170,10 @@ class RetirePreview {
     ],
     stops: _strings(field(json, 'stops')),
     kept: _strings(field(json, 'kept')),
+    blocked: [
+      for (final item in array(field(json, 'blocked')) ?? const [])
+        RetireItem.fromJson(item),
+    ],
   );
 
   /// `archive` or `delete`.
@@ -1183,6 +1188,11 @@ class RetirePreview {
 
   /// What is kept, one sentence each.
   final List<String> kept;
+
+  /// What the Gateway will not leave behind: the retirement is refused until
+  /// each of these has a receiver that can take it, or ends. Empty from an
+  /// older Gateway.
+  final List<RetireItem> blocked;
 }
 
 /// The result of retiring a pot: the archived pot, or [deleted].

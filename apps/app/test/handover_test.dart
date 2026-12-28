@@ -780,6 +780,20 @@ void main() {
       }
     });
 
+    appTest('what cannot be left behind is listed and holds the button until '
+        'it has a receiver', (tester) async {
+      final fixture = HandoverFixture()..groupNeedsHost = true;
+      await _pump(tester, fixture, location: _retire);
+      expect(
+        _in('retire-blocked', find.textContaining('“Mobile team”: Choose a')),
+        findsOne,
+      );
+      expect(_enabled(tester, 'retire-confirm'), isFalse);
+      await _pick(tester, 't-mobile', 'p-tester');
+      expect(find.byKey(const ValueKey('retire-blocked')), findsNothing);
+      expect(_enabled(tester, 'retire-confirm'), isTrue);
+    });
+
     appTest('an archived pot can only be deleted', (tester) async {
       final fixture = HandoverFixture();
       fixture.pot = {...fixture.pot, 'state': 'archived'};

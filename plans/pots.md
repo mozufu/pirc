@@ -284,7 +284,11 @@ suspended; a suspended root waking nothing until the user resumes it.
   first decide a target for each handover item (other pot, user, or none), then show
   what will stop and what will be kept, then apply in this order: hand over, revoke
   permissions, stop the session, archive or delete. Restoring an archived pot does not
-  take back handed-over items automatically.
+  take back handed-over items automatically. What a receiver cannot take is listed and
+  refuses the retirement until the user ends it or picks another receiver; a group gets
+  a new host before its host goes; only a work can be given to the user, the rest given
+  to the user ends. The claim on an observed event moves with its work, and an archived
+  pot is not woken.
 - **Retention after delete**: activity rows and thread messages keep a snapshot of the
   pot's name and avatar until the activity retention period expires.
 

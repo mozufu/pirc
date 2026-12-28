@@ -171,6 +171,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
       return null;
     }
 
+    final blocked = current?.blocked ?? const <RetireItem>[];
     final children = <Widget>[];
     if (held == null) {
       children.add(
@@ -321,11 +322,33 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
                 ),
               ),
             ),
+            if (blocked.isNotEmpty)
+              narrow720(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: PircInlineNotice(
+                    key: const ValueKey('retire-blocked'),
+                    tone: PircInlineNoticeTone.warning,
+                    text: [
+                      l10n.retireBlocked,
+                      for (final entry in blocked)
+                        l10n.retireBlockedItem(
+                          l10n.handoverQuoted(entry.item.label),
+                          entry.reason ?? '',
+                        ),
+                    ].join('\n'),
+                  ),
+                ),
+              ),
             BottomActions(
               primary: FilledButton(
                 key: const ValueKey('retire-confirm'),
                 style: inkButtonStyle(context),
-                onPressed: _busy || plan == null || current == null
+                onPressed:
+                    _busy ||
+                        plan == null ||
+                        current == null ||
+                        blocked.isNotEmpty
                     ? null
                     : () => _retire(mode, plan, current, name),
                 child: _busy

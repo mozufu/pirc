@@ -1306,6 +1306,8 @@
   "retireItems": "可以交接 · {count}",
   "retireItemsNote": "點一項看細節。交接只轉移事情，不轉移權限。",
   "retireGiveAll": "全部交給…",
+  "retireBlocked": "這些項目還交不出去。請改選接手者，或讓它們結束：",
+  "retireBlockedItem": "{item}：{reason}",
   "retireStops": "會移除或失效",
   "retireKept": "保留",
   "retireArchiveButton": "交接並封存{name}",

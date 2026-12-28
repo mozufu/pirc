@@ -2708,6 +2708,18 @@
   },
   "retireItemsNote": "Tap an item for details. A handover moves items, not permissions.",
   "retireGiveAll": "Give everything to…",
+  "retireBlocked": "These can't be handed over yet. Pick another receiver, or end them:",
+  "retireBlockedItem": "{item}: {reason}",
+  "@retireBlockedItem": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "retireStops": "Will stop",
   "retireKept": "Kept",
   "retireArchiveButton": "Hand over and archive {name}",

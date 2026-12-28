@@ -3148,6 +3148,21 @@ mod runtime {
         let revision = crate::pots::store::read(&db.lock(), "alice", pot)
             .unwrap()
             .revision;
+        // A group the pot hosts gets a new host first.
+        let targets = db
+            .lock()
+            .prepare(
+                "SELECT t.id, m.pot_id FROM threads t JOIN thread_members m ON m.thread_id=t.id
+                 WHERE t.host_pot_id=?1 AND m.pot_id<>?1",
+            )
+            .unwrap()
+            .query_map([pot], |r| {
+                Ok(json!({ "kind": "group_host", "ref": r.get::<_, String>(0)?,
+                    "to": { "kind": "pot", "potId": r.get::<_, String>(1)? } }))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
         super::super::retire::retire(
             &mut db.lock(),
             "alice",
@@ -3155,7 +3170,7 @@ mod runtime {
             super::super::retire::Retire {
                 mode: super::super::retire::Mode::Delete,
                 revision,
-                targets: Vec::new(),
+                targets: serde_json::from_value(json!(targets)).unwrap(),
             },
         )
         .unwrap();
@@ -6821,7 +6836,10 @@ mod observe {
             observe::emit_session(&conn, &session, SessionCondition::RunFinished, "3", "UTC")
                 .unwrap();
         assert_eq!(woken, vec![("alice".to_owned(), lead.clone())]);
-        assert_eq!(runtime::claim_next(&conn, "alice", &lead, "UTC").unwrap(), None);
+        assert_eq!(
+            runtime::claim_next(&conn, "alice", &lead, "UTC").unwrap(),
+            None
+        );
         // Another owner's session in the same workspace reaches no pot of alice's.
         set_state(&mut conn, "alice", &lead, 2, PotState::Active).unwrap();
         let bobs = conn
@@ -9406,6 +9424,13 @@ mod retire {
                 .code,
             "revision_conflict"
         );
+        let mut chosen = targets(&w.b);
+        chosen.push(
+            serde_json::from_value(
+                json!({ "kind": "group_host", "ref": w.group, "to": { "kind": "pot", "potId": w.b } }),
+            )
+            .unwrap(),
+        );
         let done = retire::retire(
             &mut conn,
             "alice",
@@ -9413,7 +9438,7 @@ mod retire {
             Retire {
                 mode: Mode::Archive,
                 revision,
-                targets: targets(&w.b),
+                targets: chosen,
             },
         )
         .unwrap();
@@ -9435,7 +9460,7 @@ mod retire {
         assert_eq!(count(&conn, "SELECT count(*) FROM pot_reminders"), 0);
         assert_eq!(
             threads::get(&conn, "alice", &w.group).unwrap().host_pot_id,
-            None
+            Some(w.b.clone())
         );
         let failed: String = conn
             .query_row("SELECT state FROM pot_wakes WHERE pot_id=?1", [&w.a], |r| {
@@ -9477,7 +9502,9 @@ mod retire {
             Retire {
                 mode: Mode::Delete,
                 revision,
-                targets: vec![],
+                targets: serde_json::from_value(json!([{ "kind": "group_host", "ref": w.group,
+                    "to": { "kind": "pot", "potId": w.b } }]))
+                .unwrap(),
             },
         )
         .unwrap();

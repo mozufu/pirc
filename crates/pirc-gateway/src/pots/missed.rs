@@ -61,7 +61,10 @@ fn entries(content: &str, details: &str) -> Vec<Value> {
         return entries.clone();
     }
     // The closing advice is said once, under the list.
-    let text = content.split(" Call observe_read").next().unwrap_or(content);
+    let text = content
+        .split(" Call observe_read")
+        .next()
+        .unwrap_or(content);
     vec![json!({ "eventId": details["eventId"], "text": text })]
 }
 
@@ -76,7 +79,9 @@ fn write(conn: &Connection, wake_id: &str, details: &str, entries: &[Value]) -> 
     }
     content.push_str(&format!("\n{FOOTER}"));
     let mut details: Value = serde_json::from_str(details).unwrap_or_else(|_| json!({}));
-    details["eventId"] = entries.first().map_or(Value::Null, |e| e["eventId"].clone());
+    details["eventId"] = entries
+        .first()
+        .map_or(Value::Null, |e| e["eventId"].clone());
     details["events"] = json!(entries);
     conn.execute(
         "UPDATE pot_wakes SET content=?2,details_json=?3 WHERE id=?1",

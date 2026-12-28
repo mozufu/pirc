@@ -889,7 +889,20 @@ fn save_user_post(
         None,
         None,
     )?;
-    let woken = addressees(&thread, &Author::User, &mentions, all);
+    let mut woken = addressees(&thread, &Author::User, &mentions, all);
+    // An archived pot is not woken; the sender is told.
+    let mut refused = Vec::new();
+    for pot in std::mem::take(&mut woken) {
+        if super::store::read(conn, owner, &pot)?.state == super::store::PotState::Archived {
+            refused.push(Refused {
+                pot_id: pot,
+                code: "pot_archived".into(),
+                reason: "The pot is archived".into(),
+            });
+        } else {
+            woken.push(pot);
+        }
+    }
     // The host leads a group; otherwise the first addressee is the root's
     // initiating pot and its remaining budget caps the root.
     let initiator = thread
@@ -956,7 +969,7 @@ fn save_user_post(
     Ok(Posted {
         message,
         woken,
-        refused: Vec::new(),
+        refused,
     })
 }
 

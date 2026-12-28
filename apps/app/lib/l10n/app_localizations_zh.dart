@@ -4288,6 +4288,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get retireGiveAll => '全部交給…';
 
   @override
+  String get retireBlocked => '這些項目還交不出去。請改選接手者，或讓它們結束：';
+
+  @override
+  String retireBlockedItem(String item, String reason) {
+    return '$item：$reason';
+  }
+
+  @override
   String get retireStops => '會移除或失效';
 
   @override

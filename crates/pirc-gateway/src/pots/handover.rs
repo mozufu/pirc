@@ -733,8 +733,11 @@ pub fn propose_from(
 fn move_item(conn: &Connection, owner: &str, from: &Pot, item: &Item, to: &To) -> ApiResult<bool> {
     let changed = match (item.kind, to) {
         (ItemKind::Responsibility, To::Pot { pot_id }) => {
-            let count: i64 =
-                conn.query_row("SELECT count(*) FROM pot_responsibilities WHERE pot_id=?1", [pot_id], |r| r.get(0))?;
+            let count: i64 = conn.query_row(
+                "SELECT count(*) FROM pot_responsibilities WHERE pot_id=?1",
+                [pot_id],
+                |r| r.get(0),
+            )?;
             if count >= MAX_RESPONSIBILITIES {
                 return Ok(false);
             }
@@ -749,10 +752,18 @@ fn move_item(conn: &Connection, owner: &str, from: &Pot, item: &Item, to: &To) -
             "UPDATE pot_reminders SET pot_id=?2 WHERE id=?1 AND pot_id=?3 AND state='pending'",
             params![item.r#ref, pot_id, from.id],
         )?,
-        (ItemKind::Work, To::Pot { pot_id }) => conn.execute(
-            "UPDATE pot_works SET pot_id=?2, updated_at=?4 WHERE id=?1 AND pot_id=?3 AND state='open'",
-            params![item.r#ref, pot_id, from.id, now_ms()],
-        )?,
+        (ItemKind::Work, To::Pot { pot_id }) => {
+            let moved = conn.execute(
+                "UPDATE pot_works SET pot_id=?2, updated_at=?4 WHERE id=?1 AND pot_id=?3 AND state='open'",
+                params![item.r#ref, pot_id, from.id, now_ms()],
+            )?;
+            // The event the work was opened for stays claimed, by its receiver.
+            conn.execute(
+                "UPDATE obs_dispatches SET pot_id=?2 WHERE work_id=?1 AND ?3",
+                params![item.r#ref, pot_id, moved == 1],
+            )?;
+            moved
+        }
         (ItemKind::Work, To::User) => {
             let open: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pot_works WHERE id=?1 AND pot_id=?2 AND state='open')",

@@ -1,11 +1,14 @@
 //! Pausing, archiving, handing over and deleting leave nothing behind.
 
 use rusqlite::{Connection, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::super::observe::{self, SessionCondition};
+use super::super::retire::{self, Mode, Plan, Retire, Retired};
 use super::super::runtime;
 use super::super::store::{self, PotState};
+use super::super::threads;
+use super::handover::{World, world};
 use super::*;
 
 /// A pot that observes `node:repo`, and `count` sessions there.
@@ -64,16 +67,26 @@ fn events_of_a_pause_reach_the_pot_as_one_summary() {
     let mut conn = db.lock();
     set_state(&mut conn, &pot, PotState::Paused);
     finish_runs(&conn, &sessions);
-    assert_eq!(runtime::claim_next(&conn, "alice", &pot, "UTC").unwrap(), None);
+    assert_eq!(
+        runtime::claim_next(&conn, "alice", &pot, "UTC").unwrap(),
+        None
+    );
     set_state(&mut conn, &pot, PotState::Active);
     let wakes = queued(&conn, &pot);
     assert_eq!(wakes.len(), 1, "one wake, not one for each: {wakes:?}");
     let (content, details) = &wakes[0];
     assert_eq!(details["events"].as_array().unwrap().len(), 5, "{content}");
     for at in 1..=5 {
-        assert!(content.contains(&format!("\n{at}. Observed (eventId ")), "{content}");
+        assert!(
+            content.contains(&format!("\n{at}. Observed (eventId ")),
+            "{content}"
+        );
     }
-    assert_eq!(content.matches("This is not a request").count(), 1, "{content}");
+    assert_eq!(
+        content.matches("This is not a request").count(),
+        1,
+        "{content}"
+    );
     let claimed = runtime::claim_next(&conn, "alice", &pot, "UTC").unwrap();
     assert!(claimed.is_some());
 }
@@ -87,7 +100,11 @@ fn a_summary_leaves_out_what_the_pot_may_not_observe_any_more() {
     set_state(&mut conn, &pot, PotState::Active);
     conn.execute("DELETE FROM sessions WHERE id=?1", params![sessions[0]])
         .unwrap();
-    assert!(runtime::claim_next(&conn, "alice", &pot, "UTC").unwrap().is_some());
+    assert!(
+        runtime::claim_next(&conn, "alice", &pot, "UTC")
+            .unwrap()
+            .is_some()
+    );
     let details: String = conn
         .query_row(
             "SELECT details_json FROM pot_wakes WHERE pot_id=?1 AND state='delivering'",
@@ -117,4 +134,161 @@ fn a_paused_pot_never_leads_an_event() {
         .unwrap();
     assert!(targets.contains(&(pot.clone(), false)), "{targets:?}");
     assert!(targets.contains(&(helper, false)), "{targets:?}");
+}
+
+/// Retire `pot` with the named targets and no target for the rest.
+fn retired(
+    conn: &mut Connection,
+    pot: &str,
+    mode: Mode,
+    targets: Value,
+) -> crate::error::ApiResult<Retired> {
+    let revision = store::read(conn, "alice", pot).unwrap().revision;
+    retire::retire(
+        conn,
+        "alice",
+        pot,
+        Retire {
+            mode,
+            revision,
+            targets: serde_json::from_value(targets).unwrap(),
+        },
+    )
+}
+
+fn one(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn host_of(conn: &Connection, w: &World) -> Option<String> {
+    threads::get(conn, "alice", &w.group).unwrap().host_pot_id
+}
+
+fn to(kind: &str, r#ref: &str, pot: &str) -> Value {
+    json!({ "kind": kind, "ref": r#ref, "to": { "kind": "pot", "potId": pot } })
+}
+
+#[test]
+fn a_group_gets_a_new_host_before_its_host_goes() {
+    let w = world();
+    let mut conn = w.db.lock();
+    let plan = Plan {
+        mode: Mode::Delete,
+        targets: vec![],
+    };
+    let shown = retire::preview(&conn, "alice", &w.a, &plan).unwrap();
+    let blocked = shown["blocked"].as_array().unwrap();
+    assert_eq!(blocked.len(), 1, "{shown}");
+    assert_eq!(blocked[0]["ref"], w.group.as_str());
+    for targets in [
+        json!([]),
+        json!([{ "kind": "group_host", "ref": w.group, "to": { "kind": "user" } }]),
+    ] {
+        let error = retired(&mut conn, &w.a, Mode::Archive, targets).unwrap_err();
+        assert_eq!(error.code, "cannot_hand_over", "{}", error.message);
+    }
+    assert_eq!(host_of(&conn, &w), Some(w.a.clone()));
+    assert_eq!(one(&conn, "SELECT count(*) FROM pot_reminders"), 1);
+    retired(
+        &mut conn,
+        &w.a,
+        Mode::Archive,
+        json!([to("group_host", &w.group, &w.b)]),
+    )
+    .unwrap();
+    assert_eq!(host_of(&conn, &w), Some(w.b.clone()));
+}
+
+#[test]
+fn what_the_receiver_cannot_take_refuses_the_retirement_until_it_is_ended() {
+    let w = world();
+    let mut conn = w.db.lock();
+    let targets = json!([to("work", "w-else", &w.b), to("group_host", &w.group, &w.b)]);
+    let plan = Plan {
+        mode: Mode::Delete,
+        targets: serde_json::from_value(targets.clone()).unwrap(),
+    };
+    let shown = retire::preview(&conn, "alice", &w.a, &plan).unwrap();
+    assert_eq!(shown["blocked"][0]["ref"], "w-else", "{shown}");
+    let error = retired(&mut conn, &w.a, Mode::Delete, targets).unwrap_err();
+    assert_eq!(error.code, "cannot_hand_over", "{}", error.message);
+    assert_eq!(one(&conn, "SELECT count(*) FROM pot_handovers"), 0);
+    assert_eq!(host_of(&conn, &w), Some(w.a.clone()));
+    retired(
+        &mut conn,
+        &w.a,
+        Mode::Delete,
+        json!([to("group_host", &w.group, &w.b)]),
+    )
+    .unwrap();
+    assert_eq!(
+        one(&conn, "SELECT count(*) FROM pot_works WHERE state='open'"),
+        0
+    );
+}
+
+#[test]
+fn a_reminder_given_to_the_user_ends_and_does_not_ring_after_a_restore() {
+    let w = world();
+    let mut conn = w.db.lock();
+    retired(
+        &mut conn,
+        &w.a,
+        Mode::Archive,
+        json!([{ "kind": "reminder", "ref": "r1", "to": { "kind": "user" } },
+               to("group_host", &w.group, &w.b)]),
+    )
+    .unwrap();
+    assert_eq!(one(&conn, "SELECT count(*) FROM pot_reminders"), 0);
+}
+
+#[test]
+fn the_claim_on_an_event_goes_with_its_work() {
+    let w = world();
+    let mut conn = w.db.lock();
+    conn.execute_batch(
+        "INSERT INTO obs_events(id,owner_user,source_kind,source_ref,condition_key,occurrence_key,created_at)
+         VALUES('e1','alice','session','s','run_finished','1',0);",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO obs_dispatches(id,owner_user,event_id,purpose_key,pot_id,work_id,created_at)
+         VALUES('d1','alice','e1','k',?1,'w-here',0)",
+        [&w.a],
+    )
+    .unwrap();
+    retired(
+        &mut conn,
+        &w.a,
+        Mode::Delete,
+        json!([to("work", "w-here", &w.b), to("group_host", &w.group, &w.b)]),
+    )
+    .unwrap();
+    let holder: String = conn
+        .query_row(
+            "SELECT pot_id FROM obs_dispatches WHERE state='active'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(holder, w.b);
+}
+
+#[test]
+fn an_archived_host_is_not_woken_or_counted() {
+    let w = world();
+    let mut conn = w.db.lock();
+    set_state(&mut conn, &w.a, PotState::Archived);
+    let post = |mentions: Vec<String>, all| {
+        threads::post_user(&conn, "alice", &w.group, "Status?", mentions, all, "UTC").unwrap()
+    };
+    let posted = post(vec![], true);
+    assert_eq!(posted.woken, vec![w.b.clone()]);
+    assert_eq!(posted.refused[0].pot_id, w.a);
+    let posted = post(vec![w.a.clone(), w.b.clone()], false);
+    assert_eq!(posted.woken, vec![w.b.clone()]);
+    assert_eq!(
+        one(&conn, "SELECT count(*) FROM pot_wakes WHERE state='queued'"),
+        2
+    );
 }
