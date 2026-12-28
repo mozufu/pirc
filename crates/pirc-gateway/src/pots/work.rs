@@ -565,36 +565,43 @@ pub async fn open_call(
             }
         }
     };
-    let (plan, approval_revision, dispatch) = match admitted {
-        Ok(admitted) => admitted,
-        Err(plan) => {
-            if let Some(event) = &input.event_id {
-                super::observe::check_dispatch(
-                    &app.db.lock(),
+    let (plan, approval_revision, dispatch) =
+        match admitted {
+            Ok(admitted) => admitted,
+            Err(plan) => {
+                if let Some(event) = &input.event_id {
+                    super::observe::check_dispatch(
+                        &app.db.lock(),
+                        owner,
+                        pot_id,
+                        event,
+                        &plan.workspace.id,
+                    )?;
+                }
+                // What the pot has left of its money limit, for the card; absent
+                // without one.
+                let remaining_micros =
+                    super::budget::status_for(&app.db.lock(), owner, pot_id, &app.config.timezone)?
+                        ["money"]["remainingMicros"]
+                        .as_u64();
+                let approval = app.request_approval(
                     owner,
                     pot_id,
-                    event,
-                    &plan.workspace.id,
+                    NewApproval {
+                        work_title: input.title.clone(),
+                        workspace_id: input.workspace_id.clone(),
+                        instruction: input.instruction.clone(),
+                        provider: plan.provider.clone(),
+                        model: plan.model.clone(),
+                        thinking: plan.thinking.clone(),
+                        reason: input.reason.clone().unwrap_or_default(),
+                        estimate_micros: input.estimate_micros.unwrap_or(0),
+                        remaining_micros,
+                    },
                 )?;
+                return Ok(json!({ "state": "awaiting_approval", "approvalId": approval.id }));
             }
-            let approval = app.request_approval(
-                owner,
-                pot_id,
-                NewApproval {
-                    work_title: input.title.clone(),
-                    workspace_id: input.workspace_id.clone(),
-                    instruction: input.instruction.clone(),
-                    provider: plan.provider.clone(),
-                    model: plan.model.clone(),
-                    thinking: plan.thinking.clone(),
-                    reason: input.reason.clone().unwrap_or_default(),
-                    estimate_micros: input.estimate_micros.unwrap_or(0),
-                    remaining_micros: None,
-                },
-            )?;
-            return Ok(json!({ "state": "awaiting_approval", "approvalId": approval.id }));
-        }
-    };
+        };
     let consumed = input.approval_id.as_deref();
     let title = input.title.trim();
     let session = match start_session(app, &plan.workspace, owner, title, Some(pot_id), None).await

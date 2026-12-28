@@ -6126,6 +6126,15 @@ mod work {
             .await
             .unwrap();
         assert_eq!(first["state"], "awaiting_approval");
+        // The card says what the pot has left of its money limit.
+        let remaining: Option<i64> = app
+            .db
+            .lock()
+            .query_row("SELECT remaining_micros FROM model_approvals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, Some(20_000_000));
         assert_eq!(*fake.sessions.lock().unwrap(), 0, "nothing started");
         let approval = first["approvalId"].as_str().unwrap().to_owned();
         // Not yet allowed: refused.
@@ -7433,6 +7442,42 @@ mod roots {
         )
         .unwrap();
         assert_eq!(waits(&conn), None);
+    }
+
+    #[test]
+    fn a_refusal_names_the_limit_and_what_is_left() {
+        use budget::{Scope, Unit};
+        for (scope, unit, left, said) in [
+            (
+                Scope::Pot,
+                Unit::Money,
+                120_000,
+                "This pot's monthly money limit has US$0.12 left",
+            ),
+            (
+                Scope::Pot,
+                Unit::Tokens,
+                1_000,
+                "This pot's daily token limit has 1000 tokens left",
+            ),
+            (
+                Scope::Owner,
+                Unit::Money,
+                0,
+                "The account's monthly money limit has US$0.00 left",
+            ),
+            (
+                Scope::Owner,
+                Unit::Tokens,
+                5,
+                "The account's daily token limit has 5 tokens left",
+            ),
+        ] {
+            assert_eq!(
+                budget::limit_sentence(budget::Exhaustion { scope, unit }, left),
+                format!("{said}, too little for the next request.")
+            );
+        }
     }
 
     fn queued<'a>(content: &'a str, root: Option<&'a str>) -> NewWake<'a> {
