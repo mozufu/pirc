@@ -1,6 +1,6 @@
 # 15 Pausing, archiving, handing over and deleting leave nothing behind
 
-Status: ready-for-agent
+Status: needs-info
 
 Blocked by: 11
 
@@ -102,3 +102,30 @@ does not count; the notice keeps the name.
 **Want.** The send is refused with the reason.
 
 **Done when.** A test sends to a deleted pot's thread.
+
+## Comments
+
+1. Done. Events a pot misses while paused, or while the chat host is away, reach it as
+   one summary; one it may no longer observe is left out.
+2. Done. What a receiver cannot take is listed and refuses the retirement until it has
+   another receiver or ends. A group gets a new host first, the claim on an observed
+   event moves with its work, and archived pots are not woken.
+3. Done. A retirement must name every follow-up, work and hosted group the pot holds,
+   so a changed list is read and shown again before anything goes.
+4. Done. The card is refused with the receiver's name, and the record and the message's
+   label keep it (column `pot_handovers.to_name`).
+5. Done. The handover and the retire screen name the consents that end; `plans/pots.md`
+   and the guide say the receiver asks again.
+6. Done. The removal is recorded with the deletion (table `pot_session_cleanups`, IDs
+   only), survives a restart and is retried when the host connects. The pot's row says it
+   waits for the host. A host taken out of `PIRC_NODE_TOKENS` ends the wait without the
+   removal being recorded as done.
+7. Partly done. A deleted conversation or folder is shown as deleted and no longer blocks
+   saving, and deleted work does not count. **Not done: a notice of a deleted pot still
+   loses its name.** The name and note go with the pot's rows, so keeping them needs a
+   further additive column (`obs_notifications.kept_notes_json`), which awaits the
+   owner's approval.
+8. Done. A message to a deleted pot is refused and not stored.
+
+Owner checks, on real devices: delete a pot while its host is off, then start the host
+and confirm the files are gone and the row disappears.
