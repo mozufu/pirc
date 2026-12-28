@@ -317,6 +317,14 @@ fn output_limit(listed: u64, window: u64) -> u64 {
     }
 }
 
+/// A connection test, with the provider it tried.
+#[derive(Debug)]
+pub struct Tested {
+    pub tried: discovery::Tried,
+    pub provider_id: String,
+    pub provider: Provider,
+}
+
 /// Whether two base URLs name the same endpoint: the trailing-slash rule
 /// the probes and requests already apply, then the parsed form, so only
 /// scheme/host case and default ports are ignored. Path, port and scheme
@@ -963,18 +971,30 @@ impl BackendService {
 
     /// `testProvider`: one tiny request against an unsaved (or edited)
     /// backend's model.
-    pub async fn test_provider(&self, input: &Value) -> Result<ConnectionResult, BackendError> {
+    pub async fn test_provider(&self, input: &Value) -> Result<Tested, BackendError> {
         let (probe, model) = parse(input, schema::connection_test)?;
+        // The name the usage page shows the request under.
+        let provider_id = probe
+            .backend_id
+            .clone()
+            .or_else(|| probe.connection.preset.clone())
+            .unwrap_or_else(|| "connection-test".to_owned());
         let key = self.probe_key(&probe);
         let provider = self.provider_config(&probe.connection, &[model], key)?;
         let _slot = self.start_probe()?;
         let resolved = Resolved {
             model: provider.models[0].clone(),
             api_key: provider.api_key.clone(),
-            provider,
+            provider: provider.clone(),
             text_verbosity: TextVerbosity::default(),
         };
-        Ok(discovery::test_connection(&self.test_inference, resolved).await)
+        let mut tried = discovery::test_connection(&self.test_inference, resolved).await;
+        tried.request.provider_name.clone_from(&provider_id);
+        Ok(Tested {
+            tried,
+            provider_id,
+            provider,
+        })
     }
 
     /// `deleteProvider`: a web-managed backend or a subscription account.

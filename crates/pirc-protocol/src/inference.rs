@@ -80,6 +80,8 @@ pub enum RequestPurpose {
     /// The external content reader's digest of a page for a pot's
     /// `web_read` (plans/security.md, Step 3b).
     Reader,
+    /// The settings page trying a provider's model.
+    ConnectionTest,
 }
 
 impl RequestPurpose {
@@ -96,6 +98,7 @@ impl RequestPurpose {
             Self::Memory => "memory",
             Self::Recap => "recap",
             Self::Reader => "reader",
+            Self::ConnectionTest => "connection_test",
         }
     }
 }
@@ -169,6 +172,7 @@ mod tests {
             RequestPurpose::Memory,
             RequestPurpose::Recap,
             RequestPurpose::Reader,
+            RequestPurpose::ConnectionTest,
         ] {
             assert_eq!(
                 serde_json::to_value(purpose).unwrap(),

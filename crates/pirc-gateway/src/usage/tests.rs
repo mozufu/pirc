@@ -1864,3 +1864,51 @@ fn usage_older_than_400_days_is_kept_as_each_days_totals() {
     );
     assert_eq!(rows(), 12);
 }
+
+#[tokio::test]
+async fn a_connection_test_is_recorded_as_one() {
+    let chunks = vec![
+        usage_start(),
+        sse(
+            "message_delta",
+            json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" },
+                    "usage": { "output_tokens": 2 } }),
+        ),
+        sse("message_stop", json!({ "type": "message_stop" })),
+    ];
+    let (base, _model) = scripted_model(chunks, false).await;
+    let (app, _dir) = app();
+    let tested = app
+        .backends
+        .test_provider(&json!({ "api": "anthropic-messages", "baseUrl": base,
+            "apiKey": "key", "model": { "id": "house-model" } }))
+        .await
+        .unwrap();
+    assert!(tested.tried.result.ok, "{}", tested.tried.result.message);
+    super::record_test(&app, "alice", &tested);
+    let row: (String, String, String, String, i64, Option<i64>) = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT purpose,owner_user,actor_kind,model,input_tokens,cost_micros FROM usage_events",
+            [],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        (row.0.as_str(), row.1.as_str(), row.2.as_str()),
+        ("connection_test", "alice", "user")
+    );
+    assert_eq!(row.3, "house-model");
+    assert!(row.4 > 0);
+    assert_eq!(row.5, None);
+}

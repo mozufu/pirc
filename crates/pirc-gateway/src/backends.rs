@@ -86,13 +86,18 @@ async fn discover(State(app): State<AppState>, ReqBody(body): ReqBody) -> Handle
     Ok(ok(json!({ "models": models })))
 }
 
-async fn test(State(app): State<AppState>, ReqBody(body): ReqBody) -> Handled {
-    let result = app
+async fn test(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> Handled {
+    let tested = app
         .backends
         .test_provider(&body_or(&body, json!({})))
         .await
         .map_err(api_error)?;
-    Ok(ok(result.to_json()))
+    crate::usage::record_test(&app, &identity.user, &tested);
+    Ok(ok(tested.tried.result.to_json()))
 }
 
 async fn create(State(app): State<AppState>, ReqBody(body): ReqBody) -> Handled {

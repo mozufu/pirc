@@ -412,7 +412,7 @@ async fn a_local_server_is_added_without_a_preset_or_a_key() {
     );
     let mut probe = form.clone();
     probe["model"] = json!({ "id": "llama3:8b" });
-    let tested = backends.test_provider(&probe).await.unwrap();
+    let tested = backends.test_provider(&probe).await.unwrap().tried.result;
     assert!(tested.ok, "{}", tested.message);
     let mut provider = form.clone();
     provider["models"] = json!([{ "id": "llama3:8b" }]);

@@ -82,7 +82,8 @@ fn reply_detail(purpose: RequestPurpose, chosen: TextVerbosity) -> TextVerbosity
         | RequestPurpose::Classifier
         | RequestPurpose::Compaction
         | RequestPurpose::Memory
-        | RequestPurpose::Reader => TextVerbosity::Low,
+        | RequestPurpose::Reader
+        | RequestPurpose::ConnectionTest => TextVerbosity::Low,
     }
 }
 

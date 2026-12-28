@@ -256,6 +256,56 @@ pub fn record(
         &usage,
         message.stop_reason,
         silent,
+        None,
+    );
+}
+
+/// Record a connection test the settings page ran for `owner`. It is charged
+/// like any request, to the provider as it was tried.
+pub fn record_test(app: &AppState, owner: &str, tested: &pirc_providers::backends::Tested) {
+    // A test that got no answer in time reported nothing to count.
+    let Some(answer) = &tested.tried.answer else {
+        return;
+    };
+    let failed = matches!(answer.stop_reason, StopReason::Error | StopReason::Aborted);
+    if failed && !reported(&answer.usage) {
+        return;
+    }
+    let models = pirc_protocol::Models {
+        providers: [(tested.provider_id.clone(), tested.provider.clone())]
+            .into_iter()
+            .collect(),
+        default_model: None,
+        inference: None,
+        compaction_percent: None,
+        question_language: None,
+    };
+    let terms = Terms {
+        pricing: pricing_in(&models, &tested.provider_id, &tested.tried.request.model_id),
+        causal_root: None,
+    };
+    let who = Attribution {
+        owner: Some(owner.to_owned()),
+        session: None,
+        actor_kind: "user",
+        actor_id: Some(owner.to_owned()),
+    };
+    let silent = !reported(&answer.usage);
+    let usage = if silent {
+        estimate(&tested.tried.request, answer)
+    } else {
+        answer.usage.clone()
+    };
+    insert(
+        app,
+        &terms,
+        "gateway",
+        "settings",
+        &tested.tried.request,
+        &usage,
+        answer.stop_reason,
+        silent,
+        Some(who),
     );
 }
 
@@ -314,9 +364,11 @@ pub(crate) fn record_usage(
         usage,
         stop_reason,
         false,
+        None,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert(
     app: &AppState,
     terms: &Terms,
@@ -326,6 +378,8 @@ fn insert(
     usage: &Usage,
     stop_reason: StopReason,
     estimated: bool,
+    // Who to charge, where no session says.
+    who: Option<Attribution>,
 ) {
     let (provider, model) = (request.provider_name.as_str(), request.model_id.as_str());
     let pricing = &terms.pricing;
@@ -335,7 +389,8 @@ fn insert(
         _ => "ok",
     };
     let db = app.db.lock();
-    let result = attribute(&db, node_id, node_session).and_then(|who| {
+    let who = who.map_or_else(|| attribute(&db, node_id, node_session), Ok);
+    let result = who.and_then(|who| {
         db.execute(
             "INSERT INTO usage_events(at,owner_user,session_id,node_id,node_session,actor_kind,actor_id,
               provider,model,auth_kind,plan,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,

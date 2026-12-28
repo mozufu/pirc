@@ -6,7 +6,9 @@
 use std::cmp::Ordering;
 use std::time::{Duration, Instant};
 
-use pirc_protocol::{InferenceRequest, Message, ModelApi, ThinkingLevel};
+use pirc_protocol::{
+    AssistantMessage, InferenceRequest, Message, ModelApi, RequestPurpose, ThinkingLevel,
+};
 use serde_json::{Map, Value, json};
 
 use super::BackendError;
@@ -511,12 +513,22 @@ impl ConnectionResult {
     }
 }
 
+/// A connection test as it was run.
+#[derive(Debug)]
+pub struct Tried {
+    pub result: ConnectionResult,
+    /// What was asked, to be counted like any other request.
+    pub request: InferenceRequest,
+    /// The answer, unless none came in time.
+    pub answer: Option<AssistantMessage>,
+}
+
 /// `testConnection`: one tiny request through the transport real runs use.
-pub async fn test_connection(inference: &Inference, resolved: Resolved) -> ConnectionResult {
+pub async fn test_connection(inference: &Inference, resolved: Resolved) -> Tried {
     let started = Instant::now();
     let model_id = resolved.model.id.clone();
     let request = InferenceRequest {
-        purpose: Default::default(),
+        purpose: RequestPurpose::ConnectionTest,
         provider_name: "connection-test".to_owned(),
         model_id: model_id.clone(),
         system_prompt: "This is a connection test. Reply with OK.".to_owned(),
@@ -535,7 +547,8 @@ pub async fn test_connection(inference: &Inference, resolved: Resolved) -> Conne
     let run = inference.run(&resolved, &request, "settings", &mut ignore);
     let outcome = tokio::time::timeout(TEST_TIMEOUT, run).await;
     let latency_ms = started.elapsed().as_millis() as u64;
-    match outcome {
+    let answer = outcome.as_ref().ok().cloned();
+    let result = match outcome {
         Err(_) => ConnectionResult {
             ok: false,
             message: "The model did not answer within 30 seconds.".to_owned(),
@@ -560,6 +573,11 @@ pub async fn test_connection(inference: &Inference, resolved: Resolved) -> Conne
             message: format!("{model_id} answered in {latency_ms} ms."),
             latency_ms,
         },
+    };
+    Tried {
+        result,
+        request,
+        answer,
     }
 }
 
