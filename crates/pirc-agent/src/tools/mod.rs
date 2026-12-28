@@ -8,6 +8,7 @@ mod glob;
 pub mod js;
 pub mod progress;
 pub mod prompts;
+mod replace;
 pub mod result_schema;
 #[cfg(test)]
 pub(crate) mod testing;

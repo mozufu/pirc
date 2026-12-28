@@ -1060,3 +1060,131 @@ async fn an_edit_changes_only_the_replaced_bytes() {
     assert!(error.contains("not UTF-8"), "{error}");
     assert_eq!(fs::read(&path).unwrap(), before);
 }
+
+#[tokio::test]
+async fn a_replaced_file_keeps_its_mode_and_links() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let f = Fixture::new();
+    let path = format!("{}/a.txt", f.ws());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o751)).unwrap();
+    symlink("a.txt", format!("{}/to-a", f.ws())).unwrap();
+    f.call("write", json!({ "path": "to-a", "content": "one\n" }))
+        .await
+        .unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "one\n");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+        0o751
+    );
+    assert!(
+        fs::symlink_metadata(format!("{}/to-a", f.ws()))
+            .unwrap()
+            .is_symlink()
+    );
+    // A second name of the file keeps seeing it, and the result says how.
+    let other = format!("{}/second", f.ws());
+    fs::hard_link(&path, &other).unwrap();
+    let said = f
+        .text(
+            "edit",
+            json!({ "path": "a.txt", "oldText": "one", "newText": "two, longer" }),
+        )
+        .await;
+    assert!(said.contains("rewritten in place"), "{said}");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "two, longer\n");
+    assert_eq!(fs::metadata(&path).unwrap().nlink(), 2);
+    f.call("write", json!({ "path": "a.txt", "content": "3" }))
+        .await
+        .unwrap();
+    assert_eq!(fs::read_to_string(&other).unwrap(), "3");
+    // Nothing is left beside the targets.
+    let left = fs::read_dir(f.ws())
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with(".pirc-write-")
+        })
+        .count();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_read_only_file_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let f = Fixture::new();
+    let path = format!("{}/a.txt", f.ws());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let error = f
+        .call("write", json!({ "path": "a.txt", "content": "new" }))
+        .await
+        .unwrap_err();
+    assert!(error.starts_with("open '"), "{error}");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "alpha\nbeta\ngamma\nbeta\n"
+    );
+}
+
+/// The size limit of a process covers all its files, so the write runs in a
+/// process of its own: the test binary again, told where.
+#[test]
+fn a_write_that_fails_leaves_the_old_file() {
+    const WORKSPACE: &str = "PIRC_TEST_LIMITED_WRITE";
+    if let Ok(ws) = std::env::var(WORKSPACE) {
+        nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_FSIZE, 4096, 4096)
+            .unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        for name in ["plain", "linked"] {
+            for (tool, request) in [
+                (
+                    "write",
+                    json!({ "path": name, "content": "n".repeat(8000) }),
+                ),
+                (
+                    "edit",
+                    json!({ "path": name, "oldText": "old", "newText": "n".repeat(8000) }),
+                ),
+            ] {
+                let tools = builtin_tools();
+                let found = tools.iter().find(|found| found.name() == tool).unwrap();
+                let ctx = testing::context(testing::config(&ws, json!({})), AbortSignal::never());
+                let error = runtime
+                    .block_on(found.execute(args(request), ctx.ctx))
+                    .unwrap_err();
+                assert!(error.starts_with("write"), "{error}");
+            }
+        }
+        return;
+    }
+    let f = Fixture::new();
+    for name in ["plain", "linked"] {
+        fs::write(format!("{}/{name}", f.ws()), "old content\n").unwrap();
+    }
+    fs::hard_link(
+        format!("{}/linked", f.ws()),
+        format!("{}/linked-too", f.ws()),
+    )
+    .unwrap();
+    // The signal of the limit would end the process before the error.
+    let status = std::process::Command::new(bash())
+        .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\""])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tools::tests::a_write_that_fails_leaves_the_old_file",
+        ])
+        .env(WORKSPACE, f.ws())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    for name in ["plain", "linked"] {
+        assert_eq!(
+            fs::read_to_string(format!("{}/{name}", f.ws())).unwrap(),
+            "old content\n",
+            "{name}"
+        );
+    }
+}

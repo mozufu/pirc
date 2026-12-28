@@ -1,8 +1,8 @@
 //! `read`, `write`, `edit`, `ls`, `find`, `grep` (`agent/tools/files.ts`).
 
 use std::fs;
-use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use super::glob::Glob;
 use super::js::{self, JsRegex, fs_error};
+use super::replace::replace_file;
 use super::result_schema::{arr, bool_, fields, int, nullable, obj, one_of_strings, str_};
 use super::{
     ToolContext, ToolResult, ToolSpec, blocking, optional_number, require_string, spec_tool,
@@ -411,26 +412,28 @@ async fn write_target(file: String, ctx: &ToolContext, shown: &str) -> Result<St
 }
 
 /// Write `content` to `file` once its directory exists, re-checked against
-/// the guard; never through a symlink in the last component.
-async fn write_checked(file: &str, content: Vec<u8>, ctx: &ToolContext) -> Result<(), String> {
+/// the guard; never through a symlink in the last component. `Ok(Some(..))`
+/// says why the file was rewritten in place.
+async fn write_checked(
+    file: &str,
+    content: Vec<u8>,
+    ctx: &ToolContext,
+) -> Result<Option<String>, String> {
     let dir = js::dirname(file);
     let real = blocking(move || realpath(&dir)).await?;
     ctx.guard
         .resolve(&js::join(&real, js::basename(file)), true)?;
     let file = file.to_owned();
-    blocking(move || {
-        let mut handle = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(&file)
-            .map_err(|error| fs_error(&error, "open", Some(&file)))?;
-        handle
-            .write_all(&content)
-            .map_err(|error| fs_error(&error, "write", None))
-    })
-    .await
+    blocking(move || replace_file(&file, &content)).await
+}
+
+/// `text` with the note of a write that could not replace the file.
+fn noted(mut text: String, note: Option<String>) -> String {
+    if let Some(note) = note {
+        text.push_str(". ");
+        text.push_str(&note);
+    }
+    text
 }
 
 pub struct WriteTool {
@@ -487,10 +490,10 @@ impl WriteTool {
         }
         .await;
         super::checkpoints::Capture::finish(capture, &ctx, written.is_ok()).await;
-        written?;
+        let note = written?;
         let bytes = content.len();
         Ok(typed(
-            format!("Wrote {bytes} bytes to {requested}"),
+            noted(format!("Wrote {bytes} bytes to {requested}"), note),
             json!({ "path": requested, "bytes": bytes }),
             None,
             false,
@@ -628,11 +631,14 @@ impl EditTool {
         );
         let written = write_checked(&file, after, &ctx).await;
         super::checkpoints::Capture::finish(capture, &ctx, written.is_ok()).await;
-        written?;
+        let note = written?;
         Ok(typed(
-            format!(
-                "Edited {requested} ({count} replacement{})",
-                if count == 1 { "" } else { "s" }
+            noted(
+                format!(
+                    "Edited {requested} ({count} replacement{})",
+                    if count == 1 { "" } else { "s" }
+                ),
+                note,
             ),
             json!({ "path": requested, "replacements": count, "diff": diff }),
             Some(json!({ "diff": diff })),

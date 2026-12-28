@@ -23,6 +23,8 @@ regex-lite = "0.1"
 # ECMAScript regular expressions: grep patterns, hook matchers, the
 # auto-mode deny-list and schema patterns are JavaScript regexes.
 regress = "0.12"
+# Extended attributes of a replaced file, without unsafe code.
+rustix = { version = "1", features = ["fs"] }
 sha2 = "0.10"
 # Local times of memory records (`localStamp`), from the system's zone files, as the gateway's memory.
 tz-rs = "0.7"
