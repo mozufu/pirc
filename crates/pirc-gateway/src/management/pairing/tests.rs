@@ -215,8 +215,16 @@ async fn an_app_pairs_after_a_browser_approves_and_the_code_matches() {
     assert_eq!(me["device"]["id"], paired["device"]["id"]);
     assert_eq!(app.devices.list("alice").unwrap().len(), 2);
 
-    // Claimed once: the request has ended.
-    assert_eq!(claim(&app, &id, &secret, Some(&code)).await.0, 410);
+    // The answer was lost: the same claim again is the same token, and no
+    // second device.
+    let (status, again) = claim(&app, &id, &secret, Some(&code)).await;
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["token"], paired["token"]);
+    assert_eq!(again["device"]["id"], paired["device"]["id"]);
+    assert_eq!(app.devices.list("alice").unwrap().len(), 2);
+    // Anything else about a claimed request learns that it ended.
+    assert_eq!(claim(&app, &id, &secret, None).await.0, 410);
+    assert_eq!(claim(&app, &id, &verifier(), Some(&code)).await.0, 410);
 }
 
 #[tokio::test]
@@ -764,4 +772,80 @@ async fn the_claim_returns_the_device_record_as_get_api_device_shows_it() {
     let token = paired["token"].as_str().unwrap();
     let (_, read) = call(&app, "GET", "/api/device", None, Some(token), None).await;
     assert_eq!(&read["device"], device);
+}
+
+/// A claimed request, its code and the grants and clock behind it.
+fn claimed() -> (
+    Arc<DeviceTokens>,
+    NativeManagementGrants,
+    Arc<AtomicI64>,
+    String,
+    String,
+    String,
+) {
+    let (devices, grants, clock) = store();
+    let secret = verifier();
+    let id = grants
+        .create_pairing("Pixel 9", "android", &sha256_hex(&secret), None)
+        .unwrap()
+        .id;
+    let code = grants
+        .decide_pairing("alice", None, &id, true)
+        .unwrap()
+        .code
+        .unwrap();
+    grants.claim_pairing(&id, &secret, Some(&code)).unwrap();
+    (devices, grants, clock, id, secret, code)
+}
+
+fn refusal(result: ApiResult<PairingClaim>) -> (u16, &'static str) {
+    let error = result.unwrap_err();
+    (error.status, error.code)
+}
+
+#[test]
+fn a_claim_is_repeated_for_a_minute_only() {
+    let (_devices, grants, clock, id, secret, code) = claimed();
+    clock.fetch_add(PAIRING_REPEAT_MS - 1, Ordering::SeqCst);
+    assert!(grants.claim_pairing(&id, &secret, Some(&code)).is_ok());
+    // A repeat does not move the minute.
+    clock.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(
+        refusal(grants.claim_pairing(&id, &secret, Some(&code))),
+        (410, "pairing_ended")
+    );
+}
+
+#[test]
+fn wrong_codes_after_a_claim_count_with_those_before_it() {
+    let (_devices, grants, _clock, id, secret, code) = claimed();
+    let guess = wrong(&code);
+    for left in (1..MAX_WRONG_CODES).rev() {
+        let error = grants
+            .claim_pairing(&id, &secret, Some(&guess))
+            .unwrap_err();
+        assert_eq!(
+            (error.status, error.details),
+            (403, Some(json!({ "attemptsLeft": left })))
+        );
+    }
+    assert_eq!(
+        refusal(grants.claim_pairing(&id, &secret, Some(&guess))),
+        (410, "pairing_ended")
+    );
+    assert_eq!(
+        refusal(grants.claim_pairing(&id, &secret, Some(&code))),
+        (410, "pairing_ended")
+    );
+}
+
+#[test]
+fn a_removed_device_is_not_given_its_token_again() {
+    let (devices, grants, _clock, id, secret, code) = claimed();
+    let device = devices.list("alice").unwrap().remove(0);
+    devices.revoke("alice", &device.id).unwrap();
+    assert_eq!(
+        refusal(grants.claim_pairing(&id, &secret, Some(&code))),
+        (410, "pairing_ended")
+    );
 }

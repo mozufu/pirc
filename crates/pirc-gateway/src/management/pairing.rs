@@ -31,7 +31,7 @@ use super::{
 };
 use crate::app::{AppState, ReqBody};
 use crate::auth::{ClientAddress, Identity};
-use crate::devices::DeviceSummary;
+use crate::devices::{DeviceSummary, token_from};
 use crate::error::{ApiError, ApiResult, json_response};
 use crate::http::ok;
 use crate::util::{random_bytes, sha256_hex};
@@ -48,6 +48,9 @@ pub const MAX_OPEN_PAIRING_REQUESTS_PER_SOURCE: usize = 8;
 const MAX_ENDED_PAIRING_REQUESTS: usize = 100;
 /// Wrong confirmation codes that end a request.
 pub const MAX_WRONG_CODES: u32 = 5;
+/// How long after a claim the same claim is answered again, for an app whose
+/// answer was lost on the way.
+pub const PAIRING_REPEAT_MS: i64 = 60_000;
 const MAX_PLATFORM: usize = 20;
 
 /// The pairing part of a stored request.
@@ -69,6 +72,21 @@ pub(super) struct Pairing {
     viewed: bool,
     /// Its place went to a newer request.
     replaced: bool,
+    /// Set by the claim that paired, for [`PAIRING_REPEAT_MS`].
+    claimed: Option<Box<Claimed>>,
+}
+
+/// What it takes to answer a claim a second time. Neither the token nor the
+/// verifier is kept: the token is made again from the verifier the repeat
+/// brings and the salt.
+#[derive(Clone)]
+struct Claimed {
+    at: i64,
+    owner: String,
+    device: DeviceSummary,
+    salt: [u8; 32],
+    challenge: String,
+    code_hash: String,
 }
 
 /// What the open requests are shared between.
@@ -135,7 +153,8 @@ pub enum PairingClaim {
         expires_at: i64,
         server_now: i64,
     },
-    /// The new device and its token, shown this once.
+    /// The new device and its token. Shown once, and again only to the same
+    /// claim within [`PAIRING_REPEAT_MS`].
     Paired {
         owner: String,
         device: DeviceSummary,
@@ -404,6 +423,7 @@ impl NativeManagementGrants {
                     sequence,
                     viewed: false,
                     replaced: false,
+                    claimed: None,
                 }),
                 owner: String::new(),
                 device_id: String::new(),
@@ -524,6 +544,11 @@ impl NativeManagementGrants {
         if pairing.replaced {
             return Err(replaced());
         }
+        if request.status == ManagementRequestStatus::Claimed
+            && let Some(code) = code
+        {
+            return self.claim_again(request, verifier, code, stamp);
+        }
         if !request.is_open() {
             return Err(ended());
         }
@@ -574,11 +599,74 @@ impl NativeManagementGrants {
         let name = request.device_name.clone();
         // Pair while holding the lock: a second claim waits and then finds
         // the request ended. A refused pairing (10 phones) leaves it approved.
-        let (device, token) = self.devices.create(&owner, &name)?;
+        let salt = random_bytes::<32>();
+        let token = token_from(&salt, verifier);
+        let device = self.devices.create_with(&owner, &name, &token)?;
+        let claimed = Claimed {
+            at: stamp,
+            owner: owner.clone(),
+            device: device.clone(),
+            salt,
+            challenge: request.challenge.clone(),
+            code_hash: sha256_hex(code),
+        };
+        if let Some(pairing) = request.pairing_mut() {
+            pairing.claimed = Some(Box::new(claimed));
+        }
         Self::finish(&mut state, id, ManagementRequestStatus::Claimed, stamp);
         Ok(PairingClaim::Paired {
             owner,
             device,
+            token,
+        })
+    }
+
+    /// The same request, verifier and code within [`PAIRING_REPEAT_MS`] of the
+    /// claim get the same token again. Nobody else learns anything but that the
+    /// request has ended, and a wrong code counts with those before the claim.
+    fn claim_again(
+        &self,
+        request: &mut ManagementRequest,
+        verifier: &str,
+        code: &str,
+        stamp: i64,
+    ) -> ApiResult<PairingClaim> {
+        let Some(pairing) = request.pairing_mut() else {
+            return Err(ended());
+        };
+        let Some(claimed) = pairing
+            .claimed
+            .clone()
+            .filter(|claimed| stamp.saturating_sub(claimed.at) < PAIRING_REPEAT_MS)
+        else {
+            pairing.claimed = None;
+            return Err(ended());
+        };
+        let same = |supplied: &str, kept: &str| {
+            bool::from(sha256_hex(supplied).as_bytes().ct_eq(kept.as_bytes()))
+        };
+        if !same(verifier, &claimed.challenge) {
+            return Err(ended());
+        }
+        if !same(code, &claimed.code_hash) {
+            pairing.wrong_codes += 1;
+            if pairing.wrong_codes >= MAX_WRONG_CODES {
+                pairing.claimed = None;
+                return Err(ended());
+            }
+            return Err(
+                ApiError::new(403, "invalid_code", "The confirmation code is wrong")
+                    .with_details(json!({ "attemptsLeft": MAX_WRONG_CODES - pairing.wrong_codes })),
+            );
+        }
+        let token = token_from(&claimed.salt, verifier);
+        // A device removed meanwhile stays removed.
+        if !self.devices.still_live(&token)? {
+            return Err(ended());
+        }
+        Ok(PairingClaim::Paired {
+            owner: claimed.owner,
+            device: claimed.device,
             token,
         })
     }

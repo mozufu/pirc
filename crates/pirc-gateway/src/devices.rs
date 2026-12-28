@@ -16,6 +16,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::auth::{Device, DeviceAuthenticator};
@@ -80,6 +81,16 @@ fn new_token() -> String {
         "{DEVICE_TOKEN_PREFIX}{}",
         URL_SAFE_NO_PAD.encode(random_bytes::<32>())
     )
+}
+
+/// The token that `secret` makes under `salt`: the same one again for the same
+/// two, so that it need not be kept to be told twice.
+pub fn token_from(salt: &[u8; 32], secret: &str) -> String {
+    let digest = Sha256::new()
+        .chain_update(salt)
+        .chain_update(secret.as_bytes())
+        .finalize();
+    format!("{DEVICE_TOKEN_PREFIX}{}", URL_SAFE_NO_PAD.encode(digest))
 }
 
 type Closer = Box<dyn Fn() + Send + Sync>;
@@ -304,10 +315,17 @@ impl DeviceTokens {
         Ok(false)
     }
 
-    /// Pair a device; the token is returned this once and never again.
+    /// Pair a device with a random token, as tests do.
+    #[cfg(test)]
     pub fn create(&self, user: &str, name: &str) -> ApiResult<(DeviceSummary, String)> {
-        self.sweep()?;
         let token = new_token();
+        let device = self.create_with(user, name, &token)?;
+        Ok((device, token))
+    }
+
+    /// Pair a device whose token the caller made ([`token_from`]).
+    pub fn create_with(&self, user: &str, name: &str, token: &str) -> ApiResult<DeviceSummary> {
+        self.sweep()?;
         let stamp = now_ms();
         let row = DeviceRow {
             id: new_id("dev"),
@@ -316,7 +334,7 @@ impl DeviceTokens {
             created_at: stamp,
             expires_at: stamp.saturating_add(self.max_age_ms),
             last_used_at: stamp,
-            token_hash: sha256_hex(&token),
+            token_hash: sha256_hex(token),
             previous_token_hash: None,
             previous_expires_at: None,
         };
@@ -346,7 +364,7 @@ impl DeviceTokens {
                 row.last_used_at
             ],
         )?;
-        Ok((self.summary(&row), token))
+        Ok(self.summary(&row))
     }
 
     /// Give the device that sent `presented` a new token for the same record
