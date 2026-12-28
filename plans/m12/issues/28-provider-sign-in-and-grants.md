@@ -1,6 +1,6 @@
 # 28 Signing in to providers and management approvals always end
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -77,3 +77,23 @@ the grant.
 **Want.** Tests for start, poll, answer, finish and cancel come with this ticket.
 
 **Done when.** They exist and fail when each of the defects above is put back.
+
+## Comments
+
+1. The app sends the grant to change `/api/claude-code` and `/api/antigravity`, and only
+   then. The Gateway's list of refused routes is compared with
+   `packages/pirc_client/test/device_refused_routes.json` by a Gateway test, and the
+   client's rule with the same file by `m6_client_test.dart`. A failed save says why, with
+   the request ID. What the Gateway accepts is unchanged.
+2. The three ways of closing already ended the sign-in; widget tests now hold that. A
+   cancel that never reached the Gateway, or a lost answer to the start, left it open:
+   a new sign-in by the same user now replaces it. Another user's is refused as before.
+3. The dialog ends with the reason and "Start again" (or "Ask for access"), drops older
+   answers and clears a complaint whose question is gone.
+4. A failed claim is tried again while the request is valid. A lost answer to the claim
+   says so, and the grant nobody holds is ended.
+5. Each way an approval ends has its sentence. A 403 to a request that carried the grant
+   ends the app's belief in it. The browser page reads a waiting request again.
+6. `sign_in_dialog_test.dart`; it fails with the old dialog and without the cancel.
+
+Owner checks: turn both switches on from the phone.

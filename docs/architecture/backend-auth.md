@@ -125,7 +125,7 @@ Consequences of B, as built:
 ## 6. Web authorization protocol
 
 - `GET /api/providers`: registry plus redacted config/login state/source/scope.
-- `POST /api/provider-auth/sessions`: provider ID and required consent info; the owner comes from the trusted identity, never the request body.
+- `POST /api/provider-auth/sessions`: provider ID and required consent info; the owner comes from the trusted identity, never the request body. It replaces that owner's own open login of the provider; another owner's stays, and the request is refused.
 - `GET /api/provider-auth/sessions/:id`: a bounded state snapshot — authorization link, device-flow user code (when the provider shows one), pending prompt ID/kind, progress.
 - `POST /api/provider-auth/sessions/:id/input`: a one-shot reply to the current prompt; checked against the current prompt and owner.
 - `DELETE /api/provider-auth/sessions/:id`: cancels the login in progress ("cancel login" is not "remove a saved account" — that's a separate logout/remove API).
