@@ -205,14 +205,18 @@ NativeMermaidErDiagramLayout layoutNativeMermaidErDiagram(
 class NativeMermaidErDiagram extends StatelessWidget {
   const NativeMermaidErDiagram({
     super.key,
+    this.parsed,
     required this.source,
     required this.dark,
   });
   final String source;
+
+  /// [source] already parsed, when the caller had to.
+  final NativeMermaidErDiagramData? parsed;
   final bool dark;
   @override
   Widget build(BuildContext context) {
-    final data = parseNativeMermaidErDiagram(source);
+    final data = parsed ?? parseNativeMermaidErDiagram(source);
     final family = DefaultTextStyle.of(context).style.fontFamily;
     final layout = layoutNativeMermaidErDiagram(data, fontFamily: family);
     final chart = SizedBox(

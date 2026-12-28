@@ -45,7 +45,7 @@ import 'architecture_rendering.dart';
 /// Mermaid fences share the web container and defer diagrams until streaming
 /// ends. Every successful figure is Flutter paint/layout; unsupported grammar
 /// remains visibly identified, with its source intact.
-class NativeMermaid extends StatelessWidget {
+class NativeMermaid extends StatefulWidget {
   const NativeMermaid({
     super.key,
     required this.source,
@@ -60,8 +60,39 @@ class NativeMermaid extends StatelessWidget {
   final double fontSize, lineHeight;
 
   @override
+  State<NativeMermaid> createState() => _NativeMermaidState();
+}
+
+class _NativeMermaidState extends State<NativeMermaid> {
+  /// The figure is kept while everything it is drawn from stays the same, so
+  /// a rebuild of the message neither parses nor paints it again.
+  Object? _inputs;
+  Widget? _drawn;
+
+  @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
+    final inputs = (
+      widget.source,
+      widget.clock,
+      widget.ready,
+      widget.fontSize,
+      widget.lineHeight,
+      Theme.of(context),
+      MediaQuery.sizeOf(context).width,
+      Localizations.maybeLocaleOf(context),
+    );
+    if (inputs != _inputs) {
+      _inputs = inputs;
+      // Its own layer: whatever repaints around it leaves it as it is.
+      _drawn = RepaintBoundary(child: _draw(context));
+    }
+    return _drawn!;
+  }
+
+  Widget _draw(BuildContext context) {
+    final NativeMermaid(:source, :clock, :ready, :fontSize, :lineHeight) =
+        widget;
     final colors = Theme.of(context).extension<RenderColors>()!;
     final dark = Theme.of(context).brightness == Brightness.dark;
     Widget? figure;
@@ -76,14 +107,19 @@ class NativeMermaid extends StatelessWidget {
               orElse: () => '',
             );
         if (RegExp(r'^(flowchart|graph)\s').hasMatch(kind)) {
-          parseNativeMermaidFlowchart(source);
-          figure = NativeMermaidFlowchart(source: source, dark: dark);
+          figure = NativeMermaidFlowchart(
+            source: source,
+            dark: dark,
+            parsed: parseNativeMermaidFlowchart(source),
+          );
         } else if (RegExp(
           r'^requirementDiagram(?:\s|$)',
           caseSensitive: false,
         ).hasMatch(kind)) {
           final diagram = parseNativeMermaidRequirement(source);
-          layoutNativeMermaidRequirement(diagram, dark: dark);
+          _release(
+            layoutNativeMermaidRequirement(diagram, dark: dark).painters,
+          );
           figure = NativeMermaidRequirement(diagram: diagram, dark: dark);
         } else if (RegExp(r'^packet(?:-beta)?(?:\s|$)').hasMatch(kind)) {
           figure = NativeMermaidPacket(
@@ -105,10 +141,12 @@ class NativeMermaid extends StatelessWidget {
         ).hasMatch(kind)) {
           final diagram = parseNativeMermaidC4(source);
           validateNativeC4Styles(diagram);
-          layoutNativeMermaidC4(
-            diagram,
-            screenWidth: MediaQuery.sizeOf(context).width,
-            resolveColor: nativeC4Color,
+          _release(
+            layoutNativeMermaidC4(
+              diagram,
+              screenWidth: MediaQuery.sizeOf(context).width,
+              resolveColor: nativeC4Color,
+            ).painters,
           );
           figure = NativeMermaidC4(diagram: diagram, dark: dark);
         } else if (RegExp(
@@ -154,17 +192,29 @@ class NativeMermaid extends StatelessWidget {
           );
           figure = NativeMermaidTimeline(diagram: diagram, dark: dark);
         } else if (kind == 'sequenceDiagram') {
-          parseNativeMermaidSequence(source);
-          figure = NativeMermaidSequence(source: source, dark: dark);
+          figure = NativeMermaidSequence(
+            source: source,
+            dark: dark,
+            parsed: parseNativeMermaidSequence(source),
+          );
         } else if (kind == 'classDiagram' || kind == 'classDiagram-v2') {
-          parseNativeMermaidClassDiagram(source);
-          figure = NativeMermaidClassDiagram(source: source, dark: dark);
+          figure = NativeMermaidClassDiagram(
+            source: source,
+            dark: dark,
+            parsed: parseNativeMermaidClassDiagram(source),
+          );
         } else if (kind == 'erDiagram') {
-          parseNativeMermaidErDiagram(source);
-          figure = NativeMermaidErDiagram(source: source, dark: dark);
+          figure = NativeMermaidErDiagram(
+            source: source,
+            dark: dark,
+            parsed: parseNativeMermaidErDiagram(source),
+          );
         } else if (kind == 'stateDiagram-v2') {
-          parseNativeMermaidStateDiagram(source);
-          figure = NativeMermaidStateDiagram(source: source, dark: dark);
+          figure = NativeMermaidStateDiagram(
+            source: source,
+            dark: dark,
+            parsed: parseNativeMermaidStateDiagram(source),
+          );
         } else if (kind == 'quadrantChart') {
           final diagram = parseNativeMermaidQuadrant(source);
           layoutNativeMermaidQuadrant(
@@ -346,5 +396,12 @@ class _MermaidSvgLineBox extends StatelessWidget {
         SizedBox(height: extra),
       ],
     );
+  }
+}
+
+/// Painters of a layout made only to find out whether the diagram can be drawn.
+void _release(List<TextPainter> painters) {
+  for (final painter in painters) {
+    painter.dispose();
   }
 }

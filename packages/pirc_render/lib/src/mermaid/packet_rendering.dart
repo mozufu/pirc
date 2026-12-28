@@ -168,10 +168,12 @@ NativeMermaidPacketLayout layoutNativeMermaidPacket(
         ? position.dy - painter.height / 2
         : position.dy -
               painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    final paintRect = Rect.fromLTWH(left, top, painter.width, painter.height);
+    painter.dispose();
     return NativeMermaidPacketText(
       text: text,
       position: position,
-      paintRect: Rect.fromLTWH(left, top, painter.width, painter.height),
+      paintRect: paintRect,
       fontSize: fontSize,
       color: textColor,
       anchor: anchor,
@@ -350,6 +352,7 @@ class _NativeMermaidPacketPainter extends CustomPainter {
         fontFamily: layout.fontFamily,
       );
       painter.paint(canvas, text.paintRect.topLeft);
+      painter.dispose();
     }
     canvas.restore();
   }

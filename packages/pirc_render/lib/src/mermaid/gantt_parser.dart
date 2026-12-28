@@ -1,3 +1,4 @@
+import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'gantt_model.dart';
 
@@ -12,6 +13,7 @@ NativeMermaidGanttDiagram parseNativeMermaidGantt(
   String source, {
   DateTime? clock,
 }) {
+  debugNotifyMermaidParse();
   if (source.length > 50000) {
     throw FormatException(tr("Gantt diagram exceeds 50000 characters"));
   }

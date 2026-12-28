@@ -421,16 +421,20 @@ Offset _boundary(Rect bounds, Offset toward, String shape) {
 class NativeMermaidStateDiagram extends StatelessWidget {
   const NativeMermaidStateDiagram({
     super.key,
+    this.parsed,
     required this.source,
     this.dark = false,
   });
   final String source;
+
+  /// [source] already parsed, when the caller had to.
+  final MermaidStateDiagramModel? parsed;
   final bool dark;
 
   @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
-    final model = parseNativeMermaidStateDiagram(source);
+    final model = parsed ?? parseNativeMermaidStateDiagram(source);
     final family = DefaultTextStyle.of(context).style.fontFamily;
     final layout = layoutNativeMermaidStateDiagram(model, fontFamily: family);
     return LayoutBuilder(

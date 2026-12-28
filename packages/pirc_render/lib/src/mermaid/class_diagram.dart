@@ -1,3 +1,4 @@
+import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -621,6 +622,7 @@ void _parseClassRelation(
 /// Parses classDiagram/classDiagram-v2 syntax synchronously and fails closed
 /// for statements that the native class renderer does not understand.
 NativeMermaidClassDiagramData parseNativeMermaidClassDiagram(String source) {
+  debugNotifyMermaidParse();
   if (source.length > 50000) {
     throw FormatException(tr("Class diagram exceeds 50000 characters"));
   }
@@ -1633,18 +1635,22 @@ Offset _classRectIntersection(Rect rect, Offset direction) {
 class NativeMermaidClassDiagram extends StatelessWidget {
   const NativeMermaidClassDiagram({
     super.key,
+    this.parsed,
     required this.source,
     required this.dark,
   });
 
   final String source;
+
+  /// [source] already parsed, when the caller had to.
+  final NativeMermaidClassDiagramData? parsed;
   final bool dark;
 
   @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
     final inherited = DefaultTextStyle.of(context).style;
-    final diagram = parseNativeMermaidClassDiagram(source);
+    final diagram = parsed ?? parseNativeMermaidClassDiagram(source);
     final layout = layoutNativeMermaidClassDiagram(
       diagram,
       inheritedTextStyle: inherited,

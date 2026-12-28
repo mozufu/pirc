@@ -1,3 +1,4 @@
+import 'release_painters.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -253,6 +254,14 @@ class NativeRequirementEdgeLayout {
 }
 
 class NativeRequirementLayout {
+  /// Every painter the layout holds, for the owner to release.
+  List<TextPainter> get painters => [
+    for (final node in nodes)
+      for (final field in node.fields) field.label.painter,
+    for (final edge in edges) edge.label.painter,
+    ?title?.painter,
+  ];
+
   NativeRequirementLayout(
     this.diagram,
     this.size,
@@ -447,25 +456,28 @@ class NativeMermaidRequirement extends StatelessWidget {
       size: layout.size,
       child: CustomPaint(painter: NativeRequirementPainter(layout, dark: dark)),
     );
-    return Semantics(
-      image: true,
-      label: [
-        if (diagram.accTitle != null) diagram.accTitle!,
-        if (diagram.accDescription != null) diagram.accDescription!,
-        for (final n in layout.nodes)
-          for (final field in n.fields) field.label.text,
-        for (final e in layout.edges)
-          '${e.relation.from} ${e.relation.type} ${e.relation.to}',
-      ].join('. '),
-      child: LayoutBuilder(
-        builder: (context, limits) =>
-            limits.hasBoundedWidth && limits.maxWidth < layout.size.width
-            ? FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.topLeft,
-                child: chart,
-              )
-            : Align(alignment: Alignment.topCenter, child: chart),
+    return ReleaseTextPainters(
+      painters: layout.painters,
+      child: Semantics(
+        image: true,
+        label: [
+          if (diagram.accTitle != null) diagram.accTitle!,
+          if (diagram.accDescription != null) diagram.accDescription!,
+          for (final n in layout.nodes)
+            for (final field in n.fields) field.label.text,
+          for (final e in layout.edges)
+            '${e.relation.from} ${e.relation.type} ${e.relation.to}',
+        ].join('. '),
+        child: LayoutBuilder(
+          builder: (context, limits) =>
+              limits.hasBoundedWidth && limits.maxWidth < layout.size.width
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
+                  child: chart,
+                )
+              : Align(alignment: Alignment.topCenter, child: chart),
+        ),
       ),
     );
   }

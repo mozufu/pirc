@@ -593,6 +593,7 @@ class _NativeMermaidRadarPainter extends CustomPainter {
         position.dy - painter.height / 2,
     };
     painter.paint(canvas, Offset(dx, dy));
+    painter.dispose();
   }
 
   @override

@@ -1,3 +1,4 @@
+import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -70,6 +71,7 @@ class MermaidFlowchartGraph {
 /// Synchronous parser for a documented Mermaid flowchart subset. Unsupported
 /// directives and syntax throw FormatException so callers can show source.
 MermaidFlowchartGraph parseNativeMermaidFlowchart(String source) {
+  debugNotifyMermaidParse();
   final statements = _statements(source);
   if (statements.isEmpty) {
     throw FormatException(tr("Missing flowchart header."));
@@ -528,16 +530,20 @@ MermaidFlowchartLayout layoutNativeMermaidFlowchart(
 class NativeMermaidFlowchart extends StatelessWidget {
   const NativeMermaidFlowchart({
     super.key,
+    this.parsed,
     required this.source,
     required this.dark,
   });
   final String source;
+
+  /// [source] already parsed, when the caller had to.
+  final MermaidFlowchartGraph? parsed;
   final bool dark;
   @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
     final family = DefaultTextStyle.of(context).style.fontFamily;
-    final graph = parseNativeMermaidFlowchart(source);
+    final graph = parsed ?? parseNativeMermaidFlowchart(source);
     final layout = layoutNativeMermaidFlowchart(graph, fontFamily: family);
     final description = StringBuffer('Flowchart, direction ');
     description.write(graph.direction);
@@ -658,6 +664,7 @@ class _Painter extends CustomPainter {
             box.center.dy - text.height / 2,
           ),
         );
+        text.dispose();
       }
     }
     for (final item in layout.nodes) {
@@ -700,6 +707,7 @@ class _Painter extends CustomPainter {
         c,
         Offset(r.center.dx - text.width / 2, r.center.dy - text.height / 2),
       );
+      text.dispose();
     }
   }
 

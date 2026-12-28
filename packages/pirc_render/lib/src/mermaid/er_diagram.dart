@@ -1,3 +1,4 @@
+import 'parse_debug.dart';
 import '../render_l10n.dart';
 
 class NativeMermaidErAttribute {
@@ -129,6 +130,7 @@ class _Relation {
 }
 
 NativeMermaidErDiagramData parseNativeMermaidErDiagram(String source) {
+  debugNotifyMermaidParse();
   if (source.length > 50000) {
     throw FormatException(tr("ER diagram exceeds 50000 characters"));
   }

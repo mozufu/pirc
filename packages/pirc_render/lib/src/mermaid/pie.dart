@@ -233,10 +233,10 @@ class NativeMermaidPie extends StatelessWidget {
 class MermaidPiePainter extends CustomPainter {
   MermaidPiePainter(this.diagram, this.dark, this.fontFamily) {
     final labels = diagram.sections.entries.map(
-      (e) => _text(diagram.legend(e), 17, legendColor).width,
+      (e) => _width(diagram.legend(e), 17),
     );
     final maxLabel = labels.fold(0.0, math.max);
-    final titleWidth = _text(diagram.title, 25, legendColor).width;
+    final titleWidth = _width(diagram.title, 25);
     viewLeft = math.min(0, 225 - titleWidth / 2);
     size = Size(math.max(512 + maxLabel, 225 + titleWidth / 2) - viewLeft, 450);
   }
@@ -284,6 +284,13 @@ class MermaidPiePainter extends CustomPainter {
     ];
   }
 
+  double _width(String value, double fontSize) {
+    final painter = _text(value, fontSize, legendColor);
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
   TextPainter _text(String value, double fontSize, Color color) => TextPainter(
     text: TextSpan(
       text: value,
@@ -314,6 +321,7 @@ class MermaidPiePainter extends CustomPainter {
             t.computeDistanceToActualBaseline(TextBaseline.alphabetic),
           ),
     );
+    t.dispose();
   }
 
   @override

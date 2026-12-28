@@ -1,3 +1,4 @@
+import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'package:flutter/foundation.dart';
 
@@ -125,6 +126,7 @@ class MermaidStateStyleClass {
 
 /// Parses pinned Mermaid 11.17.2 stateDiagram-v2 syntax into a native model.
 MermaidStateDiagramModel parseNativeMermaidStateDiagram(String source) {
+  debugNotifyMermaidParse();
   if (source.length > 50000) {
     throw FormatException(tr("State diagram exceeds 50000 characters"));
   }

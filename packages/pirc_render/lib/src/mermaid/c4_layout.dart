@@ -102,6 +102,22 @@ class NativeC4RelationLayout {
 }
 
 class NativeC4Layout {
+  /// Every painter the layout holds, for the owner to release.
+  List<TextPainter> get painters => [
+    for (final node in nodes.values)
+      for (final section in node.sections) section.painter,
+    for (final boundary in boundaries.values) ...[
+      boundary.label.painter,
+      boundary.type.painter,
+      ?boundary.description?.painter,
+    ],
+    for (final relation in relations) ...[
+      relation.label.painter,
+      ?relation.technology?.painter,
+    ],
+    ?title?.painter,
+  ];
+
   NativeC4Layout({
     required this.diagram,
     required this.nodes,

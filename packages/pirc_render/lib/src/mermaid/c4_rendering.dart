@@ -1,3 +1,4 @@
+import 'release_painters.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -95,35 +96,38 @@ class NativeMermaidC4 extends StatelessWidget {
       for (final r in layout.relations)
         '${r.relation.from} → ${r.relation.to}: ${r.label.text}. ${r.technology?.text ?? ''}',
     ].join(' ');
-    return Semantics(
-      image: true,
-      label: summary,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final scale = constraints.hasBoundedWidth
-              ? math.min(1.0, constraints.maxWidth / layout.size.width)
-              : 1.0;
-          return Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              key: const ValueKey('native-mermaid-c4-chart'),
-              width: layout.size.width * scale,
-              height: layout.size.height * scale,
-              child: FittedBox(
-                fit: BoxFit.contain,
-                alignment: Alignment.topLeft,
-                clipBehavior: Clip.hardEdge,
-                child: SizedBox.fromSize(
-                  size: layout.size,
-                  child: CustomPaint(
+    return ReleaseTextPainters(
+      painters: layout.painters,
+      child: Semantics(
+        image: true,
+        label: summary,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = constraints.hasBoundedWidth
+                ? math.min(1.0, constraints.maxWidth / layout.size.width)
+                : 1.0;
+            return Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                key: const ValueKey('native-mermaid-c4-chart'),
+                width: layout.size.width * scale,
+                height: layout.size.height * scale,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  alignment: Alignment.topLeft,
+                  clipBehavior: Clip.hardEdge,
+                  child: SizedBox.fromSize(
                     size: layout.size,
-                    painter: NativeC4Painter(layout, dark: dark),
+                    child: CustomPaint(
+                      size: layout.size,
+                      painter: NativeC4Painter(layout, dark: dark),
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

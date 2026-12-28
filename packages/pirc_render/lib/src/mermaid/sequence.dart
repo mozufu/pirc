@@ -1,3 +1,4 @@
+import 'parse_debug.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -129,6 +130,7 @@ class NativeSequenceDiagram {
 /// The caller can invoke this before constructing [NativeMermaidSequence] so
 /// parse failures are caught by the surrounding markdown block.
 NativeSequenceDiagram parseNativeMermaidSequence(String source) {
+  debugNotifyMermaidParse();
   if (source.length > 50000) {
     throw FormatException(tr("Sequence diagram exceeds 50000 characters"));
   }
@@ -810,17 +812,21 @@ NativeSequenceLayout layoutNativeMermaidSequence(
 class NativeMermaidSequence extends StatelessWidget {
   const NativeMermaidSequence({
     super.key,
+    this.parsed,
     required this.source,
     required this.dark,
   });
 
   final String source;
+
+  /// [source] already parsed, when the caller had to.
+  final NativeSequenceDiagram? parsed;
   final bool dark;
 
   @override
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
-    final diagram = parseNativeMermaidSequence(source);
+    final diagram = parsed ?? parseNativeMermaidSequence(source);
     final layout = layoutNativeMermaidSequence(
       diagram,
       inheritedTextStyle: DefaultTextStyle.of(context).style,
@@ -963,6 +969,7 @@ class _NativeSequencePainter extends CustomPainter {
     if (title == null) return;
     final text = _text(title, _style(16, textColor));
     text.paint(canvas, Offset((layout.width - text.width) / 2, 2));
+    text.dispose();
   }
 
   void _paintFrames(Canvas canvas) {
@@ -988,6 +995,7 @@ class _NativeSequencePainter extends CustomPainter {
         final chip = Rect.fromLTWH(25, frame.top + 2, text.width + 10, 18);
         canvas.drawRect(chip, Paint()..color = frameFill);
         text.paint(canvas, Offset(chip.left + 5, chip.top + 1));
+        text.dispose();
       }
     }
   }
@@ -1091,6 +1099,7 @@ class _NativeSequencePainter extends CustomPainter {
       canvas,
       Offset((source.dx + target.dx - text.width) / 2, textTop),
     );
+    text.dispose();
   }
 
   void _drawArrow(
@@ -1224,6 +1233,7 @@ class _NativeSequencePainter extends CustomPainter {
         rect.top + (rect.height - text.height) / 2,
       ),
     );
+    text.dispose();
   }
 
   void _paintDivider(
@@ -1245,6 +1255,7 @@ class _NativeSequencePainter extends CustomPainter {
     final chip = Rect.fromLTWH(25, y - 9, text.width + 10, 18);
     canvas.drawRect(chip, Paint()..color = frameFill);
     text.paint(canvas, Offset(chip.left + 5, chip.top + 1));
+    text.dispose();
   }
 
   void _paintActors(Canvas canvas) {
@@ -1267,6 +1278,7 @@ class _NativeSequencePainter extends CustomPainter {
       _paintMermaidActor(canvas, center, top);
       final label = _text(participant.label, _style(14, textColor));
       label.paint(canvas, Offset(center - label.width / 2, top + 35));
+      label.dispose();
       return;
     }
 
@@ -1286,6 +1298,7 @@ class _NativeSequencePainter extends CustomPainter {
       canvas,
       Offset(center - label.width / 2, top + (65 - label.height) / 2),
     );
+    label.dispose();
   }
 
   void _paintMermaidActor(Canvas canvas, double x, double top) {

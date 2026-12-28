@@ -135,6 +135,12 @@ class NativeMarkdown extends StatefulWidget {
   State<NativeMarkdown> createState() => _NativeMarkdownState();
 }
 
+typedef _BodyParts = ({
+  Map<String, MarkdownElementBuilder> builders,
+  Widget Function(Uri, String?, String?) imageBuilder,
+  String Function(String) imageSourceTransform,
+});
+
 class _NativeMarkdownState extends State<NativeMarkdown> {
   static const List<md.BlockSyntax> _blockSyntaxes = [
     NativeHtmlBlockSyntax(),
@@ -337,6 +343,59 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           ),
         ),
       ),
+    );
+  }
+
+  // A rebuilt body draws again only when something it is drawn from changed,
+  // so what it is handed stays the same object until then.
+  final _bodyParts = <Object, _BodyParts>{};
+  final _imageUris = _MarkdownImageUris();
+
+  static Widget _taskCheckbox(bool checked) =>
+      NativeTaskCheckbox(checked: checked);
+
+  void _onTapLink(String text, String? href, String title) {
+    if (href != null) onLink(href);
+  }
+
+  _BodyParts _createBodyParts(
+    double size,
+    double height,
+    double? codePreviewMaxHeight,
+  ) {
+    // Without a caller-supplied builder, images still go through the hold-back
+    // for remote sources; the package default would fetch them on display.
+    final image = widget.imageBuilder;
+    Widget imageBuilder(Uri uri, String? title, String? alt) =>
+        (image ?? nativeHeldMarkdownImage)(_imageUris.restore(uri), title, alt);
+    return (
+      imageBuilder: imageBuilder,
+      imageSourceTransform: _imageUris.preserve,
+      builders: {
+        'pirc-stream-cursor': NativeCursorBuilder(),
+        'pirc-math': _MathBuilder(block: false, size: size, lineHeight: height),
+        'pirc-math-block': _MathBuilder(
+          block: true,
+          size: size,
+          lineHeight: height,
+        ),
+        'pirc-code': _CodeBuilder(
+          ready: !streaming,
+          fontSize: size,
+          lineHeight: height,
+          maxHeight: codePreviewMaxHeight,
+          headerLineHeight: height,
+        ),
+        'code': _InlineCodeBuilder(size: size, onLink: onLink),
+        'pirc-table': _TableBuilder(
+          size: size,
+          onLink: onLink,
+          onHtmlNavigate: widget.onHtmlNavigate,
+          onFormSubmit: widget.onFormSubmit,
+          imageBuilder: imageBuilder,
+          mediaBuilder: widget.mediaBuilder,
+        ),
+      },
     );
   }
 
@@ -1172,15 +1231,16 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     final phone = MediaQuery.sizeOf(context).width <= 650;
     final size = fontSize ?? 15.0;
     final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
-    // Without a caller-supplied builder, images still go through the hold-back
-    // for remote sources; the package default would fetch them on display.
-    final imageUris = _MarkdownImageUris();
-    Widget markdownImageBuilder(Uri uri, String? title, String? alt) =>
-        (widget.imageBuilder ?? nativeHeldMarkdownImage)(
-          imageUris.restore(uri),
-          title,
-          alt,
-        );
+    final parts = _bodyParts.putIfAbsent((
+      size,
+      height,
+      !streaming,
+      codePreviewMaxHeight,
+      widget.onHtmlNavigate,
+      widget.onFormSubmit,
+      widget.imageBuilder,
+      widget.mediaBuilder,
+    ), () => _createBodyParts(size, height, codePreviewMaxHeight));
     return SelectionMarkdownBody(
       data: part,
       onFormSubmit: widget.onFormSubmit,
@@ -1199,37 +1259,11 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       paddingBuilders: cursor
           ? _cursorPlacement(part)?.builders ?? const {}
           : const {},
-      builders: {
-        'pirc-stream-cursor': NativeCursorBuilder(),
-        'pirc-math': _MathBuilder(block: false, size: size, lineHeight: height),
-        'pirc-math-block': _MathBuilder(
-          block: true,
-          size: size,
-          lineHeight: height,
-        ),
-        'pirc-code': _CodeBuilder(
-          ready: !streaming,
-          fontSize: size,
-          lineHeight: height,
-          maxHeight: codePreviewMaxHeight,
-          headerLineHeight: height,
-        ),
-        'code': _InlineCodeBuilder(size: size, onLink: onLink),
-        'pirc-table': _TableBuilder(
-          size: size,
-          onLink: onLink,
-          onHtmlNavigate: widget.onHtmlNavigate,
-          onFormSubmit: widget.onFormSubmit,
-          imageBuilder: markdownImageBuilder,
-          mediaBuilder: widget.mediaBuilder,
-        ),
-      },
-      checkboxBuilder: (checked) => NativeTaskCheckbox(checked: checked),
-      imageBuilder: markdownImageBuilder,
-      imageSourceTransform: imageUris.preserve,
-      onTapLink: (_, href, _) {
-        if (href != null) onLink(href);
-      },
+      builders: parts.builders,
+      checkboxBuilder: _taskCheckbox,
+      imageBuilder: parts.imageBuilder,
+      imageSourceTransform: parts.imageSourceTransform,
+      onTapLink: _onTapLink,
       styleSheet: _markdownStyleSheet(context, size, height, colors),
     );
   }
@@ -1241,19 +1275,21 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
 class _MarkdownImageUris {
   final String _nonce = _newNonce();
   final Map<String, Uri> _sources = {};
-  var _next = 0;
+  final Map<String, String> _markers = {};
 
   String preserve(String source) {
     if (!source.contains('#')) return source;
+    final known = _markers[source];
+    if (known != null) return known;
     final original = Uri.tryParse(source);
     if (original == null) return source;
     final marker = Uri(
       scheme: 'pirc-markdown-fragment',
       host: _nonce,
-      pathSegments: ['${_next++}'],
+      pathSegments: ['${_sources.length}'],
     ).toString();
     _sources[marker] = original;
-    return marker;
+    return _markers[source] = marker;
   }
 
   Uri restore(Uri uri) => _sources[uri.toString()] ?? uri;

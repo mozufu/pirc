@@ -1,3 +1,4 @@
+import 'release_painters.dart';
 import '../render_l10n.dart';
 import 'dart:math' as math;
 
@@ -79,6 +80,13 @@ class NativeMermaidArchitectureEdgeLayout {
 }
 
 class NativeMermaidArchitectureLayout {
+  /// Every painter the layout holds, for the owner to release.
+  List<TextPainter> get painters => [
+    for (final node in nodes) ?node.labelPainter,
+    for (final group in groups) ?group.titlePainter,
+    for (final edge in edges) ?edge.labelPainter,
+  ];
+
   const NativeMermaidArchitectureLayout({
     required this.nodes,
     required this.groups,
@@ -277,6 +285,7 @@ NativeMermaidArchitectureLayout layoutNativeMermaidArchitecture(
     final headerHeight = math
         .max(38.0, math.max(iconSize, titlePainter?.height ?? 0) + 16)
         .toDouble();
+    titlePainter?.dispose();
     final boxWidth = math
         .max(content.width + _architecturePadding * 2, headerWidth)
         .toDouble();
@@ -613,15 +622,18 @@ class NativeMermaidArchitecture extends StatelessWidget {
                 fontFamily ??
                 Theme.of(context).textTheme.bodyMedium?.fontFamily,
           );
-          return Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              key: const ValueKey('native-mermaid-architecture-chart'),
-              width: layout.size.width,
-              height: layout.size.height,
-              child: CustomPaint(
-                size: layout.size,
-                painter: NativeMermaidArchitecturePainter(layout, dark: dark),
+          return ReleaseTextPainters(
+            painters: layout.painters,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                key: const ValueKey('native-mermaid-architecture-chart'),
+                width: layout.size.width,
+                height: layout.size.height,
+                child: CustomPaint(
+                  size: layout.size,
+                  painter: NativeMermaidArchitecturePainter(layout, dark: dark),
+                ),
               ),
             ),
           );
