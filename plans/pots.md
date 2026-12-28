@@ -255,7 +255,9 @@ Rules, each with configurable thresholds in `pot_settings` and conservative defa
    counts as a repeat. Wording does not matter.
 3. **No-progress streak.** Per causal root and per pot pair, count wakes and messages
    since the last progress. The wakes of the user's own message are not counted,
-   however many pots it reaches (P84). Past the threshold (default 12 wakes or 30 messages), the
+   however many pots it reaches (P84). Nor is a
+   report on handed-out work: the first direct message a pot sends back to the pot
+   whose message it is handling, unless that message was itself a report. Past the threshold (default 12 wakes or 30 messages), the
    root is suspended: no more wakes are delivered for it.
 4. **Rate ceilings.** Per pot pair, messages per minute and per hour; per root, wakes
    per minute. Exceeding a ceiling delays delivery (backpressure) before it suspends.

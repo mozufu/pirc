@@ -1112,6 +1112,21 @@ pub fn attempt_post(
     }
 }
 
+/// Whether what a pot now sends `to`, while handling `wake_id`, is its report
+/// on work `to` gave it: the wake is `to`'s message, not itself a report, and
+/// nothing has been reported for it yet.
+fn reports_to(conn: &Connection, wake_id: &str, to: &str) -> ApiResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pot_wakes w
+           WHERE w.id=?1 AND w.source='dm' AND w.from_pot=?2
+             AND NOT COALESCE(json_extract(w.details_json,'$.report'),0)
+             AND NOT EXISTS(SELECT 1 FROM pot_wakes r WHERE r.caused_by=w.id AND r.pot_id=?2
+               AND COALESCE(json_extract(r.details_json,'$.report'),0)))",
+        params![wake_id, to],
+        |r| r.get(0),
+    )?)
+}
+
 /// A pot sends a message. In a group, mentions wake only members the DM rules
 /// allow; a pot can never address everyone. The message inherits the root and
 /// depth+1 of the wake the pot is handling; every message it causes does too.
@@ -1292,8 +1307,16 @@ pub fn post_pot(
             action,
             &format!("root:{}", root.as_deref().unwrap_or("")),
         );
+        // A message back to the pot whose work this one is doing reports on
+        // it; it is not another turn of a loop.
+        let report = thread.kind == "pot_dm"
+            && match &handling.wake_id {
+                Some(wake_id) => reports_to(conn, wake_id, &pot)?,
+                None => false,
+            };
         if let Some(root_id) = &root
             && thread.kind == "pot_dm"
+            && !report
             && let Err(error) = super::guard::note_message(conn, root_id, from, &pot, &purpose)
         {
             crate::log::warn_event("loop_guard_failed", "loop guard message failed")
@@ -1319,7 +1342,8 @@ pub fn post_pot(
                 caused_by: handling.wake_id.as_deref(),
                 purpose,
                 content: &text,
-                details: json!({ "threadId": thread.id, "messageId": message.id, "fromPot": from }),
+                details: json!({ "threadId": thread.id, "messageId": message.id, "fromPot": from,
+                    "report": report }),
                 trust: sender_trust,
             },
         );
@@ -1490,12 +1514,11 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         Option<String>,
         Option<String>,
         Option<String>,
-        String,
         Option<String>,
     );
     let found: Option<Settled> = conn
         .query_row(
-            "SELECT owner_user,pot_id,thread_id,reply,causal_root,purpose_json,run_trust
+            "SELECT owner_user,pot_id,thread_id,reply,causal_root,run_trust
              FROM pot_wakes WHERE id=?1 AND state='settled'",
             [wake_id],
             |r| {
@@ -1506,12 +1529,11 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
-                    r.get(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((owner, pot, Some(thread_id), Some(reply), root, purpose, run_trust)) = found else {
+    let Some((owner, pot, Some(thread_id), Some(reply), root, run_trust)) = found else {
         return Ok(None);
     };
     if reply.trim().is_empty() {
@@ -1558,31 +1580,15 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         Some(sender_trust),
     )?;
     let message = link_wake(conn, message, wake_id)?;
-    if let Some(root_id) = &root {
-        // A reply the user reads is progress; a reply into a pot DM is another
-        // message in a possible no-progress exchange.
-        let result = if matches!(thread.kind.as_str(), "direct" | "group") {
-            super::guard::progress(conn, root_id, &pot, "reply")
-        } else {
-            let peer = thread
-                .pots
-                .iter()
-                .find(|candidate| *candidate != &pot)
-                .map(String::as_str)
-                .unwrap_or("");
-            let purpose: serde_json::Value =
-                serde_json::from_str(&purpose).unwrap_or_else(|_| json!({}));
-            if peer.is_empty() {
-                Ok(())
-            } else {
-                super::guard::note_message(conn, root_id, &pot, peer, &purpose)
-            }
-        };
-        if let Err(error) = result {
-            crate::log::warn_event("loop_guard_failed", "loop guard reply failed")
-                .code(error.code)
-                .emit();
-        }
+    // A reply the user reads is progress. A reply into a pot DM wakes nobody,
+    // so it cannot keep a loop going.
+    if let Some(root_id) = &root
+        && matches!(thread.kind.as_str(), "direct" | "group")
+        && let Err(error) = super::guard::progress(conn, root_id, &pot, "reply")
+    {
+        crate::log::warn_event("loop_guard_failed", "loop guard reply failed")
+            .code(error.code)
+            .emit();
     }
     Ok(Some(message))
 }

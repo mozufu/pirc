@@ -1,6 +1,6 @@
 # 14 The loop guard stops loops, not the user's own requests
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 13
 
@@ -30,3 +30,19 @@ working when they report back has the chain suspended; the reports are never rea
 **Want.** A report that work ended is progress.
 
 **Done when.** A test with four reports ends normally.
+
+## Comments
+
+Done:
+
+1. The pots the user's own message wakes are not counted.
+2. A report is not counted: the first direct message a pot sends back to the pot whose
+   message it is handling, unless that message was itself a report. A pot's reply into
+   a pot-to-pot thread wakes nobody and is not counted either. A report does not reset
+   the count, which keeps two pots handing the same work back and forth stopped; P84
+   says such reports do not count.
+
+Not changed: the same-purpose rule still counts repeated requests, so five pieces of
+work to one pot with no progress in between suspend the chain; four do not.
+
+For the owner to check: whether that rule for what a report is matches what you meant.

@@ -7921,7 +7921,7 @@ mod guard {
         });
         let e = unlimited(&mut conn, "E");
         let f = unlimited(&mut conn, "F");
-        let root = exchange(&mut conn, &e, &f, 3, None);
+        let root = exchange(&mut conn, &e, &f, 5, None);
         assert_eq!(
             roots::read(&conn, "alice", &root).unwrap().state,
             roots::State::Suspended
@@ -7939,9 +7939,9 @@ mod guard {
         });
         let a = pot(&mut conn, "A");
         let b = pot(&mut conn, "B");
-        // The user's own message does not count; three turns pass the
-        // threshold with no progress.
-        let root = exchange(&mut conn, &a, &b, 3, None);
+        // The user's own message does not count, and every other turn reports
+        // back; five turns pass the threshold with no progress.
+        let root = exchange(&mut conn, &a, &b, 5, None);
         let root = roots::read(&conn, "alice", &root).unwrap();
         assert_eq!(root.state, roots::State::Suspended);
         assert!(
@@ -8034,6 +8034,85 @@ mod guard {
         }
         assert_eq!(last_root(&conn).state, roots::State::Active);
         assert_eq!(loop_cards(&conn), 0);
+    }
+
+    /// `lead` gives each of `workers` one piece of work and is still working
+    /// when they report back.
+    fn hand_out(conn: &mut rusqlite::Connection, lead: &str, workers: &[&str]) {
+        let direct = threads::direct(conn, "alice", lead).unwrap();
+        threads::post_user(conn, "alice", &direct.id, "Go", vec![], false, "UTC").unwrap();
+        assert!(claim(conn, lead).is_some());
+        for (piece, worker) in workers.iter().enumerate() {
+            let body = format!("Piece {piece}");
+            threads::post_pot(
+                conn,
+                "alice",
+                lead,
+                Target::Pot(worker),
+                &body,
+                vec![],
+                None,
+            )
+            .unwrap();
+        }
+        for worker in workers {
+            assert!(claim(conn, worker).is_some());
+            let done = threads::post_pot(
+                conn,
+                "alice",
+                worker,
+                Target::Pot(lead),
+                "Done",
+                vec![],
+                None,
+            )
+            .unwrap();
+            assert_eq!(done.woken, [lead.to_owned()]);
+            settle(conn, worker);
+        }
+    }
+
+    #[test]
+    fn four_reports_of_handed_out_work_do_not_stop_the_chain() {
+        let db = db();
+        let mut conn = db.lock();
+        let lead = pot(&mut conn, "Lead");
+        let worker = pot(&mut conn, "Worker");
+        hand_out(&mut conn, &lead, &[worker.as_str(); 4]);
+        assert_eq!(last_root(&conn).state, roots::State::Active);
+        assert_eq!(loop_cards(&conn), 0);
+
+        let workers: Vec<String> = ["B", "C", "D"]
+            .iter()
+            .map(|name| pot(&mut conn, name))
+            .collect();
+        let other = pot(&mut conn, "Other lead");
+        hand_out(
+            &mut conn,
+            &other,
+            &workers.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        assert_eq!(last_root(&conn).state, roots::State::Active);
+        assert_eq!(loop_cards(&conn), 0);
+    }
+
+    #[test]
+    fn only_the_first_message_back_for_a_request_is_its_report() {
+        let db = db();
+        let mut conn = db.lock();
+        let a = pot(&mut conn, "A");
+        let b = pot(&mut conn, "B");
+        let direct = threads::direct(&conn, "alice", &a).unwrap();
+        threads::post_user(&conn, "alice", &direct.id, "Go", vec![], false, "UTC").unwrap();
+        assert!(claim(&conn, &a).is_some());
+        threads::post_pot(&conn, "alice", &a, Target::Pot(&b), "Do it", vec![], None).unwrap();
+        assert!(claim(&conn, &b).is_some());
+        let counted = |conn: &rusqlite::Connection| last_root(conn).wakes_since_progress;
+        let before = counted(&conn);
+        for (body, more) in [("Done", 0), ("And another thing", 1)] {
+            threads::post_pot(&conn, "alice", &b, Target::Pot(&a), body, vec![], None).unwrap();
+            assert_eq!(counted(&conn), before + more, "{body}");
+        }
     }
 
     #[test]
