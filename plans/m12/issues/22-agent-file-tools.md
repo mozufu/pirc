@@ -1,6 +1,6 @@
 # 22 The agent's file tools change exactly what they say
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -133,3 +133,32 @@ never learns the command's end.
 always reported once.
 
 **Done when.** Tests for both.
+
+## Comments
+
+1. `edit` matches and replaces bytes. Text that cannot be matched as bytes in a file
+   that is not UTF-8 is refused with that reason. `newText` is written as UTF-8. In
+   Big5 and GBK the second byte of a character can be an ASCII letter, so a short
+   ASCII `oldText` can match inside a character; the bytes around the match stay.
+2. A write goes to a file beside the target and takes its place. A file with other
+   hard links, or whose owner or attributes cannot be given to the new file, is
+   rewritten in place and the result says so. Access lists that macOS keeps outside
+   extended attributes are not carried over.
+3. A finished call whose arguments are not complete JSON is marked and nothing runs,
+   on every route. Three parity recordings were changed on purpose. Partial arguments
+   for display are parsed again only at growing steps.
+4. A direct call with an unknown argument is refused.
+5. `grep` runs a linear engine: look-around and back-references are refused now.
+   One call searches at most 60 s and the first 1 MiB of each line, and says so.
+6. While a failed `tools.par` still has items settling, no operation starts from its
+   scope or from a scope around it.
+7. Cut lines, the 500-file and walk limits, skipped large or binary files and the
+   number of cut bytes are reported. A named file is searched.
+8. A command's two outputs share one pipe (also host commands). The latest output is
+   reported after a pause, and host commands decode across parts.
+9. Not done (optional): `read` reports the file's total number of lines, so it reads
+   the whole file.
+10. The result names processes that were ended with the call. An end that a script
+    waited for is still announced when the script fails.
+
+Owner check: none.
