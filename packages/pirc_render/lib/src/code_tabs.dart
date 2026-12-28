@@ -12,7 +12,9 @@ TextSpan nativeCodeTabStops(
   if (!source.toPlainText().contains('\t')) return source;
   final output = <InlineSpan>[];
   var x = 0.0;
-  double width(String text, TextStyle style) {
+  // A space and a tab are as wide every time they are asked for in one style.
+  final blanks = <(String, TextStyle), double>{};
+  double measure(String text, TextStyle style) {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: textDirection,
@@ -24,10 +26,13 @@ TextSpan nativeCodeTabStops(
     return value;
   }
 
+  double blank(String text, TextStyle style) =>
+      blanks[(text, style)] ??= measure(text, style);
+
   void append(String text, TextStyle style) {
     if (text.isEmpty) return;
     output.add(TextSpan(text: text, style: style));
-    x += width(text, style);
+    x += measure(text, style);
   }
 
   void visit(TextSpan span, TextStyle inherited) {
@@ -40,7 +45,7 @@ TextSpan nativeCodeTabStops(
         output.add(TextSpan(text: '\n', style: style));
         x = 0;
       } else {
-        final step = width(' ', style) * 2;
+        final step = blank(' ', style) * 2;
         if (step <= 0) {
           append('\t', style);
         } else {
@@ -55,7 +60,7 @@ TextSpan nativeCodeTabStops(
           // added spacing even when the overall paragraph width is correct.
           final originalSize = style.fontSize ?? 13;
           final originalScaled = textScaler.scale(originalSize);
-          final targetScaled = originalScaled * advance / width('\t', style);
+          final targetScaled = originalScaled * advance / blank('\t', style);
           var low = 0.0;
           var high = originalSize + targetScaled + 1;
           while (textScaler.scale(high) < targetScaled) {

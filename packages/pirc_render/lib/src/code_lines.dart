@@ -1,5 +1,7 @@
 import 'package:flutter/painting.dart';
 
+final _otherBreaks = RegExp('[\\r\\v\\f\\u0085\\u2028\\u2029]');
+
 /// CSS pre does not allocate a line after a terminal LF. Keep the entire span
 /// available to selection and semantics while excluding only that empty line.
 int? nativeCodeVisibleLines(
@@ -8,7 +10,13 @@ int? nativeCodeVisibleLines(
   required TextDirection textDirection,
   Locale? locale,
 }) {
-  if (!source.toPlainText().endsWith('\n')) return null;
+  final text = source.toPlainText();
+  if (!text.endsWith('\n')) return null;
+  // Where LF is the only break, its count is the answer without a layout.
+  if (!_otherBreaks.hasMatch(text)) {
+    final lines = '\n'.allMatches(text).length;
+    return lines < 1 ? 1 : lines;
+  }
   final painter = TextPainter(
     text: source,
     textDirection: textDirection,

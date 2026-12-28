@@ -425,6 +425,10 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
   String? lastSource, lastLanguage;
   RenderColors? lastColors;
   TextSpan? span;
+  // The span as it is laid out, and what that was worked out from.
+  Object? _laidOutFor;
+  TextSpan? _displaySpan;
+  int? _visibleLines;
   @override
   void didUpdateWidget(NativeCodeBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -487,19 +491,23 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
       lastColors = colors;
       span = highlightCodeBlock(displaySource, widget.language, colors);
     }
-    final displaySpan = nativeCodeTabStops(
-      span!,
-      textScaler: textScaler,
-      textDirection: textDirection,
-      locale: locale,
-    );
-    final visibleLines = nativeCodeVisibleLines(
-      displaySpan,
-      textScaler: textScaler,
-      textDirection: textDirection,
-      locale: locale,
-    );
-    final cappedLines = visibleLines;
+    final layoutInputs = (span, textScaler, textDirection, locale);
+    if (layoutInputs != _laidOutFor) {
+      _laidOutFor = layoutInputs;
+      _displaySpan = nativeCodeTabStops(
+        span!,
+        textScaler: textScaler,
+        textDirection: textDirection,
+        locale: locale,
+      );
+      _visibleLines = nativeCodeVisibleLines(
+        _displaySpan!,
+        textScaler: textScaler,
+        textDirection: textDirection,
+        locale: locale,
+      );
+    }
+    final displaySpan = _displaySpan!;
     final block = NativeSelection(
       child: NativeSelectionGroup(
         separator: '\n',
@@ -609,7 +617,7 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
                     ? const SizedBox.shrink()
                     : Text.rich(
                         displaySpan,
-                        maxLines: cappedLines,
+                        maxLines: _visibleLines,
                         overflow: TextOverflow.visible,
                         softWrap: false,
                         // Invisible tab advances must not enlarge line metrics.
