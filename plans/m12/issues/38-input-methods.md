@@ -1,6 +1,6 @@
 # 38 Input methods work in every text field
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -62,3 +62,27 @@ that confirms a candidate does not send.
 - Type Chinese on a Mac and an Android phone in a direct chat, a group, Work and New
   conversation: Enter and Escape during the choice of characters, and leaving the field
   half way.
+
+## Comments
+
+1. A field that loses focus now ends the composition and keeps its text. Kept
+   drafts and the larger editor hold no composition. The tests that expected a
+   composition to be resumed expect it to have ended.
+2. and 3. One rule for every field (`composer/ime_keys.dart`): while a field
+   composes, Enter and Escape reach no shortcut of the app and are reported to
+   the platform as not handled.
+3. Still present in Work (text typed after a send stayed together with the sent
+   text); in pot and group chats the composition case no longer happened once
+   drafts stopped counting a composition as an edit. What was sent is now removed
+   and what was typed after it stays; a draft that was rewritten in between stays
+   whole. In a browser, an Enter that follows the end of a composition at once is
+   left alone (Safari).
+4. Back now goes back once the keyboard is closed; it still closes an open
+   keyboard first.
+
+Not verified: a real input method on macOS and Android, and Safari.
+
+Owner checks, in addition to the list above:
+
+- Safari: confirm a candidate with Enter; nothing is sent and no line is added.
+- Android: close the keyboard with Back, then press Back again; the page goes back.
