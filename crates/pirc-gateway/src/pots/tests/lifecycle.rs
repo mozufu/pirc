@@ -144,6 +144,12 @@ fn retired(
     targets: Value,
 ) -> crate::error::ApiResult<Retired> {
     let revision = store::read(conn, "alice", pot).unwrap().revision;
+    let mut chosen: Vec<retire::ItemTarget> = serde_json::from_value(targets).unwrap();
+    for item in retire::to_nobody(conn, "alice", pot) {
+        if !chosen.iter().any(|t| t.r#ref == item.r#ref) {
+            chosen.push(item);
+        }
+    }
     retire::retire(
         conn,
         "alice",
@@ -151,7 +157,7 @@ fn retired(
         Retire {
             mode,
             revision,
-            targets: serde_json::from_value(targets).unwrap(),
+            targets: chosen,
         },
     )
 }
@@ -291,4 +297,30 @@ fn an_archived_host_is_not_woken_or_counted() {
         one(&conn, "SELECT count(*) FROM pot_wakes WHERE state='queued'"),
         2
     );
+}
+
+#[test]
+fn a_reminder_added_since_the_list_was_read_is_shown_before_it_is_cancelled() {
+    let w = world();
+    let mut conn = w.db.lock();
+    let mut seen = retire::to_nobody(&conn, "alice", &w.a);
+    seen.retain(|t| t.r#ref != w.group);
+    seen.push(serde_json::from_value(to("group_host", &w.group, &w.b)).unwrap());
+    conn.execute(
+        "INSERT INTO pot_reminders(id,pot_id,owner_user,note,due_at,created_at)
+         VALUES('r2',?1,'alice','Added meanwhile',?2,0)",
+        params![w.a, crate::util::now_ms() + 3_600_000],
+    )
+    .unwrap();
+    let revision = store::read(&conn, "alice", &w.a).unwrap().revision;
+    for mode in [Mode::Archive, Mode::Delete] {
+        let stale = Retire {
+            mode,
+            revision,
+            targets: seen.clone(),
+        };
+        let error = retire::retire(&mut conn, "alice", &w.a, stale).unwrap_err();
+        assert_eq!(error.code, "held_changed", "{}", error.message);
+    }
+    assert_eq!(one(&conn, "SELECT count(*) FROM pot_reminders"), 2);
 }

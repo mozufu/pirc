@@ -67,6 +67,7 @@ pub struct Plan {
 pub struct Retire {
     pub mode: Mode,
     pub revision: i64,
+    /// Names every reminder, work and hosted group the pot holds.
     #[serde(default)]
     pub targets: Vec<ItemTarget>,
 }
@@ -128,6 +129,26 @@ fn cannot_hand_over(items: &[(String, String)]) -> ApiError {
         "cannot_hand_over",
         format!("Not everything can be handed over. {}", lines.join("; ")),
     )
+}
+
+/// The request names everything it retires the pot with. A reminder, a work or
+/// a group can appear without the pot's revision changing, so one the user has
+/// not seen is shown first. A responsibility cannot.
+fn check_seen(held: &[Held], targets: &[ItemTarget]) -> ApiResult<()> {
+    let unseen = held.iter().any(|item| {
+        item.kind != ItemKind::Responsibility
+            && !targets
+                .iter()
+                .any(|t| t.kind == item.kind && t.r#ref == item.r#ref)
+    });
+    if unseen {
+        return Err(ApiError::new(
+            409,
+            "held_changed",
+            "What the pot holds has changed; check the list again",
+        ));
+    }
+    Ok(())
 }
 
 /// What happens to an item that goes nowhere.
@@ -278,6 +299,7 @@ pub fn retire(
     };
     let held = handover::held(&tx, owner, pot_id)?;
     check_targets(&held, &input.targets)?;
+    check_seen(&held, &input.targets)?;
     // 1. Hand over, one handover per receiver.
     let mut groups: BTreeMap<String, (To, Vec<ItemRef>)> = BTreeMap::new();
     let mut nowhere = Vec::new();
@@ -471,4 +493,18 @@ pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
     // The looks of deleted pots that no message names any more go with them.
     super::appearance::sweep_retained(conn)?;
     Ok(threads)
+}
+
+/// Every item the pot holds, given to nobody.
+#[cfg(test)]
+pub(super) fn to_nobody(conn: &Connection, owner: &str, pot_id: &str) -> Vec<ItemTarget> {
+    handover::held(conn, owner, pot_id)
+        .unwrap()
+        .into_iter()
+        .map(|item| ItemTarget {
+            kind: item.kind,
+            r#ref: item.r#ref,
+            to: Target::None,
+        })
+        .collect()
 }

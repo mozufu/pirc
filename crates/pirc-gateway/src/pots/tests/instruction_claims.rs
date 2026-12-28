@@ -153,6 +153,7 @@ impl World {
                 .unwrap();
             }
             Change::DeletePot => {
+                let targets = retire::to_nobody(&conn, "alice", &self.pot);
                 retire::retire(
                     &mut conn,
                     "alice",
@@ -160,7 +161,7 @@ impl World {
                     retire::Retire {
                         mode: retire::Mode::Delete,
                         revision: pot.revision,
-                        targets: vec![],
+                        targets,
                     },
                 )
                 .unwrap();

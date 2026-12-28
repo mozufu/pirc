@@ -767,6 +767,39 @@ void main() {
       expect(_location(container).queryParameters, {'open': 'retire:p-butler'});
     });
 
+    appTest('a follow-up added while the sheet is open is shown before '
+        'anything is retired', (tester) async {
+      final fixture = HandoverFixture();
+      await _pump(tester, fixture, location: _retire);
+      await _tap(tester, _in('retire-mode', find.text('Delete')));
+      await _tapKey(tester, 'retire-confirm');
+      // It arrives while the name is typed, with no hint.
+      fixture
+        ..held = [
+          ...fixture.held,
+          {'kind': 'reminder', 'ref': 'rem2', 'label': 'Call back at noon'},
+        ]
+        ..retireRefusal = apiError(
+          409,
+          'held_changed',
+          'What the pot holds has changed; check the list again',
+        );
+      await tester.enterText(
+        find.byKey(const ValueKey('retire-delete-name')),
+        'Butler',
+      );
+      await tester.pump();
+      await _tapKey(tester, 'retire-delete-confirm');
+      expect(_in('retire-error', find.textContaining('has changed')), findsOne);
+      expect(find.byKey(const ValueKey('held-reminder:rem2')), findsOne);
+      expect(
+        (fixture.previews.last['targets']! as List).map(
+          (t) => (t as Map)['ref'],
+        ),
+        contains('rem2'),
+      );
+    });
+
     appTest('the preview is read again on pots_changed and threads_changed', (
       tester,
     ) async {

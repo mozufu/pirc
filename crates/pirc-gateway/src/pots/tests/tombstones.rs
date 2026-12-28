@@ -33,6 +33,7 @@ pub(super) fn open_work(conn: &Connection, pot: &str, remote: &str, trust: Trust
 
 fn retire_pot(conn: &mut Connection, pot: &str, mode: retire::Mode) {
     let revision = store::read(conn, "alice", pot).unwrap().revision;
+    let targets = retire::to_nobody(conn, "alice", pot);
     retire::retire(
         conn,
         "alice",
@@ -40,7 +41,7 @@ fn retire_pot(conn: &mut Connection, pot: &str, mode: retire::Mode) {
         retire::Retire {
             mode,
             revision,
-            targets: vec![],
+            targets,
         },
     )
     .unwrap();

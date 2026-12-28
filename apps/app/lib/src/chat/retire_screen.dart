@@ -121,8 +121,10 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
         context.go('/chat');
       }
     } on PircException catch (error) {
-      // The pot changed: the preview is read again with its new revision.
+      // The pot changed, or what it holds did: both are read again, so the
+      // next confirm is of the list shown.
       if (error is ApiError && error.status == 409) {
+        ref.invalidate(heldProvider(widget.potId));
         ref.invalidate(retirePreviewProvider(plan));
       }
       if (mounted) {

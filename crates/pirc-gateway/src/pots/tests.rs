@@ -9431,6 +9431,11 @@ mod retire {
             )
             .unwrap(),
         );
+        for item in retire::to_nobody(&conn, "alice", &w.a) {
+            if !chosen.iter().any(|t| t.r#ref == item.r#ref) {
+                chosen.push(item);
+            }
+        }
         let done = retire::retire(
             &mut conn,
             "alice",
@@ -9502,8 +9507,12 @@ mod retire {
             Retire {
                 mode: Mode::Delete,
                 revision,
-                targets: serde_json::from_value(json!([{ "kind": "group_host", "ref": w.group,
-                    "to": { "kind": "pot", "potId": w.b } }]))
+                targets: serde_json::from_value(json!([
+                    { "kind": "group_host", "ref": w.group, "to": { "kind": "pot", "potId": w.b } },
+                    { "kind": "work", "ref": "w-here", "to": { "kind": "none" } },
+                    { "kind": "work", "ref": "w-else", "to": { "kind": "none" } },
+                    { "kind": "reminder", "ref": "r1", "to": { "kind": "none" } },
+                ]))
                 .unwrap(),
             },
         )
