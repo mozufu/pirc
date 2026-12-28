@@ -740,6 +740,11 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
     ].firstOrNull;
     final source = switch (n.sourceKind) {
       'session' when n.sourceRef.isNotEmpty => workLocation(n.sourceRef),
+      // A scheduled run opens its conversation; without one, the schedules.
+      'schedule_run' => switch (n.sessionId) {
+        final session? => workLocation(session),
+        null => '/calendar',
+      },
       'calendar' => '/calendar',
       _ => null,
     };
@@ -789,7 +794,7 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
                           ),
                           Expanded(
                             child: Text(
-                              conditionLabel(l10n, n.condition),
+                              conditionLabel(l10n, n.condition, n.sourceKind),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: title,
@@ -916,11 +921,18 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
 }
 
 /// What an observed event's condition means, in the user's words.
-String conditionLabel(AppLocalizations l10n, String condition) =>
-    switch (condition) {
-      'run_finished' => l10n.activityConditionRunFinished,
-      'waiting_input' => l10n.activityConditionWaitingInput,
-      'starting_soon' => l10n.activityConditionStartingSoon,
-      'run_failed' => l10n.activityConditionRunFailed,
-      _ => condition.replaceAll('_', ' '),
-    };
+String conditionLabel(
+  AppLocalizations l10n,
+  String condition, [
+  String sourceKind = '',
+]) => switch (condition) {
+  'run_completed' => l10n.activityConditionTaskCompleted,
+  'run_missed' => l10n.activityConditionTaskMissed,
+  'run_failed' when sourceKind == 'schedule_run' =>
+    l10n.activityConditionTaskFailed,
+  'run_finished' => l10n.activityConditionRunFinished,
+  'waiting_input' => l10n.activityConditionWaitingInput,
+  'starting_soon' => l10n.activityConditionStartingSoon,
+  'run_failed' => l10n.activityConditionRunFailed,
+  _ => condition.replaceAll('_', ' '),
+};

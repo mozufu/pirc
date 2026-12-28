@@ -277,6 +277,7 @@ class ObservationNotification {
     this.eventId = '',
     this.sourceKind = '',
     this.sourceRef = '',
+    this.sessionId,
     this.condition = '',
     this.issuerPotId,
     this.observations = const [],
@@ -291,6 +292,7 @@ class ObservationNotification {
         eventId: text(field(json, 'eventId')) ?? '',
         sourceKind: str(field(json, 'sourceKind')) ?? '',
         sourceRef: text(field(json, 'sourceRef')) ?? '',
+        sessionId: text(field(json, 'sessionId')),
         condition: str(field(json, 'condition')) ?? '',
         issuerPotId: text(field(json, 'issuerPotId')),
         observations: [
@@ -305,9 +307,12 @@ class ObservationNotification {
   final String id;
   final String eventId;
 
-  /// `session`, `workspace`, `project`, `schedules` or `calendar`.
+  /// `session`, `schedule_run` or `calendar`.
   final String sourceKind;
   final String sourceRef;
+
+  /// The session of an observed scheduled run, when it has one.
+  final String? sessionId;
   final String condition;
 
   /// The lead pot that told the user; null when the notes were merged.

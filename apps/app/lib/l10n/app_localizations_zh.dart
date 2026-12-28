@@ -4803,6 +4803,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityConditionRunFailed => '工作執行失敗';
 
   @override
+  String get activityConditionTaskCompleted => 'agent 任務完成';
+
+  @override
+  String get activityConditionTaskMissed => 'agent 任務已錯過';
+
+  @override
+  String get activityConditionTaskFailed => 'agent 任務執行失敗';
+
+  @override
   String povTitle(String name) {
     return '$name的視角';
   }

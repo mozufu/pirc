@@ -8690,6 +8690,24 @@ abstract class AppLocalizations {
   /// **'A work\'s run failed'**
   String get activityConditionRunFailed;
 
+  /// No description provided for @activityConditionTaskCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'An agent task finished'**
+  String get activityConditionTaskCompleted;
+
+  /// No description provided for @activityConditionTaskMissed.
+  ///
+  /// In en, this message translates to:
+  /// **'An agent task was missed'**
+  String get activityConditionTaskMissed;
+
+  /// No description provided for @activityConditionTaskFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'An agent task failed'**
+  String get activityConditionTaskFailed;
+
   /// No description provided for @povTitle.
   ///
   /// In en, this message translates to:

@@ -6896,6 +6896,23 @@ mod observe {
             )
             .unwrap();
         assert!(lead, "the calendar scope is led");
+
+        // The notice of a run names its session, so a tap can open it.
+        conn.execute(
+            "UPDATE schedule_runs SET session_id='session-1' WHERE id='run-1'",
+            [],
+        )
+        .unwrap();
+        let event: String = conn
+            .query_row(
+                "SELECT id FROM obs_events WHERE source_ref='run-1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        noted(&conn, &watcher, &event, "It failed.", true);
+        let told = observe::notifications(&conn, "alice", None).unwrap();
+        assert_eq!(told[0].session_id.as_deref(), Some("session-1"));
     }
 
     fn noted(

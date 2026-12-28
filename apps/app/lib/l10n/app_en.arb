@@ -3091,6 +3091,9 @@
   "activityConditionWaitingInput": "A work is waiting for you",
   "activityConditionStartingSoon": "Starting soon",
   "activityConditionRunFailed": "A work's run failed",
+  "activityConditionTaskCompleted": "An agent task finished",
+  "activityConditionTaskMissed": "An agent task was missed",
+  "activityConditionTaskFailed": "An agent task failed",
   "povTitle": "{name}'s point of view",
   "@povTitle": {
     "placeholders": {

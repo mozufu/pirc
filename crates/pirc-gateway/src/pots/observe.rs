@@ -820,6 +820,9 @@ pub struct Notification {
     pub event_id: String,
     pub source_kind: String,
     pub source_ref: String,
+    /// The session of an observed scheduled run, to open it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub condition: String,
     /// The lead pot that told the user; absent when merged.
     pub issuer_pot_id: Option<String>,
@@ -877,11 +880,23 @@ fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notificati
             .optional()?;
         observations.extend(found);
     }
+    let session_id = if source_kind == "schedule_run" {
+        conn.query_row(
+            "SELECT session_id FROM schedule_runs WHERE id=?1",
+            [&source_ref],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten()
+    } else {
+        None
+    };
     Ok(Notification {
         id,
         event_id,
         source_kind,
         source_ref,
+        session_id,
         condition,
         issuer_pot_id: issuer,
         observations,

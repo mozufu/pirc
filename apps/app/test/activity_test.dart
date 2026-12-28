@@ -8,6 +8,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
+import 'package:pirc_app/src/work/work_side.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -330,6 +331,49 @@ void main() {
   });
 
   group('noticed', () {
+    for (final (language, words) in [
+      ('en', ['An agent task finished', 'An agent task was missed']),
+      ('zh-TW', ['agent 任務完成', 'agent 任務已錯過']),
+    ]) {
+      appTest('notices of scheduled runs are worded in $language and open '
+          'the run or the calendar', (tester) async {
+        final gateway = ActivityFixture().install();
+        gateway.json['GET /api/observation-notifications'] = (_) => {
+          'notifications': [
+            for (final (condition, session) in [
+              ('run_completed', 's-run'),
+              ('run_missed', null),
+            ])
+              {
+                ..._noticeJson(condition, 'Look.'),
+                'sourceKind': 'schedule_run',
+                'sourceRef': 'r1',
+                'sessionId': ?session,
+                'condition': condition,
+              },
+          ],
+        };
+        final container = await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          location: '/activity',
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+          reduceMotion: true,
+        );
+        container.read(languageProvider.notifier).select(language);
+        await tester.pumpAndSettle();
+        expect(find.text('run completed'), findsNothing);
+        expect(find.text('run missed'), findsNothing);
+        await _tap(tester, find.text(words[0]));
+        expect(_location(container).toString(), workLocation('s-run'));
+        container.read(routerProvider).go('/activity');
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text(words[1]));
+        expect(_location(container).path, '/calendar');
+      });
+    }
+
     appTest('open notifications come first, each with Mark read', (
       tester,
     ) async {

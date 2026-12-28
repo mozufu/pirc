@@ -5078,6 +5078,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityConditionRunFailed => 'A work\'s run failed';
 
   @override
+  String get activityConditionTaskCompleted => 'An agent task finished';
+
+  @override
+  String get activityConditionTaskMissed => 'An agent task was missed';
+
+  @override
+  String get activityConditionTaskFailed => 'An agent task failed';
+
+  @override
   String povTitle(String name) {
     return '$name\'s point of view';
   }
