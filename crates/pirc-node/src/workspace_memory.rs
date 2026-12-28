@@ -11,6 +11,7 @@ use pirc_agent::{
     workspace_journal::{self as journal, Boundary, Receipt, Snapshot},
 };
 use pirc_protocol::{Message, StopReason};
+use rusqlite::OptionalExtension as _;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -271,6 +272,8 @@ type CachedSource = (Arc<Transcript>, Fingerprint);
 pub struct View {
     node: Node,
     scope: Scope,
+    /// Notes the Gateway knows as another owner's.
+    pub others: HashSet<String>,
     rows: Vec<SessionRow>,
     state: Snapshot,
     cache: std::cell::RefCell<std::collections::HashMap<String, CachedSource>>,
@@ -297,6 +300,7 @@ impl View {
         Ok(Self {
             node: node.clone(),
             scope: s.clone(),
+            others: HashSet::new(),
             rows: if work {
                 rows(node, s)?
             } else {
@@ -434,30 +438,33 @@ fn boundaries(view: &View) -> ApiResult<Vec<Boundary>> {
         })
         .collect()
 }
+/// Whether the caller may see and remove a note. Notes belong to the project
+/// and outlive the conversation that taught them: a deleted or edited source
+/// keeps them. Another owner's conversation keeps its notes to that owner.
 fn owned(view: &View, item: &Value) -> ApiResult<bool> {
     let dir = item["sessionDir"].as_str().unwrap_or("");
-    let candidates = &view.rows;
-    let Some(row) = candidates.iter().find(|r| r.private_session_path == dir) else {
-        return Ok(false);
-    };
-    let branch = view.source(row)?;
-    let sid = history::header_id(&branch).map_err(err)?;
-    if item["sessionId"] != sid {
-        return Ok(false);
+    if let Some(row) = view.rows.iter().find(|r| r.private_session_path == dir) {
+        // A replaced log cannot take over the notes of the one it replaced.
+        return Ok(item["sessionId"] == view.source_id(row)?);
     }
-    if let Some(refs) = item.get("sources") {
-        let refs: Vec<SourceRef> = serde_json::from_value(refs.clone())
-            .map_err(|_| unavailable("invalid_workspace_sources"))?;
-        if refs.iter().any(|r| {
-            r.session_id != sid
-                || !branch
-                    .iter()
-                    .any(|e| e.id == r.entry_id && handoff::public(e))
-        }) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let owner: Option<Option<String>> = view
+        .node
+        .db
+        .lock()
+        .query_row(
+            "SELECT owner_user FROM sessions WHERE private_session_path=?1",
+            [dir],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match owner {
+        Some(owner) => owner.as_deref() == Some(view.scope.owner.as_str()),
+        // The conversation is gone from this Node; the Gateway may still know
+        // whose it was.
+        None => !item["id"]
+            .as_str()
+            .is_some_and(|id| view.others.contains(id)),
+    })
 }
 fn ledger(node: &Node, s: &Scope) -> PathBuf {
     node.config
@@ -523,7 +530,20 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
         }
     }
     let query = args["query"].as_str().unwrap_or("");
-    let agents: Vec<&Value> = items.iter().filter(|item| !external(item)).collect();
+    let active = items.len();
+    if paged && args["preparingCutover"] != true {
+        for item in &state.superseded {
+            if owned(view, item)? {
+                let mut item = item.clone();
+                item["replaced"] = json!(true);
+                items.push(item);
+            }
+        }
+    }
+    let agents: Vec<&Value> = items[..active]
+        .iter()
+        .filter(|item| !external(item))
+        .collect();
     let chosen = selection::choose(view, &agents, query, max)?;
     let omitted = agents.len() - chosen.len();
     let inventory = pirc_agent::journal::digest(serde_json::to_string(&items).unwrap().as_bytes());
@@ -844,7 +864,7 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
             frame.cutover = Some(boundaries(view)?);
         }
         "clear" => {
-            for item in &state.items {
+            for item in state.items.iter().chain(&state.superseded) {
                 if !owned(view, item)? {
                     return Err(ApiError::forbidden(
                         "Shared ledger contains another owner’s memory",
@@ -892,6 +912,7 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
             let item = state
                 .items
                 .iter()
+                .chain(&state.superseded)
                 .find(|v| v["id"] == id)
                 .ok_or_else(|| ApiError::not_found("Memory not found"))?;
             if !owned(view, item)? {
@@ -1107,11 +1128,12 @@ pub fn execute(view: &View, op: &str, args: &Value) -> ApiResult<Value> {
             let row = view
                 .rows
                 .iter()
-                .find(|r| item["sessionDir"] == r.private_session_path)
-                .ok_or_else(|| ApiError::not_found("Source not found"))?;
-            let branch = view.source(row)?;
+                .find(|r| item["sessionDir"] == r.private_session_path);
             let mut texts = vec![item["content"].as_str().unwrap_or("").into()];
-            if let Some(refs) = item["sources"].as_array() {
+            if let Some(refs) = item["sources"].as_array()
+                && let Some(row) = row
+            {
+                let branch = view.source(row)?;
                 let ids: HashSet<_> = refs.iter().filter_map(|r| r["entryId"].as_str()).collect();
                 texts.extend(
                     handoff::sources(&branch)

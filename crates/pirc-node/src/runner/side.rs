@@ -432,7 +432,13 @@ impl Runner {
                 let snapshot = memory::snapshot(&node, &current)?;
                 memory::mirror_check(&snapshot, &remote, &memory::path(&node, &current))?;
             }
-            let view = memory::View::new(&node, &current, work)?;
+            let mut view = memory::View::new(&node, &current, work)?;
+            view.others = remote["others"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect();
             let value = memory::execute(&view, &op, &args)?;
             if memory::scope(&node, &runner.session_id, &runner.mode, runner.epoch, work)?
                 != expected

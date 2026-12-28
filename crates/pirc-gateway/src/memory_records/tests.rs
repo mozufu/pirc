@@ -690,6 +690,21 @@ fn quota_rejected_later_recovery_can_ack_an_earlier_clear_then_resume() {
 }
 
 #[test]
+fn the_node_is_told_which_notes_of_a_ledger_are_someone_elses() {
+    let (app, _dir) = setup();
+    let mut feed = Feeder {
+        app: &app,
+        key: KEY,
+        offset: 0,
+    };
+    let mine = item("Mine", json!({}));
+    let theirs = item("Theirs", json!({"sessionId": "s3"}));
+    feed.feed(json!([{ "type": "recorded", "items": [mine, theirs] }]));
+    let state = mirror_state(&app, "n1", KEY, ME).unwrap();
+    assert_eq!(state["others"], json!([hash_id("Theirs")]));
+}
+
+#[test]
 fn external_notes_are_never_found_or_recalled() {
     let (app, _dir) = setup();
     let mut feed = Feeder {

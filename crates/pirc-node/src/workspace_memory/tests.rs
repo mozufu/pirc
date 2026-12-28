@@ -2313,3 +2313,94 @@ async fn learning_goes_on_in_a_newer_session_after_an_edit_from_before_the_cutov
         "EDIT-STOPS-LEARNING: {outcome:?} after editing the last message before the cutover"
     );
 }
+
+/// The control of the two tests below.
+#[tokio::test]
+async fn the_user_clears_notes_that_only_they_own() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    next_session(&mut f, "second");
+    f.mutate("workspace.clear", json!({})).unwrap();
+    assert!(snapshot(&f.node, &f.scope).unwrap().items.is_empty());
+    f.node.close().await;
+}
+#[tokio::test]
+async fn the_user_clears_a_note_whose_message_they_edited() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    edit_last_message(&f, "We use SQLite with WAL");
+    next_session(&mut f, "second");
+    let cleared = f.mutate("workspace.clear", json!({}));
+    let left = snapshot(&f.node, &f.scope).unwrap().items.len();
+    f.node.close().await;
+    assert_eq!(
+        left,
+        0,
+        "CLEAR-REFUSED: {:?}",
+        cleared.map_err(|e| format!("{}: {}", e.code, e.message))
+    );
+}
+#[tokio::test]
+async fn the_user_clears_a_note_whose_session_they_deleted() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let deleted = f.current.clone();
+    next_session(&mut f, "second");
+    {
+        let db = f.node.db.lock();
+        db.begin_session_deletion(&deleted, "alice").unwrap();
+        db.finish_session_deletion(&deleted).unwrap();
+    }
+    let cleared = f.mutate("workspace.clear", json!({}));
+    let left = snapshot(&f.node, &f.scope).unwrap().items.len();
+    f.node.close().await;
+    assert_eq!(
+        left,
+        0,
+        "CLEAR-REFUSED: {:?}",
+        cleared.map_err(|e| format!("{}: {}", e.code, e.message))
+    );
+}
+
+/// A note outlives its conversation: it stays listed, and can be removed
+/// alone. So can a note a later one replaced.
+#[tokio::test]
+async fn notes_of_a_deleted_conversation_and_replaced_notes_are_listed_and_removable() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let first = shown(&f, json!({})).1["items"][0].clone();
+    f.turn("Move to Postgres");
+    commit_retiring(&f, "We use Postgres", &[&first["id"]]);
+    let deleted = f.current.clone();
+    next_session(&mut f, "second");
+    {
+        let db = f.node.db.lock();
+        db.begin_session_deletion(&deleted, "alice").unwrap();
+        db.finish_session_deletion(&deleted).unwrap();
+    }
+    assert_eq!(shown(&f, json!({})).0, ["We use Postgres"]);
+    let page = shown(&f, json!({"view":true}));
+    assert_eq!(
+        page.0,
+        ["We use Postgres", "Use SQLite for repository state"]
+    );
+    assert_eq!(page.1["items"][1]["replaced"], true);
+    f.mutate("workspace.forget", json!({"id":first["id"]}))
+        .unwrap();
+    assert_eq!(shown(&f, json!({"view":true})).0, ["We use Postgres"]);
+    // The Gateway knows a deleted conversation's notes as someone else's.
+    let id = shown(&f, json!({})).1["items"][0]["id"].clone();
+    let mut view = f.view();
+    view.others.insert(id.as_str().unwrap().to_owned());
+    let hidden = execute(&view, "workspace.context", &json!({})).unwrap();
+    assert!(hidden["items"].as_array().unwrap().is_empty());
+    f.node.close().await;
+}

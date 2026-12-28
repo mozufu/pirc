@@ -57,6 +57,8 @@ pub struct Snapshot {
     pub clear_cutoffs: Vec<Boundary>,
     pub receipts: Vec<Receipt>,
     pub items: Vec<Value>,
+    /// Notes a later one replaced: no longer given out, and still forgettable.
+    pub superseded: Vec<Value>,
     pub jobs: HashMap<String, Commit>,
     pub tombstones: HashSet<SourceRef>,
     pub forgotten_ranges: Vec<Receipt>,
@@ -284,11 +286,15 @@ pub fn fold(values: &[Value]) -> Result<Snapshot, String> {
             all.insert(id, v);
         }
     }
-    s.items = order
-        .into_iter()
-        .filter(|id| active.contains(id))
-        .filter_map(|id| all.remove(&id))
-        .collect();
+    for id in order {
+        if let Some(item) = all.remove(&id) {
+            if active.contains(&id) {
+                s.items.push(item);
+            } else if !s.legacy_forgotten.contains(&id) {
+                s.superseded.push(item);
+            }
+        }
+    }
     Ok(s)
 }
 pub fn parse(raw: &[u8]) -> Result<Snapshot, String> {

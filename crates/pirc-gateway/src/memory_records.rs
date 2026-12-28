@@ -776,7 +776,15 @@ pub fn mirror_state(app: &App, node: &str, key: &str, user: &str) -> ApiResult<V
         )
         .optional()?;
     let (watermark, digest) = row.unwrap_or((0, None));
+    // Another owner's notes of this ledger, which the node cannot tell apart
+    // once their conversation is deleted.
+    let others = conn
+        .prepare(
+            "SELECT id FROM memory_records WHERE node_id=? AND ledger_key=? AND owner_user IS NOT NULL AND owner_user!=? LIMIT 2000",
+        )?
+        .query_map([node, key, user], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(
-        json!({"version":2,"watermark":watermark,"digest":digest,"legacyProjection":projection(&conn,node,key)?,"owner":user}),
+        json!({"version":2,"watermark":watermark,"digest":digest,"legacyProjection":projection(&conn,node,key)?,"owner":user,"others":others}),
     )
 }
