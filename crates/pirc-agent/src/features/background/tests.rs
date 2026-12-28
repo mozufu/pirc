@@ -3,6 +3,7 @@ use super::*;
 use crate::agent::AgentOptions;
 use crate::session_store::SessionStore;
 use crate::signal::AbortController;
+use crate::tools::Tool;
 use crate::tools::testing::{self, TestUi};
 
 /// An agent running only this feature, in a fresh session; the lines it
@@ -334,6 +335,45 @@ async fn the_command_runs_lists_and_stops_tasks() {
             assert_eq!(texts[0], "No background tasks.");
             assert!(texts[1].contains(" · running · sleep 30\nLog: "));
             assert_eq!(texts[2], "All background tasks stopped.");
+        })
+        .await;
+}
+
+/// What a script waited for reaches the model through the script only, so a
+/// script that fails afterwards still owes the wake-up.
+#[tokio::test]
+async fn the_end_a_failed_script_waited_for_is_still_owed() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            for (failed, owed) in [(true, 1), (false, 0)] {
+                let dir = tempfile::tempdir().unwrap();
+                let (agent, _) = agent(dir.path(), false);
+                let state = Background::new();
+                state.set_agent(&agent);
+                // Holds the wake-up, as a running turn does.
+                state.notice_pending.set(true);
+                let tool = BackgroundTool::new(state.clone(), &agent);
+                let run = |request: Value| {
+                    let mut context = testing::context(
+                        agent.config().as_ref().clone(),
+                        crate::signal::AbortSignal::never(),
+                    )
+                    .ctx;
+                    context.parent_tool_call_id = Some("script-1".to_owned());
+                    tool.execute(testing::args(request), context)
+                };
+                let started = run(json!({ "action": "start", "command": "sleep 0.2" }))
+                    .await
+                    .unwrap();
+                let id = started.data.unwrap()["task"]["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                run(json!({ "action": "wait", "id": id })).await.unwrap();
+                state.script_ended("script-1", failed);
+                assert_eq!(state.completed.borrow().len(), owed, "failed: {failed}");
+                state.manager.shutdown().await;
+            }
         })
         .await;
 }

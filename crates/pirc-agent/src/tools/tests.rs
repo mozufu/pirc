@@ -1386,3 +1386,17 @@ async fn output_keeps_its_order_and_a_prompt_is_shown_while_the_command_waits() 
         "{seen:?}"
     );
 }
+
+#[tokio::test]
+async fn a_command_that_leaves_a_process_running_says_that_it_was_ended() {
+    let f = Fixture::new();
+    let tool = BashTool::with_shell(&bash());
+    let call = |command: &str| tool.execute(args(json!({ "command": command })), f.context().ctx);
+    let said = text_of(&call("sleep 30 >/dev/null 2>&1 &").await.unwrap());
+    assert!(
+        said.contains("[exit 0]\n[Processes the command left running"),
+        "{said}"
+    );
+    let said = text_of(&call("sleep 0.01 & wait; echo done").await.unwrap());
+    assert!(said.ends_with("[exit 0]"), "{said}");
+}

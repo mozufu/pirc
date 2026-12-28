@@ -4210,6 +4210,11 @@ impl Agent {
         let result = self
             .invoke_model_tool(id, name, arguments, signal, on_update)
             .await;
+        if let Some(agent) = self.weak.upgrade() {
+            for feature in self.features.clone() {
+                feature.call_ended(&agent, id, result.is_error);
+            }
+        }
         self.emit(
             json!({ "type": "tool_execution_end", "toolCallId": id, "toolName": name,
             "result": result.to_json(), "isError": result.is_error }),

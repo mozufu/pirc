@@ -257,6 +257,9 @@ struct Background {
     closed: Cell<bool>,
     notice_pending: Cell<bool>,
     completed: RefCell<Vec<TaskInfo>>,
+    /// Ends that a script waited for, by the script's call: the model knows
+    /// of them only once the script ends well.
+    awaited: RefCell<Vec<(String, String)>>,
     matched: RefCell<IndexMap<String, Matched>>,
     manager: TaskManager,
 }
@@ -273,6 +276,7 @@ impl Background {
                 closed: Cell::new(false),
                 notice_pending: Cell::new(false),
                 completed: RefCell::new(Vec::new()),
+                awaited: RefCell::new(Vec::new()),
                 matched: RefCell::new(IndexMap::new()),
                 manager: TaskManager::new(Hooks {
                     on_finish: Some(Box::new(move |task| {
@@ -440,6 +444,27 @@ impl Background {
             !agent.is_held(),
             false,
         );
+    }
+
+    /// The model has seen the end of task `id`.
+    fn reported(&self, id: &str) {
+        let mut completed = self.completed.borrow_mut();
+        if let Some(index) = completed.iter().position(|task| task.id == id) {
+            completed.remove(index);
+        }
+    }
+
+    /// Settle what the script of call `script` waited for: after a failure
+    /// the wake-up still owes it.
+    fn script_ended(&self, script: &str, failed: bool) {
+        let awaited = std::mem::take(&mut *self.awaited.borrow_mut());
+        for (call, id) in awaited {
+            if call != script {
+                self.awaited.borrow_mut().push((call, id));
+            } else if !failed {
+                self.reported(&id);
+            }
+        }
     }
 
     /// The manager's `onFinish`.
@@ -690,11 +715,15 @@ impl Background {
                             Outcome::Aborted => "Wait cancelled; the job was not stopped.",
                         };
                         let (shown, fields) = self.output_of(id, number("lines"))?;
-                        // The model saw the result; do not also wake it for this task.
+                        // The model sees the result; do not also wake it for this
+                        // task. A script's caller sees it if the script ends well.
                         if result.outcome == Outcome::Finished {
-                            let mut completed = self.completed.borrow_mut();
-                            if let Some(index) = completed.iter().position(|task| task.id == id) {
-                                completed.remove(index);
+                            match &ctx.parent_tool_call_id {
+                                Some(script) => self
+                                    .awaited
+                                    .borrow_mut()
+                                    .push((script.clone(), id.to_owned())),
+                                None => self.reported(id),
                             }
                         }
                         let mut data = json!({ "outcome": result.outcome.as_str() });
@@ -993,6 +1022,10 @@ impl Feature for BackgroundFeature {
             self.state.flush();
             Ok(())
         })
+    }
+
+    fn call_ended(&self, _agent: &Rc<Agent>, tool_call_id: &str, failed: bool) {
+        self.state.script_ended(tool_call_id, failed);
     }
 
     fn panel(&self, _agent: &Rc<Agent>) -> Option<Map<String, Value>> {

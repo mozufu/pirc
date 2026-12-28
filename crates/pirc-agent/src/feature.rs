@@ -183,6 +183,9 @@ pub trait Feature {
     /// data; its result reaches the model only through the script).
     fn operation_recorded(&self, _agent: &Rc<Agent>, _entry: &Value) {}
 
+    /// A tool call of the model ended, with everything a script in it did.
+    fn call_ended(&self, _agent: &Rc<Agent>, _tool_call_id: &str, _failed: bool) {}
+
     /// Required background work that prevents a clean end; empty when none.
     fn completion_blockers(&self, _agent: &Rc<Agent>) -> Vec<String> {
         Vec::new()

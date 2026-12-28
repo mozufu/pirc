@@ -116,6 +116,8 @@ pub struct ShellResult {
     pub timed_out: bool,
     pub aborted: bool,
     pub truncated: bool,
+    /// The shell ended by itself and left processes, which end with the call.
+    pub left_running: bool,
 }
 
 /// The output kept so far, and how long all of it has been.
@@ -338,6 +340,15 @@ pub async fn run_shell(
             report_at = Instant::now() + REPORT_EVERY;
         }
     }
+    let mut left_running = false;
+    if !timed_out && !aborted {
+        left_running = group_alive(pid);
+        // One that is just ending is not one that was to go on.
+        if left_running {
+            sleep(Duration::from_millis(100)).await;
+            left_running = group_alive(pid);
+        }
+    }
     let (text, cut) = fit(
         &output,
         options.max_bytes,
@@ -350,7 +361,15 @@ pub async fn run_shell(
         timed_out,
         aborted,
         truncated: cut || captured > output.len(),
+        left_running,
     })
+}
+
+/// Whether the shell's process group still has a process.
+fn group_alive(pid: Option<u32>) -> bool {
+    pid.and_then(|pid| i32::try_from(pid).ok())
+        .filter(|pid| *pid > 0)
+        .is_some_and(|pid| kill(Pid::from_raw(-pid), None).is_ok())
 }
 
 /// `text`, kept of `total` bytes, as [`truncate_output_of`] cuts it to `max_bytes`, and further until
@@ -483,7 +502,13 @@ impl BashTool {
         } else {
             "\n"
         };
-        let body = format!("{}{separator}{status}", result.output);
+        let mut body = format!("{}{separator}{status}", result.output);
+        if result.left_running {
+            body.push_str(
+                "\n[Processes the command left running were ended with it. To keep a program \
+                 running, start it with the background_task tool from a ptc script.]",
+            );
+        }
         Ok(typed(
             body,
             json!({
