@@ -220,12 +220,19 @@ pub fn reported(usage: &Usage) -> bool {
         > 0
 }
 
+/// What was settled about a request when it began.
+#[derive(Clone, Debug)]
+pub struct Terms {
+    /// Its provider may be changed or removed before it is answered.
+    pub pricing: Pricing,
+    /// The chain of a pot's request.
+    pub causal_root: Option<String>,
+}
+
 /// Record the finished request `message` ran for Node session `node_session`.
-/// `pricing` is what the request cost when it began: its provider may have been
-/// changed or removed since.
 pub fn record(
     app: &AppState,
-    pricing: &Pricing,
+    terms: &Terms,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -241,7 +248,7 @@ pub fn record(
     };
     insert(
         app,
-        pricing,
+        terms,
         node_id,
         node_session,
         request,
@@ -271,7 +278,7 @@ fn estimate(request: &pirc_protocol::InferenceRequest, message: &AssistantMessag
 /// reported. Its outcome is `aborted`.
 pub fn record_aborted(
     app: &AppState,
-    pricing: &Pricing,
+    terms: &Terms,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -279,7 +286,7 @@ pub fn record_aborted(
 ) {
     record_usage(
         app,
-        pricing,
+        terms,
         node_id,
         node_session,
         request,
@@ -290,7 +297,7 @@ pub fn record_aborted(
 
 pub(crate) fn record_usage(
     app: &AppState,
-    pricing: &Pricing,
+    terms: &Terms,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -299,7 +306,7 @@ pub(crate) fn record_usage(
 ) {
     insert(
         app,
-        pricing,
+        terms,
         node_id,
         node_session,
         request,
@@ -311,7 +318,7 @@ pub(crate) fn record_usage(
 
 fn insert(
     app: &AppState,
-    pricing: &Pricing,
+    terms: &Terms,
     node_id: &str,
     node_session: &str,
     request: &pirc_protocol::InferenceRequest,
@@ -320,6 +327,7 @@ fn insert(
     estimated: bool,
 ) {
     let (provider, model) = (request.provider_name.as_str(), request.model_id.as_str());
+    let pricing = &terms.pricing;
     let outcome = match stop_reason {
         StopReason::Error => "error",
         StopReason::Aborted => "aborted",
@@ -330,8 +338,8 @@ fn insert(
         db.execute(
             "INSERT INTO usage_events(at,owner_user,session_id,node_id,node_session,actor_kind,actor_id,
               provider,model,auth_kind,plan,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
-              cost_micros,api_equiv_micros,pricing_revision,outcome,purpose,estimated)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
+              cost_micros,api_equiv_micros,pricing_revision,outcome,purpose,estimated,causal_root)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)",
             params![
                 now_ms(),
                 who.owner,
@@ -357,6 +365,7 @@ fn insert(
                 outcome,
                 request.purpose.as_str(),
                 estimated,
+                terms.causal_root,
             ],
         )
     });

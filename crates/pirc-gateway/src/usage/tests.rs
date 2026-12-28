@@ -165,8 +165,11 @@ fn record(
     request: &pirc_protocol::InferenceRequest,
     message: &AssistantMessage,
 ) {
-    let pricing = pricing(app, &request.provider_name, &request.model_id);
-    super::record(app, &pricing, node_id, node_session, request, message);
+    let terms = Terms {
+        pricing: pricing(app, &request.provider_name, &request.model_id),
+        causal_root: None,
+    };
+    super::record(app, &terms, node_id, node_session, request, message);
 }
 
 fn usage(input: u64, output: u64, cache_read: u64, cache_write: u64) -> Usage {
@@ -1706,4 +1709,58 @@ async fn a_request_keeps_the_price_it_began_with() {
     assert_eq!(auth, "api_key");
     assert!(billed.is_some_and(|micros| micros > 0), "{billed:?}");
     assert_eq!(revision, price.revision);
+}
+
+#[tokio::test]
+async fn a_pots_requests_are_recorded_under_the_chain_they_belong_to() {
+    let (base, _model) = scripted_model(vec![usage_start()], true).await;
+    let (app, _dir, pot) = charging_app(&base).await;
+    let root = {
+        let db = app.db.lock();
+        let root = crate::pots::roots::start(
+            &db,
+            "alice",
+            &pot,
+            crate::pots::roots::Origin::UserMessage,
+            "message",
+            None,
+            "UTC",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO pot_wakes(id,pot_id,owner_user,source,causal_root,content,state,created_at)
+             VALUES('wake',?1,'alice','user',?2,'go','delivered',1)",
+            rusqlite::params![pot, root.id],
+        )
+        .unwrap();
+        root.id
+    };
+    let request = inference("work-anthropic", "claude-fable-5", Some(100));
+    let reservation = admission::begin(&app, "node", "remote-pot", &request)
+        .unwrap()
+        .unwrap();
+    let mut on_delta = |_: &pirc_protocol::AssistantDelta, _: &pirc_protocol::AssistantMessage| {};
+    crate::nodes::run_charged(
+        &app,
+        "node",
+        "remote-pot",
+        &request,
+        Some(&reservation),
+        &mut on_delta,
+        std::future::pending::<()>(),
+        std::time::Duration::from_secs(1),
+        true,
+    )
+    .await;
+    let (rows, cost): (i64, i64) = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT count(*),sum(cost_micros) FROM usage_events WHERE causal_root=?1",
+            [&root],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(rows, 1);
+    assert!(cost > 0);
 }

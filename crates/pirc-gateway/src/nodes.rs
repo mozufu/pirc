@@ -3277,8 +3277,7 @@ struct Settlement<'a> {
     request: &'a InferenceRequest,
     reservation: Option<&'a crate::usage::admission::Reservation>,
     observed: Arc<ObservedUsage>,
-    /// What the request cost when it began.
-    pricing: crate::usage::Pricing,
+    terms: crate::usage::Terms,
     settled: bool,
 }
 
@@ -3295,7 +3294,7 @@ impl Settlement<'_> {
         if let Some(usage) = carried {
             crate::usage::record_usage(
                 self.app,
-                &self.pricing,
+                &self.terms,
                 self.node_id,
                 self.node_session,
                 self.request,
@@ -3312,7 +3311,7 @@ impl Settlement<'_> {
         } else {
             crate::usage::record(
                 self.app,
-                &self.pricing,
+                &self.terms,
                 self.node_id,
                 self.node_session,
                 self.request,
@@ -3333,7 +3332,7 @@ impl Settlement<'_> {
         if let Some(usage) = usage.as_ref().filter(|usage| crate::usage::reported(usage)) {
             crate::usage::record_aborted(
                 self.app,
-                &self.pricing,
+                &self.terms,
                 self.node_id,
                 self.node_session,
                 self.request,
@@ -3395,7 +3394,10 @@ pub(crate) async fn run_charged(
         let observed = observed.clone();
         move |usage: &Usage| observed.set(usage)
     };
-    let pricing = crate::usage::pricing(app, &request.provider_name, &request.model_id);
+    let terms = crate::usage::Terms {
+        pricing: crate::usage::pricing(app, &request.provider_name, &request.model_id),
+        causal_root: reservation.and_then(|reservation| reservation.root_id.clone()),
+    };
     let run = app.inference.run_with_usage(
         app.backends.as_ref(),
         request,
@@ -3410,7 +3412,7 @@ pub(crate) async fn run_charged(
         request,
         reservation,
         observed,
-        pricing,
+        terms,
         settled: false,
     };
     tokio::pin!(run);
