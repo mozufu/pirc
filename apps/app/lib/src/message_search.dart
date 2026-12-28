@@ -10,6 +10,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'composer/ime_keys.dart';
 import 'chat/thread_data.dart';
 import 'connection/data.dart';
 
@@ -499,6 +500,7 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     if (key == LogicalKeyboardKey.escape) {
       if (!widget.controller.isOpen) return false;
       if (_editorFocusIsOutsideConversation()) return false;
+      if (imeClaimsKey(event)) return false;
       widget.controller.close();
       return true;
     }
@@ -1476,21 +1478,23 @@ class _MessageSearchBarState extends State<_MessageSearchBar> {
             Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    key: const ValueKey('message-search-field'),
-                    controller: _text,
-                    focusNode: _focus,
-                    onChanged: controller.setQuery,
-                    onSubmitted: (_) {
-                      if (controller.matches.isNotEmpty) {
-                        controller.nextMatch();
-                      }
-                    },
-                    textInputAction: TextInputAction.search,
-                    style: pircSearchTextStyle,
-                    decoration: pircCompactSearchDecoration(
-                      context,
-                      hint: l10n.searchMessages,
+                  child: ImeKeyGuard(
+                    child: TextField(
+                      key: const ValueKey('message-search-field'),
+                      controller: _text,
+                      focusNode: _focus,
+                      onChanged: controller.setQuery,
+                      onSubmitted: (_) {
+                        if (controller.matches.isNotEmpty) {
+                          controller.nextMatch();
+                        }
+                      },
+                      textInputAction: TextInputAction.search,
+                      style: pircSearchTextStyle,
+                      decoration: pircCompactSearchDecoration(
+                        context,
+                        hint: l10n.searchMessages,
+                      ),
                     ),
                   ),
                 ),

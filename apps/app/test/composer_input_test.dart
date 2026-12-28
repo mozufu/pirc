@@ -743,7 +743,9 @@ void main() {
       ('Work', '/work?open=s2', Key('composer-field')),
       ('new conversation', '/work?open=new', Key('new-conversation-field')),
     ]) {
-      appTest('Enter is left to the input method: $name', (tester) async {
+      appTest('Enter and Escape are left to the input method: $name', (
+        tester,
+      ) async {
         await _withPlatform(TargetPlatform.macOS, () async {
           await pumpApp(
             tester,
@@ -766,6 +768,7 @@ void main() {
           for (final key in const [
             LogicalKeyboardKey.enter,
             LogicalKeyboardKey.numpadEnter,
+            LogicalKeyboardKey.escape,
           ]) {
             expect(await tester.sendKeyEvent(key), isFalse, reason: '$key');
           }

@@ -1,12 +1,19 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/thread_view.dart';
 import 'package:pirc_app/src/composer/composer_drafts.dart';
+import 'package:pirc_app/src/composer/ime_keys.dart';
 import 'package:pirc_app/src/expanded_draft.dart';
+import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/render_bridge.dart';
+
+import 'support/chat_fixtures.dart';
+import 'support/harness.dart';
+import 'support/work_fixtures.dart';
 
 const _composing = TextEditingValue(
   text: 'ni',
@@ -14,7 +21,8 @@ const _composing = TextEditingValue(
   composing: TextRange(start: 0, end: 2),
 );
 
-Widget _host(Widget child) => MaterialApp(
+Widget _host(Widget child, {TransitionBuilder? builder}) => MaterialApp(
+  builder: builder,
   theme: appTheme(Brightness.light),
   locale: const Locale('en'),
   supportedLocales: AppLocalizations.supportedLocales,
@@ -120,6 +128,80 @@ void main() {
       expect(controller.text, 'ni hao');
       expect(controller.value.composing, TextRange.empty);
       expect(_given(tester)['composingBase'], -1);
+    });
+  });
+
+  group('Escape while composing', () {
+    Future<void> composeAndEscape(WidgetTester tester, Finder field) async {
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      tester.testTextInput.updateEditingValue(_composing);
+      await tester.pump();
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget);
+    }
+
+    /// Ends the composition: Escape is the app's again.
+    Future<void> commitAndEscape(WidgetTester tester, Finder field) async {
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'ni',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+    }
+
+    testWidgets('does not close the larger editor', (tester) async {
+      final controller = await _compose(tester);
+      showExpandedDraft(
+        tester.element(_field),
+        controller: controller,
+        onChanged: (_) {},
+      );
+      await tester.pumpAndSettle();
+      final editor = find.byKey(expandedDraftFieldKey);
+      await composeAndEscape(tester, editor);
+      await commitAndEscape(tester, editor);
+    });
+
+    testWidgets('does not close a page with a field on it', (tester) async {
+      await tester.pumpWidget(
+        _host(const SizedBox(), builder: (_, app) => ImeKeyGuard(child: app!)),
+      );
+      showDialog<void>(
+        context: tester.element(find.byType(Column)),
+        builder: (_) => const Dialog(child: TextField()),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await composeAndEscape(tester, field);
+      await commitAndEscape(tester, field);
+    });
+
+    appTest('does not close the message search', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await pumpApp(
+        tester,
+        gateway: ConversationFixture().install(),
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('thread-composer-field')));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('message-search-field'));
+      await composeAndEscape(tester, field);
+      await commitAndEscape(tester, field);
+      debugDefaultTargetPlatformOverride = null;
     });
   });
 }

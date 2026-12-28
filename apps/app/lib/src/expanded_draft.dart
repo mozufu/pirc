@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'composer/ime_keys.dart';
 
 /// Shared keys for the long-draft expand action and its full editing mode.
 const expandDraftButtonKey = ValueKey('expand-draft');
@@ -332,35 +333,37 @@ class _ExpandedDraftScreenState extends State<_ExpandedDraftScreen> {
                   boxShadow: elevation?.float,
                 ),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: TextField(
-                  key: expandedDraftFieldKey,
-                  controller: _working,
-                  focusNode: _focus,
-                  autofocus: true,
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  style: TextStyle(
-                    fontSize: PircType.bodyReading.size,
-                    height:
-                        (PircType.bodyReading.lineHeight ?? 28) /
-                        PircType.bodyReading.size,
-                    color: colors['text.primary'],
+                child: ImeKeyGuard(
+                  child: TextField(
+                    key: expandedDraftFieldKey,
+                    controller: _working,
+                    focusNode: _focus,
+                    autofocus: true,
+                    maxLines: null,
+                    expands: true,
+                    textAlignVertical: TextAlignVertical.top,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    style: TextStyle(
+                      fontSize: PircType.bodyReading.size,
+                      height:
+                          (PircType.bodyReading.lineHeight ?? 28) /
+                          PircType.bodyReading.size,
+                      color: colors['text.primary'],
+                    ),
+                    decoration: const InputDecoration(
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      isCollapsed: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    contextMenuBuilder: _expandedDraftContextMenu,
                   ),
-                  decoration: const InputDecoration(
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    isCollapsed: true,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  contextMenuBuilder: _expandedDraftContextMenu,
                 ),
               ),
             ),
