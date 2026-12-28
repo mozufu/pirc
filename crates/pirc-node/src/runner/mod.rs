@@ -938,6 +938,9 @@ impl RunnerManager {
             self.ensure(session_id).await?
         };
         node.db.lock().require_session_available(session_id)?;
+        if matches!(payload, CommandPayload::Stop) {
+            node.browser.run_stopped(session_id);
+        }
         if !matches!(payload, CommandPayload::Stop) {
             crate::command_environment::require_current(&node, session_id, command_id, lease)
                 .await?;

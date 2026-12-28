@@ -974,9 +974,8 @@ async fn node_browser_idle_closed_then_crashed() {
     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
 
     b.crash().await;
-    let lease = b
-        .gw
-        .ask(
+    let lease =
+        b.gw.ask(
             "POST",
             &format!("/api/sessions/{session}/control/acquire"),
             Some(json!({ "clientId": "browser", "force": true })),
@@ -989,13 +988,63 @@ async fn node_browser_idle_closed_then_crashed() {
     let (next, again) = b.run(&first, "i2", &body).await;
     assert!(!again.to_string().contains("\"error\""), "{again}");
     finish(&mut b, &next, &session).await;
-    let deleted = b
-        .gw
-        .ask(
+    let deleted =
+        b.gw.ask(
             "DELETE",
             &format!("/api/sessions/{session}"),
             Some(json!({ "clientId": "browser", "generation": generation })),
         )
         .await;
     assert_eq!(deleted["data"]["status"], 204, "{deleted}");
+}
+
+/// Taking over stops the agent's slow typing where it is.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn node_browser_takeover_stops_typing() {
+    let Some((mut b, session, generation, first)) = begin(&[]).await else {
+        return;
+    };
+    let mut v = Viewer::open(&mut b.gw, "take-1", &session).await;
+    v.wait(&mut b.gw, kind("state")).await;
+    let body = format!(
+        r#"const form = await call('browser_navigate', {{ url: {page} }});
+try {{ await call('browser_type', {{ ref: ref(form, 'textbox "Name"'), text: 'q'.repeat(400), slowly: true }}); }} catch {{}}
+await call('browser_snapshot', {{}});"#,
+        page = js(&b.site.a("/form.html")),
+    );
+    b.gw.reply_tool(
+        &first,
+        "t1",
+        "ptc",
+        json!({ "code": node_browser_support::script(&body) }),
+    )
+    .await;
+    v.wait(
+        &mut b.gw,
+        state(|s| {
+            s["action"]
+                .as_str()
+                .is_some_and(|action| action.starts_with("Type"))
+        }),
+    )
+    .await;
+    // Some of it is typed, far from all of it (400 keys take 8 s or more).
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let control =
+        |kind: &str| json!({ "type": kind, "clientId": "browser", "generation": generation });
+    v.input(&mut b.gw, control("takeover")).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    v.input(&mut b.gw, control("release")).await;
+    let next = b.model_start().await;
+    let outcome = node_browser_support::ptc_outcome(&next).to_string();
+    assert!(outcome.contains("user_in_control"), "{outcome}");
+    let snapshot = outcome.split("browser_snapshot").nth(1).unwrap_or_default();
+    let typed = snapshot
+        .split(|c| c != 'q')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    assert!((1..400).contains(&typed), "typed {typed}: {outcome}");
+    finish(&mut b, &next, &session).await;
 }

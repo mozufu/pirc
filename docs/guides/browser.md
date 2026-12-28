@@ -14,7 +14,7 @@ Each node gives its agents a real Chromium through [playwright-core](https://pla
 
 - **Side panel → Browser** (web and Android):
   - A live JPEG screencast of the session's active tab, streamed only while you watch.
-  - **Take over** pauses the agent's browser tools (they wait up to 5 minutes, or for the handoff) and forwards your taps and clicks, scrolling (by touch, trackpad or wheel) and typing, IME included; Enter is a separate button. The open tabs are listed above the page, and an address you are typing stays until you send it. A recording the agent started leaves this time out; one you started with **Record** goes on. **Return control** hands it back.
+  - **Take over** stops the agent's typing at once, pauses its browser tools (they wait up to 5 minutes, or for the handoff) and forwards your taps and clicks, scrolling (by touch, trackpad or wheel) and typing, IME included; Enter is a separate button. The open tabs are listed above the page, and an address you are typing stays until you send it. A recording the agent started leaves this time out; one you started with **Record** goes on. **Return control** hands it back, and **Stop** does when the agent asked you to take over.
   - An address bar, tabs, and a **Record** button.
 - **Recordings** are WebM files in `<workspace>/.pirc/recordings/`. Frames are repeated at 10 fps so videos play in real time, and recordings stop after 30 minutes. They play in the `browser_record` tool card (web) or open in the Android player, served with HTTP ranges from `/api/sessions/:id/browser/recording?path=…`.
 - **Node settings**:

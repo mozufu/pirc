@@ -120,6 +120,10 @@ pub trait BrowserService: Send + Sync {
     /// itself: the record of the browser has to say that it closed.
     fn set_idle_closer(&self, _close: IdleCloser) {}
 
+    /// The user stopped the session's run: control the agent had handed to
+    /// the user ends.
+    fn run_stopped(&self, _session_id: &str) {}
+
     /// Close a deleted session's tabs.
     fn close_session(&self, session_id: &str) -> BoxFuture<'_, ApiResult<()>>;
 

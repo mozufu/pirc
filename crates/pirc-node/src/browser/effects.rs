@@ -1,6 +1,7 @@
 //! Caller-scoped foreground admission and environment-scoped browser resources.
 //! Authority travels with queued effects, never the shared browser connection.
 use crate::error::{ApiError, ApiResult};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -64,6 +65,38 @@ tokio::task_local! {
     static CALLER: Caller;
     static EFFECT: Guard;
     static RESOURCE: Guard;
+    static TAKEOVER: Arc<Takeover>;
+}
+/// Whether the user has taken the browser from an agent's operation.
+struct Takeover {
+    taken: Box<dyn Fn() -> bool + Send + Sync>,
+    /// Stays set: an operation that gave way does not take the input up
+    /// again when control comes back.
+    gave_way: AtomicBool,
+}
+/// Runs an agent's operation that gives way once `taken` says the user took
+/// the browser. Also says whether it did.
+pub(crate) async fn yielding_to<T>(
+    taken: impl Fn() -> bool + Send + Sync + 'static,
+    future: impl Future<Output = T>,
+) -> (T, bool) {
+    let takeover = Arc::new(Takeover {
+        taken: Box::new(taken),
+        gave_way: AtomicBool::new(false),
+    });
+    let output = TAKEOVER.scope(takeover.clone(), future).await;
+    (output, takeover.gave_way.load(Ordering::Acquire))
+}
+/// Whether the running operation is to stop its input here.
+pub(crate) fn give_way() -> bool {
+    TAKEOVER
+        .try_with(|takeover| {
+            if (takeover.taken)() {
+                takeover.gave_way.store(true, Ordering::Release);
+            }
+            takeover.gave_way.load(Ordering::Acquire)
+        })
+        .unwrap_or(false)
 }
 pub(crate) fn caller() -> Option<Caller> {
     CALLER.try_with(Clone::clone).ok()

@@ -212,6 +212,10 @@ impl BrowserService for BrowserManager {
         Box::pin(self.inner.clone().input(target, message))
     }
 
+    fn run_stopped(&self, session_id: &str) {
+        self.inner.end_handoff(session_id);
+    }
+
     fn set_idle_closer(&self, close: IdleCloser) {
         let _ = self.inner.idle_closer.set(close);
     }

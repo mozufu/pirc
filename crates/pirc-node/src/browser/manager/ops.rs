@@ -235,7 +235,24 @@ impl Inner {
             st.action = Some(label.clone());
             self.emit_state_with(tab, &st);
         }
-        let result = match self.operate(tab, op, args).await {
+        let held = Arc::downgrade(tab);
+        let taken = move || {
+            held.upgrade()
+                .is_some_and(|tab| tab.lock().mode == Mode::User)
+        };
+        let (operated, gave_way) =
+            crate::browser::effects::yielding_to(taken, self.operate(tab, op, args)).await;
+        let operated = if gave_way {
+            Err(ApiError::new(
+                409,
+                "user_in_control",
+                "The user took control of the browser; the rest was not typed and nothing was submitted.",
+            )
+            .into())
+        } else {
+            operated
+        };
+        let result = match operated {
             Ok(result) => {
                 let jpeg = self.thumbnail(tab.active()).await;
                 self.log(tab, "agent", &label, jpeg);
@@ -363,6 +380,10 @@ impl Inner {
                         locator.fill("", ms(10_000)).await?;
                     }
                     locator.press_sequentially(text, ms(20), ms(30_000)).await?;
+                    if crate::browser::effects::give_way() {
+                        // Nothing is submitted; the caller reports it.
+                        return Ok(Value::Null);
+                    }
                 } else {
                     locator.fill(text, ms(10_000)).await?;
                 }

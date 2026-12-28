@@ -426,6 +426,31 @@ impl Inner {
         }
     }
 
+    /// The user stopped the run. Control the agent asked for, or is waiting
+    /// to get back, ends: nobody is going to ask for it any more. Control the
+    /// user took on their own stays.
+    pub(super) fn end_handoff(self: &Arc<Self>, session: &str) {
+        let Some(tab) = self.lock().tabs.get(session).cloned() else {
+            return;
+        };
+        {
+            let mut st = tab.lock();
+            if st.mode != Mode::User || (st.handoff.is_none() && st.waiting == 0) {
+                return;
+            }
+            // Woken with an error: nothing queued starts after the Stop.
+            self.wake_waiters(
+                &tab,
+                &mut st,
+                Some(ApiError::conflict("The run was stopped")),
+            );
+            st.mode = Mode::Agent;
+            st.handoff = None;
+            self.emit_state_with(&tab, &st);
+        }
+        self.log(&tab, "user", "Stopped the run", None);
+    }
+
     /// `setMode(tab, mode, handoff)`.
     pub(super) fn set_mode(self: &Arc<Self>, tab: &Arc<Tab>, mode: Mode, handoff: Option<String>) {
         let mut st = tab.lock();

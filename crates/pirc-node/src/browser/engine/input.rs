@@ -39,6 +39,7 @@ use super::frame::World;
 use super::keyboard_layout::{KEYPAD_LOCATION, KeyDescription, mac_commands, us_keyboard_layout};
 use super::page::Page;
 use super::{Error, MouseButton, Result};
+use crate::browser::effects::give_way;
 
 /// Whether Chromium gets the macOS editing commands and `ControlOrMeta` is
 /// `Meta` (Playwright: the browser's user agent says `Macintosh`, and
@@ -340,12 +341,19 @@ impl RawKeyboard<'_> {
         let layout = us_keyboard_layout();
         let mut buffer = [0u8; 4];
         for char in text.chars() {
+            // Typing stops between two keys; the operation reports it.
+            if give_way() {
+                break;
+            }
             let char = char.encode_utf8(&mut buffer);
             if layout.contains_key(&*char) {
                 self.press(char, delay).await?;
             } else {
                 if !delay.is_zero() {
                     tokio::time::sleep(delay).await;
+                    if give_way() {
+                        break;
+                    }
                 }
                 self.insert_text(char).await?;
             }

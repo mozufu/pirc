@@ -538,6 +538,42 @@ async fn an_aborted_request_settles_with_its_operation() {
 }
 
 #[tokio::test]
+async fn a_stop_ends_the_control_the_agent_handed_to_the_user() {
+    let context = FakeContext::new();
+    let fixture = ready(&context);
+    let manager = &fixture.manager;
+    let target = target("stopped", "w");
+    let mode = async || {
+        manager
+            .handle(target.clone(), "status".into(), json!({}))
+            .await
+            .unwrap()["mode"]
+            .clone()
+    };
+    manager
+        .handle(target.clone(), "handoff".into(), json!({ "reason": "x" }))
+        .await
+        .unwrap();
+    let waiting = spawn_handle(manager, &target, "wait_control", json!({}));
+    settle().await;
+    manager.run_stopped("stopped");
+    assert_eq!(
+        &*waiting.await.unwrap().unwrap_err().message,
+        "The run was stopped"
+    );
+    assert_eq!(mode().await, "agent");
+
+    // Control the user took on their own stays theirs.
+    manager
+        .input(target.clone(), json!({ "type": "takeover" }))
+        .await
+        .unwrap();
+    manager.run_stopped("stopped");
+    assert_eq!(mode().await, "user");
+    manager.shutdown().await;
+}
+
+#[tokio::test]
 async fn keeps_a_shared_workspace_context_alive_for_another_pending_session() {
     let (fixture, open, launch_started) = gated_manager();
     let manager = &fixture.manager;

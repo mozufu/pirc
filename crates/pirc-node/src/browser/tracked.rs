@@ -409,6 +409,9 @@ impl BrowserService for Tracked {
             guard.failure().map_or(result, Err)
         })
     }
+    fn run_stopped(&self, session_id: &str) {
+        self.inner.browser.run_stopped(session_id);
+    }
     fn attach(&self, session: &str, send: FrameSink) -> Detach {
         self.inner.browser.attach(session, send)
     }
