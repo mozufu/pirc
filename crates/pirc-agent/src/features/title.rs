@@ -137,10 +137,9 @@ pub fn parse_title(raw: &str) -> Option<String> {
     if let Some(json) = json {
         text = serde_json::from_str::<String>(&format!("\"{json}\"")).unwrap_or(json);
     }
-    let line = text
-        .split('\n')
-        .map(js::trim)
-        .find(|line| !line.is_empty())?;
+    // Invisible characters would otherwise pass for a line of text.
+    let line = text.split('\n').find_map(visible)?;
+    let line = line.as_str();
     let title = js_regex!(r"^(?:title|標題|标题)\s*[:：]\s*", "i").replace_all(line, "");
     let title =
         js_regex!(r#"^["'`“”‘’「」『』]+|["'`“”‘’「」『』]+$"#, "g").replace_all(&title, "");
@@ -159,6 +158,17 @@ pub fn parse_title(raw: &str) -> Option<String> {
         title = format!("{}…", js::trim_end(kept));
     }
     Some(title)
+}
+
+/// `title` without control and format characters, apart from the joiners that
+/// some scripts need; `None` when nothing that shows is left.
+fn visible(title: &str) -> Option<String> {
+    let kept = js_regex!(r"(?![\u200C\u200D\s])[\p{Cc}\p{Cf}]+", "gu").replace_all(title, "");
+    let kept = js::trim(&kept);
+    let shows = kept
+        .chars()
+        .any(|c| !c.is_whitespace() && !matches!(c, '\u{200C}' | '\u{200D}'));
+    shows.then(|| kept.to_owned())
 }
 
 /// `replyText`.
@@ -309,7 +319,7 @@ struct TitleState {
 /// A non-model fallback, bounded like generated titles. It uses the original
 /// meaningful message, never a later "why is this not named?" follow-up.
 fn fallback_title(text: &str) -> Option<String> {
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let line = text.lines().find_map(visible)?;
     let compact = line.split_whitespace().collect::<Vec<_>>().join(" ");
     if compact.is_empty() {
         return None;
@@ -407,6 +417,21 @@ impl Feature for TitleFeature {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_title_of_invisible_characters_is_no_title() {
+        let hidden = "\u{1}\u{7}\u{200B}\u{FEFF}\u{200D}";
+        assert_eq!(parse_title(&format!("<title>{hidden}</title>")), None);
+        assert_eq!(fallback_title(hidden), None);
+        assert_eq!(
+            parse_title("<title>\u{200B}\nFix\u{7} the\tlogin</title>"),
+            Some("Fix the login".into())
+        );
+        assert_eq!(
+            fallback_title("\u{1}\nFix the login"),
+            Some("Fix the login".into())
+        );
+    }
 
     #[test]
     fn fallback_uses_the_first_line_and_bounds_unicode_without_markup_parsing() {
