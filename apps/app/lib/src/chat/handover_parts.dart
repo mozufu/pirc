@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import 'chat_data.dart';
+import 'effect_sheet.dart';
 import 'handover_data.dart';
 import 'pot_conversation_screen.dart';
 
@@ -430,3 +431,29 @@ HandoverItem heldItemView(
     first: first,
   );
 }
+
+/// The consents that confirming ends, each named with the pot that had it.
+List<Widget> consentsThatEnd(
+  AppLocalizations l10n,
+  List<EndingConsent> consents,
+  List<PotSummary> pots,
+) => consents.isEmpty
+    ? const []
+    : [
+        GroupLabel(l10n.consentsEnd),
+        GroupNote(
+          [
+            for (final consent in consents)
+              l10n.consentLine(
+                potNamed(pots, consent.potId)?.name ?? '',
+                switch (consent.effectClass) {
+                  final effectClass? => effectClassWords(l10n, effectClass),
+                  null => l10n.consentStartWork,
+                },
+                consent.target,
+              ),
+            l10n.consentsEndNote,
+          ].join('\n'),
+          key: const ValueKey('consents-end'),
+        ),
+      ];

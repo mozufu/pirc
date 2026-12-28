@@ -105,6 +105,32 @@ class HandoverEntry {
   final String? reason;
 }
 
+/// A consent that a handover or a retirement ends: it is never passed on,
+/// so whoever takes over asks again.
+@immutable
+class EndingConsent {
+  const EndingConsent({
+    required this.potId,
+    required this.target,
+    this.effectClass,
+  });
+
+  factory EndingConsent.fromJson(Object? json) => EndingConsent(
+    potId: text(field(json, 'potId')) ?? '',
+    target: str(field(json, 'target')) ?? '',
+    effectClass: str(field(json, 'effectClass')),
+  );
+
+  /// The pot it was given to.
+  final String potId;
+
+  /// The target of the call, or the title of the work.
+  final String target;
+
+  /// Null for leave to start work on a model.
+  final String? effectClass;
+}
+
 /// Moving a pot's items to another pot or the user (`/api/handovers`).
 @immutable
 class Handover {
@@ -118,6 +144,7 @@ class Handover {
     this.state = 'proposed',
     this.revision = 0,
     this.items = const [],
+    this.consents = const [],
     this.createdAt = 0,
     this.appliedAt,
     this.contextTrust,
@@ -137,6 +164,10 @@ class Handover {
     items: [
       for (final item in array(field(json, 'items')) ?? const [])
         HandoverEntry.fromJson(item),
+    ],
+    consents: [
+      for (final item in array(field(json, 'consents')) ?? const [])
+        EndingConsent.fromJson(item),
     ],
     createdAt: number(field(json, 'createdAt')) ?? 0,
     appliedAt: number(field(json, 'appliedAt')),
@@ -164,6 +195,9 @@ class Handover {
   /// Sent back with confirm.
   final int revision;
   final List<HandoverEntry> items;
+
+  /// While proposed: what confirming would end.
+  final List<EndingConsent> consents;
   final int createdAt;
   final int? appliedAt;
 

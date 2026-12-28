@@ -428,6 +428,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
             l10n.handoverNothingFits(toName),
             key: const ValueKey('handover-nothing-fits'),
           ),
+        if (pending) ...consentsThatEnd(l10n, handover.consents, pots),
         if (pending) GroupNote(l10n.handoverNote(fromName)),
         if (_error != null)
           KeyedSubtree(

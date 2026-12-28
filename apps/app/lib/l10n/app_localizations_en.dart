@@ -4514,6 +4514,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get retireKept => 'Kept';
 
   @override
+  String get consentsEnd => 'Permissions that end';
+
+  @override
+  String get consentsEndNote =>
+      'They are not passed on: whoever takes over asks you again.';
+
+  @override
+  String get consentStartWork => 'Start work';
+
+  @override
+  String consentLine(String pot, String what, String target) {
+    return '$pot: $what · $target';
+  }
+
+  @override
   String retireArchiveButton(String name) {
     return 'Hand over and archive $name';
   }

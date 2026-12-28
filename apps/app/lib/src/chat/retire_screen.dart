@@ -241,6 +241,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
     }
     if (preview != null) {
       children
+        ..addAll(consentsThatEnd(l10n, preview.consents, pots))
         ..add(GroupLabel(l10n.retireStops))
         ..add(
           _Lines(

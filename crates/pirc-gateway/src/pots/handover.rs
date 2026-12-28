@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::consents::{self, Consent};
 use super::effects::{self, Decision, Effect};
 use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
@@ -309,6 +310,9 @@ pub struct Handover {
     pub state: String,
     pub revision: i64,
     pub items: Vec<Item>,
+    /// While proposed: the consents that confirming would end.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub consents: Vec<Consent>,
     pub created_at: i64,
     pub applied_at: Option<i64>,
     /// The trust of the proposer's context: a pot's effective trust when it
@@ -342,6 +346,7 @@ fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
         state: r.get(6)?,
         revision: r.get(7)?,
         items: Vec::new(),
+        consents: Vec::new(),
         created_at: r.get(8)?,
         applied_at: r.get(9)?,
         context_trust: super::trust::stored(r.get(10)?),
@@ -365,7 +370,58 @@ fn with_items(conn: &Connection, mut handover: Handover) -> ApiResult<Handover> 
             })
         })?
         .collect::<Result<_, _>>()?;
+    if handover.state == "proposed"
+        && let Some(from) = &handover.from_pot_id
+    {
+        let moving: Vec<(ItemKind, &str)> = handover
+            .items
+            .iter()
+            .filter(|item| item.fit != Fit::Stop)
+            .map(|item| (item.kind, item.r#ref.as_str()))
+            .collect();
+        handover.consents = ending(conn, from, &handover.to, &moving)?;
+    }
     Ok(handover)
+}
+
+/// The consents that moving these items ends. A responsibility changes both
+/// pots' revisions, which ends all of their consents; a work ends those
+/// limited to its session.
+pub(super) fn ending(
+    conn: &Connection,
+    from: &str,
+    to: &To,
+    moving: &[(ItemKind, &str)],
+) -> ApiResult<Vec<Consent>> {
+    let mut out = consents::open(conn, from)?;
+    if moving
+        .iter()
+        .any(|(kind, _)| *kind == ItemKind::Responsibility)
+    {
+        if let To::Pot { pot_id } = to {
+            out.extend(consents::open(conn, pot_id)?);
+        }
+        return Ok(out);
+    }
+    let mut sessions = Vec::new();
+    for (_, work) in moving.iter().filter(|(kind, _)| *kind == ItemKind::Work) {
+        let session: Option<String> = conn
+            .query_row(
+                "SELECT session_id FROM pot_works WHERE id=?1",
+                [work],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        sessions.extend(session);
+    }
+    out.retain(|consent| {
+        consent
+            .session_id
+            .as_ref()
+            .is_some_and(|session| sessions.contains(session))
+    });
+    Ok(out)
 }
 
 pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Handover> {

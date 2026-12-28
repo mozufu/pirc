@@ -388,3 +388,67 @@ fn a_handover_whose_receiver_was_deleted_is_refused_and_keeps_the_name() {
     assert_eq!(labels["m1"][0].to_kind, "pot");
     assert_eq!(labels["m1"][0].to_name.as_deref(), Some(name.as_str()));
 }
+
+#[test]
+fn the_sheet_names_the_consents_that_end() {
+    let w = world();
+    let conn = w.db.lock();
+    let now = crate::util::now_ms();
+    let session: String = conn
+        .query_row(
+            "SELECT session_id FROM pot_works WHERE id='w-here'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    for (id, kind, scope, target) in [
+        ("g-pot", "pot", w.a.as_str(), "example.org"),
+        ("g-work", "work_session", session.as_str(), "example.net"),
+    ] {
+        conn.execute(
+            "INSERT INTO effect_grants(id,owner_user,pot_id,scope_kind,scope_id,effect_class,
+                target,pot_revision,approval_id,created_at,expires_at)
+             SELECT ?1,'alice',id,?2,?3,'reversible_effect',?4,revision,'ap',?5,?6
+             FROM pots WHERE id=?7",
+            params![id, kind, scope, target, now, now + 3_600_000, w.a],
+        )
+        .unwrap();
+    }
+    let named = |kind: &str, r: &str| -> Vec<String> {
+        let item = serde_json::from_value(json!({ "kind": kind, "ref": r })).unwrap();
+        handover::propose(
+            &conn,
+            "alice",
+            handover::NewHandover {
+                from_pot_id: w.a.clone(),
+                to: handover::To::Pot {
+                    pot_id: w.b.clone(),
+                },
+                items: Some(vec![item]),
+                reason: String::new(),
+            },
+            handover::ProposedBy::User,
+        )
+        .unwrap()
+        .consents
+        .into_iter()
+        .map(|c| c.target)
+        .collect()
+    };
+    // A work takes only what was allowed for its own session.
+    assert_eq!(named("work", "w-here"), ["example.net"]);
+    assert!(named("reminder", "r1").is_empty());
+    // Retiring ends them all.
+    let plan = Plan {
+        mode: Mode::Delete,
+        targets: retire::to_nobody(&conn, "alice", &w.a),
+    };
+    let preview = retire::preview(&conn, "alice", &w.a, &plan).unwrap();
+    let targets: Vec<&str> = preview["consents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["target"].as_str().unwrap())
+        .collect();
+    assert_eq!(targets, ["example.net", "example.org"]);
+}

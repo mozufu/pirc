@@ -2722,6 +2722,23 @@
   },
   "retireStops": "Will stop",
   "retireKept": "Kept",
+  "consentsEnd": "Permissions that end",
+  "consentsEndNote": "They are not passed on: whoever takes over asks you again.",
+  "consentStartWork": "Start work",
+  "consentLine": "{pot}: {what} · {target}",
+  "@consentLine": {
+    "placeholders": {
+      "pot": {
+        "type": "String"
+      },
+      "what": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
   "retireArchiveButton": "Hand over and archive {name}",
   "@retireArchiveButton": {
     "placeholders": {

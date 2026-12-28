@@ -793,9 +793,18 @@ class HandoverFixture extends PotProfileFixture {
   /// Answers the next retire with this refusal.
   ApiResponse? retireRefusal;
 
+  /// The usable consents the handover card and the retire preview name.
+  List<Map<String, Object?>> consents = [];
+
   /// Whether Mobile team has another member who could host it, so that the
   /// preview blocks leaving it without a host (`retire.rs`).
   bool groupNeedsHost = false;
+
+  /// Only a proposed handover names them, as the Gateway does.
+  Map<String, Object?> _withConsents(Map<String, Object?> handover) =>
+      handover['state'] == 'proposed'
+      ? {...handover, 'consents': consents}
+      : handover;
 
   static const _names = {'p-research': 'Researcher', 'p-tester': 'Tester'};
 
@@ -855,6 +864,7 @@ class HandoverFixture extends PotProfileFixture {
           },
       ],
       'mode': mode,
+      'consents': consents,
       'revision': pot['revision'],
       'items': [
         for (final item in held)
@@ -920,6 +930,9 @@ class HandoverFixture extends PotProfileFixture {
     g.json['GET /api/pots/p-tester'] = (_) => {
       'pot': fullPotJson(pots[2], reach: 'work'),
     };
+    g.json['GET /api/handovers/h1'] = (_) => {
+      'handover': _withConsents(handover),
+    };
     g.json['POST /api/handovers'] = (request) {
       final body = (request.json! as Map).cast<String, Object?>();
       handoverBodies.add(body);
@@ -955,7 +968,7 @@ class HandoverFixture extends PotProfileFixture {
         final found = id == 'h1' ? handover : created[id];
         return found == null
             ? apiError(404, 'not_found', 'Handover not found')
-            : reply(200, {'handover': found});
+            : reply(200, {'handover': _withConsents(found)});
       }
       if (request.method != 'POST' || rest.length != 2) return null;
       if (rest[1] == 'confirm') {

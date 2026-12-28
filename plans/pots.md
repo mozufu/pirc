@@ -278,8 +278,9 @@ suspended; a suspended root waking nothing until the user resumes it.
   narrowed (scope shrinks to what the receiver may do) or stop (the item cannot
   continue). Permissions are never added automatically. A pot may propose a handover
   (`handover_propose`); the user confirms. Handovers are versioned; applying re-checks
-  permissions at that moment. Consents the user gave to the original pot transfer and
-  are re-checked before the receiver starts (P8).
+  permissions at that moment. A consent the user gave the original pot is never
+  passed on (P86): the receiver asks again when it needs one. The handover and the
+  archive and delete sheets name the open consents that end.
 - **Archive** (reversible) and **delete** (removes personality, memory and settings):
   first decide a target for each handover item (other pot, user, or none), then show
   what will stop and what will be kept, then apply in this order: hand over, revoke

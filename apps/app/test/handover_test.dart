@@ -827,6 +827,38 @@ void main() {
       expect(_enabled(tester, 'retire-confirm'), isTrue);
     });
 
+    appTest('the consents that end are named, on the retire screen and on a '
+        'handover', (tester) async {
+      final fixture = HandoverFixture()
+        ..consents = [
+          {
+            'potId': 'p-butler',
+            'effectClass': 'reversible_effect',
+            'target': 'example.org',
+          },
+          {'potId': 'p-butler', 'target': 'Nightly tidy'},
+        ];
+      final (_, container) = await _pump(tester, fixture, location: _retire);
+      void named() {
+        for (final line in [
+          'Butler: A change that can be undone · example.org',
+          'Butler: Start work · Nightly tidy',
+          'asks you again',
+        ]) {
+          expect(
+            _in('consents-end', find.textContaining(line)),
+            findsOne,
+            reason: line,
+          );
+        }
+      }
+
+      named();
+      container.read(routerProvider).go(_proposal);
+      await tester.pumpAndSettle();
+      named();
+    });
+
     appTest('an archived pot can only be deleted', (tester) async {
       final fixture = HandoverFixture();
       fixture.pot = {...fixture.pot, 'state': 'archived'};
@@ -861,11 +893,12 @@ void main() {
       ThemeMode mode, {
       double width = 375,
       double height = 812,
+      HandoverFixture? fixture,
     }) async {
       await tester.runAsync(loadGoldenFonts);
       final (_, container) = await _pump(
         tester,
-        HandoverFixture(),
+        fixture ?? HandoverFixture(),
         location: location,
         width: width,
         height: height,
@@ -873,6 +906,43 @@ void main() {
       container.read(themeModeProvider.notifier).select(mode);
       await tester.pumpAndSettle();
       return container;
+    }
+
+    // What cannot be left behind, and the consents that end.
+    for (final (width, mode) in [
+      for (final width in [375.0, 1300.0])
+        for (final mode in [ThemeMode.light, ThemeMode.dark]) (width, mode),
+    ]) {
+      final name = '${width.toInt()}_${mode.name}';
+      testWidgets('retire ends $name', (tester) async {
+        await golden(
+          tester,
+          _retire,
+          mode,
+          width: width,
+          height: goldenHeight(width),
+          fixture: HandoverFixture()
+            ..groupNeedsHost = true
+            ..consents = [
+              {
+                'potId': 'p-butler',
+                'effectClass': 'reversible_effect',
+                'target': 'example.org',
+              },
+              {'potId': 'p-butler', 'target': 'Nightly tidy'},
+            ],
+        );
+        await tester.drag(
+          find.byKey(const ValueKey('retire-scroll')),
+          const Offset(0, -3000),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/retire_ends_$name.png'),
+        );
+        await disposeApp(tester);
+      }, tags: ['golden']);
     }
 
     for (final width in goldenWidths) {

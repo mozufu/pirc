@@ -4302,6 +4302,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get retireKept => '保留';
 
   @override
+  String get consentsEnd => '會失效的同意';
+
+  @override
+  String get consentsEndNote => '同意不會轉交，接手者需要時會再問你。';
+
+  @override
+  String get consentStartWork => '開始工作';
+
+  @override
+  String consentLine(String pot, String what, String target) {
+    return '$pot：$what · $target';
+  }
+
+  @override
   String retireArchiveButton(String name) {
     return '交接並封存$name';
   }

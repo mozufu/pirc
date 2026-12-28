@@ -7820,6 +7820,30 @@ abstract class AppLocalizations {
   /// **'Kept'**
   String get retireKept;
 
+  /// No description provided for @consentsEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions that end'**
+  String get consentsEnd;
+
+  /// No description provided for @consentsEndNote.
+  ///
+  /// In en, this message translates to:
+  /// **'They are not passed on: whoever takes over asks you again.'**
+  String get consentsEndNote;
+
+  /// No description provided for @consentStartWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Start work'**
+  String get consentStartWork;
+
+  /// No description provided for @consentLine.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot}: {what} · {target}'**
+  String consentLine(String pot, String what, String target);
+
   /// No description provided for @retireArchiveButton.
   ///
   /// In en, this message translates to:

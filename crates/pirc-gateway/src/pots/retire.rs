@@ -202,6 +202,9 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
                 });
         }
     }
+    // Retiring ends every consent of the pot, and a responsibility changes its
+    // receiver enough to end the receiver's too.
+    let mut consents = super::consents::open(conn, pot_id)?;
     // Fits come from a handover proposal that is never saved.
     let sp = conn.unchecked_transaction()?;
     for (to, refs) in groups.into_values() {
@@ -216,6 +219,7 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
             },
             ProposedBy::User,
         )?;
+        consents.extend(proposed.consents.into_iter().filter(|c| c.pot_id != pot_id));
         for item in proposed.items {
             if item.fit == handover::Fit::Stop {
                 blocked.push(json!({
@@ -251,7 +255,7 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
     }
     Ok(
         json!({ "mode": plan.mode, "revision": pot.revision, "items": items, "stops": stops,
-            "kept": kept, "blocked": blocked }),
+            "kept": kept, "blocked": blocked, "consents": consents }),
     )
 }
 
