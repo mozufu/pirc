@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -218,7 +219,67 @@ Future<void> _pressCtrlF(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Counts the messages anyone reads from it.
+class _CountingList extends ListBase<_Message> {
+  _CountingList(this._items);
+  final List<_Message> _items;
+  int reads = 0;
+  @override
+  int get length => _items.length;
+  @override
+  set length(int value) => _items.length = value;
+  @override
+  _Message operator [](int index) {
+    reads++;
+    return _items[index];
+  }
+
+  @override
+  void operator []=(int index, _Message value) => _items[index] = value;
+}
+
 void main() {
+  testWidgets('a closed search reads no message and finds them once opened', (
+    tester,
+  ) async {
+    final controller = MessageSearchController();
+    addTearDown(controller.dispose);
+    final lists = <_CountingList>[];
+    late StateSetter rebuild;
+    var text = 'alpha';
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                final messages = _CountingList([(id: 'a', text: text)]);
+                lists.add(messages);
+                return MessageSearchScope(
+                  controller: controller,
+                  messages: messages,
+                  child: const SizedBox.expand(),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    rebuild(() => text = 'alpha beta');
+    await tester.pump();
+    expect([for (final list in lists) list.reads], everyElement(0));
+
+    controller.open();
+    controller.setQuery('beta');
+    await tester.pump();
+    expect(controller.matches, hasLength(1));
+  });
+
   test(
     'controller finds every occurrence oldest first and keeps the match',
     () {

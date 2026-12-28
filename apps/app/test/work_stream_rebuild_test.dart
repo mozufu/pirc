@@ -81,6 +81,58 @@ Future<Map<String, int>> _buildsDuring(
 }
 
 void main() {
+  appTest('deltas that arrive within a frame change the timeline once', (
+    tester,
+  ) async {
+    final (_, gateway, container) = await _open(tester);
+    var changes = 0;
+    final watch = container.listen(sessionControllerProvider(_sessionId), (
+      before,
+      after,
+    ) {
+      if (!identical(before?.state, after.state)) changes++;
+    });
+    addTearDown(watch.close);
+    for (var i = 0; i < 40; i++) {
+      _events(gateway).push(_delta(11 + i, 'token$i '));
+    }
+    await _pumpEvent(tester);
+    expect(changes, 1);
+    final last = watch.read().state!.messages.last;
+    expect(
+      last.content,
+      endsWith([for (var i = 0; i < 40; i++) 'token$i '].join()),
+    );
+  });
+
+  appTest('held text is applied before the event that follows it', (
+    tester,
+  ) async {
+    final (_, gateway, container) = await _open(tester);
+    _events(gateway)
+      ..push(_delta(11, 'first '))
+      ..push(
+        _piEvent(12, {
+          'type': 'message_end',
+          'message': {
+            'role': 'assistant',
+            'content': [
+              {'type': 'text', 'text': 'The whole answer.'},
+            ],
+            'timestamp': 10012,
+          },
+        }),
+      );
+    await _pumpEvent(tester);
+    final messages = container
+        .read(sessionControllerProvider(_sessionId))
+        .state!
+        .messages;
+    // Applied the other way round, the text would start a new partial.
+    expect(messages.last.content, 'The whole answer.');
+    expect(messages.last.isPartial, isFalse);
+  });
+
   appTest('streaming deltas rebuild only the timeline and its streaming row', (
     tester,
   ) async {

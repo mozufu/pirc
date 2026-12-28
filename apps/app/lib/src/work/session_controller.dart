@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -271,6 +272,7 @@ class SessionController extends Notifier<SessionView> {
   }
 
   void _detachStream() {
+    _held.clear();
     final signals = _signals;
     _signals = null;
     final stream = _stream;
@@ -327,6 +329,7 @@ class SessionController extends Notifier<SessionView> {
       _retry?.cancel();
       _retry = null;
       _retries = 0;
+      _applyHeld();
       state = _view.copyWith(
         state: snapshotState(raw),
         partialOutputLost: snapshot.partialOutputLost,
@@ -475,7 +478,66 @@ class SessionController extends Notifier<SessionView> {
     stream.resumeFrom(watermark);
   }
 
+  /// Streamed text waiting for the next frame: a fast reply sends many pieces
+  /// for each one that can be drawn.
+  final _held = <EventEnvelope>[];
+
+  void _hold(EventEnvelope envelope, MessageDelta delta) {
+    final last = _held.lastOrNull;
+    final before = last?.event;
+    if (last == null ||
+        before is! MessageDelta ||
+        last.runnerEpoch != envelope.runnerEpoch ||
+        before.messageId != delta.messageId ||
+        before.thinking != delta.thinking) {
+      if (_held.isEmpty) {
+        SchedulerBinding.instance.scheduleFrameCallback((_) => _applyHeld());
+      }
+      _held.add(envelope);
+      return;
+    }
+    _held.last = EventEnvelope(
+      sessionId: envelope.sessionId,
+      runnerEpoch: envelope.runnerEpoch,
+      sequence: envelope.sequence,
+      cursor: envelope.cursor,
+      event: MessageDelta(
+        before.delta + delta.delta,
+        thinking: delta.thinking,
+        messageId: delta.messageId,
+      ),
+    );
+  }
+
+  /// Applies the held text in one step. Also called ahead of anything else
+  /// that reads or replaces the timeline, which keeps the order of arrival.
+  void _applyHeld() {
+    if (_disposed || _held.isEmpty) return;
+    final current = state.state;
+    if (current == null) {
+      _held.clear();
+      return;
+    }
+    var next = current;
+    for (final envelope in _held) {
+      next = reduceEvent(next, envelope);
+    }
+    _held.clear();
+    state = state.copyWith(state: next);
+    // A failed read is already waiting for its next try.
+    if (next.needsSnapshot && _retry == null) unawaited(reload());
+  }
+
   void _onSignal(EventStreamSignal signal) {
+    if (signal case EventReceived(:final event) when event.type == 'pi_event') {
+      final envelope = normalizeEvent(event.raw);
+      if (envelope.event case final MessageDelta delta
+          when state.state != null) {
+        _hold(envelope, delta);
+        return;
+      }
+    }
+    _applyHeld();
     switch (signal) {
       case EventReceived(:final event):
         if (event.type == 'control_changed') {

@@ -405,7 +405,9 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
     super.dispose();
   }
 
+  /// A closed search compares nothing; opening it takes the messages of then.
   void _syncMessages() {
+    if (!widget.controller.isOpen) return;
     widget.controller.updateMessages(widget.messages);
   }
 
@@ -577,7 +579,10 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
       }
       return;
     }
-    _wasOpen = true;
+    if (!_wasOpen) {
+      _wasOpen = true;
+      _syncMessages();
+    }
     final query = controller.query;
     final queryEmpty = query.trim().isEmpty;
     final queryChanged = query != _lastQuery;
