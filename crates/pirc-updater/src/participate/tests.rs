@@ -429,6 +429,78 @@ fn a_participant_lost_after_swapping_rolls_back_with_the_same_plan_when_it_retur
     assert_eq!(host.acked(), plan_id);
 }
 
+/// A participant that has prepared and backed up, with the coordinator's
+/// plan about to swap: its own journal says `swapping`.
+fn backed_up_host() -> (Host, Arc<Roster>, String, Entry) {
+    let host = host();
+    let roster = Arc::new(Roster::new(host.coordinator.clone(), quick()));
+    let plan_id = id(1);
+    let entry = walk(
+        &host.coordinator,
+        plan(&plan_id, "0.11.0", "0.11.1"),
+        State::Consented,
+        now(),
+    );
+    let mut participant = host.participant();
+    let (registered, down) = (Cell::new(false), Cell::new(false));
+    let mut line = Direct {
+        roster: &roster,
+        registered: &registered,
+        down: &down,
+        count: 0,
+    };
+    rounds(&mut participant, &mut line, || {
+        host.last().is_some_and(|entry| entry.state == State::Ready)
+    });
+    let native = participant.open().unwrap();
+    let mut own = native.journal().unwrap().active().unwrap().unwrap();
+    participant.backup(&native, &mut own).unwrap();
+    assert_eq!(own.state, State::Swapping);
+    drop(native);
+    (host, roster, plan_id, entry)
+}
+
+/// The plan ends before the swap, both ways: the coordinator aborts it, or
+/// rolls it back after another host failed. The node keeps what it wrote
+/// since its backup, and drops the backup.
+#[test]
+fn a_plan_ended_before_the_swap_leaves_the_host_as_it_was() {
+    for rolled_back in [false, true] {
+        let (host, roster, plan_id, mut entry) = backed_up_host();
+        entry.record_drain(drain()).unwrap();
+        entry.record(State::BackingUp, "").unwrap();
+        if rolled_back {
+            entry.record_backed_up().unwrap();
+            entry.record(State::RollingBack, "another node").unwrap();
+            entry.record(State::RolledBack, "").unwrap();
+        } else {
+            entry.record(State::Aborted, "the backup failed").unwrap();
+        }
+        Connection::open(host.node_state.join("gateway.sqlite"))
+            .unwrap()
+            .execute("INSERT INTO notes VALUES ('after the backup')", [])
+            .unwrap();
+        let (registered, down) = (Cell::new(true), Cell::new(false));
+        let mut line = Direct {
+            roster: &roster,
+            registered: &registered,
+            down: &down,
+            count: 0,
+        };
+        let mut participant = host.participant();
+        rounds(&mut participant, &mut line, || {
+            host.journal().active().unwrap().is_none()
+        });
+        assert_eq!(host.current(), "0.11.0");
+        assert_eq!(rows(&host.node_state.join("gateway.sqlite")), 2);
+        assert!(!host.state.join("snapshots").join(&plan_id).exists());
+        // Nothing was stopped or restarted.
+        assert!(host.commands.lock().unwrap().iter().all(|command| {
+            !command.contains(" stop ") && !command.contains(" restart ")
+        }));
+    }
+}
+
 impl Host {
     fn acked(&self) -> String {
         fs::read_to_string(self.state.join(ACK)).unwrap_or_default()

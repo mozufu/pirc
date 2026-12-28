@@ -166,6 +166,11 @@ pub struct Participant {
     lapsed: Option<String>,
 }
 
+/// The node still runs the release the plan starts from.
+fn not_switched(native: &Native, entry: &Entry) -> Result<bool, String> {
+    Ok(native.releases.current()? == entry.plan.from_version)
+}
+
 /// The phase a journal entry is at, and the reason of a failure.
 fn phase_of(entry: &Entry) -> (Phase, Option<String>) {
     let failed = || entry.note.strip_prefix(FAILED).map(Message::error_text);
@@ -607,6 +612,9 @@ impl Participant {
     fn roll_back(&self, native: &Native, entry: &mut Entry) -> Result<bool, String> {
         match entry.state {
             State::Ready | State::BackingUp | State::Preparing => self.discard(native, entry),
+            // Backed up and not switched: the node has run on its own state
+            // since, so nothing is restored over it.
+            State::Swapping if not_switched(native, entry)? => self.discard(native, entry),
             State::Swapping
             | State::Restarting
             | State::AllHealthy
@@ -641,15 +649,21 @@ impl Participant {
         }
     }
 
+    /// The plan was ended before this host switched its release: the host
+    /// stays as it was and the backup is dropped. A release that was switched
+    /// without the journal saying so is put back.
     fn discard(&self, native: &Native, entry: &mut Entry) -> Result<bool, String> {
         match entry.state {
-            State::Preparing | State::Ready | State::BackingUp => {
-                native.discard_snapshot(&entry.plan.id);
-                entry.record(State::Aborted, "dropped: this host takes no part")?;
-                Ok(true)
-            }
-            _ => Ok(false),
+            State::Preparing | State::Ready | State::BackingUp => {}
+            State::Swapping if not_switched(native, entry)? => {}
+            State::Swapping => return self.roll_back(native, entry),
+            _ => return Ok(false),
         }
+        // Recorded first, so a cut here never leaves a plan without its
+        // backup.
+        entry.record(State::Aborted, "dropped: this host takes no part")?;
+        native.discard_snapshot(&entry.plan.id);
+        Ok(true)
     }
 
     /// A catch-up (a node that was away): the same steps in order, without

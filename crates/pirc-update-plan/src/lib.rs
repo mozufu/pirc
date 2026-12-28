@@ -301,7 +301,13 @@ impl State {
             WaitingIdle => matches!(next, Draining | Aborted | Expired),
             Draining => matches!(next, BackingUp | Aborted),
             BackingUp => matches!(next, Swapping | Aborted),
-            Swapping => next == Restarting || changing_failure,
+            // A participant that was backed up and has not switched its
+            // release yet can still be told to leave the plan.
+            Swapping => {
+                next == Restarting
+                    || (next == Aborted && consent == Consent::Participant)
+                    || changing_failure
+            }
             Restarting => matches!(next, Migrating | AllHealthy) || changing_failure,
             Migrating => next == AllHealthy || changing_failure,
             AllHealthy => next == Committed || changing_failure,
@@ -466,6 +472,8 @@ mod tests {
         let part = Consent::Participant;
         assert!(Ready.may_become(BackingUp, part));
         assert!(Committed.may_become(Done, part));
+        assert!(Swapping.may_become(Aborted, part));
+        assert!(!Swapping.may_become(Aborted, grant));
         assert!(!Committed.may_become(Done, grant));
         for (from, to) in [
             (Ready, Consented),
