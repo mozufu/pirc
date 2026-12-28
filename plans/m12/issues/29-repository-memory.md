@@ -1,6 +1,6 @@
 # 29 Repository memory learns, shows and forgets correctly
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -108,3 +108,37 @@ and the new entry goes to an unchecked file.
 **Want.** The file's identity is checked before writing.
 
 **Done when.** A test replaces it in the window.
+
+## Comments
+
+All nine problems are fixed, each with its test.
+
+1. A conversation that never started is skipped.
+2. Requests carry the newest and the most relevant notes, shorten a long one
+   and count what is left out; the project page shows the count.
+3. A failing or oversized exchange is recorded as processed with nothing
+   learned and listed on the project page; an edited message is read from the
+   present branch; a commit waits for a held lock.
+4. The project page (Settings, Memory, Project notes) offers both ways out,
+   with what each loses, behind a confirmation. It is new: there was no page for
+   repository notes before.
+5. Notes stay with the project and can be removed one by one, replaced ones
+   included, or all together. In a ledger shared by several users, "remove all"
+   removes the caller's own only.
+6. A read that another conversation wrote across is repeated.
+7. A pot's change without `baseRevision` is refused with the present text.
+8. Pot history, recall, width and capitals, emoji and long Chinese queries are
+   fixed.
+9. A journal replaced before a write is refused.
+
+A ledger written by this version stays readable by the one before: no new frame
+type or field. An earlier version ignores `<key>.learning.json`, so after "remove
+all" in a shared ledger it may learn again from exchanges that were not yet
+processed.
+
+Not done: the page was not tried against a running Gateway and Node.
+
+Owner checks:
+
+- Restore a Node from a backup and take each of the two ways out.
+- Look at the project page on a phone and a wide window.
