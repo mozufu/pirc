@@ -570,7 +570,8 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(container.read(webCjkFontsProvider).uiReady, isFalse);
       expect(scheduler.scheduled, 0);
-      expect(source.registered.length, lessThan(25));
+      // Those that arrived wait for the others, to be laid out once.
+      expect(source.registered, isEmpty);
 
       uiGate.complete();
       await full;
@@ -872,7 +873,8 @@ void main() {
         () =>
             source.slices.where((suffix) => suffix == '.202.woff2').length ==
                 2 &&
-            scheduler.pending.isEmpty,
+            scheduler.pending.isEmpty &&
+            container.read(webCjkFontsProvider).families.length == 104,
         reason: 'permanent failure did not exhaust',
       );
       final state = container.read(webCjkFontsProvider);

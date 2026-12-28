@@ -131,6 +131,7 @@ class WebFontBackgroundConfig {
     this.retryDelay = const Duration(seconds: 2),
     this.maxAttempts = 3,
     this.retryFailed = const Duration(minutes: 1),
+    this.batch = const Duration(seconds: 1),
   }) : assert(maxAttempts > 0);
 
   /// Interaction grace after the Chinese UI cover is gone before the first
@@ -152,6 +153,10 @@ class WebFontBackgroundConfig {
 
   /// Slices a run gave up on are tried again after this long.
   final Duration retryFailed;
+
+  /// Each registration lays all text out again, so the slices that arrive
+  /// within this long are registered together.
+  final Duration batch;
 }
 
 final webFontBackgroundConfigProvider = Provider<WebFontBackgroundConfig>(
@@ -473,6 +478,10 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   Future<void>? _uiAttempt;
   Timer? _retry;
 
+  /// Background slices that arrived and wait for the next registration.
+  final Map<int, ByteData> _fetched = {};
+  final Stopwatch _sinceBatch = Stopwatch();
+
   @override
   WebCjkFontsState build() {
     ref.onDispose(() {
@@ -556,7 +565,13 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     return future;
   }
 
-  Future<void> _load(int index) {
+  /// With [together], the slice is registered once the others asked for with it
+  /// arrived, or a second after it did.
+  Future<void> _load(
+    int index, {
+    VoidCallback? arrived,
+    Future<void>? together,
+  }) {
     if (!ref.mounted) return Future.value();
     final existing = _loads[index];
     if (existing != null) return existing;
@@ -564,7 +579,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     final timeout = ref.read(webFontLoadTimeoutProvider);
     final future = () async {
       try {
-        await _fetchAndRegister(index, source, timeout);
+        await _fetchAndRegister(index, source, timeout, arrived, together);
       } catch (_) {
         // A failed slice must stay retryable on a later attempt.
         _loads.remove(index);
@@ -579,10 +594,21 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     int index,
     WebFontSource source,
     Duration timeout,
+    VoidCallback? arrived,
+    Future<void>? together,
   ) async {
-    final paths = await _paths().timeout(timeout);
     final family = 'PircWebCjk_$index';
-    final bytes = await source.slice(paths[index]).timeout(timeout);
+    final ByteData bytes;
+    try {
+      final paths = await _paths().timeout(timeout);
+      bytes = await source.slice(paths[index]).timeout(timeout);
+    } finally {
+      arrived?.call();
+    }
+    await together?.timeout(
+      ref.read(webFontBackgroundConfigProvider).batch,
+      onTimeout: () {},
+    );
     await source.registerFamily(family, bytes).timeout(timeout);
     if (!ref.mounted) return;
     _families[index] = family;
@@ -613,7 +639,16 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         await ensureUi();
         return;
       }
-      await Future.wait(indices.map(_load));
+      var outstanding = indices.where((i) => !_loads.containsKey(i)).length;
+      final all = Completer<void>();
+      void arrived() {
+        if (--outstanding == 0) all.complete();
+      }
+
+      await Future.wait([
+        for (final index in indices)
+          _load(index, arrived: arrived, together: all.future),
+      ]);
       if (!ref.mounted) return;
       _labelInFlight = false;
       _labelReady = indices.every(_families.containsKey);
@@ -858,7 +893,6 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     if (_families.containsKey(index)) return;
     final source = ref.read(webFontSourceProvider);
     final timeout = ref.read(webFontLoadTimeoutProvider);
-    final family = 'PircWebCjk_$index';
     while (true) {
       if (!_canRun(run)) throw const _BackgroundCancelled();
       final existing = _loads[index];
@@ -886,9 +920,12 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         if (!_canRun(run)) throw const _BackgroundCancelled();
         final gate = ref.read(webFontBackgroundGateProvider);
         if (!gate.isQuiet) throw const _BackgroundCancelled();
-        await source.registerFamily(family, bytes).timeout(timeout);
-        if (!ref.mounted) return;
-        _families[index] = family;
+        _fetched[index] = bytes;
+        if (!_sinceBatch.isRunning ||
+            _sinceBatch.elapsed >=
+                ref.read(webFontBackgroundConfigProvider).batch) {
+          await _registerFetched();
+        }
       }();
       _loads[index] = future;
       try {
@@ -898,6 +935,29 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         if (identical(_loads[index], future)) _loads.remove(index);
         rethrow;
       }
+    }
+  }
+
+  /// Registers the background slices that arrived. One that fails is left to
+  /// be fetched again.
+  Future<void> _registerFetched() async {
+    final source = ref.read(webFontSourceProvider);
+    final timeout = ref.read(webFontLoadTimeoutProvider);
+    _sinceBatch
+      ..reset()
+      ..start();
+    for (final index in _fetched.keys.toList()) {
+      final bytes = _fetched.remove(index);
+      if (bytes == null) continue;
+      final family = 'PircWebCjk_$index';
+      try {
+        await source.registerFamily(family, bytes).timeout(timeout);
+      } catch (_) {
+        _loads.remove(index);
+        continue;
+      }
+      if (!ref.mounted) return;
+      _families[index] = family;
     }
   }
 
@@ -938,7 +998,9 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       while (_canRun(run) && pending.isNotEmpty) {
         for (final index in pending) {
           if (!_canRun(run)) return;
-          if (_families.containsKey(index)) continue;
+          if (_families.containsKey(index) || _fetched.containsKey(index)) {
+            continue;
+          }
           if (!firstSlice) {
             if (!await _waitForDelay(run, config.interval)) return;
           }
@@ -951,6 +1013,14 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
           } catch (_) {
             attempts[index] = (attempts[index] ?? 0) + 1;
           }
+        }
+        if (_fetched.isNotEmpty) {
+          if (!await _waitForDelay(run, config.batch - _sinceBatch.elapsed)) {
+            return;
+          }
+          if (!await _acquireIdleWindow(run)) return;
+          await _registerFetched();
+          if (!ref.mounted) return;
         }
         final missing = [
           for (final index in remaining)
