@@ -25,6 +25,13 @@ final devicesProvider = FutureProvider.autoDispose<DevicesOverview>((ref) {
   return DevicesApi(requireApi(ref)).overview();
 });
 
+/// The node bound to host pots; read again on `directory_changed`.
+final chatNodeProvider =
+    FutureProvider.autoDispose<({String? nodeId, bool online})>((ref) {
+      watchHint(ref, 'directory_changed');
+      return DirectoryApi(requireApi(ref)).chatNode();
+    });
+
 /// Asks for management access and shows where to approve it, on the grouped
 /// settings surface used by the rest of Settings.
 class AccessCard extends ConsumerWidget {
@@ -161,7 +168,9 @@ class AccessCard extends ConsumerWidget {
   }
 }
 
-/// Settings → Devices: list (`devices:read`) and revoke (`devices:revoke`).
+/// Settings → Devices and hosts: the chat node, which a browser can release
+/// for another to take its place, and the devices, which this lists
+/// (`devices:read`) and revokes (`devices:revoke`).
 /// On Web the browser is the owner's session ([AccessState.browser]): no
 /// grant is asked for, and the page also shows how a phone pairs with a
 /// browser ([PairPhonePanel]).
@@ -204,6 +213,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
   Future<void> _checkDevices() async {
     if (!mounted || _checking || _busy) return;
     setState(() => _checking = true);
+    ref.invalidate(chatNodeProvider);
     ref.invalidate(devicesProvider);
     try {
       await ref.read(devicesProvider.future);
@@ -249,6 +259,34 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
           ),
         ),
       );
+    }
+    final chat = ref.watch(chatNodeProvider).value;
+    if (chat?.nodeId case final nodeId?) {
+      final web = ref.watch(isWebProvider);
+      children.addAll([
+        GroupLabel(l10n.chatNodeTitle),
+        GroupedList(
+          key: const ValueKey('chat-node'),
+          children: [
+            SettingsControlRow(
+              leading: const SettingsLeadingIcon(LucideIcons.server),
+              title: nodeId,
+              subtitle: [
+                chat!.online ? l10n.chatNodeOnline : l10n.chatNodeOffline,
+                if (!web) l10n.chatNodeReleaseInBrowser,
+              ].join(' · '),
+              wrapSubtitle: true,
+              control: web
+                  ? TextButton(
+                      key: const ValueKey('chat-node-release'),
+                      onPressed: _blocked ? null : () => _release(nodeId),
+                      child: Text(l10n.chatNodeRelease),
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ]);
     }
     if (!access.covers('devices:read')) {
       children.add(
@@ -338,6 +376,41 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     return name == null
         ? l10n.devicePendingRevocationUnnamed(pending.nodeId, time)
         : l10n.devicePendingRevocation(name, pending.nodeId, time);
+  }
+
+  Future<void> _release(String nodeId) async {
+    if (!mounted || _blocked) return;
+    setState(() => _busy = true);
+    try {
+      final l10n = AppLocalizations.of(context);
+      final sure = await showPircConfirmSheet(
+        context,
+        title: l10n.chatNodeReleaseTitle(nodeId),
+        message: l10n.chatNodeReleaseBody,
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.chatNodeRelease,
+        confirmKey: const ValueKey('confirm-chat-node-release'),
+        danger: true,
+      );
+      if (!sure || !mounted) return;
+      _clearFailure();
+      await DirectoryApi(ref.read(apiProvider)!).releaseChatNode(nodeId);
+    } on PircException catch (error) {
+      if (!mounted) return;
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.chatNodeReleaseUnknown : l10n.chatNodeReleaseFailed,
+        unknown: unknown,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        ref.invalidate(chatNodeProvider);
+      }
+    }
   }
 
   Future<void> _revoke(DeviceSummary device) async {

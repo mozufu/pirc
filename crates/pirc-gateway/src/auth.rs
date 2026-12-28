@@ -840,4 +840,28 @@ mod tests {
         assert_eq!((status, released["nodeId"].is_null()), (200, true));
         assert_eq!(app.db.lock().assistant_node().unwrap(), None);
     }
+
+    /// A replacement chat node is refused until the old one is released.
+    #[tokio::test]
+    async fn a_new_chat_node_registers_after_the_release() {
+        use crate::test_support::{app_with_models, call};
+        use pirc_protocol::NodeRole;
+        use serde_json::json;
+
+        let (app, _dir) = app_with_models(json!({}));
+        assert!(app.accept_node_role("old", NodeRole::Chat));
+        assert!(!app.accept_node_role("new", NodeRole::Chat));
+        let body = Some(json!({ "nodeId": "old" }));
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/api/assistant/node/release",
+            Some("alice"),
+            None,
+            body,
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(app.accept_node_role("new", NodeRole::Chat));
+    }
 }

@@ -151,6 +151,22 @@ class DirectoryApi {
       NodeInfo.fromJson(node),
   ];
 
+  /// The node bound to host pots (`GET /api/assistant/node`): its ID, null
+  /// when none is bound, and whether it is connected.
+  Future<({String? nodeId, bool online})> chatNode() async {
+    final reply = await api.get('/api/assistant/node');
+    return (
+      nodeId: str(field(reply, 'nodeId')),
+      online: field(reply, 'online') == true,
+    );
+  }
+
+  /// Unbinds the chat node, so that another can register. The Gateway takes
+  /// this from a browser only, and answers 409 when [nodeId] is not bound.
+  Future<void> releaseChatNode(String nodeId) async {
+    await api.post('/api/assistant/node/release', {'nodeId': nodeId});
+  }
+
   Future<List<WorkspaceInfo>> workspaces() async => [
     for (final workspace
         in array(field(await api.get('/api/workspaces'), 'workspaces')) ??

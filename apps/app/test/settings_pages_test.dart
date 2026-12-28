@@ -242,6 +242,46 @@ void main() {
     });
   });
 
+  group('the chat node', () {
+    for (final web in [true, false]) {
+      appTest('is shown, and released ${web ? 'in a browser' : 'only there'}', (
+        tester,
+      ) async {
+        String? bound = 'home-server';
+        final g = await _page(tester, 'devices', web: web, (g) {
+          g.json['GET /api/assistant/node'] = (_) => {
+            'nodeId': bound,
+            'online': false,
+          };
+          g.json['POST /api/assistant/node/release'] = (_) {
+            bound = null;
+            return {'nodeId': null, 'online': false};
+          };
+        });
+        expect(find.text('home-server'), findsOneWidget);
+        final release = find.byKey(const ValueKey('chat-node-release'));
+        if (!web) {
+          expect(release, findsNothing);
+          expect(
+            find.textContaining('Release it from pirc in a browser.'),
+            findsOneWidget,
+          );
+          return;
+        }
+        await tester.tap(release);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('confirm-chat-node-release')),
+        );
+        await tester.pumpAndSettle();
+        expect(g.sent('POST', '/api/assistant/node/release').single.json, {
+          'nodeId': 'home-server',
+        });
+        expect(find.byKey(const ValueKey('chat-node')), findsNothing);
+      });
+    }
+  });
+
   group('memory', () {
     final view = {
       'user': [

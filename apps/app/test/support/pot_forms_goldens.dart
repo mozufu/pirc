@@ -28,8 +28,9 @@ void potFormsGoldens(String language, {String? textFont}) {
         testWidgets('$name $tag $language', (tester) async {
           Future<ProviderContainer> pump(
             FakeGateway gateway,
-            String location,
-          ) async {
+            String location, {
+            bool web = false,
+          }) async {
             await tester.runAsync(
               () => textFont == null
                   ? loadGoldenFonts()
@@ -41,6 +42,7 @@ void potFormsGoldens(String language, {String? textFont}) {
               width: width,
               height: goldenHeight(width),
               location: location,
+              web: web,
               reduceMotion: true,
               saved: Saved(
                 prefs: {
@@ -110,6 +112,18 @@ void potFormsGoldens(String language, {String? textFont}) {
         await tester.pumpAndSettle();
       });
 
+      golden('chat_node_release', (tester, pump, tap) async {
+        final gateway = FakeGateway();
+        gateway.json['GET /api/assistant/node'] = (_) => {
+          'nodeId': 'home-server',
+          'online': false,
+        };
+        gateway.json['GET /api/devices'] = (_) => {'devices': <Object>[]};
+        // Only a browser offers the release.
+        await pump(gateway, '/settings/devices', web: true);
+        await tap('chat-node-release');
+      });
+
       golden('memory_proposals', (tester, pump, tap) async {
         final gateway = FakeGateway();
         gateway.json['GET /api/memory'] = (_) => {
@@ -138,5 +152,6 @@ void potFormsGoldens(String language, {String? textFont}) {
   }
 }
 
-typedef Pump = Future<ProviderContainer> Function(FakeGateway, String);
+typedef Pump =
+    Future<ProviderContainer> Function(FakeGateway, String, {bool web});
 typedef Tap = Future<void> Function(String);

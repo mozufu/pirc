@@ -370,6 +370,6 @@ PIRC_WORKSPACES='[]'
 
 Keep the file readable by the node account only (`0600`), and list its directory in `sandbox.filesystem.denyRead` when it sits outside `PIRC_STATE_DIR` ([Sandbox and browser](sandbox-and-browser.md)).
 
-A mode selects its prompt sections; unselected files are not read. Changes to AGENTS.md, roles or mode files apply at the next agent start. The gateway persistently binds one chat node ID to host pots; stop the old node and release its binding in Settings → Assistant before replacing it.
+A mode selects its prompt sections; unselected files are not read. Changes to AGENTS.md, roles or mode files apply at the next agent start. The gateway persistently binds one chat node ID to host pots; stop the old node and release its binding in Settings → Devices and hosts (in a browser) before replacing it.
 
 Multiple nodes may share one OS account with distinct IDs and stores. Their private paths are registered automatically; see [same-account isolation](sandbox-and-browser.md#same-account-nodes-and-gateway), including upgrade/restart requirements and the limits for already-running sandboxes.

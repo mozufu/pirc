@@ -821,7 +821,23 @@
   "accessDenied": "The request was denied.",
   "accessExpired": "The request or the access expired.",
   "accessAsk": "Ask for access",
-  "settingsDevices": "Devices",
+  "settingsDevices": "Devices and hosts",
+  "chatNodeTitle": "Chat node",
+  "chatNodeOnline": "Online",
+  "chatNodeOffline": "Offline",
+  "chatNodeRelease": "Release",
+  "chatNodeReleaseInBrowser": "Release it from pirc in a browser.",
+  "chatNodeReleaseTitle": "Release {id}?",
+  "@chatNodeReleaseTitle": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "chatNodeReleaseBody": "Another chat node can then host your pots. Stop this one first: while it runs, it takes its place back.",
+  "chatNodeReleaseFailed": "The chat node was not released. Check it and try again.",
+  "chatNodeReleaseUnknown": "Not sure the release reached the Gateway. Check the status.",
   "accessDevicesReason": "Listing and removing paired devices needs a short approval from a browser.",
   "deviceLastUsed": "Last used {time}",
   "@deviceLastUsed": {

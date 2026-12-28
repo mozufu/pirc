@@ -1319,7 +1319,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accessAsk => 'Ask for access';
 
   @override
-  String get settingsDevices => 'Devices';
+  String get settingsDevices => 'Devices and hosts';
+
+  @override
+  String get chatNodeTitle => 'Chat node';
+
+  @override
+  String get chatNodeOnline => 'Online';
+
+  @override
+  String get chatNodeOffline => 'Offline';
+
+  @override
+  String get chatNodeRelease => 'Release';
+
+  @override
+  String get chatNodeReleaseInBrowser => 'Release it from pirc in a browser.';
+
+  @override
+  String chatNodeReleaseTitle(String id) {
+    return 'Release $id?';
+  }
+
+  @override
+  String get chatNodeReleaseBody =>
+      'Another chat node can then host your pots. Stop this one first: while it runs, it takes its place back.';
+
+  @override
+  String get chatNodeReleaseFailed =>
+      'The chat node was not released. Check it and try again.';
+
+  @override
+  String get chatNodeReleaseUnknown =>
+      'Not sure the release reached the Gateway. Check the status.';
 
   @override
   String get accessDevicesReason =>

@@ -2327,8 +2327,62 @@ abstract class AppLocalizations {
   /// No description provided for @settingsDevices.
   ///
   /// In en, this message translates to:
-  /// **'Devices'**
+  /// **'Devices and hosts'**
   String get settingsDevices;
+
+  /// No description provided for @chatNodeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat node'**
+  String get chatNodeTitle;
+
+  /// No description provided for @chatNodeOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Online'**
+  String get chatNodeOnline;
+
+  /// No description provided for @chatNodeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get chatNodeOffline;
+
+  /// No description provided for @chatNodeRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Release'**
+  String get chatNodeRelease;
+
+  /// No description provided for @chatNodeReleaseInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Release it from pirc in a browser.'**
+  String get chatNodeReleaseInBrowser;
+
+  /// No description provided for @chatNodeReleaseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Release {id}?'**
+  String chatNodeReleaseTitle(String id);
+
+  /// No description provided for @chatNodeReleaseBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Another chat node can then host your pots. Stop this one first: while it runs, it takes its place back.'**
+  String get chatNodeReleaseBody;
+
+  /// No description provided for @chatNodeReleaseFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The chat node was not released. Check it and try again.'**
+  String get chatNodeReleaseFailed;
+
+  /// No description provided for @chatNodeReleaseUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the release reached the Gateway. Check the status.'**
+  String get chatNodeReleaseUnknown;
 
   /// No description provided for @accessDevicesReason.
   ///

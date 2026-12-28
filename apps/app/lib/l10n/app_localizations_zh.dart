@@ -1255,7 +1255,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accessAsk => '請求存取';
 
   @override
-  String get settingsDevices => '裝置';
+  String get settingsDevices => '裝置與主機';
+
+  @override
+  String get chatNodeTitle => '聊天節點';
+
+  @override
+  String get chatNodeOnline => '在線';
+
+  @override
+  String get chatNodeOffline => '離線';
+
+  @override
+  String get chatNodeRelease => '解除綁定';
+
+  @override
+  String get chatNodeReleaseInBrowser => '請在瀏覽器開啟 pirc 解除綁定。';
+
+  @override
+  String chatNodeReleaseTitle(String id) {
+    return '解除 $id 的綁定？';
+  }
+
+  @override
+  String get chatNodeReleaseBody => '之後另一個聊天節點就能接手你的 pots。請先停掉這一個：它還在執行時會再綁回來。';
+
+  @override
+  String get chatNodeReleaseFailed => '聊天節點沒有解除綁定。請確認後再試。';
+
+  @override
+  String get chatNodeReleaseUnknown => '不確定解除綁定是否送達 Gateway。請檢查狀態。';
 
   @override
   String get accessDevicesReason => '列出和移除已配對的裝置，需要先在瀏覽器短暫核准。';

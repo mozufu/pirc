@@ -25,7 +25,7 @@ void main() {
       'Modes',
       'Notifications',
       'Calendar and agent access',
-      'Devices',
+      'Devices and hosts',
       'General',
       'About and updates',
     ]) {
@@ -42,7 +42,7 @@ void main() {
       saved: Saved.unpaired(),
       location: '/settings',
     );
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Devices and hosts'), findsOneWidget);
   });
 
   appTest('general: language, appearance, text size and start tab', (

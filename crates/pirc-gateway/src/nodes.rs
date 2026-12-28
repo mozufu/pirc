@@ -2039,7 +2039,7 @@ impl LinkSession {
                 "type": "registration_error",
                 "status": 409,
                 "code": "chat_node_exists",
-                "message": "A different chat node is bound to this gateway. Release it in Settings → Assistant first.",
+                "message": "A different chat node is bound to this gateway. Release it in Settings → Devices and hosts first.",
             }));
             return self.close(4409, "chat_node_exists");
         }

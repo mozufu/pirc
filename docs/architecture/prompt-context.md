@@ -19,7 +19,7 @@ The gateway persistently binds the first chat-node ID across disconnects/restart
 That node hosts the pots. A second ID receives `409 chat_node_exists` in a
 WebSocket registration frame, not an HTTP error after upgrade. Replacement
 requires stopping the old node and explicitly releasing its binding in
-Settings → Assistant; otherwise the old process may reclaim it. Only the binding
+Settings → Devices and hosts, in a browser; otherwise the old process may reclaim it. Only the binding
 ID is stored at the gateway.
 
 ## Section and snapshot contracts
