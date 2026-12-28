@@ -7442,6 +7442,38 @@ mod roots {
         )
         .unwrap();
         assert_eq!(waits(&conn), None);
+
+        // A used-up money limit does not hold a subscription model.
+        conn.execute(
+            "UPDATE pot_permissions SET budget_money_month_micros=0,budget_tokens_day=NULL
+             WHERE pot_id=?1",
+            [&pot.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE pot_models SET provider='keyed',model='priced'
+             WHERE pot_id=?1 AND position=0",
+            [&pot.id],
+        )
+        .unwrap();
+        let priced: pirc_protocol::Models = serde_json::from_value(json!({ "providers": {
+            "keyed": { "api": "anthropic-messages",
+                "baseUrl": "https://api.anthropic.com", "apiKey": "key",
+                "models": [{ "id": "priced", "cost": {
+                    "input": 3, "output": 15, "cacheRead": 0, "cacheWrite": 0 } }] } } }))
+        .unwrap();
+        let held = |conn: &rusqlite::Connection| {
+            runtime::short_of_budget(conn, "alice", &pot.id, "UTC", Some(&priced))
+                .unwrap()
+                .is_some()
+        };
+        assert!(held(&conn));
+        conn.execute(
+            "UPDATE pot_models SET provider='oauth:anthropic' WHERE pot_id=?1 AND position=0",
+            [&pot.id],
+        )
+        .unwrap();
+        assert!(!held(&conn));
     }
 
     #[test]
