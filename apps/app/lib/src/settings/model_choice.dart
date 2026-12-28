@@ -290,8 +290,10 @@ class ModelChoiceList extends StatelessWidget {
 
   Future<void> _price(BuildContext context, Map<String, Object?> model) async {
     final id = '${model['id']}';
-    final price = await showDialog<ModelPrice>(
-      context: context,
+    final price = await showPircSheet<ModelPrice>(
+      context,
+      title: AppLocalizations.of(context).providersPrice,
+      useRootNavigator: true,
       builder: (_) => ModelPriceDialog(
         model: '${model['name'] ?? id}',
         cost: choice.priceOf(model),

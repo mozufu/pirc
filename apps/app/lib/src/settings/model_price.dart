@@ -88,30 +88,23 @@ class _ModelPriceDialogState extends State<ModelPriceDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final labels = {
       'input': l10n.providersPriceInput,
       'output': l10n.providersPriceOutput,
       'cacheRead': l10n.providersPriceCacheRead,
       'cacheWrite': l10n.providersPriceCacheWrite,
     };
-    return PircFormDialog(
+    return PircConfirmSheet(
       key: const ValueKey('model-price'),
-      title: l10n.providersPrice,
+      message: '${widget.model}\n${l10n.providersPriceHint}',
       cancelLabel: l10n.cancel,
-      saveLabel: l10n.save,
+      confirmLabel: l10n.save,
       onCancel: () => Navigator.pop(context),
-      onSave: _valid ? _save : null,
+      onConfirm: _valid ? _save : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: PircSpacing.stackMd,
         children: [
-          Text(
-            '${widget.model}\n${l10n.providersPriceHint}',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: colors['text.muted']),
-          ),
           for (final rate in _rates)
             TextField(
               key: ValueKey('model-price-$rate'),
