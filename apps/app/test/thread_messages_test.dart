@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
@@ -40,6 +41,45 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('and the rest of it'), findsOneWidget);
+  });
+
+  appTest('the full text is copied whole, far past the screen', (tester) async {
+    final body = [for (var i = 0; i < 2000; i++) 'line $i'].join('\n');
+    final fixture = ConversationFixture()
+      ..messages = [
+        messageJson(1, 'line 0', authorId: 'p-butler')..['cut'] = true,
+      ];
+    final gateway = fixture.install();
+    gateway.json['GET /api/threads/t-butler/messages/m1/full'] = (_) => {
+      'body': body,
+    };
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 812,
+      location: '/chat?open=t-butler',
+      reduceMotion: true,
+    );
+    await tester.tap(find.text('Open full text'));
+    await tester.pumpAndSettle();
+    expect(find.text('line 1999'), findsNothing);
+    await tester.tap(find.byTooltip('Copy'));
+    await tester.pumpAndSettle();
+    expect(copied, body);
+    await tester.tap(find.byTooltip('Back').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullMessageScreen), findsNothing);
   });
 
   appTest('a card and a read on another device show with the hint', (

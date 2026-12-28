@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../list_ui.dart';
+import '../message_share.dart';
 import 'pot_editor_route.dart';
 
 /// Under an answer longer than a message holds: that it was cut, and the way
@@ -60,6 +62,9 @@ class FullMessageScreen extends ConsumerStatefulWidget {
 }
 
 class _FullMessageScreenState extends ConsumerState<FullMessageScreen> {
+  /// The whole text, and one row for each of its lines, so a very long text
+  /// is laid out as it shows.
+  String? _text;
   List<String>? _lines;
   Object? _error;
 
@@ -77,8 +82,12 @@ class _FullMessageScreenState extends ConsumerState<FullMessageScreen> {
       final text = await ThreadsApi(
         api,
       ).fullText(widget.message.threadId, widget.message.id);
-      // One row for each line, so a very long text is laid out as it shows.
-      if (mounted) setState(() => _lines = text.split('\n'));
+      if (mounted) {
+        setState(() {
+          _text = text;
+          _lines = text.split('\n');
+        });
+      }
     } on PircException catch (error) {
       if (mounted) setState(() => _error = error);
     }
@@ -89,12 +98,27 @@ class _FullMessageScreenState extends ConsumerState<FullMessageScreen> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final lines = _lines;
+    final text = _text;
     return Scaffold(
       backgroundColor: colors['surface.page'],
       appBar: PircTopBar.appBar(
-        leading: const BackButton(),
+        leading: IconButton(
+          tooltip: l10n.back,
+          icon: const Icon(LucideIcons.chevronLeft),
+          onPressed: () => Navigator.maybePop(context),
+        ),
         centerTitle: true,
         title: l10n.messageFullTitle,
+        // A selection holds only the rows that are built: this copies all.
+        actions: [
+          if (text != null)
+            IconButton(
+              key: const ValueKey('copy-full-message'),
+              tooltip: l10n.copy,
+              icon: const Icon(LucideIcons.copy),
+              onPressed: () => copyMessage(context, text),
+            ),
+        ],
       ),
       body: _error != null
           ? PircListError(error: _error, onRetry: _read)
