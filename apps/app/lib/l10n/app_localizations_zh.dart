@@ -4763,6 +4763,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get meByWho => '本月誰用了多少';
 
   @override
+  String meNoPriceKnown(String models) {
+    return '沒有 $models 的價格資料，這些請求沒有計入金額。';
+  }
+
+  @override
   String get meByModel => '本月用了哪些模型';
 
   @override
@@ -6122,6 +6127,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String limitPotTokensNearly(String left) {
     return '這個 pot 的每日 token 上限快用完了：剩下 $left 個 token。';
+  }
+
+  @override
+  String limitUnpriced(String tokens) {
+    return '沒有這個模型的價格資料，金額上限算不到它。已設定每日 $tokens 個 token 的上限，可在這個 pot 的設定裡修改。';
   }
 
   @override

@@ -77,6 +77,9 @@ class MeFixture extends ChatFixture {
     'revision': 2,
   };
 
+  /// The model whose requests had no known price.
+  String? unpriced;
+
   /// "Show API-equivalent price".
   bool apiEquivalent = false;
 
@@ -148,6 +151,7 @@ class MeFixture extends ChatFixture {
                 _row(
                   tokens,
                   keys: {
+                    if (model == unpriced) 'unpricedRequests': 1,
                     'provider': provider,
                     'model': model,
                     'authKind': auth,

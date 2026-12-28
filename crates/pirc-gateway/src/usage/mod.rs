@@ -46,6 +46,13 @@ pub struct Pricing {
     pub revision: String,
 }
 
+impl Pricing {
+    /// Whether requests are paid for at a price the Gateway does not know.
+    pub fn unknown(&self) -> bool {
+        self.auth == AuthKind::ApiKey && self.billed.is_none()
+    }
+}
+
 /// The API catalog providers whose prices a subscription's models are
 /// estimated with, in order.
 fn api_equivalents(subscription: &str) -> &'static [&'static str] {
@@ -94,7 +101,9 @@ pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -
         || catalog_pricing_revision().to_owned(),
         custom_pricing_revision,
     );
-    let price = own.or_else(|| catalog_price(catalog, model));
+    // A catalog price of zero says the price is not known, not that the model
+    // is free; a zero the owner set on the model means free.
+    let price = own.or_else(|| catalog_price(catalog, model).filter(|price| !price.is_zero()));
     Pricing {
         auth: if keyed {
             AuthKind::ApiKey

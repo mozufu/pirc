@@ -1512,3 +1512,69 @@ fn a_limit_is_warned_of_while_the_next_request_still_fits() {
     }
     assert_eq!(notices(), 1);
 }
+
+/// A catalog price of zero means unknown; a zero the owner set means free.
+#[test]
+fn an_unknown_price_is_not_a_price_of_zero() {
+    let (app, _dir) = app();
+    let mut models = (*app.backends.merged()).clone();
+    let zero = ModelCost {
+        input: 0.0,
+        output: 0.0,
+        cache_read: 0.0,
+        cache_write: 0.0,
+        tiers: Vec::new(),
+    };
+    let unknown = crate::usage::pricing_in(&models, "custom", "house-model");
+    assert!(unknown.unknown());
+    assert_eq!(unknown.billed, None);
+    models.providers.get_mut("custom").unwrap().models[0].cost = Some(zero.clone());
+    let free = crate::usage::pricing_in(&models, "custom", "house-model");
+    assert!(!free.unknown());
+    assert_eq!(free.billed, Some(zero));
+}
+
+/// A pot with only a money limit gets a daily token limit for a model without
+/// a price, is told once, and keeps it removed once the user removes it.
+#[test]
+fn a_model_without_a_price_brings_a_token_limit_once() {
+    let (app, _dir) = app();
+    owner_caps(&app, 100_000_000, 100_000_000);
+    let pot = pot_session(&app, "remote-pot", 10_000_000, 1_000_000);
+    let limit = || -> Option<i64> {
+        app.db
+            .lock()
+            .query_row(
+                "SELECT budget_tokens_day FROM pot_permissions WHERE pot_id=?1",
+                [&pot],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let clear = || {
+        app.db
+            .lock()
+            .execute(
+                "UPDATE pot_permissions SET budget_tokens_day=NULL WHERE pot_id=?1",
+                [&pot],
+            )
+            .unwrap();
+    };
+    clear();
+    let request = inference("custom", "house-model", Some(100));
+    admission::begin(&app, "node", "remote-pot", &request).unwrap();
+    assert_eq!(limit(), Some(2_000_000));
+    clear();
+    admission::begin(&app, "node", "remote-pot", &request).unwrap();
+    assert_eq!(limit(), None);
+    let notices: i64 = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT count(*) FROM messages WHERE body LIKE 'No price is known%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(notices, 1);
+}

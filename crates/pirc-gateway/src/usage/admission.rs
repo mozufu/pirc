@@ -398,6 +398,10 @@ pub fn begin(
     let owner = who.owner.clone().expect("checked above");
     let pot_id = who.actor_id.clone().expect("checked above");
     let pricing = usage::pricing(app, &request.provider_name, &request.model_id);
+    if pricing.unknown() && budget::limit_unpriced(&app.db.lock(), &owner, &pot_id, &windows)? {
+        app.threads_changed(&owner);
+        app.pots_changed(&owner);
+    }
     let price = money_price(&pricing, caps.count_subscription_money).unwrap_or_default();
     let bound = bound(request, app, &price);
     let reservation = Reservation {

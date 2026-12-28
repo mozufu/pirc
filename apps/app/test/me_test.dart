@@ -196,6 +196,19 @@ void main() {
     );
   });
 
+  appTest('a model without a known price is named as such', (tester) async {
+    await _pump(tester, MeFixture());
+    expect(find.textContaining('No price known'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, MeFixture()..unpriced = 'gpt-5');
+    expect(
+      find.text(
+        'No price known for GPT-5. Those requests are not in the money totals.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   appTest('subscription money shows only with API-equivalent prices, '
       'marked as an estimate', (tester) async {
     await _pump(tester, MeFixture());

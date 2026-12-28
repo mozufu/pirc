@@ -517,6 +517,56 @@ pub fn nearly_exhausted(
     Ok(out)
 }
 
+/// The daily token limit a pot gets when only a money limit would hold a
+/// model whose price is not known.
+const UNPRICED_TOKENS_DAY: i64 = 2_000_000;
+const UNPRICED_OPENING: &str = "No price is known for this model";
+
+/// A money limit cannot stop a model without a price. A pot that has only one
+/// gets the default daily token limit and is told, once; a user who removes
+/// that limit again keeps it removed. Whether the notice was posted.
+pub fn limit_unpriced(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    windows: &Windows,
+) -> ApiResult<bool> {
+    let caps = caps(conn, owner, pot_id, windows)?;
+    if caps.pot_money.is_none() || caps.pot_tokens.is_some() {
+        return Ok(false);
+    }
+    atomic(conn, |conn| {
+        let thread = super::threads::direct(conn, owner, pot_id)?;
+        let told: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id=?1 AND author_kind='system'
+               AND substr(body,1,?2)=?3)",
+            params![thread.id, UNPRICED_OPENING.len() as i64, UNPRICED_OPENING],
+            |r| r.get(0),
+        )?;
+        if told {
+            return Ok(false);
+        }
+        conn.execute(
+            "UPDATE pot_permissions SET budget_tokens_day=?2 WHERE pot_id=?1",
+            params![pot_id, UNPRICED_TOKENS_DAY],
+        )?;
+        conn.execute(
+            "UPDATE pots SET revision=revision+1,updated_at=?3 WHERE id=?1 AND owner_user=?2",
+            params![pot_id, owner, now_ms()],
+        )?;
+        super::threads::post_system(
+            conn,
+            owner,
+            pot_id,
+            &format!(
+                "{UNPRICED_OPENING}, so the money limit cannot count it. A daily limit of \
+                 {UNPRICED_TOKENS_DAY} tokens was set; change it in this pot's settings."
+            ),
+        )?;
+        Ok(true)
+    })
+}
+
 /// Tell the user, once per limit and window, that a pot's limit is nearly
 /// used up: a notice in its chat and one push.
 pub fn note_nearly(

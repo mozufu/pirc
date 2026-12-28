@@ -3090,6 +3090,12 @@
     }
   },
   "meByWho": "Who used how much this month",
+  "meNoPriceKnown": "No price known for {models}. Those requests are not in the money totals.",
+  "@meNoPriceKnown": {
+    "placeholders": {
+      "models": { "type": "String" }
+    }
+  },
   "meByModel": "Models used this month",
   "meYou": "{name} (you)",
   "@meYou": {
@@ -4175,6 +4181,12 @@
   "@limitPotTokensNearly": {
     "placeholders": {
       "left": { "type": "String" }
+    }
+  },
+  "limitUnpriced": "No price is known for this model, so the money limit cannot count it. A daily limit of {tokens} tokens was set; change it in this pot's settings.",
+  "@limitUnpriced": {
+    "placeholders": {
+      "tokens": { "type": "String" }
     }
   },
   "limitMessagesWait": " Messages wait meanwhile: raise the limit, choose another model, or take them back.",

@@ -5029,6 +5029,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get meByWho => 'Who used how much this month';
 
   @override
+  String meNoPriceKnown(String models) {
+    return 'No price known for $models. Those requests are not in the money totals.';
+  }
+
+  @override
   String get meByModel => 'Models used this month';
 
   @override
@@ -6481,6 +6486,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String limitPotTokensNearly(String left) {
     return 'This pot\'s daily token limit is nearly used up: $left tokens left.';
+  }
+
+  @override
+  String limitUnpriced(String tokens) {
+    return 'No price is known for this model, so the money limit cannot count it. A daily limit of $tokens tokens was set; change it in this pot\'s settings.';
   }
 
   @override

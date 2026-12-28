@@ -459,15 +459,20 @@ class _ByModel extends ConsumerWidget {
     if (rows.isEmpty) return GroupNote(l10n.meNothingThisMonth);
     final all = rows.fold(0, (sum, row) => sum + row.tokens);
     final top = rows.first.tokens;
-    return StatCard(
+    String named(String provider, String model) =>
+        currentModel(models, provider, model)?.name ?? model;
+    final unpriced = {
+      for (final row in report.byModel)
+        if (row.unpricedRequests > 0)
+          named(row.provider ?? '', row.model ?? ''),
+    };
+    final card = StatCard(
       key: const ValueKey('me-by-model'),
       child: BarList(
         items: [
           for (final row in rows)
             () {
-              final name =
-                  currentModel(models, row.provider, row.model)?.name ??
-                  row.model;
+              final name = named(row.provider, row.model);
               return BarListItem(
                 leading: BarListMark(modelMark(name)),
                 name: name,
@@ -477,6 +482,11 @@ class _ByModel extends ConsumerWidget {
             }(),
         ],
       ),
+    );
+    if (unpriced.isEmpty) return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [card, GroupNote(l10n.meNoPriceKnown(unpriced.join(', ')))],
     );
   }
 }

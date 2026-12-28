@@ -196,8 +196,15 @@ String systemNotice(AppLocalizations l10n, String text) {
         ? l10n.limitPotMoneyNearly(left)
         : l10n.limitPotTokensNearly(left.split(' ').first);
   }
+  final unpriced = _unpricedSentence.firstMatch(text);
+  if (unpriced != null) return l10n.limitUnpriced(unpriced[1]!);
   return _limitNotice(l10n, text);
 }
+
+final _unpricedSentence = RegExp(
+  r'^No price is known for this model, so the money limit cannot count it\. '
+  r'A daily limit of (\d+) tokens was set; change it in this pot.s settings\.$',
+);
 
 final _nearlySentence = RegExp(
   r"^This pot's (monthly money|daily token) limit is nearly used up: "

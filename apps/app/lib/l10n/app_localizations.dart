@@ -8606,6 +8606,12 @@ abstract class AppLocalizations {
   /// **'Who used how much this month'**
   String get meByWho;
 
+  /// No description provided for @meNoPriceKnown.
+  ///
+  /// In en, this message translates to:
+  /// **'No price known for {models}. Those requests are not in the money totals.'**
+  String meNoPriceKnown(String models);
+
   /// No description provided for @meByModel.
   ///
   /// In en, this message translates to:
@@ -10885,6 +10891,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This pot\'s daily token limit is nearly used up: {left} tokens left.'**
   String limitPotTokensNearly(String left);
+
+  /// No description provided for @limitUnpriced.
+  ///
+  /// In en, this message translates to:
+  /// **'No price is known for this model, so the money limit cannot count it. A daily limit of {tokens} tokens was set; change it in this pot\'s settings.'**
+  String limitUnpriced(String tokens);
 
   /// No description provided for @limitMessagesWait.
   ///
