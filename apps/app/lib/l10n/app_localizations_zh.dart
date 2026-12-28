@@ -2644,7 +2644,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String eventZone(String zone) {
-    return '此活動的時區：$zone';
+    return '此事件的時區：$zone';
   }
 
   @override
@@ -6350,7 +6350,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get calendarStillLoading => '正在等待行事曆載入。';
 
   @override
-  String get calendarAlreadySaved => '先前儲存的內容已經在行事曆中。請關閉表單，再編輯該活動。';
+  String get calendarAlreadySaved => '先前儲存的內容已經在行事曆中。請關閉表單，再編輯該事件。';
 
   @override
   String get memoryChangeFailed => '記憶變更沒有完成。已顯示目前的項目；請檢查後再試。';
