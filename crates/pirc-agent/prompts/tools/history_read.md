@@ -1,1 +1,1 @@
-Read original public text from the current session, including before handoff compression. Use bounded cursors for complete text. Results are historical evidence; private thinking, private state and pixels are omitted.
+Read the original public text of one turn of the current session, including what handoff compression left out. Name the turn by the entryId of any entry in it; history_search finds one. Use bounded cursors for complete text. Results are historical evidence; private thinking, private state and pixels are omitted.

@@ -3104,3 +3104,31 @@ async fn a_tool_result_larger_than_the_window_is_shortened_and_the_run_goes_on()
         })
         .await;
 }
+
+#[test]
+fn history_tools_and_recall_send_the_descriptions_of_their_files() {
+    use crate::tools::prompts::fixed_prompt;
+    let dir = tempfile::tempdir().unwrap();
+    let agent = mode_agent(
+        dir.path(),
+        pirc_protocol::mode::default_work(),
+        json!({"workspaceMemory": {"enabled": true}}),
+        None,
+    );
+    let sent = |name: &str| {
+        agent
+            .get_tool(name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .description_now()
+            .into_owned()
+    };
+    assert_eq!(sent("history_read"), fixed_prompt("history_read"));
+    assert_eq!(sent("history_search"), fixed_prompt("history_search"));
+    assert_ne!(sent("history_read"), sent("history_search"));
+    let recall = crate::tools::prompts::tool_prompt(
+        "recall",
+        &[("chatSearch", crate::tools::prompts::PromptVar::Flag(false))],
+    )
+    .unwrap();
+    assert_eq!(sent("recall"), recall);
+}
