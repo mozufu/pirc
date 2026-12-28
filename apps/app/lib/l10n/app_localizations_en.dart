@@ -1648,9 +1648,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkpointsOff => 'Checkpoints are off for this project.';
 
   @override
-  String checkpointsFiles(int count, String coverage) {
-    return '$count files · $coverage';
+  String checkpointsFiles(int count) {
+    return '$count files';
   }
+
+  @override
+  String get checkpointsCoverage =>
+      'Only changes by the file tools are recorded, not by commands or other programs.';
 
   @override
   String get checkpointsPreview => 'Preview';

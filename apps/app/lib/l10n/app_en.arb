@@ -1036,17 +1036,15 @@
   "browserType": "Type and press Enter",
   "checkpointsEmpty": "No checkpoints yet.",
   "checkpointsOff": "Checkpoints are off for this project.",
-  "checkpointsFiles": "{count} files · {coverage}",
+  "checkpointsFiles": "{count} files",
   "@checkpointsFiles": {
     "placeholders": {
       "count": {
         "type": "int"
-      },
-      "coverage": {
-        "type": "String"
       }
     }
   },
+  "checkpointsCoverage": "Only changes by the file tools are recorded, not by commands or other programs.",
   "checkpointsPreview": "Preview",
   "checkpointsPreviewBody": "{bytes} bytes copied · {excluded} left out",
   "@checkpointsPreviewBody": {

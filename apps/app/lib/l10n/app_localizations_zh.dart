@@ -1573,9 +1573,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkpointsOff => '這個專案沒有開啟檢查點。';
 
   @override
-  String checkpointsFiles(int count, String coverage) {
-    return '$count 個檔案 · $coverage';
+  String checkpointsFiles(int count) {
+    return '$count 個檔案';
   }
+
+  @override
+  String get checkpointsCoverage => '只記錄檔案工具做的變更，不含指令或其他程式的變更。';
 
   @override
   String get checkpointsPreview => '預覽';

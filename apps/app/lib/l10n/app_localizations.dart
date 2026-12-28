@@ -2903,8 +2903,14 @@ abstract class AppLocalizations {
   /// No description provided for @checkpointsFiles.
   ///
   /// In en, this message translates to:
-  /// **'{count} files · {coverage}'**
-  String checkpointsFiles(int count, String coverage);
+  /// **'{count} files'**
+  String checkpointsFiles(int count);
+
+  /// No description provided for @checkpointsCoverage.
+  ///
+  /// In en, this message translates to:
+  /// **'Only changes by the file tools are recorded, not by commands or other programs.'**
+  String get checkpointsCoverage;
 
   /// No description provided for @checkpointsPreview.
   ///

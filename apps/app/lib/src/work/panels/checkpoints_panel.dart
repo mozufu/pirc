@@ -79,7 +79,6 @@ class _CheckpointsPanelState extends ConsumerState<CheckpointsPanel> {
                 subtitle: Text(
                   l10n.checkpointsFiles(
                     (c['operations'] as List? ?? const []).length,
-                    '${c['coverage']}',
                   ),
                 ),
                 onTap: () => setState(() => _open = '${c['id']}'),
@@ -282,7 +281,12 @@ class _CaptureState extends ConsumerState<_Capture> {
               icon: const Icon(LucideIcons.chevronLeft),
               onPressed: widget.onBack,
             ),
-            Expanded(child: Text('${widget.capture['coverage']}')),
+            Expanded(
+              child: Text(
+                l10n.checkpointsCoverage,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           ],
         ),
         if (!control) ReadOnlyNote(sessionId: widget.sessionId),
