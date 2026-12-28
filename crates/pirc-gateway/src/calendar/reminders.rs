@@ -88,7 +88,11 @@ fn scan_due(conn: &rusqlite::Connection, now: i64) -> ApiResult<Vec<Due>> {
     for user in users {
         let exceptions = Exceptions::read(conn, &user)?;
         for event in list(conn, &user)? {
-            let occurrences = event_occurrences(&exceptions, &event, from, to)?;
+            // One event that cannot be expanded holds no other reminder back;
+            // the calendar's own answer reports it.
+            let Ok(occurrences) = event_occurrences(&exceptions, &event, from, to) else {
+                continue;
+            };
             for (occurrence, spec) in occurrences {
                 if occurrence.end_at <= now {
                     continue;
@@ -273,6 +277,24 @@ mod tests {
             count: Some(count),
         });
         spec
+    }
+
+    #[test]
+    fn an_event_that_cannot_be_expanded_holds_no_other_reminder_back() {
+        let (db, _dir) = db();
+        let conn = db.lock();
+        subscribe(&conn, USER);
+        let soon = spec("Soon", "2026-10-21T09:00", "2026-10-21T10:00", vec![10]);
+        let now = millis("2026-10-21T08:55");
+        let broken = create(&conn, USER, "broken", &soon, now).unwrap();
+        conn.execute(
+            "UPDATE calendar_events SET spec_json=json_set(spec_json,'$.timezone','Mars/Base')
+             WHERE id=?",
+            [&broken.id],
+        )
+        .unwrap();
+        create(&conn, USER, "sound", &soon, now).unwrap();
+        assert_eq!(scan_due(&conn, now).unwrap().len(), 1);
     }
 
     /// The timer reads the exceptions of all series at once.

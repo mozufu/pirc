@@ -715,21 +715,17 @@ pub fn query(
         // margin, then compare dates; midnight in the event's own zone must
         // not hide an all-day event in a far-away display zone.
         // One event that cannot be expanded is left out, not the whole answer.
-        let occurrences = match event_occurrences(
-            &exceptions,
-            &event,
-            from - 2 * DAY_MS,
-            to + 2 * DAY_MS,
-        ) {
-            Ok(occurrences) => occurrences,
-            Err(error) => {
-                crate::log::error(&format!(
-                    "calendar: event {} left out: {}",
-                    event.id, error.message
-                ));
-                continue;
-            }
-        };
+        let occurrences =
+            match event_occurrences(&exceptions, &event, from - 2 * DAY_MS, to + 2 * DAY_MS) {
+                Ok(occurrences) => occurrences,
+                Err(error) => {
+                    crate::log::error(&format!(
+                        "calendar: event {} left out: {}",
+                        event.id, error.message
+                    ));
+                    continue;
+                }
+            };
         for (item, spec) in occurrences {
             if spec.all_day {
                 if item.start_date >= display_end || item.end_date <= display_start {

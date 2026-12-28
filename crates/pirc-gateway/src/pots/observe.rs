@@ -324,9 +324,13 @@ fn poll_calendar(conn: &Connection, now: i64, zone: &str) -> ApiResult<Vec<(Stri
     for owner in owners {
         let exceptions = crate::calendar::Exceptions::read(conn, &owner)?;
         for event in crate::calendar::list(conn, &owner)? {
-            for (occurrence, spec) in
-                crate::calendar::event_occurrences(&exceptions, &event, now, now + SOON_MS)?
-            {
+            // One event that cannot be expanded holds no other back.
+            let Ok(occurrences) =
+                crate::calendar::event_occurrences(&exceptions, &event, now, now + SOON_MS)
+            else {
+                continue;
+            };
+            for (occurrence, spec) in occurrences {
                 if occurrence.start_at < now || occurrence.start_at > now + SOON_MS {
                     continue;
                 }
