@@ -1271,8 +1271,8 @@ expression: p.into_value()
   {
     "body": {
       "error": {
-        "code": "internal_error",
-        "message": "Internal server error"
+        "code": "file_unreadable",
+        "message": "The node has no permission to read this"
       }
     },
     "headers": {
@@ -1280,7 +1280,7 @@ expression: p.into_value()
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/files/content?path=unreadable.txt",
-    "status": 500,
+    "status": 403,
     "step": "content: an unreadable file"
   },
   {

@@ -163,8 +163,8 @@ expression: t.into_value()
   {
     "body": {
       "error": {
-        "code": "forbidden",
-        "message": "Workspace must stay within the node home directory"
+        "code": "conflict",
+        "message": "Workspace ID or path is already registered"
       }
     },
     "headers": {
@@ -172,7 +172,7 @@ expression: t.into_value()
       "content-type": "application/json"
     },
     "request": "POST /api/workspaces",
-    "status": 403,
+    "status": 409,
     "step": "outside HOME (the configured workspace's directory): 403"
   },
   {

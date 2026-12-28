@@ -500,10 +500,10 @@ expression: p.into_value()
           "title": "sandbox"
         },
         {
-          "estimatedTokens": 2683,
+          "estimatedTokens": 2711,
           "id": "capabilities",
           "source": "built-in",
-          "text": "<10727 chars>",
+          "text": "<10842 chars>",
           "title": "Capabilities"
         },
         {
@@ -622,7 +622,7 @@ expression: p.into_value()
           "memory": 0,
           "messages": 3,
           "system": "<depends on the run directory>",
-          "tools": 1967
+          "tools": 1977
         },
         "estimatedInput": "<depends on the run directory>",
         "remaining": 99900,

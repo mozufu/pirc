@@ -2292,7 +2292,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -2307,7 +2307,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -2322,7 +2322,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -2337,7 +2337,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -2351,8 +2351,8 @@ expression: t.into_value()
   {
     "body": {
       "error": {
-        "code": "internal_error",
-        "message": "Internal server error"
+        "code": "invalid_input",
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -2360,7 +2360,7 @@ expression: t.into_value()
       "content-type": "application/json"
     },
     "request": "POST /api/providers",
-    "status": 500,
+    "status": 400,
     "step": "a base URL that is not a URL"
   },
   {
@@ -3815,7 +3815,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -3830,7 +3830,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -3845,7 +3845,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -3860,7 +3860,7 @@ expression: t.into_value()
     "body": {
       "error": {
         "code": "invalid_input",
-        "message": "Invalid backend settings"
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -3874,8 +3874,8 @@ expression: t.into_value()
   {
     "body": {
       "error": {
-        "code": "internal_error",
-        "message": "Internal server error"
+        "code": "invalid_input",
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -3883,7 +3883,7 @@ expression: t.into_value()
       "content-type": "application/json"
     },
     "request": "POST /api/providers/discover",
-    "status": 500,
+    "status": 400,
     "step": "discover: not a URL"
   },
   {
@@ -4255,8 +4255,8 @@ expression: t.into_value()
   {
     "body": {
       "error": {
-        "code": "internal_error",
-        "message": "Internal server error"
+        "code": "invalid_input",
+        "message": "baseUrl: Expected a full http:// or https:// URL without a user name, query or fragment"
       }
     },
     "headers": {
@@ -4264,7 +4264,7 @@ expression: t.into_value()
       "content-type": "application/json"
     },
     "request": "POST /api/providers/test",
-    "status": 500,
+    "status": 400,
     "step": "test a connection: a base URL that is not a URL"
   },
   {

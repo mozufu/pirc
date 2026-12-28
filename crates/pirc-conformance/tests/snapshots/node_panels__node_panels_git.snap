@@ -448,17 +448,15 @@ expression: p.into_value()
   },
   {
     "body": {
-      "error": {
-        "code": "not_found",
-        "message": "Path not found"
-      }
+      "diff": "",
+      "truncated": false
     },
     "headers": {
       "cache-control": "no-store",
       "content-type": "application/json"
     },
     "request": "GET /api/sessions/session_<uuid:1>/git/diff?path=nowhere/x.txt",
-    "status": 404,
+    "status": 200,
     "step": "diff: a missing directory"
   },
   {
