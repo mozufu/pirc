@@ -1,0 +1,95 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_client/pirc_client.dart';
+
+import 'support/harness.dart';
+import 'support/session_fixture.dart';
+import 'support/work_fixtures.dart';
+
+const _base = '/api/sessions/s2';
+
+/// The Files, Git and Tasks panels show the present state, or say why not.
+void main() {
+  Future<FakeGateway> open(
+    WidgetTester tester,
+    String section,
+    void Function(FakeGateway gateway) arrange,
+  ) async {
+    final gateway = FixtureSession('joined-mid-stream.json').install();
+    arrange(gateway);
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      location: '/work?open=s2&side=panel:$section',
+      reduceMotion: true,
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    await tester.pumpAndSettle();
+    return gateway;
+  }
+
+  appTest('a failed reload says so, keeps the content and tries again', (
+    tester,
+  ) async {
+    var fail = false;
+    var name = 'a.txt';
+    await open(tester, 'files', (gateway) {
+      gateway.json['GET $_base/files'] = (_) {
+        if (fail) throw const ApiError(500, 'internal', 'boom');
+        return {
+          'entries': [
+            {'name': name, 'kind': 'file', 'size': 1},
+          ],
+        };
+      };
+    });
+    fail = true;
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('Could not refresh, showing 11:00.'), findsOneWidget);
+
+    fail = false;
+    name = 'b.txt';
+    await tester.tap(find.byKey(const ValueKey('panel-stale-retry')));
+    await tester.pumpAndSettle();
+    expect(find.text('b.txt'), findsOneWidget);
+    expect(find.byKey(const ValueKey('panel-stale')), findsNothing);
+  });
+
+  appTest('the output of a running task follows while the page is open', (
+    tester,
+  ) async {
+    var output = 'one';
+    var state = 'running';
+    final gateway = await open(tester, 'tasks', (gateway) {
+      gateway.json['GET $_base/panel/state'] = (_) => {
+        'backgroundTasks': [
+          {'id': 'b1', 'command': 'make', 'status': 'running'},
+        ],
+      };
+      gateway.json['GET $_base/panel/background/b1'] = (_) => {
+        'task': {'status': state},
+        'output': output,
+      };
+    });
+    await tester.tap(find.text('make'));
+    await tester.pumpAndSettle();
+    expect(find.text('one'), findsOneWidget);
+
+    output = 'one two';
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('one two'), findsOneWidget);
+
+    state = 'completed';
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    int reads() =>
+        gateway.requests.where((r) => r.path.endsWith('/background/b1')).length;
+    final done = reads();
+    await tester.pump(const Duration(seconds: 6));
+    expect(reads(), done);
+  });
+}

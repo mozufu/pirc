@@ -1490,6 +1490,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get panelTruncated => '只顯示前面一部分。';
 
   @override
+  String panelStale(String time) {
+    return '無法重新整理，顯示的是 $time 的內容。';
+  }
+
+  @override
   String get gitNoDiff => '沒有變更。';
 
   @override

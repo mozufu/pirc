@@ -1572,6 +1572,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panelTruncated => 'Only the first part is shown.';
 
   @override
+  String panelStale(String time) {
+    return 'Could not refresh, showing $time.';
+  }
+
+  @override
   String get gitNoDiff => 'No changes.';
 
   @override

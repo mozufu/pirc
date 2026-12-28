@@ -9,6 +9,7 @@ import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
 import '../../diagnostics/shown_error.dart';
+import '../../format.dart';
 import '../session_controller.dart';
 
 /// The path of a session sub-route.
@@ -35,8 +36,9 @@ Future<Object?> readPanel(
 }
 
 /// Loading, empty, offline and failed states around a panel's content.
-/// Offline keeps what was loaded, marked as possibly out of date.
-class PanelBody<T> extends ConsumerWidget {
+/// Offline and a failed reload keep what was loaded, marked as possibly out
+/// of date.
+class PanelBody<T> extends ConsumerStatefulWidget {
   const PanelBody({
     super.key,
     required this.value,
@@ -53,24 +55,66 @@ class PanelBody<T> extends ConsumerWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PanelBody<T>> createState() => _PanelBodyState<T>();
+}
+
+class _PanelBodyState<T> extends ConsumerState<PanelBody<T>> {
+  /// The content last read, and when it arrived.
+  Object? _read;
+  DateTime? _readAt;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final offline =
         ref.watch(appConnectionStateProvider) == AppConnectionState.offline;
+    final value = widget.value;
     final data = value.value;
+    final error = value.error;
+    final failed = error != null && error is! NotConnected;
+    if (data != null && !failed && !value.isLoading && data != _read) {
+      _read = data;
+      _readAt = ref.read(clockProvider)();
+    }
     if (data != null) {
-      final content = isEmpty(data)
-          ? PanelNote(text: emptyText, icon: LucideIcons.inbox)
-          : builder(data);
-      if (!offline) return content;
+      final content = widget.isEmpty(data)
+          ? PanelNote(text: widget.emptyText, icon: LucideIcons.inbox)
+          : widget.builder(data);
+      final Widget? notice;
+      if (offline) {
+        notice = PanelNote(
+          text: l10n.offlineBanner,
+          icon: LucideIcons.cloudOff,
+          compact: true,
+        );
+      } else if (failed) {
+        final now = ref.read(clockProvider)();
+        notice = Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: PircInlineNotice(
+            key: const ValueKey('panel-stale'),
+            tone: PircInlineNoticeTone.warning,
+            text: l10n.panelStale(
+              clockTime(
+                context,
+                (_readAt ?? now).millisecondsSinceEpoch,
+                now: now,
+              ),
+            ),
+            reference: requestReference(context, shownRequestId(error)),
+            actionLabel: l10n.retry,
+            actionKey: const ValueKey('panel-stale-retry'),
+            onAction: value.isLoading ? null : widget.onRetry,
+          ),
+        );
+      } else {
+        notice = null;
+      }
+      // The same place for the content with and without the notice.
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PanelNote(
-            text: l10n.offlineBanner,
-            icon: LucideIcons.cloudOff,
-            compact: true,
-          ),
+          notice ?? const SizedBox.shrink(),
           Expanded(child: content),
         ],
       );
@@ -78,15 +122,17 @@ class PanelBody<T> extends ConsumerWidget {
     if (offline) {
       return PanelNote(text: l10n.panelOffline, icon: LucideIcons.cloudOff);
     }
-    final error = value.error;
-    if (error != null && error is! NotConnected) {
+    if (failed) {
       return PanelNote(
         text: error is ApiError && error.status == 503
             ? l10n.panelHostOffline
             : l10n.panelFailed,
         requestId: shownRequestId(error),
         icon: LucideIcons.circleAlert,
-        action: OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
+        action: OutlinedButton(
+          onPressed: widget.onRetry,
+          child: Text(l10n.retry),
+        ),
       );
     }
     return const Center(child: PircProgress(size: PircProgressSize.block));

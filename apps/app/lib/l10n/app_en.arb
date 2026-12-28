@@ -961,6 +961,14 @@
   "filesImageTooLarge": "This image is too large to show.",
   "filesBinary": "This file is not text.",
   "panelTruncated": "Only the first part is shown.",
+  "panelStale": "Could not refresh, showing {time}.",
+  "@panelStale": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "gitNoDiff": "No changes.",
   "gitChanges": "Changes",
   "gitHistory": "History",

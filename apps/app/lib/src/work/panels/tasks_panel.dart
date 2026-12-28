@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -128,6 +130,27 @@ class _TaskDetail extends ConsumerStatefulWidget {
 }
 
 class _TaskDetailState extends ConsumerState<_TaskDetail> {
+  /// Reads the output again while the task runs.
+  Timer? _follow;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow = Timer.periodic(const Duration(seconds: 2), (_) {
+      final value = ref.read(panelReadProvider(_key));
+      final status = field(field(value.value, 'task'), 'status');
+      if (!value.isLoading && (status == 'running' || status == 'stopping')) {
+        ref.invalidate(panelReadProvider(_key));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _follow?.cancel();
+    super.dispose();
+  }
+
   ({String text, bool unknown, String? requestId})? _failure;
   bool _stopping = false;
   bool _checking = false;

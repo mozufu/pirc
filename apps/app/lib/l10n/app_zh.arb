@@ -466,6 +466,7 @@
   "filesImageTooLarge": "圖片太大，無法顯示。",
   "filesBinary": "這不是文字檔。",
   "panelTruncated": "只顯示前面一部分。",
+  "panelStale": "無法重新整理，顯示的是 {time} 的內容。",
   "gitNoDiff": "沒有變更。",
   "gitChanges": "變更",
   "gitHistory": "歷史",

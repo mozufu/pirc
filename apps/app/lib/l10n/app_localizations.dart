@@ -2756,6 +2756,12 @@ abstract class AppLocalizations {
   /// **'Only the first part is shown.'**
   String get panelTruncated;
 
+  /// No description provided for @panelStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not refresh, showing {time}.'**
+  String panelStale(String time);
+
   /// No description provided for @gitNoDiff.
   ///
   /// In en, this message translates to:
