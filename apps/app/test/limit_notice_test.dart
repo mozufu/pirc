@@ -13,10 +13,10 @@ void main() {
   test('a limit notice is said in the app\'s language, naming the limit', () {
     final zh = lookupAppLocalizations(const Locale('zh'));
     final en = lookupAppLocalizations(const Locale('en'));
-    expect(systemNotice(en, sent), sent);
+    expect(systemNotice(en, sent), sent.replaceFirst('1000', '1,000'));
     expect(
       systemNotice(zh, sent),
-      '${zh.limitPotTokens('1000')}${zh.limitMessagesWait}',
+      '${zh.limitPotTokens('1,000')}${zh.limitMessagesWait}',
     );
     expect(
       systemNotice(

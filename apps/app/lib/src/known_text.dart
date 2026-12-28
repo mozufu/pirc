@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../l10n/app_localizations.dart';
@@ -194,12 +195,19 @@ String systemNotice(AppLocalizations l10n, String text) {
     final left = near[2]!;
     return near[1] == 'monthly money'
         ? l10n.limitPotMoneyNearly(left)
-        : l10n.limitPotTokensNearly(left.split(' ').first);
+        : l10n.limitPotTokensNearly(_tokenCount(l10n, left));
   }
   final unpriced = _unpricedSentence.firstMatch(text);
-  if (unpriced != null) return l10n.limitUnpriced(unpriced[1]!);
+  if (unpriced != null)
+    return l10n.limitUnpriced(_tokenCount(l10n, unpriced[1]!));
   return _limitNotice(l10n, text);
 }
+
+/// The number `12000 tokens` starts with, grouped as the language does.
+String _tokenCount(AppLocalizations l10n, String text) =>
+    NumberFormat.decimalPattern(
+      l10n.localeName,
+    ).format(int.parse(text.split(' ').first));
 
 final _unpricedSentence = RegExp(
   r'^No price is known for this model, so the money limit cannot count it\. '
@@ -221,7 +229,7 @@ String _limitNotice(AppLocalizations l10n, String text) => text
             ? l10n.limitAccountMoney(left)
             : l10n.limitPotMoney(left);
       }
-      final tokens = left.split(' ').first;
+      final tokens = _tokenCount(l10n, left);
       return account
           ? l10n.limitAccountTokens(tokens)
           : l10n.limitPotTokens(tokens);
