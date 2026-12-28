@@ -2318,6 +2318,48 @@ abstract class AppLocalizations {
   /// **'The request or the access expired.'**
   String get accessExpired;
 
+  /// No description provided for @accessRequestOver.
+  ///
+  /// In en, this message translates to:
+  /// **'The request is no longer valid. Ask for access again.'**
+  String get accessRequestOver;
+
+  /// No description provided for @accessDeniedAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'The request was denied. Ask again if you meant to allow it.'**
+  String get accessDeniedAgain;
+
+  /// No description provided for @accessLapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'The access has expired. Ask for access again.'**
+  String get accessLapsed;
+
+  /// No description provided for @accessRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway no longer accepts this access, so the last request was not carried out. Ask for access again.'**
+  String get accessRefused;
+
+  /// No description provided for @accessTooMany.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests from this device. Wait up to 5 minutes, then ask again.'**
+  String get accessTooMany;
+
+  /// No description provided for @accessUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway can\'t be reached, so nothing was requested. Check the connection, then ask again.'**
+  String get accessUnreachable;
+
+  /// No description provided for @accessRequestFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The request for access failed. Ask again.'**
+  String get accessRequestFailed;
+
   /// No description provided for @accessRetrying.
   ///
   /// In en, this message translates to:
@@ -2557,6 +2599,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This request is no longer waiting.'**
   String get approvalNotPending;
+
+  /// No description provided for @approvalAccessNotPending.
+  ///
+  /// In en, this message translates to:
+  /// **'This request is no longer waiting. If the app still needs access, ask for it again there.'**
+  String get approvalAccessNotPending;
+
+  /// No description provided for @approvalAccessMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This request does not exist or has expired. Ask for access again in the app.'**
+  String get approvalAccessMissing;
 
   /// No description provided for @approvalDeny.
   ///

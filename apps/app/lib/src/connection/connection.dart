@@ -40,7 +40,22 @@ class ManagementGrant extends Notifier<String?> {
   @override
   String? build() => null;
 
-  void set(String? grant) => state = grant;
+  void set(String? grant) {
+    refusedRequest = null;
+    state = grant;
+  }
+
+  /// The request the Gateway refused [set]'s grant for; null when the grant
+  /// ended another way.
+  ({String? requestId})? refusedRequest;
+
+  /// The Gateway refused [grant]: it is not believed in any longer. A late
+  /// refusal of an older grant changes nothing.
+  void refused(String grant, String? requestId) {
+    if (state != grant) return;
+    refusedRequest = (requestId: requestId);
+    state = null;
+  }
 }
 
 /// One connection to a Gateway that answered `GET /api/capabilities`.
@@ -247,6 +262,9 @@ class ConnectionController extends Notifier<ConnectionStatus> {
         baseUri: gateway,
         account: () => _account,
         managementGrant: () => ref.read(managementGrantProvider),
+        managementGrantRefused: (grant, requestId) => ref
+            .read(managementGrantProvider.notifier)
+            .refused(grant, requestId),
         observer: ref.read(diagnosticsProvider),
       ),
       tokens,

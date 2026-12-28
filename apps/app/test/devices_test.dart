@@ -437,7 +437,7 @@ void main() {
     m.status = 'denied';
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pumpAndSettle();
-    expect(find.text('The request was denied.').evaluate(), isNotEmpty);
+    expect(find.textContaining('The request was denied.'), findsOneWidget);
     expect(m.claimedWith, isNull);
   });
 
@@ -486,6 +486,64 @@ void main() {
         expect(find.text('Approved. Go back to the app.'), findsOneWidget);
       });
     }
+
+    Future<_Management> approval(WidgetTester tester) async {
+      final m = _Management()
+        ..created = {
+          'capabilities': ['providers'],
+        };
+      await pumpApp(
+        tester,
+        gateway: m.gateway,
+        web: true,
+        location: '/?nativeManagement=req1',
+        overrides: [
+          accessPollIntervalProvider.overrideWithValue(
+            const Duration(milliseconds: 100),
+          ),
+        ],
+      );
+      return m;
+    }
+
+    Future<void> read(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+    }
+
+    appTest('a request decided elsewhere loses its buttons', (tester) async {
+      final m = await approval(tester);
+      expect(find.text('Approve'), findsOneWidget);
+      m.status = 'denied';
+      await read(tester);
+      expect(find.text('Approve'), findsNothing);
+      expect(find.text('Deny'), findsNothing);
+      expect(find.textContaining('no longer waiting'), findsOneWidget);
+    });
+
+    appTest('a request the Gateway forgot loses its buttons', (tester) async {
+      final m = await approval(tester);
+      m.gateway.json['GET /api/native-management/requests/req1'] = (_) =>
+          apiError(404, 'not_found');
+      await read(tester);
+      expect(find.text('Approve'), findsNothing);
+      expect(find.textContaining('does not exist or has expired'), findsOne);
+    });
+
+    appTest('a decision that comes too late shows what the request is', (
+      tester,
+    ) async {
+      final m = await approval(tester);
+      m.gateway.json['POST /api/native-management/requests/req1/approve'] =
+          (_) {
+            m.status = 'revoked';
+            return apiError(409, 'conflict', 'no longer pending');
+          };
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+      expect(find.text('Approve'), findsNothing);
+      expect(find.textContaining('no longer waiting'), findsOneWidget);
+    });
 
     appTest('deny', (tester) async {
       final m = _Management()

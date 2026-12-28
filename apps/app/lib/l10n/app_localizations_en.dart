@@ -1316,6 +1316,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accessExpired => 'The request or the access expired.';
 
   @override
+  String get accessRequestOver =>
+      'The request is no longer valid. Ask for access again.';
+
+  @override
+  String get accessDeniedAgain =>
+      'The request was denied. Ask again if you meant to allow it.';
+
+  @override
+  String get accessLapsed => 'The access has expired. Ask for access again.';
+
+  @override
+  String get accessRefused =>
+      'The Gateway no longer accepts this access, so the last request was not carried out. Ask for access again.';
+
+  @override
+  String get accessTooMany =>
+      'Too many requests from this device. Wait up to 5 minutes, then ask again.';
+
+  @override
+  String get accessUnreachable =>
+      'The Gateway can\'t be reached, so nothing was requested. Check the connection, then ask again.';
+
+  @override
+  String get accessRequestFailed => 'The request for access failed. Ask again.';
+
+  @override
   String get accessRetrying =>
       'Approved. The app has not received the access yet and is trying again.';
 
@@ -1463,6 +1489,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get approvalNotPending => 'This request is no longer waiting.';
+
+  @override
+  String get approvalAccessNotPending =>
+      'This request is no longer waiting. If the app still needs access, ask for it again there.';
+
+  @override
+  String get approvalAccessMissing =>
+      'This request does not exist or has expired. Ask for access again in the app.';
 
   @override
   String get approvalDeny => 'Deny';

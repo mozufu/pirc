@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -126,13 +128,20 @@ class AccessCard extends ConsumerWidget {
                   ),
               ],
               if (mine && access.phase == AccessPhase.denied)
-                Text(l10n.accessDenied, style: text.bodySmall),
+                Text(l10n.accessDeniedAgain, style: text.bodySmall),
               if (mine && access.phase == AccessPhase.expired)
-                Text(l10n.accessExpired, style: text.bodySmall),
-              if (mine && access.error != null) ...[
-                Text(access.error!.text, style: text.bodySmall),
-                ...requestIdLines(access.error!.requestId),
-              ],
+                Text(l10n.accessRequestOver, style: text.bodySmall),
+              if (mine && access.phase == AccessPhase.lapsed)
+                Text(l10n.accessLapsed, style: text.bodySmall),
+              if (mine && access.phase == AccessPhase.refused)
+                Text(l10n.accessRefused, style: text.bodySmall),
+              if (mine && access.failure != null)
+                Text(switch (access.failure!) {
+                  AccessFailure.tooMany => l10n.accessTooMany,
+                  AccessFailure.unreachable => l10n.accessUnreachable,
+                  AccessFailure.other => l10n.accessRequestFailed,
+                }, style: text.bodySmall),
+              if (mine) ...requestIdLines(access.error?.requestId),
               const SizedBox(height: PircSpacing.stackMd),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
@@ -483,6 +492,29 @@ class _ManagementApprovalScreenState
   ShownError? _error;
   bool _busy = false;
 
+  /// Reads a waiting request again, so that a decision made elsewhere or its
+  /// end takes the buttons away.
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll = Timer.periodic(ref.read(accessPollIntervalProvider), (_) {
+      final request = ref.read(_approvalRequestProvider(widget.requestId));
+      if (_decided == null &&
+          !request.isLoading &&
+          request.value?.status == 'pending') {
+        ref.invalidate(_approvalRequestProvider(widget.requestId));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
   Future<void> _decide(bool approve) async {
     setState(() => _busy = true);
     try {
@@ -490,9 +522,13 @@ class _ManagementApprovalScreenState
       final result = approve
           ? await api.approve(widget.requestId)
           : await api.deny(widget.requestId);
-      setState(() => _decided = result);
+      if (mounted) setState(() => _decided = result);
     } on PircException catch (error) {
-      setState(() => _error = ShownError.of(error));
+      if (mounted) {
+        setState(() => _error = ShownError.of(error));
+        // Decided elsewhere, or over: show what it is now.
+        ref.invalidate(_approvalRequestProvider(widget.requestId));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -517,6 +553,10 @@ class _ManagementApprovalScreenState
       _ => null,
     };
     final Widget body = switch (request) {
+      // Gone since it was shown, for example with a Gateway restart.
+      AsyncValue(error: ApiError(status: 404)) => Text(
+        l10n.approvalAccessMissing,
+      ),
       AsyncValue(:final value?) => Builder(
         builder: (context) {
           final binding = value.binding;
@@ -582,7 +622,7 @@ class _ManagementApprovalScreenState
                   style: text.titleMedium,
                 )
               else if (value.status != 'pending')
-                Text(l10n.approvalNotPending, style: text.titleMedium)
+                Text(l10n.approvalAccessNotPending, style: text.titleMedium)
               else
                 Row(
                   children: [
@@ -597,7 +637,8 @@ class _ManagementApprovalScreenState
                     ),
                   ],
                 ),
-              if (_error != null) ...[
+              // A request that is over says so itself.
+              if (_error != null && value.status == 'pending') ...[
                 Text(_error!.text, style: text.bodySmall),
                 ...requestIdLines(_error!.requestId),
               ],
@@ -606,7 +647,7 @@ class _ManagementApprovalScreenState
         },
       ),
       AsyncValue(:final error?) when error is! NotConnected => Text(
-        l10n.approvalMissing,
+        l10n.approvalAccessMissing,
       ),
       _ => const Center(child: PircProgress(size: PircProgressSize.block)),
     };

@@ -253,6 +253,34 @@ void main() {
       }
     });
 
+    test('a 403 to a request that carried it is told, no other', () async {
+      final refused = <String>[];
+      var status = 403;
+      var code = 'forbidden';
+      final transport = FakeTransport(
+        config: TransportConfig(
+          baseUri: _base,
+          managementGrant: () => 'grant-1',
+          managementGrantRefused: (grant, id) => refused.add('$grant $id'),
+        ),
+        onSend: (request) async => reply(status, {
+          'error': {'code': code, 'message': 'm'},
+        }),
+      );
+      final api = ApiClient(transport);
+      await api.send(const ApiRequest.get('/api/sessions'));
+      await api.send(const ApiRequest.get('/api/claude-code'));
+      code = 'invalid_origin';
+      await api.send(const ApiRequest.get('/api/devices'));
+      status = 500;
+      code = 'forbidden';
+      await api.send(const ApiRequest.get('/api/devices'));
+      expect(refused, isEmpty);
+      status = 403;
+      final response = await api.send(const ApiRequest.get('/api/devices'));
+      expect(refused, ['grant-1 ${response.requestId}']);
+    });
+
     test('is not sent when there is none', () {
       final headers = policyHeaders(
         const ApiRequest.get('/api/devices'),

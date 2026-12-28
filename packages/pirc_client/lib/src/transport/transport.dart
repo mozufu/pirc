@@ -151,6 +151,7 @@ class TransportConfig {
     required this.baseUri,
     this.account,
     this.managementGrant,
+    this.managementGrantRefused,
     this.observer,
   });
 
@@ -167,6 +168,7 @@ class TransportConfig {
     baseUri: baseUri,
     account: account,
     managementGrant: managementGrant,
+    managementGrantRefused: managementGrantRefused,
   );
 
   /// The signed-in account, sent as `x-pirc-account` when known.
@@ -176,6 +178,11 @@ class TransportConfig {
   /// `x-pirc-management` to the routes that need it (`isManagementRoute`)
   /// and never to another.
   final String? Function()? managementGrant;
+
+  /// Told that the Gateway answered 403 to a request that carried [grant]:
+  /// it has run out, or the Gateway was restarted. [requestId] is that
+  /// request's.
+  final void Function(String grant, String? requestId)? managementGrantRefused;
 }
 
 /// An open `/api/events` socket.

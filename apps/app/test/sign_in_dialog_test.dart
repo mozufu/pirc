@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 
 import 'support/harness.dart';
@@ -201,5 +202,18 @@ void main() {
     await waitSeconds(tester, 1);
     expect(find.text('Paste the whole address'), findsNothing);
     expect(find.text('Signed in.'), findsOneWidget);
+  });
+
+  appTest('unpairing closes the dialog and ends the reads', (tester) async {
+    final s = await openSignInPage(tester);
+    await startSignIn(tester);
+    await ProviderScope.containerOf(
+      tester.element(_dialog),
+    ).read(connectionProvider.notifier).unpair();
+    await tester.pumpAndSettle();
+    expect(_dialog, findsNothing);
+    final reads = s.reads;
+    await waitSeconds(tester, 3);
+    expect(s.reads, reads);
   });
 }

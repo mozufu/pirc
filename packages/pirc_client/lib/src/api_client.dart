@@ -34,6 +34,10 @@ class ApiClient {
     final limit = timeout ?? this.timeout;
     final id = newRequestId();
     final watch = Stopwatch()..start();
+    // The grant this request goes out with, if it needs one.
+    final grant = isManagementRoute(request.method, request.path)
+        ? transport.config.managementGrant?.call()
+        : null;
     final ApiResponse response;
     try {
       final reply = await _limited(request.withRequestId(id), limit);
@@ -59,6 +63,12 @@ class ApiClient {
       rethrow;
     }
     _report(request, id, watch.elapsed, response: response);
+    if (grant != null &&
+        grant.isNotEmpty &&
+        response.status == 403 &&
+        ErrorBody.fromJson(response.json())?.code == 'forbidden') {
+      transport.config.managementGrantRefused?.call(grant, id);
+    }
     if (onFatal != null && !response.ok) {
       final error = errorFor(response);
       if (error is PairingRequired || error is ClientUpgradeRequired) {

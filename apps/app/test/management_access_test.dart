@@ -4,7 +4,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/settings/devices_page.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 import 'package:pirc_client/pirc_client.dart';
 
@@ -212,5 +214,69 @@ void main() {
     final phase = container.read(managementAccessProvider).phase;
     expect(m.claims, 0, reason: 'a cancelled request was claimed');
     expect(phase, AccessPhase.none);
+  });
+
+  for (final (name, failure, words) in <(String, Object, String)>[
+    (
+      'a sixth request',
+      apiError(429, 'too_many_requests'),
+      'Too many requests from this device',
+    ),
+    (
+      'no connection',
+      const TransportException('down'),
+      "can't be reached, so nothing was requested",
+    ),
+    ('a refusal', apiError(500, 'node_error'), 'The request for access failed'),
+  ]) {
+    appTest('$name says why no request was made', (tester) async {
+      final m = _Management();
+      m.gateway.json['POST /api/native-management/requests'] = (_) =>
+          failure is ApiResponse ? failure : throw failure;
+      await pumpApp(tester, gateway: m.gateway, location: '/settings/devices');
+      await tester.tap(find.text('Ask for access'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(words), findsOneWidget);
+      expect(find.textContaining('ID '), findsOneWidget);
+      // It can be asked again.
+      expect(find.text('Ask for access'), findsOneWidget);
+    });
+  }
+
+  appTest('a grant that runs out says so', (tester) async {
+    final (m, container) = await _ask(tester);
+    m.status = 'approved';
+    await _ticks(tester, 3);
+    await tester.pump(const Duration(minutes: 16));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The access has expired'), findsOneWidget);
+    expect(container.read(managementGrantProvider), isNull);
+  });
+
+  appTest('a 403 ends the belief in the grant and says so', (tester) async {
+    final (m, container) = await _ask(tester);
+    m.status = 'approved';
+    await _ticks(tester, 3);
+    expect(find.text('Old phone'), findsOneWidget);
+    // The Gateway was restarted: it knows no grant.
+    m.gateway.json['GET /api/devices'] = (_) => apiError(403, 'forbidden');
+    container.invalidate(devicesProvider);
+    await tester.pumpAndSettle();
+    expect(container.read(managementGrantProvider), isNull);
+    expect(container.read(managementAccessProvider).phase, AccessPhase.refused);
+    expect(find.textContaining('no longer accepts'), findsOneWidget);
+    expect(find.textContaining('ID '), findsOneWidget);
+    expect(find.text('Old phone'), findsNothing);
+  });
+
+  appTest('a late refusal of an older grant leaves the new one', (
+    tester,
+  ) async {
+    final (m, container) = await _ask(tester);
+    m.status = 'approved';
+    await _ticks(tester, 3);
+    container.read(managementGrantProvider.notifier).refused('older', 'r1');
+    expect(container.read(managementGrantProvider), 'grant');
+    expect(container.read(managementAccessProvider).phase, AccessPhase.granted);
   });
 }

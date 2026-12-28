@@ -23,8 +23,17 @@ enum AccessPhase {
 
   /// Approved and claimed, but the grant never reached the app.
   lost,
+
+  /// The grant ran out its time.
+  lapsed,
+
+  /// The Gateway refused the grant (it was restarted, or ended it).
+  refused,
   failed,
 }
+
+/// Why a request for access could not be made.
+enum AccessFailure { tooMany, unreachable, other }
 
 @immutable
 class AccessState {
@@ -35,6 +44,7 @@ class AccessState {
     this.capabilities = const [],
     this.expiresAt,
     this.error,
+    this.failure,
     this.retrying = false,
     this.browser = false,
   });
@@ -55,6 +65,9 @@ class AccessState {
   /// When the grant (or the request) expires, local time.
   final DateTime? expiresAt;
   final ShownError? error;
+
+  /// Why [AccessPhase.failed].
+  final AccessFailure? failure;
 
   /// [AccessPhase.waiting] after the approval: collecting the grant failed
   /// and is tried again.
@@ -103,10 +116,16 @@ class ManagementAccess extends Notifier<AccessState> {
     ref.onDispose(_stopTimers);
     // The connection drops the grant on unpair or a new pairing.
     ref.listen(managementGrantProvider, (_, grant) {
-      if (grant == null && state.phase == AccessPhase.granted) {
-        _expiry?.cancel();
-        state = const AccessState();
-      }
+      if (grant != null || state.phase != AccessPhase.granted) return;
+      _expiry?.cancel();
+      final refusal = ref.read(managementGrantProvider.notifier).refusedRequest;
+      state = refusal == null
+          ? const AccessState()
+          : AccessState(
+              phase: AccessPhase.refused,
+              capabilities: state.capabilities,
+              error: ShownError('', requestId: refusal.requestId),
+            );
     });
     // A request belongs to the pairing it was made with.
     ref.listen(snapshotIdentityProvider, (previous, next) {
@@ -181,7 +200,14 @@ class ManagementAccess extends Notifier<AccessState> {
       if (!ref.read(connectionProvider.notifier).report(error)) {
         state = AccessState(
           phase: AccessPhase.failed,
-          error: ShownError.of(error),
+          capabilities: capabilities,
+          // The card words it; the ID is shown whatever the status.
+          error: ShownError(error.message, requestId: error.requestId),
+          failure: switch (error) {
+            ApiError(status: 429) => AccessFailure.tooMany,
+            TransportException() => AccessFailure.unreachable,
+            _ => AccessFailure.other,
+          },
         );
       }
     }
@@ -280,8 +306,11 @@ class ManagementAccess extends Notifier<AccessState> {
   }
 
   void _expire() {
+    state = AccessState(
+      phase: AccessPhase.lapsed,
+      capabilities: state.capabilities,
+    );
     ref.read(managementGrantProvider.notifier).set(null);
-    state = const AccessState(phase: AccessPhase.expired);
   }
 
   /// Stops waiting and cancels the request.
