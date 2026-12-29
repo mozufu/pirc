@@ -43,7 +43,7 @@ use tokio::task::JoinHandle;
 use super::Result;
 use super::cdp::Session;
 use super::frame::Arg;
-use super::page::Page;
+use super::page::{Page, device_metrics};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ScreencastOptions {
@@ -171,6 +171,12 @@ async fn start_on_with_viewport(
                                 break;
                             }
                             restarted = true;
+                            if let Some(size) = viewport {
+                                acks.send(
+                                    "Emulation.setDeviceMetricsOverride",
+                                    device_metrics(size),
+                                );
+                            }
                             acks.send("Page.stopScreencast", json!({}));
                             acks.send("Page.startScreencast", restart.clone());
                             deadline = Some(tokio::time::Instant::now() + HOLD_AFTER_RESTART);
@@ -275,6 +281,11 @@ const HOLD_AFTER_RESTART: Duration = Duration::from_millis(500);
 /// `Page.startScreencast`: ask Chromium for its current frame) and the frame
 /// waits [`HOLD_AFTER_RESTART`] more for it (Playwright hands such frames
 /// on; deviation). Later frames all go out as they come.
+///
+/// A restart alone does not help when the surface itself missed the resize
+/// (Chrome on macOS, 6 of 40 launches): the page lays out at 1280x800 while
+/// every frame, its metadata too, stays 1280x713. Sending the page's size
+/// again first resizes the surface, and the page sees no change.
 fn has_page_shape(frame: &ScreencastFrame, max: (u32, u32)) -> bool {
     let Some((width, height)) = jpeg_size(&frame.jpeg) else {
         return true;
@@ -514,6 +525,10 @@ mod tests {
         };
         let (started, ()) = tokio::join!(start, browser);
         started.unwrap();
+        // The page's size again, for a surface that missed it.
+        let size = fake.command().await;
+        assert_eq!(size["method"], "Emulation.setDeviceMetricsOverride");
+        assert_eq!(size["params"], device_metrics((1280, 800)));
         assert_eq!(fake.command().await["method"], "Page.stopScreencast");
         assert_eq!(fake.command().await["method"], "Page.startScreencast");
         for (id, height) in [(1, 713), (2, 800)] {

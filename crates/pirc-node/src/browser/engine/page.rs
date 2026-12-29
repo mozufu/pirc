@@ -924,6 +924,19 @@ pub(super) async fn within<T>(
 // ---------------------------------------------------------------------------
 // Session initialization (`FrameSession._initialize`).
 
+/// `Emulation.setDeviceMetricsOverride` of a page of this size.
+pub(super) fn device_metrics((width, height): (u32, u32)) -> Value {
+    json!({
+        "mobile": false,
+        "width": width,
+        "height": height,
+        "screenWidth": width,
+        "screenHeight": height,
+        "deviceScaleFactor": 1,
+        "screenOrientation": { "angle": 0, "type": "landscapePrimary" },
+    })
+}
+
 /// Playwright's `platformToFontFamilies` for the headless defaults.
 fn font_families(mac: bool) -> Value {
     if mac {
@@ -1090,8 +1103,8 @@ async fn init_session(
             "Emulation.setFocusEmulationEnabled",
             json!({ "enabled": true }),
         )));
-        let (width, height) = viewport;
         if let Some(window) = window {
+            let (width, height) = viewport;
             steps.push(Box::pin(call(
                 "Browser.setWindowBounds",
                 json!({ "windowId": window, "bounds": { "width": width, "height": height } }),
@@ -1099,15 +1112,7 @@ async fn init_session(
         }
         steps.push(Box::pin(call(
             "Emulation.setDeviceMetricsOverride",
-            json!({
-                "mobile": false,
-                "width": width,
-                "height": height,
-                "screenWidth": width,
-                "screenHeight": height,
-                "deviceScaleFactor": 1,
-                "screenOrientation": { "angle": 0, "type": "landscapePrimary" },
-            }),
+            device_metrics(viewport),
         )));
     }
     steps.push(Box::pin(call(
