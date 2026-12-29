@@ -93,6 +93,8 @@ Future<void> _showBanner(
   };
   container.read(_connectionControlProvider.notifier).set(target);
   await tester.pump();
+  // A break is told only once it has lasted a moment.
+  await tester.pump(const Duration(seconds: 3));
   await tester.pump(PircMotion.standard);
   expect(find.byType(ConnectionBanner), findsOneWidget);
 }
