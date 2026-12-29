@@ -303,6 +303,45 @@ fn a_plan_left_while_restarting_is_put_back_and_one_left_after_its_commit_is_don
 }
 
 #[test]
+fn a_plan_file_garbled_after_the_swap_is_still_put_back_from_its_backup() {
+    let f = fixture();
+    let native = f.open(None);
+    let mut entry = f.plan(&native, Consent::BoundGrant);
+    let id = entry.plan.id.clone();
+    entry.record(State::Consented, "").unwrap();
+    entry.record(State::Draining, "").unwrap();
+    entry.record(State::BackingUp, "").unwrap();
+    let hosts = native.registration.hosts().unwrap();
+    native
+        .snapshots()
+        .take(&hosts, &id, "0.11.0", false)
+        .unwrap();
+    entry.record_backed_up().unwrap();
+    native.releases.switch("0.11.1").unwrap();
+    entry.record(State::Restarting, "").unwrap();
+    // The new release wrote before the journal was damaged.
+    Connection::open(&f.gateway_db)
+        .unwrap()
+        .execute("INSERT INTO notes VALUES ('by the new release')", [])
+        .unwrap();
+    let journal = f.state.join("journal").join(format!("{id}.jsonl"));
+    let mut text = fs::read(&journal).unwrap();
+    text.extend_from_slice(b"not a record\n");
+    fs::write(&journal, text).unwrap();
+
+    let entry = native.journal().unwrap().active().unwrap().unwrap();
+    assert_eq!(entry.state, State::Restarting);
+    let done = native.reconcile(entry, Duration::ZERO, true).unwrap();
+    assert!(done.contains("runs 0.11.0 again"), "{done}");
+    assert_eq!(rows(&f.gateway_db), 1);
+    assert_eq!(
+        native.journal().unwrap().last().unwrap().unwrap().state,
+        State::RolledBack
+    );
+    assert!(journal.with_extension("jsonl.broken").exists());
+}
+
+#[test]
 fn a_second_run_is_kept_out_and_the_registration_reads_back() {
     let f = fixture();
     let _first = f.open(None);

@@ -9,8 +9,11 @@
 //! others hold a state and a note; the consent record holds the owner's
 //! choice and the `draining` record the drain's times (6a). A last line cut
 //! short by a crash is ignored, and moved to `<plan file>.cut` before
-//! anything is written after it. A plan file that cannot be read is set
-//! aside as `<plan file>.broken`; a record of a newer format stops the
+//! anything is written after it. At a line that is no record, a plan whose
+//! records before it reached the swap is kept as they say, and the rest is
+//! copied to `<plan file>.broken`: what it changed and its backup must still
+//! be finished or put back. Any other plan file that cannot be read is set
+//! aside as `<plan file>.broken`. A record of a newer format stops the
 //! updater.
 
 use std::fs::{self, File, OpenOptions};
@@ -64,13 +67,17 @@ pub struct Entry {
     /// plans were numbered).
     order: u64,
     seq: u64,
+    /// Where a damaged end of the file starts: cut off before the next
+    /// record is written, which only the holder of the install does.
+    cut: Option<u64>,
 }
 
 /// Why a plan file cannot be read.
 #[derive(Debug)]
 enum Unreadable {
-    /// What it holds is not a plan: empty, cut or garbled.
-    Damaged(String),
+    /// What it holds is not a plan: empty, cut or garbled. With the plan as
+    /// the records before the damage hold it, and where they end.
+    Damaged(String, Option<(Box<Entry>, u64)>),
     /// Anything else, a record of a newer updater among it.
     Failed(String),
 }
@@ -130,7 +137,7 @@ impl Journal {
         // The caller holds the install, so no one else is writing: a file
         // still without a whole first record never became a plan.
         for unfinished in self.files()? {
-            if matches!(Entry::read(&unfinished), Err(Unreadable::Damaged(_))) {
+            if matches!(Entry::read(&unfinished), Err(Unreadable::Damaged(_, None))) {
                 set_aside(&unfinished);
             }
         }
@@ -180,6 +187,7 @@ impl Journal {
             backed_up: false,
             order,
             seq: 1,
+            cut: None,
         })
     }
 
@@ -202,12 +210,25 @@ impl Journal {
             Ok(entry) => Ok(Some(entry)),
             // A first record without its end may still be being written by a
             // process this reader does not wait for (`status`).
-            Err(Unreadable::Damaged(reason)) => {
-                if fs::read(path).is_ok_and(|text| text.contains(&b'\n')) {
-                    report!(Error, "{reason}");
-                    set_aside(path);
+            Err(Unreadable::Damaged(reason, kept)) => {
+                if !fs::read(path).is_ok_and(|text| text.contains(&b'\n')) {
+                    return Ok(None);
                 }
-                Ok(None)
+                report!(Error, "{reason}");
+                match kept {
+                    Some((mut entry, end))
+                        if entry.state.is_changing()
+                            || matches!(entry.state, State::Committed | State::Resuming)
+                            || entry.backed_up =>
+                    {
+                        entry.cut = Some(end);
+                        Ok(Some(*entry))
+                    }
+                    _ => {
+                        set_aside(path);
+                        Ok(None)
+                    }
+                }
             }
             Err(Unreadable::Failed(reason)) => Err(reason),
         }
@@ -287,21 +308,23 @@ impl Journal {
 impl Entry {
     fn read(path: &Path) -> Result<Self, Unreadable> {
         let name = path.display();
-        let text =
-            fs::read_to_string(path).map_err(|error| format!("cannot read {name}: {error}"))?;
-        let lines: Vec<&str> = text.lines().collect();
+        let text = fs::read(path).map_err(|error| format!("cannot read {name}: {error}"))?;
         let mut entry: Option<Entry> = None;
-        for (number, line) in lines.iter().enumerate() {
-            let last = number + 1 == lines.len();
-            let record: Value = match serde_json::from_str(line) {
+        // Where the next line starts.
+        let mut end = 0;
+        for (number, line) in text.split_inclusive(|byte| *byte == b'\n').enumerate() {
+            let start = end;
+            end += line.len();
+            let record: Value = match serde_json::from_slice(line) {
                 Ok(record) => record,
                 // A write cut short by a crash: the state before it holds.
-                Err(_) if last && !text.ends_with('\n') => break,
+                Err(_) if !line.ends_with(b"\n") => break,
                 Err(_) => {
                     let line = number + 1;
-                    return Err(Unreadable::Damaged(format!(
-                        "{name}: line {line} is not JSON"
-                    )));
+                    return Err(Unreadable::Damaged(
+                        format!("{name}: line {line} is not JSON"),
+                        entry.map(|entry| (Box::new(entry), start as u64)),
+                    ));
                 }
             };
             let at = |reason: &str| format!("{name}: line {}: {reason}", number + 1);
@@ -360,6 +383,7 @@ impl Entry {
                         backed_up: false,
                         order: record.get("order").and_then(Value::as_u64).unwrap_or(0),
                         seq,
+                        cut: None,
                     });
                 }
                 Some(entry) => {
@@ -390,7 +414,7 @@ impl Entry {
                 }
             }
         }
-        entry.ok_or_else(|| Unreadable::Damaged(format!("{name} is empty")))
+        entry.ok_or_else(|| Unreadable::Damaged(format!("{name} is empty"), None))
     }
 
     /// Records `next` before the updater acts on it.
@@ -502,7 +526,10 @@ impl Entry {
         if renewed {
             record.insert("renewed".to_owned(), json!(true));
         }
-        end_last_line(&self.path)?;
+        match self.cut.take() {
+            Some(end) => cut_off(&self.path, end)?,
+            None => end_last_line(&self.path)?,
+        }
         let mut file = OpenOptions::new()
             .append(true)
             .open(&self.path)
@@ -586,6 +613,40 @@ fn end_last_line(path: &Path) -> Result<(), String> {
         file.set_len(whole as u64).map_err(failed)?;
     }
     file.sync_all().map_err(failed)
+}
+
+/// Ends the plan file at `end`, keeping what followed in `<file>.broken`.
+fn cut_off(path: &Path, end: u64) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("cannot repair {}: {error}", path.display());
+    let text = fs::read(path).map_err(failed)?;
+    let Some(rest) = usize::try_from(end).ok().and_then(|end| text.get(end..)) else {
+        return Ok(());
+    };
+    let aside = path.with_extension("jsonl.broken");
+    let copied = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(&aside)
+        .and_then(|mut file| file.write_all(rest).and_then(|()| file.sync_all()));
+    match copied {
+        Ok(()) => report!(
+            Error,
+            "the plan of {} goes on from before the damage; the rest is in {}",
+            path.display(),
+            aside.display()
+        ),
+        // The plan and its backup matter more than the copy.
+        Err(error) => report!(
+            Error,
+            "cannot keep the damaged end of {}: {error}",
+            path.display()
+        ),
+    }
+    let file = OpenOptions::new().write(true).open(path).map_err(failed)?;
+    file.set_len(end)
+        .and_then(|()| file.sync_all())
+        .map_err(failed)
 }
 
 fn set_aside(path: &Path) {
@@ -840,5 +901,55 @@ mod tests {
             }
             assert_eq!(journal.last().unwrap().unwrap().plan.id, ids[1]);
         }
+    }
+
+    #[test]
+    fn a_garbled_line_after_the_swap_keeps_the_plan_and_its_backup() {
+        for (until_restarting, more) in [(false, false), (true, false), (true, true)] {
+            let dir = scratch();
+            let journal = Journal::open(&dir).unwrap();
+            let mut entry = journal.begin(plan(), None, None, false).unwrap();
+            entry.record(State::Ready, "").unwrap();
+            entry.record(State::BackingUp, "").unwrap();
+            entry.record_backed_up().unwrap();
+            let mut state = State::Swapping;
+            if until_restarting {
+                entry.record(State::Restarting, "").unwrap();
+                state = State::Restarting;
+            }
+            let mut text = fs::read(&entry.path).unwrap();
+            text.extend_from_slice(b"\0\0 not a record \xff\n");
+            if more {
+                // Garbled in the middle: what follows cannot be trusted.
+                let last = text.clone();
+                text.extend_from_slice(&last[..last.iter().position(|b| *b == b'\n').unwrap() + 1]);
+            }
+            fs::write(&entry.path, &text).unwrap();
+            let mut read = journal.active().unwrap().unwrap();
+            assert_eq!((read.state, read.backed_up), (state, true));
+            // Reading alone changes nothing.
+            assert_eq!(fs::read(&entry.path).unwrap(), text);
+            assert!(journal.begin(plan(), None, None, false).is_err());
+            read.record(State::RollingBack, "").unwrap();
+            assert!(entry.path.with_extension("jsonl.broken").exists());
+            read.record(State::RolledBack, "").unwrap();
+            assert_eq!(journal.last().unwrap().unwrap().state, State::RolledBack);
+            journal.begin(plan(), None, None, false).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_garbled_line_before_the_swap_sets_the_plan_aside() {
+        let dir = scratch();
+        let journal = Journal::open(&dir).unwrap();
+        let mut entry = journal.begin(plan(), None, None, false).unwrap();
+        entry.record(State::Ready, "").unwrap();
+        entry.record(State::BackingUp, "").unwrap();
+        let mut file = OpenOptions::new().append(true).open(&entry.path).unwrap();
+        file.write_all(b"not a record\n").unwrap();
+        assert!(journal.active().unwrap().is_none());
+        assert!(!entry.path.exists());
+        assert!(entry.path.with_extension("jsonl.broken").exists());
+        journal.begin(plan(), None, None, false).unwrap();
     }
 }

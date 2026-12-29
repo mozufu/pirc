@@ -159,8 +159,10 @@ only Android does not shorten the app's wait.
 ## Comments
 
 1. A cut end is moved to `<plan file>.cut` before anything is appended; an unreadable
-   plan file is set aside as `.broken` and logged. A damaged file of a plan under way is
-   set aside too: the journal then holds no plan for it.
+   plan file is set aside as `.broken` and logged. A file damaged after the records that
+   reached the swap or a recorded backup stays the plan of what still reads: the rest is
+   copied to `.broken` and cut off at the next write, and recovery or a rollback goes on
+   with the backup.
 2. Room is checked before the download, the backup and a restore; a restore short of
    space is tried again every five minutes.
 3. A run that finishes a committed plan records the previous version.
@@ -168,9 +170,10 @@ only Android does not shorten the app's wait.
 5. Plans are ordered by a number and the time in the journal.
 6. A release whose file lacks the Gateway's database schema is listed as not
    installable. The schemas of nodes on other hosts are not compared.
-7. Each user gets one notification for a rollback. There is no Activity entry: the
+7. Each user gets one notification for a rollback. Open: the Activity entry. The
    Activity list holds only what pots did (its table requires a pot), so an entry for an
-   update needs a decision on a new kind of item in `GET /api/activity` and its storage.
+   update needs the owner's decision on a new kind of item in `GET /api/activity` and its
+   storage.
 8. Done.
 9. Done.
 10. Done.
