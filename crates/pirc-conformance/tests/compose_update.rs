@@ -496,13 +496,24 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
     assert_eq!(asked(&stack.llm, WAKE), 1, "the wake ran once");
     assert_eq!(asked(&stack.llm, SCHEDULED), 1, "the schedule fired once");
     assert_eq!(runs.len(), 1, "one scheduled run: {runs:?}");
-    let (_, snapshot) = stack
+    let (code, snapshot) = stack
         .send("GET", &format!("{}/snapshot", started.base), None)
         .await;
+    // Which request got which reply, when the history does not hold it.
+    let asked_for: Vec<String> = stack
+        .llm
+        .requests()
+        .iter()
+        .map(|request| {
+            let last = request["messages"].as_array().and_then(|all| all.last());
+            let text = last.map(Value::to_string).unwrap_or_default();
+            text.chars().take(160).collect()
+        })
+        .collect();
     assert_eq!(
         snapshot.to_string().matches(SLOW_ANSWER).count(),
         1,
-        "the reply is in the history once"
+        "the reply is in the history once; {code} {snapshot}; the model was asked {asked_for:#?}"
     );
 
     // The builds that run now.
