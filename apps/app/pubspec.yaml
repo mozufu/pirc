@@ -44,3 +44,5 @@ flutter:
   assets:
     # Previews of the two app icons in Settings -> General; tool/generate_icons.py.
     - assets/app_icon/
+    # Notices of ported code, for the licence page and the release archives.
+    - assets/PORTED-NOTICES.txt

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that an APK holds exactly the app's packaged document scripts.
+"""Check the APK's ported code notices and packaged document scripts.
 
 The JavaScript (and WebAssembly) under android/app/src/main/assets/scripts runs
 message documents. Every file there must be in the APK with the same bytes, and
@@ -13,14 +13,16 @@ from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/scripts"
 PREFIX = "assets/scripts/"
+NOTICE = "assets/flutter_assets/assets/PORTED-NOTICES.txt"
 
 
 def problems(apk: Path) -> list[str]:
     expected = {PREFIX + file.relative_to(ASSETS).as_posix(): file
                 for file in ASSETS.rglob("*") if file.is_file()}
+    expected[NOTICE] = Path(__file__).resolve().parent.parent / "assets/PORTED-NOTICES.txt"
     with zipfile.ZipFile(apk) as archive:
         found = {name for name in archive.namelist()
-                 if name.startswith(PREFIX) and not name.endswith("/")}
+                 if name == NOTICE or (name.startswith(PREFIX) and not name.endswith("/"))}
         changed = [name for name in expected.keys() & found
                    if archive.read(name) != expected[name].read_bytes()]
     return ([f"missing: {name}" for name in sorted(expected.keys() - found)]

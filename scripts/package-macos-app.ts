@@ -136,6 +136,13 @@ function smokeTest(root: string, app: string, version: string): void {
   );
   for (const asset of NOTICE_ASSETS)
     if (!existsSync(path.join(assets, asset))) throw new Error(`the app lacks ${asset}`);
+  const ported = 'assets/PORTED-NOTICES.txt';
+  if (
+    !readFileSync(path.join(assets, ported)).equals(
+      readFileSync(path.join(root, 'apps/app', ported)),
+    )
+  )
+    throw new Error(`the app has different ${ported}`);
 }
 
 if (import.meta.main) {

@@ -146,6 +146,7 @@ jobs:
           mkdir smoke
           tar -xzf "pirc-v$version-$TARGET.tar.gz" -C smoke
           archive="smoke/pirc-v$version-$TARGET"
+          cmp "$GITHUB_WORKSPACE/apps/app/assets/PORTED-NOTICES.txt" "$archive/third-party-notices/PORTED-NOTICES.txt"
           test "$("$archive/bin/pirc-gateway" --version)" = "$version"
           test "$("$archive/bin/pirc-node" --version)" = "$version"
           test "$("$archive/bin/pirc-updater" --version)" = "$version"

@@ -45,6 +45,7 @@ RUN set -eu; \
     test "$(wc -l < /out/chromium-minimum)" = 1
 # Use the archive collector in the build stage only.
 COPY scripts/crate-notices.py scripts/crate-notices.py
+COPY apps/app/assets/PORTED-NOTICES.txt /out/notices/PORTED-NOTICES.txt
 RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends python3; \
@@ -177,7 +178,7 @@ COPY --chmod=0755 apps/app/build/web /usr/share/pirc/web
 # Refuse an incomplete bundle, or a configuration nginx does not take.
 RUN set -eu; \
     for file in index.html flutter_bootstrap.js main.dart.js sw.js sandbox.html \
-      canvaskit/canvaskit.wasm; do \
+      canvaskit/canvaskit.wasm assets/assets/PORTED-NOTICES.txt; do \
       test -s "/usr/share/pirc/web/$file"; \
     done; \
     nginx -t; \

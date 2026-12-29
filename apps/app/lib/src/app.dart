@@ -20,6 +20,7 @@ import 'diagnostics/startup_timings.dart';
 import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
 import 'first_run/first_run.dart';
 import 'first_run/onboarding_avatar.dart';
+import 'licenses.dart';
 import 'notifications/local_notifications.dart';
 import 'notifications/notification_open.dart';
 import 'notifications/web_push_controller.dart';
@@ -303,4 +304,5 @@ void installRenderer() {
   RenderHost.fallback = documentRenderHost();
   registerNativeRendererLicenses();
   registerIconLicenses();
+  registerPortedCodeNotices();
 }

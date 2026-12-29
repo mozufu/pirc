@@ -3,7 +3,7 @@
   next-build.py <repository root> <destination>
 
 Copies what deploy/docker/Containerfile builds from (the Rust workspace, the
-license, the cargo settings and the Containerfile) into <destination> and makes
+license, the notices, the cargo settings and the Containerfile) into <destination> and makes
 a build that differs from this one where an update has to cope with it:
 
 - the product version of every workspace crate is another one (Cargo.toml and
@@ -27,7 +27,8 @@ import subprocess
 import sys
 
 KEPT = ["crates", ".cargo", "Cargo.toml", "Cargo.lock", "LICENSE", "deploy/docker/Containerfile",
-        "deploy/docker/Containerfile.dockerignore"]
+        "deploy/docker/Containerfile.dockerignore", "scripts/crate-notices.py",
+        "apps/app/assets/PORTED-NOTICES.txt"]
 
 MIGRATION = """\
 -- A step of the build that compose-test.sh updates to (deploy/docker/next-build.py).

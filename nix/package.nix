@@ -28,6 +28,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../LICENSE
       ../scripts/crate-notices.py
+      ../apps/app/assets/PORTED-NOTICES.txt
       ../crates
     ];
   };
@@ -58,6 +59,7 @@ rustPlatform.buildRustPackage {
     licenses=$out/share/licenses/pirc-${role}
     mkdir -p "$licenses/rust"
     install -m644 LICENSE "$licenses/LICENSE"
+    install -m644 apps/app/assets/PORTED-NOTICES.txt "$licenses/PORTED-NOTICES.txt"
     python3 -I scripts/crate-notices.py Cargo.lock "$licenses/rust" --vendor "$cargoDeps"
     cp crates/pirc-node/NOTICE "$licenses/pirc-node-NOTICE"
     cp crates/pirc-node/src/browser/assets/PLAYWRIGHT-{LICENSE,NOTICE} "$licenses/"
@@ -71,6 +73,7 @@ rustPlatform.buildRustPackage {
   '';
   doInstallCheck = true;
   installCheckPhase = ''
+    cmp apps/app/assets/PORTED-NOTICES.txt "$out/share/licenses/pirc-${role}/PORTED-NOTICES.txt"
     python3 -I scripts/crate-notices.py Cargo.lock "$out/share/licenses/pirc-${role}/rust"
     test "$($out/bin/pirc-${role} --version)" = "${version}"
     $out/bin/pirc-${role} --help

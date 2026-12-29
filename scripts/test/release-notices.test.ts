@@ -14,6 +14,24 @@ import { copyNotices, copyProjectLicense, verifyNotices } from '../release-notic
 
 const read = (file: string) => readFileSync(path.resolve(import.meta.dir, '../..', file), 'utf8');
 
+test('the app and server ship the same port notices', () => {
+  const notice = read('apps/app/assets/PORTED-NOTICES.txt');
+  for (const name of ['Mermaid', 'cose-base', 'layout-base', 'croner', 'pi-ai'])
+    expect(notice).toContain(`\n${name} `);
+  expect(read('scripts/package-release.ts')).toContain("path.join(notices, 'PORTED-NOTICES.txt')");
+  for (const workflow of ['release', 'linux-archives'])
+    expect(
+      read(`.github/workflows/${workflow}.yml`).includes('third-party-notices/PORTED-NOTICES.txt'),
+    ).toBe(true);
+  expect(read('scripts/package-macos-app.ts')).toContain('assets/PORTED-NOTICES.txt');
+  expect(read('nix/package.nix')).toContain('"$licenses/PORTED-NOTICES.txt"');
+  expect(read('nix/web.nix')).toContain('../apps/app/assets\n');
+  expect(read('deploy/docker/Containerfile')).toContain('/out/notices/PORTED-NOTICES.txt');
+  // The second build of the Docker update test copies what the Containerfile reads.
+  for (const file of ['scripts/crate-notices.py', 'apps/app/assets/PORTED-NOTICES.txt'])
+    expect(read('deploy/docker/next-build.py')).toContain(`"${file}"`);
+});
+
 test('release checks the installed crate inventory for each delivery path', () => {
   const release = read('.github/workflows/release.yml');
   expect(release).toContain('darwin-arm64/third-party-notices/rust');

@@ -187,6 +187,15 @@ if (native)
 const vendor = path.join(out, 'cargo-vendor');
 run([cargo, 'vendor', '--locked', vendor]);
 copyNotices(vendor, path.join(notices, 'rust'), path.join(root, 'Cargo.lock'));
+const ported = path.join(root, 'apps/app/assets/PORTED-NOTICES.txt');
+if (
+  !readFileSync(ported).length ||
+  !readFileSync(path.join(webBuild, 'assets/assets/PORTED-NOTICES.txt')).equals(
+    readFileSync(ported),
+  )
+)
+  throw new Error('Missing or different ported code notices in Web assets');
+cpSync(ported, path.join(notices, 'PORTED-NOTICES.txt'));
 cpSync(path.join(root, 'crates/pirc-node/NOTICE'), path.join(notices, 'pirc-node-NOTICE'));
 for (const file of ['PLAYWRIGHT-LICENSE', 'PLAYWRIGHT-NOTICE'])
   cpSync(path.join(root, 'crates/pirc-node/src/browser/assets', file), path.join(notices, file));

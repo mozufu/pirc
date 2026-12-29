@@ -62,6 +62,10 @@ describe('verify_apk_scripts.py', () => {
   function verify(name: string, change: (dir: string) => void = () => undefined) {
     const root = path.join(temp, name);
     cpSync(assets, path.join(root, 'assets/scripts'), { recursive: true });
+    cpSync(
+      path.join(repo, 'apps/app/assets/PORTED-NOTICES.txt'),
+      path.join(root, 'assets/flutter_assets/assets/PORTED-NOTICES.txt'),
+    );
     change(path.join(root, 'assets/scripts'));
     const apk = path.join(temp, `${name}.apk`);
     const zip = spawnSync(
@@ -88,6 +92,18 @@ describe('verify_apk_scripts.py', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(`${readdirSync(assets).length} script assets`);
+  });
+
+  it('rejects a missing or altered port notice', () => {
+    for (const kind of ['missing', 'changed']) {
+      const result = verify(`notice-${kind}`, (dir) => {
+        const file = path.resolve(dir, '../flutter_assets/assets/PORTED-NOTICES.txt');
+        if (kind === 'missing') rmSync(file);
+        else writeFileSync(file, 'truncated');
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`${kind}: assets/flutter_assets/assets/PORTED-NOTICES.txt`);
+    }
   });
 
   it.each([

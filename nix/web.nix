@@ -16,6 +16,7 @@ let
       ../apps/app/pubspec.yaml
       ../apps/app/l10n.yaml
       ../apps/app/lib
+      ../apps/app/assets
       ../apps/app/web
       ../apps/app/assets
       ../apps/app/tool/build_web.sh
@@ -55,6 +56,7 @@ flutter344.buildFlutterApplication {
     runHook preInstall
     mkdir -p $out/share/pirc
     cp -r apps/app/build/web $out/share/pirc/web
+    cmp apps/app/assets/PORTED-NOTICES.txt $out/share/pirc/web/assets/assets/PORTED-NOTICES.txt
     install -Dm644 LICENSE $out/share/licenses/pirc-web/LICENSE
     runHook postInstall
   '';

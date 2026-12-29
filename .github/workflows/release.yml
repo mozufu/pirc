@@ -115,6 +115,8 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           mkdir smoke
           tar -xzf "pirc-v$VERSION-darwin-arm64.tar.gz" -C smoke
+          cmp "$GITHUB_WORKSPACE/apps/app/assets/PORTED-NOTICES.txt" \
+            "smoke/pirc-v$VERSION-darwin-arm64/third-party-notices/PORTED-NOTICES.txt"
           python3 -I "$GITHUB_WORKSPACE/scripts/crate-notices.py" "$GITHUB_WORKSPACE/Cargo.lock" \
             "smoke/pirc-v$VERSION-darwin-arm64/third-party-notices/rust"
           test "$(smoke/pirc-v$VERSION-darwin-arm64/bin/pirc-gateway --version)" = "$VERSION"
@@ -327,6 +329,7 @@ jobs:
             id=$(docker create "localhost/pirc-$role:release")
             docker cp "$id:/usr/share/doc/pirc" "$notices"
             docker rm "$id"
+            cmp apps/app/assets/PORTED-NOTICES.txt "$notices/PORTED-NOTICES.txt"
             python3 -I scripts/crate-notices.py Cargo.lock "$notices/rust"
           done
         env:
