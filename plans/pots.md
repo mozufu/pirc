@@ -143,8 +143,10 @@ the target. Both are checked when the request is made and again when the work st
   work sessions within its locations and concurrency, and reports in its thread.
 - **Spending** (P18): every autonomous wake and everything it causes is charged
   to the pot and to its causal root. When the pot's budget is exhausted, it stops
-  taking wakes that need a model, posts a decision card in its thread and notifies the
-  user. It never raises its own limits; it can check its budget and ask for more
+  taking wakes that need a model. The Gateway records the limit and posts a
+  system notice in the pot's direct thread once per cap and window. A pot's
+  own limit also triggers a notification. A request for more is a separate
+  decision, never an automatic increase
   (see [Budgets](#budgets-and-the-causal-root)).
 
 ## Threads and messaging
@@ -223,8 +225,9 @@ Layers (P10):
   accepted cap. If a model cannot be bounded in money (no price), money caps cannot
   admit it unless the user enabled API-equivalent accounting (P20); token caps always
   apply.
-- **Exhaustion**: per pot, the pot stops model wakes and asks the user; owner-wide,
-  `on_exhausted` decides (`pause_all` or `ask`).
+- **Exhaustion**: messages wait at a pot's limit. At an owner-wide limit,
+  `pause_all` holds wakes; `ask` lets them reach admission, where a request
+  over the limit is refused.
 - **Planning with the budget** (P18): `budget_status` returns the pot's remaining
   money and tokens for the current windows, its reservations, the owner-wide
   remainder and the current root's remainder. `budget_request(amount, window,

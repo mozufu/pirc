@@ -37,22 +37,25 @@ Retry requires the full workflow as well as retry support. Blank release after
 confirmed Stop does not apply old attachment limits or promote original bytes.
 
 ```sh
-export CARGO_TARGET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pirc-first-send.XXXXXX")/target"
 cargo build --locked -p pirc-gateway -p pirc-node
 cargo test --locked -p pirc-gateway --bin pirc-gateway
-PIRC_CONFORMANCE_BIN_DIR="$CARGO_TARGET_DIR/debug" \
-  cargo test --locked -p pirc-conformance --test conversation_contract --test node_link
+INSTA_UPDATE=no PIRC_CONFORMANCE_BIN_DIR="$PWD/target/debug" \
+  cargo test --locked -p pirc-conformance --test conversation_admission \
+  --test conversation_submission --test conversation_stop \
+  --test conversation_gateway_retry --test node_link
 ```
 
-The unit responders simulate capability and connection changes. The normal Node
+Run from the repository root with Cargo's default target directory. The
+conversation tests exercise admission, restart, Stop and retry. The unit
+responders simulate capability and connection changes. The normal Node
 protocol test uses real Gateway sockets; it does not run an old Node executable.
 Keep this evidence separate from historical-binary rolling upgrades,
 the full permission matrix and actual Android OS/device acceptance.
 
 ## Cleanup and remaining gates
 
-Conformance tests stop their processes and remove their private state. After a
-test process exits, remove only the run-owned target/log directory you created.
+Conformance tests stop their processes and remove their private state. The
+commands above use the workspace's shared build output; keep it for later runs.
 Keep this proof separate from the remaining permission/device-race, Stop/delete, actual-device,
 migration/rollback and activation gates recorded in
 [the architecture plan](historical-records.md#retired-plans-2026-11-24).

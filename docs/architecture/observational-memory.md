@@ -46,8 +46,9 @@ Settings, Memory, Project notes lists each repository's notes through the
 Gateway (`/api/memory/projects`, capability `projectMemory`). With the Node
 offline or older it shows the Gateway's copy and changes nothing.
 
-A Node restored from a backup holds less than the Gateway mirrored, and its
-conversations get no notes until the user chooses where to start, on that page:
+If the ledger ends before the Gateway's acknowledged position, or its
+acknowledged prefix no longer matches, the Node reports `rolled_back` on
+that page. Conversations get no notes until the user chooses where to start:
 
 - From the Node's copy: notes learned after the backup are lost. Notes
   forgotten one by one stay forgotten; notes forgotten all at once after the
@@ -94,9 +95,9 @@ Routine context requests no longer capture all history boundaries. Only an
 explicit clear preparation requests `includeBoundaries`; cold cutover captures
 its boundaries on the host. Control metadata reads authorized session headers,
 while notes, extraction and mutations still validate the full relevant branches.
-A ledger is read again only when its identity, size or times differ from the
-last read, so an unchanged one costs no read and a shortened one is still
-refused. Parsed conversations are kept by how far each was parsed, up to 64 MiB
+The mirror check protects the acknowledged prefix, not the length seen on
+the last local read. Even a replacement of the same length can fail that
+check. Parsed conversations are kept by how far each was parsed, up to 64 MiB
 of logs; a later read parses what was appended. Each request still compares
 source fingerprints, so changed, deleted or reassigned sources invalidate
 delivery or commit. The existing per-file 64 MiB journal limit and

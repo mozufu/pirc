@@ -98,11 +98,12 @@ Content-Type: application/json
 For `workdir: workspace`, include an existing `path`, as for a Work workspace.
 `PIRC_WORKSPACES` entries can also set `mode` (default `directory`). The node
 must explicitly accept every configured workspace's mode. The API rejects
-unknown modes and modes the target node does not accept. Legacy `kind` remains
-an accepted creation alias; conflicting `mode` and `kind` are rejected. For
-legacy callers omitting both, an existing `path` requests `directory` regardless
-of node role; a name-only request is invalid. Include `mode` or `kind` explicitly
-to create a per-session workspace.
+unknown modes and modes the target node does not accept. Send `mode` when
+creating a workspace. `POST /api/workspaces` also accepts the old `kind` as a
+mode id and rejects conflicting values. With neither field, a path requests
+`directory` regardless of node role; a name alone is invalid. Do not copy
+`kind` from the workspace list: for an available mode that field describes
+the layout (`chat` for a per-session directory, `directory` otherwise).
 
 For a review mode, copy `directory.md` to `review.md`, change its display
 metadata and set `tools: [read, find, grep, ls]`. Add `review` to the node's
