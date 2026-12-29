@@ -2299,6 +2299,37 @@ async fn a_retryable_failure_recovers_on_the_primary_before_falling_back() {
     );
 }
 
+/// A run that ends in failure on its fallback also names the user's choice
+/// again, without waiting for another run.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_fails_on_its_fallback_names_the_selected_model_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::scripted((0..8).map(|_| failed_reply()).collect())
+        .with_models(&["main", "backup"]);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            set_role_models(&agent, &["fake/main", "fake/backup"]);
+            run_prompt(&agent, "Work").await;
+            assert_eq!(
+                run.stream
+                    .model_requests
+                    .borrow()
+                    .last()
+                    .map(String::as_str),
+                Some("fake/backup")
+            );
+            assert_eq!(
+                agent.model_ref(),
+                Some(("fake".to_owned(), "main".to_owned()))
+            );
+            assert_eq!(agent.state()["model"]["id"], "main");
+            assert!(model_changes(&agent).is_empty());
+        })
+        .await;
+}
+
 /// A second fallback candidate gets its own full set of retry delays before
 /// the next fallback is tried.
 #[tokio::test(start_paused = true)]
