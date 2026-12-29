@@ -4519,6 +4519,12 @@ mod threads {
             notice.body,
             "Tester could not answer this message: Agent loop crashed: The model's context window (32000 tokens) is too small"
         );
+        assert_eq!(
+            serde_json::to_value(&notice.card).unwrap(),
+            json!({ "kind": "notice", "code": "reply_failed", "potId": tester,
+                "values": { "name": "Tester", "reason":
+                    "Agent loop crashed: The model's context window (32000 tokens) is too small" } })
+        );
         // A long reason is cut.
         settle(None, Some(&"x".repeat(1000)));
         let long = threads::post_wake_failure(&conn, &wake).unwrap().unwrap();
@@ -5328,7 +5334,14 @@ mod approvals {
         );
         let notice = page.last().unwrap();
         assert_eq!((notice.seq, notice.author_kind.as_str()), (2, "system"));
-        assert_eq!(notice.card, None);
+        assert!(
+            matches!(&notice.card, Some(threads::Card::Notice { code, pot_id, values })
+                if code == "model_approval_denied"
+                    && pot_id.as_deref() == Some(pot.id.as_str())
+                    && values["reason"] == "Too expensive this month"),
+            "{:?}",
+            notice.card
+        );
         assert_eq!(notice.author_id, None);
         assert!(notice.body.contains("Nightly release"), "{}", notice.body);
         assert!(
@@ -8043,6 +8056,14 @@ mod guard {
         assert!(
             page.iter()
                 .any(|m| m.author_kind == "system" && m.body.contains("depth limit")),
+            "{page:?}"
+        );
+        assert!(
+            page.iter().any(|m| matches!(&m.card,
+                Some(threads::Card::Notice { code, values, .. })
+                    if code == "pots_not_woken"
+                        && values["pots"][0]["potId"] == d.as_str()
+                        && values["pots"][0]["code"] == "wake_depth")),
             "{page:?}"
         );
         let logged: i64 = conn

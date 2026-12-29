@@ -1202,7 +1202,23 @@ pub fn answer(
             ),
         )
     };
-    threads::post_system(&tx, owner, &request.pot_id, &system)?;
+    let notice = match (request.window, approved_micros, approved_tokens) {
+        _ if request.state == RequestState::Denied => {
+            threads::Card::notice("budget_request_denied", Some(&request.pot_id), json!({}))
+        }
+        (Window::Month, Some(micros), _) => threads::Card::notice(
+            "budget_request_approved",
+            Some(&request.pot_id),
+            json!({ "amountMicros": micros }),
+        ),
+        (Window::Day, _, tokens) => threads::Card::notice(
+            "budget_request_approved",
+            Some(&request.pot_id),
+            json!({ "tokens": tokens }),
+        ),
+        _ => threads::Card::notice("budget_request_approved", Some(&request.pot_id), json!({})),
+    };
+    threads::post_notice(&tx, owner, &request.pot_id, &system, notice)?;
     // The answer continues the root of the wake that asked, at its depth.
     let (root, depth): (Option<String>, i64) = tx.query_row(
         "SELECT causal_root,depth FROM budget_requests WHERE id=?1",

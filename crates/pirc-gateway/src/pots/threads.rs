@@ -149,6 +149,27 @@ pub enum Card {
         session_id: String,
         interaction: serde_json::Value,
     },
+    /// What a Gateway notice says, as a code with values, so that the app
+    /// writes it for its reader. The message's body keeps the English
+    /// sentence, which older apps show.
+    Notice {
+        code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pot_id: Option<String>,
+        #[serde(default)]
+        values: serde_json::Value,
+    },
+}
+
+impl Card {
+    /// The [`Card::Notice`] `code` about `pot_id`.
+    pub(super) fn notice(code: &str, pot_id: Option<&str>, values: serde_json::Value) -> Self {
+        Self::Notice {
+            code: code.to_owned(),
+            pot_id: pot_id.map(str::to_owned),
+            values,
+        }
+    }
 }
 
 fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
@@ -382,6 +403,28 @@ pub fn post_system(conn: &Connection, owner: &str, pot_id: &str, body: &str) -> 
         false,
         None,
         None,
+        None,
+    )
+}
+
+/// [`post_system`] with what it says as a [`Card::Notice`].
+pub fn post_notice(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    body: &str,
+    notice: Card,
+) -> ApiResult<Message> {
+    let thread = direct(conn, owner, pot_id)?;
+    append(
+        conn,
+        &thread,
+        &Author::System,
+        body,
+        &[],
+        false,
+        None,
+        Some(&notice),
         None,
     )
 }
@@ -1554,6 +1597,17 @@ pub fn post_pot(
                 )
             })
             .collect();
+        let pots: Vec<serde_json::Value> = refused
+            .iter()
+            .map(|refused| {
+                json!({
+                    "potId": refused.pot_id,
+                    "name": pot_name(conn, &refused.pot_id),
+                    "code": refused.code,
+                    "reason": refused.reason,
+                })
+            })
+            .collect();
         append(
             conn,
             &thread,
@@ -1562,7 +1616,11 @@ pub fn post_pot(
             &[],
             false,
             root.as_deref(),
-            None,
+            Some(&Card::notice(
+                "pots_not_woken",
+                None,
+                json!({ "pots": pots }),
+            )),
             None,
         )?;
     }
@@ -1617,18 +1675,21 @@ pub fn post_wake_failure(conn: &Connection, wake_id: &str) -> ApiResult<Option<M
     } else {
         ""
     };
+    let name = pot_name(conn, &pot);
+    let notice = Card::notice(
+        "reply_failed",
+        Some(&pot),
+        json!({ "name": name, "reason": format!("{shown}{more}") }),
+    );
     append(
         conn,
         &thread,
         &Author::System,
-        &format!(
-            "{} could not answer this message: {shown}{more}",
-            pot_name(conn, &pot)
-        ),
+        &format!("{name} could not answer this message: {shown}{more}"),
         &[],
         false,
         None,
-        None,
+        Some(&notice),
         None,
     )
     .map(Some)
@@ -1653,15 +1714,17 @@ pub fn post_stop_notice(conn: &Connection, wake_id: &str) -> ApiResult<Option<Me
         Err(error) if error.status == 404 => return Ok(None),
         Err(error) => return Err(error),
     };
+    let name = pot_name(conn, &pot);
+    let notice = Card::notice("reply_stopped", Some(&pot), json!({ "name": name }));
     append(
         conn,
         &thread,
         &Author::System,
-        &format!("You stopped {}'s reply.", pot_name(conn, &pot)),
+        &format!("You stopped {name}'s reply."),
         &[],
         false,
         None,
-        None,
+        Some(&notice),
         None,
     )
     .map(Some)

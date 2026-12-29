@@ -155,6 +155,14 @@ sealed class ThreadCard {
       'handover' => HandoverCard(id('handoverId')),
       'loop_guard' => LoopGuardCard(id('rootId')),
       'effect_approval' => EffectApprovalCard(id('approvalId')),
+      'notice' => NoticeCard(
+        code: str(field(json, 'code')) ?? '',
+        potId: text(field(json, 'potId')),
+        values: switch (field(json, 'values')) {
+          final Map values => values.cast(),
+          _ => const {},
+        },
+      ),
       'question' => PotQuestionCard(
         sessionId: id('sessionId'),
         interaction: interactionFromJson(field(json, 'interaction')),
@@ -225,6 +233,18 @@ final class PotQuestionCard extends ThreadCard {
   final Interaction interaction;
   @override
   String get kind => 'question';
+}
+
+/// What a Gateway notice says, as a code with values. The message's body
+/// keeps the English sentence.
+final class NoticeCard extends ThreadCard {
+  const NoticeCard({required this.code, this.potId, this.values = const {}});
+
+  final String code;
+  final String? potId;
+  final Map<String, Object?> values;
+  @override
+  String get kind => 'notice';
 }
 
 /// A card kind this client does not know; shown as a plain notice.

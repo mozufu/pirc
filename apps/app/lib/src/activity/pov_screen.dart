@@ -15,6 +15,7 @@ import '../chat/thread_view.dart';
 import '../connection/data.dart';
 import '../conversation_search.dart';
 import '../format.dart';
+import '../known_text.dart';
 import '../me/me_screen.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
@@ -266,9 +267,13 @@ class _PovScreenState extends ConsumerState<PovScreen> {
         'pot' => potById(ref, last.authorId)?.name ?? last.authorName,
         _ => null,
       };
-      preview = author == null
-          ? last.firstLine
-          : l10n.chatPreviewBy(author, last.firstLine);
+      final line = previewLine(
+        l10n,
+        last.authorKind,
+        last.firstLine,
+        readOnly: true,
+      );
+      preview = author == null ? line : l10n.chatPreviewBy(author, line);
     }
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
     final (Widget avatar, String title, String? role) = switch (thread.kind) {

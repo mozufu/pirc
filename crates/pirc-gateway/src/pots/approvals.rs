@@ -475,7 +475,12 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
     }
     let approval = read(&tx, owner, id)?;
     if let Some(reason) = &approval.deny_reason {
-        threads::post_system(
+        let notice = threads::Card::notice(
+            "model_approval_denied",
+            Some(&approval.pot_id),
+            json!({ "title": approval.work_title, "reason": reason }),
+        );
+        threads::post_notice(
             &tx,
             owner,
             &approval.pot_id,
@@ -484,6 +489,7 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
                 quoted(&approval.work_title),
                 quoted(reason)
             ),
+            notice,
         )?;
     }
     // The answer continues the root of the wake that asked, at its depth.

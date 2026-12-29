@@ -800,6 +800,14 @@ async fn a_stopped_round_posts_no_partial_answer_and_the_next_wake_goes_out_afte
     let kinds: Vec<&str> = messages.iter().map(|(kind, _, _)| kind.as_str()).collect();
     assert_eq!(kinds, ["user", "user", "pot", "system"]);
     assert_eq!(messages[3].1, "You stopped Tester's reply.");
+    let notice = threads::messages(&app.db.lock(), "alice", &thread, None).unwrap()[3]
+        .card
+        .clone();
+    assert_eq!(
+        serde_json::to_value(notice).unwrap(),
+        json!({ "kind": "notice", "code": "reply_stopped", "potId": pot,
+            "values": { "name": "Tester" } })
+    );
     assert!(
         messages
             .iter()
@@ -1193,4 +1201,32 @@ async fn a_users_handover_names_its_source_only_when_it_is_theirs_and_consistent
     // The list carries the source too.
     let (_, listed) = call(&app, "GET", "/api/handovers", Some("alice"), None, None).await;
     assert_eq!(listed["handovers"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_lost_session_is_told_as_a_typed_notice() {
+    let (app, _dir, _fake) = setup();
+    let pot = new_pot(&app, "Tester");
+    let thread = direct(&app, &pot);
+    app.db
+        .lock()
+        .execute(
+            "INSERT OR REPLACE INTO pot_runtime(pot_id,session_id) VALUES(?1,'gone')",
+            [&pot],
+        )
+        .unwrap();
+    crate::pots::runtime::forget_session(&app, "alice", &pot, "gone").unwrap();
+    let message = threads::messages(&app.db.lock(), "alice", &thread, None)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(
+        message
+            .body
+            .starts_with("The pot's earlier session is gone")
+    );
+    assert_eq!(
+        serde_json::to_value(message.card).unwrap(),
+        json!({ "kind": "notice", "code": "session_restarted", "potId": pot, "values": {} })
+    );
 }

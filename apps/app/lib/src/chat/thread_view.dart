@@ -1011,7 +1011,11 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
           expanded: expanded,
         );
       }
-      return ThreadNotice(text: readOnlyNotice(context, message));
+      return ThreadNotice(
+        text: readOnlyNotice(context, message),
+        notice: message.card is NoticeCard ? message.card! as NoticeCard : null,
+        readOnly: true,
+      );
     }
     if (message.fromUser) {
       return _bubbleRow(
@@ -1045,7 +1049,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       );
     }
     final card = message.card;
-    if (card == null || card is UnknownCard) {
+    if (card == null || card is UnknownCard || card is NoticeCard) {
       return ThreadCardView(
         card: card ?? const UnknownCard('', {}),
         body: message.body,
@@ -1098,6 +1102,7 @@ String readOnlyNotice(BuildContext context, ThreadMessage message) {
     WorkSessionCard() => l10n.activityKindWorkOpened,
     final PotQuestionCard card => questionTitle(l10n, card.interaction.title),
     final UnknownCard card => l10n.cardUnknown(card.kind),
+    NoticeCard() => '',
     null => '',
   };
 }

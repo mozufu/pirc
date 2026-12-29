@@ -24,7 +24,7 @@ void main() {
         "Butler could not answer this message: The account's monthly money "
         'limit has US\$0.12 left, too little for the next request.',
       ),
-      'Butler could not answer this message: '
+      'Butler無法回覆這則訊息：'
       '${zh.limitAccountMoney('US\$0.12')}',
     );
     expect(systemNotice(zh, 'Anything else'), 'Anything else');

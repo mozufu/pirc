@@ -81,6 +81,7 @@ class ThreadCardView extends StatelessWidget {
       interaction: interaction,
       waiting: waiting,
     ),
+    final NoticeCard notice => ThreadNotice(text: body, notice: notice),
     UnknownCard(:final kind) => ThreadNotice(
       text: body.isNotEmpty
           ? body
@@ -476,9 +477,21 @@ class DecidedLine extends StatelessWidget {
 /// A system message without a card (`e-hand`); names of known pots in
 /// bold.
 class ThreadNotice extends ConsumerWidget {
-  const ThreadNotice({super.key, required this.text});
+  const ThreadNotice({
+    super.key,
+    required this.text,
+    this.notice,
+    this.readOnly = false,
+  });
 
+  /// The message's body, which holds the notice in English.
   final String text;
+
+  /// The notice as a code with values, when the message has one.
+  final NoticeCard? notice;
+
+  /// In a pot's point of view.
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -486,7 +499,24 @@ class ThreadNotice extends ConsumerWidget {
       for (final pot in ref.watch(potsProvider).value ?? const <PotSummary>[])
         if (pot.name.isNotEmpty) pot.name,
     ]..sort((a, b) => b.length.compareTo(a.length));
-    final shown = systemNotice(AppLocalizations.of(context), text);
+    final l10n = AppLocalizations.of(context);
+    final shown =
+        switch (notice) {
+          final notice? => noticeText(
+            l10n,
+            notice.code,
+            notice.values,
+            readOnly: readOnly,
+            name: ref
+                .watch(potsProvider)
+                .value
+                ?.where((pot) => pot.id == notice.potId)
+                .firstOrNull
+                ?.name,
+          ),
+          null => null,
+        } ??
+        systemNotice(l10n, text, readOnly: readOnly);
     return HandoffLine(parts: noticeParts(shown, names));
   }
 }

@@ -326,7 +326,12 @@ async fn ensure_session(
 
 /// The pot's session is gone with its node: drop it and say so in the chat.
 /// The next delivery makes a new one.
-fn forget_session(app: &AppState, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<()> {
+pub(super) fn forget_session(
+    app: &AppState,
+    owner: &str,
+    pot_id: &str,
+    session_id: &str,
+) -> ApiResult<()> {
     {
         let conn = app.db.lock();
         let changed = conn.execute(
@@ -337,12 +342,13 @@ fn forget_session(app: &AppState, owner: &str, pot_id: &str, session_id: &str) -
             return Ok(());
         }
         super::autonomy::clear_applied(&conn, pot_id)?;
-        super::threads::post_system(
+        super::threads::post_notice(
             &conn,
             owner,
             pot_id,
             "The pot's earlier session is gone, so a new one was started. \
              It does not remember what was said before.",
+            super::threads::Card::notice("session_restarted", Some(pot_id), json!({})),
         )?;
     }
     app.threads_changed(owner);

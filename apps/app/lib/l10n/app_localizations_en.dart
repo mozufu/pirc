@@ -7167,6 +7167,108 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeYouStopped(String name) {
+    return 'You stopped $name\'s reply.';
+  }
+
+  @override
+  String noticeUserStopped(String name) {
+    return 'The user stopped $name\'s reply.';
+  }
+
+  @override
+  String noticeReplyFailed(String name, String reason) {
+    return '$name could not answer this message: $reason';
+  }
+
+  @override
+  String get noticeNotAllWoken => 'Not everything here was woken.';
+
+  @override
+  String noticeNotWoken(String name, String reason) {
+    return '$name was not woken: $reason';
+  }
+
+  @override
+  String noticeWakeDepth(String limit) {
+    return 'The message chain reached its depth limit ($limit)';
+  }
+
+  @override
+  String noticeWakeFanout(String limit) {
+    return 'The message chain reached its limit of pots woken at once ($limit)';
+  }
+
+  @override
+  String get noticeRootStopped => 'This message chain was stopped';
+
+  @override
+  String get noticePotArchived => 'The pot is archived';
+
+  @override
+  String get noticeSessionRestarted =>
+      'The pot\'s earlier session is gone, so a new one was started. It does not remember what was said before.';
+
+  @override
+  String get noticeBudgetDenied => 'Budget request denied.';
+
+  @override
+  String get noticeBudgetApproved => 'Budget request approved.';
+
+  @override
+  String noticeBudgetApprovedMoney(String amount) {
+    return 'Budget request approved: $amount more this month.';
+  }
+
+  @override
+  String noticeBudgetApprovedTokens(String tokens) {
+    return 'Budget request approved: $tokens more tokens today.';
+  }
+
+  @override
+  String noticeModelDenied(String title, String reason) {
+    return 'Model approval denied for the work “$title”: $reason';
+  }
+
+  @override
+  String noticeEffectDenied(String op, String target, String reason) {
+    return 'Denied $op on $target: $reason';
+  }
+
+  @override
+  String noticeWorkOpened(String title, String workspace) {
+    return 'Opened “$title” in $workspace.';
+  }
+
+  @override
+  String noticeHandover(String count) {
+    return 'Proposes handing over $count items.';
+  }
+
+  @override
+  String noticeAsksModel(String model, String title) {
+    return 'Asks to use $model for “$title”.';
+  }
+
+  @override
+  String noticeAsksMoney(String amount) {
+    return 'Budget request: $amount more this month.';
+  }
+
+  @override
+  String noticeAsksTokens(String tokens) {
+    return 'Budget request: $tokens more tokens today.';
+  }
+
+  @override
+  String noticeReason(String reason) {
+    return 'Reason: $reason';
+  }
+
+  @override
+  String get noticeLoopGuard => 'Loop guard: this message chain was suspended.';
+
+  @override
   String get limitMessagesWait =>
       ' Messages wait meanwhile: raise the limit, choose another model, or take them back.';
 

@@ -12,6 +12,7 @@ import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../platform/network_hint.dart';
 import '../format.dart';
+import '../known_text.dart';
 import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
 import '../list_ui.dart';
@@ -353,9 +354,10 @@ class ChatEntryRow extends ConsumerWidget {
         'user' => l10n.chatAuthorYou,
         _ => list.authorName(last),
       };
+      final line = previewLine(l10n, last.authorKind, last.firstLine);
       preview = entry is GroupChat && author != null
-          ? l10n.chatPreviewBy(author, last.firstLine)
-          : last.firstLine;
+          ? l10n.chatPreviewBy(author, line)
+          : line;
     }
     final (Widget avatar, String role) = switch (entry) {
       PotChat(:final pot) => (

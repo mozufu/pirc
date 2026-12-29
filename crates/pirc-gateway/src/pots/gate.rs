@@ -992,7 +992,12 @@ pub fn answer(
     // session alone ([`super::tool_gate::tell_work`]): no pot is woken.
     if let Some(pot_id) = approval.pot_id.as_deref() {
         if let Some(reason) = &approval.deny_reason {
-            threads::post_system(
+            let notice = threads::Card::notice(
+                "effect_denied",
+                Some(pot_id),
+                json!({ "op": approval.op, "target": approval.target, "reason": reason }),
+            );
+            threads::post_notice(
                 &tx,
                 owner,
                 pot_id,
@@ -1002,6 +1007,7 @@ pub fn answer(
                     quoted(&approval.target),
                     quoted(reason)
                 ),
+                notice,
             )?;
         }
         if let Some(root_id) = &approval.causal_root {

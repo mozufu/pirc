@@ -11942,6 +11942,144 @@ abstract class AppLocalizations {
   /// **'No price is known for this model, so the money limit cannot count it. A daily limit of {tokens} tokens was set; change it in this pot\'s settings.'**
   String limitUnpriced(String tokens);
 
+  /// No description provided for @noticeYouStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'You stopped {name}\'s reply.'**
+  String noticeYouStopped(String name);
+
+  /// No description provided for @noticeUserStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'The user stopped {name}\'s reply.'**
+  String noticeUserStopped(String name);
+
+  /// No description provided for @noticeReplyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} could not answer this message: {reason}'**
+  String noticeReplyFailed(String name, String reason);
+
+  /// No description provided for @noticeNotAllWoken.
+  ///
+  /// In en, this message translates to:
+  /// **'Not everything here was woken.'**
+  String get noticeNotAllWoken;
+
+  /// No description provided for @noticeNotWoken.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was not woken: {reason}'**
+  String noticeNotWoken(String name, String reason);
+
+  /// No description provided for @noticeWakeDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'The message chain reached its depth limit ({limit})'**
+  String noticeWakeDepth(String limit);
+
+  /// No description provided for @noticeWakeFanout.
+  ///
+  /// In en, this message translates to:
+  /// **'The message chain reached its limit of pots woken at once ({limit})'**
+  String noticeWakeFanout(String limit);
+
+  /// No description provided for @noticeRootStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'This message chain was stopped'**
+  String get noticeRootStopped;
+
+  /// No description provided for @noticePotArchived.
+  ///
+  /// In en, this message translates to:
+  /// **'The pot is archived'**
+  String get noticePotArchived;
+
+  /// No description provided for @noticeSessionRestarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The pot\'s earlier session is gone, so a new one was started. It does not remember what was said before.'**
+  String get noticeSessionRestarted;
+
+  /// No description provided for @noticeBudgetDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request denied.'**
+  String get noticeBudgetDenied;
+
+  /// No description provided for @noticeBudgetApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request approved.'**
+  String get noticeBudgetApproved;
+
+  /// No description provided for @noticeBudgetApprovedMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request approved: {amount} more this month.'**
+  String noticeBudgetApprovedMoney(String amount);
+
+  /// No description provided for @noticeBudgetApprovedTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request approved: {tokens} more tokens today.'**
+  String noticeBudgetApprovedTokens(String tokens);
+
+  /// No description provided for @noticeModelDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Model approval denied for the work “{title}”: {reason}'**
+  String noticeModelDenied(String title, String reason);
+
+  /// No description provided for @noticeEffectDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Denied {op} on {target}: {reason}'**
+  String noticeEffectDenied(String op, String target, String reason);
+
+  /// No description provided for @noticeWorkOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened “{title}” in {workspace}.'**
+  String noticeWorkOpened(String title, String workspace);
+
+  /// No description provided for @noticeHandover.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposes handing over {count} items.'**
+  String noticeHandover(String count);
+
+  /// No description provided for @noticeAsksModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks to use {model} for “{title}”.'**
+  String noticeAsksModel(String model, String title);
+
+  /// No description provided for @noticeAsksMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request: {amount} more this month.'**
+  String noticeAsksMoney(String amount);
+
+  /// No description provided for @noticeAsksTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request: {tokens} more tokens today.'**
+  String noticeAsksTokens(String tokens);
+
+  /// No description provided for @noticeReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason: {reason}'**
+  String noticeReason(String reason);
+
+  /// No description provided for @noticeLoopGuard.
+  ///
+  /// In en, this message translates to:
+  /// **'Loop guard: this message chain was suspended.'**
+  String get noticeLoopGuard;
+
   /// No description provided for @limitMessagesWait.
   ///
   /// In en, this message translates to:

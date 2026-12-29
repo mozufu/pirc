@@ -6759,6 +6759,107 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String noticeYouStopped(String name) {
+    return '你停止了$name的回覆。';
+  }
+
+  @override
+  String noticeUserStopped(String name) {
+    return '使用者停止了$name的回覆。';
+  }
+
+  @override
+  String noticeReplyFailed(String name, String reason) {
+    return '$name無法回覆這則訊息：$reason';
+  }
+
+  @override
+  String get noticeNotAllWoken => '這裡不是每個 pot 都被喚醒。';
+
+  @override
+  String noticeNotWoken(String name, String reason) {
+    return '$name沒有被喚醒：$reason';
+  }
+
+  @override
+  String noticeWakeDepth(String limit) {
+    return '這串訊息已達深度上限（$limit）';
+  }
+
+  @override
+  String noticeWakeFanout(String limit) {
+    return '這串訊息已達同時喚醒的上限（$limit）';
+  }
+
+  @override
+  String get noticeRootStopped => '這串訊息已被停止';
+
+  @override
+  String get noticePotArchived => '這個 pot 已封存';
+
+  @override
+  String get noticeSessionRestarted => '這個 pot 之前的對話已經不在，已開始新的對話。它不記得之前說過的話。';
+
+  @override
+  String get noticeBudgetDenied => '預算申請已拒絕。';
+
+  @override
+  String get noticeBudgetApproved => '預算申請已核准。';
+
+  @override
+  String noticeBudgetApprovedMoney(String amount) {
+    return '預算申請已核准：本月增加 $amount。';
+  }
+
+  @override
+  String noticeBudgetApprovedTokens(String tokens) {
+    return '預算申請已核准：今天增加 $tokens tokens。';
+  }
+
+  @override
+  String noticeModelDenied(String title, String reason) {
+    return '工作「$title」的模型核准已拒絕，理由：$reason';
+  }
+
+  @override
+  String noticeEffectDenied(String op, String target, String reason) {
+    return '已拒絕對 $target 執行 $op，理由：$reason';
+  }
+
+  @override
+  String noticeWorkOpened(String title, String workspace) {
+    return '在 $workspace 開始了「$title」。';
+  }
+
+  @override
+  String noticeHandover(String count) {
+    return '提議交接 $count 個項目。';
+  }
+
+  @override
+  String noticeAsksModel(String model, String title) {
+    return '想用 $model 做「$title」。';
+  }
+
+  @override
+  String noticeAsksMoney(String amount) {
+    return '預算申請：本月增加 $amount。';
+  }
+
+  @override
+  String noticeAsksTokens(String tokens) {
+    return '預算申請：今天增加 $tokens tokens。';
+  }
+
+  @override
+  String noticeReason(String reason) {
+    return '理由：$reason';
+  }
+
+  @override
+  String get noticeLoopGuard => '迴圈防護：已暫停這串訊息。';
+
+  @override
   String get limitMessagesWait => '訊息會先等著：提高上限、改用其他模型，或收回訊息。';
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -252,9 +254,236 @@ const _messagesWait =
     ' Messages wait meanwhile: raise the limit, choose another model, or '
     'take them back.';
 
-/// A system message for display: the Gateway's sentence about a limit in the
-/// app's words, anything else as sent.
-String systemNotice(AppLocalizations l10n, String text) {
+/// The codes of the Gateway's notices ([NoticeCard]).
+const noticeCodes = [
+  'reply_stopped',
+  'reply_failed',
+  'pots_not_woken',
+  'session_restarted',
+  'budget_request_denied',
+  'budget_request_approved',
+  'model_approval_denied',
+  'effect_denied',
+];
+
+/// A notice's code and values in the app's words; null for a code this app
+/// does not know. [readOnly] is a pot's point of view, where "you" is the
+/// user. [name] is the pot's present name, when it is known.
+String? noticeText(
+  AppLocalizations l10n,
+  String code,
+  Map<String, Object?> values, {
+  bool readOnly = false,
+  String? name,
+}) {
+  String value(String key) => '${values[key] ?? ''}';
+  final pot = name ?? value('name');
+  switch (code) {
+    case 'reply_stopped':
+      return readOnly
+          ? l10n.noticeUserStopped(pot)
+          : l10n.noticeYouStopped(pot);
+    case 'reply_failed':
+      return l10n.noticeReplyFailed(pot, _reason(l10n, value('reason')));
+    case 'pots_not_woken':
+      return [
+        l10n.noticeNotAllWoken,
+        for (final entry in values['pots'] as List? ?? const [])
+          if (entry is Map)
+            l10n.noticeNotWoken(
+              '${entry['name']}',
+              _wakeRefusal(l10n, '${entry['code']}', '${entry['reason']}'),
+            ),
+      ].join('\n');
+    case 'session_restarted':
+      return l10n.noticeSessionRestarted;
+    case 'budget_request_denied':
+      return l10n.noticeBudgetDenied;
+    case 'budget_request_approved':
+      final micros = values['amountMicros'];
+      final tokens = values['tokens'];
+      if (micros is num) {
+        return l10n.noticeBudgetApprovedMoney(_dollars(micros.toInt()));
+      }
+      if (tokens is num) {
+        return l10n.noticeBudgetApprovedTokens(
+          _tokenCount(l10n, '${tokens.toInt()}'),
+        );
+      }
+      return l10n.noticeBudgetApproved;
+    case 'model_approval_denied':
+      return l10n.noticeModelDenied(value('title'), value('reason'));
+    case 'effect_denied':
+      return l10n.noticeEffectDenied(
+        value('op'),
+        value('target'),
+        value('reason'),
+      );
+  }
+  return null;
+}
+
+String _dollars(int micros) => 'US\$${(micros / 1000000).toStringAsFixed(2)}';
+
+/// Why a run failed, for display: a limit's sentence in the app's words,
+/// anything else as sent.
+String _reason(AppLocalizations l10n, String reason) =>
+    _limitNotice(l10n, reason);
+
+/// Why a pot was not woken.
+String _wakeRefusal(AppLocalizations l10n, String code, String reason) {
+  final number = RegExp(r'\((\d+)\)').firstMatch(reason)?[1] ?? '';
+  return switch (code) {
+    'wake_depth' => l10n.noticeWakeDepth(number),
+    'wake_fanout' => l10n.noticeWakeFanout(number),
+    'root_stopped' => l10n.noticeRootStopped,
+    'pot_archived' => l10n.noticePotArchived,
+    _ => reason,
+  };
+}
+
+/// The wake refusals' sentences, to their codes.
+final _wakeSentences = {
+  'wake_depth': RegExp(r'^The causal root reached its depth limit \(\d+\)$'),
+  'wake_fanout': RegExp(r"fan-out limit \(\d+\)$"),
+  'root_stopped': RegExp(r'^This causal root was stopped'),
+  'pot_archived': RegExp(r'^The pot is archived$'),
+};
+
+/// A value the Gateway quoted as a JSON string, as it was.
+String _unquoted(String text) {
+  try {
+    final value = jsonDecode(text);
+    return value is String ? value : text;
+  } on FormatException {
+    return text;
+  }
+}
+
+/// A notice's English sentence, as messages stored before [NoticeCard] hold
+/// it (and as a list's preview shows it), in the app's words; null for any
+/// other text.
+String? _storedNotice(AppLocalizations l10n, String text, bool readOnly) {
+  String? say(String code, [Map<String, Object?> values = const {}]) =>
+      noticeText(l10n, code, values, readOnly: readOnly);
+  RegExpMatch? match(String pattern) =>
+      RegExp(pattern, dotAll: true).firstMatch(text);
+
+  var found = match(r"^You stopped (.+)'s reply\.$");
+  if (found != null) return say('reply_stopped', {'name': found[1]});
+  found = match(r'^(.+?) could not answer this message: (.*)$');
+  if (found != null) {
+    return say('reply_failed', {'name': found[1], 'reason': found[2]});
+  }
+  // A list shows the first line alone.
+  const notWoken = 'Not everything here was woken.';
+  if (text == notWoken) return l10n.noticeNotAllWoken;
+  if (text.startsWith('$notWoken\n\n')) {
+    final pots = [
+      for (final line in text.substring(notWoken.length + 2).split('\n'))
+        if (RegExp(r'^(.+?) was not woken: (.*)$').firstMatch(line)
+            case final match?)
+          {
+            'name': match[1],
+            'reason': match[2],
+            'code': _wakeSentences.entries
+                .where((entry) => entry.value.hasMatch(match[2]!))
+                .firstOrNull
+                ?.key,
+          },
+    ];
+    return say('pots_not_woken', {'pots': pots});
+  }
+  if (text.startsWith("The pot's earlier session is gone, ")) {
+    return say('session_restarted');
+  }
+  if (text == 'Budget request denied.') return say('budget_request_denied');
+  found = match(
+    r'^Budget request approved: (?:(\d+) more micro-dollars this month|'
+    r'(\d+) more tokens today|no increase)\.$',
+  );
+  if (found != null) {
+    return say('budget_request_approved', {
+      'amountMicros': int.tryParse(found[1] ?? ''),
+      'tokens': int.tryParse(found[2] ?? ''),
+    });
+  }
+  found = match(
+    r'^Model approval denied for the work titled (".*"), reason (".*")$',
+  );
+  if (found != null) {
+    return say('model_approval_denied', {
+      'title': _unquoted(found[1]!),
+      'reason': _unquoted(found[2]!),
+    });
+  }
+  found = match(r'^Denied (\S+) toward the target (".*"), reason (".*")$');
+  if (found != null) {
+    return say('effect_denied', {
+      'op': found[1],
+      'target': _unquoted(found[2]!),
+      'reason': _unquoted(found[3]!),
+    });
+  }
+  return _cardLine(l10n, text);
+}
+
+/// A thread's newest line as a list previews it: a Gateway notice or question
+/// card in the app's words, anyone else's as written.
+String previewLine(
+  AppLocalizations l10n,
+  String authorKind,
+  String line, {
+  bool readOnly = false,
+}) => authorKind == 'system'
+    ? questionTitle(l10n, systemNotice(l10n, line, readOnly: readOnly))
+    : line;
+
+/// The line the Gateway writes with a card, which a list previews and a work
+/// card shows above itself.
+String? _cardLine(AppLocalizations l10n, String text) {
+  RegExpMatch? match(String pattern) =>
+      RegExp(pattern, dotAll: true).firstMatch(text);
+  var found = match(r'^Opened "(.*)" in (.+)\.$');
+  if (found != null) return l10n.noticeWorkOpened(found[1]!, found[2]!);
+  found = match(r'^Proposes handing over (\d+) items\.$');
+  if (found != null) return l10n.noticeHandover(found[1]!);
+  found = match(r'^Asks to use (.+?) for "(.*)"\.(?:\n\nReason: (.*))?$');
+  if (found != null) {
+    return _withReason(
+      l10n,
+      l10n.noticeAsksModel(found[1]!, found[2]!),
+      found[3],
+    );
+  }
+  found = match(
+    r'^Budget request: (?:(\d+) more micro-dollars this month|'
+    r'(\d+) more tokens today)\.(?:\n\nReason: (.*))?$',
+  );
+  if (found != null) {
+    final line = found[1] != null
+        ? l10n.noticeAsksMoney(_dollars(int.parse(found[1]!)))
+        : l10n.noticeAsksTokens(_tokenCount(l10n, found[2]!));
+    return _withReason(l10n, line, found[3]);
+  }
+  if (text.startsWith('Loop guard: I suspended this causal root')) {
+    return l10n.noticeLoopGuard;
+  }
+  return null;
+}
+
+String _withReason(AppLocalizations l10n, String line, String? reason) =>
+    reason == null ? line : '$line\n${l10n.noticeReason(reason)}';
+
+/// A system message for display: the Gateway's sentences in the app's words,
+/// anything else as sent. [readOnly] as for [noticeText].
+String systemNotice(
+  AppLocalizations l10n,
+  String text, {
+  bool readOnly = false,
+}) {
+  final stored = _storedNotice(l10n, text, readOnly);
+  if (stored != null) return stored;
   final near = _nearlySentence.firstMatch(text);
   if (near != null) {
     final left = near[2]!;
