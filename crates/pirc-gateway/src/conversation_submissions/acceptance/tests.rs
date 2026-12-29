@@ -856,6 +856,43 @@ async fn device_revoked_during_allocation_cannot_send_attachment_bytes() {
     );
 }
 #[test]
+fn cancellation_can_win_while_acceptance_verifies_a_file() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let (app, _dir) = disk_app();
+    model(&app);
+    register(&app);
+    prepared(&app, true);
+    attachments::stage(&app, "alice", "draft-1", "file-1", b"test").unwrap();
+    let t = target(&app.db.lock(), "alice", "draft-1").unwrap();
+    let (start, started) = channel();
+    let (release, released) = channel();
+    let (send, recv) = channel();
+    attachments::slow_disk::HOLD.lock().unwrap().push((
+        app.config.state_dir.join("submission-staging"),
+        start,
+        released,
+    ));
+    std::thread::scope(|scope| {
+        let accept = scope.spawn(|| commit_acceptance(&app, &identity(), "draft-1", &t));
+        started.recv_timeout(Duration::from_secs(10)).unwrap();
+        scope.spawn(|| {
+            send.send(cancel(&app.db.lock(), "alice", "draft-1"))
+                .unwrap();
+        });
+        let result = recv.recv_timeout(Duration::from_secs(3));
+        release.send(()).unwrap();
+        assert_eq!(
+            result.expect("cancel during verification").unwrap().state,
+            Phase::Cancelled
+        );
+        assert!(accept.join().unwrap().is_err());
+    });
+    assert_eq!(count(&app.db.lock(), "sessions"), 0);
+}
+
+#[test]
 fn expiry_and_acceptance_serialize_without_expiring_accepted_files() {
     for _ in 0..4 {
         let (first, _dir) = disk_app();

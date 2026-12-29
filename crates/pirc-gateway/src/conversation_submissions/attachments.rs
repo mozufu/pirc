@@ -1,6 +1,7 @@
 //! Immutable, bounded private files with durable receipts and cleanup jobs.
-//! Filesystem work runs on blocking workers. SQLite serializes it against
-//! cancellation, including other Gateway processes using the same state.
+//! Filesystem work runs on blocking workers. A shared directory lock lets
+//! uploads run together but excludes cleanup across Gateway processes.
+//! Cancellation always proceeds; publishing a receipt rechecks it in SQLite.
 use std::{
     collections::HashSet,
     fs::{self, DirBuilder, File, OpenOptions},
@@ -80,6 +81,8 @@ pub(super) fn directory(app: &AppState, session: &str, create: bool) -> ApiResul
     Ok(private_directory(&dir, create)?.then_some(dir))
 }
 pub(super) fn read_verified(path: &FsPath, attachment: &Attachment) -> ApiResult<Vec<u8>> {
+    #[cfg(test)]
+    slow_disk::pass(path);
     let file = pirc_config::private_files::open_private_regular(path).map_err(|_| unavailable())?;
     let metadata = file.metadata().map_err(|_| unavailable())?;
     if !metadata.is_file()
@@ -104,17 +107,17 @@ impl Drop for PartialFile {
         let _ = fs::remove_file(&self.0);
     }
 }
-/// Test seam: holds the next write under a registered directory, as a slow
+/// Test seam: holds the next file operation under a registered directory, as a slow
 /// disk would.
 #[cfg(test)]
-mod slow_disk {
+pub(super) mod slow_disk {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender};
 
     /// The directory, what says its write started, and what lets it go on.
     type Held = (PathBuf, Sender<()>, Receiver<()>);
-    pub(super) static HOLD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+    pub(crate) static HOLD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 
     pub(super) fn pass(dir: &Path) {
         let held = {
@@ -227,6 +230,8 @@ pub(super) fn stage(
     bytes: &[u8],
 ) -> ApiResult<Preparation> {
     let digest = sha256_hex(bytes);
+    let staging = File::open(&app.config.state_dir).map_err(|_| unavailable())?;
+    staging.lock_shared().map_err(|_| unavailable())?;
     let (session, item) = {
         let mut db = app.db.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -249,10 +254,9 @@ pub(super) fn stage(
         let part = write_part(&dir, &item, bytes)?;
         Ok::<_, ApiError>((dir, part))
     })();
-    let mut db = app.db.lock();
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Cancellation/deletion can win while the bytes are written.
-    if let Err(error) = pending(&tx, owner, operation, attachment) {
+    let checked = pending(&app.db.lock(), owner, operation, attachment);
+    if let Err(error) = checked {
         // Take back what this upload made; a directory with anything else in
         // it stays for the cleanup job.
         if let Ok((dir, part)) = written {
@@ -265,6 +269,11 @@ pub(super) fn stage(
         Some(part) => publish(&dir, &item, part),
         None => Ok(()),
     });
+    let mut db = app.db.lock();
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // If cancelled during publication, its durable cleanup job owns the
+    // complete file. Cleanup cannot have run past this upload.
+    pending(&tx, owner, operation, attachment)?;
     if let Err(error) = published {
         // A known failed validation must not leave an old ready receipt.
         tx.execute("DELETE FROM conversation_submission_attachments WHERE owner_user=?1 AND operation_id=?2 AND attachment_id=?3",params![owner,operation,attachment])?;
@@ -344,6 +353,8 @@ fn owned_filename(name: &str, ids: &HashSet<String>) -> bool {
         })
 }
 fn clean_directory(app: &AppState, session: &str, ids: &HashSet<String>) -> ApiResult<()> {
+    #[cfg(test)]
+    slow_disk::pass(&root(app));
     let Some(dir) = directory(app, session, false)? else {
         // A prior unlink may have finished before its directory fsync failed.
         // Persist the absence before acknowledging this cleanup job as done.
@@ -384,27 +395,36 @@ fn clean_directory(app: &AppState, session: &str, ids: &HashSet<String>) -> ApiR
 }
 pub(super) fn sweep(app: &AppState, stamp: i64) -> ApiResult<usize> {
     expire(&mut app.db.lock(), stamp)?;
-    let mut db = app.db.lock();
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let jobs=tx.prepare("SELECT session_id,attachment_ids_json FROM conversation_submission_cleanup ORDER BY last_attempt_at,created_at LIMIT 32")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?.collect::<Result<Vec<_>,_>>()?;
+    // Take the lock before selecting jobs so a second sweeper cannot use
+    // a stale page after a draft has been restaged.
+    let staging = File::open(&app.config.state_dir).map_err(|_| unavailable())?;
+    staging.lock().map_err(|_| unavailable())?;
+    let jobs = app
+        .db
+        .lock()
+        .prepare(
+            "SELECT session_id,attachment_ids_json FROM conversation_submission_cleanup
+         ORDER BY last_attempt_at,created_at LIMIT 32",
+        )?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
     let mut done = 0;
     for (session, raw) in jobs {
         let ids: HashSet<String> = serde_json::from_str(&raw).map_err(|_| ApiError::internal())?;
         if clean_directory(app, &session, &ids).is_ok() {
-            tx.execute(
+            app.db.lock().execute(
                 "DELETE FROM conversation_submission_cleanup WHERE session_id=?1",
                 [session],
             )?;
             done += 1;
         } else {
             // Failed paths must not starve later jobs behind one fixed page.
-            tx.execute(
+            app.db.lock().execute(
                 "UPDATE conversation_submission_cleanup SET last_attempt_at=?2 WHERE session_id=?1",
                 params![session, stamp],
             )?;
         }
     }
-    tx.commit()?;
     Ok(done)
 }
 /// Startup and periodic retry cover deletion through other feature routes and

@@ -210,7 +210,7 @@ fn file(app: &AppState, row: &Preparation, item: &Attachment) -> ApiResult<Vec<u
     validate_content(item, &bytes)?;
     Ok(bytes)
 }
-fn ready_files(app: &AppState, db: &Connection, owner: &str, row: &Preparation) -> ApiResult<()> {
+fn require_receipts(db: &Connection, owner: &str, row: &Preparation) -> ApiResult<()> {
     let spec = row.submission.as_ref().ok_or_else(pending_error)?;
     if row.cleanup_pending {
         return Err(ApiError::new(
@@ -228,7 +228,6 @@ fn ready_files(app: &AppState, db: &Connection, owner: &str, row: &Preparation) 
                 "Stage every attachment before accepting this message",
             ));
         }
-        file(app, row, item)?;
     }
     Ok(())
 }
@@ -340,6 +339,27 @@ fn commit_acceptance(
     expected: &Target,
 ) -> ApiResult<Preparation> {
     let owner = identity.user.as_str();
+    // The manifest is immutable. Verify its bytes outside SQLite, then
+    // recheck the binding, caller and receipts atomically with acceptance.
+    let draft = {
+        let db = app.db.lock();
+        let row = lookup(&db, owner, op)?;
+        if row.accepted {
+            return Ok(row);
+        }
+        require_caller(app, &db, identity)?;
+        require_current(app, &db, owner, &row, expected)?;
+        require_receipts(&db, owner, &row)?;
+        row
+    };
+    for item in &draft
+        .submission
+        .as_ref()
+        .ok_or_else(pending_error)?
+        .attachments
+    {
+        file(app, &draft, item)?;
+    }
     let mut db = app.db.lock();
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let row = lookup(&tx, owner, op)?;
@@ -356,7 +376,7 @@ fn commit_acceptance(
         return Err(pending_error());
     }
     require_current(app, &tx, owner, &row, &current)?;
-    ready_files(app, &tx, owner, &row)?;
+    require_receipts(&tx, owner, &row)?;
     if row
         .attachments_expires_at
         .is_some_and(|deadline| deadline <= now_ms())
@@ -367,7 +387,6 @@ fn commit_acceptance(
             "The unaccepted staging expired; restage the original files",
         ));
     }
-    require_current(app, &tx, owner, &row, &current)?;
     let spec = row.submission.as_ref().ok_or_else(pending_error)?;
     let (model, thinking) = choices(app, &tx, spec)?;
     let stamp = now_ms();
@@ -558,15 +577,20 @@ pub(super) async fn advance(
         let item = item.clone();
         let read_item = item.clone();
         let bytes = tokio::task::spawn_blocking(move || {
-            let db = app_for_read.db.lock();
-            let row = lookup(&db, &owner, &op)?;
-            if !row.accepted || !matches!(row.state, Phase::Accepted | Phase::Ready) {
-                return Err(pending_error());
-            }
-            db.require_session_available(&row.session_id)?;
-            require_caller(&app_for_read, &db, &caller)?;
-            require_current(&app_for_read, &db, &owner, &row, &read_target)?;
-            file(&app_for_read, &row, &read_item)
+            let current = || {
+                let db = app_for_read.db.lock();
+                let row = lookup(&db, &owner, &op)?;
+                if !row.accepted || !matches!(row.state, Phase::Accepted | Phase::Ready) {
+                    return Err(pending_error());
+                }
+                db.require_session_available(&row.session_id)?;
+                require_caller(&app_for_read, &db, &caller)?;
+                require_current(&app_for_read, &db, &owner, &row, &read_target)?;
+                Ok(row)
+            };
+            let bytes = file(&app_for_read, &current()?, &read_item)?;
+            current()?;
+            Ok::<_, ApiError>(bytes)
         })
         .await
         .map_err(|_| ApiError::internal())??;

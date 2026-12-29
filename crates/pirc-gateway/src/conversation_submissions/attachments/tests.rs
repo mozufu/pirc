@@ -436,6 +436,37 @@ fn staging_refuses_symlinked_files_and_does_not_modify_their_target() {
     );
 }
 
+#[test]
+fn slow_cleanup_allows_unrelated_database_writes() {
+    use std::sync::mpsc::channel;
+
+    let (app, _dir) = disk_app();
+    prepared(&app);
+    stage(&app, "alice", "draft-1", "file-1", b"test").unwrap();
+    cancel(&app.db.lock(), "alice", "draft-1").unwrap();
+    let (start, started) = channel();
+    let (release, released) = channel();
+    slow_disk::HOLD
+        .lock()
+        .unwrap()
+        .push((root(&app), start, released));
+    let (send, recv) = channel();
+    std::thread::scope(|scope| {
+        let cleanup = scope.spawn(|| sweep(&app, now_ms()).unwrap());
+        started.recv_timeout(Duration::from_secs(10)).unwrap();
+        scope.spawn(|| {
+            let mut other = input();
+            other.operation_id = "other".into();
+            reserve(&mut app.db.lock(), "alice", &other).unwrap();
+            send.send(()).unwrap();
+        });
+        let result = recv.recv_timeout(Duration::from_secs(3));
+        release.send(()).unwrap();
+        assert_eq!(cleanup.join().unwrap(), 1);
+        result.expect("an unrelated draft can be reserved during cleanup");
+    });
+}
+
 /// Writing to a slow disk holds up neither the database nor its readers, and
 /// an upload cancelled meanwhile leaves nothing behind.
 #[test]
