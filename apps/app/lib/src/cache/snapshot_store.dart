@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -218,6 +219,16 @@ class SnapshotStore {
   Future<void>? _opened;
   bool _closed = false;
 
+  /// The latest time of use given out. A file keeps whole seconds only, so
+  /// each use takes the next free second: what was used within one second is
+  /// still in order after a restart.
+  int _lastUse = 0;
+
+  int _nextUse() => _lastUse = math.max(
+    _clock().millisecondsSinceEpoch ~/ 1000 * 1000,
+    _lastUse + 1000,
+  );
+
   String get _marker => '$snapshotFormat|$appVersion';
 
   /// Runs [action] after everything asked before it, and after the store is
@@ -250,6 +261,9 @@ class SnapshotStore {
       ..addEntries([
         for (final info in await _backend.list()) MapEntry(info.id, info),
       ]);
+    for (final info in _index.values) {
+      _lastUse = math.max(_lastUse, info.usedAt);
+    }
   }
 
   /// Waits until everything asked so far is done.
@@ -291,40 +305,40 @@ class SnapshotStore {
 
   /// The entry [key] of [scope], or null when there is none (or it cannot be
   /// read). Counts as a use.
-  Future<Snapshot?> read(SnapshotScope scope, String key) =>
-      _run<Snapshot>(() async {
-        final id = _id(scope, key);
-        if (!_index.containsKey(id)) return null;
-        final bytes = await _backend.read(id);
-        if (bytes == null) {
-          _index.remove(id);
-          return null;
-        }
-        final Object? record;
-        try {
-          record = bytes.length > _decodeApartFrom && !kIsWeb
-              ? await compute(_decode, bytes)
-              : _decode(bytes);
-        } on FormatException {
-          _index.remove(id);
-          await _backend.delete([id]);
-          return null;
-        }
-        if (record is! Map || record['k'] != key || record['t'] is! int) {
-          _index.remove(id);
-          await _backend.delete([id]);
-          return null;
-        }
-        final now = _clock().millisecondsSinceEpoch;
-        final info = _index[id]!;
-        _index[id] = SnapshotInfo(id: id, bytes: info.bytes, usedAt: now);
-        _read.add(id);
-        return Snapshot(
-          key: key,
-          savedAt: DateTime.fromMillisecondsSinceEpoch(record['t'] as int),
-          data: record['d'],
-        );
-      });
+  Future<Snapshot?> read(SnapshotScope scope, String key) => _run<Snapshot>(
+    () async {
+      final id = _id(scope, key);
+      if (!_index.containsKey(id)) return null;
+      final bytes = await _backend.read(id);
+      if (bytes == null) {
+        _index.remove(id);
+        return null;
+      }
+      final Object? record;
+      try {
+        record = bytes.length > _decodeApartFrom && !kIsWeb
+            ? await compute(_decode, bytes)
+            : _decode(bytes);
+      } on FormatException {
+        _index.remove(id);
+        await _backend.delete([id]);
+        return null;
+      }
+      if (record is! Map || record['k'] != key || record['t'] is! int) {
+        _index.remove(id);
+        await _backend.delete([id]);
+        return null;
+      }
+      final info = _index[id]!;
+      _index[id] = SnapshotInfo(id: id, bytes: info.bytes, usedAt: _nextUse());
+      _read.add(id);
+      return Snapshot(
+        key: key,
+        savedAt: DateTime.fromMillisecondsSinceEpoch(record['t'] as int),
+        data: record['d'],
+      );
+    },
+  );
 
   /// Saves [data] (JSON) as [key] of [scope]. With [keep], only the [keep]
   /// most recently used entries of [key]'s group (`thread:` for
@@ -349,8 +363,9 @@ class SnapshotStore {
     }
     final id = _id(scope, key);
     await _keepUses();
-    await _backend.write(id, bytes, usedAt: now);
-    _index[id] = SnapshotInfo(id: id, bytes: bytes.length, usedAt: now);
+    final used = _nextUse();
+    await _backend.write(id, bytes, usedAt: used);
+    _index[id] = SnapshotInfo(id: id, bytes: bytes.length, usedAt: used);
     if (keep != null) await _limitGroup(scope, key, keep, except: id);
     await _evict(except: id);
   });

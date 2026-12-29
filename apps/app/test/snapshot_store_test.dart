@@ -310,6 +310,27 @@ void main() {
       expect(await second.read(_ana, 'a'), isNotNull);
     });
 
+    test('uses within one second keep their order over a restart', () async {
+      final second = DateTime(2026, 1, 1, 12);
+      SnapshotStore store() => SnapshotStore(
+        FileSnapshotBackend(Directory(p.join(dir.path, 'snapshots'))),
+        maxBytes: 800,
+        clock: () => second,
+      );
+      final first = store();
+      // Written, then used again, in an order their names do not give.
+      await first.write(_ana, 'b', _blob(200));
+      await first.write(_ana, 'c', _blob(200));
+      await first.write(_ana, 'a', _blob(200));
+      await first.read(_ana, 'b');
+      await first.flush();
+      final again = store();
+      await again.write(_ana, 'd', _blob(200));
+      await again.write(_ana, 'e', _blob(200));
+      expect(await again.read(_ana, 'c'), isNull);
+      expect(await again.read(_ana, 'b'), isNotNull);
+    });
+
     test('an app update empties the folder', () async {
       await open().write(_ana, 'threads', {'v': 1});
       final updated = open(appVersion: '2');
