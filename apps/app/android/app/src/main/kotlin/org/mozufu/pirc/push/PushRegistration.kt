@@ -500,10 +500,15 @@ class PushRegistration internal constructor(
         return fields
     }
 
-    /** Registration of [instance] failed; ignored for a retired instance. */
-    fun fail(instance: String, reason: String) {
+    /**
+     * Registration of [instance] failed; ignored for a retired instance. A [temporary]
+     * failure changes nothing while the saved address is the newest one: it still
+     * receives pushes.
+     */
+    fun fail(instance: String, reason: String, temporary: Boolean = false) {
         synchronized(lock) {
             if (!snapshot().acceptsCallback(instance)) return
+            if (temporary && prefs.getString(ENDPOINT, null) != null && !prefs.contains(PENDING)) return
             prefs.edit().putString(ERROR, reason).commit()
         }
         changed()

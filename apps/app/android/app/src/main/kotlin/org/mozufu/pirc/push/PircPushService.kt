@@ -40,10 +40,17 @@ class PircPushService : PushService() {
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) =
-        PushRegistration.get(applicationContext).fail(instance, reason.toString())
+        PushRegistration.get(applicationContext).fail(instance, reason.toString(), reason.isTemporary)
 
     override fun onUnregistered(instance: String) = PushRegistration.get(applicationContext).onUnregistered(instance)
 }
+
+/**
+ * The reasons the connector says a later registration can get past. The others need the
+ * user or are a refusal.
+ */
+internal val FailedReason.isTemporary: Boolean
+    get() = this == FailedReason.NETWORK || this == FailedReason.INTERNAL_ERROR
 
 /**
  * Reads the compact state and shows, updates or removes the notification, off the main

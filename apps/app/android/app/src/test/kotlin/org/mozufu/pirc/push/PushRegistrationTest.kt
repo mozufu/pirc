@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import org.mozufu.pirc.background.BackgroundConfig
 import org.mozufu.pirc.call
 import org.mozufu.pirc.direct
+import org.unifiedpush.android.connector.FailedReason
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
@@ -417,6 +418,27 @@ class PushRegistrationTest {
         registration.check()
         registration.onEndpoint(instance, "https://push.example/e1", p256dh, auth)
         assertEquals("on", registration.status().state)
+    }
+
+    @Test fun aTemporaryFailureLeavesAWorkingRegistrationOn() {
+        val instance = connect("https://push.example/e1")
+        for (reason in listOf(FailedReason.NETWORK, FailedReason.INTERNAL_ERROR)) {
+            registration.fail(instance, reason.toString(), reason.isTemporary)
+            assertEquals("on", registration.status().state)
+        }
+        // With no address saved yet, it says why.
+        registration.enable("io.heckel.ntfy")
+        registration.fail(lastInstance(), "NETWORK", FailedReason.NETWORK.isTemporary)
+        assertEquals("failed", registration.status().state)
+    }
+
+    @Test fun aRefusedOrGoneRegistrationSaysFailed() {
+        val instance = connect("https://push.example/e1")
+        for (reason in listOf(FailedReason.ACTION_REQUIRED, FailedReason.VAPID_REQUIRED)) {
+            registration.fail(instance, reason.toString(), reason.isTemporary)
+            assertEquals("failed", registration.status().state)
+            assertEquals(reason.toString(), registration.status().error)
+        }
     }
 
     @Test fun aWaitingAddressIsDroppedWithThePairing() {
