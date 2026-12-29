@@ -909,7 +909,11 @@ class WebPushController extends Notifier<WebPushState> {
       // First what is still to remove, which may hold the settings to keep.
       await _retryRemovals();
       if (replaces && old != null) {
-        await _remember(account, _targetIn(await api.status(), old));
+        try {
+          await _remember(account, _targetIn(await api.status(), old));
+        } on PircException {
+          // The new entry starts with the default settings.
+        }
       }
       if (stale()) return null;
       final target = await _register(api, account, held);

@@ -235,6 +235,21 @@ void main() {
     });
   }
 
+  appTest('turning on does not depend on reading the old settings', (
+    tester,
+  ) async {
+    final server = withSettings();
+    // The browser dropped its subscription and the list cannot be read.
+    final browser = _browser();
+    await _open(tester, server, browser, saved: subscribed());
+    server.refuseList = apiError(500, 'internal');
+    browser.endpoint = 'https://push.example.test/second';
+    await tester.tap(find.byKey(_switch));
+    await tester.pumpAndSettle();
+    expect(browser.current, isNotNull);
+    expect(server.posts, hasLength(1));
+  });
+
   appTest('a new Gateway key keeps the settings', (tester) async {
     final server = withSettings()..publicKey = 'BNew';
     final browser = _browser(held());
