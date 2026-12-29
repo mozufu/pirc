@@ -543,10 +543,17 @@ impl Participant {
             return Ok(false);
         }
         let catching = catch_up.is_some();
-        // A plan this host has handled (and failed or dropped) is not
-        // started again under the same ID.
-        if !catching && journal.find(&offered.id)?.is_some() {
-            return Ok(false);
+        // A plan this host has handled (and failed) is not started again
+        // under the same ID. One it only dropped, before any backup, is:
+        // the coordinator asks again once the owner approves it anew.
+        if !catching && let Some(handled) = journal.find(&offered.id)? {
+            let dropped = matches!(handled.state, State::Aborted | State::Expired)
+                && !handled.backed_up
+                && !handled.note.starts_with(FAILED);
+            if !dropped {
+                return Ok(false);
+            }
+            journal.forget(&offered.id)?;
         }
         let id = if catching {
             new_id()?

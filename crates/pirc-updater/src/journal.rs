@@ -241,6 +241,14 @@ impl Journal {
         }
     }
 
+    /// Takes a plan out of the journal, keeping its file as
+    /// `<plan file>.dropped`, so that it can begin again.
+    pub fn forget(&self, id: &str) -> Result<(), String> {
+        let path = self.dir.join(format!("{id}.jsonl"));
+        fs::rename(&path, path.with_extension("jsonl.dropped"))
+            .map_err(|error| format!("cannot set {} aside: {error}", path.display()))
+    }
+
     /// The plan with this ID, if it is in the journal.
     pub fn find(&self, id: &str) -> Result<Option<Entry>, String> {
         if !id.starts_with("upd_") || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {

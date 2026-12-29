@@ -1004,3 +1004,34 @@ fn only_a_node_host_takes_part() {
     let participant = host.participant();
     assert!(participant.open().err().unwrap().contains("takes no part"));
 }
+
+/// A plan the host dropped when it expired is prepared again once it is
+/// approved anew.
+#[test]
+fn a_dropped_plan_is_prepared_again() {
+    let host = host();
+    let roster = Arc::new(Roster::new(host.coordinator.clone(), quick()));
+    let plan_id = id(1);
+    walk(
+        &host.coordinator,
+        plan(&plan_id, "0.11.0", "0.11.1"),
+        State::Consented,
+        now(),
+    );
+    let mut participant = host.participant();
+    let (registered, down) = (Cell::new(false), Cell::new(false));
+    let mut line = Direct {
+        roster: &roster,
+        registered: &registered,
+        down: &down,
+        count: 0,
+    };
+    let ready = || host.last().is_some_and(|entry| entry.state == State::Ready);
+    rounds(&mut participant, &mut line, ready);
+    let native = participant.open().unwrap();
+    let mut own = native.journal().unwrap().active().unwrap().unwrap();
+    own.record(State::Aborted, "dropped: this host takes no part")
+        .unwrap();
+    drop(native);
+    rounds(&mut participant, &mut line, ready);
+}
