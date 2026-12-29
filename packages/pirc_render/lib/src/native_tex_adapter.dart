@@ -128,9 +128,7 @@ class NativeResolvedMath {
 
 bool _holdsTemporaryNode(GreenNode node) =>
     node is TemporaryNode ||
-    node.children.any(
-      (child) => child != null && _holdsTemporaryNode(child),
-    );
+    node.children.any((child) => child != null && _holdsTemporaryNode(child));
 
 /// Parses TeX and resolves mathchoice branches using the options from this
 /// widget's final build context. Keeping this as a widget is important for

@@ -70,9 +70,7 @@ void main() {
   ) async {
     final few = await _measured(() => open(tester, '\ta'));
     await tester.pumpWidget(const SizedBox());
-    final many = await _measured(
-      () => open(tester, '${'\t' * 20}a'),
-    );
+    final many = await _measured(() => open(tester, '${'\t' * 20}a'));
     expect(many, few);
   });
 }
