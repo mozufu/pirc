@@ -158,12 +158,15 @@ Done, each with its test:
 Not met:
 
 - 6. Slices are now registered together, at most once a second. The "done when" is not
-     met: the performance script still shows tasks far over 50 ms while typing new characters
-     and while the language switches. Those fetch the engine's own fallback fonts, which the
-     app does not register and cannot batch. The interface's family choice does not limit
-     which fallback families the engine fetches. Whether to accept this, or to look for a way
-     to steer the engine, is open.
+     met. `web-perf.mjs --target desktop`, one pass, on a busy machine, longest task in the
+     Chinese interface: typing new characters 219 ms, reply stream 53 ms; in the English
+     interface: Work scroll 71 ms, Work typing 59 ms, typing new characters 51 ms, language
+     switch 414 ms. There is no run of the old build on this target, so no gain is claimed.
+     The traces were not attributed task by task; new characters fetch the engine's own
+     fallback fonts, which the app does not register and cannot batch, and the interface's
+     family choice does not limit which families the engine fetches. Whether to accept this,
+     or to look for a way to steer the engine, is open.
 
 Not checked in a browser (unit or widget tests only): Chinese text drawn after an offline
 reload, a reload during a deployment, an old tab beside a new version's store, and Reload
-changing a second tab. `nix build` and the desktop `web-perf.mjs` target were not run.
+changing a second tab. `nix build` was not run.
