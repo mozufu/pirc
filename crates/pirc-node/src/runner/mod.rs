@@ -893,10 +893,13 @@ impl RunnerManager {
         // control lease (plans/roadmap.md M4 step 13); the Gateway has already
         // checked who is asking. Everything else, a stop of a transition
         // included, needs the lease.
-        if !matches!(payload, CommandPayload::Stop) {
-            node.db
-                .lock()
-                .validate_lease(session_id, lease.0, lease.1)?;
+        if !matches!(payload, CommandPayload::Stop)
+            && let Err(error) = {
+                let db = node.db.lock();
+                db.validate_lease(session_id, lease.0, lease.1)
+            }
+        {
+            return not_sent(&node, command_id, false, error);
         }
         if initial.is_some() {
             crate::session_creation::admission::require_sendable(
@@ -961,37 +964,44 @@ impl RunnerManager {
                 .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Superseded)
                 .await;
         }
-        let runner = match payload {
-            CommandPayload::EditMessage { entry_id, message } => self
-                .change_branch(&node, runner, entry_id, Some(message), lease, command_id)
-                .await
-                .inspect_err(|error| {
-                    let _ = node.db.lock().update_command(
+        let mut changed = false;
+        let branch = match payload {
+            CommandPayload::EditMessage { entry_id, message } => Some((entry_id, Some(message))),
+            CommandPayload::SwitchBranch { entry_id } => Some((entry_id, None)),
+            _ => None,
+        };
+        let runner = match branch {
+            Some((entry_id, message)) => {
+                if let Err(error) = self
+                    .change_branch(
+                        &node,
+                        runner,
+                        entry_id,
+                        message.map(String::as_str),
+                        lease,
                         command_id,
-                        CommandStatus::Rejected,
-                        None,
-                        Some(&error.message),
-                    );
-                })?,
-            CommandPayload::SwitchBranch { entry_id } => self
-                .change_branch(&node, runner, entry_id, None, lease, command_id)
-                .await
-                .inspect_err(|error| {
-                    let _ = node.db.lock().update_command(
-                        command_id,
-                        CommandStatus::Rejected,
-                        None,
-                        Some(&error.message),
-                    );
-                })?,
-            _ => runner,
+                    )
+                    .await
+                {
+                    return not_sent(&node, command_id, changed, error);
+                }
+                changed = true;
+                match self.ensure(session_id).await {
+                    Ok(runner) => runner,
+                    Err(error) => return not_sent(&node, command_id, changed, error),
+                }
+            }
+            None => runner,
         };
         // The second check, after the runner exists: a plain Stop is exempt for
         // the same reason as the first one above.
-        if !matches!(payload, CommandPayload::Stop) {
-            node.db
-                .lock()
-                .validate_lease(session_id, lease.0, lease.1)?;
+        if !matches!(payload, CommandPayload::Stop)
+            && let Err(error) = {
+                let db = node.db.lock();
+                db.validate_lease(session_id, lease.0, lease.1)
+            }
+        {
+            return not_sent(&node, command_id, changed, error);
         }
         if let Some(settings) = initial {
             crate::session_creation::admission::require_sendable(
@@ -1354,7 +1364,7 @@ impl RunnerManager {
         message: Option<&str>,
         lease: (&str, i64),
         command_id: &str,
-    ) -> ApiResult<Arc<Runner>> {
+    ) -> ApiResult<()> {
         if let Some(program) = runner.external() {
             return Err(program.refuses("cannot be edited or branched"));
         }
@@ -1443,7 +1453,7 @@ impl RunnerManager {
             result.map_err(ApiError::bad_request)?;
         }
         node.branches.forget(dir);
-        self.ensure(&session_id).await
+        Ok(())
     }
 
     /// `deliver`: start the agent if needed; `set_role`, `set_model`,
@@ -1628,6 +1638,31 @@ impl RunnerManager {
 enum Launch {
     Claude(crate::claude_code::Launch),
     Antigravity(crate::antigravity::Launch),
+}
+
+/// Record a command that ends before anything is sent to the agent. A branch
+/// change that already rewrote the history was not refused.
+fn not_sent(
+    node: &Node,
+    command_id: &str,
+    changed: bool,
+    error: ApiError,
+) -> ApiResult<Map<String, Value>> {
+    let (status, message) = if changed {
+        (
+            CommandStatus::OutcomeUnknown,
+            format!(
+                "The history was changed, but the agent did not continue: {}",
+                error.message
+            ),
+        )
+    } else {
+        (CommandStatus::Rejected, error.message.clone())
+    };
+    node.db
+        .lock()
+        .update_command(command_id, status, None, Some(&message))?;
+    if changed { Ok(Map::new()) } else { Err(error) }
 }
 
 fn branch_state_busy(data: &Value) -> bool {

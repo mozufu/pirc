@@ -3027,3 +3027,131 @@ async fn a_stop_hands_waiting_messages_back_and_keeps_none() {
     assert!(not_sent_messages(&f, None).is_empty());
     f.node.close().await;
 }
+
+#[tokio::test]
+async fn a_command_that_lost_control_before_dispatch_is_rejected() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::SetThinking {
+        level: "high".into(),
+    };
+    receive(&f, "late", &payload);
+    f.node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "web", true, 60_000)
+        .unwrap();
+    let error = f
+        .node
+        .runners
+        .dispatch(
+            &f.current,
+            "late",
+            &payload,
+            "alice",
+            ("phone", lease.generation),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "lost_control");
+    assert!(lines.try_recv().is_err());
+    assert_eq!(
+        f.node.db.lock().get_command("late").unwrap().status,
+        CommandStatus::Rejected
+    );
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+/// Another device takes control while the agent restarts on the edited
+/// history, and the restart fails.
+struct TakenOverAtStart(Mutex<Option<(crate::services::Node, String)>>);
+
+impl crate::sandbox::Sandbox for TakenOverAtStart {
+    fn check(&self) -> futures_util::future::BoxFuture<'_, crate::sandbox::SandboxStatus> {
+        Box::pin(async {
+            crate::sandbox::SandboxStatus::Active {
+                description: "test".into(),
+            }
+        })
+    }
+    fn prepare(
+        &self,
+        _: crate::sandbox::PrepareInput,
+    ) -> futures_util::future::BoxFuture<'_, ApiResult<Prepared>> {
+        if let Some((node, session)) = self.0.lock().unwrap().as_ref() {
+            node.db
+                .lock()
+                .acquire_lease(session, "web", true, 60_000)
+                .unwrap();
+        }
+        Box::pin(async { Err(ApiError::runner_unavailable("No agent in this test")) })
+    }
+    fn prepare_readonly(
+        &self,
+        _: crate::sandbox::ReadonlyInput,
+    ) -> futures_util::future::BoxFuture<'_, ApiResult<Prepared>> {
+        Box::pin(async { Err(ApiError::internal()) })
+    }
+}
+
+#[tokio::test]
+async fn an_edit_that_changed_the_history_is_not_reported_as_refused() {
+    use pirc_agent::session_store::{EntryData, SessionStore};
+    let sandbox = Arc::new(TakenOverAtStart(Mutex::new(None)));
+    let f = Fixture::with_sandbox(sandbox.clone()).await;
+    let row = f.node.db.lock().get_session(&f.current).unwrap();
+    let dir = PathBuf::from(&row.private_session_path);
+    let entry = SessionStore::open(dir.clone(), "/w")
+        .unwrap()
+        .append(EntryData::Message(pirc_protocol::Message::User {
+            content: pirc_protocol::UserContent::Text("first".into()),
+            timestamp: 1,
+        }))
+        .unwrap()
+        .id;
+    let (runner, mut lines) = register(&f);
+    *sandbox.0.lock().unwrap() = Some((f.node.clone(), f.current.clone()));
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let payload = CommandPayload::EditMessage {
+        entry_id: entry,
+        message: "revised".into(),
+    };
+    receive(&f, "edit", &payload);
+    let agent = async {
+        for _ in 0..2 {
+            let asked = next(&mut lines).await;
+            let idle = json!({"isStreaming":false,"isCompacting":false,"pendingMessageCount":0});
+            answer(&runner, &asked, json!({"success": true, "data": idle}));
+        }
+        runner.exit(Some(0), None);
+    };
+    let dispatch = f.node.runners.dispatch(
+        &f.current,
+        "edit",
+        &payload,
+        "alice",
+        ("phone", lease.generation),
+    );
+    let (answered, ()) = tokio::join!(dispatch, agent);
+    answered.unwrap();
+    let command = f.node.db.lock().get_command("edit").unwrap();
+    assert_eq!(command.status, CommandStatus::OutcomeUnknown);
+    let error = command.error.unwrap();
+    assert!(error.starts_with("The history was changed"), "{error}");
+    let store = SessionStore::open(dir, "/w").unwrap();
+    assert!(format!("{:?}", store.branch()).contains("revised"));
+    *sandbox.0.lock().unwrap() = None;
+    f.node.close().await;
+}
