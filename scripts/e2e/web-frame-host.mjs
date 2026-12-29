@@ -29,6 +29,14 @@ if (!existsSync(path.join(BUNDLE, 'main.dart.js'))) {
 const results = new Results('frame host');
 const root = makeTempDir('frame-host');
 
+/** Notes that the page ever held a frame: one that is refused at once can come
+ * and go between two looks at the page. */
+const RECORD_FRAME = `new MutationObserver((_, observer) => {
+  if (!document.querySelector('iframe')) return;
+  window.frameWasMade = true;
+  observer.disconnect();
+}).observe(document, { childList: true, subtree: true });`;
+
 async function open(name, doc, options) {
   const app = staticApp(BUNDLE, options);
   const server = createServer(app.handler);
@@ -37,6 +45,8 @@ async function open(name, doc, options) {
     args: ['--window-size=800,600', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   const page = await browser.newPage();
+  await page.send('Page.enable');
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: RECORD_FRAME });
   await page.goto(`http://127.0.0.1:${server.address().port}/?doc=${doc}`, { timeout: 60000 });
   return {
     page,
@@ -128,7 +138,7 @@ try {
     const refused = await open(slug, 'short', { frame });
     try {
       // The frame is made, then taken away when the page refuses or never answers.
-      await until(() => frameOf(refused.page), 'the frame', 60000);
+      await until(() => refused.page.evaluate('window.frameWasMade === true'), 'the frame', 60000);
       const gone = await until(
         async () => (await frameOf(refused.page)) === null,
         'the host to give up',
