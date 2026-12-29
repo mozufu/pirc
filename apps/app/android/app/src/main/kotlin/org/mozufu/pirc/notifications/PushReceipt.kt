@@ -98,6 +98,10 @@ data class NotificationSpec(
     val waitingSession: String? = null,
     /** The push's words for the system language ([KnownText.pushTitle]). */
     val text: PushText? = null,
+    /** Says only that something waits: the renderer's own words, nothing from the push. */
+    val general: Boolean = false,
+    /** Replaces a notification without sounding again. */
+    val onlyAlertOnce: Boolean = false,
 )
 
 sealed interface ReceiptStep {
@@ -147,6 +151,31 @@ class PushReceipt(
         PushKind.Summary -> show(note, OpenTarget.activity)
         PushKind.Test -> show(note, OpenTarget.notificationSettings)
         PushKind.Other -> show(note, OpenTarget.app)
+    }
+
+    /**
+     * What to show while the read of [note] is still out: that something waits, and no
+     * more. Null when nothing is read before showing, or the push only updates what is
+     * on screen.
+     */
+    fun general(note: PushNote): NotificationSpec? {
+        val open = when (val kind = note.kind) {
+            is PushKind.Question -> OpenTarget.question(kind.sessionId, kind.interactionId, kind.epoch)
+            is PushKind.Run -> OpenTarget.run(kind.scheduleId, kind.runId)
+            else -> return null
+        }
+        if (note.expiresAt?.let { it <= now() } == true) return null
+        return NotificationSpec(
+            tag = note.tag,
+            channel = channelOf(note),
+            title = "",
+            body = "",
+            lockScreen = note.lockScreen,
+            silent = note.silent,
+            open = open,
+            timeoutMillis = untilExpiry(note.expiresAt),
+            general = true,
+        )
     }
 
     /** A read that did not say the state: [plain] without buttons, or nothing. */

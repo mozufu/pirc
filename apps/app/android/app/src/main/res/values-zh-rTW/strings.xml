@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notification_app_name">pirc</string>
+    <string name="notification_general_body">有事項在等你。開啟 pirc 查看。</string>
     <string name="channel_needs_you">需要你回應</string>
     <string name="channel_needs_you_description">問題、錯過的排程、模型核准、預算申請與交接</string>
     <string name="channel_done">完成</string>

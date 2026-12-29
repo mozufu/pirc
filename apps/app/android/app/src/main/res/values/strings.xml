@@ -3,6 +3,8 @@
      values-zh-rTW/strings.xml; StringsTest checks that. -->
 <resources>
     <string name="notification_app_name">pirc</string>
+    <!-- Shown when the state could not be read in time: it names nothing. -->
+    <string name="notification_general_body">Something is waiting for you. Open pirc to see it.</string>
     <string name="channel_needs_you">Needs you</string>
     <string name="channel_needs_you_description">Questions, missed runs, model approvals, budget requests and handovers</string>
     <string name="channel_done">Done</string>
