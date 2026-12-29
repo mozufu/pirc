@@ -5,11 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/cache/snapshot_backend_web.dart';
 import 'package:pirc_app/src/cache/snapshot_store.dart';
 
-// Runs in a browser only; the default (VM) run skips it. The package's
-// flutter_test_config.dart needs the VM, so move it aside for the run:
-//   mv test/flutter_test_config.dart /tmp/ftc.dart
-//   flutter test --platform chrome test/snapshot_backend_web_test.dart
-//   mv /tmp/ftc.dart test/flutter_test_config.dart
+// Run with the browser-specific test configuration in this directory:
+// flutter test --platform chrome test/browser/snapshot_backend_web_test.dart
 
 const _ana = SnapshotScope(gateway: 'https://one.test/', account: 'ana');
 const _bob = SnapshotScope(gateway: 'https://one.test/', account: 'bob');

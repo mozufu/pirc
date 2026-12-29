@@ -11,9 +11,8 @@ on:
       - packages/**
       - pubspec.yaml
       - pubspec.lock
-      - docs/design/tokens.json
-      - fixtures/timeline/**
-      - fixtures/push-targets/**
+      - docs/design/**
+      - fixtures/**
       - scripts/package-macos-app.ts
       - scripts/release-target.ts
       - scripts/version.ts
@@ -24,9 +23,8 @@ on:
       - packages/**
       - pubspec.yaml
       - pubspec.lock
-      - docs/design/tokens.json
-      - fixtures/timeline/**
-      - fixtures/push-targets/**
+      - docs/design/**
+      - fixtures/**
       - scripts/package-macos-app.ts
       - scripts/release-target.ts
       - scripts/version.ts
@@ -91,11 +89,13 @@ jobs:
         run: flutter test --no-pub --platform chrome test/public_image_web_test.dart
 
       # What the app's window hears of the frame for agent HTML, in a browser.
-      - name: Web document frame in Chrome
+      - name: Web document frame and IndexedDB snapshots in Chrome
         if: matrix.member == 'apps/app'
         timeout-minutes: 5
         working-directory: ${{ matrix.member }}
-        run: flutter test --no-pub --platform chrome test/browser/web_document_frame_test.dart
+        run: >-
+          flutter test --no-pub --platform chrome
+          test/browser/web_document_frame_test.dart test/browser/snapshot_backend_web_test.dart
 
       # Days counted around a clock change need a zone that has one; the
       # runner's is UTC.
