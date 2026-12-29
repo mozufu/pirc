@@ -3,7 +3,7 @@
 //! installed program; the real one is never run. Linux only, and like the
 //! native checkpoint suite it has no recorded transcript.
 use std::fs;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -14,8 +14,7 @@ use serde_json::{Value, json};
 
 /// The stand-in: the two probes, then one turn for each user message. It
 /// says in its reply what its sandbox let it do.
-const PROGRAM: &str = r#"#!/usr/bin/python3
-import ctypes, json, os, re, subprocess, sys
+const PROGRAM: &str = r#"import ctypes, json, os, re, subprocess, sys
 
 CLAUDE = os.path.join(os.environ["HOME"], ".claude")
 CREDENTIALS = os.path.join(CLAUDE, ".credentials.json")
@@ -178,13 +177,20 @@ for line in sys.stdin:
          "total_cost_usd": 0.01, "usage": {"input_tokens": 1, "output_tokens": 1}})
 "#;
 
+/// The `python3` which runs the stand-in, wherever `PATH` has it.
+fn python() -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join("python3"))
+        .find(|file| file.is_file())
+}
+
 /// Whether this machine runs the native sandbox and the stand-in.
 fn available() -> bool {
     let available = cfg!(target_os = "linux")
-        && Path::new("/usr/bin/python3").exists()
+        && python().is_some()
         && Command::new("bwrap")
             .args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"])
-            .args(["--unshare-pid", "--", "/bin/true"])
+            .args(["--unshare-pid", "--", "true"])
             .output()
             .is_ok_and(|output| output.status.success());
     assert!(
@@ -308,7 +314,8 @@ async fn a_claude_code_conversation_runs_in_the_native_sandbox() {
     // Each state, read through the sandbox a conversation would get.
     assert_eq!(get(&api, state).await["state"], "not_installed");
     fs::create_dir_all(root.join("claude-bin")).unwrap();
-    write_executable(&root.join("claude-bin/claude"), PROGRAM);
+    let program = format!("#!{}\n{PROGRAM}", python().unwrap().display());
+    write_executable(&root.join("claude-bin/claude"), &program);
     assert_eq!(get(&api, state).await["state"], "not_signed_in");
     fs::create_dir_all(&claude).unwrap();
     fs::write(claude.join(".credentials.json"), "test-sign-in").unwrap();

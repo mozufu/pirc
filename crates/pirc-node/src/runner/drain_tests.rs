@@ -50,7 +50,11 @@ async fn pending_runner_and_lost_waiter_do_not_delay_host_or_terminal_retirement
         )
         .unwrap();
     let (_source, source) = watch::channel(false);
-    let mut command = host::command(&f.node.env, "exec /bin/sleep 30", &root);
+    let mut command = host::command(
+        &f.node.env,
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        &root,
+    );
     let ticket = f
         .node
         .host_commands

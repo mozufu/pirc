@@ -27,3 +27,15 @@ pub(crate) fn executable(path: &Path, contents: &str) {
     let status = child.wait().unwrap();
     assert!(status.success(), "writing {}: {status}", path.display());
 }
+
+/// `name` as `PATH` finds it, for a test which starts it with another
+/// environment: not every system keeps it in `/bin` (NixOS).
+pub(crate) fn program(name: &str) -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|folder| folder.join(name))
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| panic!("`{name}` is not on PATH"))
+        .display()
+        .to_string()
+}

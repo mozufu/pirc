@@ -45,7 +45,7 @@ fn prepared(scope: Arc<Scope>) -> Prepared {
     .with_process_scope(scope)
 }
 fn child() -> tokio::process::Child {
-    tokio::process::Command::new("/bin/cat")
+    tokio::process::Command::new("cat")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)

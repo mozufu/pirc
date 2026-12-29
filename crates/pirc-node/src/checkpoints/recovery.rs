@@ -982,3 +982,5 @@ mod tests {
 
 #[cfg(test)]
 mod crash_tests;
+#[cfg(test)]
+mod safety_tests;

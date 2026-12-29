@@ -51,7 +51,14 @@ async fn agent_release_retains_host_ranges_and_independent_work_continues() {
         WriteGrant::Granted
     );
     let (_tx, rx) = watch::channel(false);
-    let ticket = start(&f, &f.current, "resource-owner", "exec /bin/sleep 30", rx).unwrap();
+    let ticket = start(
+        &f,
+        &f.current,
+        "resource-owner",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        rx,
+    )
+    .unwrap();
     f.node.writes.release(&f.current); // Agent settled/runner cleanup is independent.
     assert!(f.node.writes.leases(&f.current).is_empty());
     assert!(f.node.writes.holders().unwrap().contains(&f.current));
@@ -78,7 +85,14 @@ async fn new_epoch_and_failed_outcome_cannot_inherit_a_host_claim() {
     let f = Fixture::new().await;
     let work = root(&f);
     let (_tx, rx) = watch::channel(false);
-    let ticket = start(&f, &f.current, "running", "exec /bin/sleep 30", rx.clone()).unwrap();
+    let ticket = start(
+        &f,
+        &f.current,
+        "running",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        rx.clone(),
+    )
+    .unwrap();
     f.node.db.lock().increment_epoch(&f.current).unwrap();
     blocked(f.node.writes.acquire(&f.current, &work));
     f.node.host_commands.cancel_epoch(&f.current, 0);
@@ -130,8 +144,11 @@ async fn competing_host_and_peer_lease_have_exactly_one_admission() {
     let (host, lease) = std::thread::scope(|scope| {
         let host = scope.spawn(|| {
             let _runtime = runtime.enter();
-            let mut command =
-                crate::runner::host::command(&f.node.env, "exec /bin/sleep 30", &work);
+            let mut command = crate::runner::host::command(
+                &f.node.env,
+                &format!("exec {} 30", crate::test_support::program("sleep")),
+                &work,
+            );
             barrier.wait();
             f.node
                 .host_commands

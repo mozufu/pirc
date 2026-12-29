@@ -110,7 +110,7 @@ async fn runner_exit_cancels_host_jobs_even_after_side_entry_is_replaced() {
     let ticket = runner
         .start_host_with_approval(
             &request,
-            "exec /bin/sleep 30",
+            &format!("exec {} 30", crate::test_support::program("sleep")),
             &runner.workspace.canonical_path,
             Duration::from_secs(60),
         )
@@ -148,7 +148,7 @@ async fn runner_stop_cancels_approved_commands_before_agent_exit() {
     let ticket = runner
         .start_host_with_approval(
             &request,
-            "exec /bin/sleep 30",
+            &format!("exec {} 30", crate::test_support::program("sleep")),
             &runner.workspace.canonical_path,
             Duration::from_secs(60),
         )

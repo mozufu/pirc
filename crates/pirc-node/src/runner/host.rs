@@ -246,34 +246,16 @@ mod tests {
     use super::*;
 
     fn env() -> Env {
+        let path = std::env::var("PATH").unwrap_or_default();
         Env::new(
-            [("PATH", "/usr/bin:/bin"), ("PIRC_NODE_TOKEN", "secret")],
+            [("PATH", path.as_str()), ("PIRC_NODE_TOKEN", "secret")],
             "/",
         )
-    }
-
-    /// TS runs `/bin/bash` too; hosts without it (NixOS) cannot run these.
-    fn no_bash() -> bool {
-        !Path::new("/bin/bash").exists()
     }
 
     #[tokio::test]
     async fn runs_without_the_node_secrets() {
         let (_tx, abort) = watch::channel(false);
-        if no_bash() {
-            // The spawn error is the output.
-            let result = run_on_host(
-                &env(),
-                "true",
-                Path::new("/"),
-                Duration::from_secs(1),
-                abort,
-            )
-            .await;
-            assert_eq!(result["exitCode"], Value::Null);
-            assert!(result["output"].as_str().unwrap().ends_with('\n'));
-            return;
-        }
         let result = run_on_host(
             &env(),
             "echo out; echo err >&2; echo \"[$PIRC_NODE_TOKEN]\"; exit 3",
@@ -289,10 +271,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_command_which_cannot_start_answers_with_the_error() {
+        let (_tx, abort) = watch::channel(false);
+        let dir = tempfile::tempdir().unwrap();
+        let result = run_on_host(
+            &env(),
+            "true",
+            &dir.path().join("missing"),
+            Duration::from_secs(1),
+            abort,
+        )
+        .await;
+        assert_eq!(result["exitCode"], Value::Null);
+        assert!(result["output"].as_str().unwrap().ends_with('\n'));
+    }
+
+    #[tokio::test]
     async fn times_out_aborts_and_truncates() {
-        if no_bash() {
-            return;
-        }
         let (_tx, abort) = watch::channel(false);
         let result = run_on_host(
             &env(),
@@ -439,9 +434,6 @@ mod tests {
     /// cannot open that terminal: it runs in a session without one.
     #[tokio::test]
     async fn a_host_command_cannot_reach_the_nodes_terminal() {
-        if no_bash() {
-            return;
-        }
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("node");
         let exe = std::env::current_exe().unwrap();
@@ -455,7 +447,7 @@ mod tests {
         );
         let (master, slave) = crate::terminals::pty::open(24, 80).unwrap();
         let mut env = std::collections::BTreeMap::new();
-        env.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+        env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
         let mut child =
             crate::terminals::pty::spawn(slave, script.to_str().unwrap(), dir.path(), &env)
                 .unwrap();
@@ -510,9 +502,6 @@ mod tests {
     /// An abort ends what the command started in the background too.
     #[tokio::test]
     async fn an_aborted_command_leaves_nothing_running() {
-        if no_bash() {
-            return;
-        }
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("pid");
         let command = format!("sleep 60 & echo $! > '{}'; sleep 60", pid_file.display());
@@ -577,9 +566,6 @@ mod tests {
 
     #[tokio::test]
     async fn both_outputs_arrive_as_one_stream_in_order() {
-        if !std::path::Path::new("/bin/bash").exists() {
-            return;
-        }
         let (_stop, abort) = watch::channel(false);
         let value = run_on_host(
             &env(),

@@ -88,7 +88,7 @@ fn the_node_binary_starts_with_core_dumps_off() {
             env!("CARGO_BIN_EXE_pirc-node"),
         ])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", dir.path())
         .env("TMPDIR", dir.path())
         .env("PIRC_NODE_ID", "hardening-test")

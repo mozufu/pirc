@@ -45,6 +45,7 @@ impl Fixture {
             std::fs::create_dir(root.join(d)).unwrap();
         }
         let mut vars: Vec<(String, String)> = vec![
+            ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
             ("PIRC_NODE_ID".into(), "memory-test".into()),
             (
                 "PIRC_NODE_TOKEN".into(),

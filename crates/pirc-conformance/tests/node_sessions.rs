@@ -103,7 +103,7 @@ fn agent_pid(root: &Path) -> Option<i32> {
 #[cfg(target_os = "macos")]
 fn agent_pid(root: &Path) -> Option<i32> {
     let sessions = root.join("node-state/sessions");
-    let output = std::process::Command::new("/bin/ps")
+    let output = std::process::Command::new("ps")
         .args(["-axo", "pid=,command="])
         .output()
         .ok()?;

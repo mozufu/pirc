@@ -17,7 +17,7 @@ async fn approved(gw: &mut Gateway, session: &str, generation: &Value, key: &str
         .await;
     assert_eq!(sent["data"]["status"], 202, "{sent}");
     let start = gw.model_start().await;
-    let args = json!({"command":format!("echo $$ > '{}'; exec /bin/sleep 30",marker.display()),"reason":"Local owned cancellation fixture","timeout":40});
+    let args = json!({"command":format!("echo $$ > '{}'; exec sleep 30",marker.display()),"reason":"Local owned cancellation fixture","timeout":40});
     gw.reply_tool(
         &start,
         key,
@@ -125,7 +125,7 @@ async fn approved_host_commands_settle_before_stop_and_transition_acknowledgemen
         .await;
     assert_eq!(stopped["data"]["status"], 202, "{stopped}");
     assert!(
-        !std::process::Command::new("/bin/kill")
+        !std::process::Command::new("kill")
             .args(["-0", first_pid.trim()])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -178,7 +178,7 @@ async fn approved_host_commands_settle_before_stop_and_transition_acknowledgemen
     assert_eq!(receipt["revocationConfirmed"], false);
     assert_eq!(receipt["targetInstalled"], false);
     assert!(
-        !std::process::Command::new("/bin/kill")
+        !std::process::Command::new("kill")
             .args(["-0", second_pid.trim()])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -323,7 +323,7 @@ async fn crash_lost_host_observation_does_not_skip_terminal_shutdown_on_drain() 
     // The deliberately orphaned fixture command has a finite lifetime. Wait for
     // its own exit rather than leaving test work behind or killing by saved PID.
     tokio::time::timeout(Duration::from_secs(35), async {
-        while std::process::Command::new("/bin/kill")
+        while std::process::Command::new("kill")
             .args(["-0", pid.trim()])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

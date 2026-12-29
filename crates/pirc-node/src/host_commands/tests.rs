@@ -60,11 +60,18 @@ async fn lost_waiter_is_cancelled_but_independently_reaped_and_peer_survives() {
         &f,
         &f.current,
         "first",
-        "exec /bin/sleep 30",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
         source.clone(),
     )
     .unwrap();
-    let peer_job = start(&f, &peer.id, "peer", "exec /bin/sleep 30", source).unwrap();
+    let peer_job = start(
+        &f,
+        &peer.id,
+        "peer",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        source,
+    )
+    .unwrap();
     assert_eq!(snapshot(&f, &f.current).unresolved, 1);
     drop(first);
     let _stop = f.node.host_commands.stop(&f.current);
@@ -124,7 +131,14 @@ async fn failing_reservation_never_spawns_and_failed_running_write_cancels() {
     assert!(!marker.exists());
     assert_eq!(snapshot(&f, &f.current).launches, 0);
     f.node.db.lock().execute_batch("DROP TRIGGER fail_reserve; CREATE TRIGGER fail_running BEFORE UPDATE OF state ON host_command_runs WHEN NEW.state='running' BEGIN SELECT RAISE(ABORT,'full'); END;").unwrap();
-    let ticket = start(&f, &f.current, "two", "exec /bin/sleep 30", source).unwrap();
+    let ticket = start(
+        &f,
+        &f.current,
+        "two",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        source,
+    )
+    .unwrap();
     assert!(ticket.result().await.is_err());
     assert_eq!(snapshot(&f, &f.current).observers_settled, 1);
     f.node.close().await;
@@ -157,7 +171,14 @@ async fn failed_outcome_persistence_is_not_successful_stop() {
 async fn cancelled_wait_does_not_cancel_supervision() {
     let f = Fixture::new().await;
     let (_source, source) = watch::channel(false);
-    let ticket = start(&f, &f.current, "one", "exec /bin/sleep 30", source).unwrap();
+    let ticket = start(
+        &f,
+        &f.current,
+        "one",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        source,
+    )
+    .unwrap();
     let _guard = f.node.host_commands.stop(&f.current);
     assert!(
         tokio::time::timeout(
@@ -260,7 +281,14 @@ async fn initial_stop_without_a_runner_still_joins_host_supervision() {
     let f = Fixture::new().await;
     let generation = creation(&f);
     let (_source, source) = watch::channel(false);
-    let ticket = start(&f, &f.current, "old-host", "exec /bin/sleep 30", source).unwrap();
+    let ticket = start(
+        &f,
+        &f.current,
+        "old-host",
+        &format!("exec {} 30", crate::test_support::program("sleep")),
+        source,
+    )
+    .unwrap();
     assert!(f.node.runners.get(&f.current).is_none());
     let result = stop_request(&f, generation).await;
     assert_eq!(result.status, 202, "{result:?}");

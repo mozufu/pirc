@@ -306,8 +306,10 @@ async fn running_git_is_killed_and_reaped_without_publishing_stale_output() {
         });
         let child_sandbox = sandbox.clone();
         let task = tokio::spawn(async move {
-            let env =
-                super::super::inspect::ChildEnv::from([("PATH".into(), "/usr/bin:/bin".into())]);
+            let env = super::super::inspect::ChildEnv::from([(
+                "PATH".into(),
+                std::env::var("PATH").unwrap_or_default(),
+            )]);
             access
                 .inspect(super::super::inspect::git_log(
                     child_sandbox.as_ref(),

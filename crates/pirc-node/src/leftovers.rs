@@ -107,7 +107,7 @@ mod tests {
     use super::*;
 
     fn sleeper() -> std::process::Child {
-        Command::new("/bin/sleep")
+        Command::new("sleep")
             .arg("30")
             .process_group(0)
             .spawn()

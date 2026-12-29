@@ -38,7 +38,7 @@ fn native_available() -> bool {
                     "/proc",
                     "--unshare-pid",
                     "--",
-                    "/bin/true",
+                    "true",
                 ])
                 .output()
                 .is_ok_and(|output| output.status.success())

@@ -161,12 +161,40 @@ async fn change_below_an_uppercase_directory_is_recovered() {
     );
 }
 
+fn file_system_ignores_case() -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("Docs")).unwrap();
+    dir.path().join("docs").exists()
+}
+
 /// Both spellings exist (valid on a case-sensitive file system).
 #[tokio::test]
 async fn directories_that_differ_only_in_case_are_recovered() {
     let extra = ["Docs/notes.txt", "docs/notes.txt"];
+    // Exercise both writes even when the OS aliases the second to the first.
+    let on_disk = if file_system_ignores_case() {
+        &extra[..1]
+    } else {
+        &extra[..]
+    };
     assert_eq!(
         recover("main.txt", &extra).await,
-        Ok(expected("main.txt", &extra))
+        Ok(expected("main.txt", on_disk))
+    );
+}
+
+/// Two files written under the two spellings. Where the file system ignores
+/// case they share the directory which was made first.
+#[tokio::test]
+async fn files_written_under_either_spelling_are_recovered() {
+    let extra = ["Docs/notes.txt", "docs/more.txt"];
+    let on_disk = if file_system_ignores_case() {
+        ["Docs/notes.txt", "Docs/more.txt"]
+    } else {
+        extra
+    };
+    assert_eq!(
+        recover("main.txt", &extra).await,
+        Ok(expected("main.txt", &on_disk))
     );
 }

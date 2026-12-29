@@ -517,9 +517,15 @@ async fn operation_authority_lasts_as_long_as_told_with_clocks_an_hour_apart() {
 }
 #[tokio::test]
 async fn expired_revoked_missing_or_clock_rolled_back_authority_never_installs() {
-    let mut f = Fixture::with_authority("move", false, true, Some(grant(1, "short", 3_000))).await;
-    // Long enough to survive Node start-up and fence creation, then expire.
-    tokio::time::sleep(std::time::Duration::from_millis(3_100)).await;
+    let mut f = Fixture::new("move", false, true).await;
+    // A real, immutable three-second grant that already expired. Neither
+    // Node startup nor the controller's lease now races a wall-clock sleep.
+    let now = now_ms();
+    f.node.db.lock().execute(
+        "INSERT INTO operation_authorities(owner_user,operation_id,revision,token_hash,deadline_at,issued_at)
+         VALUES('test-user','move',1,?1,?2,?3)",
+        params![crate::util::sha256_hex("short"), now - 100, now - 3_100],
+    ).unwrap();
     let (status, expired) = install_with(&mut f, "move", 1, "short").await;
     assert_eq!(
         (status, expired["error"]["code"].clone()),
@@ -534,10 +540,10 @@ async fn expired_revoked_missing_or_clock_rolled_back_authority_never_installs()
         )
         .await;
     assert_ne!(status, 200);
-    let (status, _) = f
+    let (status, renewed) = f
         .op("move", "authority", json!({"grant":grant(2,"next",60_000)}))
         .await;
-    assert_eq!(status, 200);
+    assert_eq!(status, 200, "{renewed}");
     // A clock behind the watermark cannot extend permission.
     f.node
         .db

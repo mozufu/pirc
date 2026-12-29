@@ -169,7 +169,7 @@ fn git(root: &Path, args: &[&str]) {
         Command::new("git")
             .current_dir(root)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", root.parent().unwrap())
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .args(args)
@@ -957,7 +957,7 @@ if printf 'bad' > "$4" 2>/dev/null; then exit 15; fi
     command
         .current_dir(&root)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &home)
         .envs(prepared.env.iter().map(|(k, v)| (k, v)))
         .kill_on_drop(true);

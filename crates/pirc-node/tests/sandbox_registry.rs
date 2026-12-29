@@ -52,7 +52,7 @@ fn config(root: &Path, home: &Path, tmp: &Path, id: &str, role: NodeRole) -> (No
             ("PIRC_STATE_DIR", state.to_str().unwrap()),
             ("PIRC_CONFIG_DIR", settings.to_str().unwrap()),
             ("PIRC_BROWSER", "false"),
-            ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
+            ("PATH", &std::env::var("PATH").unwrap_or_default()),
         ],
         root,
     );
@@ -99,7 +99,7 @@ async fn run(prepared: &Prepared, cwd: &Path, script: &str) {
     command
         .args(["-c", script])
         .env_clear()
-        .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .envs(prepared.env.iter().map(|(k, v)| (k, v)))
         .current_dir(cwd)
         .stdin(Stdio::null())

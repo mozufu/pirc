@@ -530,7 +530,10 @@ mod tests {
     async fn stop_supervision_survives_dropped_waiters_and_waits_for_exit() {
         for drop_waiter in [false, true] {
             let dir = tempfile::tempdir().unwrap();
-            let ffmpeg = fake_ffmpeg(dir.path(), "exec /bin/sleep 30");
+            let ffmpeg = fake_ffmpeg(
+                dir.path(),
+                &format!("exec {} 30", crate::test_support::program("sleep")),
+            );
             let recording = Recording::start_with_timeout(
                 &ffmpeg,
                 &sh_env(),
@@ -561,7 +564,13 @@ mod tests {
     #[tokio::test]
     async fn resource_revocation_stops_a_backpressured_recorder_without_touching_a_peer() {
         let dir = tempfile::tempdir().unwrap();
-        let ffmpeg = fake_ffmpeg(dir.path(), "printf ready >&3; exec /bin/sleep 30");
+        let ffmpeg = fake_ffmpeg(
+            dir.path(),
+            &format!(
+                "printf ready >&3; exec {} 30",
+                crate::test_support::program("sleep")
+            ),
+        );
         let allowed = Arc::new(Mutex::new(true));
         let guard = Guard::new({
             let allowed = allowed.clone();
@@ -595,7 +604,7 @@ mod tests {
             )
         })
         .await;
-        let mut peer = Command::new("/bin/sleep")
+        let mut peer = Command::new("sleep")
             .arg("30")
             .kill_on_drop(true)
             .spawn()

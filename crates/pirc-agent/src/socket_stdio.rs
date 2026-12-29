@@ -56,7 +56,7 @@ mod tests {
     use super::*;
 
     fn cat() -> (Child, Command) {
-        let mut command = Command::new("/bin/cat");
+        let mut command = Command::new("cat");
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

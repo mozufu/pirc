@@ -2259,13 +2259,19 @@ mod tests {
         // Reads (so tungstenite answers each Ping with a Pong) but sends no
         // message of its own, not even a `heartbeat_ack`, as an old gateway
         // that did not answer heartbeats would.
+        let (observed, mut next) = mpsc::unbounded_channel();
         let gateway = tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
+            tcp.set_nodelay(true).unwrap();
             let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
             let mut pings = 0;
             while let Some(Ok(message)) = socket.next().await {
                 if matches!(message, Message::Ping(_)) {
+                    socket.flush().await.unwrap();
                     pings += 1;
+                    let _ = observed.send(pings);
+                } else if matches!(message, Message::Text(_)) && pings == 0 {
+                    let _ = observed.send(0);
                 }
             }
             pings
@@ -2274,8 +2280,34 @@ mod tests {
         let mut terminated = f.node.terminated();
         let link =
             tokio::spawn(async move { connect(&node, &url, &mut terminated, quick()).await });
-        // More than three times the idle limit.
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        // Drive 1.5 seconds of link time, advancing only after the previous
+        // ping was answered. Hold auto-advance during socket I/O; a real
+        // watchdog releases it if a ping never arrives.
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), next.recv())
+                .await
+                .unwrap(),
+            Some(0)
+        );
+        tokio::time::pause();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let watchdog =
+            tokio::task::spawn_blocking(move || wait.recv_timeout(Duration::from_secs(5)));
+        // Cross the first deadline even when the runtime rounds it up to
+        // the next millisecond.
+        tokio::time::advance(Duration::from_millis(1)).await;
+        for ping in 1..=30 {
+            tokio::time::advance(quick().heartbeat).await;
+            let mut seen = next.recv().await;
+            while seen == Some(0) {
+                seen = next.recv().await;
+            }
+            assert_eq!(seen, Some(ping));
+            assert!(!link.is_finished(), "link dropped at ping {ping}");
+        }
+        release.send(()).unwrap();
+        watchdog.await.unwrap().unwrap();
+        tokio::time::resume();
         assert!(!link.is_finished(), "a healthy quiet link was dropped");
         f.node.close().await;
         let ended = tokio::time::timeout(Duration::from_secs(5), link)
@@ -2373,8 +2405,13 @@ mod tests {
         });
         let node = f.node.clone();
         let mut terminated = f.node.terminated();
-        let link =
-            tokio::spawn(async move { connect(&node, &url, &mut terminated, quick()).await });
+        // Only the probe and heartbeat need a fast clock. Use the real idle
+        // limit here; this test does not simulate a silent network.
+        let timing = LinkTiming {
+            idle: LinkTiming::default().idle,
+            ..quick()
+        };
+        let link = tokio::spawn(async move { connect(&node, &url, &mut terminated, timing).await });
         let register = tokio::time::timeout(Duration::from_secs(10), frames.recv())
             .await
             .unwrap()
@@ -2382,34 +2419,34 @@ mod tests {
         assert_eq!(register["type"], "register");
         assert_eq!(register["host"]["chromium"]["status"], "too_old");
         // The host reports of the heartbeats that follow.
-        let reports = |frames: &mut mpsc::UnboundedReceiver<Value>| {
+        async fn reports(
+            frames: &mut mpsc::UnboundedReceiver<Value>,
+            upgraded: bool,
+        ) -> Vec<Value> {
             let mut reports = Vec::new();
-            while let Ok(frame) = frames.try_recv() {
+            let mut beats = 0;
+            while beats < 10 {
+                let frame = frames.recv().await.expect("link dropped");
                 assert_eq!(frame["type"], "heartbeat", "{frame}");
                 if let Some(host) = frame.get("host") {
                     reports.push(host.clone());
+                } else if !upgraded || !reports.is_empty() {
+                    beats += 1;
                 }
             }
             reports
-        };
+        }
         // Several re-checks and heartbeats later, nothing was told.
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(reports(&mut frames), Vec::<Value>::new());
+        let before = tokio::time::timeout(Duration::from_secs(10), reports(&mut frames, false))
+            .await
+            .unwrap();
+        assert_eq!(before, Vec::<Value>::new());
         // The admin installs a newer Chromium (a shorter banner: the file
         // differs in size as well as in time).
         fake_chromium(&program, "Chromium 140.0.7339.80");
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                if !frames.is_empty() {
-                    break;
-                }
-            }
-        })
-        .await
-        .expect("nothing was sent after the upgrade");
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let told = reports(&mut frames);
+        let told = tokio::time::timeout(Duration::from_secs(10), reports(&mut frames, true))
+            .await
+            .expect("no upgrade report followed by ten heartbeats");
         assert_eq!(told.len(), 1, "{told:?}");
         assert_eq!(told[0]["chromium"]["status"], "ok");
         assert_eq!(told[0]["chromium"]["version"], "140.0.7339.80");
@@ -2724,7 +2761,10 @@ mod tests {
             Box::pin(async {
                 Ok(crate::sandbox::Prepared::new(
                     "/bin/sh".into(),
-                    vec!["-c".into(), "exec /bin/sleep 30".into()],
+                    vec![
+                        "-c".into(),
+                        format!("exec {} 30", crate::test_support::program("sleep")).into(),
+                    ],
                     vec![],
                     Default::default(),
                     vec![],
@@ -2745,7 +2785,7 @@ mod tests {
 
     async fn mode_fixture(extra: &[(&str, &str)]) -> crate::workspace_memory::tests::Fixture {
         let mut vars = vec![
-            ("PIRC_AGENT_COMMAND", "/bin/true"),
+            ("PIRC_AGENT_COMMAND", "true"),
             ("PIRC_AGENT_ARGS", r#"["rpc"]"#),
             ("PIRC_SHUTDOWN_GRACE_MS", "200"),
         ];
