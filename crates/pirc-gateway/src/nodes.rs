@@ -841,12 +841,20 @@ impl NodeRegistry {
                 return test_request(data);
             }
         }
+        // The Node can spend 30 seconds draining execution fences before
+        // it replies. Allow transport time without extending other requests.
+        let timeout = if data.url.ends_with("/drain") && data.url.contains("/execution-fences/") {
+            Duration::from_secs(40)
+        } else {
+            REQUEST_TIMEOUT
+        };
         self.correlated_request(
             node_id,
             "request",
             serde_json::to_value(data).map_err(|_| ApiError::internal())?,
             connection,
             chunked,
+            timeout,
         )
         .await
     }
@@ -858,6 +866,7 @@ impl NodeRegistry {
         data: Value,
         connection: Option<NodeConnection>,
         chunked: bool,
+        timeout: Duration,
     ) -> ApiResult<NodeHttpResponse> {
         let request_id = uuid();
         let (reply, answer) = oneshot::channel();
@@ -922,13 +931,13 @@ impl NodeRegistry {
         // A large answer comes in parts over a slow link: the limit is on the
         // time without one, not on the whole of it.
         let mut answer = answer;
-        let mut deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
+        let mut deadline = tokio::time::Instant::now() + timeout;
         let outcome = loop {
             match tokio::time::timeout_at(deadline, &mut answer).await {
                 Ok(outcome) => break Ok(outcome),
                 Err(elapsed) => {
                     let heard = self.lock().requests.get(&request_id).map(|p| p.heard);
-                    match heard.map(|heard| heard + REQUEST_TIMEOUT) {
+                    match heard.map(|heard| heard + timeout) {
                         Some(later) if later > deadline => deadline = later,
                         _ => break Err(elapsed),
                     }
@@ -4570,6 +4579,45 @@ mod tests {
         );
         assert_eq!(healthy.await.unwrap().unwrap().status, 200);
         assert!(registry.lock().requests.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_drain_just_inside_the_node_limit_has_time_to_reply() {
+        let (registry, _link, mut outbox) = link_registry(1);
+        let registry = Arc::new(registry);
+        let requester = registry.clone();
+        let task = tokio::spawn(async move {
+            requester
+                .request(
+                    "node",
+                    NodeHttpRequest {
+                        method: pirc_protocol::HttpMethod::Post,
+                        url: "/api/sessions/s/execution-fences/op/drain".into(),
+                        user: "alice".into(),
+                        payload: None,
+                        body_base64: None,
+                        content_type: None,
+                    },
+                )
+                .await
+        });
+        let Some(crate::ws::Outgoing::Text(text)) = outbox.recv().await else {
+            panic!("expected drain request");
+        };
+        let frame: Value = serde_json::from_str(&text).unwrap();
+        // 200 ms in each direction and 29.9 s draining at the Node.
+        tokio::time::sleep(Duration::from_millis(30_300)).await;
+        receive_response(
+            &registry,
+            "node",
+            1,
+            frame["requestId"].as_str().unwrap().to_owned(),
+            NodeHttpResponse {
+                status: 200,
+                body: None,
+            },
+        );
+        assert_eq!(task.await.unwrap().unwrap().status, 200);
     }
 
     #[tokio::test(start_paused = true)]
