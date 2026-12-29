@@ -157,6 +157,7 @@ jobs:
             test -s "$archive/$file"
           done
           test -n "$(find "$archive/third-party-notices/rust" -type f -print -quit)"
+          python3 -I "$GITHUB_WORKSPACE/scripts/crate-notices.py" "$GITHUB_WORKSPACE/Cargo.lock" "$archive/third-party-notices/rust"
           # The Web bundle is the one in the pirc-web archive: same files, same bytes.
           mkdir web
           tar -xzf "$RUNNER_TEMP"/web/pirc-web-v*.tar.gz -C web

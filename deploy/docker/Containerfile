@@ -43,23 +43,18 @@ RUN set -eu; \
     grep -rhoE 'const CHROMIUM_MINIMUM: &str = "[0-9]+(\.[0-9]+){3}"' crates/pirc-node/src \
       | grep -oE '[0-9]+(\.[0-9]+){3}' > /out/chromium-minimum; \
     test "$(wc -l < /out/chromium-minimum)" = 1
-# Notices: the project's license, the node's own notices, and those of every
-# locked Rust crate, picked by the rule of scripts/release-notices.ts (a file or
-# directory named license, licence, notice, copying, copyright or third party
-# notices, alone or followed by . _ or -), as in the release archives.
+# Use the archive collector in the build stage only.
+COPY scripts/crate-notices.py scripts/crate-notices.py
 RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3; \
     install -D -m 0644 LICENSE /out/notices/LICENSE; \
     install -m 0644 crates/pirc-node/NOTICE /out/notices/pirc-node-NOTICE; \
     for file in PLAYWRIGHT-LICENSE PLAYWRIGHT-NOTICE; do \
       install -m 0644 "crates/pirc-node/src/browser/assets/$file" "/out/notices/$file"; \
     done; \
     cargo vendor --locked /tmp/vendor > /dev/null; \
-    mkdir -p /out/notices/rust; \
-    cd /tmp/vendor; \
-    find . -mindepth 2 -regextype posix-extended \
-      -iregex '.*/(license|licence|notice|copying|copyright|third.?party.?notices)([._-][^/]*)?' \
-      -prune -print0 | xargs -0 cp -R --parents -t /out/notices/rust; \
-    test -n "$(find /out/notices/rust -type f -print -quit)"; \
+    python3 -I scripts/crate-notices.py Cargo.lock /out/notices/rust --vendor /tmp/vendor; \
     rm -rf /tmp/vendor
 
 # -- gateway -------------------------------------------------------------------

@@ -186,7 +186,7 @@ if (native)
 // Cargo vendor provides the exact locked dependency sources and licenses.
 const vendor = path.join(out, 'cargo-vendor');
 run([cargo, 'vendor', '--locked', vendor]);
-copyNotices(vendor, path.join(notices, 'rust'));
+copyNotices(vendor, path.join(notices, 'rust'), path.join(root, 'Cargo.lock'));
 cpSync(path.join(root, 'crates/pirc-node/NOTICE'), path.join(notices, 'pirc-node-NOTICE'));
 for (const file of ['PLAYWRIGHT-LICENSE', 'PLAYWRIGHT-NOTICE'])
   cpSync(path.join(root, 'crates/pirc-node/src/browser/assets', file), path.join(notices, file));

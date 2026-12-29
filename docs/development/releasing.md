@@ -128,6 +128,16 @@ Every schema version also needs a fixture with a row in every table, so that the
 
 ## Native macOS archive
 
+Packaging needs Python 3.11 or newer. `scripts/crate-notices.py` reads the
+vendored manifests and verifies a file inventory against every external
+package in `Cargo.lock`. It preserves nested notices and uses standard MIT
+terms when the crate offers MIT but ships no text. Check upstream copyright
+lines when updating such crates: the collector uses the published revision
+where recorded, otherwise the manifest authors. Missing attribution or
+unsupported terms stop the build. The Linux archives, Rust images and Nix
+packages use the same collector. To recheck an unpacked archive, run
+`python3 -I scripts/crate-notices.py Cargo.lock <archive>/third-party-notices/rust`.
+
 The native archive includes three executables (`pirc-gateway`, `pirc-node` and `pirc-updater`, which updates a native install; plans/updates.md step 6a), web static files, documentation, the project’s AGPL-3.0-only `LICENSE` and third-party notices from locked Cargo dependencies and the Flutter Web build (its `NOTICES` and the mirrored fonts' license). The standalone web archive also includes `LICENSE` alongside its separate third-party notices. Nix packages install the project license under `share/licenses/`. Chat is `pirc-node chat`. There are no launch wrappers, Playwright runtime package, Bun/Node runtime or JS sidecar. Bun runs only the release and check scripts; the web assets are the Flutter Web build of `apps/app`. Embedded browser scripts retain their Apache notices. Chromium is **not** bundled: install a compatible Chromium/Chrome separately and configure `PIRC_BROWSER_EXECUTABLE`; optional recording needs ffmpeg. The built-in macOS sandbox uses `/usr/bin/sandbox-exec`. The gateway requires the usual authenticated reverse proxy; web assets are served by that proxy (not embedded by the gateway).
 
 These local binaries are not Developer ID signed or notarized. This archive is macOS ARM64 only; the Linux archives are [below](#native-linux-archives) and the Android APK is a separate asset. Source archives remain available from GitHub, and Nix packaging remains supported. Read [deployment documentation](../deploy/README.md) and [upgrades](../deploy/upgrades.md) before running them.

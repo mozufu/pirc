@@ -6,6 +6,7 @@
 !Cargo.lock
 !.cargo/config.toml
 !LICENSE
+!scripts/crate-notices.py
 !crates/
 crates/*/target/
 !deploy/docker/web.nginx.conf

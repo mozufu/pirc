@@ -2,6 +2,7 @@
   lib,
   stdenv,
   rustPlatform,
+  python3,
   makeWrapper,
   bubblewrap,
   callPackage,
@@ -26,6 +27,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.toml
       ../Cargo.lock
       ../LICENSE
+      ../scripts/crate-notices.py
       ../crates
     ];
   };
@@ -49,23 +51,14 @@ rustPlatform.buildRustPackage {
   # The gateway is binary-only; network/process integration tests run in CI,
   # not in the Nix build sandbox. Install checks cover both shipped CLIs.
   doCheck = false;
-  nativeBuildInputs = lib.optional (role == "node") makeWrapper;
+  nativeBuildInputs = [ python3 ] ++ lib.optional (role == "node") makeWrapper;
   postInstall = ''
     # Include nested notices (notably rquickjs-sys/quickjs/LICENSE), not just
     # crate-root licenses. cargoDeps is the locked, unpacked vendor tree.
     licenses=$out/share/licenses/pirc-${role}
     mkdir -p "$licenses/rust"
     install -m644 LICENSE "$licenses/LICENSE"
-    (
-      cd "$cargoDeps"
-      find -L . -type f \( -iname 'license*' -o -iname 'licence*' -o -iname 'notice*' \
-        -o -iname 'copying*' -o -iname 'copyright*' \) -print0 > "$TMPDIR/pirc-notices"
-      # cp --parents inherits read-only store directory modes; install -D
-      # creates writable parents until the output is finalized instead.
-      while IFS= read -r -d $'\0' file; do
-        install -Dm644 "$file" "$licenses/rust/$file"
-      done < "$TMPDIR/pirc-notices"
-    )
+    python3 -I scripts/crate-notices.py Cargo.lock "$licenses/rust" --vendor "$cargoDeps"
     cp crates/pirc-node/NOTICE "$licenses/pirc-node-NOTICE"
     cp crates/pirc-node/src/browser/assets/PLAYWRIGHT-{LICENSE,NOTICE} "$licenses/"
   ''
@@ -78,6 +71,7 @@ rustPlatform.buildRustPackage {
   '';
   doInstallCheck = true;
   installCheckPhase = ''
+    python3 -I scripts/crate-notices.py Cargo.lock "$out/share/licenses/pirc-${role}/rust"
     test "$($out/bin/pirc-${role} --version)" = "${version}"
     $out/bin/pirc-${role} --help
   ''

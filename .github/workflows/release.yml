@@ -115,6 +115,8 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           mkdir smoke
           tar -xzf "pirc-v$VERSION-darwin-arm64.tar.gz" -C smoke
+          python3 -I "$GITHUB_WORKSPACE/scripts/crate-notices.py" "$GITHUB_WORKSPACE/Cargo.lock" \
+            "smoke/pirc-v$VERSION-darwin-arm64/third-party-notices/rust"
           test "$(smoke/pirc-v$VERSION-darwin-arm64/bin/pirc-gateway --version)" = "$VERSION"
           test "$(smoke/pirc-v$VERSION-darwin-arm64/bin/pirc-node --version)" = "$VERSION"
           test "$(smoke/pirc-v$VERSION-darwin-arm64/bin/pirc-updater --version)" = "$VERSION"
@@ -320,6 +322,13 @@ jobs:
           deploy/docker/smoke.sh localhost/pirc-gateway:release localhost/pirc-node:release \
             localhost/pirc-web:release
           test "$(docker run --rm localhost/pirc-updater:release --version)" = "$VERSION"
+          for role in gateway node updater; do
+            notices="$RUNNER_TEMP/$role-notices"
+            id=$(docker create "localhost/pirc-$role:release")
+            docker cp "$id:/usr/share/doc/pirc" "$notices"
+            docker rm "$id"
+            python3 -I scripts/crate-notices.py Cargo.lock "$notices/rust"
+          done
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
       - name: Push this architecture's images

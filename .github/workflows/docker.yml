@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - deploy/docker/**
+      - scripts/crate-notices.py
       # The web image: its bundle's build, and the headers it is checked against.
       - apps/app/tool/**
       - apps/app/web/**
@@ -29,6 +30,7 @@ on:
   pull_request:
     paths:
       - deploy/docker/**
+      - scripts/crate-notices.py
       # The web image: its bundle's build, and the headers it is checked against.
       - apps/app/tool/**
       - apps/app/web/**
