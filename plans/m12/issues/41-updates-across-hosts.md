@@ -152,8 +152,12 @@ the exact command.
 1. The coordinator keeps the hosts it backed up until each confirms the rollback,
    and the Gateway gives a held host no work. The page names each host and its state.
 2. The Gateway answers `409 update_draining` to every change but Cancel from the
-   backup to the end. The composer keeps the refused text; it does not send it
-   again by itself (the composer was not changed).
+   backup to the end. The composer of a work, a pot conversation and a group keeps
+   the refused text, says "Will be sent after the update" with a Cancel, and sends
+   it once when the plan is over, a work's under the same command ID. Editing the
+   draft or another account drops the send. It is held in memory only: after a
+   restart of the app the draft is there and nothing sends it. The first message of
+   a new work and editing a pot or a setting are not held.
 3. A plan ended before the swap leaves the host as it was.
 4. A participant finishes a swap, restart or rollback at its start and reports
    `restoring`.
