@@ -727,6 +727,8 @@ impl Native {
             if state == State::Committed && entry.plan.consent == Consent::BoundGrant {
                 entry.record(State::Resuming, "the Gateway resumes its queued work")?;
             }
+            // The run may have ended before it wrote this.
+            write_private(&self.state_dir.join(PREVIOUS), &entry.plan.from_version)?;
             entry.record(State::Done, "finished after an interruption")?;
             self.prune_snapshots();
             return Ok(format!(

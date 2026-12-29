@@ -366,6 +366,11 @@ fn recovery_after_the_commit_keeps_what_was_written_since() {
         (id.as_str(), State::Done)
     );
     assert_eq!(native.releases.current().unwrap(), "0.11.1");
+    // A return goes back one version.
+    assert_eq!(
+        fs::read_to_string(f.state.join(PREVIOUS)).unwrap(),
+        "0.11.0"
+    );
     assert_eq!(rows(&f.gateway_db), before + 1, "the new row is kept");
     assert!(
         f.commands()
