@@ -8,8 +8,10 @@
 //! to put back on a rollback and when the release's waiting period ends; the
 //! others hold a state and a note; the consent record holds the owner's
 //! choice and the `draining` record the drain's times (6a). A last line cut
-//! short by a crash is ignored; any other unreadable line, or a record of a
-//! newer format, stops the updater.
+//! short by a crash is ignored, and moved to `<plan file>.cut` before
+//! anything is written after it. A plan file that cannot be read is set
+//! aside as `<plan file>.broken`; a record of a newer format stops the
+//! updater.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -58,7 +60,25 @@ pub struct Entry {
     /// The plan's snapshot was taken and checked before swapping: a rollback
     /// must restore it.
     pub backed_up: bool,
+    /// Where the plan stands among the journal's plans (0: written before
+    /// plans were numbered).
+    order: u64,
     seq: u64,
+}
+
+/// Why a plan file cannot be read.
+#[derive(Debug)]
+enum Unreadable {
+    /// What it holds is not a plan: empty, cut or garbled.
+    Damaged(String),
+    /// Anything else, a record of a newer updater among it.
+    Failed(String),
+}
+
+impl From<String> for Unreadable {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
 }
 
 pub fn now() -> Timestamp {
@@ -107,6 +127,20 @@ impl Journal {
             ));
         }
         let path = self.dir.join(format!("{}.jsonl", plan.id));
+        // The caller holds the install, so no one else is writing: a file
+        // still without a whole first record never became a plan.
+        for unfinished in self.files()? {
+            if matches!(Entry::read(&unfinished), Err(Unreadable::Damaged(_))) {
+                set_aside(&unfinished);
+            }
+        }
+        let order = self
+            .entries()?
+            .iter()
+            .map(|entry| entry.order)
+            .max()
+            .unwrap_or(0)
+            + 1;
         let at = now().to_rfc3339();
         let waiting_until = waiting_until.map(Timestamp::to_rfc3339);
         let record = json!({
@@ -119,6 +153,7 @@ impl Journal {
             "keep": keep,
             "waitingUntil": waiting_until,
             "snapshotTranscripts": snapshot_transcripts,
+            "order": order,
         });
         let mut file = OpenOptions::new()
             .create_new(true)
@@ -143,37 +178,49 @@ impl Journal {
             drain: None,
             snapshot_transcripts,
             backed_up: false,
+            order,
             seq: 1,
         })
     }
 
-    fn entries(&self) -> Result<Vec<(SystemTime, Entry)>, String> {
-        let mut entries = Vec::new();
-        let listing = fs::read_dir(&self.dir)
-            .map_err(|error| format!("cannot read {}: {error}", self.dir.display()))?;
-        for item in listing {
-            let path = item
-                .map_err(|error| format!("cannot read {}: {error}", self.dir.display()))?
-                .path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
-                continue;
+    /// The plan files.
+    fn files(&self) -> Result<Vec<PathBuf>, String> {
+        let failed = |error: std::io::Error| format!("cannot read {}: {error}", self.dir.display());
+        let mut files = Vec::new();
+        for item in fs::read_dir(&self.dir).map_err(failed)? {
+            let path = item.map_err(failed)?.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
+                files.push(path);
             }
-            let metadata = fs::metadata(&path).ok();
-            // A plan another process has just created and not yet written:
-            // its writer holds the install lock, and a reader without it
-            // (`status`) sees it on its next read.
-            if metadata
-                .as_ref()
-                .is_some_and(|metadata| metadata.len() == 0)
-            {
-                continue;
-            }
-            let modified = metadata
-                .and_then(|metadata| metadata.modified().ok())
-                .unwrap_or(UNIX_EPOCH);
-            entries.push((modified, Entry::read(&path)?));
         }
-        entries.sort_by_key(|(modified, _)| *modified);
+        Ok(files)
+    }
+
+    /// One plan file, unless there is no plan in it (yet).
+    fn load(path: &Path) -> Result<Option<Entry>, String> {
+        match Entry::read(path) {
+            Ok(entry) => Ok(Some(entry)),
+            // A first record without its end may still be being written by a
+            // process this reader does not wait for (`status`).
+            Err(Unreadable::Damaged(reason)) => {
+                if fs::read(path).is_ok_and(|text| text.contains(&b'\n')) {
+                    report!(Error, "{reason}");
+                    set_aside(path);
+                }
+                Ok(None)
+            }
+            Err(Unreadable::Failed(reason)) => Err(reason),
+        }
+    }
+
+    /// Every plan, the oldest first, by what the journal says.
+    fn entries(&self) -> Result<Vec<Entry>, String> {
+        let mut entries = Vec::new();
+        for path in self.files()? {
+            entries.extend(Self::load(&path)?);
+        }
+        entries
+            .sort_by(|a, b| (a.order, &a.updated_at, a.seq).cmp(&(b.order, &b.updated_at, b.seq)));
         Ok(entries)
     }
 
@@ -183,7 +230,6 @@ impl Journal {
         let mut active: Vec<Entry> = self
             .entries()?
             .into_iter()
-            .map(|(_, entry)| entry)
             .filter(|entry| !entry.state.is_final())
             .collect();
         match active.len() {
@@ -202,7 +248,7 @@ impl Journal {
         }
         let path = self.dir.join(format!("{id}.jsonl"));
         match fs::metadata(&path) {
-            Ok(metadata) if metadata.len() > 0 => Entry::read(&path).map(Some),
+            Ok(metadata) if metadata.len() > 0 => Self::load(&path),
             _ => Ok(None),
         }
     }
@@ -210,14 +256,9 @@ impl Journal {
     /// The newest plan that updated this install and is done (a node that
     /// was away is caught up to it, P66).
     pub fn last_done_update(&self) -> Result<Option<Entry>, String> {
-        Ok(self
-            .entries()?
-            .into_iter()
-            .rev()
-            .map(|(_, entry)| entry)
-            .find(|entry| {
-                entry.state == State::Done && entry.plan.action == pirc_update_plan::Action::Update
-            }))
+        Ok(self.entries()?.into_iter().rev().find(|entry| {
+            entry.state == State::Done && entry.plan.action == pirc_update_plan::Action::Update
+        }))
     }
 
     /// The newest plan that is done: what the install was last changed to.
@@ -226,18 +267,17 @@ impl Journal {
             .entries()?
             .into_iter()
             .rev()
-            .map(|(_, entry)| entry)
             .find(|entry| entry.state == State::Done))
     }
 
     /// The plan recorded last.
     pub fn last(&self) -> Result<Option<Entry>, String> {
-        Ok(self.entries()?.pop().map(|(_, entry)| entry))
+        Ok(self.entries()?.pop())
     }
 }
 
 impl Entry {
-    fn read(path: &Path) -> Result<Self, String> {
+    fn read(path: &Path) -> Result<Self, Unreadable> {
         let name = path.display();
         let text =
             fs::read_to_string(path).map_err(|error| format!("cannot read {name}: {error}"))?;
@@ -249,12 +289,17 @@ impl Entry {
                 Ok(record) => record,
                 // A write cut short by a crash: the state before it holds.
                 Err(_) if last && !text.ends_with('\n') => break,
-                Err(_) => return Err(format!("{name}: line {} is not JSON", number + 1)),
+                Err(_) => {
+                    let line = number + 1;
+                    return Err(Unreadable::Damaged(format!(
+                        "{name}: line {line} is not JSON"
+                    )));
+                }
             };
             let at = |reason: &str| format!("{name}: line {}: {reason}", number + 1);
             match record.get("format").and_then(Value::as_u64) {
                 Some(format) if format <= u64::from(FORMAT) => {}
-                _ => return Err(at("written by a newer updater, or damaged")),
+                _ => return Err(at("written by a newer updater, or damaged").into()),
             }
             let state: State = record
                 .get("state")
@@ -287,7 +332,7 @@ impl Entry {
                     let plan = Plan::from_value(record.get("plan").cloned().unwrap_or_default())
                         .map_err(|error| at(&error))?;
                     if record.get("digest").and_then(Value::as_str) != Some(&plan.digest().0) {
-                        return Err(at("the plan does not match its digest"));
+                        return Err(at("the plan does not match its digest").into());
                     }
                     entry = Some(Entry {
                         path: path.to_owned(),
@@ -305,12 +350,13 @@ impl Entry {
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
                         backed_up: false,
+                        order: record.get("order").and_then(Value::as_u64).unwrap_or(0),
                         seq,
                     });
                 }
                 Some(entry) => {
                     if seq != entry.seq + 1 {
-                        return Err(at("out of sequence"));
+                        return Err(at("out of sequence").into());
                     }
                     entry.state = state;
                     if state == State::Committed {
@@ -336,7 +382,7 @@ impl Entry {
                 }
             }
         }
-        entry.ok_or_else(|| format!("{name} is empty"))
+        entry.ok_or_else(|| Unreadable::Damaged(format!("{name} is empty")))
     }
 
     /// Records `next` before the updater acts on it.
@@ -448,6 +494,7 @@ impl Entry {
         if renewed {
             record.insert("renewed".to_owned(), json!(true));
         }
+        end_last_line(&self.path)?;
         let mut file = OpenOptions::new()
             .append(true)
             .open(&self.path)
@@ -505,6 +552,39 @@ impl Entry {
             consent: self.consent.clone(),
             drain: self.drain.clone(),
         }
+    }
+}
+
+/// Makes the file end with a whole line before anything is appended: a last
+/// record that only lacks its end gets it; one cut short is moved to
+/// `<file>.cut`.
+fn end_last_line(path: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("cannot repair {}: {error}", path.display());
+    let text = fs::read(path).map_err(failed)?;
+    if text.last().is_none_or(|last| *last == b'\n') {
+        return Ok(());
+    }
+    let whole = text
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |at| at + 1);
+    let mut file = OpenOptions::new().append(true).open(path).map_err(failed)?;
+    if serde_json::from_slice::<Value>(&text[whole..]).is_ok() {
+        file.write_all(b"\n").map_err(failed)?;
+    } else {
+        // Kept for whoever looks into the crash; losing the copy (a full
+        // disk) must not keep the journal from going on.
+        let _ = fs::write(path.with_extension("jsonl.cut"), &text[whole..]);
+        file.set_len(whole as u64).map_err(failed)?;
+    }
+    file.sync_all().map_err(failed)
+}
+
+fn set_aside(path: &Path) {
+    let aside = path.with_extension("jsonl.broken");
+    match fs::rename(path, &aside) {
+        Ok(()) => report!(Error, "set {} aside as {}", path.display(), aside.display()),
+        Err(error) => report!(Error, "cannot set {} aside: {error}", path.display()),
     }
 }
 
@@ -599,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn a_torn_last_line_is_ignored_and_damage_is_not() {
+    fn a_torn_last_line_is_ignored_and_damage_sets_the_file_aside() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
         let mut entry = journal.begin(plan(), None, None, false).unwrap();
@@ -608,8 +688,10 @@ mod tests {
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(b"{\"format\":1,\"seq\":3,\"sta").unwrap();
         assert_eq!(journal.active().unwrap().unwrap().state, State::Ready);
+        // A whole line that is no record: the file is set aside.
         file.write_all(b"\n").unwrap();
-        assert!(journal.active().is_err());
+        assert!(journal.active().unwrap().is_none());
+        assert!(path.with_extension("jsonl.broken").exists());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -685,5 +767,70 @@ mod tests {
         assert_eq!(native.committed_at, None);
         assert!(journal.active().unwrap().is_none());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_record_cut_at_any_byte_leaves_every_command_working() {
+        let dir = scratch();
+        let journal = Journal::open(&dir).unwrap();
+        let mut entry = journal.begin(plan(), None, None, false).unwrap();
+        entry.record(State::Ready, "ready").unwrap();
+        let path = entry.path.clone();
+        let text = fs::read(&path).unwrap();
+        let first = text.iter().position(|b| *b == b'\n').unwrap() + 1;
+        for length in 0..=text.len() {
+            fs::write(&path, &text[..length]).unwrap();
+            let read = journal.active().unwrap();
+            journal.last().unwrap();
+            match read {
+                // Nothing was acted on before the first record was whole.
+                None => assert!(length < first - 1, "{length}"),
+                Some(mut entry) => {
+                    entry.record(State::Aborted, "").unwrap();
+                    let last = journal.last().unwrap().unwrap();
+                    assert_eq!(last.state, State::Aborted, "{length}");
+                    assert!(journal.active().unwrap().is_none(), "{length}");
+                }
+            }
+        }
+        // A file that never became a plan is set aside by the next one.
+        fs::write(&path, &text[..first / 2]).unwrap();
+        journal.begin(plan(), None, None, false).unwrap();
+        assert!(!path.exists());
+        assert!(path.with_extension("jsonl.broken").exists());
+    }
+
+    #[test]
+    fn a_garbled_plan_file_is_set_aside_and_the_rest_reads() {
+        let dir = scratch();
+        let journal = Journal::open(&dir).unwrap();
+        let broken = dir.join("journal").join("upd_broken.jsonl");
+        fs::write(&broken, "not a record\n").unwrap();
+        assert!(journal.active().unwrap().is_none());
+        assert!(!broken.exists());
+        assert!(broken.with_extension("jsonl.broken").exists());
+    }
+
+    #[test]
+    fn plans_are_ordered_by_the_journal_not_by_file_times() {
+        let dir = scratch();
+        let journal = Journal::open(&dir).unwrap();
+        let mut paths = Vec::new();
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let mut entry = journal.begin(plan(), None, None, false).unwrap();
+            entry.record(State::Aborted, "").unwrap();
+            paths.push(entry.path.clone());
+            ids.push(entry.plan.id.clone());
+        }
+        let epoch = SystemTime::UNIX_EPOCH;
+        let later = epoch + std::time::Duration::from_secs(9_000_000_000);
+        for times in [[epoch, epoch], [later, epoch]] {
+            for (path, time) in paths.iter().zip(times) {
+                let file = OpenOptions::new().append(true).open(path).unwrap();
+                file.set_modified(time).unwrap();
+            }
+            assert_eq!(journal.last().unwrap().unwrap().plan.id, ids[1]);
+        }
     }
 }
