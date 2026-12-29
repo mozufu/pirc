@@ -717,6 +717,10 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/memory/entries/{id}/restore"),
 ];
 
+/// A workspace ID is `<node>:<workspace>`, two IDs of up to 100 characters
+/// with the colon percent-encoded.
+const WORKSPACE_PARAM_MAX: usize = 100 + 3 + 100;
+
 /// Fastify's router refuses a path parameter over 100 characters with
 /// 414, before any hook runs.
 fn param_too_long(method: &str, path: &str) -> bool {
@@ -738,7 +742,11 @@ fn param_too_long(method: &str, path: &str) -> bool {
             if part.starts_with("{*") {
                 true
             } else if part.starts_with('{') {
-                long |= segment.len() > 100;
+                let max = match *part {
+                    "{workspace_id}" => WORKSPACE_PARAM_MAX,
+                    _ => 100,
+                };
+                long |= segment.len() > max;
                 !segment.is_empty()
             } else {
                 part == segment
@@ -904,6 +912,26 @@ async fn not_found(State(app): State<AppState>, request: Request) -> Response {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workspaces_of_hosts_with_long_names() {
+        let longest = "x".repeat(100);
+        let id = format!("{longest}%3A{longest}");
+        for (method, rest) in [
+            ("DELETE", ""),
+            ("GET", "/checks"),
+            ("PUT", "/checks"),
+            ("GET", "/capabilities"),
+            ("PATCH", "/capabilities"),
+            ("GET", "/project-config"),
+            ("POST", "/project-trust"),
+        ] {
+            let path = format!("/api/workspaces/{id}{rest}");
+            assert!(!super::param_too_long(method, &path), "{method} {rest}");
+            let path = format!("/api/workspaces/{id}x{rest}");
+            assert!(super::param_too_long(method, &path), "{method} {rest}");
+        }
+    }
+
     #[test]
     fn long_parameters() {
         let long = "x".repeat(101);
