@@ -1,6 +1,6 @@
 # 41 An update across hosts ends in one known state
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -146,3 +146,30 @@ the exact command.
 **Want.** It is, or the page says that it is not.
 
 **Done when.** A test lists the snapshot.
+
+## Comments
+
+1. The coordinator keeps the hosts it backed up until each confirms the rollback,
+   and the Gateway gives a held host no work. The page names each host and its state.
+2. The Gateway answers `409 update_draining` to every change but Cancel from the
+   backup to the end. The composer keeps the refused text; it does not send it
+   again by itself (the composer was not changed).
+3. A plan ended before the swap leaves the host as it was.
+4. A participant finishes a swap, restart or rollback at its start and reports
+   `restoring`.
+5. A return by hand stays until the next approval.
+6. A preparing host counts as present, a restarted coordinator waits for the hosts
+   it knows, and catching up waits for running answers. A participant of
+   `0.11.0-alpha.1` cannot be told which nodes are busy by an older coordinator.
+7. The hosts are checked again before the Gateway reports itself drained.
+8. Catching up backs off up to a day; a withdrawn version is not tried again.
+9. Cancel works until the swap.
+10. A node on the Gateway host that the updater restarts counts as covered; else the
+    refusal gives the command.
+11. Not done (optional): the updater does not depend on the crate that shortens
+    long socket paths.
+12. A node registered with `--state` in same-user mode is in the snapshot; otherwise
+    the page names it.
+
+Owner checks: D2 of the M11 list, and one update from `0.11.0-alpha.1` with a node
+on a second host.
