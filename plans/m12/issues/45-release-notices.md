@@ -77,5 +77,7 @@ Nix build or CI run; the corresponding package checks still need CI.
 4. Later: the first memory feature came from `pi-observational-memory` (MIT). Of the
    170 longer lines of its prompts, 169 are the same as that project's at its revision
    of 2026-09-23, and the notice now says so. The todo, background-task and agent-team
-   features share no such line with the examples of Pi, and a code search found no other
-   project with their messages. Their author has to confirm where they are from.
+   features share no code with the examples of Pi or with ten published extensions of
+   the same kind (2026-12-29: only imports, common idioms and "No background tasks."),
+   and a code search found no other project with their messages. Their author does not
+   remember a source, so the notice names none. If one turns up, it is added.
