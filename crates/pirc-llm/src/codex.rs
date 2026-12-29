@@ -343,7 +343,9 @@ impl CodexSse {
             match crate::json_parse::parse_event(data) {
                 Ok(value) => events.push(Ok(value)),
                 Err(error) => {
-                    events.push(Err(format!("Invalid Codex SSE JSON: SyntaxError: {error}")));
+                    events.push(Err(format!(
+                        "Invalid ChatGPT SSE JSON: SyntaxError: {error}"
+                    )));
                     break;
                 }
             }
@@ -385,13 +387,13 @@ fn map_event(event: Value) -> Result<Mapped, String> {
                 .flatten()
                 .find(|value| truthy(Some(value)));
             let text = first.map_or_else(|| event.to_string(), js::to_js_string);
-            Err(format!("Codex error: {text}"))
+            Err(format!("ChatGPT error: {text}"))
         }
         "response.failed" => {
             let message = get(get(get(Some(&event), "response"), "error"), "message");
             Err(match message {
                 Some(message) if truthy(Some(message)) => js::to_js_string(message),
-                _ => "Codex response failed".to_owned(),
+                _ => "ChatGPT response failed".to_owned(),
             })
         }
         "response.done" | "response.completed" | "response.incomplete" => {

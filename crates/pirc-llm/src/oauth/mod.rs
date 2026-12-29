@@ -449,7 +449,7 @@ fn codex_credentials(json: &Value) -> Result<Credentials, String> {
         text("refresh_token"),
         json.get("expires_in").and_then(Value::as_f64),
     ) else {
-        return Err("Codex token response missing fields".to_owned());
+        return Err("ChatGPT token response missing fields".to_owned());
     };
     let account_id = codex_account_id(access).ok_or("Failed to extract accountId from token")?;
     Ok(credentials(vec![

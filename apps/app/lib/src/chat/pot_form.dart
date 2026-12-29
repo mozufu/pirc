@@ -86,7 +86,7 @@ const _providerNames = {
   'moonshotai-cn': 'Moonshot AI (China)',
   'ollama': 'Ollama',
   'openai': 'OpenAI',
-  'openai-codex': 'OpenAI Codex',
+  'openai-codex': 'ChatGPT',
   'opencode': 'OpenCode Zen',
   'opencode-go': 'OpenCode Go',
   'openrouter': 'OpenRouter',

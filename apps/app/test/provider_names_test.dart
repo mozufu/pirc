@@ -18,7 +18,7 @@ import 'support/work_fixtures.dart';
 void main() {
   test('known providers and accounts have names, others keep theirs', () {
     expect(providerLabel('openai'), 'OpenAI');
-    expect(providerLabel('oauth:openai-codex'), 'OpenAI Codex');
+    expect(providerLabel('oauth:openai-codex'), 'ChatGPT');
     expect(providerLabel('opencode-go'), 'OpenCode Go');
     expect(providerLabel('my-llm'), 'my-llm');
     expect(providerLabel('vLLM box'), 'vLLM box');
@@ -50,7 +50,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('OpenAI'), findsOneWidget);
-    expect(find.text('OpenAI Codex'), findsOneWidget);
+    expect(find.text('ChatGPT'), findsOneWidget);
     expect(find.text('my-llm'), findsOneWidget);
     expect(find.text('openai'), findsNothing);
   });
