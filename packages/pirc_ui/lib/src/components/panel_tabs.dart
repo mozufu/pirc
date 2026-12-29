@@ -57,14 +57,21 @@ class PanelTabs<T> extends StatelessWidget {
                           : colors['text.secondary'],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: label?.copyWith(
-                        color: on
-                            ? colors['text.primary']
-                            : colors['text.secondary'],
+                    // A label wider than its share of the row is drawn
+                    // smaller rather than cut.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          style: label?.copyWith(
+                            color: on
+                                ? colors['text.primary']
+                                : colors['text.secondary'],
+                          ),
+                        ),
                       ),
                     ),
                   ],

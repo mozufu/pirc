@@ -21,6 +21,7 @@ import 'package:pirc_app/src/work/session_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'support/fonts.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
@@ -535,6 +536,49 @@ void main() {
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
     expect(find.text('上下文'), findsOneWidget);
+  });
+
+  group('tab labels', () {
+    for (final language in ['en', 'zh-TW']) {
+      for (final width in [375.0, 768.0, 1000.0, 1300.0]) {
+        appTest('are whole with Checkpoints open at $width in $language', (
+          tester,
+        ) async {
+          await tester.runAsync(loadReadingFonts);
+          await _open(
+            tester,
+            PanelSection.checkpoints,
+            width: width,
+            saved: Saved(
+              prefs: {
+                PrefKeys.gatewayUrl: 'https://gateway.test/',
+                PrefKeys.language: language,
+              },
+            ),
+            replies: const {
+              'checkpoints': {
+                'enabled': true,
+                'captures': <Object>[],
+                'jobs': <Object>[],
+              },
+            },
+          );
+          final tabs = find.byType(PanelTabs<PanelSection>);
+          final labels = find.descendant(
+            of: tabs,
+            matching: find.byType(RichText),
+          );
+          for (final element in labels.evaluate()) {
+            final paragraph = element.renderObject! as RenderParagraph;
+            expect(
+              paragraph.didExceedMaxLines,
+              isFalse,
+              reason: paragraph.text.toPlainText(),
+            );
+          }
+        });
+      }
+    }
   });
 
   group('states', () {
