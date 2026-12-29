@@ -16,12 +16,18 @@ fn recorded() -> PathBuf {
 /// Representative rows at the current schema, recorded at a release.
 const ROWS: &str = include_str!("fixture_rows.sql");
 
-/// Tables whose rows a step since the oldest recorded fixture rewrites or
-/// deletes on purpose, or that a step drops; each has a test of its own
+/// Tables whose rows a step rewrites or deletes on purpose, or that a step
+/// drops, for a fixture at `version`; each has a test of its own
 /// (docs/development/releasing.md): the step to 1137 gives every pot a new
 /// appearance in new columns (and drops the old ones, here and in
 /// `pot_activity`) and releases the pictures the old pot columns named.
-const REWRITTEN: &[&str] = &["pots", "pot_activity", "images"];
+fn rewritten(version: i64) -> &'static [&'static str] {
+    if version < POT_APPEARANCE_SCHEMA_VERSION {
+        &["pots", "pot_activity", "images"]
+    } else {
+        &[]
+    }
+}
 
 /// Rows at the oldest schema this build opens (1121).
 const OLDEST_ROWS: &str = "
@@ -48,9 +54,17 @@ fn migrate_fixture(sql: &str) -> Result<(tempfile::TempDir, Db), String> {
     let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
     let path = dir.path().join("gateway.sqlite");
     let before = fixture::create_database(&path, sql)?;
+    let version = Connection::open(&path)
+        .and_then(|old| old.pragma_query_value(None, "user_version", |row| row.get(0)))
+        .map_err(|error| error.to_string())?;
     refuse_earlier_database(&path)?;
     let db = Db::open(&path)?;
-    fixture::check_migrated(&db.lock(), &Db::memory().lock(), &before, REWRITTEN)?;
+    fixture::check_migrated(
+        &db.lock(),
+        &Db::memory().lock(),
+        &before,
+        rewritten(version),
+    )?;
     Ok((dir, db))
 }
 
@@ -101,17 +115,57 @@ fn recorded_release_fixtures_step_up_to_the_current_schema() {
     }
 }
 
+/// The fixture a release would record now: a new database with [`ROWS`].
+fn current_fixture() -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("gateway.sqlite")).unwrap();
+    db.lock().execute_batch(ROWS).unwrap();
+    fixture::dump(&db.lock()).unwrap()
+}
+
+/// Every new schema version needs a fixture here, so that the step after it
+/// is checked against rows in every table.
+#[test]
+fn a_recorded_fixture_covers_every_table_of_the_current_schema() {
+    let fixtures = fixture::files(&recorded()).unwrap();
+    fixture::check_covered(&Db::memory().lock(), &fixtures).unwrap();
+}
+
+#[test]
+fn losing_the_rows_of_any_table_fails_the_upgrade_check() {
+    let text = current_fixture();
+    let fresh = Db::memory();
+    let tables = fixture::snapshot(&fresh.lock()).unwrap().tables;
+    let unnoticed: Vec<String> = tables
+        .into_keys()
+        .filter(|table| {
+            let connection = Connection::open_in_memory().unwrap();
+            fixture::load(&connection, &text).unwrap();
+            let before = fixture::snapshot(&connection).unwrap();
+            fixture::empty_table(&connection, table).unwrap();
+            fixture::check_migrated(
+                &connection,
+                &fresh.lock(),
+                &before,
+                rewritten(SCHEMA_VERSION),
+            )
+            .is_ok()
+        })
+        .collect();
+    assert!(unnoticed.is_empty(), "unnoticed: {}", unnoticed.join(", "));
+}
+
 /// With `PIRC_RECORD_GATEWAY_FIXTURE` set to a new file's absolute path, this
 /// writes the current schema's fixture there (docs/development/releasing.md).
 /// Without it, it checks that the rows still fit and the fixture reads back.
 #[test]
 fn record_the_current_schema_fixture() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gateway.sqlite");
-    let db = Db::open(&path).unwrap();
-    db.lock().execute_batch(ROWS).unwrap();
-    let text = fixture::dump(&db.lock()).unwrap();
-    drop(db);
+    let text = current_fixture();
+    fixture::check_covered(
+        &Db::memory().lock(),
+        &[("fixture_rows.sql".into(), text.clone())],
+    )
+    .unwrap();
     migrate_fixture(&text).unwrap();
     if let Some(out) = std::env::var_os("PIRC_RECORD_GATEWAY_FIXTURE") {
         let out = PathBuf::from(out);

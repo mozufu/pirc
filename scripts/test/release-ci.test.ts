@@ -14,6 +14,7 @@ import {
   requireGreenCheck,
   requireLightweightTag,
   requireMinorLineApiVersion,
+  requireSchemaFixtures,
   REQUIRED_WORKFLOWS,
 } from '../release-ci.js';
 import {
@@ -776,6 +777,36 @@ it('api version: the prepare step runs the check before anything is built', () =
   const prepare = source.slice(source.indexOf("if (command === 'prepare')"));
   expect(prepare.indexOf('requireMinorLineApiVersion(')).toBeGreaterThan(0);
   expect(prepare.indexOf('requireMinorLineApiVersion(')).toBeLessThan(
+    prepare.indexOf('of REQUIRED_WORKFLOWS'),
+  );
+});
+
+it('schema fixtures: a release needs both, at the schema version it writes', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'pirc-fixtures-'));
+  const schema = { gateway: { target: 7, from: [7] }, node: { target: 9, from: [9] } };
+  const record = (component: string, version: number) => {
+    mkdirSync(path.join(root, 'fixtures/schema', component), { recursive: true });
+    writeFileSync(
+      path.join(root, 'fixtures/schema', component, '1.2.3.sql'),
+      `-- fixture\nPRAGMA user_version = ${version};\n`,
+    );
+  };
+  const check = () => requireSchemaFixtures(root, '1.2.3', schema);
+  try {
+    expect(check).toThrow('Missing schema fixture fixtures/schema/gateway/1.2.3.sql');
+    record('gateway', 7);
+    expect(check).toThrow('Missing schema fixture fixtures/schema/node/1.2.3.sql');
+    record('node', 8);
+    expect(check).toThrow('fixtures/schema/node/1.2.3.sql is not at schema version 9');
+    record('node', 9);
+    check();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const source = readFileSync(path.resolve(import.meta.dir, '../release-ci.ts'), 'utf8');
+  const prepare = source.slice(source.indexOf("if (command === 'prepare')"));
+  expect(prepare.indexOf('requireSchemaFixtures(')).toBeGreaterThan(0);
+  expect(prepare.indexOf('requireSchemaFixtures(')).toBeLessThan(
     prepare.indexOf('of REQUIRED_WORKFLOWS'),
   );
 });

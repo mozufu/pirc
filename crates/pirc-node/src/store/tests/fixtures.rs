@@ -79,17 +79,51 @@ fn recorded_release_fixtures_step_up_to_the_current_schema() {
     }
 }
 
+/// The fixture a release would record now: a new database with [`ROWS`].
+fn current_fixture() -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("node.sqlite")).unwrap();
+    db.lock().execute_batch(ROWS).unwrap();
+    fixture::dump(&db.lock()).unwrap()
+}
+
+/// Every new schema version needs a fixture here, so that the step after it
+/// is checked against rows in every table.
+#[test]
+fn a_recorded_fixture_covers_every_table_of_the_current_schema() {
+    let fixtures = fixture::files(&recorded()).unwrap();
+    fixture::check_covered(&Db::memory().lock(), &fixtures).unwrap();
+}
+
+#[test]
+fn losing_the_rows_of_any_table_fails_the_upgrade_check() {
+    let text = current_fixture();
+    let fresh = Db::memory();
+    let tables = fixture::snapshot(&fresh.lock()).unwrap().tables;
+    let unnoticed: Vec<String> = tables
+        .into_keys()
+        .filter(|table| {
+            let connection = Connection::open_in_memory().unwrap();
+            fixture::load(&connection, &text).unwrap();
+            let before = fixture::snapshot(&connection).unwrap();
+            fixture::empty_table(&connection, table).unwrap();
+            fixture::check_migrated(&connection, &fresh.lock(), &before, REWRITTEN).is_ok()
+        })
+        .collect();
+    assert!(unnoticed.is_empty(), "unnoticed: {}", unnoticed.join(", "));
+}
+
 /// With `PIRC_RECORD_NODE_FIXTURE` set to a new file's absolute path, this
 /// writes the current schema's fixture there (docs/development/releasing.md).
 /// Without it, it checks that the rows still fit and the fixture reads back.
 #[test]
 fn record_the_current_schema_fixture() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("node.sqlite");
-    let db = Db::open(&path).unwrap();
-    db.lock().execute_batch(ROWS).unwrap();
-    let text = fixture::dump(&db.lock()).unwrap();
-    drop(db);
+    let text = current_fixture();
+    fixture::check_covered(
+        &Db::memory().lock(),
+        &[("fixture_rows.sql".into(), text.clone())],
+    )
+    .unwrap();
     migrate_fixture(&text).unwrap();
     if let Some(out) = std::env::var_os("PIRC_RECORD_NODE_FIXTURE") {
         let out = PathBuf::from(out);

@@ -1,6 +1,7 @@
 /** Release metadata and final asset validation; never publishes by itself. */
 import {
   appendFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -235,6 +236,21 @@ export function downloadAndVerify(
   }
 }
 
+/** Every release records both databases' fixtures (docs/development/releasing.md). */
+export function requireSchemaFixtures(
+  root: string,
+  version: string,
+  schema: Facts['schema'],
+): void {
+  for (const component of ['gateway', 'node'] as const) {
+    const file = `fixtures/schema/${component}/${version}.sql`;
+    const target = schema[component].target;
+    if (!existsSync(path.join(root, file))) throw new Error(`Missing schema fixture ${file}`);
+    if (!readFileSync(path.join(root, file), 'utf8').includes(`\nPRAGMA user_version = ${target};`))
+      throw new Error(`${file} is not at schema version ${target}`);
+  }
+}
+
 /**
  * The flags of `gh release create` that follow from the version: a staged version
  * (`-dev.N`, `-alpha.N`, `-beta.N`, `-rc.N`) is a GitHub pre-release, a stable one is not.
@@ -313,6 +329,7 @@ if (import.meta.main) {
       version,
       readFacts(root).apiVersion,
     );
+    requireSchemaFixtures(root, version, readFacts(root).schema);
     for (const workflow of REQUIRED_WORKFLOWS) {
       const result = Bun.spawnSync(
         [

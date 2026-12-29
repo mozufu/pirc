@@ -409,6 +409,68 @@ pub fn check_migrated(
     Ok(())
 }
 
+/// Whether one of `fixtures` is at the schema version of `fresh` (a new
+/// database) and has a row in each of its tables. A step from that version
+/// that loses a table's rows goes unnoticed without one.
+pub fn check_covered(fresh: &Connection, fixtures: &[(String, String)]) -> Result<()> {
+    let version = |connection: &Connection| -> Result<i64> {
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(sqlite)
+    };
+    let current = version(fresh)?;
+    let tables = snapshot(fresh)?.tables;
+    let mut problems = Vec::new();
+    for (name, sql) in fixtures {
+        let connection = Connection::open_in_memory().map_err(sqlite)?;
+        load(&connection, sql).map_err(|error| format!("{name}: {error}"))?;
+        if version(&connection)? != current {
+            continue;
+        }
+        let recorded = snapshot(&connection)?.tables;
+        let empty: Vec<&str> = tables
+            .keys()
+            .filter(|table| recorded.get(*table).is_none_or(|rows| rows.rows.is_empty()))
+            .map(String::as_str)
+            .collect();
+        if empty.is_empty() {
+            return Ok(());
+        }
+        problems.push(format!("{name} has no row in {}", empty.join(", ")));
+    }
+    if problems.is_empty() {
+        problems.push("there is none".into());
+    }
+    Err(format!(
+        "no fixture at schema version {current} has a row in every table \
+         (docs/development/releasing.md, \"Recording the fixtures\"): {}",
+        problems.join("; ")
+    ))
+}
+
+/// Rebuild `table` without its rows, leaving the schema as it was: the
+/// mistake of a step that rebuilds a table and forgets to copy it, for tests
+/// that [`check_migrated`] notices.
+pub fn empty_table(connection: &Connection, table: &str) -> Result<()> {
+    let objects: Vec<String> = connection
+        .prepare(
+            "SELECT sql FROM sqlite_master WHERE tbl_name = ?1 AND sql IS NOT NULL
+             ORDER BY type != 'table', rowid",
+        )
+        .and_then(|mut statement| statement.query_map([table], |row| row.get(0))?.collect())
+        .map_err(sqlite)?;
+    connection
+        .pragma_update(None, "foreign_keys", false)
+        .map_err(sqlite)?;
+    connection
+        .execute_batch(&format!(
+            "DROP TABLE {};\n{};",
+            quote(table),
+            objects.join(";\n")
+        ))
+        .map_err(sqlite)
+}
+
 /// The fixture files (`*.sql`) in `directory`, by file name, with their text.
 /// A missing directory has none.
 pub fn files(directory: &Path) -> Result<Vec<(String, String)>> {
