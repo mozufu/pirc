@@ -1,7 +1,9 @@
 //! Account-local private-directory registry shared by gateways and nodes.
 //!
 //! Records persist after exit: state remains private while its daemon is down.
-//! Updates union paths under a process-shared lock, so concurrent instances and
+//! A starting node removes the temporary parents of its earlier starts
+//! ([`retire_temp_parents`]); nothing else is ever dropped. Updates union
+//! paths under a process-shared lock, so concurrent instances and
 //! older temporary parents cannot overwrite each other's protection.
 
 use std::collections::BTreeSet;
@@ -132,10 +134,14 @@ impl Registry {
             }
             record.private_dirs.extend(old.private_dirs);
         }
+        self.write(key, &record)
+    }
+
+    fn write(&self, key: &str, record: &Record) -> io::Result<()> {
         if record.private_dirs.len() > MAX_PATHS {
             return Err(invalid());
         }
-        let bytes = serde_json::to_vec(&record).map_err(|_| invalid())?;
+        let bytes = serde_json::to_vec(record).map_err(|_| invalid())?;
         if bytes.len() as u64 > MAX_RECORD_BYTES {
             return Err(invalid());
         }
@@ -234,6 +240,67 @@ pub fn register_node(config: &NodeConfig, env: &Env, temp_parent: Option<&Path>)
             private_dirs: paths(dirs)?,
         },
     )
+}
+
+/// `pirc-n-` and six random characters, as the node names the private parent
+/// of its sessions' temporary directories.
+fn has_temp_name(path: &Path, prefix: &str) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(prefix))
+        .is_some_and(|random| {
+            random.len() == 6 && random.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+}
+
+/// Whether nothing of the temporary parent `path` is left: removed now, or
+/// gone before. Anything but this account's private directory stays.
+fn removed(path: &Path) -> bool {
+    let gone = |error: &io::Error| error.kind() == io::ErrorKind::NotFound;
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            meta.is_dir()
+                && meta.uid() == rustix::process::getuid().as_raw()
+                && meta.mode() & 0o077 == 0
+                && fs::read_dir(path).is_ok_and(|mut entries| {
+                    entries.all(|entry| {
+                        entry.is_ok_and(|entry| {
+                            has_temp_name(&entry.path(), "pirc-")
+                                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                        })
+                    })
+                })
+                && fs::remove_dir_all(path).map_or_else(|error| gone(&error), |()| true)
+        }
+        Err(error) => gone(&error),
+    }
+}
+
+/// Remove the temporary parents that earlier starts of this node left, and
+/// their entries. Only for a starting node that holds its state lock.
+pub fn retire_temp_parents(config: &NodeConfig, env: &Env, base: &Path) -> io::Result<()> {
+    let canonical = fs::canonicalize(base)?;
+    let keep = paths(node_private_dirs(config, env))?;
+    let registry = Registry::open(env)?;
+    let key = key("node", &config.node_id, &config.state_dir);
+    let Some(mut record) = registry.read(&key)? else {
+        return Ok(());
+    };
+    if record.id != config.node_id || record.kind != "node" {
+        return Err(invalid());
+    }
+    let before = record.private_dirs.len();
+    record.private_dirs.retain(|path| {
+        let dir = Path::new(path);
+        keep.contains(path)
+            || !matches!(dir.parent(), Some(parent) if parent == base || parent == canonical)
+            || !has_temp_name(dir, "pirc-n-")
+            || !removed(dir)
+    });
+    if record.private_dirs.len() == before {
+        return Ok(());
+    }
+    registry.write(&key, &record)
 }
 
 /// Gateway credentials/uploads, a separately configured database and the

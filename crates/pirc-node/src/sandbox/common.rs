@@ -1267,6 +1267,32 @@ mod tests {
     }
 
     #[test]
+    fn fifty_starts_leave_one_temp_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (config, env) = test_support::node(&root, &[]);
+        let mut current = PathBuf::new();
+        for _ in 0..50 {
+            pirc_config::registry::retire_temp_parents(&config, &env, &tmpdir(&env)).unwrap();
+            let (session, parent) = NodeTmp::new(&config, &env).make_session_dir().unwrap();
+            // A start that ended without cleaning up after itself.
+            std::fs::write(session.join("left"), "x").unwrap();
+            current = parent;
+        }
+        let parents: Vec<PathBuf> = std::fs::read_dir(root.join("tmp"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(parents, std::slice::from_ref(&current));
+        let registered: Vec<String> = pirc_config::registry::private_dirs(&env)
+            .unwrap()
+            .into_iter()
+            .filter(|path| path.contains("pirc-n-"))
+            .collect();
+        assert_eq!(registered, [current.display().to_string()]);
+    }
+
+    #[test]
     fn tmpdir_follows_node() {
         let env = |vars: &[(&str, &str)]| Env::new(vars.iter().copied(), "/");
         assert_eq!(tmpdir(&env(&[])), PathBuf::from("/tmp"));

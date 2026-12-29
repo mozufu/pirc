@@ -278,6 +278,14 @@ impl Services {
         }
         // Under the state lock: no other Node's processes are noted here.
         crate::leftovers::end(&config.state_dir);
+        // After them: none still uses an earlier start's temporary directory.
+        if let Err(error) =
+            pirc_config::registry::retire_temp_parents(&config, &env, &crate::sandbox::tmpdir(&env))
+        {
+            crate::log::warn(&format!(
+                "cannot remove earlier temporary directories: {error}"
+            ));
+        }
         let db = Db::open(&config.database_path)?;
         let archive = {
             let connection = db.lock();

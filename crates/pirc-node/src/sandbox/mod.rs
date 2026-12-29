@@ -62,6 +62,7 @@ pub mod antigravity;
 pub mod bridge;
 pub mod claude;
 mod common;
+pub(crate) use common::tmpdir;
 pub mod fds;
 pub(crate) mod launch_guard;
 pub mod linux;
