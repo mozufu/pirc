@@ -424,9 +424,12 @@ List<int> _jsonAnswer(List<int> body) {
 
 /// A saved answer, already decoded: it is not written out to be read again.
 class _SavedResponse extends ApiResponse {
-  const _SavedResponse(this._json)
+  const _SavedResponse(this._json, {super.requestId})
     : super(200, const [], headers: const {'content-type': 'application/json'});
   final Object? _json;
+
+  @override
+  ApiResponse withRequestId(String id) => _SavedResponse(_json, requestId: id);
 
   @override
   Object? json() => _json;
