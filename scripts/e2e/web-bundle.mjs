@@ -24,7 +24,7 @@
  * for web-frame.mjs where that executable is older.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import {
@@ -312,6 +312,113 @@ async function checkBundle(context, sessionId) {
     );
     const errors = ofApp(watch.errors).map((e) => `${e.target.type}: ${e.text}`);
     results.check('no uncaught error', errors.length === 0, list(errors));
+  } finally {
+    await opened.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// What a browser keeps of the app, and a deployment under an open page
+
+/** A copy of the bundle with another program, and the worker made for it. */
+function nextBuild(root) {
+  const dir = copyBundle(BUNDLE_DIR, path.join(root, 'shell-next'), {
+    'main.dart.js': (code) => `${code}\n// next build\n`,
+  });
+  execFileSync('python3', ['-I', 'apps/app/tool/generate_web_sw.py', '--web', dir], {
+    cwd: repoRoot,
+  });
+  return dir;
+}
+
+async function checkShellFiles(context) {
+  const { root } = context;
+  const opened = await openBundle({
+    ...context,
+    name: 'shell',
+    dir: BUNDLE_DIR,
+    args: ['--lang=zh-TW', '--accept-lang=zh-TW'],
+  });
+  const { app, adapter, page } = opened;
+  try {
+    await page.goto(adapter.url + '/', { timeout: BOOT_MS });
+    await workerState(page);
+    const saved = async () => (await cacheStorage(page)).paths;
+    const chinese = (paths) => paths.filter((p) => p.startsWith('/fonts/notosanstc/'));
+    await until(
+      async () => chinese(await saved()).length >= 25,
+      'the Chinese slices of the first visit in Cache Storage',
+      BOOT_MS,
+    ).catch(() => undefined);
+    const paths = await saved();
+    const roboto = paths.some((p) => p.startsWith('/fonts/roboto/'));
+    results.check(
+      'a first visit stores the first text font and the Chinese interface slices',
+      roboto && chinese(paths).length >= 25,
+      `Roboto ${roboto ? 'stored' : 'missing'}, ${chinese(paths).length} Chinese slices`,
+    );
+    const engine = paths.filter((p) => p.endsWith('/canvaskit.wasm'));
+    results.check(
+      'only the CanvasKit build the browser uses is stored',
+      engine.length === 1 && engine[0] === '/canvaskit/chromium/canvaskit.wasm',
+      `stored ${list(engine) || 'none'} of ${paths.length} files`,
+    );
+
+    const behind = [];
+    for (const [theme, colour] of [
+      ['dark', 'rgb(21, 21, 23)'],
+      ['light', 'rgb(255, 255, 255)'],
+    ]) {
+      await page.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: theme }],
+      });
+      const read = () => page.evaluate('getComputedStyle(document.body).backgroundColor');
+      await until(async () => (await read()) === colour, `the ${theme} page`).catch(
+        () => undefined,
+      );
+      behind.push([theme, await read(), colour]);
+    }
+    results.check(
+      'the page behind the app has the colour of the theme, light and dark',
+      behind.every(([, got, want]) => got === want),
+      behind.map(([theme, got]) => `${theme} ${got}`).join(', '),
+    );
+
+    // sw.js of the next build before its program: the install must fail and
+    // leave the build in use as it is.
+    const next = nextBuild(root);
+    const early = copyBundle(BUNDLE_DIR, path.join(root, 'shell-early'));
+    cpSync(path.join(next, 'sw.js'), path.join(early, 'sw.js'));
+    app.serve(early);
+    const update = () =>
+      page.evaluate(`navigator.serviceWorker.getRegistration().then(async (r) => {
+        await r.update().catch(() => undefined);
+        for (let i = 0; i < 600 && r.installing; i++)
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        return { waiting: !!r.waiting, installing: !!r.installing };
+      })`);
+    const refused = await update();
+    results.check(
+      'a worker published before its files does not install',
+      !refused.waiting && !refused.installing,
+      JSON.stringify(refused),
+    );
+
+    app.serve(next);
+    await update();
+    const offered = await shown(
+      page,
+      (nodes) => nodes.some((n) => n.name.includes('新版本已經準備好')),
+      'the offer of the new version',
+    ).then(
+      () => '',
+      (error) => error.message,
+    );
+    results.check(
+      'an open page offers the newly published build',
+      !offered,
+      offered || 'the banner shows, with Reload',
+    );
   } finally {
     await opened.stop();
   }
@@ -1460,6 +1567,7 @@ async function main() {
     const context = { chrome, stack, root, builds };
     await checkBundle(context, sessionId);
     await checkReload(context);
+    await checkShellFiles(context);
     await checkPush(context, sessionId);
     await checkWebPush(context);
     await checkContent(context);
