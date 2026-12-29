@@ -593,6 +593,11 @@ void main() {
       );
       expect(push.gateway, Uri.parse('https://gateway.test/'));
       expect(push.clientId, 'me');
+      // The account too: a waiting push address belongs to one.
+      expect(
+        push.account,
+        container.read(connectionProvider).connection!.account,
+      );
       await container.read(connectionProvider.notifier).unpair();
       await tester.pumpAndSettle();
       expect(push.calls, contains('forget'));

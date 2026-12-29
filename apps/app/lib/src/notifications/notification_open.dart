@@ -206,13 +206,16 @@ final backgroundTargetProvider = Provider<void>((ref) {
   if (push == null || ref.watch(isWebProvider)) return;
   ref.listen(
     connectionProvider.select(
-      (s) => s.phase == ConnectionPhase.online ? s.connection?.gateway : null,
+      (s) => s.phase == ConnectionPhase.online
+          ? (s.connection?.gateway, s.connection?.account)
+          : null,
     ),
-    (_, gateway) {
+    (_, online) {
+      final gateway = online?.$1;
       if (gateway == null) return;
       unawaited(
         push
-            .configure(gateway, ref.read(clientIdProvider))
+            .configure(gateway, ref.read(clientIdProvider), account: online?.$2)
             .catchError((Object _) {}),
       );
     },

@@ -33,6 +33,8 @@ private class FakePushGateway : Dispatcher() {
     var failKey = false
     var failPatch = false
     var failDelete = false
+    /** The status every request answers while the Gateway is away. */
+    var away: Int? = null
     private var next = 0
 
     private fun json(code: Int, body: JSONObject) = MockResponse.Builder().code(code).body(body.toString()).build()
@@ -43,6 +45,7 @@ private class FakePushGateway : Dispatcher() {
         log += "${request.method} $path"
         val body = request.body?.utf8()?.takeIf { it.isNotEmpty() }?.let { JSONObject(it) }
         bodies += body
+        away?.let { return json(it, JSONObject()) }
         return when {
             request.method == "GET" && path == "/api/push" -> if (failKey) {
                 json(500, JSONObject().put("error", JSONObject().put("code", "internal").put("message", "boom")))
@@ -345,6 +348,106 @@ class PushRegistrationTest {
         onToken = { reads++ }
         registration.onEndpoint(instance, "https://push.example/e1b", p256dh, auth)
         assertEquals(1, reads)
+    }
+
+    /** The app is started again: what was saved is all that is left. */
+    private fun restarted() = PushRegistration(
+        prefs = context.getSharedPreferences("push-test", Context.MODE_PRIVATE),
+        config = config,
+        distributors = distributors,
+        tokens = { token },
+        work = direct,
+        deviceName = "Pixel 9",
+        timeZone = { zone },
+    )
+
+    @Test fun anAddressThatDidNotReachTheGatewayIsSentAtTheNextStart() {
+        val instance = connect("https://push.example/e1")
+        gateway.away = 502
+        registration.onEndpoint(instance, "https://push.example/e2", p256dh, auth)
+        // Nothing arrives at either address, so it does not say "on".
+        assertEquals("connecting", registration.status().state)
+        assertEquals(setOf("https://push.example/e1"), gateway.targets.keys)
+
+        gateway.away = null
+        val next = restarted()
+        next.check()
+        assertEquals("on", next.status().state)
+        assertEquals(setOf("https://push.example/e2"), gateway.targets.keys)
+    }
+
+    @Test fun theFirstAddressIsSentLaterToo() {
+        registration.enable("io.heckel.ntfy")
+        gateway.away = 502
+        registration.onEndpoint(lastInstance(), "https://push.example/e1", p256dh, auth)
+        assertEquals("failed", registration.status().state)
+        gateway.away = null
+        registration.sendLater()
+        assertEquals("on", registration.status().state)
+        assertEquals(setOf("https://push.example/e1"), gateway.targets.keys)
+    }
+
+    @Test fun eachStartRegistersAgainAlsoWhileTheGatewayIsAway() {
+        val instance = connect("https://push.example/e1")
+        distributors.calls.clear()
+        gateway.away = 502
+        registration.check()
+        assertEquals(listOf("register $instance VAPID"), distributors.calls)
+        // The same address comes back: nothing to send.
+        gateway.log.clear()
+        registration.onEndpoint(instance, "https://push.example/e1", p256dh, auth)
+        assertEquals(emptyList<String>(), gateway.log)
+        assertEquals("on", registration.status().state)
+    }
+
+    @Test fun aRepeatedAddressDoesNotAddAPhoneRemovedAtTheGateway() {
+        val instance = connect("https://push.example/e1")
+        gateway.targets.clear()
+        registration.check()
+        registration.onEndpoint(instance, "https://push.example/e1", p256dh, auth)
+        assertTrue(gateway.targets.isEmpty())
+    }
+
+    @Test fun aRegistrationThatFailsAtAStartSaysSoUntilItWorksAgain() {
+        val instance = connect("https://push.example/e1")
+        distributors.installed = emptyList()
+        registration.check()
+        assertEquals("failed", registration.status().state)
+        distributors.installed = listOf("io.heckel.ntfy")
+        registration.check()
+        registration.onEndpoint(instance, "https://push.example/e1", p256dh, auth)
+        assertEquals("on", registration.status().state)
+    }
+
+    @Test fun aWaitingAddressIsDroppedWithThePairing() {
+        val instance = connect("https://push.example/e1")
+        gateway.away = 502
+        registration.onEndpoint(instance, "https://push.example/e2", p256dh, auth)
+        gateway.away = null
+        config.clear()
+        config.save("https://other.test/", "client-2")
+        token = "pirc_dev_other"
+        distributors.calls.clear()
+        gateway.log.clear()
+        val next = restarted()
+        next.check()
+        next.sendLater()
+        assertEquals(emptyList<String>(), gateway.log)
+        assertEquals(listOf("unregister $instance"), distributors.calls)
+        assertEquals("off", next.status().state)
+    }
+
+    @Test fun anotherAccountAtTheSameGatewayGetsNothingOfTheOldOne() {
+        config.save(server.url("/").toString(), "client-1", "ana")
+        val instance = connect("https://push.example/e1")
+        gateway.away = 502
+        registration.onEndpoint(instance, "https://push.example/e2", p256dh, auth)
+        gateway.away = null
+        config.save(server.url("/").toString(), "client-1", "bob")
+        gateway.log.clear()
+        registration.check()
+        assertEquals(emptyList<String>(), gateway.log)
+        assertEquals("off", registration.status().state)
     }
 
     @Test fun aDistributorWithoutWebPushKeysFails() {

@@ -18,8 +18,8 @@ import org.mozufu.pirc.mainThreadExecutor
  * - `status` → `{state, distributor, error, subscriptionId, timeZone}`, `state` being
  *   `off`, `connecting`, `on` or `failed`;
  * - `enable {distributor}` and `disable` → the status;
- * - `configure {gateway, clientId}`: where the background client connects (the app is
- *   online with a pairing); `forget {atGateway}`: the app unpairs, so push stops and the
+ * - `configure {gateway, clientId, account}`: where the background client connects (the
+ *   app is online with a pairing), and the registration is checked; `forget {atGateway}`: the app unpairs, so push stops and the
  *   target goes. With `atGateway` (the default) it is called while the token is still
  *   stored, so the Gateway forgets the endpoint; without it nothing is sent (the Gateway
  *   refused the token, and the app may pair with another Gateway meanwhile).
@@ -60,7 +60,10 @@ class PushChannel internal constructor(
 
     /** The phone may be in another time zone now. */
     override fun foreground() {
-        sync.execute { runCatching { registration.syncTimeZone() } }
+        sync.execute {
+            runCatching { registration.sendLater() }
+            runCatching { registration.syncTimeZone() }
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -81,9 +84,13 @@ class PushChannel internal constructor(
                 if (gateway.isNullOrEmpty() || clientId.isNullOrEmpty()) {
                     return result.error("INVALID", "gateway and clientId are required", null)
                 }
+                val account = call.argument<String>("account")
                 result.answerOn(work, reply, "PUSH") {
-                    config.save(gateway, clientId)
-                    sync.execute { runCatching { registration.syncTimeZone() } }
+                    config.save(gateway, clientId, account)
+                    sync.execute {
+                        runCatching { registration.check() }
+                        runCatching { registration.syncTimeZone() }
+                    }
                     null
                 }
             }

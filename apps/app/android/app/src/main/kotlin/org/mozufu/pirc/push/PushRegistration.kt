@@ -116,7 +116,8 @@ class PushRegistration internal constructor(
             state = when {
                 !prefs.getBoolean(ENABLED, false) -> "off"
                 error != null -> "failed"
-                endpoint != null -> "on"
+                // A new address the Gateway does not have yet: nothing arrives.
+                endpoint != null && !prefs.contains(PENDING) -> "on"
                 else -> "connecting"
             },
             distributor = prefs.getString(DISTRIBUTOR, null),
@@ -162,6 +163,8 @@ class PushRegistration internal constructor(
                 .remove(ENDPOINT)
                 .remove(SUBSCRIPTION)
                 .remove(ERROR)
+                .remove(PENDING)
+                .remove(KEY)
                 .commit()
             previous
         }
@@ -172,6 +175,7 @@ class PushRegistration internal constructor(
         changed()
         try {
             val key = gateway.publicKey()
+            prefs.edit().putString(VAPID, key).commit()
             // A distributor that fails later (onRegistrationFailed), after the old
             // instance was retired here, leaves push failed; the user turns it on again.
             val replacement = registerBeforeRetiring(
@@ -282,19 +286,115 @@ class PushRegistration internal constructor(
         return status()
     }
 
-    /** The distributor gave [instance] an endpoint; it goes to the Gateway. */
+    /**
+     * The distributor gave [instance] an endpoint; it goes to the Gateway. It is kept
+     * until the Gateway has it, so one that does not arrive is sent later.
+     */
     fun onEndpoint(instance: String, url: String, p256dh: String?, auth: String?) {
         if (p256dh.isNullOrEmpty() || auth.isNullOrEmpty()) {
             fail(instance, "The distributor gave no Web Push keys; it needs UnifiedPush 3")
             return
         }
-        work.execute { saveEndpoint(instance, url, p256dh, auth) }
+        val stamp = config.read()?.pairingStamp ?: return
+        synchronized(lock) {
+            if (!snapshot().accepts(PushRegistrationAttempt(instance, stamp))) return
+            val pending = JSONObject().put("instance", instance).put("pairing", stamp)
+                .put("url", url).put("p256dh", p256dh).put("auth", auth)
+            prefs.edit().putString(PENDING, pending.toString()).commit()
+        }
+        work.execute { sendPending() }
     }
 
-    private fun saveEndpoint(instance: String, url: String, p256dh: String, auth: String) {
+    /**
+     * The app started or connected: sends an address that did not arrive, and registers
+     * again with the distributor, which answers with the address. A distributor that lost
+     * the registration makes a new one that way.
+     */
+    fun check() {
+        work.execute { runCatching { checkNow() }.onFailure { Log.w(TAG, "Could not check the registration") } }
+    }
+
+    /** Sends an address that did not arrive (the app came to the foreground). */
+    fun sendLater() {
+        work.execute { sendPending() }
+    }
+
+    private fun checkNow() {
         val target = config.read() ?: return
+        val retired = synchronized(lock) {
+            if (!prefs.getBoolean(ENABLED, false)) return
+            if (prefs.getString(STAMP, null) == target.pairingStamp) {
+                null
+            } else {
+                // Another account or Gateway: nothing of the old one is sent to this one.
+                val old = retiredLocked() + listOfNotNull(prefs.getString(INSTANCE, null))
+                clearRegistrationLocked().putStringSet(RETIRED, old)
+                    .remove(OLD_ENDPOINTS).remove(OLD_STAMP).remove(CARRY).remove(CARRY_STAMP).commit()
+                old
+            }
+        }
+        if (retired != null) {
+            changed()
+            val gone = retired.filter { runCatching { distributors.unregister(it) }.isSuccess }
+            synchronized(lock) { prefs.edit().putStringSet(RETIRED, retiredLocked() - gone.toSet()).commit() }
+            return
+        }
+        sendPending()
+        val (instance, distributor) = synchronized(lock) {
+            (prefs.getString(INSTANCE, null) ?: return) to (prefs.getString(DISTRIBUTOR, null) ?: return)
+        }
+        if (distributor !in distributors.installed()) {
+            fail(instance, "The distributor is not installed")
+            return
+        }
+        val key = runCatching { gatewayFor(target).publicKey() }.getOrNull() ?: prefs.getString(VAPID, null) ?: return
+        synchronized(lock) {
+            if (!snapshot().accepts(PushRegistrationAttempt(instance, target.pairingStamp))) return
+            prefs.edit().putString(VAPID, key).commit()
+            distributors.select(distributor)
+            distributors.register(instance, key)
+        }
+    }
+
+    /** The address waiting to be sent, when it belongs to the registration and pairing now. */
+    private fun pending(): JSONObject? = synchronized(lock) {
+        val saved = prefs.getString(PENDING, null) ?: return null
+        val pending = runCatching { JSONObject(saved) }.getOrNull()
+        val attempt = pending?.let { PushRegistrationAttempt(it.optString("instance"), it.optString("pairing")) }
+        if (attempt == null || !snapshot().accepts(attempt)) {
+            prefs.edit().remove(PENDING).commit()
+            return null
+        }
+        pending
+    }
+
+    /** Removes [sent] from the queue; a newer address stays. */
+    private fun sent(sent: JSONObject) {
+        synchronized(lock) {
+            if (prefs.getString(PENDING, null) == sent.toString()) prefs.edit().remove(PENDING).commit()
+        }
+    }
+
+    private fun sendPending() {
+        val target = config.read() ?: return
+        val pending = pending() ?: return
+        val instance = pending.getString("instance")
+        val url = pending.getString("url")
+        val p256dh = pending.getString("p256dh")
+        val auth = pending.getString("auth")
         val attempt = PushRegistrationAttempt(instance, target.pairingStamp)
-        if (!synchronized(lock) { snapshot().accepts(attempt) }) return
+        // The distributor repeats the address it gave before: the Gateway has it. A
+        // phone removed from the list there is not added again by this.
+        val known = synchronized(lock) {
+            url == prefs.getString(ENDPOINT, null) && prefs.getString(SUBSCRIPTION, null) != null &&
+                (prefs.getString(KEY, null) ?: p256dh) == p256dh
+        }
+        if (known) {
+            synchronized(lock) { prefs.edit().remove(ERROR).commit() }
+            sent(pending)
+            changed()
+            return
+        }
         val gateway = gatewayFor(target)
         // A renewed endpoint replaces this instance's own target: keep its preferences,
         // unless they are still waiting to be set on it.
@@ -326,6 +426,7 @@ class PushRegistration internal constructor(
                     val edit = prefs.edit()
                         .putString(ENDPOINT, url)
                         .putString(SUBSCRIPTION, id)
+                        .putString(KEY, p256dh)
                         .remove(ERROR)
                     // A replaced endpoint is queued before it is deleted, so a failed
                     // delete is tried again.
@@ -345,12 +446,20 @@ class PushRegistration internal constructor(
                 runCatching { gateway.unsubscribe(url) }
                 return
             }
+            sent(pending)
             changed()
             // The targets this one replaces go only now that it is saved.
             val old = synchronized(lock) { oldEndpointsLocked(target.pairingStamp) }
             deleteOld(gateway, target.pairingStamp, old - url)
         } catch (error: Exception) {
-            fail(instance, error.message ?: "Could not register this endpoint")
+            val status = (error as? PushGatewayException)?.status
+            // The Gateway will not take this address however often it is sent.
+            if (status != null && status in 400..499 && status !in RETRIED) sent(pending)
+            val kept = synchronized(lock) { prefs.contains(PENDING) && prefs.getString(ENDPOINT, null) != null }
+            // With an earlier address still saved, the status is "connecting" until a
+            // later try; otherwise it says why.
+            if (!kept) fail(instance, error.message ?: "Could not register this endpoint")
+            changed()
         }
     }
 
@@ -391,11 +500,10 @@ class PushRegistration internal constructor(
         return fields
     }
 
-    /** Registration of [instance] failed; ignored for a retired instance or once an endpoint is saved. */
+    /** Registration of [instance] failed; ignored for a retired instance. */
     fun fail(instance: String, reason: String) {
         synchronized(lock) {
             if (!snapshot().acceptsCallback(instance)) return
-            if (prefs.getString(ENDPOINT, null) != null) return
             prefs.edit().putString(ERROR, reason).commit()
         }
         changed()
@@ -479,6 +587,9 @@ class PushRegistration internal constructor(
         .remove(ENDPOINT)
         .remove(SUBSCRIPTION)
         .remove(ERROR)
+        .remove(PENDING)
+        .remove(KEY)
+        .remove(VAPID)
 
     private fun snapshot() = PushRegistrationSnapshot(
         enabled = prefs.getBoolean(ENABLED, false),
@@ -502,6 +613,18 @@ class PushRegistration internal constructor(
         private const val SUBSCRIPTION = "subscriptionId"
         private const val DISTRIBUTOR = "distributor"
         private const val ERROR = "error"
+
+        /** `{instance, pairing, url, p256dh, auth}`: an address the Gateway does not have yet. */
+        private const val PENDING = "pendingEndpoint"
+
+        /** The distributor's public key sent with the saved address. */
+        private const val KEY = "endpointKey"
+
+        /** The Gateway's VAPID key, to register again while the Gateway is away. */
+        private const val VAPID = "vapidKey"
+
+        /** Refusals a later try can get past. */
+        private val RETRIED = setOf(401, 408, 409, 429)
 
         /** Gateway endpoints replaced by a newer one, deleted once it is saved. */
         private const val OLD_ENDPOINTS = "oldEndpoints"

@@ -75,9 +75,10 @@ abstract interface class PushPlatform {
   Future<PushStatus> enable(String distributor);
   Future<PushStatus> disable();
 
-  /// Where the background client connects: the Gateway and this app's
-  /// client ID. Holds no secret; the token stays in the Keystore.
-  Future<void> configure(Uri gateway, String clientId);
+  /// Where the background client connects: the Gateway, this app's client
+  /// ID and the signed-in account. Holds no secret; the token stays in the
+  /// Keystore. The registration is checked, and repeated when missing.
+  Future<void> configure(Uri gateway, String clientId, {String? account});
 
   /// The app unpairs: push stops and the background target goes. With
   /// [atGateway] (the user unpaired) it is called while the token is still
@@ -129,10 +130,11 @@ class ChannelPush implements PushPlatform {
       PushStatus.fromMap(await channel.invokeMethod<Object?>('disable'));
 
   @override
-  Future<void> configure(Uri gateway, String clientId) =>
+  Future<void> configure(Uri gateway, String clientId, {String? account}) =>
       channel.invokeMethod<void>('configure', {
         'gateway': gateway.toString(),
         'clientId': clientId,
+        'account': ?account,
       });
 
   @override
@@ -155,6 +157,7 @@ class FakePush implements PushPlatform {
   final calls = <String>[];
   Uri? gateway;
   String? clientId;
+  String? account;
   final _changes = StreamController<PushStatus>.broadcast();
 
   void set(PushStatus status) {
@@ -193,10 +196,15 @@ class FakePush implements PushPlatform {
   }
 
   @override
-  Future<void> configure(Uri gateway, String clientId) async {
+  Future<void> configure(
+    Uri gateway,
+    String clientId, {
+    String? account,
+  }) async {
     calls.add('configure');
     this.gateway = gateway;
     this.clientId = clientId;
+    this.account = account;
   }
 
   @override

@@ -31,20 +31,24 @@ class BackgroundConfig(private val prefs: SharedPreferences) {
     }
 
     /**
-     * Saves [gateway] and [clientId]. The pairing stamp stays while the Gateway is the
-     * same; a new Gateway, or the first save after [clear], starts a new one.
+     * Saves [gateway] and [clientId]. The pairing stamp stays while the Gateway and the
+     * [account] are the same; a new one of either, or the first save after [clear], starts
+     * a new one.
      */
-    fun save(gateway: String, clientId: String): BackgroundTarget {
+    fun save(gateway: String, clientId: String, account: String? = null): BackgroundTarget {
         val url = gateway.toHttpUrlOrNull()
         require(url != null && (url.scheme == "https" || url.scheme == "http")) { "gateway must be an http(s) URL" }
         require(clientId.isNotEmpty() && clientId.length <= 200) { "clientId must not be empty" }
         synchronized(this) {
-            val same = prefs.getString(GATEWAY, null) == url.toString()
+            val before = prefs.getString(ACCOUNT, null)
+            val same = prefs.getString(GATEWAY, null) == url.toString() &&
+                (account == null || before == null || before == account)
             val stamp = prefs.getString(STAMP, null)?.takeIf { same && it.isNotEmpty() } ?: UUID.randomUUID().toString()
             prefs.edit()
                 .putString(GATEWAY, url.toString())
                 .putString(CLIENT_ID, clientId)
                 .putString(STAMP, stamp)
+                .apply { if (account != null) putString(ACCOUNT, account) }
                 .commit()
             return BackgroundTarget(url, clientId, stamp)
         }
@@ -59,6 +63,7 @@ class BackgroundConfig(private val prefs: SharedPreferences) {
         private const val PREFS = "background"
         private const val GATEWAY = "gateway"
         private const val CLIENT_ID = "clientId"
+        private const val ACCOUNT = "account"
         private const val STAMP = "pairingStamp"
 
         fun of(context: Context) = BackgroundConfig(
