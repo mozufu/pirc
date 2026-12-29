@@ -289,7 +289,7 @@ class NativeMermaidPacket extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+            : MediaQuery.widthOf(context);
         if (!width.isFinite || width <= 0) return const SizedBox.shrink();
         final layout = layoutNativeMermaidPacket(
           diagram,

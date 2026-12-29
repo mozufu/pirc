@@ -191,7 +191,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     final tab = widget.tab;
     final side = widget.side;
     final location = widget.location;
-    final layout = PircLayout.forWidth(MediaQuery.sizeOf(context).width);
+    final layout = PircLayout.forWidth(MediaQuery.widthOf(context));
     final desktop = layout == PircLayout.desktop;
     final compactOrPortrait =
         layout == PircLayout.compact || layout == PircLayout.portrait;

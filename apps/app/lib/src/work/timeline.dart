@@ -15,6 +15,7 @@ import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
 import 'message_fold.dart';
+import '../window_resize.dart';
 
 /// Builds one timeline entry; the conversation adds its own kinds (results,
 /// pot instructions) through [WorkTimeline.messageBuilder].
@@ -742,8 +743,12 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
       shareMessage(context, ref, text);
 
   double _trackStableViewport(BuildContext context, double height) {
-    final screen = MediaQuery.sizeOf(context);
-    if (_stableViewportHeight == null || _stableScreenSize != screen) {
+    final screen = context
+        .getInheritedWidgetOfExactType<MediaQuery>()!
+        .data
+        .size;
+    if (_stableViewportHeight == null ||
+        windowResized(_stableScreenSize, screen)) {
       _stableScreenSize = screen;
       _stableViewportHeight = height;
     } else if (height > _stableViewportHeight!) {
@@ -766,7 +771,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
       builder: (context, constraints) {
         final height = constraints.maxHeight.isFinite
             ? constraints.maxHeight
-            : MediaQuery.sizeOf(context).height;
+            : MediaQuery.heightOf(context);
         final stable = _trackStableViewport(context, height);
         return WorkMessageFoldScope(
           scopeKey: foldScope,

@@ -326,7 +326,7 @@ class NativeMermaidGantt extends StatelessWidget {
             this.layout ??
             layoutNativeMermaidGantt(
               diagram,
-              width: MediaQuery.sizeOf(context).width,
+              width: MediaQuery.widthOf(context),
               fontFamily: family,
             );
         final width = math.min(layout.size.width, constraints.maxWidth);

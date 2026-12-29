@@ -79,7 +79,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
       widget.fontSize,
       widget.lineHeight,
       Theme.of(context),
-      MediaQuery.sizeOf(context).width,
+      MediaQuery.widthOf(context),
       Localizations.maybeLocaleOf(context),
     );
     if (inputs != _inputs) {
@@ -144,7 +144,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           _release(
             layoutNativeMermaidC4(
               diagram,
-              screenWidth: MediaQuery.sizeOf(context).width,
+              screenWidth: MediaQuery.widthOf(context),
               resolveColor: nativeC4Color,
             ).painters,
           );
@@ -159,7 +159,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           final diagram = parseNativeMermaidMindmap(source);
           layoutNativeMermaidMindmap(
             diagram,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             dark: dark,
             fontFamily:
                 Theme.of(
@@ -180,7 +180,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
               const NativeTimelineTypography();
           layoutNativeMermaidTimeline(
             diagram,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             dark: dark,
             fontFamily:
                 typography.fontFamily ??
@@ -219,7 +219,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           final diagram = parseNativeMermaidQuadrant(source);
           layoutNativeMermaidQuadrant(
             diagram,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             dark: dark,
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
           );
@@ -228,7 +228,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           final diagram = parseNativeMermaidXYChart(source);
           layoutNativeMermaidXYChart(
             diagram,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             dark: dark,
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
           );
@@ -237,7 +237,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           final diagram = parseNativeMermaidGantt(source, clock: clock);
           final layout = layoutNativeMermaidGantt(
             diagram,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
           );
           figure = NativeMermaidGantt(
@@ -255,7 +255,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           final diagram = parseNativeMermaidBlock(source);
           layoutNativeMermaidBlock(
             diagram,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             dark: dark,
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
           );
@@ -264,7 +264,7 @@ class _NativeMermaidState extends State<NativeMermaid> {
           final board = parseNativeMermaidKanban(source);
           layoutNativeMermaidKanban(
             board,
-            width: MediaQuery.sizeOf(context).width,
+            width: MediaQuery.widthOf(context),
             dark: dark,
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
           );

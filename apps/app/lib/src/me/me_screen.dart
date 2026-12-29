@@ -86,7 +86,7 @@ class MeDrawerRow extends ConsumerWidget {
     final colors = PircColorTokens.of(context);
     final me = watchMe(ref);
     final month = ref.watch(usageMonthProvider).value;
-    final weeks = heatmapWeeks(MediaQuery.sizeOf(context).width);
+    final weeks = heatmapWeeks(MediaQuery.widthOf(context));
     final streak = ref.watch(usageRangeProvider(weeks)).value?.streakDays;
     final line = [
       if (month != null) l10n.meDrawerMonth(usd(month.total.billedMicros)),
@@ -178,7 +178,7 @@ class _MeScreenState extends ConsumerState<MeScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final width = MediaQuery.sizeOf(context).width;
+    final width = MediaQuery.widthOf(context);
     final weeks = heatmapWeeks(width);
     final me = watchMe(ref);
     final rangeValue = ref.watch(usageRangeProvider(weeks));

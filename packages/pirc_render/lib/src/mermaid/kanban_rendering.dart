@@ -303,7 +303,7 @@ class NativeMermaidKanban extends StatelessWidget {
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+            : MediaQuery.widthOf(context);
         final layout = layoutNativeMermaidKanban(
           board,
           width: availableWidth,

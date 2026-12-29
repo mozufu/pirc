@@ -282,8 +282,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
       lineHeight: widget.lineHeight,
       compact: widget.compact,
     );
-    final stable =
-        scope?.stableViewportHeight ?? MediaQuery.sizeOf(context).height;
+    final stable = scope?.stableViewportHeight ?? MediaQuery.heightOf(context);
     var lines = (stable * .5 / lineHeight).floor();
     lines = lines.clamp(3, 12);
     return lines * lineHeight;
@@ -330,8 +329,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
         MessageSearchScope.shouldExpand(context, widget.messageId);
     final budget = _budget(context, scope);
     final policy = PircMotionPolicy.of(context);
-    final stable =
-        scope?.stableViewportHeight ?? MediaQuery.sizeOf(context).height;
+    final stable = scope?.stableViewportHeight ?? MediaQuery.heightOf(context);
     bool expandedChanged = false;
     if (_lastExpanded == null) {
       _lastExpanded = expanded;

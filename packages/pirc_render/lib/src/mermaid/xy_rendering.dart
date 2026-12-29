@@ -1201,7 +1201,7 @@ class NativeMermaidXYChart extends StatelessWidget {
             width: width,
             dark: dark,
             fontFamily: fontFamily,
-            measurementViewportWidth: MediaQuery.sizeOf(context).width,
+            measurementViewportWidth: MediaQuery.widthOf(context),
           );
           return Center(
             child: CustomPaint(

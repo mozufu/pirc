@@ -126,7 +126,7 @@ class NativeMarkdown extends StatefulWidget {
     double? lineHeight,
     bool compact = false,
   }) {
-    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final phone = MediaQuery.widthOf(context) <= 650;
     final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
     return MediaQuery.textScalerOf(context).scale(fontSize) * height;
   }
@@ -260,7 +260,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     super.didChangeDependencies();
     final theme = Theme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final phone = MediaQuery.widthOf(context) <= 650;
     final direction = Directionality.maybeOf(context);
     final locale = Localizations.maybeLocaleOf(context);
     final themeChanged =
@@ -401,7 +401,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
 
   double _phoneHeight(BuildContext context) =>
       lineHeight ??
-      (compact ? 1.6 : (MediaQuery.sizeOf(context).width <= 650 ? 1.65 : 1.75));
+      (compact ? 1.6 : (MediaQuery.widthOf(context) <= 650 ? 1.65 : 1.75));
 
   NativeMarkdownMargins _previewMargins(BuildContext context) {
     final size = fontSize ?? 15.0;
@@ -710,7 +710,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
   ) {
     final colors = Theme.of(context).extension<RenderColors>()!;
     final size = fontSize ?? 15.0;
-    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final phone = MediaQuery.widthOf(context) <= 650;
     final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
     final styles = _markdownStyleSheet(context, size, height, colors);
     final pStyle = styles.p!;
@@ -927,7 +927,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+            : MediaQuery.widthOf(context);
         if (_previewLayoutWidth != null && _previewLayoutWidth != width) {
           _resetPreviewLayout();
         }
@@ -1228,7 +1228,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     double? codePreviewMaxHeight,
   }) {
     final colors = Theme.of(context).extension<RenderColors>()!;
-    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final phone = MediaQuery.widthOf(context) <= 650;
     final size = fontSize ?? 15.0;
     final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
     final parts = _bodyParts.putIfAbsent((

@@ -40,7 +40,7 @@ Page<void> pircRoutePage({
   required Widget child,
 }) {
   final motion = PircMotionPolicy.of(context);
-  final width = MediaQuery.sizeOf(context).width;
+  final width = MediaQuery.widthOf(context);
   return PircTransitionPage<void>(
     key: state.pageKey,
     restorationId: state.pageKey.value,
@@ -278,14 +278,14 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     _route = route is _PircTransitionRoute ? route : null;
     _route?.scheduleMotionSync(
       PircMotionPolicy.of(context),
-      MediaQuery.sizeOf(context).width,
+      MediaQuery.widthOf(context),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final motion = PircMotionPolicy.of(context);
-    final width = MediaQuery.sizeOf(context).width;
+    final width = MediaQuery.widthOf(context);
     final wide = pircRouteIsWide(width);
     final fullNarrow = !wide && motion.isFull;
     if (fullNarrow != _fullNarrow) {

@@ -204,7 +204,7 @@ class _MarkdownStreamState extends State<MarkdownStream> {
     super.didChangeDependencies();
     final theme = Theme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final phone = MediaQuery.widthOf(context) <= 650;
     final direction = Directionality.maybeOf(context);
     final locale = Localizations.maybeLocaleOf(context);
     if (_phone != null &&

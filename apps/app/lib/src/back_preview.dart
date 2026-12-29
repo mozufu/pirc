@@ -64,7 +64,7 @@ WidgetBuilder _projectPreview(String workspaceId) =>
       key: ValueKey('project:$workspaceId'),
       workspaceId: workspaceId,
       showBack:
-          PircLayout.forWidth(MediaQuery.sizeOf(context).width) !=
+          PircLayout.forWidth(MediaQuery.widthOf(context)) !=
           PircLayout.desktop,
     );
 
@@ -73,7 +73,7 @@ WidgetBuilder _povPreview(String potId) =>
       key: ValueKey(povKey(potId)),
       potId: potId,
       showBack:
-          PircLayout.forWidth(MediaQuery.sizeOf(context).width) !=
+          PircLayout.forWidth(MediaQuery.widthOf(context)) !=
           PircLayout.desktop,
     );
 

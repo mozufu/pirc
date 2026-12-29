@@ -79,7 +79,7 @@ class NativeMermaidC4 extends StatelessWidget {
     RenderL10n.watch(context);
     final layout = layoutNativeMermaidC4(
       diagram,
-      screenWidth: MediaQuery.sizeOf(context).width,
+      screenWidth: MediaQuery.widthOf(context),
       fontFamily: fontFamily,
       resolveColor: nativeC4Color,
       titleColor: dark ? const Color(0xffcccccc) : const Color(0xff0f1115),

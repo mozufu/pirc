@@ -21,7 +21,7 @@ bool pircShouldUseSelectionSheet(
   required int narrowLongListThreshold,
 }) {
   if (!longListAsSheet) return false;
-  final width = MediaQuery.sizeOf(context).width;
+  final width = MediaQuery.widthOf(context);
   return width < PircBreakpoints.portrait && count > narrowLongListThreshold;
 }
 

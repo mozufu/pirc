@@ -45,7 +45,7 @@ class NativeMermaidBlockChart extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+            : MediaQuery.widthOf(context);
         final layout = layoutNativeMermaidBlock(
           diagram,
           width: width,

@@ -417,7 +417,7 @@ class NativeMermaidJourney extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+            : MediaQuery.widthOf(context);
         final layout = layoutNativeMermaidJourney(
           diagram,
           width: width,

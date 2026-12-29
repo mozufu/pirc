@@ -24,6 +24,7 @@ import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 import 'thread_reading.dart';
+import '../window_resize.dart';
 
 /// The messages of a pot conversation or a group (`e-thread`), newest at
 /// the bottom: the user's bubbles on the right without an avatar, the
@@ -814,7 +815,6 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         ref.watch(characterRevealEnabledProvider) &&
         PircMotionPolicy.of(context).allowsCharacterReveal;
     _revealAllowed = revealAllowed;
-    final size = MediaQuery.sizeOf(context);
     // Explicit navigation to a queued reply must make the target buildable.
     if (_pendingIds.any((id) => MessageSearchScope.shouldExpand(context, id))) {
       _pendingIds.clear();
@@ -823,13 +823,22 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     }
     final ordered = _entries(_visible, now);
     final older = widget.view.hasOlder;
+    // What this build's list was made for, so that a change of height alone
+    // (the keyboard) does not make, and lay out, its messages again.
+    Widget? list;
+    double? listHeight;
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Read without depending on it: only new constraints matter here.
+        final size = context
+            .getInheritedWidgetOfExactType<MediaQuery>()!
+            .data
+            .size;
         final current = constraints.maxHeight.isFinite
             ? constraints.maxHeight
             : size.height;
         final initial = _stableViewportHeight == null;
-        final resized = _lastWindowSize != null && _lastWindowSize != size;
+        final resized = windowResized(_lastWindowSize, size);
         if (initial || resized) {
           _stableViewportHeight = current;
         } else if (current > _stableViewportHeight!) {
@@ -841,7 +850,9 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
           _viewportHeight = viewportHeight;
           if (!initial) _rowRevision++;
         }
-        return Stack(
+        if (list != null && listHeight == viewportHeight) return list!;
+        listHeight = viewportHeight;
+        return list = Stack(
           fit: StackFit.expand,
           children: [
             NotificationListener<ScrollNotification>(

@@ -280,8 +280,7 @@ class _Title extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
-    final centered =
-        MediaQuery.sizeOf(context).width < PircBreakpoints.portrait;
+    final centered = MediaQuery.widthOf(context) < PircBreakpoints.portrait;
     final project = ref
         .watch(workspacesProvider)
         .value

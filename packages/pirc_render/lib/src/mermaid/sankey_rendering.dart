@@ -33,7 +33,7 @@ class NativeMermaidSankey extends StatelessWidget {
       builder: (context, constraints) {
         final viewportWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+            : MediaQuery.widthOf(context);
         final layout = layoutNativeMermaidSankey(
           diagram,
           dark: dark,
