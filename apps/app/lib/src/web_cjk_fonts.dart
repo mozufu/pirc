@@ -590,6 +590,20 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     return future;
   }
 
+  /// Loads [indices] so that they are registered at once.
+  Future<void> _loadTogether(Set<int> indices) {
+    var outstanding = indices.where((i) => !_loads.containsKey(i)).length;
+    final all = Completer<void>();
+    void arrived() {
+      if (--outstanding == 0) all.complete();
+    }
+
+    return Future.wait([
+      for (final index in indices)
+        _load(index, arrived: arrived, together: all.future),
+    ]);
+  }
+
   Future<void> _fetchAndRegister(
     int index,
     WebFontSource source,
@@ -639,16 +653,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         await ensureUi();
         return;
       }
-      var outstanding = indices.where((i) => !_loads.containsKey(i)).length;
-      final all = Completer<void>();
-      void arrived() {
-        if (--outstanding == 0) all.complete();
-      }
-
-      await Future.wait([
-        for (final index in indices)
-          _load(index, arrived: arrived, together: all.future),
-      ]);
+      await _loadTogether(indices);
       if (!ref.mounted) return;
       _labelInFlight = false;
       _labelReady = indices.every(_families.containsKey);
@@ -733,7 +738,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       final indices = complete
           ? uiIndices
           : {for (var index = 0; index < paths.length; index++) index};
-      await Future.wait(indices.map(_load));
+      await _loadTogether(indices);
       if (!ref.mounted) {
         _completeUi(completer);
         return;

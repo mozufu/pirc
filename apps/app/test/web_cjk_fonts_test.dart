@@ -700,6 +700,29 @@ void main() {
     expect(worker.kept.first, startsWith('fonts/notosanstc/'));
   });
 
+  testWidgets('slices that arrived wait a second to be registered together', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final source = _FakeFontSource(
+      _fullManifest(),
+      sliceGates: {'.102.woff2': gate},
+    );
+    final container = ProviderContainer(overrides: _webOverrides(source));
+    addTearDown(container.dispose);
+
+    final ui = container.read(webCjkFontsProvider.notifier).ensureUi();
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(source.registered, isEmpty);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(source.registered, hasLength(_uiSuffixes.length - 1));
+
+    gate.complete();
+    await tester.pump();
+    await ui;
+    expect(source.registered, hasLength(_uiSuffixes.length));
+  });
+
   test('background does not register while a finger stays held down', () async {
     const config = WebFontBackgroundConfig(
       initialDelay: Duration.zero,
