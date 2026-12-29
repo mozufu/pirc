@@ -518,7 +518,13 @@ pub async fn create(node: Node, request: Request) -> ApiResult<Response> {
                         preflight::check_proof(&node, tx, &request.user, session, &body.intent)?;
                         // Recorded with the fence itself, in the same transaction.
                         if let Some(grant) = &body.operation_authority {
-                            authority::record(tx, &request.user, &body.intent.operation_id, grant)?;
+                            authority::record(
+                                tx,
+                                &request.user,
+                                &body.intent.operation_id,
+                                grant,
+                                authority::ttl(&request)?,
+                            )?;
                         }
                         Ok(())
                     },

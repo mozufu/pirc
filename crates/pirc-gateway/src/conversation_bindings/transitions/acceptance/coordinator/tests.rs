@@ -13,6 +13,7 @@ struct Fake {
     wrong_target: bool,
     calls: Vec<String>,
     payloads: Vec<(String, Value)>,
+    urls: Vec<String>,
     release_pending: bool,
     cancel_requested: bool,
     installed_target: Value,
@@ -66,9 +67,11 @@ fn fake(app: &AppState, unproven: bool) -> Arc<Mutex<Fake>> {
             // Read-only refresh: not a recorded step.
             return ok(receipt(&f, &Value::Null));
         }
-        let step = r.url.rsplit('/').next().unwrap_or_default().to_owned();
+        let path = r.url.split('?').next().unwrap_or_default();
+        let step = path.rsplit('/').next().unwrap_or_default().to_owned();
         f.calls.push(step.clone());
         f.payloads.push((step.clone(), payload.clone()));
+        f.urls.push(r.url.clone());
         match step.as_str() {
             "execution-fences" => {
                 f.intent = payload["intent"].clone();
@@ -806,6 +809,13 @@ async fn a_refusal_that_overtakes_the_notice_does_not_stop_the_reauthorization()
     assert_eq!(renewed["transition"]["state"], "installed", "{renewed}");
     assert_eq!(renewed["authority"]["state"], "active");
     assert_eq!(renewed["authority"]["revision"], 3);
+    // Each notice says how long its grant lasts, whatever the Node's clock.
+    let urls = node.lock().unwrap().urls.clone();
+    let notices: Vec<&String> = urls.iter().filter(|u| u.contains("/authority")).collect();
+    assert_eq!(notices.len(), 2, "{urls:?}");
+    for url in notices {
+        assert!(url.contains("/authority?authorityTtlMs="), "{url}");
+    }
 }
 #[tokio::test]
 async fn reauthorization_needs_a_configured_policy() {

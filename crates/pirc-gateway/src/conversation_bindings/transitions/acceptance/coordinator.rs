@@ -815,14 +815,15 @@ async fn reauthorize(
         let connection = app.nodes.connection(&f.node)?;
         let mut issued = issued;
         for retry in [true, false] {
+            let grant = authority::grant(&issued);
             let response = call(
                 app,
                 identity,
                 &f,
                 connection,
                 op,
-                "authority",
-                json!({"planHash":f.plan_hash,"clientId":lease.0,"generation":lease.1,"grant":authority::grant(&issued)}),
+                &format!("authority{}", super::authority_ttl(&grant)),
+                json!({"planHash":f.plan_hash,"clientId":lease.0,"generation":lease.1,"grant":grant}),
             )
             .await?;
             if response.status != 200 {

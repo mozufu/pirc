@@ -491,6 +491,30 @@ async fn operation_authority_installs_after_control_moved_and_only_while_current
     );
     f.node.close().await;
 }
+/// The Gateway stamps `deadlineAt` by its own clock; the Node counts the
+/// duration it is told from its own.
+#[tokio::test]
+async fn operation_authority_lasts_as_long_as_told_with_clocks_an_hour_apart() {
+    for skew in [-3_600_000, 3_600_000] {
+        let mut f = Fixture::new("move", false, false).await;
+        let before = now_ms();
+        let (status, renewed) = f
+            .call(
+                "move/authority?authorityTtlMs=60000",
+                json!({"planHash":PLAN,"clientId":"phone","generation":f.generation,"grant":grant(1,"first",skew + 60_000)}),
+            )
+            .await;
+        assert_eq!(status, 200, "{skew}: {renewed}");
+        let deadline = renewed["transition"]["operationAuthority"]["deadlineAt"]
+            .as_i64()
+            .unwrap();
+        assert!(
+            (before + 60_000..=now_ms() + 60_000).contains(&deadline),
+            "{skew}: {deadline}"
+        );
+        f.node.close().await;
+    }
+}
 #[tokio::test]
 async fn expired_revoked_missing_or_clock_rolled_back_authority_never_installs() {
     let mut f = Fixture::with_authority("move", false, true, Some(grant(1, "short", 3_000))).await;

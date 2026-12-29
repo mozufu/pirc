@@ -652,3 +652,43 @@ async fn failed_pre_send_and_receipt_commits_preserve_unknown_outcome() {
         assert!(receipts::require_open(&db, &id).is_err());
     }
 }
+
+/// The Node's clock may be an hour off: it is told how long the authority lasts.
+#[tokio::test]
+async fn the_fence_carries_how_long_the_authority_lasts() {
+    let (app, _dir, id) = app();
+    let (row, c, o, m) = setup(&app, &id);
+    reserve(
+        &app,
+        &identity(),
+        &row,
+        &c,
+        &o,
+        &m,
+        app.nodes.connection("node").unwrap(),
+    )
+    .unwrap();
+    authority::issue(&app.db.lock(), "alice", &id, &row.operation_id, 60).unwrap();
+    let sent = Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = sent.clone();
+    app.nodes.set_test_node(node(), move |r| {
+        *seen.lock().unwrap() = r.url.clone();
+        Ok(receipt(r.payload.unwrap()["intent"].clone()))
+    });
+    dispatch_once(
+        &app,
+        &identity(),
+        &id,
+        &row.operation_id,
+        app.nodes.connection("node").unwrap(),
+    )
+    .await
+    .unwrap();
+    let url = sent.lock().unwrap().clone();
+    let (path, ttl) = url.split_once("?authorityTtlMs=").expect(&url);
+    assert_eq!(path, "/api/sessions/Private/execution-fences");
+    assert!(
+        (50_000..=60_000).contains(&ttl.parse::<i64>().unwrap()),
+        "{url}"
+    );
+}

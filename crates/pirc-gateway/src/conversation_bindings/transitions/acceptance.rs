@@ -227,6 +227,14 @@ fn observe_reply(
     }
     Ok(())
 }
+/// How long a grant still lasts. The Node counts this from its own clock, which
+/// may differ from this one. It travels in the query, which an older Node
+/// ignores (its body refuses unknown fields); that one reads `deadlineAt`.
+fn authority_ttl(grant: &Value) -> String {
+    let left = grant["deadlineAt"].as_i64().unwrap_or(0) - now_ms();
+    format!("?authorityTtlMs={left}")
+}
+
 async fn dispatch_once(
     app: &AppState,
     identity: &Identity,
@@ -273,6 +281,8 @@ async fn dispatch_once(
     if coordinator::void::requested(&app.db.lock(), &identity.user, op)? {
         return status(app, identity, id, op);
     }
+    // C1: the Node records the operation authority with its fence.
+    let grant = authority::latest_grant(&app.db.lock(), &identity.user, op)?;
     let response = app
         .nodes
         .request_on(
@@ -281,17 +291,15 @@ async fn dispatch_once(
             NodeHttpRequest {
                 method: HttpMethod::Post,
                 url: format!(
-                    "/api/sessions/{}/execution-fences",
-                    crate::routes::urlencoding_component(&f.remote)
+                    "/api/sessions/{}/execution-fences{}",
+                    crate::routes::urlencoding_component(&f.remote),
+                    grant.as_ref().map(authority_ttl).unwrap_or_default()
                 ),
                 user: identity.user.clone(),
                 payload: Some({
                     let mut body =
                         json!({"intent":f.intent,"clientId":f.client_id,"generation":f.generation});
-                    // C1: the Node records the operation authority with its fence.
-                    if let Some(grant) =
-                        authority::latest_grant(&app.db.lock(), &identity.user, op)?
-                    {
+                    if let Some(grant) = grant {
                         body["operationAuthority"] = grant;
                     }
                     body

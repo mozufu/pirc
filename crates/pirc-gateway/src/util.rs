@@ -5,9 +5,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+/// A Node's clock may differ from this one, so it says how long a waiting
+/// question has left (`expiresInMs`). Turn that into `expiresAt` by this clock.
+/// A Node that sends no duration keeps its own `expiresAt`.
+pub fn adopt_time_left(interaction: &mut serde_json::Value) {
+    let left = interaction
+        .as_object_mut()
+        .and_then(|row| row.shift_remove("expiresInMs"))
+        .and_then(|left| left.as_i64());
+    if let Some(left) = left {
+        interaction["expiresAt"] = serde_json::json!(now_ms().saturating_add(left.max(0)));
+    }
+}
+
 /// Add `expiresInMs`, what a waiting question has left by this clock, next
 /// to `expiresAt`.
 pub fn add_time_left(interaction: &mut serde_json::Value) {
+    adopt_time_left(interaction);
     let pending = interaction["status"]
         .as_str()
         .is_none_or(|status| status == "pending");
@@ -119,6 +133,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_nodes_time_left_wins_over_its_clock() {
+        let before = now_ms();
+        let mut question = json!({ "status": "pending",
+            "expiresAt": before - 3_540_000, "expiresInMs": 60_000 });
+        add_time_left(&mut question);
+        assert!(question["expiresAt"].as_i64().unwrap() >= before + 60_000);
+        assert!(question["expiresInMs"].as_i64().unwrap() > 50_000);
+    }
 
     #[test]
     fn uuids() {

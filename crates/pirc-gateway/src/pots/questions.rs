@@ -119,6 +119,9 @@ fn opened(app: &AppState, session_id: &str, interaction: &Value) {
     {
         return;
     }
+    let mut interaction = interaction.clone();
+    crate::util::adopt_time_left(&mut interaction);
+    let interaction = &interaction;
     let owner = {
         let conn = app.db.lock();
         let Some((owner, pot_id)) = super::runtime::pot_of(&conn, session_id) else {

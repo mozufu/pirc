@@ -1101,6 +1101,8 @@ async fn one_interaction_reads_without_a_snapshot_and_only_in_its_session() {
     assert_eq!(row["runnerEpoch"], 0);
     assert_eq!(row["kind"], "select");
     assert_eq!(row["expiresAt"], live.expires_at);
+    // How long it has left, for a Gateway with another clock.
+    assert!(row["expiresInMs"].as_i64().unwrap() > 0, "{row}");
     assert_eq!(row.get("answeredBy"), None);
     let body = read(&session.id, &late.id).await.unwrap().body.unwrap();
     assert_eq!(body["interaction"]["status"], "expired");
@@ -1504,5 +1506,52 @@ async fn a_project_outside_the_home_folder_can_be_added_again() {
     let restored = add(&repository).await.unwrap();
     assert_eq!(restored.body.unwrap()["workspace"]["id"], "configured");
     assert_eq!(add(&other).await.unwrap_err().status, 403);
+    node.close().await;
+}
+
+/// A lease says how long it lasts, for a Gateway with another clock.
+#[tokio::test]
+async fn a_granted_and_a_renewed_lease_say_how_long_they_last() {
+    let (_dir, node) = workspace_test_node().await;
+    let path = _dir.path().canonicalize().unwrap().join("repo");
+    std::fs::create_dir(&path).unwrap();
+    node.db
+        .lock()
+        .add_workspace(
+            "repo",
+            "test-node",
+            "repo",
+            path.to_str().unwrap(),
+            ModeId::new("directory").unwrap(),
+        )
+        .unwrap();
+    let session = node
+        .db
+        .lock()
+        .create_session("repo", "/private/session", "test-user")
+        .unwrap()
+        .id;
+    let ttl = json!(node.config.lease_ttl_ms);
+    let granted = acquire(
+        node.clone(),
+        request(Some(&session), json!({ "clientId": "web-1" })),
+    )
+    .await
+    .unwrap()
+    .body
+    .unwrap();
+    assert_eq!(granted["lease"]["expiresInMs"], ttl, "{granted}");
+    let renewed = heartbeat(
+        node.clone(),
+        request(
+            Some(&session),
+            json!({ "clientId": "web-1", "generation": granted["lease"]["generation"] }),
+        ),
+    )
+    .await
+    .unwrap()
+    .body
+    .unwrap();
+    assert_eq!(renewed["lease"]["expiresInMs"], ttl, "{renewed}");
     node.close().await;
 }

@@ -278,7 +278,7 @@ impl App {
             return;
         }
         let kind = event.get("type").and_then(Value::as_str);
-        let data = event.get("data").cloned();
+        let mut data = event.get("data").cloned();
         // Where the node's stream had it: a snapshot is matched against this.
         let origin = event
             .get("epoch")
@@ -306,6 +306,11 @@ impl App {
                 origin,
             );
         } else if let Some(kind) = kind {
+            if kind == "interaction_created"
+                && let Some(data) = &mut data
+            {
+                crate::util::adopt_time_left(data);
+            }
             // A run too short for an activity report to show it still gets its
             // round of checks; the round is made once, whoever asks first.
             if kind == "pi_event"
@@ -658,5 +663,42 @@ mod tests {
         assert_eq!(event("interaction_answered"), 1);
         assert_eq!(event("pi_event"), 0, "not each event of a run");
         assert_eq!(others.load(Ordering::SeqCst), 0);
+    }
+
+    /// The Node's clock is an hour behind: the time it says is left counts,
+    /// its own `expiresAt` does not.
+    #[tokio::test]
+    async fn a_questions_deadline_is_rebuilt_from_the_time_the_node_says_is_left() {
+        let (app, _dir) = app_with_env(json!({ "providers": {} }), &[]);
+        {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    ModeId::new("assistant").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap();
+        }
+        let published = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = published.clone();
+        let _events = app.events.subscribe_all(Arc::new(move |event| {
+            seen.lock().unwrap().extend(event.data.clone());
+        }));
+        let before = crate::util::now_ms();
+        let event = json!({ "type": "interaction_created", "data": {
+            "id": "q1", "expiresAt": before - 3_540_000, "expiresInMs": 60_000 } });
+        app.on_node_event("node", "r1", event.as_object().unwrap().clone());
+        let data = published.lock().unwrap()[0].clone();
+        let expires_at = data["expiresAt"].as_i64().unwrap();
+        assert!(
+            (before + 60_000..=crate::util::now_ms() + 60_000).contains(&expires_at),
+            "{data}"
+        );
+        assert_eq!(data.get("expiresInMs"), None);
     }
 }

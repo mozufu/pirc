@@ -81,6 +81,7 @@ expression: t.into_value()
           "lease": {
             "clientId": "browser",
             "expiresAt": "<epoch-ms>",
+            "expiresInMs": "<ms-left>",
             "generation": 1
           }
         },

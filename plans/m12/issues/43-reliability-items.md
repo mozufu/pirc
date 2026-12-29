@@ -1,6 +1,6 @@
 # 43 Reliability items of the M9 review
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -88,3 +88,49 @@ loses control says "refused" although the history changed.
 **Want.** The record says what happened.
 
 **Done when.** Tests for both.
+
+## Comments
+
+1. Attachment publication, verification and cleanup now run outside the database
+   lock. Uploads share a directory lock that excludes cleanup across processes;
+   acceptance and transfer recheck the caller and draft after reading. Tests held
+   cleanup and verification on a slow disk while a new draft or cancellation
+   completed. Both timed out before the change.
+2. The Gateway allows 40 seconds for an execution-fence drain. With a paused
+   clock, a 29.9-second drain and 400 ms round trip used to return 504 and now
+   succeed. Other requests keep their existing timeout.
+3. Bulk output and ordinary replies wait at 4 MiB. Ordinary frames share a
+   32 MiB ceiling, including simultaneous senders and output during shutdown.
+   A synchronous sender that cannot wait gets an explicit failure and the
+   Node logs it. Snapshot chunks keep their separate limit. Blocked-link tests
+   cover agent and terminal output, response ordering, retry and disconnect.
+4. Operation grants and renewals carry `authorityTtlMs`; questions and leases
+   carry `expiresInMs`. The receiving host counts from its own clock. Tests
+   offset the clocks by an hour. Older peers keep the previous behaviour.
+   The duration does not account for transit time. Device clocks on live
+   events were not tested.
+5. Periodic Gateway workers log a panic and restart with exponential backoff
+   from one second to one minute. A paused-clock test panics once and returns
+   normally on the second pass; a normal return stops the worker.
+6. If a Node refuses an automatic install because it lacks the current
+   authority, the Gateway revokes that revision and asks for reauthorization.
+   A refusal that overtakes the notice can trigger one more revision. Tests
+   cover both orderings. The status changes when the install is attempted.
+7. Not reproduced. Since `04bedc9e0`, `model_ref` keeps the selected model and
+   `run_model` is cleared before `agent_settled`. The new failed-fallback case
+   passed without a product change, as did the existing successful cases.
+8. All seven workspace routes accept two 100-character IDs separated by an
+   encoded colon. The test covers their path gate, not each handler.
+9. A Node retires its earlier temporary parents under its current temporary
+   root after ending leftover processes. The 50-start test exercises directory
+   creation and registry cleanup, not 50 daemon launches. Parents that cannot
+   be removed stay registered.
+10. A lease failure before dispatch records rejection. An edit or branch switch
+    that changed history but could not continue records `outcome_unknown`
+    with an explanation. Tests cover lost control and failed restart.
+
+On macOS, the Gateway, agent and config suites and Node unit tests passed.
+Two Node integration tests still need Linux confirmation: the two spellings
+of a directory on a case-sensitive filesystem and the bridge launch guard
+(three-second timeout here). Check Node-link conformance on Linux, including
+`node_link_side` question and lease fields. No snapshots were recorded locally.

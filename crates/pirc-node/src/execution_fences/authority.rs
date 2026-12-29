@@ -32,11 +32,28 @@ fn hex64(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
+/// How long the Gateway says a grant lasts. An older Gateway says nothing, and
+/// its `deadline_at` is all there is.
+pub(crate) fn ttl(request: &Request) -> ApiResult<Option<i64>> {
+    request
+        .query("authorityTtlMs")
+        .map(|ms| ms.parse().map_err(|_| ApiError::invalid_input()))
+        .transpose()
+}
 /// Record a grant in the caller's transaction. Any newer revision supersedes the
 /// latest, so a reauthorization whose reply was lost can be issued again.
-pub(crate) fn record(db: &Connection, owner: &str, op: &str, grant: &Grant) -> ApiResult<()> {
+/// The deadline kept is by this Node's clock: `ttl_ms` from now when the
+/// Gateway sends it, so the two clocks are never compared.
+pub(crate) fn record(
+    db: &Connection,
+    owner: &str,
+    op: &str,
+    grant: &Grant,
+    ttl_ms: Option<i64>,
+) -> ApiResult<()> {
     let now = now_ms();
-    if !hex64(&grant.token_hash) || grant.deadline_at <= now {
+    let deadline = ttl_ms.map_or(grant.deadline_at, |ttl| now.saturating_add(ttl));
+    if !hex64(&grant.token_hash) || deadline <= now {
         return Err(ApiError::invalid_input());
     }
     let latest: Option<i64> = db.query_row(
@@ -52,14 +69,7 @@ pub(crate) fn record(db: &Connection, owner: &str, op: &str, grant: &Grant) -> A
     }
     db.execute(
         "INSERT INTO operation_authorities VALUES(?1,?2,?3,?4,?5,?6,NULL)",
-        params![
-            owner,
-            op,
-            grant.revision,
-            grant.token_hash,
-            grant.deadline_at,
-            now
-        ],
+        params![owner, op, grant.revision, grant.token_hash, deadline, now],
     )?;
     Ok(())
 }
@@ -171,7 +181,7 @@ pub async fn renew(node: Node, request: Request) -> ApiResult<Response> {
         }
         db.validate_lease(session, &body.client_id, body.generation)?;
         match &body.grant {
-            Some(grant) => record(&db, &request.user, op, grant)?,
+            Some(grant) => record(&db, &request.user, op, grant, ttl(&request)?)?,
             None => {
                 db.execute("UPDATE operation_authorities SET revoked_at=?3 WHERE owner_user=?1 AND operation_id=?2 AND revoked_at IS NULL",params![request.user,op,now_ms()])?;
             }

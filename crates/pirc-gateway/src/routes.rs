@@ -1475,7 +1475,11 @@ impl LeaseBody {
 }
 
 /// The node's lease from its answer.
-fn remote_lease(remote: &Value) -> Result<Lease, ApiError> {
+fn remote_lease(remote: &mut Value) -> Result<Lease, ApiError> {
+    // The Gateway judges the lease by its own clock, and answers with it.
+    if let Some(lease) = remote.get_mut("lease") {
+        crate::util::adopt_time_left(lease);
+    }
     serde_json::from_value(remote["lease"].clone())
         .map_err(|_| ApiError::new(502, "node_error", "Node answered an invalid lease"))
 }
@@ -1512,7 +1516,7 @@ pub async fn acquire(
         .lock()
         .check_lease_user(&claimed.session.id, &identity.user, force)?;
     let requested_at = now_ms();
-    let remote = expect_ok(
+    let mut remote = expect_ok(
         &app,
         &claimed.node_id,
         &identity,
@@ -1523,7 +1527,7 @@ pub async fn acquire(
     .await?;
     {
         let conn = app.db.lock();
-        let taken = remote_lease(&remote)?;
+        let taken = remote_lease(&mut remote)?;
         current_lease(&conn, &claimed.session.id, &taken, requested_at)?;
         conn.mirror_lease(&claimed.session.id, &taken, &identity.user, force)?;
         crate::device_revocations::set_lease_device(
@@ -1572,7 +1576,7 @@ pub async fn heartbeat(
         conn.validate_lease(&claimed.session.id, &lease.client_id, lease.generation())?;
     }
     let requested_at = now_ms();
-    let remote = expect_ok(
+    let mut remote = expect_ok(
         &app,
         &claimed.node_id,
         &identity,
@@ -1583,7 +1587,7 @@ pub async fn heartbeat(
     .await?;
     {
         let conn = app.db.lock();
-        let kept = remote_lease(&remote)?;
+        let kept = remote_lease(&mut remote)?;
         current_lease(&conn, &claimed.session.id, &kept, requested_at)?;
         conn.mirror_lease(&claimed.session.id, &kept, &identity.user, false)?;
         crate::device_revocations::set_lease_device(
@@ -1714,7 +1718,7 @@ pub async fn interaction_state(
         gateway =
             crate::interaction_answers::find(&app.db.lock(), &claimed.session.id, &interaction_id)?;
     }
-    let row = match gateway {
+    let mut row = match gateway {
         Some(row) => row,
         None => {
             let remote = expect_ok(
@@ -1742,6 +1746,7 @@ pub async fn interaction_state(
             }
         }
     };
+    crate::util::adopt_time_left(&mut row);
     let now = now_ms();
     let expires_at = row["expiresAt"].as_i64();
     let state = match row["status"].as_str() {
@@ -2164,6 +2169,99 @@ pub fn feature_routes() -> axum::Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_question_from_a_node_an_hour_behind_still_waits() {
+        use crate::db::Store;
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let directory = pirc_protocol::ModeId::new("directory").unwrap();
+        let session = {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces("node", &[("repo".into(), "Repo".into(), directory)])
+                .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap()
+                .id
+        };
+        let node = crate::nodes::ConnectedNode {
+            updater: None,
+            host: None,
+            id: "node".into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: Vec::new(),
+            workspaces: Vec::new(),
+            connected_at: now_ms(),
+            last_seen_at: now_ms(),
+            added: Default::default(),
+        };
+        let stamped = now_ms() - 3_540_000;
+        app.nodes.set_test_node(node, move |_| {
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({ "interaction": { "id": "ask", "kind": "confirm",
+                    "status": "pending", "request": {}, "runnerEpoch": 1,
+                    "expiresAt": stamped, "expiresInMs": 60_000 } })),
+            })
+        });
+        let path = format!("/api/sessions/{session}/interactions/ask");
+        let before = now_ms();
+        let (status, ask) =
+            crate::test_support::call(&app, "GET", &path, Some("alice"), None, None).await;
+        assert_eq!(status, 200, "{ask}");
+        assert_eq!(ask["state"], "pending", "{ask}");
+        assert!(ask["expiresAt"].as_i64().unwrap() >= before + 60_000);
+        assert!(ask["expiresInMs"].as_i64().unwrap() > 50_000);
+    }
+
+    #[tokio::test]
+    async fn a_lease_from_a_node_an_hour_behind_is_still_held() {
+        use crate::db::Store;
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let directory = pirc_protocol::ModeId::new("directory").unwrap();
+        let session = {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces("node", &[("repo".into(), "Repo".into(), directory)])
+                .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap()
+                .id
+        };
+        let node = crate::nodes::ConnectedNode {
+            updater: None,
+            host: None,
+            id: "node".into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: Vec::new(),
+            workspaces: Vec::new(),
+            connected_at: now_ms(),
+            last_seen_at: now_ms(),
+            added: Default::default(),
+        };
+        app.nodes.set_test_node(node, move |_| {
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({ "lease": { "clientId": "web-1", "generation": 1,
+                    "expiresAt": now_ms() - 3_570_000, "expiresInMs": 30_000 } })),
+            })
+        });
+        for (action, body) in [
+            ("acquire", json!({ "clientId": "web-1" })),
+            ("heartbeat", json!({ "clientId": "web-1", "generation": 1 })),
+        ] {
+            let path = format!("/api/sessions/{session}/control/{action}");
+            let before = now_ms();
+            let (status, read) =
+                crate::test_support::call(&app, "POST", &path, Some("alice"), None, Some(body))
+                    .await;
+            assert_eq!(status, 200, "{read}");
+            assert!(
+                read["lease"]["expiresAt"].as_i64().unwrap() >= before + 30_000,
+                "{read}"
+            );
+            assert_eq!(read["lease"].get("expiresInMs"), None);
+            assert_eq!(app.db.lock().get_lease(&session).unwrap()["expired"], false);
+        }
+    }
 
     #[tokio::test]
     async fn one_question_reads_compactly_with_its_holder_and_answerer() {

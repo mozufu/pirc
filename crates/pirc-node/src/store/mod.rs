@@ -286,6 +286,10 @@ pub struct InteractionRow {
     pub status: InteractionStatus,
     pub request: Map<String, Value>,
     pub expires_at: i64,
+    /// What a pending one has left by this Node's clock when it is read, for a
+    /// Gateway whose clock differs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_in_ms: Option<i64>,
     /// The `clientId` that answered it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
@@ -684,15 +688,20 @@ fn command_row(row: &Row<'_>) -> rusqlite::Result<CommandRow> {
 }
 
 fn interaction_row(row: &Row<'_>) -> rusqlite::Result<InteractionRow> {
+    let status: InteractionStatus = parse_enum(row.get("status")?)?;
+    let expires_at: i64 = row.get("expires_at")?;
+    let expires_in_ms =
+        (status == InteractionStatus::Pending).then(|| expires_at.saturating_sub(now_ms()).max(0));
     Ok(InteractionRow {
         id: row.get("id")?,
         rpc_id: row.get("rpc_id")?,
         session_id: row.get("session_id")?,
         runner_epoch: row.get("runner_epoch")?,
         kind: row.get("kind")?,
-        status: parse_enum(row.get("status")?)?,
+        status,
         request: object(&row.get::<_, String>("request_json")?),
-        expires_at: row.get("expires_at")?,
+        expires_at,
+        expires_in_ms,
         answered_by: row.get("answered_by")?,
         resolved_at: row.get("resolved_at")?,
     })

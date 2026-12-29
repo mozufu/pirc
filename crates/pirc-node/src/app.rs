@@ -1634,7 +1634,15 @@ async fn acquire(node: Node, request: Request) -> ApiResult<Response> {
         node.db
             .lock()
             .acquire_lease(&session.id, &client_id, force, node.config.lease_ttl_ms)?;
-    Ok(Response::json(json!({ "lease": lease })))
+    Ok(leased(&node, &lease))
+}
+
+/// A lease just granted or renewed, with how long it lasts for a Gateway whose
+/// clock differs from this Node's.
+fn leased(node: &Node, lease: &crate::store::Lease) -> Response {
+    let mut body = json!({ "lease": lease });
+    body["lease"]["expiresInMs"] = json!(node.config.lease_ttl_ms);
+    Response::json(body)
 }
 
 /// `heldLeaseBody`: `leaseBody` with a positive generation.
@@ -1657,7 +1665,7 @@ async fn heartbeat(node: Node, request: Request) -> ApiResult<Response> {
         generation,
         node.config.lease_ttl_ms,
     )?;
-    Ok(Response::json(json!({ "lease": lease })))
+    Ok(leased(&node, &lease))
 }
 
 async fn release(node: Node, request: Request) -> ApiResult<Response> {
@@ -1772,6 +1780,7 @@ async fn interaction_route(node: Node, request: Request) -> ApiResult<Response> 
     {
         row.status = crate::store::InteractionStatus::Expired;
         row.resolved_at = Some(row.expires_at);
+        row.expires_in_ms = None;
     }
     Ok(Response::json(json!({ "interaction": row })))
 }
