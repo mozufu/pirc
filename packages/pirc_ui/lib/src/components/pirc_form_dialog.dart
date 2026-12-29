@@ -252,7 +252,8 @@ class _PircFormDialogState extends State<PircFormDialog> {
                   PircSpacing.gutterPhone,
                   PircSpacing.stackXl,
                 )
-              : EdgeInsets.zero,
+              // The label of an outlined first field floats above its box.
+              : const EdgeInsets.only(top: PircSpacing.stackSm),
           child: fullScreen
               ? Center(
                   child: ConstrainedBox(
@@ -284,7 +285,7 @@ class _PircFormDialogState extends State<PircFormDialog> {
         header != null &&
         height >= _pinnedBodyMinHeight &&
         MediaQuery.textScalerOf(context).scale(14) < 20;
-    final top = fullScreen ? PircSpacing.stackLg : 0.0;
+    final top = fullScreen ? PircSpacing.stackLg : PircSpacing.stackSm;
     final scroll = CustomScrollView(
       key: const ValueKey<String>('pirc-form-scroll'),
       controller: _scroll,

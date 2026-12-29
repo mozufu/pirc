@@ -214,6 +214,21 @@ void main() {
     expect(result.value, 'saved');
   });
 
+  testWidgets('a dialog shows all of its first field\'s floating label', (
+    tester,
+  ) async {
+    await _openForm(tester, width: 1280, height: 800, bends: ['Name']);
+    await tester.enterText(find.byType(TextField), 'pirc');
+    await tester.pumpAndSettle();
+    final viewport = tester.getRect(
+      find.byKey(const ValueKey('pirc-form-scroll')),
+    );
+    expect(
+      tester.getRect(find.text('Name')).top,
+      greaterThanOrEqualTo(viewport.top),
+    );
+  });
+
   testWidgets('tablet dialog keeps the focused field above the keyboard', (
     tester,
   ) async {
