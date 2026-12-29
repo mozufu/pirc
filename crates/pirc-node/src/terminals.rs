@@ -854,10 +854,23 @@ fn run(
     let writer = reader.clone();
     let reading = {
         let entry = entry.clone();
+        let link = node.upgrade().map(|node| node.link.clone());
+        let mut stopping = entry.stopping.subscribe();
         tokio::spawn(async move {
             let mut buffer = vec![0; 64 * 1024];
-            // EOF or EIO once every holder of the terminal is gone.
-            while let Ok(n @ 1..) = reader.read(&mut buffer).await {
+            loop {
+                // A full link slows the shell; a stopping one is drained.
+                if let Some(link) = &link {
+                    tokio::select! {
+                        biased;
+                        _ = stopping.wait_for(|stopped| *stopped) => {},
+                        () = link.wait_for_room() => {},
+                    }
+                }
+                // EOF or EIO once every holder of the terminal is gone.
+                let Ok(n @ 1..) = reader.read(&mut buffer).await else {
+                    break;
+                };
                 output(&entry, &buffer[..n]);
             }
         })

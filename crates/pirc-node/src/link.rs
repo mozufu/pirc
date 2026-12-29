@@ -45,7 +45,7 @@ use pirc_protocol::{
     WorkspaceRole,
 };
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio_tungstenite::Connector;
 use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::Message;
@@ -172,6 +172,11 @@ pub fn workspace_config_limit_message(total: usize, saved: usize, configured_new
     )
 }
 
+/// Pause bulk producers early, leaving space for control traffic and
+/// producers finishing a read. Chunk frames have their own limit.
+pub const OUTBOUND_HIGH_WATER_BYTES: usize = 4 * 1024 * 1024;
+const OUTBOUND_MAX_BYTES: usize = 2 * NODE_FRAME_MAX_BYTES;
+
 /// Bytes the link may have queued before an update participant's message is
 /// refused as `busy`: a few envelopes, never a backlog behind the node's
 /// other traffic.
@@ -186,6 +191,10 @@ pub const UPDATER_BACKLOG_MAX_BYTES: usize = 4 * pirc_protocol::updater::ENVELOP
 #[derive(Clone, Default)]
 pub struct LinkSender {
     state: Arc<Mutex<LinkState>>,
+    /// Wakes the producers waiting for room.
+    room: Arc<Notify>,
+    #[cfg(test)]
+    throttled: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -225,6 +234,7 @@ pub struct LinkQueue {
     buffered: Arc<AtomicUsize>,
     chunk_queued: Arc<AtomicUsize>,
     chunk_inflight: Arc<AtomicUsize>,
+    room: Arc<Notify>,
     current_chunk: AtomicBool,
     normal_streak: usize,
 }
@@ -301,7 +311,10 @@ impl LinkQueue {
             self.chunk_queued.fetch_sub(frame.len(), Ordering::AcqRel);
             self.chunk_inflight.fetch_sub(frame.len(), Ordering::AcqRel);
         } else {
-            self.buffered.fetch_sub(frame.len(), Ordering::AcqRel);
+            let before = self.buffered.fetch_sub(frame.len(), Ordering::AcqRel);
+            if before - frame.len() < OUTBOUND_HIGH_WATER_BYTES {
+                self.room.notify_waiters();
+            }
         }
     }
 }
@@ -368,6 +381,7 @@ impl LinkSender {
         });
         state.registered = false;
         state.update_only = None;
+        self.room.notify_waiters();
         LinkQueue {
             id: state.next_id,
             frames,
@@ -377,6 +391,7 @@ impl LinkSender {
             buffered,
             chunk_queued,
             chunk_inflight,
+            room: self.room.clone(),
             current_chunk: AtomicBool::new(false),
             normal_streak: 0,
         }
@@ -430,12 +445,40 @@ impl LinkSender {
         state.socket = None;
         state.registered = false;
         state.update_only = None;
+        self.room.notify_waiters();
         true
     }
 
     pub fn is_registered(&self) -> bool {
         let state = self.lock();
         state.registered && state.socket.is_some()
+    }
+
+    /// Resolves once the open socket's backlog is under
+    /// [`OUTBOUND_HIGH_WATER_BYTES`], or there is no socket. A producer of
+    /// much output awaits this before reading more of it, so a slow link
+    /// slows it down. The link's own loop must not wait here.
+    pub async fn wait_for_room(&self) {
+        loop {
+            let mut notified = std::pin::pin!(self.room.notified());
+            notified.as_mut().enable();
+            let full = self.lock().socket.as_ref().is_some_and(|socket| {
+                socket.buffered.load(Ordering::Acquire) >= OUTBOUND_HIGH_WATER_BYTES
+            });
+            if !full {
+                return;
+            }
+            #[cfg(test)]
+            self.throttled.notify_one();
+            notified.await;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn wait_until_throttled(&self) {
+        tokio::time::timeout(Duration::from_secs(15), self.throttled.notified())
+            .await
+            .expect("producer reached backpressure");
     }
 
     /// Bytes queued on the open socket and not yet written.
@@ -463,6 +506,14 @@ impl LinkSender {
                 return false;
             }
         } else {
+            // All enqueue operations hold the sender lock. A synchronous
+            // producer (including the writer itself) must be able to fail
+            // explicitly rather than wait for its own socket to drain.
+            if socket.buffered.load(Ordering::Acquire).saturating_add(len) > OUTBOUND_MAX_BYTES {
+                crate::log::warn_event("node_link_full", "outbound frame refused: link full")
+                    .emit();
+                return false;
+            }
             socket.buffered.fetch_add(len, Ordering::AcqRel);
             if socket.frames.send(frame).is_err() {
                 socket.buffered.fetch_sub(len, Ordering::AcqRel);
@@ -529,7 +580,21 @@ impl LinkSender {
         let whole = !chunked || data_json.len() <= SNAPSHOT_PART_BYTES;
         if whole && response_frame_len(&id_json, &data_json) <= NODE_FRAME_MAX_BYTES {
             let frame = response_frame_from_parts(&id_json, &data_json);
-            return self.queue_on_link(link_id, frame, false);
+            loop {
+                let room = self.room.notified();
+                {
+                    let state = self.lock();
+                    let Some(socket) = state.socket.as_ref().filter(|s| s.id == link_id) else {
+                        return false;
+                    };
+                    // Competing responses may wake together. Check and
+                    // enqueue under one lock, on the original link only.
+                    if socket.buffered.load(Ordering::Acquire) < OUTBOUND_HIGH_WATER_BYTES {
+                        return Self::queue(socket, frame);
+                    }
+                }
+                room.await;
+            }
         }
         if !chunked {
             return self.send_error_on_link(
@@ -2945,6 +3010,90 @@ mod tests {
             );
             f.node.close().await;
         }
+    }
+
+    #[tokio::test]
+    async fn synchronous_senders_report_a_full_link_and_can_retry_after_drain() {
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let message = NodeMessage::ModelCancel {
+            request_id: "x".repeat(1024 * 1024),
+        };
+        let mut queued = 0;
+        while queued < 33 && link.send(&message) {
+            queued += 1;
+        }
+        assert!(queued > 0 && link.buffered_amount() <= 2 * NODE_FRAME_MAX_BYTES);
+        for _ in 0..queued {
+            let sent = queue.recv().await.unwrap();
+            queue.written(&sent);
+        }
+        assert!(link.send(&message));
+    }
+
+    #[tokio::test]
+    async fn a_blocked_link_holds_producers_at_the_high_water_mark() {
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let message = |n: usize| NodeMessage::ModelCancel {
+            request_id: format!("{n:03}{}", "x".repeat(256 * 1024)),
+        };
+        let producing = tokio::spawn({
+            let link = link.clone();
+            async move {
+                for n in 0..64 {
+                    link.wait_for_room().await;
+                    assert!(link.send(&message(n)));
+                }
+            }
+        });
+        link.wait_until_throttled().await;
+        let queued = link.buffered_amount();
+        assert!(
+            queued <= OUTBOUND_HIGH_WATER_BYTES + frame(&message(0)).len(),
+            "{queued} bytes queued"
+        );
+        assert!(!producing.is_finished());
+        for n in 0..64 {
+            let sent = queue.recv().await.unwrap();
+            assert_eq!(sent, frame(&message(n)));
+            queue.written(&sent);
+        }
+        producing.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_response_waits_for_room_and_a_closed_link_releases_waiters() {
+        use futures_util::FutureExt;
+
+        let link = LinkSender::new();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let id = queue.id;
+        assert!(link.send(&NodeMessage::ModelCancel {
+            request_id: "x".repeat(OUTBOUND_HIGH_WATER_BYTES),
+        }));
+        let data = NodeHttpResponse {
+            status: 204,
+            body: None,
+        };
+        let mut answer = std::pin::pin!(link.send_response(id, "r", &data, false));
+        assert!(answer.as_mut().now_or_never().is_none());
+        let sent = queue.recv().await.unwrap();
+        queue.written(&sent);
+        assert!(answer.await);
+
+        assert!(link.send(&NodeMessage::ModelCancel {
+            request_id: "y".repeat(OUTBOUND_HIGH_WATER_BYTES),
+        }));
+        let mut waiting = std::pin::pin!(link.wait_for_room());
+        assert!(waiting.as_mut().now_or_never().is_none());
+        link.close(id);
+        tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("released");
     }
 
     #[test]

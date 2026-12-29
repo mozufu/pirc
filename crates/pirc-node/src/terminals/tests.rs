@@ -313,3 +313,71 @@ async fn limits_and_closing() {
         Some(ApiError::runner_unavailable("Gateway is shutting down"))
     );
 }
+
+#[tokio::test]
+async fn terminal_output_waits_for_a_blocked_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = crate::workspace_memory::tests::Fixture::new().await;
+    let script = f.dir.with_file_name("flood.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nread -r go\nhead -c 8000000 /dev/zero | tr '\\0' a\necho done-marker\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let link = f.node.link.clone();
+    let mut queue = link.open();
+    let terminals = &f.node.terminals;
+    let info = terminals
+        .spawn(
+            "s",
+            Path::new("/"),
+            80.0,
+            24.0,
+            script.to_str().unwrap(),
+            Environment {
+                opened_by: None,
+                host: None,
+                work: None,
+                vars: env(),
+                binding: None,
+                journal: None,
+            },
+        )
+        .unwrap();
+    let forward = link.clone();
+    let listener: Listener = Arc::new(move |event: &TerminalEvent| {
+        if let TerminalEvent::Output(data) = event {
+            forward.send(&pirc_protocol::NodeMessage::TerminalFrame {
+                stream_id: "t".into(),
+                frame: Some(serde_json::json!(data)),
+            });
+        }
+    });
+    terminals
+        .attach("s", &info.id, listener, |_, _| {})
+        .unwrap();
+    terminals.input("s", &info.id, "go\n").unwrap();
+    link.wait_until_throttled().await;
+    let queued = link.buffered_amount();
+    assert!(
+        queued <= crate::link::OUTBOUND_HIGH_WATER_BYTES + 512 * 1024,
+        "{queued} bytes queued"
+    );
+    let mut output = String::new();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        // Only the end is searched: the output is large and its chunks small.
+        while !output.as_bytes()[output.len().saturating_sub(4096)..]
+            .windows(11)
+            .any(|window| window == b"done-marker")
+        {
+            let frame = queue.recv().await.unwrap();
+            queue.written(&frame);
+            let value: serde_json::Value = serde_json::from_str(&frame).unwrap();
+            output.push_str(value["frame"].as_str().unwrap());
+        }
+    })
+    .await
+    .expect("all output arrived");
+    assert_eq!(output.matches('a').count(), 8_000_000 + 1);
+}

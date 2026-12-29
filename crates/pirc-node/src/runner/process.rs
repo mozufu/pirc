@@ -61,6 +61,9 @@ pub(super) struct SideRequest {
 #[derive(Default)]
 pub(super) struct Inner {
     pub closed: bool,
+    /// True once a stop was asked or the agent is gone: its output is then
+    /// read without waiting for the link.
+    unthrottled: watch::Sender<bool>,
     pub state: ReducedState,
     pub pending: HashMap<String, oneshot::Sender<ApiResult<Map<String, Value>>>>,
     /// Node dialogs by rpc id: the human's yes or no.
@@ -816,6 +819,8 @@ impl Runner {
     /// the child's `exit` event, after the runner's own teardown), so the
     /// caller never races the exit's bookkeeping.
     pub(super) async fn stop(&self, grace: Duration) {
+        // First: the link's own loop may be what awaits this stop.
+        self.unthrottle();
         self.trace_stop_requested();
         self.cancel_sandbox_requests();
         let mut exited = self.exited.subscribe();
@@ -1921,6 +1926,26 @@ async fn write_stdin(
     }
 }
 
+impl Runner {
+    fn unthrottle(&self) {
+        self.lock().unthrottled.send_replace(true);
+    }
+
+    /// Wait until the link has room for more of the agent's output, so that
+    /// the agent is slowed by its pipe.
+    async fn link_room(&self) {
+        let Some(link) = self.node().map(|node| node.link.clone()) else {
+            return;
+        };
+        let mut unthrottled = self.lock().unthrottled.subscribe();
+        tokio::select! {
+            biased;
+            _ = unthrottled.wait_for(|unthrottled| *unthrottled) => {}
+            () = link.wait_for_room() => {}
+        }
+    }
+}
+
 async fn read_stdout(
     runner: Arc<Runner>,
     stdout: Option<tokio::process::ChildStdout>,
@@ -1932,6 +1957,7 @@ async fn read_stdout(
     let mut parser = JsonlParser::new(max_line_bytes);
     let mut buffer = vec![0; 64 * 1024];
     loop {
+        runner.link_room().await;
         let read = match stdout.read(&mut buffer).await {
             Ok(0) | Err(_) => break,
             Ok(read) => read,
@@ -1955,6 +1981,7 @@ async fn read_stdout(
 async fn read_stderr(runner: Arc<Runner>, mut stderr: tokio::process::ChildStderr) {
     let mut buffer = vec![0; 64 * 1024];
     loop {
+        runner.link_room().await;
         match stderr.read(&mut buffer).await {
             Ok(0) | Err(_) => return,
             Ok(read) => {
@@ -1985,6 +2012,7 @@ async fn wait_exit(
     }
     // Reaped (or `wait` failed: then no bare-pid signal either, the safe side).
     runner.reaped.store(true, Ordering::Release);
+    runner.unthrottle();
     runner.kill(Signal::SIGKILL);
     // A wrapper's exit is not evidence of descendant exit. Native Linux uses
     // the independently captured PID namespace init handle, including children
@@ -2051,6 +2079,53 @@ mod memory_concurrency_tests {
         });
         f.node.runners.lock().runners.insert(row.id, runner.clone());
         runner
+    }
+
+    #[tokio::test]
+    async fn agent_output_waits_for_a_blocked_link_until_the_runner_stops() {
+        let f = Fixture::new().await;
+        let row = f.node.db.lock().get_session(&f.current).unwrap();
+        let runner = register(&f, row);
+        let link = f.node.link.clone();
+        let mut queue = link.open();
+        link.set_registered(queue.id);
+        let forward = link.clone();
+        let _events = f.node.events.subscribe_all(Arc::new(move |event| {
+            forward.send(&pirc_protocol::NodeMessage::Event {
+                session_id: event.session_id.clone(),
+                event: event.to_map(),
+            });
+        }));
+        let script = r#"pad=$(head -c 30000 /dev/zero | tr '\0' x)
+i=0; while [ $i -lt 400 ]; do printf '{"type":"test_output","pad":"%s"}\n' "$pad"; i=$((i+1)); done"#;
+        let mut child = tokio::process::Command::new("sh")
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let reading = tokio::spawn(read_stdout(runner.clone(), child.stdout.take(), 1 << 20));
+        link.wait_until_throttled().await;
+        let queued = link.buffered_amount();
+        assert!(
+            queued <= crate::link::OUTBOUND_HIGH_WATER_BYTES + 128 * 1024,
+            "{queued} bytes queued"
+        );
+        assert!(!reading.is_finished());
+        // A stopping runner reads its last lines whatever the link does.
+        runner.stop(Duration::from_secs(1)).await;
+        tokio::time::timeout(Duration::from_secs(10), reading)
+            .await
+            .expect("the output was read")
+            .unwrap();
+        child.wait().await.unwrap();
+        let mut sent = 0;
+        while link.buffered_amount() > 0 {
+            let frame = queue.recv().await.unwrap();
+            queue.written(&frame);
+            sent += usize::from(frame.contains("test_output"));
+        }
+        assert_eq!(sent, 400);
     }
 
     #[tokio::test]
