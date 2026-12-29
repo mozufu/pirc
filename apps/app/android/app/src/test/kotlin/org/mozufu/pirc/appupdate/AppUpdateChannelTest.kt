@@ -22,6 +22,9 @@ class AppUpdateChannelTest {
         val committed = mutableListOf<String>()
         var commitFails = false
         var settings = 0
+        var busy = false
+
+        override fun installing() = busy
 
         override fun canInstall() = allowed
 
@@ -53,6 +56,14 @@ class AppUpdateChannelTest {
         assertEquals(true, channel.call("canInstall").value)
         assertNull(channel.call("openInstallSettings").errorCode)
         assertEquals(1, host.settings)
+    }
+
+    @Test fun whetherTheInstallerIsAtWorkIsReported() {
+        val host = Host(updates())
+        val channel = channel(host)
+        assertEquals(false, channel.call("installing").value)
+        host.busy = true
+        assertEquals(true, channel.call("installing").value)
     }
 
     @Test fun aDownloadedUpdateGoesToTheInstallerAndIsDeleted() {

@@ -25,6 +25,9 @@ interface UpdateHost {
     /** Opens that setting for this app; throws [ActivityNotFoundException] when there is none. */
     fun openInstallSettings()
 
+    /** Whether the installer is working on a session of this app. */
+    fun installing(): Boolean
+
     /** Streams [file] into a package installer session for this app and commits it. */
     fun commit(file: File)
 }
@@ -37,6 +40,10 @@ class ActivityUpdateHost(private val activity: Activity) : UpdateHost {
     override fun openInstallSettings() = activity.startActivity(
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")),
     )
+
+    override fun installing(): Boolean = activity.packageManager.packageInstaller.mySessions.any {
+        it.appPackageName == activity.packageName && it.isActive
+    }
 
     override fun commit(file: File) = PackageInstallerSession.commit(activity.applicationContext, file)
 
@@ -51,6 +58,7 @@ class ActivityUpdateHost(private val activity: Activity) : UpdateHost {
  * release file; only then does it call `install`. Nothing in the file is loaded or run here.
  * - `directory` → the folder to download into
  * - `canInstall` → whether "Install unknown apps" is allowed for the app
+ * - `installing` → whether the installer is working on a session of this app
  * - `openInstallSettings`: opens that setting (error `UNAVAILABLE` when there is none)
  * - `install {path}`: streams the file (which must be a `.apk` directly inside the folder)
  *   into a `PackageInstaller` session for this app and deletes it. Errors: `INVALID` (not a
@@ -83,6 +91,7 @@ class AppUpdateChannel(
         when (call.method) {
             "directory" -> result.success(host.directory.apply { mkdirs() }.absolutePath)
             "canInstall" -> result.success(host.canInstall())
+            "installing" -> result.success(host.installing())
             "openInstallSettings" -> try {
                 host.openInstallSettings()
                 result.success(null)

@@ -938,6 +938,34 @@ void main() {
     );
   });
 
+  group('after a confirmation that was left', () {
+    test('Install is offered again unless the installer is at work', () async {
+      final installer = FakeAppInstaller();
+      final sink = MemorySink('/cache/updates/pirc-0.12.2-beta.apk');
+      final download = _Download(Stream.value(_apk));
+      final container = ProviderContainer(
+        overrides: [
+          appInstallerProvider.overrideWithValue(installer),
+          apkStoreProvider.overrideWithValue((directory, name) async => sink),
+          apkHttpClientProvider.overrideWithValue(download.client),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(appUpdateControllerProvider, (_, _) {});
+      final controller = container.read(appUpdateControllerProvider.notifier);
+      AppUpdatePhase phase() =>
+          container.read(appUpdateControllerProvider).phase;
+      await controller.start(appUpdateFor(_report(), installed: _installed)!);
+      installer.answer(InstallOutcome.confirm);
+      installer.stillInstalling = true;
+      await controller.returned();
+      expect(phase(), AppUpdatePhase.installing);
+      installer.stillInstalling = false;
+      await controller.returned();
+      expect(phase(), AppUpdatePhase.idle);
+    });
+  });
+
   group('the macOS app', () {
     final asset = apkAssetJson(
       testApk(10),

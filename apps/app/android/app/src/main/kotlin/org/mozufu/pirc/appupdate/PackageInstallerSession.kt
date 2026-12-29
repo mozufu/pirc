@@ -29,6 +29,10 @@ internal object PackageInstallerSession {
                 setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
+        // A confirmation the user left stays behind as a session.
+        installer.mySessions.filter { it.appPackageName == context.packageName }.forEach {
+            runCatching { installer.abandonSession(it.sessionId) }
+        }
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->

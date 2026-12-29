@@ -310,15 +310,33 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     }
   }
 
-  /// The user is back from the system setting: goes on when it is allowed.
+  /// How long after a return an install the user confirmed gets to replace
+  /// the app, before it is taken to have been left.
+  static const installerSettle = Duration(seconds: 3);
+
+  /// The user is back in the app. From the system setting: goes on when it is
+  /// allowed. From Android's confirmation, or a download that ended while
+  /// away: when the installer does nothing, **Install** is offered again, as
+  /// no answer may ever come.
   Future<void> returned() async {
     final installer = ref.read(appInstallerProvider);
     final update = state.update;
-    if (installer == null ||
-        update == null ||
-        state.phase != AppUpdatePhase.needsPermission) {
+    if (installer == null || update == null) return;
+    if (state.phase == AppUpdatePhase.installing) {
+      await Future<void>.delayed(installerSettle);
+      try {
+        if (!ref.mounted || await installer.installing()) return;
+      } on Exception {
+        return;
+      }
+      if (ref.mounted &&
+          state.phase == AppUpdatePhase.installing &&
+          identical(state.update, update)) {
+        state = const AppUpdateState();
+      }
       return;
     }
+    if (state.phase != AppUpdatePhase.needsPermission) return;
     try {
       if (!await installer.canInstall() || !ref.mounted) return;
     } on Exception {

@@ -83,6 +83,9 @@ abstract interface class AppInstaller {
 
   /// The installer's answers after [install].
   Stream<InstallOutcome> get status;
+
+  /// Whether the installer is still working on what it was handed.
+  Future<bool> installing();
 }
 
 class ChannelAppInstaller implements AppInstaller {
@@ -108,6 +111,10 @@ class ChannelAppInstaller implements AppInstaller {
   @override
   Future<void> openInstallSettings() =>
       channel.invokeMethod<void>('openInstallSettings');
+
+  @override
+  Future<bool> installing() async =>
+      await channel.invokeMethod<bool>('installing') ?? false;
 
   @override
   Future<void> install(String path) async {
@@ -145,6 +152,7 @@ class FakeAppInstaller implements AppInstaller {
   /// A code to fail [install] with.
   String? installFails;
   int settingsOpened = 0;
+  bool stillInstalling = false;
   final installed = <String>[];
   final _status = StreamController<InstallOutcome>.broadcast();
 
@@ -159,6 +167,9 @@ class FakeAppInstaller implements AppInstaller {
 
   @override
   Future<void> openInstallSettings() async => settingsOpened++;
+
+  @override
+  Future<bool> installing() async => stillInstalling;
 
   @override
   Future<void> install(String path) async {
