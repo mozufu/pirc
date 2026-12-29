@@ -6625,6 +6625,51 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updatePlanReview => 'Review and approve';
 
   @override
+  String updatePlanHostUpdating(String node) {
+    return '$node: updating.';
+  }
+
+  @override
+  String updatePlanHostUpdated(String node) {
+    return '$node: updated.';
+  }
+
+  @override
+  String updatePlanHostRolledBack(String node) {
+    return '$node: rolled back.';
+  }
+
+  @override
+  String updatePlanHostRestoring(String node) {
+    return '$node: restoring its backup. It takes no work until then.';
+  }
+
+  @override
+  String updatePlanHostAway(String node) {
+    return '$node: not connected, so the rollback is not confirmed. It takes no work until it is.';
+  }
+
+  @override
+  String updatePlanHostWaiting(String node) {
+    return '$node: has not confirmed the rollback. It takes no work until it does.';
+  }
+
+  @override
+  String updatePlanHostFailed(String node) {
+    return '$node: could not be rolled back. It takes no work until it is.';
+  }
+
+  @override
+  String updatePlanWaitingFor(String nodes) {
+    return 'The update waits to start until these are connected: $nodes.';
+  }
+
+  @override
+  String updatePlanNotBackedUp(String services) {
+    return 'Not backed up, so a rollback does not restore them: $services.';
+  }
+
+  @override
   String get updatePlanCancel => 'Cancel the update';
 
   @override

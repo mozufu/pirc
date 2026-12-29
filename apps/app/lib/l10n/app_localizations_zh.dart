@@ -6245,6 +6245,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updatePlanReview => '檢視並核准';
 
   @override
+  String updatePlanHostUpdating(String node) {
+    return '$node：正在更新。';
+  }
+
+  @override
+  String updatePlanHostUpdated(String node) {
+    return '$node：已更新。';
+  }
+
+  @override
+  String updatePlanHostRolledBack(String node) {
+    return '$node：已復原。';
+  }
+
+  @override
+  String updatePlanHostRestoring(String node) {
+    return '$node：正在還原備份，完成前不接受工作。';
+  }
+
+  @override
+  String updatePlanHostAway(String node) {
+    return '$node：未連線，尚未確認復原，確認前不接受工作。';
+  }
+
+  @override
+  String updatePlanHostWaiting(String node) {
+    return '$node：尚未確認復原，確認前不接受工作。';
+  }
+
+  @override
+  String updatePlanHostFailed(String node) {
+    return '$node：復原失敗，復原前不接受工作。';
+  }
+
+  @override
+  String updatePlanWaitingFor(String nodes) {
+    return '更新要等這些節點連上後才會開始：$nodes。';
+  }
+
+  @override
+  String updatePlanNotBackedUp(String services) {
+    return '沒有備份，復原時不會還原：$services。';
+  }
+
+  @override
   String get updatePlanCancel => '取消更新';
 
   @override

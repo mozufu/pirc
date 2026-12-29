@@ -71,6 +71,9 @@ class _Plan {
   Map<String, Object?>? active;
   Map<String, Object?>? last;
   bool draining = false;
+  List<Object?> hosts = const [];
+  List<String> waitingFor = const [];
+  List<String> notBackedUp = const [];
   String requestStatus = 'pending';
   String approvalDigest = 'ab' * 32;
 
@@ -88,6 +91,9 @@ _Plan _gateway({Map<String, Object?>? active}) {
     'active': plan.active,
     'last': plan.last,
     'draining': plan.draining,
+    'hosts': plan.hosts,
+    'waitingFor': plan.waitingFor,
+    'notBackedUp': plan.notBackedUp,
   };
   gateway.json['POST /api/updates/plan'] = (_) {
     plan.active = _view('preparing');
@@ -479,6 +485,47 @@ void main() {
       );
       expect(find.byKey(const Key('update-plan-unavailable')), findsOneWidget);
       expect(find.byKey(const Key('update-plan-prepare')), findsNothing);
+    });
+
+    appTest('each host is named with its state, held ones after the end too', (
+      tester,
+    ) async {
+      final plan = _gateway(active: _view('draining'))
+        ..waitingFor = ['gpu']
+        ..notBackedUp = ['pirc-node.service']
+        ..hosts = [
+          {'node': 'desk', 'state': 'updated'},
+          {'node': 'gpu', 'state': 'away', 'held': true},
+        ];
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.text('desk: updated.'), findsOneWidget);
+      expect(find.textContaining('gpu: not connected'), findsOneWidget);
+      expect(find.byKey(const Key('update-plan-waiting-for')), findsOneWidget);
+      expect(find.textContaining('pirc-node.service'), findsOneWidget);
+    });
+
+    appTest('after a rollback only the hosts still held are listed', (
+      tester,
+    ) async {
+      final plan = _gateway()
+        ..last = _view('rolled_back')
+        ..hosts = [
+          {'node': 'desk', 'state': 'rolled_back'},
+          {'node': 'gpu', 'state': 'restoring', 'held': true},
+        ];
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.textContaining('gpu: restoring'), findsOneWidget);
+      expect(find.byKey(const Key('update-plan-host-desk')), findsNothing);
     });
 
     appTest('a Gateway without an updater shows no update section', (

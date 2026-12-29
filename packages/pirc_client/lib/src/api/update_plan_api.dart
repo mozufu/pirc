@@ -269,12 +269,17 @@ class UpdatePlanView {
   /// The plan ended; another can be prepared.
   bool get ended => _ended.contains(state);
 
-  /// The owner can still cancel it (before backing up).
+  /// The owner can still cancel it (before the services are switched).
   bool get cancellable =>
       plan.boundGrant &&
-      // The updater cancels a plan only once it is ready: one being
-      // prepared ends by itself.
-      const {'ready', 'consented', 'waiting_idle', 'draining'}.contains(state);
+      const {
+        'preparing',
+        'ready',
+        'consented',
+        'waiting_idle',
+        'draining',
+        'backing_up',
+      }.contains(state);
 
   /// It expired before it started: the owner can approve the same plan
   /// again without preparing it (P37), within a day.
@@ -295,6 +300,34 @@ class UpdatePlanView {
       waitingUntil == null || now.isBefore(waitingUntil!);
 }
 
+/// One node host of a plan.
+@immutable
+class UpdateHost {
+  const UpdateHost({
+    required this.node,
+    required this.state,
+    this.held = false,
+    this.error,
+  });
+
+  factory UpdateHost.fromJson(Object? json) => UpdateHost(
+    node: str(field(json, 'node')) ?? '',
+    state: str(field(json, 'state')) ?? '',
+    held: field(json, 'held') == true,
+    error: str(field(json, 'error')),
+  );
+
+  final String node;
+
+  /// `updating`, `updated`, `waiting`, `away`, `restoring`, `failed` or
+  /// `rolled_back`.
+  final String state;
+
+  /// It takes no work until it confirms the rollback.
+  final bool held;
+  final String? error;
+}
+
 /// `GET /api/updates/plan`.
 @immutable
 class UpdatePlanStatus {
@@ -305,6 +338,9 @@ class UpdatePlanStatus {
     this.updaterVersion,
     this.active,
     this.last,
+    this.hosts = const [],
+    this.waitingFor = const [],
+    this.notBackedUp = const [],
   });
 
   factory UpdatePlanStatus.fromJson(Object? json) => UpdatePlanStatus(
@@ -320,7 +356,29 @@ class UpdatePlanStatus {
       final Map<Object?, Object?> plan => UpdatePlanView.fromJson(plan),
       _ => null,
     },
+    hosts: switch (field(json, 'hosts')) {
+      final List<Object?> hosts => [
+        for (final host in hosts) UpdateHost.fromJson(host),
+      ],
+      _ => const [],
+    },
+    waitingFor: _names(field(json, 'waitingFor')),
+    notBackedUp: _names(field(json, 'notBackedUp')),
   );
+
+  static List<String> _names(Object? json) => switch (json) {
+    final List<Object?> names => [...names.whereType<String>()],
+    _ => const [],
+  };
+
+  /// The node hosts of the plan and how far each got.
+  final List<UpdateHost> hosts;
+
+  /// The hosts an approved plan waits for before it starts.
+  final List<String> waitingFor;
+
+  /// The services on the Gateway host that no backup holds.
+  final List<String> notBackedUp;
 
   /// An updater answers.
   final bool available;

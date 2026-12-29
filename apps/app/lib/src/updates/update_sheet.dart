@@ -56,6 +56,23 @@ String planStateText(BuildContext context, WidgetRef ref, UpdatePlanView view) {
   };
 }
 
+/// Where one node host of a plan is.
+String updateHostText(AppLocalizations l10n, UpdateHost host) {
+  final node = host.node;
+  return switch (host.state) {
+    'updated' => l10n.updatePlanHostUpdated(node),
+    'rolled_back' => l10n.updatePlanHostRolledBack(node),
+    'restoring' => l10n.updatePlanHostRestoring(node),
+    'away' => l10n.updatePlanHostAway(node),
+    'waiting' => l10n.updatePlanHostWaiting(node),
+    'failed' => sentences(l10n, [
+      l10n.updatePlanHostFailed(node),
+      host.error ?? '',
+    ]),
+    _ => l10n.updatePlanHostUpdating(node),
+  };
+}
+
 /// Settings → About and updates: the update this installation's updater
 /// prepares, approves and applies (plans/updates.md step 6a). Shown only
 /// when the Gateway has an updater (`updatePlan`).
@@ -168,6 +185,11 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
     final offer = widget.report?.offers.firstOrNull;
     final locked = _locked;
     final titleStyle = Theme.of(context).textTheme.bodyMedium;
+    // After a plan ended only the hosts still held back matter.
+    final hosts = [
+      for (final host in status.hosts)
+        if (active != null || host.held) host,
+    ];
     final group = Column(
       key: const Key('update-plan'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,6 +254,33 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
                       : () => unawaited(_prepare(offer.version.text)),
                 ),
             ],
+            if (status.waitingFor.isNotEmpty)
+              GroupedRow(
+                key: const Key('update-plan-waiting-for'),
+                leading: const SettingsLeadingIcon(LucideIcons.clock),
+                titleWidget: Text(
+                  l10n.updatePlanWaitingFor(status.waitingFor.join(', ')),
+                  style: titleStyle,
+                ),
+              ),
+            for (final host in hosts)
+              GroupedRow(
+                key: Key('update-plan-host-${host.node}'),
+                leading: const SettingsLeadingIcon(LucideIcons.server),
+                titleWidget: Text(
+                  updateHostText(l10n, host),
+                  style: titleStyle,
+                ),
+              ),
+            if (active != null && status.notBackedUp.isNotEmpty)
+              GroupedRow(
+                key: const Key('update-plan-not-backed-up'),
+                leading: const SettingsLeadingIcon(LucideIcons.triangleAlert),
+                titleWidget: Text(
+                  l10n.updatePlanNotBackedUp(status.notBackedUp.join(', ')),
+                  style: titleStyle,
+                ),
+              ),
           ],
         ),
       ],

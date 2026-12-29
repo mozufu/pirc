@@ -11084,6 +11084,60 @@ abstract class AppLocalizations {
   /// **'Review and approve'**
   String get updatePlanReview;
 
+  /// No description provided for @updatePlanHostUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: updating.'**
+  String updatePlanHostUpdating(String node);
+
+  /// No description provided for @updatePlanHostUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: updated.'**
+  String updatePlanHostUpdated(String node);
+
+  /// No description provided for @updatePlanHostRolledBack.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: rolled back.'**
+  String updatePlanHostRolledBack(String node);
+
+  /// No description provided for @updatePlanHostRestoring.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: restoring its backup. It takes no work until then.'**
+  String updatePlanHostRestoring(String node);
+
+  /// No description provided for @updatePlanHostAway.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: not connected, so the rollback is not confirmed. It takes no work until it is.'**
+  String updatePlanHostAway(String node);
+
+  /// No description provided for @updatePlanHostWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: has not confirmed the rollback. It takes no work until it does.'**
+  String updatePlanHostWaiting(String node);
+
+  /// No description provided for @updatePlanHostFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{node}: could not be rolled back. It takes no work until it is.'**
+  String updatePlanHostFailed(String node);
+
+  /// No description provided for @updatePlanWaitingFor.
+  ///
+  /// In en, this message translates to:
+  /// **'The update waits to start until these are connected: {nodes}.'**
+  String updatePlanWaitingFor(String nodes);
+
+  /// No description provided for @updatePlanNotBackedUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Not backed up, so a rollback does not restore them: {services}.'**
+  String updatePlanNotBackedUp(String services);
+
   /// No description provided for @updatePlanCancel.
   ///
   /// In en, this message translates to:
