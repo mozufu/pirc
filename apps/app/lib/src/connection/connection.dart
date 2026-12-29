@@ -315,7 +315,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       unawaited(
         ref
             .read(snapshotStoreProvider)
-            .write(scope, SnapshotKeys.capabilities, probe.toJson()),
+            .write(scope, SnapshotKeys.capabilities, probe.toSnapshot()),
       );
       if (generation != _generation) return;
       final paired = _pairing;

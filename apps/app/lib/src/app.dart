@@ -60,17 +60,19 @@ class PircApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // What runs for as long as the app does is listened to, not watched: a
+    // change of its state rebuilds only what shows it.
     // Records what happens for "Export diagnostics" (Settings → About).
-    ref.watch(diagnosticsRecorderProvider);
+    ref.listen(diagnosticsRecorderProvider, (_, _) {});
     // Keeps the hint socket open while the app runs.
-    ref.watch(hintsProvider);
+    ref.listen(hintsProvider, (_, _) {});
     // Times the first content of each list (Settings → About).
-    ref.watch(startupTimingsProvider);
+    ref.listen(startupTimingsProvider, (_, _) {});
     // Remembers which machine each node ran on, so the drawer can still name
     // one that has gone offline, for a Gateway that does not list them (P77).
     ref.listen(seenNodesProvider, (_, _) {});
     // Keeps the native first-run marker active.
-    ref.watch(firstRunSeenProvider);
+    ref.listen(firstRunSeenProvider, (_, _) {});
     // Rotates the device token when the app comes to the foreground.
     ref.listen(deviceLifetimeProvider, (_, _) {});
     // Follows notification taps, and tells the Kotlin background client
@@ -85,9 +87,9 @@ class PircApp extends ConsumerWidget {
     ref.listen(webPushProvider, (_, _) {});
     // Removes persisted Work drafts and the first-send journal at launch when
     // this browser is a shared computer.
-    ref.watch(draftStorageProvider);
+    ref.listen(draftStorageProvider, (_, _) {});
     // What another tab of this browser chose about keeping data.
-    ref.watch(otherTabsProvider);
+    ref.listen(otherTabsProvider, (_, _) {});
     final textScale = ref.watch(textScaleProvider);
     final motionPreference = ref.watch(motionPreferenceProvider);
     final haptics = ref.watch(hapticsProvider);

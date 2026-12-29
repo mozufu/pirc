@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -355,15 +356,29 @@ class RecordingTransport implements Transport {
   RecordingTransport(this.inner);
 
   final Transport inner;
-  final _reads = <String, Object?>{};
+
+  /// Each answer by the name of its request, as the JSON it is saved as.
+  final _reads = <String, List<int>>{};
   var _recordable = true;
 
   /// Whether every read of this recording can be saved (none was too big or
   /// not a plain answer).
   bool get complete => _recordable && _reads.isNotEmpty;
 
-  /// What was seen, as the JSON a [ReplayTransport] takes.
-  Map<String, Object?> toJson() => {'reads': _reads};
+  /// What was seen, as the JSON a [ReplayTransport] takes. A JSON answer goes
+  /// in as it arrived, without being read and written again.
+  EncodedSnapshot toSnapshot() {
+    final out = BytesBuilder(copy: false)..add(utf8.encode('{"reads":{'));
+    var first = true;
+    for (final MapEntry(:key, :value) in _reads.entries) {
+      out
+        ..add(utf8.encode('${first ? '' : ','}${jsonEncode(key)}:'))
+        ..add(value);
+      first = false;
+    }
+    out.add(utf8.encode('}}'));
+    return EncodedSnapshot(out.takeBytes());
+  }
 
   @override
   TransportConfig get config => inner.config;
@@ -375,9 +390,11 @@ class RecordingTransport implements Transport {
       final key = readKey(request);
       final type = response.headers['content-type'] ?? '';
       if (type.contains('json') || response.body.isEmpty) {
-        _reads[key] = {'json': response.json()};
+        _reads[key] = _jsonAnswer(response.body);
       } else if (response.body.length <= _savedImageMax) {
-        _reads[key] = {'type': type, 'bytes': base64Encode(response.body)};
+        _reads[key] = utf8.encode(
+          jsonEncode({'type': type, 'bytes': base64Encode(response.body)}),
+        );
       } else {
         _recordable = false;
       }
@@ -390,6 +407,29 @@ class RecordingTransport implements Transport {
 
   @override
   void close() {}
+}
+
+List<int> _jsonAnswer(List<int> body) {
+  // A byte order mark may start a document, not sit inside one.
+  final start =
+      body.length >= 3 && body[0] == 0xEF && body[1] == 0xBB && body[2] == 0xBF
+      ? 3
+      : 0;
+  return [
+    ...'{"json":'.codeUnits,
+    if (body.length == start) ...'null'.codeUnits else ...body.skip(start),
+    0x7D,
+  ];
+}
+
+/// A saved answer, already decoded: it is not written out to be read again.
+class _SavedResponse extends ApiResponse {
+  const _SavedResponse(this._json)
+    : super(200, const [], headers: const {'content-type': 'application/json'});
+  final Object? _json;
+
+  @override
+  Object? json() => _json;
 }
 
 /// Answers GET requests from what a [RecordingTransport] saw; a request it
@@ -417,12 +457,7 @@ class ReplayTransport implements Transport {
         headers: {'content-type': '${saved['type'] ?? ''}'},
       );
     }
-    final json = saved['json'];
-    return ApiResponse(
-      200,
-      json == null ? const [] : utf8.encode(jsonEncode(json)),
-      headers: const {'content-type': 'application/json'},
-    );
+    return _SavedResponse(saved['json']);
   }
 
   @override
@@ -498,7 +533,7 @@ Future<T> readAndSave<T>(
   if (ref.mounted) {
     ref.read(snapshotMarksProvider.notifier).fresh(key);
     if (scope != null && recording.complete) {
-      unawaited(store.write(scope, key, recording.toJson(), keep: keep));
+      unawaited(store.write(scope, key, recording.toSnapshot(), keep: keep));
     }
   }
   return value;

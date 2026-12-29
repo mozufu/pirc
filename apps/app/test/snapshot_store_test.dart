@@ -21,6 +21,24 @@ DateTime Function() _ticking() {
 /// A JSON value of about [bytes] bytes.
 Map<String, Object?> _blob(int bytes) => {'x': 'a' * bytes};
 
+class _Counting extends MemorySnapshotBackend {
+  int writes = 0;
+  Uint8List? last;
+
+  @override
+  Future<void> write(String id, Uint8List bytes, {required int usedAt}) {
+    writes++;
+    last = bytes;
+    return super.write(id, bytes, usedAt: usedAt);
+  }
+
+  @override
+  Future<void> touch(String id, int usedAt) {
+    writes++;
+    return super.touch(id, usedAt);
+  }
+}
+
 void main() {
   group('keys', () {
     test('an entry is found under its Gateway, account and key only', () async {
@@ -127,6 +145,44 @@ void main() {
       await store.write(_ana, 'thread:t3', {'i': 3}, keep: 3);
       expect(await store.read(_ana, 'thread:t0'), isNotNull);
       expect(await store.read(_ana, 'thread:t1'), isNull);
+    });
+  });
+
+  group('what reading and saving cost', () {
+    test('a read writes nothing until something else is saved', () async {
+      final backend = _Counting();
+      final store = SnapshotStore(backend, clock: _ticking());
+      await store.write(_ana, 'a', {'v': 1});
+      await store.write(_ana, 'b', {'v': 2});
+      final writes = backend.writes;
+      for (var i = 0; i < 5; i++) {
+        await store.read(_ana, 'a');
+      }
+      expect(backend.writes, writes);
+      await store.write(_ana, 'c', {'v': 3});
+      // The new entry, and the one time of use kept with it.
+      expect(backend.writes, writes + 2);
+    });
+
+    test('an encoded value is put in as it is', () async {
+      final backend = _Counting();
+      final store = SnapshotStore(backend);
+      // Spaces that writing the value again would not keep.
+      const answer = '{ "title" : "caf\u00e9" }';
+      await store.write(
+        _ana,
+        'a',
+        EncodedSnapshot(Uint8List.fromList(utf8.encode(answer))),
+      );
+      expect(utf8.decode(backend.last!), contains(answer));
+      expect((await store.read(_ana, 'a'))!.data, {'title': 'café'});
+    });
+
+    test('a large entry is read back whole', () async {
+      final store = SnapshotStore.memory();
+      final data = {'text': 'é' * (200 * 1024)};
+      await store.write(_ana, 'a', data);
+      expect((await store.read(_ana, 'a'))!.data, data);
     });
   });
 
@@ -246,6 +302,7 @@ void main() {
       await first.write(_ana, 'a', _blob(200));
       await first.write(_ana, 'b', _blob(200));
       await first.read(_ana, 'a');
+      await first.flush();
       final second = open(maxBytes: 800);
       await second.write(_ana, 'c', _blob(200));
       await second.write(_ana, 'd', _blob(200));

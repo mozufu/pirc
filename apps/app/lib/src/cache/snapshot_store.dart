@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -40,6 +41,23 @@ class SnapshotScope {
   @override
   String toString() => 'SnapshotScope($gateway, $account)';
 }
+
+/// A value whose JSON is already bytes, such as an answer as it arrived. The
+/// store puts them in place as they are.
+@immutable
+class EncodedSnapshot {
+  const EncodedSnapshot(this.json);
+  final Uint8List json;
+}
+
+/// Entries past this size are decoded away from the UI thread where the
+/// platform has another one.
+const _decodeApartFrom = 256 * 1024;
+
+final _jsonBytes = JsonUtf8Encoder();
+final _bytesJson = utf8.decoder.fuse(json.decoder);
+
+Object? _decode(Uint8List bytes) => _bytesJson.convert(bytes);
 
 /// What a read finds: the saved JSON and when it was saved.
 @immutable
@@ -193,6 +211,9 @@ class SnapshotStore {
   final int maxEntryBytes;
 
   final _index = <String, SnapshotInfo>{};
+
+  /// Entries read since the last write, whose time of use is not yet kept.
+  final _read = <String>{};
   Future<void> _turn = Future<void>.value();
   Future<void>? _opened;
   bool _closed = false;
@@ -232,7 +253,18 @@ class SnapshotStore {
   }
 
   /// Waits until everything asked so far is done.
-  Future<void> flush() => _run<void>(() async {});
+  Future<void> flush() => _run<void>(_keepUses);
+
+  /// Reading writes nothing: when entries were used goes to the backend with
+  /// the next change.
+  Future<void> _keepUses() async {
+    final ids = _read.toList();
+    _read.clear();
+    for (final id in ids) {
+      final info = _index[id];
+      if (info != null) await _backend.touch(id, info.usedAt);
+    }
+  }
 
   /// The ID prefix of [scope]: hashes only, so neither the Gateway address nor
   /// the account name appears in a file name.
@@ -270,7 +302,9 @@ class SnapshotStore {
         }
         final Object? record;
         try {
-          record = jsonDecode(utf8.decode(bytes));
+          record = bytes.length > _decodeApartFrom && !kIsWeb
+              ? await compute(_decode, bytes)
+              : _decode(bytes);
         } on FormatException {
           _index.remove(id);
           await _backend.delete([id]);
@@ -284,7 +318,7 @@ class SnapshotStore {
         final now = _clock().millisecondsSinceEpoch;
         final info = _index[id]!;
         _index[id] = SnapshotInfo(id: id, bytes: info.bytes, usedAt: now);
-        await _backend.touch(id, now);
+        _read.add(id);
         return Snapshot(
           key: key,
           savedAt: DateTime.fromMillisecondsSinceEpoch(record['t'] as int),
@@ -304,7 +338,7 @@ class SnapshotStore {
     final now = _clock().millisecondsSinceEpoch;
     final Uint8List bytes;
     try {
-      bytes = utf8.encode(jsonEncode({'k': key, 't': now, 'd': data}));
+      bytes = _record(key, now, data);
     } on Object {
       return;
     }
@@ -314,11 +348,25 @@ class SnapshotStore {
       return;
     }
     final id = _id(scope, key);
+    await _keepUses();
     await _backend.write(id, bytes, usedAt: now);
     _index[id] = SnapshotInfo(id: id, bytes: bytes.length, usedAt: now);
     if (keep != null) await _limitGroup(scope, key, keep, except: id);
     await _evict(except: id);
   });
+
+  /// The entry as stored, built in one pass.
+  static Uint8List _record(String key, int savedAt, Object? data) {
+    if (data is! EncodedSnapshot) {
+      final bytes = _jsonBytes.convert({'k': key, 't': savedAt, 'd': data});
+      return bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    }
+    return (BytesBuilder(copy: false)
+          ..add(utf8.encode('{"k":${jsonEncode(key)},"t":$savedAt,"d":'))
+          ..add(data.json)
+          ..addByte(0x7D))
+        .takeBytes();
+  }
 
   Future<void> _limitGroup(
     SnapshotScope scope,
@@ -407,6 +455,7 @@ class SnapshotStore {
   /// Forgets everything.
   Future<void> clearAll() => _run<void>(() async {
     _index.clear();
+    _read.clear();
     await _backend.clear();
     await _backend.writeMarker(_marker);
   });
@@ -414,6 +463,7 @@ class SnapshotStore {
   /// Stops the store; later calls do nothing. Completes when an operation that
   /// had already begun is over, so nothing is written after that.
   Future<void> close() {
+    unawaited(flush());
     _closed = true;
     return _turn;
   }
