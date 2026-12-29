@@ -141,10 +141,23 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
         &env.home(),
     )?
     .unwrap_or_else(app::empty_models);
+    // Everything that can be refused is checked, and the state directory and
+    // the port are taken, before the database is opened: a start that fails
+    // (a second Gateway among them) changes and recovers nothing.
+    pirc_config::modes::initialize_modes(&config.modes_dir).map_err(|e| e.to_string())?;
+    let catalog = pirc_config::modes::load_modes(&config.modes_dir).map_err(|e| e.to_string())?;
+    for warning in &catalog.warnings {
+        log::warn(&warning.to_string());
+    }
     let default_database = config.state_dir.join("gateway.sqlite");
     if default_database != config.database_path {
         db::refuse_earlier_database(&default_database)?;
     }
+    let _state = lock_state(&config.state_dir)?;
+    let (host, port) = (config.host.clone(), config.port);
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
+        .await
+        .map_err(|error| format!("cannot listen on {}:{}: {error}", host, port))?;
     let db = Arc::new(Db::open(&config.database_path)?);
     let recovery = db
         .lock()
@@ -162,12 +175,6 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
         );
     }
     let backends = pirc_providers::backends::BackendService::open(&config.state_dir, models)?;
-    let (host, port) = (config.host.clone(), config.port);
-    pirc_config::modes::initialize_modes(&config.modes_dir).map_err(|e| e.to_string())?;
-    let catalog = pirc_config::modes::load_modes(&config.modes_dir).map_err(|e| e.to_string())?;
-    for warning in &catalog.warnings {
-        log::warn(&warning.to_string());
-    }
     if backends.erased_claude_sign_in() {
         log::info(
             "the Claude subscription sign-in was removed from pirc: its saved credentials were \
@@ -176,16 +183,12 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
     }
     let app = app::App::try_new(config, db, backends, catalog).map_err(|e| e.to_string())?;
     app.warn_refused_models();
-    // Everything that can refuse to start does so before the port is bound.
     features::start(&app)?;
     app.devices.start_sweeper();
     run_checks::start(&app);
     device_revocations::start_retry(&app);
     conversation_submissions::start_cleanup(&app);
     conversation_bindings::transitions::start_recovery(&app);
-    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
-        .await
-        .map_err(|error| format!("cannot listen on {}:{}: {error}", host, port))?;
     let address = listener
         .local_addr()
         .map_err(|error| format!("listener address: {error}"))?;
@@ -206,6 +209,36 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
     })
     .await
     .map_err(|error| format!("server failed: {error}"))
+}
+
+/// The state directory, held while this Gateway runs.
+fn lock_state(state_dir: &std::path::Path) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let failed = |error: std::io::Error| {
+        format!(
+            "cannot lock the state directory {}: {error}",
+            state_dir.display()
+        )
+    };
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(state_dir)
+        .map_err(failed)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(state_dir.join("gateway.lock"))
+        .map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "another pirc-gateway is running on the state directory {}",
+            state_dir.display()
+        )),
+        Err(std::fs::TryLockError::Error(error)) => Err(failed(error)),
+    }
 }
 
 /// SIGHUP reloads model and mode catalogs independently.
@@ -273,5 +306,41 @@ mod tests {
             "{error}"
         );
         assert!(!database.exists(), "startup recovery must not have run");
+    }
+
+    #[tokio::test]
+    async fn a_start_that_fails_leaves_the_database_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port().to_string();
+        let env = Env::new(
+            [
+                (
+                    "PIRC_NODE_TOKENS",
+                    r#"{"node":"0123456789abcdef0123456789abcdef"}"#,
+                ),
+                ("PIRC_TRUSTED_PROXIES", "127.0.0.1"),
+                ("PIRC_PROXY_SECRET_REQUIRED", "false"),
+                ("PIRC_ALLOWED_ORIGINS", "https://a.example"),
+                ("PIRC_ALLOWED_HOSTS", "a.example"),
+                ("PIRC_ALLOWED_USERS", "alice"),
+                ("PIRC_HOST", "127.0.0.1"),
+                ("PIRC_PORT", port.as_str()),
+                ("PIRC_STATE_DIR", state.to_str().unwrap()),
+                ("PIRC_CONFIG_DIR", dir.path().to_str().unwrap()),
+                ("HOME", dir.path().to_str().unwrap()),
+            ],
+            dir.path(),
+        );
+        let config = GatewayConfig::load(&env).unwrap();
+        let error = run(config.clone(), env.clone()).await.unwrap_err();
+        assert!(error.starts_with("cannot listen on"), "{error}");
+        assert!(!config.database_path.exists());
+        // A second Gateway on the same state directory.
+        let _first = lock_state(&config.state_dir).unwrap();
+        let error = run(config.clone(), env).await.unwrap_err();
+        assert!(error.contains("another pirc-gateway"), "{error}");
+        assert!(!config.database_path.exists());
     }
 }
