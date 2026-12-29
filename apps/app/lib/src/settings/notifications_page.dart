@@ -330,12 +330,17 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       if (!mounted) return;
       final unknown = error is TransportException;
       // There is no receipt route for a test push; the warning asks the
-      // person to check this phone rather than claiming it arrived.
+      // person to look rather than claiming it arrived.
       final web = ref.read(webPushPlatformProvider) != null;
+      final mac = ref.read(notificationsPlatformProvider) is LocalNotifications;
       _fail(
         error,
         unknown
-            ? (web ? l10n.pushWebTestUnknown : l10n.pushTestUnknown)
+            ? (web
+                  ? l10n.pushWebTestUnknown
+                  : mac
+                  ? l10n.pushTestUnknownMac
+                  : l10n.pushTestUnknown)
             : l10n.pushTestFailed,
         unknown: unknown,
         retry: unknown ? null : _sendTest,

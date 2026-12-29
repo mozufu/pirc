@@ -1219,7 +1219,9 @@ class PairingEndWarning extends ConsumerWidget {
     final date = DateFormat.yMMMd(
       Localizations.localeOf(context).toLanguageTag(),
     ).format(ends);
-    final message = l10n.pairingEndsWarning(date);
+    final message = defaultTargetPlatform == TargetPlatform.macOS
+        ? l10n.pairingEndsWarningMac(date)
+        : l10n.pairingEndsWarning(date);
     if (compact) {
       return Text(
         message,

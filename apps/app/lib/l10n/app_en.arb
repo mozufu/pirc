@@ -3628,6 +3628,14 @@
       }
     }
   },
+  "pairingEndsWarningMac": "Pairing ends on {date}. Open pirc on this Mac before then, or pair again.",
+  "@pairingEndsWarningMac": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "filePickerFailed": "The file picker could not open.",
   "filesTooLarge": "Not added, too large: {names}.",
   "@filesTooLarge": {
@@ -4593,6 +4601,7 @@
   "providersOutcomeUnknown": "Not sure the provider change reached the Gateway. The current providers were read again.",
   "pushTestFailed": "The test notification could not be sent. Try again.",
   "pushTestUnknown": "Not sure the test notification was sent. Check this phone's notifications.",
+  "pushTestUnknownMac": "Not sure the test notification was sent. Check the notifications on your phone or browser; this Mac receives no push.",
   "pushSettingFailed": "The notification setting did not change. The current values are shown.",
   "pushSettingUnknown": "Not sure the notification setting reached the Gateway. The current values were read again.",
   "pushTargetRemoveFailed": "The notification target could not be removed. The current targets are shown.",

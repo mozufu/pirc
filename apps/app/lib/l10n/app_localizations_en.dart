@@ -5952,6 +5952,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String pairingEndsWarningMac(String date) {
+    return 'Pairing ends on $date. Open pirc on this Mac before then, or pair again.';
+  }
+
+  @override
   String get filePickerFailed => 'The file picker could not open.';
 
   @override
@@ -7339,6 +7344,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pushTestUnknown =>
       'Not sure the test notification was sent. Check this phone\'s notifications.';
+
+  @override
+  String get pushTestUnknownMac =>
+      'Not sure the test notification was sent. Check the notifications on your phone or browser; this Mac receives no push.';
 
   @override
   String get pushSettingFailed =>

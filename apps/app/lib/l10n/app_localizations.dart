@@ -10046,6 +10046,12 @@ abstract class AppLocalizations {
   /// **'Pairing ends on {date}. Open pirc on this phone before then, or pair again.'**
   String pairingEndsWarning(String date);
 
+  /// No description provided for @pairingEndsWarningMac.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairing ends on {date}. Open pirc on this Mac before then, or pair again.'**
+  String pairingEndsWarningMac(String date);
+
   /// No description provided for @filePickerFailed.
   ///
   /// In en, this message translates to:
@@ -12289,6 +12295,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure the test notification was sent. Check this phone\'s notifications.'**
   String get pushTestUnknown;
+
+  /// No description provided for @pushTestUnknownMac.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the test notification was sent. Check the notifications on your phone or browser; this Mac receives no push.'**
+  String get pushTestUnknownMac;
 
   /// No description provided for @pushSettingFailed.
   ///

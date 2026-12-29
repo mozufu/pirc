@@ -5609,6 +5609,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String pairingEndsWarningMac(String date) {
+    return '配對將於 $date 結束。請在那之前在這台 Mac 開啟 pirc，或重新配對。';
+  }
+
+  @override
   String get filePickerFailed => '無法開啟檔案選擇器。';
 
   @override
@@ -6908,6 +6913,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pushTestUnknown => '不確定測試通知是否已送出。請確認這支手機的通知。';
+
+  @override
+  String get pushTestUnknownMac => '不確定測試通知是否已送出。請確認手機或瀏覽器的通知；這台 Mac 不接收推播。';
 
   @override
   String get pushSettingFailed => '通知設定沒有變更。已顯示目前的值。';
