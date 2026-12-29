@@ -6,7 +6,6 @@ environment:
   sdk: ^3.12.2
 resolution: workspace
 dependencies:
-  async: ^2.13.0
   collection: ^1.19.0
   http: ^1.6.0
   meta: ^1.16.0
