@@ -8636,6 +8636,120 @@ abstract class AppLocalizations {
   /// **'Give everything to…'**
   String get retireGiveAll;
 
+  /// No description provided for @retireResponsibilityStays.
+  ///
+  /// In en, this message translates to:
+  /// **'stays with the archived pot'**
+  String get retireResponsibilityStays;
+
+  /// No description provided for @retireResponsibilityRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'is removed'**
+  String get retireResponsibilityRemoved;
+
+  /// No description provided for @retireReminderCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'is cancelled'**
+  String get retireReminderCancelled;
+
+  /// No description provided for @retireWorkGoesOn.
+  ///
+  /// In en, this message translates to:
+  /// **'goes on without a pot; you take it over'**
+  String get retireWorkGoesOn;
+
+  /// No description provided for @retireGroupNoHost.
+  ///
+  /// In en, this message translates to:
+  /// **'the group has no host'**
+  String get retireGroupNoHost;
+
+  /// No description provided for @retireNeedsHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a new host for the group first'**
+  String get retireNeedsHost;
+
+  /// No description provided for @fitUserNoResponsibilities.
+  ///
+  /// In en, this message translates to:
+  /// **'The user does not hold a pot\'s responsibilities'**
+  String get fitUserNoResponsibilities;
+
+  /// No description provided for @fitReminderEnds.
+  ///
+  /// In en, this message translates to:
+  /// **'The reminder ends'**
+  String get fitReminderEnds;
+
+  /// No description provided for @fitGroupNeedsPot.
+  ///
+  /// In en, this message translates to:
+  /// **'A group is hosted by a pot'**
+  String get fitGroupNeedsPot;
+
+  /// No description provided for @fitMayDoLess.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} may do less'**
+  String fitMayDoLess(String name);
+
+  /// No description provided for @fitMayNotWork.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} may not work there'**
+  String fitMayNotWork(String name);
+
+  /// No description provided for @fitNotInGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is not in the group'**
+  String fitNotInGroup(String name);
+
+  /// No description provided for @fitHadRecently.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} had this recently; only the user can hand it back'**
+  String fitHadRecently(String name);
+
+  /// No description provided for @fitChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'It changed or is gone'**
+  String get fitChanged;
+
+  /// No description provided for @retireDropsWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} waiting messages and events are dropped'**
+  String retireDropsWaiting(String count);
+
+  /// No description provided for @retireTakesNoWakes.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} takes no wakes and does nothing until restored'**
+  String retireTakesNoWakes(String name);
+
+  /// No description provided for @retireDeletesAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Its session, memory, personality and settings are deleted'**
+  String get retireDeletesAll;
+
+  /// No description provided for @retireKeepsActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Its activity and its messages in threads, with its name and look, until your retention removes them'**
+  String get retireKeepsActivity;
+
+  /// No description provided for @retireKeepsSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Its personality, settings and memory; restoring does not take handed-over items back'**
+  String get retireKeepsSettings;
+
   /// No description provided for @retireBlocked.
   ///
   /// In en, this message translates to:

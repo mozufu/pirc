@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
+import '../known_text.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'handover_data.dart';
@@ -246,12 +247,21 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
         ..add(
           _Lines(
             key: const ValueKey('retire-stops'),
-            lines: preview.stops,
+            lines: [
+              for (final line in preview.stops) handoverReason(l10n, line),
+            ],
             stop: true,
           ),
         )
         ..add(GroupLabel(l10n.retireKept))
-        ..add(_Lines(key: const ValueKey('retire-kept'), lines: preview.kept));
+        ..add(
+          _Lines(
+            key: const ValueKey('retire-kept'),
+            lines: [
+              for (final line in preview.kept) handoverReason(l10n, line),
+            ],
+          ),
+        );
     } else if (previewError != null) {
       children.add(
         ErrorBox(
@@ -337,7 +347,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
                       for (final entry in blocked)
                         l10n.retireBlockedItem(
                           l10n.handoverQuoted(entry.item.label),
-                          entry.reason ?? '',
+                          handoverReason(l10n, entry.reason ?? ''),
                         ),
                     ].join('\n'),
                   ),

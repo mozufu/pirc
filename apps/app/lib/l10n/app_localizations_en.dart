@@ -5029,6 +5029,79 @@ class AppLocalizationsEn extends AppLocalizations {
   String get retireGiveAll => 'Give everything to…';
 
   @override
+  String get retireResponsibilityStays => 'stays with the archived pot';
+
+  @override
+  String get retireResponsibilityRemoved => 'is removed';
+
+  @override
+  String get retireReminderCancelled => 'is cancelled';
+
+  @override
+  String get retireWorkGoesOn => 'goes on without a pot; you take it over';
+
+  @override
+  String get retireGroupNoHost => 'the group has no host';
+
+  @override
+  String get retireNeedsHost => 'Choose a new host for the group first';
+
+  @override
+  String get fitUserNoResponsibilities =>
+      'The user does not hold a pot\'s responsibilities';
+
+  @override
+  String get fitReminderEnds => 'The reminder ends';
+
+  @override
+  String get fitGroupNeedsPot => 'A group is hosted by a pot';
+
+  @override
+  String fitMayDoLess(String name) {
+    return '$name may do less';
+  }
+
+  @override
+  String fitMayNotWork(String name) {
+    return '$name may not work there';
+  }
+
+  @override
+  String fitNotInGroup(String name) {
+    return '$name is not in the group';
+  }
+
+  @override
+  String fitHadRecently(String name) {
+    return '$name had this recently; only the user can hand it back';
+  }
+
+  @override
+  String get fitChanged => 'It changed or is gone';
+
+  @override
+  String retireDropsWaiting(String count) {
+    return '$count waiting messages and events are dropped';
+  }
+
+  @override
+  String retireTakesNoWakes(String name) {
+    return '$name takes no wakes and does nothing until restored';
+  }
+
+  @override
+  String get retireDeletesAll =>
+      'Its session, memory, personality and settings are deleted';
+
+  @override
+  String get retireKeepsActivity =>
+      'Its activity and its messages in threads, with its name and look, until your retention removes them';
+
+  @override
+  String get retireKeepsSettings =>
+      'Its personality, settings and memory; restoring does not take handed-over items back';
+
+  @override
   String get retireBlocked =>
       'These can\'t be handed over yet. Pick another receiver, or end them:';
 

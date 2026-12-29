@@ -254,6 +254,61 @@ const _messagesWait =
     ' Messages wait meanwhile: raise the limit, choose another model, or '
     'take them back.';
 
+/// A sentence of the archive or delete preview, or why a handover item does
+/// not fit, in the app's words; anything else as sent. Handovers stored
+/// before keep the English sentence, so it is recognised when shown.
+String handoverReason(AppLocalizations l10n, String text) {
+  final sentences = <(String, String Function(String))>[
+    (r'stays with the archived pot', (_) => l10n.retireResponsibilityStays),
+    (r'is removed', (_) => l10n.retireResponsibilityRemoved),
+    (r'is cancelled', (_) => l10n.retireReminderCancelled),
+    (r'goes on without a pot; you take it over', (_) => l10n.retireWorkGoesOn),
+    (r'the group has no host', (_) => l10n.retireGroupNoHost),
+    (r'Choose a new host for the group first', (_) => l10n.retireNeedsHost),
+    (
+      r"The user does not hold a pot's responsibilities",
+      (_) => l10n.fitUserNoResponsibilities,
+    ),
+    (r'The reminder ends', (_) => l10n.fitReminderEnds),
+    (r'A group is hosted by a pot', (_) => l10n.fitGroupNeedsPot),
+    (r'(.+) may do less', (v) => l10n.fitMayDoLess(v)),
+    (r'(.+) may not work there', (v) => l10n.fitMayNotWork(v)),
+    (r'(.+) is not in the group', (v) => l10n.fitNotInGroup(v)),
+    (
+      r'(.+) had this recently; only the user can hand it back',
+      (v) => l10n.fitHadRecently(v),
+    ),
+    (r'It changed or is gone', (_) => l10n.fitChanged),
+    (
+      r'(\d+) waiting messages and events are dropped',
+      (v) => l10n.retireDropsWaiting(v),
+    ),
+    (
+      r'(.+) takes no wakes and does nothing until restored',
+      (v) => l10n.retireTakesNoWakes(v),
+    ),
+    (
+      r'Its session, memory, personality and settings are deleted',
+      (_) => l10n.retireDeletesAll,
+    ),
+    (
+      r'Its activity and its messages in threads, with its name(?: and look)?, until your retention removes them',
+      (_) => l10n.retireKeepsActivity,
+    ),
+    (
+      r'Its personality, settings and memory; restoring does not take handed-over items back',
+      (_) => l10n.retireKeepsSettings,
+    ),
+  ];
+  for (final (pattern, words) in sentences) {
+    final match = RegExp('^(?:$pattern)\$').firstMatch(text);
+    if (match != null) {
+      return words(match.groupCount > 0 ? match[1]! : '');
+    }
+  }
+  return text;
+}
+
 /// The codes of the Gateway's notices ([NoticeCard]).
 const noticeCodes = [
   'reply_stopped',

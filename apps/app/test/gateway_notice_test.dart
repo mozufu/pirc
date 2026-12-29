@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +65,57 @@ void main() {
       "You stopped Mo's reply.",
     );
     expect(previewLine(zh, 'system', 'Schedule this task?'), '要排定這個任務嗎？');
+  });
+
+  test('the archive and delete preview reads in Chinese, and every sentence '
+      'of it is one the Gateway writes', () {
+    final source = [
+      for (final file in ['retire', 'handover'])
+        File('../../crates/pirc-gateway/src/pots/$file.rs').readAsStringSync(),
+    ].join();
+    for (final (sentence, written) in [
+      ('stays with the archived pot', null),
+      ('is removed', null),
+      ('is cancelled', null),
+      ('goes on without a pot; you take it over', null),
+      ('the group has no host', null),
+      ('Choose a new host for the group first', null),
+      ("The user does not hold a pot's responsibilities", null),
+      ('The reminder ends', null),
+      ('A group is hosted by a pot', null),
+      ('Mo may do less', '{} may do less'),
+      ('Mo may not work there', '{} may not work there'),
+      ('Mo is not in the group', '{} is not in the group'),
+      (
+        'Mo had this recently; only the user can hand it back',
+        '{} had this recently; only the user can hand it back',
+      ),
+      ('It changed or is gone', null),
+      (
+        '2 waiting messages and events are dropped',
+        '{queued} waiting messages and events are dropped',
+      ),
+      (
+        'Mo takes no wakes and does nothing until restored',
+        '{} takes no wakes and does nothing until restored',
+      ),
+      ('Its session, memory, personality and settings are deleted', null),
+      (
+        'Its activity and its messages in threads, with its name and look, '
+            'until your retention removes them',
+        null,
+      ),
+      (
+        'Its personality, settings and memory; restoring does not take '
+            'handed-over items back',
+        null,
+      ),
+    ]) {
+      expect(source, contains('"${written ?? sentence}'), reason: sentence);
+      expect(handoverReason(zh, sentence), matches(chinese), reason: sentence);
+      expect(handoverReason(en, sentence), sentence);
+    }
+    expect(handoverReason(zh, 'Anything else'), 'Anything else');
   });
 
   for (final (language, readOnly, shown) in [

@@ -4,6 +4,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../known_text.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import 'chat_data.dart';
@@ -88,7 +89,7 @@ String fitText(
   String? reason,
   HandoverTo to,
 ) {
-  if (reason != null && reason.isNotEmpty) return reason;
+  if (reason != null && reason.isNotEmpty) return handoverReason(l10n, reason);
   if (fit == 'ok') {
     return to.kind == 'user' ? l10n.handoverFitOkYou : l10n.handoverFitOk;
   }

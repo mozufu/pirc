@@ -4776,6 +4776,75 @@ class AppLocalizationsZh extends AppLocalizations {
   String get retireGiveAll => '全部交給…';
 
   @override
+  String get retireResponsibilityStays => '留在封存的 pot';
+
+  @override
+  String get retireResponsibilityRemoved => '會移除';
+
+  @override
+  String get retireReminderCancelled => '會取消';
+
+  @override
+  String get retireWorkGoesOn => '工作會繼續，但不再屬於任何 pot，由你接手';
+
+  @override
+  String get retireGroupNoHost => '群組會沒有主持人';
+
+  @override
+  String get retireNeedsHost => '請先替群組選新的主持人';
+
+  @override
+  String get fitUserNoResponsibilities => '使用者不承接 pot 的職責';
+
+  @override
+  String get fitReminderEnds => '提醒會結束';
+
+  @override
+  String get fitGroupNeedsPot => '群組要由 pot 主持';
+
+  @override
+  String fitMayDoLess(String name) {
+    return '$name能做的比較少';
+  }
+
+  @override
+  String fitMayNotWork(String name) {
+    return '$name不能在那裡工作';
+  }
+
+  @override
+  String fitNotInGroup(String name) {
+    return '$name不在群組裡';
+  }
+
+  @override
+  String fitHadRecently(String name) {
+    return '$name最近才持有過，只有你能交回去';
+  }
+
+  @override
+  String get fitChanged => '項目已改變或不在了';
+
+  @override
+  String retireDropsWaiting(String count) {
+    return '$count 則等待中的訊息和事件會丟棄';
+  }
+
+  @override
+  String retireTakesNoWakes(String name) {
+    return '恢復之前，$name不會被喚醒，也不會做任何事';
+  }
+
+  @override
+  String get retireDeletesAll => '它的對話、記憶、個性和設定會刪除';
+
+  @override
+  String get retireKeepsActivity => '它的活動和對話裡的訊息（含名稱和外觀），保留到你的保存期限為止';
+
+  @override
+  String get retireKeepsSettings => '它的個性、設定和記憶；恢復時不會拿回已交接的項目';
+
+  @override
   String get retireBlocked => '這些項目還交不出去。請改選接手者，或讓它們結束：';
 
   @override
