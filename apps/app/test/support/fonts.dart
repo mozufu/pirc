@@ -52,3 +52,28 @@ Future<void> loadGoldenFonts({
     await (FontLoader(family)..addFont(system(textFont))).load();
   }
 }
+
+bool _readingLoaded = false;
+
+/// Loads Roboto, which comes with the Flutter SDK, as the default family and
+/// `monospace`: for a test of a layout at a large text size, where the test
+/// font is far wider than what people read. Works on every platform.
+Future<void> loadReadingFonts() async {
+  if (_readingLoaded) return;
+  _readingLoaded = true;
+  final root = Platform.environment['FLUTTER_ROOT']!;
+  final bytes = await File(
+    '$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+  ).readAsBytes();
+  for (final family in [
+    'Roboto',
+    '.SF UI Text',
+    '.SF UI Display',
+    '.AppleSystemUIFont',
+    'monospace',
+  ]) {
+    await (FontLoader(
+      family,
+    )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+  }
+}

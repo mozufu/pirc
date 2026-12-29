@@ -263,14 +263,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaffold().destinations.first.badge, 4);
 
-    // Editable focus dismisses on Back before the open item closes.
+    // With the keyboard up, Back closes it before the open item.
     final field = find.byKey(const ValueKey('thread-composer-field'));
     await tester.tap(field);
     await tester.pump();
     await tester.enterText(field, 'Keep this draft');
     await tester.pump();
     expect(hasEditableFocus(), isTrue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
     await tester.binding.handlePopRoute();
+    tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     expect(hasEditableFocus(), isFalse);
     expect(find.byType(GroupConversationScreen), findsOneWidget);

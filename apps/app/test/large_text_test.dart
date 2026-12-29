@@ -17,7 +17,7 @@ Future<void> _pump(
   Locale locale,
 ) async {
   // The fonts people read in: the test font is far wider.
-  await tester.runAsync(loadGoldenFonts);
+  await tester.runAsync(loadReadingFonts);
   tester.platformDispatcher.textScaleFactorTestValue = 2;
   tester.platformDispatcher.localesTestValue = [locale];
   tester.platformDispatcher.localeTestValue = locale;

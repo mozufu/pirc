@@ -102,10 +102,10 @@ void main() {
       final scroll = find.byKey(const ValueKey('group-targets-scroll'));
       if (compact) {
         expect(scroll, findsOneWidget, reason: reason);
-        expect(row.height, lessThanOrEqualTo(30.5), reason: reason);
+        expect(row.height, lessThanOrEqualTo(44.5), reason: reason);
       } else {
         expect(scroll, findsNothing, reason: reason);
-        expect(row.height, greaterThan(30.5), reason: reason);
+        expect(row.height, greaterThan(44.5), reason: reason);
       }
       for (final key in targets) {
         final target = find.byKey(key);
@@ -149,7 +149,7 @@ void main() {
     expect(find.byKey(const ValueKey('group-targets-scroll')), findsOneWidget);
     expect(
       tester.getRect(find.byKey(const ValueKey('group-targets'))).height,
-      lessThanOrEqualTo(30.5),
+      lessThanOrEqualTo(44.5),
     );
     expect(tester.takeException(), isNull);
     final travel = find.byKey(const ValueKey('group-target-p-travel'));

@@ -216,7 +216,7 @@ void main() {
   ) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.runAsync(loadGoldenFonts);
+    await tester.runAsync(loadReadingFonts);
     await _open(tester, width: 360, height: 640, withQuestion: true);
 
     expect(tester.takeException(), isNull);
