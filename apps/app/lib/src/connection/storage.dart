@@ -101,10 +101,57 @@ abstract final class PrefKeys {
 bool isStoredDraftKey(String key) =>
     key == PrefKeys.firstSendJournal || key.startsWith(PrefKeys.draftPrefix);
 
+/// How long after the last key a typed draft is written to the device.
+const draftWriteDelay = Duration(milliseconds: 500);
+
+/// Typed drafts not yet written, per store.
+final _typed = Expando<_TypedDrafts>();
+
+class _TypedDrafts {
+  final values = <String, String>{};
+  Timer? timer;
+}
+
+/// Keeps [value] under [key] once typing pauses; [flushTypedDrafts] writes it
+/// at once.
+void keepTypedDraft(SharedPreferences prefs, String key, String value) {
+  final typed = _typed[prefs] ??= _TypedDrafts();
+  typed.values[key] = value;
+  typed.timer?.cancel();
+  typed.timer = Timer(draftWriteDelay, () => flushTypedDrafts(prefs));
+}
+
+/// The typed text of [key] that is still waiting to be written.
+String? typedDraft(SharedPreferences prefs, String key) =>
+    _typed[prefs]?.values[key];
+
+/// Forgets what waits for [key]: something newer takes its place.
+void dropTypedDraft(SharedPreferences prefs, String key) {
+  final typed = _typed[prefs];
+  if (typed == null) return;
+  typed.values.remove(key);
+  if (typed.values.isEmpty) typed.timer?.cancel();
+}
+
+/// Writes the waiting drafts: the page is left, the app goes to the
+/// background, or the drafts are about to change hands.
+void flushTypedDrafts(SharedPreferences prefs) {
+  final typed = _typed[prefs];
+  if (typed == null) return;
+  typed.timer?.cancel();
+  final values = Map.of(typed.values);
+  typed.values.clear();
+  for (final MapEntry(:key, :value) in values.entries) {
+    unawaited(prefs.setString(key, value));
+  }
+}
+
 /// Removes every saved Work draft and the first-send journal from [prefs],
 /// those put aside for another account included. Unrelated preferences are
 /// kept.
 void purgeStoredDrafts(SharedPreferences prefs) {
+  _typed[prefs]?.timer?.cancel();
+  _typed[prefs] = null;
   for (final key in prefs.getKeys().toList()) {
     if (isStoredDraftKey(key) ||
         key == PrefKeys.draftsOwner ||
@@ -118,6 +165,8 @@ void purgeStoredDrafts(SharedPreferences prefs) {
 /// is put aside, and what [owner] left earlier comes back. Drafts without an
 /// owner (written by an earlier version) become [owner]'s.
 void switchStoredDrafts(SharedPreferences prefs, String owner) {
+  // What was just typed belongs to the owner that is leaving.
+  flushTypedDrafts(prefs);
   final previous = prefs.getString(PrefKeys.draftsOwner);
   if (previous == owner) return;
   void move(String from, String to) {

@@ -119,6 +119,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final prefs = await SharedPreferences.getInstance();
+      await tester.pump(draftWriteDelay);
       final saved = Saved(
         prefs: {for (final key in prefs.getKeys()) key: prefs.get(key)!},
       );

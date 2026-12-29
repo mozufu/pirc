@@ -104,9 +104,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   List<PendingAttachment> get _attachments =>
       _drafts.attachments(newConversationKey) ?? const [];
 
+  late final DraftStorage _storage;
+
   @override
   void initState() {
     super.initState();
+    _storage = ref.read(draftStorageProvider);
     _drafts = ref.read(composerDraftsProvider);
     _draftEpoch = _drafts.epoch;
     final stored = _drafts.text(newConversationKey);
@@ -212,6 +215,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   @override
   void dispose() {
+    _storage.flush();
     _drafts.removeListener(_onDraftsCleared);
     _text.removeListener(_rememberText);
     _text.dispose();
@@ -320,7 +324,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   void _saveDraft(String text) {
     if (!mounted) return;
-    ref.read(draftStorageProvider).write(newConversationDraftKey, text);
+    ref.read(draftStorageProvider).writeTyped(newConversationDraftKey, text);
     setState(() {});
   }
 

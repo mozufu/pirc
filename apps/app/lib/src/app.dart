@@ -12,6 +12,7 @@ import 'composer/draft_storage.dart';
 import 'composer/ime_keys.dart';
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
+import 'connection/draft_keeper.dart';
 import 'connection/hints.dart';
 import 'connection/rotation.dart';
 import 'diagnostics/diagnostics_recorder.dart';
@@ -93,45 +94,50 @@ class PircApp extends ConsumerWidget {
     final fontFamilyFallback = ref.watch(
       webCjkFontsProvider.select((state) => state.families),
     );
-    return MaterialApp.router(
-      debugShowCheckedModeBanner: false,
-      onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
-      routerConfig: ref.watch(routerProvider),
-      theme: appTheme(Brightness.light, fontFamilyFallback: fontFamilyFallback),
-      darkTheme: appTheme(
-        Brightness.dark,
-        fontFamilyFallback: fontFamilyFallback,
-      ),
-      themeMode: ref.watch(themeModeProvider),
-      locale: localeFor(ref.watch(languageProvider)),
-      supportedLocales: supportedLocales,
-      localeListResolutionCallback: resolveLocale,
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      builder: (context, child) {
-        // The renderer's own strings follow the resolved locale.
-        final language = languageOf(Localizations.localeOf(context));
-        RenderL10n.language = language;
-        final width = MediaQuery.widthOf(context);
-        return ImeKeyGuard(
-          child: _TextScaleMediaQuery(
-            textScale: textScale,
-            child: PircMotionScope(
-              preference: motionPreference,
-              child: PircHapticsScope(
-                enabled: haptics,
-                child: Theme(
-                  data: withResponsiveAppBar(Theme.of(context), width),
-                  child: WebCjkFontsScope(
-                    child: AppIconSync(
-                      child: _WorkerLanguage(
-                        language: language,
-                        child: PairingSuccessFeedback(
-                          child: ConnectionFrame(child: child!),
+    return DraftKeeper(
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
+        routerConfig: ref.watch(routerProvider),
+        theme: appTheme(
+          Brightness.light,
+          fontFamilyFallback: fontFamilyFallback,
+        ),
+        darkTheme: appTheme(
+          Brightness.dark,
+          fontFamilyFallback: fontFamilyFallback,
+        ),
+        themeMode: ref.watch(themeModeProvider),
+        locale: localeFor(ref.watch(languageProvider)),
+        supportedLocales: supportedLocales,
+        localeListResolutionCallback: resolveLocale,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, child) {
+          // The renderer's own strings follow the resolved locale.
+          final language = languageOf(Localizations.localeOf(context));
+          RenderL10n.language = language;
+          final width = MediaQuery.widthOf(context);
+          return ImeKeyGuard(
+            child: _TextScaleMediaQuery(
+              textScale: textScale,
+              child: PircMotionScope(
+                preference: motionPreference,
+                child: PircHapticsScope(
+                  enabled: haptics,
+                  child: Theme(
+                    data: withResponsiveAppBar(Theme.of(context), width),
+                    child: WebCjkFontsScope(
+                      child: AppIconSync(
+                        child: _WorkerLanguage(
+                          language: language,
+                          child: PairingSuccessFeedback(
+                            child: ConnectionFrame(child: child!),
+                          ),
                         ),
                       ),
                     ),
@@ -139,9 +145,9 @@ class PircApp extends ConsumerWidget {
                 ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

@@ -482,6 +482,7 @@ void main() {
         } else {
           expect(state.uncertain, isNull);
         }
+        await tester.pump(draftWriteDelay);
         expect(
           container
               .read(sharedPreferencesProvider)

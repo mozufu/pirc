@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../composer/draft_storage.dart';
+
 import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -391,6 +393,7 @@ class ThreadController extends Notifier<ThreadView> {
     final thread = state.thread;
     final api = ref.read(apiProvider);
     if (thread == null || api == null) throw const NotConnected();
+    ref.read(draftStorageProvider).flush();
     final posted = await ThreadsApi(
       api,
     ).post(thread.id, body, mentions: mentions, all: all);

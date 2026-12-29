@@ -189,6 +189,7 @@ void main() {
         container.read(routerProvider).go('/work?open=s2');
         await tester.pumpAndSettle();
         await _type(tester, _workField, 'work $_canary');
+        await tester.pump(draftWriteDelay);
         expect(
           container
               .read(sharedPreferencesProvider)
@@ -273,6 +274,7 @@ void main() {
         },
       );
       await _type(tester, _workField, 'retry $_canary');
+      await tester.pump(draftWriteDelay);
       gateway.sendError = const TransportException('down');
       await container.read(connectionProvider.notifier).start();
       await tester.pump();

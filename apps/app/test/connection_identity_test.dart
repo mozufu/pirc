@@ -100,6 +100,7 @@ void main() {
       await tester.tap(field);
       await tester.enterText(field, 'Old account draft');
       await tester.pump();
+      await tester.pump(draftWriteDelay);
       final prefs = await SharedPreferences.getInstance();
       const journal =
           '{"operationId":"op-keep","workspaceId":"ws","message":"unsent"}';
@@ -169,6 +170,7 @@ void main() {
       await tester.enterText(field, 'Retry draft');
       await tester.pump();
       final prefs = await SharedPreferences.getInstance();
+      await tester.pump(draftWriteDelay);
       const journal = '{"operationId":"op-retry"}';
       await prefs.setString(
         '${PrefKeys.draftPrefix}other',

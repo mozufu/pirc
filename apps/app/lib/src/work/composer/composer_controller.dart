@@ -383,9 +383,12 @@ class ComposerController extends Notifier<ComposerState> {
   /// Writes the draft to storage and keeps the account-scoped in-memory copy
   /// in step, preserving its selection and composition when the text is the
   /// same.
-  void _writeDraft(String text) {
+  void _writeDraft(String text, {bool typed = false}) {
     if (!ref.mounted) return;
-    ref.read(draftStorageProvider).write(_draftKey, text);
+    final storage = ref.read(draftStorageProvider);
+    typed
+        ? storage.writeTyped(_draftKey, text)
+        : storage.write(_draftKey, text);
     final stored = _drafts.text(sessionId);
     if (text.isEmpty) {
       _drafts.setText(sessionId, TextEditingValue.empty);
@@ -404,7 +407,7 @@ class ComposerController extends Notifier<ComposerState> {
     final sent = _sentDraft;
     if (sent != null && !text.startsWith(sent)) _sentDraft = null;
     state = state.copyWith(draft: text, clearError: true);
-    _writeDraft(text);
+    _writeDraft(text, typed: true);
     // Nothing left to send.
     if (text.isEmpty && state.attachments.isEmpty) _notSent.clear(sessionId);
   }
@@ -570,6 +573,7 @@ class ComposerController extends Notifier<ComposerState> {
         !_isCurrent(generation, connection)) {
       return;
     }
+    ref.read(draftStorageProvider).flush();
     _preparing = true;
     state = state.copyWith(clearError: true, preparing: true);
     final keepAlive = ref.keepAlive();

@@ -13,6 +13,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../installed_program.dart';
 import '../../composer/composer_drafts.dart';
+import '../../composer/draft_storage.dart';
 import '../../composer/composer_input.dart';
 import '../../connection/connection.dart';
 import '../../connection/hints.dart';
@@ -69,6 +70,7 @@ class SessionComposer extends ConsumerStatefulWidget {
 
 class _SessionComposerState extends ConsumerState<SessionComposer> {
   late final ComposerDrafts _drafts;
+  late final DraftStorage _storage;
   late final TextEditingController _text;
   final ScrollController _pendingScroll = ScrollController();
 
@@ -80,6 +82,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   void initState() {
     super.initState();
     _drafts = ref.read(composerDraftsProvider);
+    _storage = ref.read(draftStorageProvider);
     final draft = ref.read(composerProvider(widget.sessionId)).draft;
     final stored = _drafts.text(widget.sessionId);
     _text = TextEditingController.fromValue(
@@ -99,6 +102,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
 
   @override
   void dispose() {
+    _storage.flush();
     _text.removeListener(_rememberText);
     _text.dispose();
     _pendingScroll.dispose();
@@ -813,15 +817,27 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     return KeyEventResult.ignored;
   }
 
+  // A caret that only moves changes nothing the count depends on.
+  Object? _longFor;
+  bool _long = false;
+
   bool _draftIsLong(BuildContext context, String text, double width) {
-    final lines = draftVisualLineCount(
-      text,
-      style: Theme.of(context).textTheme.bodyLarge ?? const TextStyle(),
-      maxWidth: width,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    return lines >= expandedDraftLineThreshold;
+    final style = Theme.of(context).textTheme.bodyLarge ?? const TextStyle();
+    final direction = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final inputs = (text, style, width, direction, textScaler);
+    if (inputs != _longFor) {
+      _longFor = inputs;
+      final lines = draftVisualLineCount(
+        text,
+        style: style,
+        maxWidth: width,
+        textDirection: direction,
+        textScaler: textScaler,
+      );
+      _long = lines >= expandedDraftLineThreshold;
+    }
+    return _long;
   }
 
   Widget _sendButton(BuildContext context, {required bool gestureMode}) {

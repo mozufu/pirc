@@ -368,6 +368,7 @@ void main() {
     appTest('an idle session gets a prompt with the binding', (tester) async {
       final c = await _open(tester);
       await _type(tester, 'Hello there');
+      await tester.pump(draftWriteDelay);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Hello there');
       await _send(tester);

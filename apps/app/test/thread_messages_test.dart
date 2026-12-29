@@ -190,6 +190,7 @@ void main() {
         final first = await open(saved);
         await tester.enterText(field, 'Half a thought');
         await tester.pumpAndSettle();
+        await tester.pump(draftWriteDelay);
         final prefs = first.read(sharedPreferencesProvider);
         final kept = {for (final key in prefs.getKeys()) key: prefs.get(key)!};
         await disposeApp(tester);

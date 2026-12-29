@@ -205,7 +205,7 @@ final composerDraftsProvider = Provider<ComposerDrafts>((ref) {
         chat(key) ? ref.read(draftStorageProvider).read(stored(key)) : null,
     keep: (key, text) {
       if (chat(key)) {
-        ref.read(draftStorageProvider).write(stored(key), text);
+        ref.read(draftStorageProvider).writeTyped(stored(key), text);
       }
     },
   );

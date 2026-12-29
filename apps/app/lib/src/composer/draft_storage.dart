@@ -31,12 +31,14 @@ class DraftStorage {
   final bool shared;
 
   /// The saved value of [key], or null when nothing may be kept.
-  String? read(String key) => shared ? null : _prefs.getString(key);
+  String? read(String key) =>
+      shared ? null : typedDraft(_prefs, key) ?? _prefs.getString(key);
 
   /// Saves [value] under [key], or removes the entry when [value] is empty.
   /// Writes are dropped on a shared computer.
   void write(String key, String value) {
     if (shared) return;
+    dropTypedDraft(_prefs, key);
     if (value.isEmpty) {
       unawaited(_prefs.remove(key));
     } else {
@@ -44,8 +46,23 @@ class DraftStorage {
     }
   }
 
+  /// Saves a draft being typed: written [draftWriteDelay] after the last key.
+  /// An emptied draft is removed at once.
+  void writeTyped(String key, String value) {
+    if (shared) return;
+    if (value.isEmpty) {
+      write(key, value);
+    } else {
+      keepTypedDraft(_prefs, key, value);
+    }
+  }
+
+  /// Writes what is still being typed: something is about to be done with it.
+  void flush() => flushTypedDrafts(_prefs);
+
   /// Deletes [key]. Removal is safe also on a shared computer.
   void remove(String key) {
+    dropTypedDraft(_prefs, key);
     unawaited(_prefs.remove(key));
   }
 
@@ -57,6 +74,8 @@ class DraftStorage {
   /// when [value] is null. Writes are dropped on a shared computer.
   void writeFirstSendJournal(String? value) {
     if (shared) return;
+    // The journal is read back against the draft it was made from.
+    flush();
     if (value == null) {
       unawaited(_prefs.remove(PrefKeys.firstSendJournal));
     } else {
