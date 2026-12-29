@@ -277,6 +277,16 @@ jobs:
           PIRC_E2E_CHROME: ${{ steps.browser.outputs.chrome-path }}
           PIRC_E2E_FRAME_CHROME: ${{ steps.frame-browser.outputs.chrome-path }}
           PIRC_E2E_REQUIRE_BROWSER: '1'
+      - name: Build the frame host harness
+        working-directory: apps/app
+        run: >-
+          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --no-pub
+          -t tool/frame_host_harness.dart -o build/frame_host
+      - name: Check frame sizing and containment
+        run: node scripts/e2e/web-frame-host.mjs
+        env:
+          PIRC_E2E_FRAME_CHROME: ${{ steps.frame-browser.outputs.chrome-path }}
+          PIRC_E2E_REQUIRE_BROWSER: '1'
 
   sandbox-podman:
     # The native Linux sandbox for real (crates/pirc-node/tests/sandbox_native.rs,

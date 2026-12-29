@@ -145,6 +145,9 @@ jobs:
         run: flutter pub get
 
       # Both Android variants ship for every release (plans/client.md).
+      - name: Check generated icons against their inputs
+        run: python3 -I apps/app/tool/generate_icons.py --check
+
       - name: Build the standard debug APK
         working-directory: apps/app
         run: flutter build apk --debug --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false
@@ -152,6 +155,13 @@ jobs:
       - name: Build the tailscale debug APK
         working-directory: apps/app
         run: flutter build apk --debug --no-pub --flavor tailscale --dart-define=PIRC_TAILSCALE=true
+
+      - name: Check the packaged scripts in both APKs
+        run: |
+          for flavor in standard tailscale; do
+            python3 apps/app/tool/verify_apk_scripts.py \
+              --apk "apps/app/build/app/outputs/flutter-apk/app-$flavor-debug.apk"
+          done
 
       # The Kotlin unit tests (plans/roadmap.md M8). After the APK builds:
       # they put the Gradle wrapper and local.properties in place.

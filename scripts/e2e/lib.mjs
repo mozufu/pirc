@@ -381,6 +381,8 @@ export async function startStack({
       PIRC_MODELS_FILE: modelsFile,
       PIRC_CONFIG_DIR: sub('gateway-config'),
       PIRC_TIMEZONE: 'UTC',
+      // No release is looked up on GitHub: nothing listens on this port.
+      PIRC_UPDATES_GITHUB_BASE: 'http://127.0.0.1:9',
       ...(proxySecret
         ? { PIRC_PROXY_SECRET: proxySecret }
         : { PIRC_PROXY_SECRET_REQUIRED: 'false' }),

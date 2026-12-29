@@ -3,6 +3,8 @@
  *   --only v1,v2        run a subset (v1 needs a local Chrome or Chromium)
  *   --only web          the Web bundle smoke test: needs Chrome or Chromium and
  *                       a built apps/app/build/web, so it is not run by default
+ *   --only frame-host   the host of the frame for agent HTML: needs Chrome or
+ *                       Chromium and the harness build (scripts/e2e/README.md)
  *
  * Builds the current Gateway and Node once (cargo build --locked), runs each
  * script as a child process, prints a summary and exits non-zero if any failed.
@@ -24,6 +26,7 @@ const steps = [
   ['v2', 'v2-proxy-config.mjs'],
   ['v2', 'v2-pairing.mjs'],
   ['web', 'web-bundle.mjs', { browser: true }],
+  ['frame-host', 'web-frame-host.mjs', { browser: true }],
 ].filter(([group]) => only.includes(group));
 
 console.log('coverage:', JSON.stringify(coverage(), null, 1));

@@ -77,7 +77,8 @@ make that a failure (for a CI job that is meant to have one). `node scripts/e2e/
   routes without identity (nginx in the module and the docs, Traefik in the docs): `POST` only, the whole path, the
   Gateway's id length, the proxy secret added and the identity, management and cookie headers removed, the client's
   address stated by the proxy, the same limits in every source, and that both nginx documents let a paired device's
-  token past forward auth. Each planted fault (`GET` allowed, a prefix match, a
+  token past forward auth. It compares the headers that the nginx, Traefik and Caddy examples send with the static
+  app and with `sandbox.html` against those of the module. Each planted fault (`GET` allowed, a prefix match, a
   missing secret, an identity header or a client's own address passed through and others) must make that review fail.
 
 ## V2 `v2-pairing.mjs`: pairing without identity
@@ -214,6 +215,21 @@ its own), no validators, and `index.html` for a path that names no file. `static
 
 A missing bundle is a failure. A missing browser is a skip unless `PIRC_E2E_REQUIRE_BROWSER=1`, which CI sets (the
 release job of `.github/workflows/check.yml`).
+
+## Frame host `web-frame-host.mjs`: the app's host of the frame
+
+Nothing in the app opens the frame for agent HTML, so a harness page holds only `DocumentFrameView`
+(`apps/app/tool/frame_host_harness.dart`), built beside the app's bundle:
+
+```sh
+(cd apps/app && flutter build web --release --no-web-resources-cdn --pwa-strategy=none \
+  -t tool/frame_host_harness.dart -o build/frame_host)
+node scripts/e2e/run-all.mjs --only frame-host   # not in the default set
+```
+
+The real `sandbox.html` is served with the headers of `nix/module.nix`. The frame takes the document's height, a
+document larger than its room paints nothing outside it, and without `Connection-Allowlist`, or under the headers of
+the other files, the host shows no frame. It needs Chromium 157 or newer (`PIRC_E2E_FRAME_CHROME`).
 
 ## Web performance `web-perf.mjs`: frames, start time and bytes
 

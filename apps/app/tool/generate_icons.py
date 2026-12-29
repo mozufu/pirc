@@ -24,15 +24,20 @@ It needs only Python 3 and `rsvg-convert` (librsvg; `brew install librsvg`). Run
 anywhere and commit the result:
 
     python3 -I apps/app/tool/generate_icons.py
+
+Use --check to verify the recorded inputs and every rendered asset without
+depending on the runner's version of librsvg or PNG compression.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import math
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
@@ -244,11 +249,42 @@ def generate(root: Path) -> None:
         rsvg(icon.svg(icon.body), 96, root / f"assets/app_icon/{name}.png")
 
 
+def sums(files: list[Path]) -> str:
+    return "".join(
+        f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.relative_to(REPO)}\n"
+        for file in sorted(files)
+    )
+
+
 def main() -> None:
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--check", action="store_true")
+    manifest = APP / "tool/icons.sha256"
+    inputs = [Path(__file__).resolve(), *(BRAND / f"app-icon-{name}.svg" for name in VARIANTS)]
+    if parser.parse_args().check:
+        recorded = manifest.read_text()
+        files = [REPO / row.split("  ", 1)[1] for row in recorded.splitlines()]
+        for file in files:
+            if file not in inputs and (
+                not file.resolve().is_relative_to(APP) or file.suffix not in {".png", ".xml"}
+            ):
+                sys.exit(f"Unexpected icon path: {file}")
+        if not set(inputs) < set(files) or recorded != sums(files):
+            sys.exit("Icon inputs or outputs changed. Run python3 -I apps/app/tool/generate_icons.py")
+        return
     if shutil.which("rsvg-convert") is None:
         sys.exit("rsvg-convert is required (brew install librsvg)")
-    generate(APP)
+    with tempfile.TemporaryDirectory() as directory:
+        stage = Path(directory)
+        generate(stage)
+        files = []
+        for file in stage.rglob("*"):
+            if file.is_file():
+                destination = APP / file.relative_to(stage)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, destination)
+                files.append(destination)
+        manifest.write_text(sums(inputs + files))
 
 
 if __name__ == "__main__":

@@ -13,6 +13,16 @@ function workflow(name: string) {
 const check = workflow('check');
 const client = workflow('client');
 
+test('the client verifies the generated icons and both APKs; Check runs the frame host', () => {
+  const build = client.jobs.build!.steps.map((step) => step.run).join('\n');
+  expect(build).toContain('generate_icons.py --check');
+  expect(build).toContain('verify_apk_scripts.py');
+  expect(build).toContain('for flavor in standard tailscale');
+  const release = check.jobs.release!.steps.map((step) => step.run).join('\n');
+  expect(release).toContain('tool/frame_host_harness.dart');
+  expect(release).toContain('node scripts/e2e/web-frame-host.mjs');
+});
+
 test('native Rust tests cover arm64 on Check and macOS before packaging', () => {
   const native = workflow('release').jobs.native!;
   expect(native.steps.findIndex((s) => s.run?.includes('cargo test --locked'))).toBeGreaterThan(-1);

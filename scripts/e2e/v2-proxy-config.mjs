@@ -102,6 +102,7 @@ results.check(
 reviewPairingRules();
 reviewWebImage();
 reviewComposeExamples();
+reviewStaticHeaders();
 
 // Informational findings (never fail the run).
 const mentions = /x-pirc-request/i.test(files['docs/deploy/reverse-proxy.md']);
@@ -616,6 +617,101 @@ function reviewWebImage() {
     missed.length ? `not caught: ${missed.join(', ')}` : faults.map(([name]) => name).join(', '),
   );
 }
+
+// ---------------------------------------------------------------------------
+// The headers of the static app in the examples
+
+/** `name: value`, sorted, of the headers each example sends with the static
+ * app and with sandbox.html. `value` is as written, without quotes. */
+function exampleHeaders(kind, text) {
+  const list = (lines) => lines.map(([name, value]) => `${name}: ${value}`).sort();
+  if (kind === 'nginx')
+    return docLocations(text)
+      .locations.filter(({ body }) => /^\s*add_header /m.test(body))
+      .map(({ name, body }) => ({
+        name,
+        frame: name === '= /sandbox.html',
+        headers: list(
+          [...body.matchAll(/^\s*add_header (\S+) "([^"]*)" always;/gm)].map((m) => m.slice(1)),
+        ),
+      }));
+  const block =
+    kind === 'traefik'
+      ? (name) =>
+          new RegExp(`^    ${name}:.*\\n.*\\n\\s*customResponseHeaders:\\n((?: {10}.*\\n)+)`, 'm')
+      : (name) => new RegExp(`^  header @${name} \\{\\n([\\s\\S]*?)\\n  \\}`, 'm');
+  const line = kind === 'traefik' ? /^ +([\w-]+): (.*)$/gm : /^ +([\w-]+) (.*)$/gm;
+  const names =
+    kind === 'traefik' ? ['pirc-security-headers', 'pirc-frame-headers'] : ['app', 'frame'];
+  return names.map((name, index) => ({
+    name,
+    frame: index === 1,
+    headers: list(
+      [...(block(name).exec(text)?.[1] ?? '').matchAll(line)].map(([, header, value]) => [
+        header,
+        value.replace(/^(["'])(.*)\1$/, '$2'),
+      ]),
+    ),
+  }));
+}
+
+/** What an example sends that differs from nix/module.nix. */
+function reviewExampleHeaders(kind, text) {
+  const module = files['nix/module.nix'];
+  const shared = (name) => {
+    const block = new RegExp(`\\n  ${name} = ''\\n([\\s\\S]*?)\\n  '';`).exec(module)?.[1] ?? '';
+    return [...block.matchAll(/add_header (\S+) "([^"]*)" always;/g)].map(
+      (m) => `${m[1]}: ${m[2]}`,
+    );
+  };
+  const expected = (frame) =>
+    [...shared(frame ? 'sandboxHeaders' : 'staticHeaders'), ...shared('staticCaching')].sort();
+  const found = exampleHeaders(kind, text);
+  const problems = found
+    .filter(({ frame, headers }) => JSON.stringify(headers) !== JSON.stringify(expected(frame)))
+    .map(({ name, headers }) => `${name} sends ${JSON.stringify(headers)}`);
+  if (!found.some((one) => one.frame) || !found.some((one) => !one.frame))
+    problems.push('the static app and sandbox.html do not both have headers');
+  return problems;
+}
+
+function reviewStaticHeaders() {
+  const examples = [
+    ['docs nginx example', 'nginx', files['docs/deploy/reverse-proxy.md']],
+    ['quickstart nginx example', 'nginx', files['docs/deploy/quickstart-linux.md']],
+    ['docs Traefik example', 'traefik', files['docs/deploy/reverse-proxy.md']],
+    ['docs Caddy example', 'caddy', files['docs/deploy/reverse-proxy.md']],
+  ];
+  for (const [label, kind, text] of examples) {
+    const problems = reviewExampleHeaders(kind, text);
+    results.check(
+      `${label}: the headers of the static app and sandbox.html are those of nix/module.nix`,
+      problems.length === 0,
+      problems.join('; ') || 'the same names and values',
+    );
+    // Planted in the example's own block: a header gone, and a weaker one.
+    const from = text.indexOf(
+      { nginx: '```nginx', traefik: '```yaml\nhttp:', caddy: '```caddyfile' }[kind],
+    );
+    const missed = [
+      ['a header dropped', /^.*Connection-Allowlist.*\n/m, ''],
+      ['a weaker header', /frame-ancestors 'none'/, "frame-ancestors 'self'"],
+    ]
+      .filter(([, find, replacement]) => {
+        const block = text.slice(from);
+        const faulty = text.slice(0, from) + block.replace(find, replacement);
+        return faulty === text || reviewExampleHeaders(kind, faulty).length === 0;
+      })
+      .map(([name]) => name);
+    results.check(
+      `${label}: the header review fails on each planted fault`,
+      missed.length === 0,
+      missed.length ? `not caught: ${missed.join(', ')}` : 'a header dropped, a weaker header',
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 /** The Compose examples send the API and the node link to the port
  * compose.yaml publishes for the Gateway, and the rest to that of `web`, which

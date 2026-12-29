@@ -222,6 +222,8 @@ jobs:
             --target-platform android-arm64 --split-debug-info=build/symbols/standard
           flutter build apk --release --no-pub --flavor tailscale --dart-define=PIRC_TAILSCALE=true \
             --target-platform android-arm64 --split-debug-info=build/symbols/tailscale
+          python3 tool/verify_apk_scripts.py --apk build/app/outputs/flutter-apk/app-standard-release.apk
+          python3 tool/verify_apk_scripts.py --apk build/app/outputs/flutter-apk/app-tailscale-release.apk
           python3 tool/verify_release.py --flavor standard \
             --apk build/app/outputs/flutter-apk/app-standard-release.apk \
             --mapping build/app/outputs/mapping/standardRelease/mapping.txt \
