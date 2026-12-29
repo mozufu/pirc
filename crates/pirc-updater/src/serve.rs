@@ -803,9 +803,9 @@ impl Server {
             self.reconcile(active);
             return;
         }
-        if !(active.plan.consent == Consent::BoundGrant
-            && (active.state == State::Preparing || due(&active)))
-        {
+        let unfinished = active.state == State::Preparing
+            || (active.plan.consent == Consent::BoundGrant && due(&active));
+        if !unfinished {
             return;
         }
         let Ok(_install) = hold_install(&self.lock) else {
@@ -921,9 +921,10 @@ impl Server {
             .ok()
             .and_then(|journal| journal.active().ok().flatten());
         let orphaned = |entry: &Entry| {
-            entry.plan.consent == Consent::BoundGrant
-                && ((entry.state == State::Preparing && !self.pulling.load(Ordering::SeqCst))
-                    || (entry.state == State::BackingUp && !self.applying.load(Ordering::SeqCst)))
+            (entry.state == State::Preparing && !self.pulling.load(Ordering::SeqCst))
+                || (entry.plan.consent == Consent::BoundGrant
+                    && entry.state == State::BackingUp
+                    && !self.applying.load(Ordering::SeqCst))
         };
         let unstarted = |entry: &Entry| {
             may_start_draining(entry)
@@ -1052,17 +1053,18 @@ fn named(journal: &Journal, plan: &str) -> Result<Entry, Failure> {
         .ok_or_else(|| Failure::new(Failure::NOT_FOUND, format!("no active plan {plan}")))
 }
 
-/// A plan prepared through the Gateway that has not changed the install:
-/// one left while preparing or backing up is aborted (called only when no
-/// worker works on it); one past its deadline expires, or is aborted when
-/// its drain did not finish in time. True when the plan ended.
+/// A plan that has not changed the install, called only when no worker or
+/// run by hand works on it: one left while preparing is aborted, however it
+/// was started. One prepared through the Gateway and left while backing up
+/// is aborted too, and one past its deadline expires, or is aborted when its
+/// drain did not finish in time. True when the plan ended.
 fn settle(entry: &mut Entry, now: Timestamp) -> Result<bool, String> {
-    if entry.plan.consent != Consent::BoundGrant {
-        return Ok(false);
-    }
     if entry.state == State::Preparing {
         entry.record(State::Aborted, "the updater stopped while preparing")?;
         return Ok(true);
+    }
+    if entry.plan.consent != Consent::BoundGrant {
+        return Ok(false);
     }
     if entry.state == State::BackingUp {
         // Called only when no worker backs up for it: nothing was swapped.

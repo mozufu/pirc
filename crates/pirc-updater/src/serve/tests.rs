@@ -358,27 +358,8 @@ fn plans_waiting_for_the_owner_expire() {
     assert_eq!(last.state, State::Expired);
     assert!(last.note.contains("deadline"));
 
-    // The journal orders plans by when their file last changed, and a
-    // file system's clock can give two writes a few milliseconds apart the
-    // same time: the plans so far are set a second back.
-    let earlier = std::time::SystemTime::now() - Duration::from_secs(1);
-    let mut moved = 0;
-    for item in std::fs::read_dir(scratch.0.join("journal")).unwrap() {
-        let path = item.unwrap().path();
-        if path.extension().is_some_and(|ext| ext == "jsonl") {
-            std::fs::File::options()
-                .append(true)
-                .open(path)
-                .unwrap()
-                .set_modified(earlier)
-                .unwrap();
-            moved += 1;
-        }
-    }
-    assert_eq!(moved, 2, "the two expired plans");
-
-    // A plan left while preparing is aborted at start; one run by hand is
-    // left to its own run.
+    // A plan left while preparing is aborted at start, a run by hand's too:
+    // settling happens only when no run holds the install.
     let mut preparing = journal
         .begin(plan(Consent::BoundGrant), None, None, false)
         .unwrap();
@@ -387,7 +368,12 @@ fn plans_waiting_for_the_owner_expire() {
     let mut by_hand = journal
         .begin(plan(Consent::OwnerCli), None, None, false)
         .unwrap();
-    assert!(!settle(&mut by_hand, at(HOUR)).unwrap());
+    assert!(settle(&mut by_hand, now()).unwrap());
+    let mut ready = journal
+        .begin(plan(Consent::OwnerCli), None, None, false)
+        .unwrap();
+    ready.record(State::Ready, "").unwrap();
+    assert!(!settle(&mut ready, at(HOUR)).unwrap());
 }
 
 #[test]
@@ -595,6 +581,23 @@ fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
     drop(held);
     let answer = ask(&path, cancel_line.as_bytes());
     assert_eq!(answer["plan"]["state"], "aborted", "{answer}");
+}
+
+#[test]
+fn the_timer_ends_a_plan_left_preparing_by_a_run_by_hand() {
+    let scratch = Scratch::new();
+    let server = server(&scratch);
+    let journal = Journal::open(&server.state_dir).unwrap();
+    journal
+        .begin(plan(Consent::OwnerCli), None, None, false)
+        .unwrap();
+    // The run holds the install while it works.
+    let held = hold_install(&server.lock).unwrap();
+    server.tick();
+    assert_eq!(journal.active().unwrap().unwrap().state, State::Preparing);
+    drop(held);
+    server.tick();
+    assert_eq!(journal.last().unwrap().unwrap().state, State::Aborted);
 }
 
 #[test]
