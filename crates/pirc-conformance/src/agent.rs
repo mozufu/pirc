@@ -414,6 +414,7 @@ pub fn fake_models() -> Value {
 
 /// A running agent; stopped when dropped.
 pub struct AgentRun {
+    node: PathBuf,
     child: Child,
     /// `None` once closed ([`AgentRun::finish`]).
     stdin: Option<ChildStdin>,
@@ -438,12 +439,6 @@ impl Drop for AgentRun {
     }
 }
 
-/// The agent executable and its leading arguments, or `None` (skipped).
-fn agent_command() -> Option<(PathBuf, Vec<String>)> {
-    let bin_dir = crate::cluster::bin_dir()?;
-    Some((bin_dir.join("pirc-node"), vec!["agent".to_owned()]))
-}
-
 fn merge(base: &mut Value, extra: &Value) {
     match (base, extra) {
         (Value::Object(base), Value::Object(extra)) => {
@@ -458,7 +453,12 @@ fn merge(base: &mut Value, extra: &Value) {
 impl AgentRun {
     /// Start an agent, or `None` (test skipped) without executables.
     pub async fn start(options: AgentOptions) -> Option<Self> {
-        agent_command()?;
+        let node = crate::cluster::bin_dir()?.join("pirc-node");
+        Self::start_with_node(options, node).await
+    }
+
+    /// Run against the Node built by the caller's own Cargo test target.
+    pub async fn start_with_node(options: AgentOptions, node: PathBuf) -> Option<Self> {
         // A root whose length does not depend on where the repository is
         // checked out: the context snapshot's token estimates count the
         // workspace path.
@@ -468,7 +468,7 @@ impl AgentRun {
             .prefix("agent-")
             .tempdir_in(base)
             .unwrap();
-        Self::start_in(dir, options).await
+        Self::start_in(dir, options, node).await
     }
 
     /// Close this agent (as [`AgentRun::finish`]) and start another on the
@@ -484,12 +484,13 @@ impl AgentRun {
         self.server.abort();
         let placeholder = tempfile::tempdir().unwrap();
         let dir = std::mem::replace(&mut self.dir, placeholder);
+        let node = self.node.clone();
         drop(self);
-        Self::start_in(dir, options).await
+        Self::start_in(dir, options, node).await
     }
 
-    async fn start_in(dir: TempDir, options: AgentOptions) -> Option<Self> {
-        let (program, mut args) = agent_command()?;
+    async fn start_in(dir: TempDir, options: AgentOptions, program: PathBuf) -> Option<Self> {
+        let mut args = vec!["agent".to_owned()];
         let root = dir.path().canonicalize().unwrap();
         let make = |name: &str| {
             let path = root.join(name);
@@ -571,6 +572,7 @@ impl AgentRun {
             .await
             .unwrap();
         Some(Self {
+            node: program,
             child,
             stdin: Some(stdin),
             lines,

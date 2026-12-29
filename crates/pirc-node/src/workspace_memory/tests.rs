@@ -444,6 +444,15 @@ async fn deleting_source_is_excluded_and_invalidates_another_callers_captured_jo
     f.node.close().await;
 }
 
+/// `cargo test -p pirc-node` builds the executable alongside `deps/` for
+/// integration tests. An isolated `--lib` run must build it first.
+fn test_node() -> std::path::PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let node = exe.parent().unwrap().parent().unwrap().join("pirc-node");
+    assert!(node.is_file(), "build pirc-node before running --lib alone");
+    node
+}
+
 /// An actual agent speaks RPC to the actual host journal. Only transport delivery
 /// is controlled here: the first successful durable ACK is never delivered.
 #[tokio::test(flavor = "multi_thread")]
@@ -457,9 +466,9 @@ async fn committed_clear_and_forget_survive_lost_ack_resend_and_confirmation() {
             ..Default::default()
         }
         .features("workspace-memory");
-        let Some(mut agent) = AgentRun::start(options).await else {
-            return;
-        };
+        let mut agent = AgentRun::start_with_node(options, test_node())
+            .await
+            .expect("cannot start an agent");
         let mut f = Fixture::new().await;
         f.mutate("workspace.cold", json!({})).unwrap();
         f.turn("Original repository knowledge");
@@ -659,9 +668,9 @@ async fn parallel_resend_and_reversible_retry_rejection_preserve_unknown_origina
             ..Default::default()
         }
         .features("workspace-memory");
-        let Some(mut agent) = AgentRun::start(options).await else {
-            return;
-        };
+        let mut agent = AgentRun::start_with_node(options, test_node())
+            .await
+            .expect("cannot start an agent");
         let mut f = Fixture::new().await;
         f.mutate("workspace.cold", json!({})).unwrap();
         f.turn("Original knowledge");
@@ -897,9 +906,9 @@ async fn late_views_after_clear_forget_and_newer_unknown_ack_proofs_never_show_o
                 ..Default::default()
             }
             .features("workspace-memory");
-            let Some(mut agent) = AgentRun::start(options).await else {
-                return;
-            };
+            let mut agent = AgentRun::start_with_node(options, test_node())
+                .await
+                .expect("cannot start an agent");
             let mut f = Fixture::new().await;
             f.mutate("workspace.cold", json!({})).unwrap();
             f.turn("Original fact");
@@ -1001,9 +1010,9 @@ async fn a_real_late_ptc_hook_keeps_its_execution_across_reused_parent_ids_and_r
         files: vec![("a.txt".into(), "evidence".into())],
         ..Default::default()
     };
-    let Some(mut agent) = AgentRun::start(options).await else {
-        return;
-    };
+    let mut agent = AgentRun::start_with_node(options, test_node())
+        .await
+        .expect("cannot start an agent");
     let tools = |timeout: f64| {
         ModelReply::Tools(vec![(
             "same".into(),
@@ -1015,7 +1024,7 @@ async fn a_real_late_ptc_hook_keeps_its_execution_across_reused_parent_ids_and_r
     agent
         .call(json!({"type":"prompt","message":"first interaction"}))
         .await;
-    agent.settle().await;
+    let first_events = agent.settle().await;
     assert!(agent.workspace.join("first-started").exists());
     let raw = agent.session_entries();
     let outer = raw
@@ -1026,7 +1035,24 @@ async fn a_real_late_ptc_hook_keeps_its_execution_across_reused_parent_ids_and_r
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(!raw.iter().any(|e| e["customType"] == "ptc.operation"));
+    assert!(first_events.iter().any(|e| {
+        e["type"] == "tool_execution_end"
+            && e["parentToolCallId"] == "same"
+            && e["toolCallId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with(&execution))
+    }));
+    // The time limit ends the script's waiting hook, so its read is recorded
+    // as cancelled before the script's result.
+    let cancelled = raw
+        .iter()
+        .find(|e| e["customType"] == "ptc.operation")
+        .unwrap();
+    assert_eq!(
+        cancelled["data"]["content"][0]["text"],
+        "Cancelled before it started"
+    );
+    assert_eq!(outer["parentId"], cancelled["id"]);
     agent.push([tools(15.0), ModelReply::Text("Second script ended".into())]);
     agent
         .call(json!({"type":"prompt","message":"second interaction"}))
@@ -1038,19 +1064,30 @@ async fn a_real_late_ptc_hook_keeps_its_execution_across_reused_parent_ids_and_r
                 && e["parentToolCallId"] == "same"
         })
         .await;
-    std::fs::write(agent.workspace.join("release-old"), "").unwrap();
-    agent
-        .until(|e| {
-            e["type"] == "tool_execution_end"
-                && e["parentToolCallId"] == "same"
-                && e["toolCallId"]
-                    .as_str()
-                    .is_some_and(|id| id.starts_with(&execution))
-        })
-        .await;
     std::fs::write(agent.workspace.join("release-new"), "").unwrap();
     agent.settle().await;
-    let raw = agent.session_entries();
+    // An operation that outlives its script's grace is recorded after later
+    // calls. No tool here ignores a cancel, so move the first one to the end.
+    let mut raw = agent.session_entries();
+    let first = raw
+        .iter()
+        .position(|e| {
+            e["data"]["toolCallId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with(&execution))
+        })
+        .unwrap();
+    let mut moved = raw.remove(first);
+    assert_eq!(moved["customType"], "ptc.operation");
+    assert!(!raw.iter().any(|entry| entry["id"] == moved["id"]));
+    raw[first]["parentId"] = moved["parentId"].clone();
+    moved["parentId"] = raw.last().unwrap()["id"].clone();
+    raw.push(moved);
+    std::fs::write(
+        agent.session_dir.join("session.jsonl"),
+        raw.iter().map(|e| format!("{e}\n")).collect::<String>(),
+    )
+    .unwrap();
     let late = raw
         .iter()
         .position(|e| {
