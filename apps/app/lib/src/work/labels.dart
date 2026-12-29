@@ -4,8 +4,8 @@ import '../../l10n/app_localizations.dart';
 /// value is shown as it came, so a newer backend never shows a blank.
 extension StatusLabels on AppLocalizations {
   /// A background task (`running`, `stopping`, `completed`, `failed`,
-  /// `stopped`, `timed_out`) or a teammate (`pending`, `in_progress`,
-  /// `done`, …).
+  /// `stopped`, `timed_out`) or a teammate (`starting`, `running`, `waiting`,
+  /// `idle`, `stopped`, `failed`, `pending`, `in_progress`, `done`).
   String taskStatus(String status) => switch (status) {
     'running' => stateRunning,
     'stopping' => stateStopping,
@@ -16,6 +16,9 @@ extension StatusLabels on AppLocalizations {
     'timed_out' => statusTimedOut,
     'pending' => statusPending,
     'in_progress' => statusInProgress,
+    'idle' => stateIdle,
+    'waiting' => statusPending,
+    'starting' => statusStarting,
     _ => status,
   };
 

@@ -1110,6 +1110,79 @@ class AppLocalizationsZh extends AppLocalizations {
   String get approvalLabelCommand => '指令';
 
   @override
+  String get confirmMemoryAdd => '要新增使用者記憶嗎？';
+
+  @override
+  String get confirmMemoryReplace => '要修改使用者記憶嗎？';
+
+  @override
+  String get confirmMemoryRemove => '要移除使用者記憶嗎？';
+
+  @override
+  String get confirmMemoryChange => '要變更使用者記憶嗎？';
+
+  @override
+  String get confirmScheduleCreate => '要排定這個任務嗎？';
+
+  @override
+  String confirmScheduleChange(String title) {
+    return '要變更排程「$title」嗎？';
+  }
+
+  @override
+  String confirmScheduleDelete(String title) {
+    return '要刪除排程「$title」嗎？';
+  }
+
+  @override
+  String get confirmScheduleButton => '排定';
+
+  @override
+  String get confirmKeepButton => '保留';
+
+  @override
+  String get confirmDeclineButton => '不要';
+
+  @override
+  String get confirmEventCreate => '要建立這個活動嗎？';
+
+  @override
+  String get confirmEventUpdate => '要儲存活動的變更嗎？';
+
+  @override
+  String get confirmEventDelete => '要刪除這個活動嗎？';
+
+  @override
+  String get confirmEventReview => '請檢查這項行事曆變更';
+
+  @override
+  String get confirmGoalReplace => '取代目標';
+
+  @override
+  String confirmGoalReplaceMessage(String goal) {
+    return '要取代目標「$goal」嗎？';
+  }
+
+  @override
+  String get confirmGoalClear => '清除目標';
+
+  @override
+  String get confirmGoalClearMessage => '要移除這段對話的目標嗎？';
+
+  @override
+  String get confirmTodosClear => '清除待辦';
+
+  @override
+  String get confirmTodosClearMessage => '要刪除目前所有待辦項目嗎？';
+
+  @override
+  String get confirmBrowserTakeOver => '接手瀏覽器';
+
+  @override
+  String get confirmBrowserTakeOverMessage =>
+      '到側邊面板開啟「瀏覽器」分頁並按「取得控制」。完成後在那裡按「交還控制」，或在這裡確認。';
+
+  @override
   String get questionInputPlaceholder => '輸入你的回答';
 
   @override
@@ -3345,6 +3418,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get statusPending => '等待中';
+
+  @override
+  String get statusStarting => '啟動中…';
 
   @override
   String get statusInProgress => '進行中';

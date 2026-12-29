@@ -14,6 +14,7 @@ import '../../l10n/app_localizations.dart';
 import '../composer/composer_input.dart';
 import '../expanded_draft.dart';
 import '../format.dart';
+import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
@@ -1095,7 +1096,7 @@ String readOnlyNotice(BuildContext context, ThreadMessage message) {
     LoopGuardCard() => l10n.activityKindLoopGuard,
     EffectApprovalCard() => l10n.activityKindEffectApproval,
     WorkSessionCard() => l10n.activityKindWorkOpened,
-    final PotQuestionCard card => card.interaction.title,
+    final PotQuestionCard card => questionTitle(l10n, card.interaction.title),
     final UnknownCard card => l10n.cardUnknown(card.kind),
     null => '',
   };

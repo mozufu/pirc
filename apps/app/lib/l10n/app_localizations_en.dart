@@ -1172,6 +1172,79 @@ class AppLocalizationsEn extends AppLocalizations {
   String get approvalLabelCommand => 'Command';
 
   @override
+  String get confirmMemoryAdd => 'Add USER memory?';
+
+  @override
+  String get confirmMemoryReplace => 'Replace USER memory?';
+
+  @override
+  String get confirmMemoryRemove => 'Remove USER memory?';
+
+  @override
+  String get confirmMemoryChange => 'Change USER memory?';
+
+  @override
+  String get confirmScheduleCreate => 'Schedule this task?';
+
+  @override
+  String confirmScheduleChange(String title) {
+    return 'Change the schedule “$title”?';
+  }
+
+  @override
+  String confirmScheduleDelete(String title) {
+    return 'Delete the schedule “$title”?';
+  }
+
+  @override
+  String get confirmScheduleButton => 'Schedule';
+
+  @override
+  String get confirmKeepButton => 'Keep it';
+
+  @override
+  String get confirmDeclineButton => 'Don\'t';
+
+  @override
+  String get confirmEventCreate => 'Create this event?';
+
+  @override
+  String get confirmEventUpdate => 'Save these event changes?';
+
+  @override
+  String get confirmEventDelete => 'Delete this event?';
+
+  @override
+  String get confirmEventReview => 'Review this calendar change?';
+
+  @override
+  String get confirmGoalReplace => 'Replace goal';
+
+  @override
+  String confirmGoalReplaceMessage(String goal) {
+    return 'Replace the goal \"$goal\"?';
+  }
+
+  @override
+  String get confirmGoalClear => 'Clear goal';
+
+  @override
+  String get confirmGoalClearMessage => 'Remove the session goal?';
+
+  @override
+  String get confirmTodosClear => 'Clear todos';
+
+  @override
+  String get confirmTodosClearMessage => 'Delete all current todo items?';
+
+  @override
+  String get confirmBrowserTakeOver => 'Take over the browser';
+
+  @override
+  String get confirmBrowserTakeOverMessage =>
+      'Open the Browser tab in the side panel and press \"Take over\". When finished, press \"Return control\" there, or confirm here.';
+
+  @override
   String get questionInputPlaceholder => 'Enter your answer';
 
   @override
@@ -3546,6 +3619,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statusPending => 'Waiting';
+
+  @override
+  String get statusStarting => 'Starting…';
 
   @override
   String get statusInProgress => 'In progress';

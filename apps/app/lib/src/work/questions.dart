@@ -596,8 +596,14 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     final actions = <Widget>[];
     final labels = <String>[];
     if (!expired && _q.kind == 'confirm') {
-      final cancelLabel = _q.cancelLabel ?? l10n.no;
-      final confirmLabel = _q.confirmLabel ?? l10n.yes;
+      final cancelLabel = switch (_q.cancelLabel) {
+        final label? => buttonLabel(l10n, _q.title, label),
+        null => l10n.no,
+      };
+      final confirmLabel = switch (_q.confirmLabel) {
+        final label? => buttonLabel(l10n, _q.title, label),
+        null => l10n.yes,
+      };
       actions.addAll([
         OutlinedButton(
           onPressed: enabled

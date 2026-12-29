@@ -15,6 +15,50 @@ const autoModeApprovalTitle =
     'Auto mode: allow a potentially dangerous action?';
 const readOnlyApprovalTitle = 'Read-only mode: allow this action?';
 
+/// The agent's other confirmations with fixed words: `/goal`, `/todos clear`
+/// and the browser handover.
+const replaceGoalTitle = 'Replace goal';
+final replaceGoalMessage = RegExp(
+  r'^Replace the [a-z_]+ goal "(.*)"\?$',
+  dotAll: true,
+);
+const clearGoalTitle = 'Clear goal';
+const clearGoalMessage = 'Remove the session goal?';
+const clearTodosTitle = 'Clear todos';
+const clearTodosMessage = 'Delete all current todo items?';
+const takeOverBrowserTitle = '接手瀏覽器 / Take over the browser';
+const takeOverBrowserInstruction =
+    'Open the Browser tab in the side panel and press "Take over". When '
+    'finished, press "Return control" there, or confirm here.';
+
+/// The titles of the Gateway's confirmation cards: a USER memory change, a
+/// calendar change and a schedule change.
+final memoryProposalTitle = RegExp(
+  r'^(Add|Replace|Remove|Change) USER memory\?$',
+);
+const createEventTitle = 'Create this event?';
+const updateEventTitle = 'Save these event changes?';
+const deleteEventTitle = 'Delete this event?';
+const reviewEventTitle = 'Review this calendar change?';
+const createScheduleTitle = 'Schedule this task?';
+final changeScheduleTitle = RegExp(
+  r'^Change the schedule “(.*)”\?$',
+  dotAll: true,
+);
+final deleteScheduleTitle = RegExp(
+  r'^Delete the schedule “(.*)”\?$',
+  dotAll: true,
+);
+
+/// The buttons of those cards.
+const approveButtonLabel = 'Approve';
+const rejectButtonLabel = 'Reject';
+const deleteButtonLabel = 'Delete';
+const saveButtonLabel = 'Save';
+const scheduleButtonLabel = 'Schedule';
+const keepButtonLabel = 'Keep it';
+const declineButtonLabel = "Don't";
+
 /// The hint of the agent's typed answer (`ask_user_question`'s input).
 const askInputPlaceholder = 'Enter your answer';
 

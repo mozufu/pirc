@@ -24,8 +24,54 @@ String questionTitle(
     external ? l10n.claudeCodeAllowTitle : l10n.approvalReadOnlyTitle,
   claudeCodeNewSessionTitle => l10n.claudeCodeNewSessionTitle,
   antigravityNewSessionTitle => l10n.antigravityNewSessionTitle,
-  _ => title,
+  _ => _confirmationTitle(l10n, title) ?? title,
 };
+
+/// The title of a confirmation with fixed words, in the app's words; null for
+/// any other title.
+String? _confirmationTitle(AppLocalizations l10n, String title) {
+  final memory = memoryProposalTitle.firstMatch(title);
+  if (memory != null) {
+    return switch (memory[1]!) {
+      'Add' => l10n.confirmMemoryAdd,
+      'Replace' => l10n.confirmMemoryReplace,
+      'Remove' => l10n.confirmMemoryRemove,
+      _ => l10n.confirmMemoryChange,
+    };
+  }
+  final change = changeScheduleTitle.firstMatch(title);
+  if (change != null) return l10n.confirmScheduleChange(change[1]!);
+  final delete = deleteScheduleTitle.firstMatch(title);
+  if (delete != null) return l10n.confirmScheduleDelete(delete[1]!);
+  return switch (title) {
+    createScheduleTitle => l10n.confirmScheduleCreate,
+    createEventTitle => l10n.confirmEventCreate,
+    updateEventTitle => l10n.confirmEventUpdate,
+    deleteEventTitle => l10n.confirmEventDelete,
+    reviewEventTitle => l10n.confirmEventReview,
+    replaceGoalTitle => l10n.confirmGoalReplace,
+    clearGoalTitle => l10n.confirmGoalClear,
+    clearTodosTitle => l10n.confirmTodosClear,
+    takeOverBrowserTitle => l10n.confirmBrowserTakeOver,
+    _ => null,
+  };
+}
+
+/// A confirmation button's label for display. Only the confirmations with
+/// fixed words are translated: under any other title the label is the asker's.
+String buttonLabel(AppLocalizations l10n, String title, String label) {
+  if (_confirmationTitle(l10n, title) == null) return label;
+  return switch (label) {
+    approveButtonLabel => l10n.memoryApprove,
+    rejectButtonLabel => l10n.memoryReject,
+    deleteButtonLabel => l10n.delete,
+    saveButtonLabel => l10n.save,
+    scheduleButtonLabel => l10n.confirmScheduleButton,
+    keepButtonLabel => l10n.confirmKeepButton,
+    declineButtonLabel => l10n.confirmDeclineButton,
+    _ => label,
+  };
+}
 
 /// An option's label for display: the agent's "Other" in the app's words.
 String optionLabel(AppLocalizations l10n, InteractionOption option) =>
@@ -51,6 +97,25 @@ String questionMessage(AppLocalizations l10n, String title, String message) {
   if (title == antigravityNewSessionTitle &&
       message == antigravityNewSessionMessage) {
     return l10n.antigravityNewSessionMessage;
+  }
+  if (title == replaceGoalTitle) {
+    final replace = replaceGoalMessage.firstMatch(message);
+    if (replace != null) return l10n.confirmGoalReplaceMessage(replace[1]!);
+  }
+  if (title == clearGoalTitle && message == clearGoalMessage) {
+    return l10n.confirmGoalClearMessage;
+  }
+  if (title == clearTodosTitle && message == clearTodosMessage) {
+    return l10n.confirmTodosClearMessage;
+  }
+  // The agent's reason stays as written; the instruction after it is fixed.
+  if (title == takeOverBrowserTitle &&
+      message.endsWith(takeOverBrowserInstruction)) {
+    final reason = message.substring(
+      0,
+      message.length - takeOverBrowserInstruction.length,
+    );
+    return '$reason${l10n.confirmBrowserTakeOverMessage}';
   }
   if (title != autoModeApprovalTitle && title != readOnlyApprovalTitle) {
     return message;

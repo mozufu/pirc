@@ -2072,6 +2072,138 @@ abstract class AppLocalizations {
   /// **'Command'**
   String get approvalLabelCommand;
 
+  /// No description provided for @confirmMemoryAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add USER memory?'**
+  String get confirmMemoryAdd;
+
+  /// No description provided for @confirmMemoryReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace USER memory?'**
+  String get confirmMemoryReplace;
+
+  /// No description provided for @confirmMemoryRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove USER memory?'**
+  String get confirmMemoryRemove;
+
+  /// No description provided for @confirmMemoryChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change USER memory?'**
+  String get confirmMemoryChange;
+
+  /// No description provided for @confirmScheduleCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule this task?'**
+  String get confirmScheduleCreate;
+
+  /// No description provided for @confirmScheduleChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the schedule “{title}”?'**
+  String confirmScheduleChange(String title);
+
+  /// No description provided for @confirmScheduleDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete the schedule “{title}”?'**
+  String confirmScheduleDelete(String title);
+
+  /// No description provided for @confirmScheduleButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule'**
+  String get confirmScheduleButton;
+
+  /// No description provided for @confirmKeepButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep it'**
+  String get confirmKeepButton;
+
+  /// No description provided for @confirmDeclineButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t'**
+  String get confirmDeclineButton;
+
+  /// No description provided for @confirmEventCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create this event?'**
+  String get confirmEventCreate;
+
+  /// No description provided for @confirmEventUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Save these event changes?'**
+  String get confirmEventUpdate;
+
+  /// No description provided for @confirmEventDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this event?'**
+  String get confirmEventDelete;
+
+  /// No description provided for @confirmEventReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review this calendar change?'**
+  String get confirmEventReview;
+
+  /// No description provided for @confirmGoalReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace goal'**
+  String get confirmGoalReplace;
+
+  /// No description provided for @confirmGoalReplaceMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace the goal \"{goal}\"?'**
+  String confirmGoalReplaceMessage(String goal);
+
+  /// No description provided for @confirmGoalClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear goal'**
+  String get confirmGoalClear;
+
+  /// No description provided for @confirmGoalClearMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the session goal?'**
+  String get confirmGoalClearMessage;
+
+  /// No description provided for @confirmTodosClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear todos'**
+  String get confirmTodosClear;
+
+  /// No description provided for @confirmTodosClearMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all current todo items?'**
+  String get confirmTodosClearMessage;
+
+  /// No description provided for @confirmBrowserTakeOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Take over the browser'**
+  String get confirmBrowserTakeOver;
+
+  /// No description provided for @confirmBrowserTakeOverMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the Browser tab in the side panel and press \"Take over\". When finished, press \"Return control\" there, or confirm here.'**
+  String get confirmBrowserTakeOverMessage;
+
   /// No description provided for @questionInputPlaceholder.
   ///
   /// In en, this message translates to:
@@ -6139,6 +6271,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Waiting'**
   String get statusPending;
+
+  /// No description provided for @statusStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting…'**
+  String get statusStarting;
 
   /// No description provided for @statusInProgress.
   ///
