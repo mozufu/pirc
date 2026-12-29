@@ -12,13 +12,20 @@ use axum::extract::{Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use pirc_release_info::Timestamp;
 use pirc_update_plan::State as PlanState;
-use pirc_update_plan::socket::HostState;
+use pirc_update_plan::socket::{HostState, PlanView};
+use serde_json::json;
 
 use crate::app::{App, AppState};
 use crate::error::ApiError;
+use crate::push::{Category, PushMessage, text};
 
 const FILE: &str = "update-held-nodes.json";
+/// The last rolled back plan the users were told about.
+const TOLD: &str = "update-told-rollback";
+/// An older rollback is no news.
+const NEWS_SECONDS: i64 = 24 * 3600;
 
 /// The one write the owner can still make: ending the update.
 const CANCEL: &str = "/api/updates/plan/cancel";
@@ -110,6 +117,42 @@ pub fn apply_hosts(app: &App, hosts: &[HostState]) -> Result<(), String> {
         .and_then(|()| std::fs::rename(&next, &path))
         .map_err(|error| format!("cannot keep the held hosts: {error}"))?;
     Ok(())
+}
+
+/// The version a rollback the users have not heard of was to, once.
+pub fn rolled_back_news(app: &App, last: Option<&PlanView>, now: i64) -> Option<String> {
+    let last = last.filter(|plan| plan.state == PlanState::RolledBack)?;
+    let at = Timestamp::parse(&last.updated_at).ok()?;
+    if now - at.unix() > NEWS_SECONDS {
+        return None;
+    }
+    let id = last.plan.get("id")?.as_str()?;
+    let path = app.config.state_dir.join(TOLD);
+    if std::fs::read_to_string(&path).is_ok_and(|told| told == id) {
+        return None;
+    }
+    // Recorded first: a notification sent twice is worse than one lost.
+    std::fs::write(&path, id).ok()?;
+    Some(last.plan.get("toVersion")?.as_str()?.to_owned())
+}
+
+/// Tells each user that an update was undone.
+pub fn notify_rollback(app: &App, version: &str) {
+    for user in &app.config.auth.allowed_users {
+        crate::push::notify(
+            app,
+            user,
+            PushMessage {
+                title: text::UPDATE_UNDONE_TITLE.into(),
+                body: text::UPDATE_UNDONE_BODY.into(),
+                tag: format!("update-undone-{version}"),
+                target: json!({}),
+                category: Some(Category::NeedsYou),
+                interaction: None,
+                text: None,
+            },
+        );
+    }
 }
 
 /// Refuses a change while the Gateway takes none: `409 update_draining`,

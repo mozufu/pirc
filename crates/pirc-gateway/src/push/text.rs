@@ -76,5 +76,8 @@ pub const NOTICED_BODY: &str = "Open it to read what it noticed.";
 pub const SCHEDULE_MISSED_BODY: &str = "Allow it to run it now, or dismiss it.";
 pub const SCHEDULE_WAITING_BODY: &str = "The scheduled run needs your answer to go on.";
 pub const SCHEDULE_RESULT_BODY: &str = "Scheduled run: open it to read the result.";
+pub const UPDATE_UNDONE_TITLE: &str = "An update was undone";
+pub const UPDATE_UNDONE_BODY: &str =
+    "pirc runs the version it had before. Open About and updates for details.";
 pub const TEST_TITLE: &str = "pirc notifications work";
 pub const TEST_BODY: &str = "Scheduled runs and anything waiting for you will show up here.";

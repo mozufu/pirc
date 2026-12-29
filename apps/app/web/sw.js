@@ -303,6 +303,9 @@ const ZH_FIXED = {
   'Allow it to run it now, or dismiss it.': '現在執行，或略過這次。',
   'The scheduled run needs your answer to go on.': '這次排程執行需要你的回答才能繼續。',
   'Scheduled run: open it to read the result.': '排程執行：開啟查看結果。',
+  'An update was undone': '更新已復原',
+  'pirc runs the version it had before. Open About and updates for details.':
+    'pirc 目前執行更新前的版本。詳情請看「關於與更新」。',
   'pirc notifications work': 'pirc 通知正常運作',
   'Scheduled runs and anything waiting for you will show up here.':
     '排程執行和等你處理的事都會顯示在這裡。',

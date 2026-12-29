@@ -100,6 +100,8 @@
     <string name="push_schedule_missed_body">現在執行，或略過這次。</string>
     <string name="push_schedule_waiting_body">這次排程執行需要你的回答才能繼續。</string>
     <string name="push_schedule_result_body">排程執行：開啟查看結果。</string>
+    <string name="push_update_undone_title">更新已復原</string>
+    <string name="push_update_undone_body">pirc 目前執行更新前的版本。詳情請看「關於與更新」。</string>
     <string name="push_calendar_title">事件提醒：%1$s</string>
     <string name="push_calendar_now_body">這個事件正在進行（%1$s %2$s）。</string>
     <string name="push_calendar_starts_body">這個事件將於 %1$s 開始（%2$s）。</string>

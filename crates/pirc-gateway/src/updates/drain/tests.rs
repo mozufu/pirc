@@ -667,3 +667,21 @@ async fn a_missing_host_keeps_the_update_from_starting() {
     }
     assert!(f.reports().contains(&"drained".to_owned()));
 }
+
+#[tokio::test]
+async fn a_rollback_is_told_once() {
+    let (app, _dir) = app_with_models(json!({}));
+    let now = crate::util::now_ms() / 1000;
+    let mut last = view(&plan(Consent::BoundGrant), PlanState::RolledBack);
+    last.updated_at = pirc_release_info::Timestamp::from_unix(now).to_rfc3339();
+    let told = |last: &PlanView| holding::rolled_back_news(&app, Some(last), now);
+    assert_eq!(told(&last).as_deref(), Some("0.11.1"));
+    assert_eq!(told(&last), None);
+    let mut done = last.clone();
+    done.state = PlanState::Done;
+    assert_eq!(told(&done), None);
+    assert_eq!(
+        holding::rolled_back_news(&app, Some(&last), now + 90_000),
+        None
+    );
+}

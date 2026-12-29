@@ -320,14 +320,17 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
             // A release that cannot upgrade this database is listed with
             // that, not offered.
             let upgradable = |tag: &str| {
-                facts.iter().find(|facts| facts.tag == tag).is_none_or(|facts| {
-                    facts
-                        .file
-                        .gateway_schema
-                        .from
-                        .iter()
-                        .any(|from| i64::from(*from) == crate::db::SCHEMA_VERSION)
-                })
+                facts
+                    .iter()
+                    .find(|facts| facts.tag == tag)
+                    .is_none_or(|facts| {
+                        facts
+                            .file
+                            .gateway_schema
+                            .from
+                            .iter()
+                            .any(|from| i64::from(*from) == crate::db::SCHEMA_VERSION)
+                    })
             };
             let (offered, stuck): (Vec<_>, Vec<_>) = offers
                 .versions

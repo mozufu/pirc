@@ -364,6 +364,11 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
             return fence.is_some();
         }
     };
+    if let Some(version) =
+        holding::rolled_back_news(app, status.last.as_ref(), crate::util::now_ms() / 1000)
+    {
+        holding::notify_rollback(app, &version);
+    }
     // Before the fence may lift: a held host stays held without it.
     if let Err(failed) = holding::apply_hosts(app, &status.hosts) {
         *problem = Some(failed);

@@ -86,6 +86,9 @@ object KnownText {
         "Allow it to run it now, or dismiss it." to R.string.push_schedule_missed_body,
         "The scheduled run needs your answer to go on." to R.string.push_schedule_waiting_body,
         "Scheduled run: open it to read the result." to R.string.push_schedule_result_body,
+        "An update was undone" to R.string.push_update_undone_title,
+        "pirc runs the version it had before. Open About and updates for details." to
+            R.string.push_update_undone_body,
         "pirc notifications work" to R.string.push_test_title,
         "Scheduled runs and anything waiting for you will show up here." to R.string.push_test_body,
     )
