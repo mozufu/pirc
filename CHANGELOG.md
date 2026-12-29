@@ -118,6 +118,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Upgrade notes
 
 - Back up first. The Gateway steps its database from schema 1136 to 1141 at its first start, and an older Gateway refuses the result: to go back, restore the backup. The node's database, the node protocol (22) and the API version (2) are those of 0.11.0-dev.2. State of a 0.11.0 pre-release is not carried to 0.11.0 itself.
+- The step to schema 1137 replaces each pot's old colour or picture with a default creature and releases the old pot pictures. Save pictures you want to use again before upgrading. Group, thread and user avatars keep their appearance.
+- On Linux, upgrade a `0.11.0-dev.2` native **system-mode** installation [by hand](docs/deploy/upgrades.md#native-installs-the-updater). The new backup job runs as the service account and needs a new unit and polkit rule.
 - Update the Gateway, the chat node and every coding node. An older node stays connected, but what this version adds for conversations needs the node's update too.
 - `PIRC_WORKSPACES`: a folder listed twice, or an `id` already registered for another folder, now stops the node from starting. So does an invalid `cost` in `models.json` for the Gateway. Check both before you update.
 - Restore archived workspaces before you go back to an older node: it does not read the archive list and registers them again.

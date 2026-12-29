@@ -314,7 +314,7 @@ A node gives its agents Chromium through its native CDP pipe driver. Each Chromi
 
 A new profile is empty: the node copies no cookies, passwords or keychain entries into it. It holds logins only when someone signs in inside it, for example during a `browser_handoff`. Earlier versions gave all pots one shared profile, `pots/` under the profiles directory. The node no longer uses it, and does not delete it, because it can still hold logins. If you do not need them, stop the node and delete it.
 
-The web and Android side panels show a live screencast, let you take over, and record videos to `<workspace>/.pirc/recordings/`.
+In a built-in agent's work conversation, [Panels → Browser](../guides/browser.md) shows a live screencast, lets you take over, and records videos to `<workspace>/.pirc/recordings/`. The Compose node image sets `PIRC_BROWSER_EXECUTABLE=/usr/lib/chromium/chromium` and omits ffmpeg, so it cannot record.
 
 ### Where Chromium runs, per platform
 

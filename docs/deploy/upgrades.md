@@ -66,6 +66,18 @@ before the last update, are kept.
   Snapshots are therefore as safe as the state itself: a process running as `pirc`
   could change them, as it can change its state.
 
+**From 0.11.0-dev.2 in system mode.** Make this upgrade by hand. The old
+updater expects group access to state; changing the unit's `UMask` does
+not give it access to private files. With no plan in progress, stop the
+updater and services, and [back up](backup-and-recovery.md#taking-a-backup)
+each state directory as its owner. Unpack the verified release beside the
+old one. Point **both** `current` and `updater` at the new release:
+`install` preserves an existing updater link. As root, repeat the service
+registrations below with the new binary and `--mode system`, keeping the
+original names and state paths. Check the new state unit and polkit rule,
+reload systemd, start the updater as directed by `install`, then start the
+Gateway and nodes. Check their versions in About and updates.
+
 **Register each service once.** Same-user mode, as that user:
 
 ```sh
@@ -123,23 +135,35 @@ Gateway through the node's owner-only participant socket
 (`<state>/participant.sock`, [Node](node.md#state)), so no port is opened. A node
 whose host updater is not running when a plan starts does not hold the plan back unless
 the release changes the node protocol or a node's database: it is updated when its
-updater returns, for 14 days after the update was committed on the Gateway host; after
-that the next plan you approve
-takes it along, and until then `GET /api/updates` lists it with `manualUpdate: true`
-and the App shows it with the release link. A node without a participant (a host with
+updater returns. The catch-up window ends **14 days after commit on the
+Gateway host**, not after approval or the node's last contact. The participant
+receives that deadline as `until`. After it the step is `lapsed`: update the
+host by hand or include it in the next approved plan. A node without a participant (a host with
 no updater, or before 0.11.0) still blocks a release that changes the node protocol or a
 node's database: update it by hand together with the Gateway (next section). Same-user
 mode only for now: a node host in system mode is updated by hand.
 
-**During a plan.** From the backup to the end of a plan the Gateway takes no changes
-(it answers `409 update_draining`; reading works and the plan can be cancelled until
-the services are switched). The App keeps a refused message in the composer and
-sends it once when the update is over, unless you edit it or cancel. A plan does not start while a node host it needs is not
+**During a plan.** Starting at `draining`, the Gateway refuses new runs
+(`409 update_draining`). Reading and Stop still work. You can cancel before
+the swap starts, including during backup. The app holds a refused reply in
+the composer for one retry after the update unless you edit or cancel it.
+Send the first message of a new work again yourself. A plan does not start while a node host it needs is not
 connected. After a rollback, a node host that has not confirmed it went back takes no
 work until it does; the updates page names each host and its state.
 Before the download, the backup and a restore the updater checks for room on the disk
 and says how much is missing. A restore that ran out of space is tried again every
 five minutes.
+
+**If the drain stays.** Check the updater's status and logs on the Gateway
+host. Restore the updater service and check that the Gateway can reach its
+configured control socket. A Gateway restart keeps the fence while the
+updater is unreachable or its plan cannot be read. Cancel a plan still
+draining if necessary. Once the swap starts, let the updater finish or
+roll back; resolve a reported recovery problem first. The Gateway lifts
+the fence when it sees the plan has ended. Only if the updater has been
+retired and you have verified that no update or restore is in progress,
+remove `PIRC_UPDATER_SOCKET` from the Gateway configuration and restart the
+Gateway to clear a leftover fence. Do not edit the database.
 
 **The updater itself.** A plan never replaces the updater. Once a plan is done, a
 same-user updater starts a job outside its own service (a transient systemd unit, or
