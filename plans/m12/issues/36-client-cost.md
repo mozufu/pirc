@@ -1,6 +1,6 @@
 # 36 Drawing and typing cost no more than they must
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -88,3 +88,34 @@ the square of its length.
 **Want.** A counter is kept.
 
 **Done when.** A test with three files in one second.
+
+## Comments
+
+Measured with widget and unit tests that count work, before and after.
+
+1. Done. Five rebuilds of an unchanged message drew its images six times, now
+   once. A rebuild repainted a diagram five times over five frames, now never.
+   Seven diagram kinds left text painters alive, now none. A finished message
+   was already parsed once; the streaming tail is still parsed for its cursor
+   and its spacing as well as for drawing.
+2. Done. A rebuild of code with tabs made six text layouts, now none; twenty
+   tabs made 72, now as many as one.
+3. Done. Forty deltas within a frame changed the timeline forty times, now once.
+   A closed search reads no message. A message list is still copied for each
+   frame that changes it.
+4. Done. Fifty typed characters wrote the draft fifty times, now once. Ten
+   caret moves laid the draft out ten times, now never.
+5. Done. A saved JSON answer is no longer decoded and encoded again on the way
+   in or out; entries over 256 KB are decoded in another isolate, except on the
+   Web. A read writes nothing: times of use go out with the next write, so uses
+   in a run that writes nothing afterwards are not kept. The app was rebuilt on
+   each change of the hint socket's state, now it is not.
+6. Done. Each block tag is registered with the package once.
+7. Done. Finding the settled part of a stream with an unclosed tag took 1.1 s,
+   4 s and 33 s at 12, 24 and 48 KB on the development machine; it takes under
+   0.3 s at 48 KB, and 0.5 s with a few thousand unclosed tags. A 12 KB word
+   took 3 s to parse, now a few milliseconds.
+8. Done. Each use takes the next free second.
+
+Owner checks, on a real device: type in a draft, switch to another app at once,
+stop pirc, and find the draft whole on the next start.
