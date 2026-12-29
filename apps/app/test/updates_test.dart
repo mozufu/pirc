@@ -859,9 +859,8 @@ void main() {
       semantics.dispose();
     });
 
-    // An index with an advisory of no kind is not read at all (P43, as the
-    // Gateway's parser), so nothing of it is listed.
-    appTest('without a kind, nothing is listed or labelled', (tester) async {
+    // Shown as a general notice (P43): one advisory never hides the index.
+    appTest('without a kind, it is listed and not labelled', (tester) async {
       await pumpApp(
         tester,
         gateway: _gateway(
@@ -870,7 +869,7 @@ void main() {
         location: '/settings/about',
         overrides: [_clock],
       );
-      expect(find.byKey(const ValueKey('advisory-PIRC-1')), findsNothing);
+      expect(find.byKey(const ValueKey('advisory-PIRC-1')), findsOneWidget);
       expect(find.byType(LogTag), findsNothing);
     });
 

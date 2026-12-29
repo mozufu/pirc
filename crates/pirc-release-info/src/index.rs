@@ -443,7 +443,9 @@ fn parse_advisory(
     let path = format!("advisories[{position}]");
     let mut fields = Fields::new(item, &path)?;
     let id = fields.string("id")?.to_string();
-    let kind = match fields.string("kind")? {
+    // One without a kind, or with one unknown here, is a general notice: it
+    // must not keep the rest of the index from being read.
+    let kind = match fields.optional_string("kind")?.unwrap_or_default() {
         "security" => AdvisoryKind::Security,
         "bug" => AdvisoryKind::Bug,
         "performance" => AdvisoryKind::Performance,

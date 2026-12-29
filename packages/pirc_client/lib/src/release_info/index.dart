@@ -396,7 +396,9 @@ ParsedReleaseIndex parseReleaseIndex(String text) {
   final fields = _Fields(item, path);
   var unknown = false;
   final id = fields.string('id');
-  final kind = switch (fields.string('kind')) {
+  // One without a kind, or with one unknown here, is a general notice: it
+  // must not keep the rest of the index from being read.
+  final kind = switch (fields.optionalString('kind')) {
     'security' => AdvisoryKind.security,
     'bug' => AdvisoryKind.bug,
     'performance' => AdvisoryKind.performance,
