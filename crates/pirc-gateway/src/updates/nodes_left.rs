@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pirc_release_info::parse_release_file;
+use pirc_release_info::{Version, parse_release_file};
 
 use crate::app::App;
 use crate::db::Store;
@@ -70,23 +70,67 @@ fn target(app: &App, version: &str) -> ApiResult<Option<Target>> {
     }))
 }
 
-/// Refuses an update to `version` that would leave a registered node
-/// behind (`422 update_refused`, naming them).
-pub fn check(app: &App, version: &str) -> ApiResult<()> {
+/// The registered nodes an update would leave behind.
+pub struct Missing {
+    pub nodes: Vec<String>,
+    /// Those of them on the Gateway's own host, which no participant can
+    /// reach there.
+    hosted: Vec<String>,
+}
+
+/// The registered nodes without what an update to `version` needs: a
+/// participant that is present and whose node runs a release that can take
+/// part (none newer than `from`, when the plan is known).
+pub fn missing(app: &App, version: &str, from: Option<&str>) -> ApiResult<Missing> {
+    let none = Missing {
+        nodes: Vec::new(),
+        hosted: Vec::new(),
+    };
     let covered = app.db.lock().assistant_node()?;
     let registered: Vec<&str> = app.config.node_tokens.keys().map(String::as_str).collect();
     // Nothing else is registered: nothing to look up.
     if registered.iter().all(|id| Some(*id) == covered.as_deref()) {
-        return Ok(());
+        return Ok(none);
     }
-    let schemas: HashMap<String, i64> = app
-        .nodes
-        .list()
-        .into_iter()
-        .filter_map(|node| Some((node.id, node.host?.schema)))
+    let connected = app.nodes.list();
+    let schemas: HashMap<String, i64> = connected
+        .iter()
+        .filter_map(|node| Some((node.id.clone(), node.host.as_ref()?.schema)))
         .collect();
-    let present = app.nodes.participants_present(crate::util::now_ms());
-    let left = left_behind(
+    // The chat node runs on the Gateway's host; a coding node on the same
+    // machine is restarted by a native updater that has it registered.
+    let machine_of = |id: &str| {
+        connected
+            .iter()
+            .find(|node| node.id == id)
+            .and_then(|node| node.host.as_ref()?.machine.as_deref())
+    };
+    let here = covered.as_deref().and_then(machine_of);
+    let hosted: Vec<String> = registered
+        .iter()
+        .filter(|id| Some(**id) != covered.as_deref())
+        .filter(|id| here.is_some() && machine_of(id) == here)
+        .map(|id| (*id).to_owned())
+        .collect();
+    let held = app.nodes.held();
+    let parse = |text: &str| Version::parse(text).ok();
+    let cannot_take_part = |id: &str| {
+        let installed = connected
+            .iter()
+            .find(|node| node.id == id)
+            .and_then(|node| parse(&node.host.as_ref()?.version));
+        matches!(
+            (installed, from.and_then(parse), parse(version)),
+            (Some(installed), Some(from), Some(to)) if installed > from && installed < to
+        )
+    };
+    let mut present = app.nodes.participants_present(crate::util::now_ms());
+    present.retain(|id| !held.contains(id) && !cannot_take_part(id));
+    // With several nodes here it cannot be told which one is registered.
+    if super::holding::seen(app).restarts_node && hosted.len() == 1 {
+        present.extend(hosted.clone());
+    }
+    let nodes = left_behind(
         &registered,
         covered.as_deref(),
         &present,
@@ -94,20 +138,49 @@ pub fn check(app: &App, version: &str) -> ApiResult<()> {
         target(app, version)?,
         pirc_protocol::NODE_PROTOCOL_VERSION,
     );
-    if left.is_empty() {
+    Ok(Missing { nodes, hosted })
+}
+
+/// Refuses an update to `version` that would leave a registered node
+/// behind (`422 update_refused`, naming them).
+pub fn check(app: &App, version: &str) -> ApiResult<()> {
+    let missing = missing(app, version, None)?;
+    if missing.nodes.is_empty() {
         return Ok(());
     }
+    let root = super::holding::seen(app).root;
     Err(ApiError::new(
         422,
         "update_refused",
-        format!(
-            "This update changes how nodes connect or store their data, and these nodes have \
-             no updater running on their host that is connected now to update them with the \
-             Gateway: {}. Start their updaters (docs/deploy/upgrades.md), update them by hand \
-             together with the Gateway, or remove them from PIRC_NODE_TOKENS.",
-            left.join(", ")
-        ),
+        refusal(&missing, root.as_deref()),
     ))
+}
+
+fn refusal(missing: &Missing, root: Option<&str>) -> String {
+    let mut text = format!(
+        "This update changes how nodes connect or store their data, and these nodes have \
+         no updater running on their host that is connected now to update them with the \
+         Gateway: {}. Start their updaters (docs/deploy/upgrades.md), update them by hand \
+         together with the Gateway, or remove them from PIRC_NODE_TOKENS.",
+        missing.nodes.join(", ")
+    );
+    let here: Vec<&str> = missing
+        .hosted
+        .iter()
+        .filter(|id| missing.nodes.contains(id))
+        .map(String::as_str)
+        .collect();
+    if let Some(root) = root
+        && !here.is_empty()
+    {
+        text.push_str(&format!(
+            " {} runs on the Gateway's own computer: have the updater there restart it by \
+             registering it, `{root}/current/bin/pirc-updater install --mode user --root {root} \
+             --service node --name <the node's unit or label> --state <its PIRC_STATE_DIR>`.",
+            here.join(", ")
+        ));
+    }
+    text
 }
 
 #[cfg(test)]
@@ -221,5 +294,24 @@ mod tests {
             left_behind(&registered, Some("chat"), &gpu, &connected, None, PROTOCOL),
             ["laptop"]
         );
+    }
+
+    /// A node on the Gateway's own computer gets the command that works
+    /// there.
+    #[test]
+    fn a_node_on_the_gateways_host_is_told_how_to_register() {
+        let missing = Missing {
+            nodes: vec!["desk".to_owned()],
+            hosted: vec!["desk".to_owned()],
+        };
+        let text = refusal(&missing, Some("/opt/pirc"));
+        assert!(
+            text.contains(
+                "/opt/pirc/current/bin/pirc-updater install --mode user --root /opt/pirc \
+                 --service node"
+            ),
+            "{text}"
+        );
+        assert!(!refusal(&missing, None).contains("pirc-updater install"));
     }
 }

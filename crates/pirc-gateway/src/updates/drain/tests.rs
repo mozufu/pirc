@@ -115,6 +115,8 @@ impl Fixture {
 
 async fn fixture(listening: bool) -> Fixture {
     let (app, dir) = app_with_models(json!({}));
+    // The registered node is the chat node, which the updater updates.
+    assert!(crate::db::Store::claim_assistant_node(&*app.db.lock(), "node").unwrap());
     // A short path: a socket's must fit in about 100 bytes.
     let short = PathBuf::from("/tmp").join(format!("pd{}", &sha256_hex(random_bytes::<8>())[..10]));
     std::fs::create_dir_all(&short).unwrap();
@@ -142,6 +144,7 @@ async fn fixture(listening: bool) -> Fixture {
                             version: "0.11.0".to_owned(),
                             active: fake.active.clone(),
                             last: None,
+                            ..Status::default()
                         }),
                         _ => Response::plan(fake.active.clone().unwrap()),
                     }
@@ -486,4 +489,181 @@ async fn past_the_limit_runs_are_asked_to_stop_at_their_next_tool_boundary() {
     poll(&other.app, &mut watch).await;
     poll(&other.app, &mut watch).await;
     assert!(requests.lock().unwrap().is_empty());
+}
+
+/// From the backup to the end of a plan the Gateway takes no writes, the
+/// cancel aside, and nothing is accepted in a phase that a rollback undoes.
+#[tokio::test]
+async fn nothing_is_written_between_the_backup_and_the_end() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    let write = || async {
+        crate::test_support::call(
+            &f.app,
+            "PATCH",
+            "/api/updates/settings",
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 1, "checkForUpdates": false })),
+        )
+        .await
+    };
+    use PlanState::*;
+    for (state, refused) in [
+        (Draining, false),
+        (BackingUp, true),
+        (Swapping, true),
+        (Restarting, true),
+        (Migrating, true),
+        (AllHealthy, true),
+        (RollingBack, true),
+        (RecoveryRequired, true),
+        (Committed, false),
+        (Resuming, false),
+    ] {
+        f.set(Consent::BoundGrant, Some(state));
+        poll(&f.app, &mut watch).await;
+        assert_eq!(holding::sealed(&f.app), refused, "{state:?}");
+        let (status, body) = write().await;
+        assert_eq!(
+            body["error"]["code"] == "update_draining",
+            refused,
+            "{state:?}: {status} {body}"
+        );
+    }
+    f.set(Consent::BoundGrant, Some(BackingUp));
+    poll(&f.app, &mut watch).await;
+    // Reading goes on, and the owner can still end the update.
+    let get = |path: &'static str| {
+        let app = f.app.clone();
+        async move { crate::test_support::call(&app, "GET", path, Some("alice"), None, None).await }
+    };
+    assert_eq!(get("/api/updates").await.0, 200);
+    let (_, cancel) = crate::test_support::call(
+        &f.app,
+        "POST",
+        "/api/updates/plan/cancel",
+        Some("alice"),
+        None,
+        Some(json!({ "planId": plan(Consent::BoundGrant).id })),
+    )
+    .await;
+    assert_ne!(cancel["error"]["code"], "update_draining", "{cancel}");
+    f.set(Consent::BoundGrant, None);
+    poll(&f.app, &mut watch).await;
+    assert!(!holding::sealed(&f.app));
+}
+
+/// The backup is taken as soon as the updater hears `drained`: the writes are
+/// closed before it is told.
+#[tokio::test]
+async fn the_writes_are_closed_before_drained_is_reported() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    f.set(Consent::BoundGrant, Some(PlanState::Draining));
+    for _ in 0..=IDLE_POLLS {
+        poll(&f.app, &mut watch).await;
+    }
+    assert!(f.reports().contains(&"drained".to_owned()));
+    assert!(holding::sealed(&f.app));
+}
+
+/// A host that has not confirmed a rollback gets no work, over a restart of
+/// the Gateway too; the others do, and it does again once it confirms.
+#[tokio::test]
+async fn a_held_host_takes_no_work() {
+    let (app, _dir) = app_with_models(json!({}));
+    let node = |id: &str| crate::nodes::ConnectedNode {
+        updater: None,
+        host: None,
+        id: id.into(),
+        role: pirc_protocol::NodeRole::Node,
+        modes: vec![],
+        workspaces: vec![],
+        connected_at: now_ms(),
+        last_seen_at: now_ms(),
+        added: Default::default(),
+    };
+    let answer = |_| {
+        Ok(pirc_protocol::NodeHttpResponse {
+            status: 200,
+            body: None,
+        })
+    };
+    app.nodes.set_test_node(node("gpu"), answer);
+    app.nodes.set_test_node(node("desk"), answer);
+    let request = |method| NodeHttpRequest {
+        method,
+        url: "/api/sessions".to_owned(),
+        user: "alice".to_owned(),
+        payload: None,
+        body_base64: None,
+        content_type: None,
+    };
+    let held = |held| pirc_update_plan::socket::HostState {
+        node: "gpu".to_owned(),
+        state: "restoring".to_owned(),
+        held,
+        error: None,
+    };
+    holding::apply_hosts(&app, &[held(true)]).unwrap();
+    let refused = app
+        .nodes
+        .request("gpu", request(HttpMethod::Post))
+        .await
+        .unwrap_err();
+    assert_eq!((refused.status, refused.code), (503, "node_offline"));
+    assert!(
+        app.nodes
+            .request("gpu", request(HttpMethod::Get))
+            .await
+            .is_ok()
+    );
+    assert!(
+        app.nodes
+            .request("desk", request(HttpMethod::Post))
+            .await
+            .is_ok()
+    );
+    app.nodes.set_held(Default::default());
+    holding::restore(&app);
+    assert!(
+        app.nodes
+            .request("gpu", request(HttpMethod::Post))
+            .await
+            .is_err()
+    );
+    holding::apply_hosts(&app, &[held(false)]).unwrap();
+    assert!(
+        app.nodes
+            .request("gpu", request(HttpMethod::Post))
+            .await
+            .is_ok()
+    );
+}
+
+/// A needed host that went away after the approval keeps the plan from
+/// starting; the drain says which it waits for.
+#[tokio::test]
+async fn a_missing_host_keeps_the_update_from_starting() {
+    let f = fixture(true).await;
+    // No chat node is named: the registered node has no updater present.
+    f.app
+        .db
+        .lock()
+        .execute("DELETE FROM assistant_node WHERE singleton = 1", [])
+        .unwrap();
+    f.set(Consent::BoundGrant, Some(PlanState::Draining));
+    let mut watch = settled();
+    for _ in 0..=IDLE_POLLS {
+        poll(&f.app, &mut watch).await;
+    }
+    assert!(f.reports().is_empty());
+    assert_eq!(holding::seen(&f.app).waiting_for, ["node"]);
+    assert!(!holding::sealed(&f.app));
+    f.app.nodes.participant_seen("node", now_ms());
+    for _ in 0..=IDLE_POLLS {
+        poll(&f.app, &mut watch).await;
+    }
+    assert!(f.reports().contains(&"drained".to_owned()));
 }

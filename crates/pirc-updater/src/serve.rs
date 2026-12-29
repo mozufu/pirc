@@ -515,6 +515,7 @@ impl Server {
         {
             status.restarts = registration.roles();
             status.unsaved = registration.unsaved();
+            status.root = Some(registration.root.display().to_string());
         }
         status
     }
@@ -1009,6 +1010,7 @@ pub fn status(journal: &Journal) -> Result<Status, Failure> {
         restarts: Vec::new(),
         unsaved: Vec::new(),
         accepts: Vec::new(),
+        root: None,
     })
 }
 

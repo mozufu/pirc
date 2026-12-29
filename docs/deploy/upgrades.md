@@ -131,6 +131,12 @@ no updater, or before 0.11.0) still blocks a release that changes the node proto
 node's database: update it by hand together with the Gateway (next section). Same-user
 mode only for now: a node host in system mode is updated by hand.
 
+**During a plan.** From the backup to the end of a plan the Gateway takes no changes
+(it answers `409 update_draining`; reading works and the plan can be cancelled until
+the services are switched). A plan does not start while a node host it needs is not
+connected. After a rollback, a node host that has not confirmed it went back takes no
+work until it does; the updates page names each host and its state.
+
 **The updater itself.** A plan never replaces the updater. Once a plan is done, a
 same-user updater starts a job outside its own service (a transient systemd unit, or
 a process its LaunchAgent leaves running) from the new release's binary. The job

@@ -76,6 +76,7 @@ impl Fake {
                     version: "0.11.0".to_owned(),
                     active: self.active.clone().map(|view| self.dress(view)),
                     last: self.last.clone(),
+                    ..Status::default()
                 });
             }
             Op::Prepare { .. } => {
@@ -98,7 +99,7 @@ impl Fake {
                 });
                 active.clone()
             }
-            Op::Idle { .. } | Op::Drained { .. } | Op::Relay { .. } => {
+            Op::Idle { .. } | Op::Drained { .. } | Op::Relay { .. } | Op::Activity { .. } => {
                 return Response::failure(Failure::new(Failure::CONFLICT, "not draining"));
             }
             Op::Cancel { .. } => {

@@ -39,6 +39,7 @@ use pirc_update_plan::socket::{Choice, Drain, Op, Overrun, Response};
 use pirc_update_plan::{Consent, Plan, State as PlanState};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::{holding, nodes_left};
 use crate::app::{App, AppState};
 use crate::error::{ApiError, ApiResult};
 use crate::util::now_ms;
@@ -134,6 +135,7 @@ pub fn lift(app: &AppState, since: i64) -> ApiResult<()> {
     app.db
         .lock()
         .execute("DELETE FROM update_drain_fence", [])?;
+    holding::seal(app, false);
     crate::log::info_event("update_drain_lifted", "update drain fence lifted").emit();
     crate::schedules::release_held(app, since);
     crate::pots::release_held(app);
@@ -193,6 +195,20 @@ pub fn in_progress(app: &App) -> ApiResult<bool> {
         [recent],
         |row| row.get(0),
     )?)
+}
+
+/// The nodes with a run in progress.
+fn busy_nodes(app: &App) -> Vec<String> {
+    let mut busy: Vec<String> = app
+        .activity
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .filter(|(_, sessions)| sessions.values().any(|activity| running(activity.run)))
+        .map(|(node, _)| node.clone())
+        .collect();
+    busy.sort();
+    busy
 }
 
 /// What the watch remembers between polls.
@@ -274,6 +290,7 @@ pub fn wake(app: &App) {
 
 /// Starts polling the updater, when one is configured.
 pub fn start(app: &AppState) {
+    holding::restore(app);
     if super::plan::socket_path(app).is_none() {
         // No updater can end the plan: a fence left over is lifted. (The
         // database lock is let go before `lift` takes it again.)
@@ -294,6 +311,11 @@ pub fn start(app: &AppState) {
                 .emit(),
         }
         return;
+    }
+    // A Gateway started during an update takes no writes until the updater
+    // says where the plan is.
+    if !matches!(fence(&app.db.lock()), Ok(None)) {
+        holding::seal(app, true);
     }
     let weak: Weak<App> = std::sync::Arc::downgrade(app);
     let woken = app.slots.get_or_init(Wake::default);
@@ -342,6 +364,25 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
             return fence.is_some();
         }
     };
+    // Before the fence may lift: a held host stays held without it.
+    if let Err(failed) = holding::apply_hosts(app, &status.hosts) {
+        *problem = Some(failed);
+    }
+    holding::note(app, |seen| {
+        seen.restarts_node = status.restarts.iter().any(|role| role == "node");
+        seen.root = status.root.clone();
+    });
+    if status.accepts.iter().any(|request| request == "activity")
+        && let Err(refused) = super::plan::ask_quietly(
+            app,
+            Op::Activity {
+                busy: busy_nodes(app),
+            },
+        )
+        .await
+    {
+        *problem = Some(refused);
+    }
     let active = match status.active {
         None => None,
         Some(view) => match Plan::from_value(view.plan) {
@@ -356,6 +397,14 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
     // Only a plan approved through the Gateway drains it; a plan run by
     // hand never does.
     .filter(|(plan, ..)| plan.consent == Consent::BoundGrant);
+    // A plan run by hand is not waited out, and takes its backup while the
+    // services run.
+    holding::seal(
+        app,
+        active
+            .as_ref()
+            .is_some_and(|(_, state, ..)| holding::takes_no_writes(*state)),
+    );
     let fenced = match (&active, &fence) {
         (Some((plan, state, ..)), _) if fences(*state) => {
             if fence.as_ref().is_none_or(|(id, _)| *id != plan.id) {
@@ -397,6 +446,7 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
         }
     }
     let Some((plan, state, consent, drain)) = active else {
+        holding::note(app, |seen| seen.waiting_for.clear());
         watch.refused = None;
         return fenced;
     };
@@ -424,18 +474,45 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
     } else {
         None
     };
+    // The hosts the update needs are looked for again where it starts: they
+    // may have gone since the owner approved it.
+    let missing = match report {
+        Some(_) => match nodes_left::missing(app, &plan.to_version, Some(&plan.from_version)) {
+            Ok(missing) => missing.nodes,
+            Err(error) => {
+                *problem = Some(format!("the nodes cannot be checked: {}", error.message));
+                return true;
+            }
+        },
+        None => Vec::new(),
+    };
+    if holding::seen(app).waiting_for != missing {
+        holding::note(app, |seen| seen.waiting_for = missing.clone());
+        app.updates_changed();
+    }
+    let report = report.filter(|_| missing.is_empty());
     if let Some(report) = report
         && watch.idle_polls >= IDLE_POLLS
         && watch.started.elapsed() >= STARTUP_SETTLE
         && watch.may_report(&plan.id, state)
     {
         watch.reported = Some((plan.id.clone(), state, Instant::now()));
+        // The backup is taken as soon as the updater hears `drained`.
+        let drained = matches!(report, Op::Drained { .. });
+        if drained {
+            holding::seal(app, true);
+        }
         match super::plan::ask_quietly(app, report).await {
             Ok(_) => {
                 watch.refused = None;
                 app.updates_changed();
             }
-            Err(refused) => watch.refused = Some(refused),
+            Err(refused) => {
+                if drained {
+                    holding::seal(app, false);
+                }
+                watch.refused = Some(refused);
+            }
         }
     }
     if state == PlanState::Draining

@@ -418,6 +418,14 @@ async fn read(
         }
         Err(error) => return Err(error),
     };
+    super::holding::apply_hosts(&app, &status.hosts).map_err(|problem| {
+        crate::log::warn_event("update_drain_problem", problem).emit();
+        ApiError::internal()
+    })?;
+    super::holding::note(&app, |seen| {
+        seen.restarts_node = status.restarts.iter().any(|role| role == "node");
+        seen.root = status.root.clone();
+    });
     let active = checked(status.active)?;
     // An earlier plan this Gateway cannot read (a newer updater wrote it) is
     // not shown; it never holds up the active one.
@@ -428,6 +436,9 @@ async fn read(
         "active": active.as_ref().map(CheckedPlan::document),
         "last": last.as_ref().map(CheckedPlan::document),
         "draining": fenced,
+        "hosts": status.hosts,
+        "waitingFor": super::holding::seen(&app).waiting_for,
+        "notBackedUp": status.unsaved,
     })))
 }
 

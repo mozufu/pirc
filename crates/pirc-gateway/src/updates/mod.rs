@@ -7,6 +7,7 @@
 
 pub mod drain;
 mod fetch;
+pub mod holding;
 mod nodes_left;
 mod plan;
 pub mod relay;

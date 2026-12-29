@@ -586,6 +586,11 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::proposals::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
+        // Inside `authenticate`: only a known caller learns of an update.
+        .layer(middleware::from_fn_with_state(
+            app.clone(),
+            crate::updates::holding::refuse_writes,
+        ))
         .layer(middleware::from_fn_with_state(app.clone(), authenticate))
         .layer(middleware::from_fn(crate::management::response_headers))
         .layer(middleware::from_fn(crate::features::no_store))

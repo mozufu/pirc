@@ -7,7 +7,7 @@
 //! `onEvent`, ...) goes to the [`App`] methods in `node_events.rs`. The
 //! registry's lock is never held while they run.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use axum::extract::ws::WebSocket;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use pirc_protocol::{
-    AssistantDelta, AssistantMessage, InferenceRequest, Message, NODE_FRAME_MAX_BYTES,
+    AssistantDelta, AssistantMessage, HttpMethod, InferenceRequest, Message, NODE_FRAME_MAX_BYTES,
     NODE_PROTOCOL_VERSION, NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole,
     PROTOCOL_MISMATCH_CLOSE, RegisteredWorkspace, Registration, SNAPSHOT_CHUNK_BYTES,
     SNAPSHOT_CHUNK_FIELD, SNAPSHOT_CHUNK_MAX_BYTES, SNAPSHOT_CHUNK_MAX_PARTS,
@@ -413,6 +413,9 @@ struct State {
     /// participant (ms): the node has an updater on its host that takes part
     /// in plans (P48, P66).
     participants: HashMap<String, i64>,
+    /// Node hosts that have not confirmed an update's rollback: they take no
+    /// work ([`crate::updates::holding`]).
+    held: BTreeSet<String>,
     requests: HashMap<String, Pending>,
     streams: HashMap<String, Stream>,
     inferences: HashMap<(String, String), Running>,
@@ -625,6 +628,28 @@ impl NodeRegistry {
         })
     }
 
+    pub fn set_held(&self, held: BTreeSet<String>) {
+        self.lock().held = held;
+    }
+
+    pub fn held(&self) -> BTreeSet<String> {
+        self.lock().held.clone()
+    }
+
+    /// Refuses new work for a held node. Reading it is harmless.
+    fn refuse_held(&self, node_id: &str) -> ApiResult<()> {
+        if self.lock().held.contains(node_id) {
+            return Err(ApiError::new(
+                503,
+                "node_offline",
+                "This computer has not confirmed that the update was rolled back; it takes no \
+                 work until it does",
+            )
+            .unsent());
+        }
+        Ok(())
+    }
+
     /// The coordinator answered a message of `node_id`'s participant.
     pub(crate) fn participant_seen(&self, node_id: &str, at_ms: i64) {
         self.lock().participants.insert(node_id.to_owned(), at_ms);
@@ -819,6 +844,9 @@ impl NodeRegistry {
         data: NodeHttpRequest,
         chunked: bool,
     ) -> ApiResult<NodeHttpResponse> {
+        if data.method != HttpMethod::Get {
+            self.refuse_held(node_id)?;
+        }
         #[cfg(test)]
         {
             let test_request = {
@@ -967,6 +995,7 @@ impl NodeRegistry {
         browser: bool,
         handlers: Arc<dyn StreamHandlers>,
     ) -> ApiResult<RelayedStream> {
+        self.refuse_held(node_id)?;
         let stream_id = uuid();
         let link = {
             let mut state = self.lock();
