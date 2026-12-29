@@ -143,28 +143,27 @@ Done, each with its test:
 4. Filter chips and the search field's cancel button are measured again when a font loads;
    a chip strip can be dragged with a mouse.
 5. The page behind the app follows the theme (browser check, light and dark).
-7. Only the CanvasKit build the browser uses is stored (browser check).
-8. A keyboard that shrinks the browser's window no longer builds the messages again (widget
+6. Only the CanvasKit build the browser uses is stored (browser check).
+7. A keyboard that shrinks the browser's window no longer builds the messages again (widget
    test). `web-perf.mjs --target emulated`, one pass, on a busy machine: the longest task
    of the chat keyboard was 109 ms before and 122 ms after in Chinese, and of the Work
    keyboard 115 and 123 ms. The script shows no gain.
-9. The worker checks each file's hash and type, serves its own page while another build's
+8. The worker checks each file's hash and type, serves its own page while another build's
    is published, and a store written by another version is left to it. `sw.js` is published
    last (deployment guide).
-10. An open page offers a published build; when one tab takes it, the others reload.
-11. The Nix package includes the app's assets, and the build fails when a declared one is
+9. An open page offers a published build; when one tab takes it, the others reload.
+10. The Nix package includes the app's assets, and the build fails when a declared one is
     missing.
 
 Not met:
 
 - 6. Slices are now registered together, at most once a second. The "done when" is not
-  met: the performance script still shows tasks far over 50 ms while typing new characters
-  and while the language switches. Those fetch the engine's own fallback fonts, which the
-  app does not register and cannot batch. The interface's family choice does not limit
-  which fallback families the engine fetches. Whether to accept this, or to look for a way
-  to steer the engine, is open.
+     met: the performance script still shows tasks far over 50 ms while typing new characters
+     and while the language switches. Those fetch the engine's own fallback fonts, which the
+     app does not register and cannot batch. The interface's family choice does not limit
+     which fallback families the engine fetches. Whether to accept this, or to look for a way
+     to steer the engine, is open.
 
 Not checked in a browser (unit or widget tests only): Chinese text drawn after an offline
 reload, a reload during a deployment, an old tab beside a new version's store, and Reload
 changing a second tab. `nix build` and the desktop `web-perf.mjs` target were not run.
-
