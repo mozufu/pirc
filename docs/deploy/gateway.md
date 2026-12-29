@@ -102,6 +102,15 @@ read-only provisioned config, supply the modes directory and its files before
 startup. `pirc-gateway modes --print-defaults` prints the shipped files without
 starting the daemon.
 
+## Agent preferences
+
+`GET /api/agent-preferences` returns `questionLanguage` and
+`compactionPercent`. `PUT` changes either or both; omitted fields keep their
+values. The Gateway saves them in `$PIRC_STATE_DIR/agent-preferences.json`
+and includes non-default choices in the model catalog for new agent starts.
+See the [API reference](../development/gateway-and-node.md) for values and
+feature versions.
+
 ## Assistant, schedules and notifications
 
 | Variable                                          | Default              | Meaning                                                                                                                                                                                                                                                                                                                        |
@@ -165,12 +174,14 @@ Nodes are not covered: a node opens its own link to `PIRC_DAEMON_URL` directly, 
 
 ## Health check
 
-Every `/api/` route, `/api/health` included, needs the proxy identity or a device token. From the gateway host you can impersonate the proxy for a check:
+Both checks need an authenticated identity. From a trusted proxy address,
+use the configured host and identity. Health is exempt from the client version
+check; the node list requires the current API version in `X-Pirc-Client`:
 
 ```sh
 curl -s -H 'Host: pirc.example.ts.net' -H 'x-pirc-user: alice@example.com' http://127.0.0.1:8787/api/health
 # {"ok":true,"version":2,"nodes":1}
-curl -s -H 'Host: pirc.example.ts.net' -H 'x-pirc-user: alice@example.com' http://127.0.0.1:8787/api/nodes
+curl -s -H 'Host: pirc.example.ts.net' -H 'x-pirc-user: alice@example.com' -H 'X-Pirc-Client: probe/2' http://127.0.0.1:8787/api/nodes
 ```
 
 This works only because `127.0.0.1` is in `PIRC_TRUSTED_PROXIES` (add `-H "x-pirc-proxy-secret: $(cat <secret-file>)"`); it is the reason the gateway must not be reachable from anywhere else. Through the proxy, the same requests must return `401`/`403` when you add an `x-pirc-user` header yourself: the proxy must overwrite it.

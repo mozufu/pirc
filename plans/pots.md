@@ -151,7 +151,8 @@ the target. Both are checked when the request is made and again when the work st
 
 ## Threads and messaging
 
-- **Direct thread** (user↔pot): created with the pot. Bubbles with avatars.
+- **Direct thread** (user↔pot): created on first use, such as the first
+  `GET /api/pots/:id/thread` or a system notice. Bubbles with avatars.
 - **Groups**: members (user and pots), a host pot, name and avatar (defaults to the
   members'), optional project binding.
   - (P94 replaces the next rule with two modes, "Everyone reads" and "Only when
