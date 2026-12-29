@@ -3,6 +3,15 @@ use std::{process::Stdio, time::Duration};
 use tokio::io::AsyncWriteExt;
 #[tokio::test]
 async fn bridge_never_executes_a_command_when_node_dies_before_permission() {
+    // macOS checks a program when it first runs, one new program at a time:
+    // 0.7 s each, so a new build waits for every other one started with it.
+    // That is not part of the limit below.
+    let first = tokio::process::Command::new(env!("CARGO_BIN_EXE_pirc-node"))
+        .arg("--version")
+        .output()
+        .await
+        .unwrap();
+    assert!(first.status.success());
     let dir = tempfile::tempdir().unwrap();
     for data in [
         b"".as_slice(),
