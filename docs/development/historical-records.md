@@ -61,9 +61,11 @@ now names `b32b0554` as its source commit instead of the retired paths, so the
 historical input remains identifiable without implying that the old tree still
 exists.
 
-The parity fixtures in `packages/pirc_render/test/fixtures/parity/` likewise
-record `b32b0554` as their pre-cutover origin and keep generator names as
-basenames. Retrieve the original generators, for example:
+Of the 79 captures in `packages/pirc_render/test/fixtures/parity/`, nine
+remain. The renderer and document tests read six (canvas sizing, element
+scroll, layout, media, referrer and scrolling element). The Android
+script-runtime provenance also names the cookies, storage and stylesheets
+captures as browser oracles. Retrieve the original generators, for example:
 
 ```sh
 git show b32b0554:apps/android/tool/parity/capture_document_chart_chromium153.mjs
@@ -107,9 +109,11 @@ Removed with it, because they could only drive that client:
 - the `@pirc/web` Bun workspace, its dependencies in `bun.lock`, the `typecheck` and Web
   test steps of `bun run check`, and the `osv-scanner.toml` exceptions for its packages.
 
-The Dart tests use `fixtures/timeline/` and a subset of the original
-`fixtures/mobile-parity/` cases. The original collection also includes
-captures without a current test. References to `apps/web` record where the
+The Dart tests use `fixtures/timeline/` and 40 of the original 151
+`fixtures/mobile-parity/` cases, including both theme variants selected by
+the pie chart test. The Gateway calendar test reads `calendar.json`.
+`mermaid-important-cases.json` is the source named by the architecture
+oracle. Those 42 cases remain. References to `apps/web` record where the
 values came from, not paths that exist today.
 
 ## Upgrade notes before 0.11.0
