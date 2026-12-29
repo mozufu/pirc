@@ -537,7 +537,7 @@ List<String> thinkingLevelsOf(ModelInfo? model) => thinkingLevelsFor(model);
 int? potErrorStep(ApiError error) {
   if (error.code == 'unknown_model') return PotStep.models;
   if (error.status != 400 && error.status != 404) return null;
-  final message = error.message.toLowerCase();
+  final message = error.serverMessage.toLowerCase();
   bool starts(String text) => message.startsWith(text);
   bool has(String text) => message.contains(text);
   if (starts('name ') ||

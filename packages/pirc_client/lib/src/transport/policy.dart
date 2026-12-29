@@ -112,13 +112,17 @@ ApiError? errorFor(ApiResponse response) {
   if (status >= 200 && status < 300) return null;
   final body = ErrorBody.fromJson(response.json());
   final code = body?.code ?? '';
-  final message = body?.message ?? 'Request failed ($status)';
+  final sent = body?.message ?? 'Request failed ($status)';
+  final message = refusalWords?.call(code, sent) ?? sent;
   final details = body?.details;
   if (status >= 300 && status < 400) {
+    const redirected =
+        'The gateway answered with a redirect; it was not followed.';
     return ApiError(
       status,
       'redirect_refused',
-      'The gateway answered with a redirect; it was not followed.',
+      refusalWords?.call('redirect_refused', redirected) ?? redirected,
+      serverMessage: redirected,
       requestId: id,
     );
   }
@@ -179,6 +183,7 @@ ApiError? errorFor(ApiResponse response) {
     code.isEmpty ? 'http_$status' : code,
     message,
     details: details,
+    serverMessage: sent,
     requestId: id,
   );
 }

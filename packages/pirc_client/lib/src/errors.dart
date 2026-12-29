@@ -12,6 +12,10 @@ sealed class PircException implements Exception {
   final String? requestId;
 }
 
+/// Puts a refusal's words in the reader's language. The app sets it; without
+/// it a refusal keeps the server's English sentence.
+String Function(String code, String message)? refusalWords;
+
 /// The gateway answered with an error status.
 class ApiError extends PircException {
   const ApiError(
@@ -19,12 +23,17 @@ class ApiError extends PircException {
     this.code,
     String message, {
     this.details,
+    this._serverMessage,
     super.requestId,
   }) : super(message);
 
   final int status;
   final String code;
   final Object? details;
+  final String? _serverMessage;
+
+  /// The server's own sentence; [message] may hold it in another language.
+  String get serverMessage => _serverMessage ?? message;
 
   @override
   String toString() => 'ApiError($status, $code): $message';

@@ -8251,6 +8251,73 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String errorWithSentence(String words, String sentence) {
+    return '$words ($sentence)';
+  }
+
+  @override
+  String errorByCode(String code, String message) {
+    String _temp0 = intl.Intl.selectLogic(code, {'other': '$message'});
+    return '$_temp0';
+  }
+
+  @override
+  String errorPictureSize(String value) {
+    return 'A picture is at most $value px on either side';
+  }
+
+  @override
+  String errorPromptLong(String value) {
+    return 'A prompt holds at most $value characters';
+  }
+
+  @override
+  String errorEndpointKey(String value) {
+    return 'The endpoint rejected the API key (HTTP $value)';
+  }
+
+  @override
+  String errorEndpointStatus(String value) {
+    return 'The endpoint returned HTTP $value when listing models.';
+  }
+
+  @override
+  String errorDevicesMax(String value) {
+    return 'At most $value devices can be paired; revoke one first';
+  }
+
+  @override
+  String errorSchedulesMax(String value) {
+    return 'At most $value schedules';
+  }
+
+  @override
+  String errorMemoryProposals(String value) {
+    return '$value proposals are already waiting';
+  }
+
+  @override
+  String errorWorksMax(String value) {
+    return 'You already run $value works at once';
+  }
+
+  @override
+  String errorMemoryBudget(String value) {
+    return 'The pot\'s memory would be over its budget of $value characters';
+  }
+
+  @override
+  String errorScheduleProposals(String value) {
+    return '$value schedule proposals already wait for the user\'s approval';
+  }
+
+  @override
+  String errorByReason(String reason, String message) {
+    String _temp0 = intl.Intl.selectLogic(reason, {'other': '$message'});
+    return '$_temp0';
+  }
+
+  @override
   String requestIdLabel(String id) {
     return 'ID $id';
   }

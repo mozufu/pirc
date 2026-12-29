@@ -13688,6 +13688,84 @@ abstract class AppLocalizations {
   /// **'Saved {name}'**
   String diagnosticsSaved(String name);
 
+  /// No description provided for @errorWithSentence.
+  ///
+  /// In en, this message translates to:
+  /// **'{words} ({sentence})'**
+  String errorWithSentence(String words, String sentence);
+
+  /// No description provided for @errorByCode.
+  ///
+  /// In en, this message translates to:
+  /// **'{code, select, other{{message}}}'**
+  String errorByCode(String code, String message);
+
+  /// No description provided for @errorPictureSize.
+  ///
+  /// In en, this message translates to:
+  /// **'A picture is at most {value} px on either side'**
+  String errorPictureSize(String value);
+
+  /// No description provided for @errorPromptLong.
+  ///
+  /// In en, this message translates to:
+  /// **'A prompt holds at most {value} characters'**
+  String errorPromptLong(String value);
+
+  /// No description provided for @errorEndpointKey.
+  ///
+  /// In en, this message translates to:
+  /// **'The endpoint rejected the API key (HTTP {value})'**
+  String errorEndpointKey(String value);
+
+  /// No description provided for @errorEndpointStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'The endpoint returned HTTP {value} when listing models.'**
+  String errorEndpointStatus(String value);
+
+  /// No description provided for @errorDevicesMax.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {value} devices can be paired; revoke one first'**
+  String errorDevicesMax(String value);
+
+  /// No description provided for @errorSchedulesMax.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {value} schedules'**
+  String errorSchedulesMax(String value);
+
+  /// No description provided for @errorMemoryProposals.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} proposals are already waiting'**
+  String errorMemoryProposals(String value);
+
+  /// No description provided for @errorWorksMax.
+  ///
+  /// In en, this message translates to:
+  /// **'You already run {value} works at once'**
+  String errorWorksMax(String value);
+
+  /// No description provided for @errorMemoryBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'The pot\'s memory would be over its budget of {value} characters'**
+  String errorMemoryBudget(String value);
+
+  /// No description provided for @errorScheduleProposals.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} schedule proposals already wait for the user\'s approval'**
+  String errorScheduleProposals(String value);
+
+  /// No description provided for @errorByReason.
+  ///
+  /// In en, this message translates to:
+  /// **'{reason, select, other{{message}}}'**
+  String errorByReason(String reason, String message);
+
   /// No description provided for @requestIdLabel.
   ///
   /// In en, this message translates to:

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -10,6 +11,7 @@ import '../l10n/app_localizations.dart';
 import 'cache/other_tabs.dart';
 import 'composer/draft_storage.dart';
 import 'composer/ime_keys.dart';
+import 'error_words.dart';
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
 import 'connection/draft_keeper.dart';
@@ -125,6 +127,8 @@ class PircApp extends ConsumerWidget {
           // The renderer's own strings follow the resolved locale.
           final language = languageOf(Localizations.localeOf(context));
           RenderL10n.language = language;
+          final words = AppLocalizations.of(context);
+          refusalWords = (code, message) => errorWords(words, code, message);
           final width = MediaQuery.widthOf(context);
           return ImeKeyGuard(
             child: _TextScaleMediaQuery(
