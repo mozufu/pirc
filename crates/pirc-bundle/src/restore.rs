@@ -45,6 +45,7 @@ impl GatewayState {
             let target = self.state_dir.join(name);
             match bundle.part_path(name) {
                 Some(source) => restore_file(&source, &target, owner)?,
+                None if name == Self::PREFERENCES => {}
                 None => remove_file_if_present(&target)?,
             }
         }

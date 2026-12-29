@@ -1054,3 +1054,18 @@ fn a_restore_that_may_not_give_files_to_the_service_shares_its_group() {
     std::os::unix::fs::symlink(&file, &link).unwrap();
     assert!(share(&link, gid).is_err());
 }
+
+#[test]
+fn the_agent_preferences_are_in_the_snapshot() {
+    let g = gateway();
+    let file = g.state.state_dir.join("agent-preferences.json");
+    write(&file, "{\"before\":true}");
+    let root = g.out.join("snapshot");
+    g.state.write_snapshot(&root, "0.10.0").unwrap();
+    write(&file, "{}");
+    drop(g.writer);
+    g.state
+        .restore_snapshot(&Bundle::open(&root).unwrap(), None)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"before\":true}");
+}

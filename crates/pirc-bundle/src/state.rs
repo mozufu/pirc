@@ -23,8 +23,15 @@ impl GatewayState {
     /// subscription tokens, the push signing key and the local node's token.
     /// Every part holds secrets: the database holds device-token hashes and
     /// push subscription keys.
-    pub const FILES: [&'static str; 3] =
-        ["backends/settings.json", "vapid.json", "local-node-token"];
+    pub const FILES: [&'static str; 4] = [
+        "backends/settings.json",
+        "vapid.json",
+        "local-node-token",
+        Self::PREFERENCES,
+    ];
+    /// The owner's agent preferences. A bundle written before it was copied
+    /// lacks it, so a restore never removes it.
+    pub const PREFERENCES: &'static str = "agent-preferences.json";
 
     /// Write the Gateway's pre-update snapshot to the new directory `root`.
     pub fn write_snapshot(&self, root: &Path, product_version: &str) -> Result<Manifest> {
