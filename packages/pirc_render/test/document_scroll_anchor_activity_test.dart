@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirc_render/src/document_scroll_anchor.dart';
+import 'package:pirc_render/src/document_scroll_anchor_state.dart';
 
 void main() {
   for (final ballistic in [false, true]) {
