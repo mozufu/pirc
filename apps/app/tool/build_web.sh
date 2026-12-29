@@ -26,6 +26,20 @@ flutter build web --release --no-web-resources-cdn --pwa-strategy=none "$@"
 
 python3 -I tool/mirror_web_fonts.py --check
 
+# Every asset pubspec.yaml declares is in the bundle. The build itself only
+# warns, so a packaging that leaves one out of its sources would pass.
+python3 -I - <<'PY'
+import pathlib, re, sys
+
+declared = re.search(
+    r"^  assets:\n((?:    .*\n|\n)+)", pathlib.Path("pubspec.yaml").read_text(), re.M
+)
+for name in re.findall(r"^    - (\S+)$", declared[1] if declared else "", re.M):
+    path = pathlib.Path("build/web/assets", name)
+    if not (any(path.iterdir()) if name.endswith("/") and path.is_dir() else path.is_file()):
+        sys.exit(f"build/web lacks the declared asset {name}")
+PY
+
 # Generated files the bundle does not use: an empty service worker stub and the
 # build marker.
 rm -f build/web/flutter_service_worker.js build/web/.last_build_id

@@ -17,6 +17,7 @@ let
       ../apps/app/l10n.yaml
       ../apps/app/lib
       ../apps/app/web
+      ../apps/app/assets
       ../apps/app/tool/build_web.sh
       ../apps/app/tool/mirror_web_fonts.py
       ../apps/app/tool/generate_web_sw.py
