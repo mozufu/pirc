@@ -140,3 +140,15 @@ not compile. Some goldens drifted. The download of the seccomp profile in
 **Want.** Corrected; every changed golden is looked at.
 
 **Done when.** The runs are listed in the comments.
+
+## Comments
+
+5. Both client path filters include shared fixtures and design data. The
+   IndexedDB suite uses the browser test configuration. Check runs the isolated
+   transport matrix, V1 in a required browser and the SSH agent tests under
+   bubblewrap. The workflow tests failed before these edits and passed after.
+   The Linux jobs and Chrome tests still need CI.
+8. Not reproduced. `compose-test.sh` already captures the entire log before
+   matching; `smoke.sh` checks a file. Ran the actual `logged` function under
+   `bash -euo pipefail` with the ready line followed by 4 MB of output and
+   with no ready line. Both verdicts were correct. No local Docker run.
