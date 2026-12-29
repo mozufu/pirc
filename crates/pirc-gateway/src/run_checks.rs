@@ -603,7 +603,7 @@ pub fn start(app: &AppState) {
         }
     });
     let app = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("run checks", move || async move {
         let mut interval = tokio::time::interval(SWEEP);
         loop {
             interval.tick().await;

@@ -478,7 +478,7 @@ pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
 /// Sweep retention hourly.
 pub fn start(app: &crate::app::AppState) {
     let app = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("pot retention", move || async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
         loop {
             interval.tick().await;

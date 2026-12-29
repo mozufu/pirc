@@ -572,7 +572,7 @@ pub fn start(app: &AppState) {
     drain::start(app);
     let updater = updater(app);
     let weak: Weak<App> = Arc::downgrade(app);
-    tokio::spawn(async move {
+    crate::sweeps::spawn("update checks", move || async move {
         loop {
             let Some(app) = weak.upgrade() else { return };
             let wait = match due(&app) {

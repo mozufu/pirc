@@ -93,10 +93,11 @@ pub fn start(app: &AppState) {
     // The timer tries again, and says so, if this fails.
     let _ = tick(app);
 
-    tokio::spawn(run_timer(app.clone(), runtime.clone()));
+    let timer = (app.clone(), runtime.clone());
+    crate::sweeps::spawn("schedule timer", move || run_timer(timer.0, timer.1));
     let period = Duration::from_millis(app.config.proposal_ttl_ms.clamp(50, 30_000));
     let sweeper = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("schedule cleanup", move || async move {
         let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
         loop {
             interval.tick().await;

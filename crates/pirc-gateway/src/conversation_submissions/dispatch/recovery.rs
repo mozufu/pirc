@@ -250,7 +250,8 @@ pub(in crate::conversation_submissions) fn start(app: &AppState) {
             wake.notify_one();
         }
     }));
-    tokio::spawn(async move {
+    let subscription = Arc::new(subscription);
+    crate::sweeps::spawn("first-message recovery", move || async move {
         let _subscription = subscription;
         let mut interval = tokio::time::interval(Duration::from_secs(5));
         loop {

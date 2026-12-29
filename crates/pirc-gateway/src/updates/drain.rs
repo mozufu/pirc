@@ -297,7 +297,7 @@ pub fn start(app: &AppState) {
     }
     let weak: Weak<App> = std::sync::Arc::downgrade(app);
     let woken = app.slots.get_or_init(Wake::default);
-    tokio::spawn(async move {
+    crate::sweeps::spawn("update drain", move || async move {
         let mut watch = Watch::default();
         loop {
             let Some(app) = weak.upgrade() else { return };

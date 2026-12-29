@@ -1451,7 +1451,7 @@ pub fn start(app: &AppState) {
         }
     });
     let app = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("pot autonomy", move || async move {
         loop {
             let mut pots = pending(&app.db.lock()).unwrap_or_default();
             let models = app.models();

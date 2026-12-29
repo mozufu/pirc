@@ -92,7 +92,7 @@ const RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 /// Try again, in the background, every node not yet told.
 pub fn start_retry(app: &AppState) {
     let app = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("device revocations", move || async move {
         let mut interval = tokio::time::interval(RETRY_INTERVAL);
         interval.tick().await;
         loop {

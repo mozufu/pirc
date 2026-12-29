@@ -160,7 +160,7 @@ impl DeviceTokens {
     /// Sweep dead tokens every minute while the service lives.
     pub fn start_sweeper(self: &Arc<Self>) {
         let weak: Weak<Self> = Arc::downgrade(self);
-        tokio::spawn(async move {
+        crate::sweeps::spawn("devices", move || async move {
             let mut interval = tokio::time::interval(SWEEP_INTERVAL);
             interval.tick().await;
             loop {

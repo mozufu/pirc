@@ -671,7 +671,8 @@ pub(in crate::conversation_bindings::transitions) fn start(app: &AppState) {
             wake.notify_one();
         }
     }));
-    tokio::spawn(async move {
+    let subscription = std::sync::Arc::new(subscription);
+    crate::sweeps::spawn("transition recovery", move || async move {
         let _subscription = subscription;
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
         loop {

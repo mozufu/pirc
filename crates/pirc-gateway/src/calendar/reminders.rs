@@ -28,7 +28,7 @@ pub fn start(app: &AppState) {
     app.slots.set(Arc::new(Runtime));
     tick(app);
     let app = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("calendar reminders", move || async move {
         let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
         loop {
             interval.tick().await;

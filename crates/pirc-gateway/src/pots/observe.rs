@@ -393,7 +393,7 @@ pub fn start(app: &crate::app::AppState) {
         }
     });
     let app = app.clone();
-    tokio::spawn(async move {
+    crate::sweeps::spawn("pot observations", move || async move {
         let mut interval = tokio::time::interval(POLL);
         loop {
             interval.tick().await;

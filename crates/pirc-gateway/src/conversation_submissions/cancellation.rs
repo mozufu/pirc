@@ -226,7 +226,7 @@ async fn sweep(app: &AppState) -> ApiResult<()> {
 }
 pub(crate) fn start_cleanup(app: &AppState) {
     let weak = Arc::downgrade(app);
-    tokio::spawn(async move {
+    crate::sweeps::spawn("creation cleanup", move || async move {
         loop {
             let Some(app) = weak.upgrade() else {
                 return;

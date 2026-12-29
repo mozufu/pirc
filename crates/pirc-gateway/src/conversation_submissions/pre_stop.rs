@@ -282,7 +282,7 @@ async fn sweep(app: &AppState) -> ApiResult<()> {
 pub(super) fn start(app: &AppState) {
     let weak = Arc::downgrade(app);
     let wake = app.slots.get_or_init(Wake::default);
-    tokio::spawn(async move {
+    crate::sweeps::spawn("first-send stop", move || async move {
         loop {
             let Some(app) = weak.upgrade() else {
                 return;

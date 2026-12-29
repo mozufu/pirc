@@ -431,7 +431,7 @@ pub(super) fn sweep(app: &AppState, stamp: i64) -> ApiResult<usize> {
 /// process death after a logical cancellation. Never scans unrelated directories.
 pub(crate) fn start_cleanup(app: &AppState) {
     let weak = Arc::downgrade(app);
-    tokio::spawn(async move {
+    crate::sweeps::spawn("attachment cleanup", move || async move {
         loop {
             let Some(app) = weak.upgrade() else {
                 return;

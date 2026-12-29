@@ -212,7 +212,7 @@ fn summary_message(items: &[DigestItem]) -> PushMessage {
 pub(super) fn start(push: Arc<Push>) {
     let weak = Arc::downgrade(&push);
     drop(push);
-    tokio::spawn(async move {
+    crate::sweeps::spawn("push summaries", move || async move {
         let mut interval = tokio::time::interval(SUMMARY_TICK);
         loop {
             interval.tick().await;
