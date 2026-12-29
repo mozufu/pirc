@@ -94,22 +94,25 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   final bool _appBarGeometry;
 
-  /// The height of a bar with two lines at [scaler]: 56 at the normal size,
-  /// more when the text no longer fits. Content placed against the bar uses it.
+  /// The height a scaffold gives a bar with two lines at [scaler]: 56 while
+  /// they fit in it, more when they no longer do. Content placed against the
+  /// bar uses it.
   static double twoLineHeight(TextScaler scaler) =>
-      _contentHeight(scaler, PircType.caption);
+      _scaffoldHeight(scaler, PircType.caption);
 
-  static double _contentHeight(TextScaler scaler, PircTypeSpec? second) {
+  static double _lines(TextScaler scaler, PircTypeSpec? second) {
     double line(PircTypeSpec spec) =>
         scaler.scale(spec.size) * spec.lineHeight! / spec.size;
-    return math.max(
-      PircSize.topBar,
-      line(PircType.titleBar) +
-          (second == null ? 0 : line(second)) +
-          PircSpacing.stackSm +
-          2,
-    );
+    return line(PircType.titleBar) + (second == null ? 0 : line(second));
   }
+
+  static double _contentHeight(TextScaler scaler, PircTypeSpec? second) => math
+      .max(PircSize.topBar, _lines(scaler, second) + PircSpacing.stackSm + 2);
+
+  static double _scaffoldHeight(TextScaler scaler, PircTypeSpec? second) =>
+      _lines(scaler, second) <= PircSize.topBar
+      ? PircSize.topBar
+      : _contentHeight(scaler, second);
 
   PircTypeSpec? get _secondLine => titleWidget != null
       ? PircType.caption
@@ -119,7 +122,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Size get preferredSize => Size.fromHeight(
-    _contentHeight(textScaler, _secondLine) +
+    _scaffoldHeight(textScaler, _secondLine) +
         (bottom == null ? 0 : bottomHeight),
   );
 
