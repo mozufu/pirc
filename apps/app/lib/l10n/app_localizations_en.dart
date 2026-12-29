@@ -3378,6 +3378,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarToday => 'Today';
 
   @override
+  String get runGatewayStoppedStarting =>
+      'The Gateway stopped while it was starting the run';
+
+  @override
+  String get runGatewayStoppedBefore =>
+      'The Gateway stopped before the task reached the agent';
+
+  @override
+  String get runAgentStoppedBefore =>
+      'The agent stopped before it took the task';
+
+  @override
+  String get runNoAnswer => 'The run ended without a final answer';
+
+  @override
+  String runNotStarted(String reason) {
+    return 'Could not start the run: $reason';
+  }
+
+  @override
   String get taskMissed => 'Missed';
 
   @override

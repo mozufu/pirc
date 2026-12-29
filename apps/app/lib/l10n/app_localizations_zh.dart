@@ -3190,6 +3190,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get calendarToday => '今天';
 
   @override
+  String get runGatewayStoppedStarting => 'Gateway 在啟動這次執行時停止了';
+
+  @override
+  String get runGatewayStoppedBefore => '任務送到 agent 之前 Gateway 就停止了';
+
+  @override
+  String get runAgentStoppedBefore => 'agent 接下任務前就停止了';
+
+  @override
+  String get runNoAnswer => '執行結束時沒有最後的回答';
+
+  @override
+  String runNotStarted(String reason) {
+    return '無法開始這次執行：$reason';
+  }
+
+  @override
   String get taskMissed => '已錯過';
 
   @override

@@ -309,6 +309,24 @@ String handoverReason(AppLocalizations l10n, String text) {
   return text;
 }
 
+/// Why a scheduled run has no answer, in the app's words; a run's own answer
+/// and anything else as sent.
+String runResultText(AppLocalizations l10n, String result) {
+  const notStarted = 'Could not start the run: ';
+  return switch (result) {
+    'The Gateway stopped while it was starting the run' =>
+      l10n.runGatewayStoppedStarting,
+    'The Gateway stopped before the task reached the agent' =>
+      l10n.runGatewayStoppedBefore,
+    'The agent stopped before it took the task' => l10n.runAgentStoppedBefore,
+    'The run ended without a final answer' => l10n.runNoAnswer,
+    _ when result.startsWith(notStarted) => l10n.runNotStarted(
+      result.substring(notStarted.length),
+    ),
+    _ => result,
+  };
+}
+
 /// The codes of the Gateway's notices ([NoticeCard]).
 const noticeCodes = [
   'reply_stopped',

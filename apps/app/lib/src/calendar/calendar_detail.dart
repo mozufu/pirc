@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../known_text.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../diagnostics/shown_error.dart';
@@ -533,7 +534,7 @@ class _TaskDetail extends ConsumerWidget {
           // A missed run never runs again without a choice.
           ListTile(
             title: Text(l10n.taskMissed, style: warning),
-            subtitle: Text('${run?['result'] ?? ''}'),
+            subtitle: Text(runResultText(l10n, '${run?['result'] ?? ''}')),
           ),
           Wrap(
             spacing: 8,

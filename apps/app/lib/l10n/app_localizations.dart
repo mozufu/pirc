@@ -5846,6 +5846,36 @@ abstract class AppLocalizations {
   /// **'Today'**
   String get calendarToday;
 
+  /// No description provided for @runGatewayStoppedStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway stopped while it was starting the run'**
+  String get runGatewayStoppedStarting;
+
+  /// No description provided for @runGatewayStoppedBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway stopped before the task reached the agent'**
+  String get runGatewayStoppedBefore;
+
+  /// No description provided for @runAgentStoppedBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'The agent stopped before it took the task'**
+  String get runAgentStoppedBefore;
+
+  /// No description provided for @runNoAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'The run ended without a final answer'**
+  String get runNoAnswer;
+
+  /// No description provided for @runNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the run: {reason}'**
+  String runNotStarted(String reason);
+
   /// No description provided for @taskMissed.
   ///
   /// In en, this message translates to:

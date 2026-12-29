@@ -118,6 +118,28 @@ void main() {
     expect(handoverReason(zh, 'Anything else'), 'Anything else');
   });
 
+  test('why a scheduled run has no answer reads in Chinese', () {
+    final source = File(
+      '../../crates/pirc-gateway/src/schedules/timer.rs',
+    ).readAsStringSync();
+    for (final sentence in [
+      'The Gateway stopped while it was starting the run',
+      'The Gateway stopped before the task reached the agent',
+      'The agent stopped before it took the task',
+      'The run ended without a final answer',
+    ]) {
+      expect(source, contains('"$sentence"'), reason: sentence);
+      expect(runResultText(zh, sentence), matches(chinese), reason: sentence);
+      expect(runResultText(en, sentence), sentence);
+    }
+    expect(source, contains('"Could not start the run: {message}"'));
+    expect(
+      runResultText(zh, 'Could not start the run: Node 離線中'),
+      '無法開始這次執行：Node 離線中',
+    );
+    expect(runResultText(zh, 'All tests passed.'), 'All tests passed.');
+  });
+
   for (final (language, readOnly, shown) in [
     ('zh', false, '你停止了Mo的回覆。'),
     ('zh', true, '使用者停止了Mo的回覆。'),
