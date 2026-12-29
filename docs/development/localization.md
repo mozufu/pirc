@@ -1,8 +1,8 @@
 # Client localization
 
 The Flutter client (Android, Web and macOS) provides **English** and **繁體中文** in Settings → General → Language.
-English is both the initial language and fallback, independently of the OS language.
-The selection belongs to the local client: the Flutter app keeps it with its local settings so background UI can read it.
+The app follows the system's language until one is chosen: any Chinese locale gives
+繁體中文, every other language the app lacks gives English. The selection belongs to the local client: the Flutter app keeps it with its local settings so background UI can read it.
 
 ## Catalogs
 
@@ -37,5 +37,18 @@ changes must retain input focus, editing selection and the IME composing range. 
 initial Traditional Chinese catalogs were translated/reviewed with 6Luna subagents and
 integrated locally.
 
-Account or server-provided error details can still arrive in the language supplied
-by the server. Provider/model names, code identifiers and key labels remain literal.
+## Words the server sends
+
+The Gateway and the Node send a code, with values where the words need them, beside
+an English sentence that older apps show. The app holds the words in both languages:
+
+- Refusals and errors: `lib/src/error_words.dart`, the `errorByCode` and
+  `errorByReason` messages. A new code needs Chinese words; a test reads the codes
+  from the Rust sources and fails without them.
+- Thread notices, confirmation titles and other fixed sentences:
+  `lib/src/known_text.dart`. Rows stored in English are recognised when they are
+  shown, not rewritten.
+
+A code or sentence the app does not know shows as sent. Some error details come
+from other programs and stay in their language. Provider and model names, code
+identifiers and key labels remain literal.
