@@ -2486,7 +2486,8 @@ list.
    entry point. The frame never gets network. Android, Web and macOS all show the
    "holds scripts" note.
 2. **Remote images and media on Web.** A tap on a held remote image opens its
-   address in a new tab (`noopener`); media stays a link on Web and macOS.
+   address in a new tab (`noopener,noreferrer`). Web can open a remote media
+   address the same way. On macOS the media placeholder has no action.
 3. **Language of Web notifications.** The worker carries a small Traditional
    Chinese table for the `text: {key, args}` words, and the page tells the worker
    the app's language; English stays the fallback for a key the table lacks.

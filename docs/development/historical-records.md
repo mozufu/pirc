@@ -107,9 +107,10 @@ Removed with it, because they could only drive that client:
 - the `@pirc/web` Bun workspace, its dependencies in `bun.lock`, the `typecheck` and Web
   test steps of `bun run check`, and the `osv-scanner.toml` exceptions for its packages.
 
-The fixtures under `fixtures/mobile-parity/` and `fixtures/timeline/` stay: the Dart
-tests read them. Their `apps/web` mentions are the provenance of the captured values,
-not paths that exist.
+The Dart tests use `fixtures/timeline/` and a subset of the original
+`fixtures/mobile-parity/` cases. The original collection also includes
+captures without a current test. References to `apps/web` record where the
+values came from, not paths that exist today.
 
 ## Upgrade notes before 0.11.0
 

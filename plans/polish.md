@@ -76,7 +76,7 @@ settings and **without memory**. Import is not built; when it is, every imported
 item is scanned by a review model as well as checked by the rules below (see
 "Later: import").
 
-Builds on the [M10 bundle format](updates.md#step-4--state-bundle-format)
+Builds on the [M10 bundle format](updates.md#step-4--state-bundle-format-done-2026-12-09)
 (`kind: export`): one archive with `bundle.json` and each item in the formats the
 table lists: a human-readable copy (Markdown, CSV or iCalendar) where one is useful,
 and a versioned machine-readable copy (JSON; CSV for usage), so a later import can

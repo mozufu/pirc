@@ -820,8 +820,10 @@ compatibility and rollback.
   browser or device identities leave stored state unchanged.
 - The app attaches its paired credential only to app-initiated requests; requests made
   by content withhold referrer and origin.
-- Remote images and media in untrusted content load only after user activation, in a
-  new context without referrer or opener; there is no Gateway image proxy.
+- Remote images and media in untrusted content never load automatically. Web
+  opens a permitted address in a new tab without referrer or opener. Native
+  clients fetch images after a tap; only Android plays message audio and
+  video. There is no Gateway image proxy.
 - Rendered content stays inside its box: no fixed layers, transparent click catchers or
   transforms escape it, and diagram styles are isolated.
 - Controlled attachments are identified by trusted server-issued identifiers, never by

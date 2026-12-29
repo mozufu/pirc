@@ -20,7 +20,7 @@ pirc 0.11.0 does not migrate state from 0.10.x or earlier.
   only matching versions talk to each other.
 
 Later updates from an installed 0.11.0 keep data through supported forward
-migrations ([update plan](../../plans/updates.md#step-3--schema-migrations-from-the-release-on)).
+migrations ([update plan](../../plans/updates.md#step-3--schema-migrations-from-the-release-on-done-2026-12-09)).
 Upgrade notes for older releases are in [historical records](../development/historical-records.md#upgrade-notes-before-0110).
 
 ## Native installs: the updater

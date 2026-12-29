@@ -1,6 +1,6 @@
 # 46 The documents describe what is there
 
-Status: ready-for-agent
+Status: ready-for-human
 
 Blocked by: none
 
@@ -121,3 +121,40 @@ The two `record_the_current_schema_fixture` commands wrote temporary
 `before-baseline.sql` files (one test passed per role). Both matched the
 full fixtures byte for byte. Both `recorded_release_fixtures_step_up_to_the_current_schema`
 tests passed on the current migration chains.
+
+### 1, 2, 4 and 5. Checks on macOS
+
+- Ran the three command lines in `first-send-acceptance.md` with snapshot
+  updates disabled. The debug build, 1,247 Gateway tests and six checks in
+  the five named conformance targets passed. The renderer format command
+  checked 310 files; the generated catalog is excluded.
+- With isolated state, a local Gateway and chat and coding nodes, checked
+  both curl examples, `GET` and `PUT /api/agent-preferences` and
+  `GET /api/devices` on debug and release builds. Both nodes were online.
+  The nodes probe needed the client header (426 without it).
+- `bun run version:check`, `bun run build`, `bun run typecheck` and
+  `bun test scripts/test/documentation.test.ts` passed. `bun run check`
+  stopped at the first screencast frame in `browser_engine`; rerunning
+  `cargo test --locked -p pirc-node --test browser_engine` passed all 20.
+- Checked the upgrade notes against the 1137 migration, the dev.2 and
+  current installers, the drain fence and participant deadline. All 120
+  updater tests passed. The 14 days were already in the guide; clarified
+  the starting point, expiry and operator action.
+- Fixed three obsolete section links. A local check of 1,090 relative
+  Markdown links and anchors passed. Replaced two outdated Rust test names
+  and three citations of the ignored memory case with active coverage.
+  Flutter: 40 app checks (browser panel, message documents, links and
+  forms, Web content, guards, script note and shell) and 14 renderer
+  checks (remote content and malformed diagrams) passed.
+- Not run: operating on a live installation or backups, service and account
+  changes, external proxy and sign-in examples, Docker, Linux systemd and
+  cross-host operations, signing, version changes, release preparation,
+  publishing or workflow dispatch. Fixture recording used temporary files;
+  the release-only baseline collapse was not performed.
+
+### 4 and 6. Owner review
+
+Please read the operator steps and confirm both GitHub settings: whether
+immutable releases are enabled for `mozufu/pirc` and whether `pirc-web`
+starts private on first publication. The two statements in `releasing.md`
+are unchanged pending that check.

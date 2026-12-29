@@ -33,7 +33,7 @@
       needs it for deep links); a <base> element from anywhere else is refused.
     - frame-src: flutter_bootstrap.js adds it, naming sandbox.html alone: the
       source needs the host, which is not known when the file is written.
-    - No form-action: a form in a message may submit to another site.
+    - No form-action: the app renders message forms without submitting them.
     - frame-ancestors is ignored in a <meta> element; the web server sends it as
       an HTTP header.
   -->

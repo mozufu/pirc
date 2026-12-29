@@ -267,11 +267,9 @@ Extraction (M5.2), from the inventory of `apps/android/lib/rendering`:
    compiles for Web.
 5. Pin `flutter_math_fork` (42 imports of its internals) and record why.
 
-**Web** (P15): `pirc_render` (tiers 1 and 2) runs on Web unchanged. Fetched
-documents and script-bearing HTML are shown by the browser in a sandboxed iframe
-(`sandbox` without `allow-same-origin`, so the content has an opaque origin and no
-access to the app's cookies, storage or API). The 7.2 MB Canvas-text WebAssembly and
-the script runtime bundle are not shipped to Web.
+**Web** (P15, P75): `pirc_render` (tiers 1 and 2) runs on Web. The app shows
+message HTML statically and does not run its scripts. The Canvas-text
+WebAssembly and the script runtime bundle are not shipped to Web.
 
 The frame (`DocumentFrameView`, `apps/app/lib/src/document_frame.dart`; M11 step 5) is
 built and tested, and nothing in the app opens it.
@@ -294,9 +292,11 @@ built and tested, and nothing in the app opens it.
   pointer and no focus. Tab goes into the document and out of it again.
 
 **Addresses in message content** (P34). Content never makes the app ask for
-anything by itself: a remote image or media is a placeholder that shows the
-alternative text, the host and the address until the user acts on it, and inline
-`data:` images display.
+anything by itself. A remote image placeholder shows the alternative text
+when present and the address (shortened if long); inline `data:` images
+display. Ordinary message links do not navigate. Message forms can validate
+input but cannot submit it. The renderer draws supported Mermaid blocks
+with Flutter; unsupported input can fall back to source.
 
 - Web: the app shares its origin with the Gateway, so an address is read as the
   browser's URL parser reads it. It may be used only if it is a whole `http(s)`
@@ -307,10 +307,13 @@ alternative text, the host and the address until the user acts on it, and inline
   media of its own origin and inline data only). Anything else says that it cannot
   be opened. The image provider refuses the same addresses, so no other path loads
   one.
-- Audio and video stay a placeholder on Web (opening in a tab) and on macOS (which
-  has no player and no tab). The player is Android's.
-- Android is unchanged: a tap loads a remote image in the app through the checked
-  fetcher.
+- Web offers the first permitted remote audio or video address in a new
+  tab. On macOS the media placeholder says it cannot play here and has no
+  action. On both native platforms a tap loads a remote image through the
+  checked fetcher.
+- Android's audio and video placeholder shows a prompt and, for a remote
+  source, its host, not the full address. A tap loads supported media for
+  playback in the app. Remote media is fetched without credentials.
 - No code of the app puts a document or markup into the page (no frame, `srcdoc`,
   `document.write` or `innerHTML`); `apps/app/test/web_guard_test.dart` checks the
   app and its packages, and the sandboxed frame's one file is its only exception.

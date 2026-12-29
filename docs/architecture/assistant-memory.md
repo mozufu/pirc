@@ -97,7 +97,7 @@ Two identities serve different purposes:
   shared by its worktrees. The node discovers it from repository files without
   running host git, validates worktree back-references, rejects unsafe file
   links and opens only the session's own ledger in its sandbox. See
-  [workspace memory](observational-memory.md#workspace-memory).
+  [repository memory](observational-memory.md#what-a-repositorys-notes-keep-and-show).
 - The gateway's **repository key** groups clones for search: the `origin` remote
   normalized to `host/path` by `pirc_protocol::normalize_origin`. Credentials,
   scheme, port, query and trailing `.git` are removed; local paths, file URLs,

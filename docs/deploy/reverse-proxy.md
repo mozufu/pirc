@@ -290,7 +290,7 @@ worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'
 - `style-src 'unsafe-inline'`: Flutter's engine and rendered content set inline styles. Styles cannot fetch anything; `img-src`, `font-src` and `default-src` still apply to every `url()` inside them.
 - Images and media come only from the page's own origin or inline data. CanvasKit and the fallback fonts (Roboto, Noto) are part of the bundle (`canvaskit/`, `fonts/`); nothing is fetched from `gstatic.com` or any other host.
 - `base-uri 'self'`, not `'none'`: `index.html` keeps its `<base href="/">`, which Flutter's loader needs to find its files from a deep link such as `/?nativeManagement=…`.
-- No `form-action`: a form in a message may submit to another site on purpose.
+- The page policy omits `form-action`. The app renders message forms itself: they may validate input but never submit it.
 
 Do not add a second, different `Content-Security-Policy` header with other directives for the same page: browsers apply every policy they are sent, so the strictest combination wins. The `frame-ancestors 'none'` header above has no other directive and combines safely.
 
