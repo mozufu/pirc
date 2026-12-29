@@ -1749,6 +1749,31 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_appended_until_an_unknown_result_is_resolved() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();
+        let file = store.file.clone();
+        let mode = |mode| {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o400);
+        assert!(store.append(user("lost")).is_err());
+        mode(0o600);
+        let before = std::fs::read(&store.file).unwrap();
+        // The record cannot be taken up again yet.
+        crate::journal::fail_directory_sync_once();
+        assert_eq!(
+            store.append(user("too early")).unwrap_err(),
+            "commit_outcome_unknown_reopen"
+        );
+        assert_eq!(std::fs::read(&store.file).unwrap(), before);
+        assert!(store.write_failed());
+        store.append(user("after")).unwrap();
+        assert_eq!(store.all_messages().len(), 1);
+    }
+
+    #[test]
     fn a_record_another_writer_added_to_stays_refused() {
         let root = tempfile::tempdir().unwrap();
         let mut store = SessionStore::open(root.path().to_path_buf(), "/work").unwrap();

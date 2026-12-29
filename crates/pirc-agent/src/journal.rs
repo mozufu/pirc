@@ -737,3 +737,94 @@ mod lock_path_tests {
         assert_eq!(std::fs::read_to_string(target).unwrap(), "keep");
     }
 }
+
+#[cfg(test)]
+mod cut_and_capacity_tests {
+    use super::*;
+
+    #[test]
+    fn a_last_line_cut_inside_a_character_is_moved_aside() {
+        let line = "{\"text\":\"\u{4e2d}\"}".as_bytes();
+        // One and two bytes into the three of the character.
+        for cut in [10, 11] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("s.jsonl");
+            let torn = &line[..cut];
+            assert!(std::str::from_utf8(torn).is_err());
+            std::fs::write(&path, [b"{}\n", torn].concat()).unwrap();
+            let journal = Journal::at_path(&path, |_| Ok(())).unwrap();
+            assert_eq!(journal.snapshot().unwrap(), b"{}\n");
+            let kept = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|path| path.to_string_lossy().contains(".incomplete-"))
+                .unwrap();
+            assert_eq!(std::fs::read(kept).unwrap(), torn);
+        }
+    }
+
+    #[test]
+    fn bytes_that_no_cut_leaves_are_refused_and_kept() {
+        // A character cut in a finished line, and a byte no character has.
+        for raw in [&b"{}\n\"\xe4\n"[..], &b"{}\n\"\xff"[..]] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("s.jsonl");
+            std::fs::write(&path, raw).unwrap();
+            assert_eq!(
+                Journal::at_path(&path, |_| Ok(())).err().unwrap(),
+                "invalid_utf8"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), raw);
+        }
+    }
+
+    /// A journal of `length` bytes that holds no record.
+    fn blank(path: &Path, length: u64) -> Vec<u8> {
+        let mut raw = vec![b' '; length as usize];
+        raw[length as usize - 1] = b'\n';
+        std::fs::write(path, &raw).unwrap();
+        raw
+    }
+
+    #[test]
+    fn a_journal_holds_64_mib_and_no_byte_more() {
+        assert_eq!(MAX_BYTES, 67_108_864);
+        for appended in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("s.jsonl");
+            let raw = blank(&path, MAX_BYTES - 3);
+            let journal = Journal::at_path(&path, |_| Ok(())).unwrap();
+            let append = |expected: &str, delta: &[u8]| {
+                if appended {
+                    journal.append_after(expected, delta, |_| Ok(())).map(drop)
+                } else {
+                    journal.transaction(|_| Ok(((), delta.to_vec())))
+                }
+            };
+            let length = || std::fs::metadata(&path).unwrap().len();
+            let hash = digest(&raw);
+            assert_eq!(append(&hash, b"{} \n").unwrap_err(), "journal_capacity");
+            assert_eq!(length(), MAX_BYTES - 3);
+            append(&hash, b"{}\n").unwrap();
+            assert_eq!(length(), MAX_BYTES);
+            let full = digest(&[&raw[..], b"{}\n"].concat());
+            assert_eq!(append(&full, b"\n").unwrap_err(), "journal_capacity");
+            assert_eq!(length(), MAX_BYTES);
+        }
+    }
+
+    #[test]
+    fn a_larger_journal_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        let raw = blank(&path, MAX_BYTES + 1);
+        assert_eq!(parse(&raw).err().unwrap(), "journal_capacity");
+        assert!(parse(&raw[1..]).is_ok());
+        let parent = parent_of(&path).unwrap();
+        assert_eq!(read(&parent, "s.jsonl").unwrap_err(), "journal_capacity");
+        assert_eq!(
+            Journal::at_path(&path, |_| Ok(())).err().unwrap(),
+            "journal_capacity"
+        );
+    }
+}
