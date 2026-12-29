@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkVersions } from './version.js';
-import { chromiumMinimum } from './release-files.js';
+import { checkNativeDocs, chromiumMinimum, copyNativeDocs } from './release-files.js';
 import { copyNotices, copyProjectLicense } from './release-notices.js';
 import { nativeArchiveName, releaseText, releaseTarget, requireGlibc } from './release-target.js';
 
@@ -164,7 +164,7 @@ if (native) {
     );
   }
   cpSync(webBuild, path.join(stage, 'share/pirc/web'), { recursive: true });
-  cpSync(path.join(root, 'docs'), path.join(stage, 'docs'), { recursive: true });
+  copyNativeDocs(root, stage);
   for (const file of ['README.md', 'CHANGELOG.md'])
     cpSync(path.join(root, file), path.join(stage, file));
   copyProjectLicense(root, stage);
@@ -262,6 +262,7 @@ with open(output, 'wb') as raw, gzip.GzipFile(filename='', fileobj=raw, mode='wb
     ],
     out,
   );
+  if (dir === name) checkNativeDocs(name, run(['tar', '-tzf', file], out).split('\n'));
   return file;
 });
 if (native && archives[0] !== nativeArchiveName(version, target))

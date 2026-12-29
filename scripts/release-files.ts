@@ -8,7 +8,7 @@
  * that what a draft release serves is what the build produced.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runValidator } from './release-info.js';
@@ -17,6 +17,23 @@ import { isPrerelease, parseVersion } from './version.js';
 
 export const RELEASE_FILE = 'pirc-release.json';
 export const SUMS_FILE = 'SHA256SUMS';
+
+export function copyNativeDocs(root: string, stage: string): void {
+  const screenshots = path.join(root, 'docs/design/screenshots');
+  cpSync(path.join(root, 'docs'), path.join(stage, 'docs'), {
+    recursive: true,
+    filter: (source) => source !== screenshots,
+  });
+}
+
+export function checkNativeDocs(name: string, files: string[]): void {
+  const docs = `${name}/docs`;
+  if (!files.includes(`${docs}/deploy/reverse-proxy.md`))
+    throw new Error('Missing deployment documentation');
+  if (files.some((file) => file.startsWith(`${docs}/design/screenshots/`)))
+    throw new Error('Design screenshots in native archive');
+}
+
 /** What the release file's `url` must be (P22): the tag page of the product repository. */
 export const releasesUrlPrefix = 'https://github.com/mozufu/pirc/releases/';
 

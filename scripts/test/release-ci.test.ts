@@ -20,6 +20,8 @@ import {
 import {
   RELEASE_FILE,
   SUMS_FILE,
+  checkNativeDocs,
+  copyNativeDocs,
   parseSums,
   readFacts,
   requireDraft,
@@ -43,6 +45,26 @@ beforeAll(() => {
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+it('keeps the deployment and design docs but excludes the screenshot tree from native archives', () => {
+  const out = mkdtempSync(path.join(tmpdir(), 'pirc-archive-'));
+  dirs.push(out);
+  const name = 'pirc-v1.2.3-linux-arm64';
+  copyNativeDocs(repo, path.join(out, name));
+  const tar = Bun.spawnSync(['tar', '-czf', 'archive.tar.gz', name], { cwd: out });
+  expect(tar.exitCode).toBe(0);
+  const listed = Bun.spawnSync(['tar', '-tzf', 'archive.tar.gz'], { cwd: out });
+  expect(listed.exitCode).toBe(0);
+  const files = listed.stdout.toString().split('\n');
+  expect(files).toContain(`${name}/docs/deploy/reverse-proxy.md`);
+  expect(files).toContain(`${name}/docs/design/README.md`);
+  expect(files.some((file) => file.startsWith(`${name}/docs/design/screenshots/`))).toBe(false);
+  expect(() => checkNativeDocs(name, files)).not.toThrow();
+  expect(() => checkNativeDocs(name, [...files, `${name}/docs/design/screenshots/a.png`])).toThrow(
+    'Design screenshots',
+  );
+  expect(() => checkNativeDocs(name, [])).toThrow('deployment documentation');
+});
 
 it('requires an exact version tag and its reviewed dated changelog entry', () => {
   expect(releaseTag('v0.7.0', '0.7.0')).toBe('v0.7.0');

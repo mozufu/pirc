@@ -1,6 +1,6 @@
 # 45 Releases carry the notices of everything inside
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -37,3 +37,39 @@ the app's licence page.
 **Want.** They are left out.
 
 **Done when.** The archive's file list in the check.
+
+## Comments
+
+1. The old collector produced 332 directories for 364 external packages.
+   Both `yaml-rust2` licences and the MIT texts for `oxc` and `rquickjs-core`
+   were missing. The offline collector checks the lockfile, retains nested
+   notices, reads `license-file` and recognises the terms in `r-efi`'s
+   `AUTHORS`. For missing MIT texts it uses upstream copyright lines keyed
+   by the published revision, then manifest authors. Missing attribution or
+   unsupported terms stop packaging. Both the real Cargo vendor tree and a
+   local copy arranged like the pinned Nix vendor tree passed for all 364.
+   Removing or changing a licence failed verification. The release checks
+   the installed files in all three native archives and Rust images. Both
+   Nix roles also check the installed inventory.
+2. The app licence page and native archives share `PORTED-NOTICES.txt`,
+   including Mermaid, cose-base, layout-base, croner and pi-ai. The app
+   registration test failed without the text, then passed. A test APK
+   missing the notice used to pass and now fails, as does a changed copy.
+   The production Flutter Web build contained identical bytes. The Web
+   image and Nix Web build check this asset too.
+
+   The title generator names oh-my-pi. The origin of the earlier memory
+   extension is unconfirmed; the notice identifies a possible source by
+   its ledger format. Some upstream revisions were unavailable (KaTeX,
+   oh-my-pi, the memory extension and Chromium). The owner should confirm
+   the sources of the Pi todo, background-task and agent-team extensions.
+
+3. Reproduced by staging the documentation and listing the tarball: 204
+   screenshot files. The new test failed before filtering. The resulting
+   list has none, retains deployment and design documentation, and the
+   release checks the actual tar listing before checksums. The proportion
+   of a complete compressed server archive was not measured.
+
+Local macOS: 313 script tests and TypeScript passed. App analysis, formatting,
+licence, settings and UI gate tests passed. No native release, APK, image,
+Nix build or CI run; the corresponding package checks still need CI.
