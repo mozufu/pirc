@@ -105,6 +105,15 @@ pub(super) fn usable(db: &Connection, user: &str, op: &str) -> ApiResult<Option<
 pub(super) fn exists(db: &Connection, user: &str, op: &str) -> ApiResult<bool> {
     Ok(latest(db, user, op)?.is_some())
 }
+/// The Node refused this revision, so it does not hold it, as after a lost
+/// notice. Stop presenting it and ask for reauthorization.
+pub(super) fn refused(db: &Connection, user: &str, op: &str, revision: i64) -> ApiResult<()> {
+    db.execute(
+        "UPDATE conversation_operation_authorities SET revoked_at=?4 WHERE owner_user=?1 AND operation_id=?2 AND revision=?3 AND revoked_at IS NULL",
+        params![user, op, revision, now_ms()],
+    )?;
+    Ok(())
+}
 /// Public status: revision, deadline and condition; never the token.
 pub(super) fn status(db: &Connection, user: &str, op: &str) -> ApiResult<Value> {
     let Some(a) = latest(db, user, op)? else {

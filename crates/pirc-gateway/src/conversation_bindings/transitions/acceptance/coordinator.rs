@@ -501,12 +501,16 @@ async fn advance(
         );
     // C1: an automatic install presents the operation authority, never a stale
     // device lease. An operation whose authority lapsed waits for reauthorization.
+    let mut presented = None;
     let install = {
         let db = app.db.lock();
         match authority::usable(&db, &identity.user, op)? {
-            Some((revision, token)) => Some(
-                json!({"planHash":f.plan_hash,"targetWorkspaceId":f.target,"operationAuthority":{"revision":revision,"token":token}}),
-            ),
+            Some((revision, token)) => {
+                presented = Some(revision);
+                Some(
+                    json!({"planHash":f.plan_hash,"targetWorkspaceId":f.target,"operationAuthority":{"revision":revision,"token":token}}),
+                )
+            }
             None if authority::exists(&db, &identity.user, op)? => None,
             None => {
                 let (client, generation) =
@@ -522,7 +526,15 @@ async fn advance(
             Ok(_) => {}
             // Waiting for an acknowledgement, a controller or reauthorization is not a failure.
             Err(error) if matches!(error.code, "revocation_unconfirmed" | "lost_control") => {}
-            Err(error) if error.code.starts_with("operation_authority_") => {}
+            Err(error) if error.code.starts_with("operation_authority_") => {
+                // A Node clock that stepped back recovers without a new grant.
+                if let Some(revision) = presented
+                    && error.code != "operation_authority_clock_uncertain"
+                {
+                    authority::refused(&app.db.lock(), &identity.user, op, revision)?;
+                    app.sessions_changed(Some(&identity.user));
+                }
+            }
             Err(error) => return Err(error),
         }
     }
@@ -801,18 +813,28 @@ async fn reauthorize(
     };
     if s == "node_fenced" {
         let connection = app.nodes.connection(&f.node)?;
-        let response = call(
-            app,
-            identity,
-            &f,
-            connection,
-            op,
-            "authority",
-            json!({"planHash":f.plan_hash,"clientId":lease.0,"generation":lease.1,"grant":authority::grant(&issued)}),
-        )
-        .await?;
-        if response.status != 200 {
-            return Err(node_error(&response));
+        let mut issued = issued;
+        for retry in [true, false] {
+            let response = call(
+                app,
+                identity,
+                &f,
+                connection,
+                op,
+                "authority",
+                json!({"planHash":f.plan_hash,"clientId":lease.0,"generation":lease.1,"grant":authority::grant(&issued)}),
+            )
+            .await?;
+            if response.status != 200 {
+                return Err(node_error(&response));
+            }
+            // An automatic install that overtook the notice was refused and
+            // revoked this revision, which is final: deliver one more.
+            let db = app.db.lock();
+            if !retry || authority::usable(&db, &identity.user, op)?.is_some() {
+                break;
+            }
+            issued = authority::issue(&db, &identity.user, id, op, secs)?;
         }
     }
     advance(app, identity, id, op, Some(lease)).await

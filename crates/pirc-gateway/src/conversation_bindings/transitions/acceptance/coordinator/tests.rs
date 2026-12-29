@@ -16,6 +16,10 @@ struct Fake {
     release_pending: bool,
     cancel_requested: bool,
     installed_target: Value,
+    /// The newest operation authority revision the Node recorded.
+    granted: Option<i64>,
+    lose_authority: bool,
+    on_authority: Option<Box<dyn Fn() + Send>>,
 }
 const DIGEST: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 fn receipt(f: &Fake, payload: &Value) -> Value {
@@ -69,6 +73,20 @@ fn fake(app: &AppState, unproven: bool) -> Arc<Mutex<Fake>> {
             "execution-fences" => {
                 f.intent = payload["intent"].clone();
                 f.state = "fenced";
+                f.granted = payload["operationAuthority"]["revision"].as_i64();
+            }
+            "authority" if f.lose_authority => return Err(ApiError::internal()),
+            "authority" => {
+                f.granted = payload["grant"]["revision"].as_i64();
+                if let Some(hook) = &f.on_authority {
+                    hook();
+                }
+            }
+            "install" if payload["operationAuthority"]["revision"].as_i64().is_some_and(|r| Some(r) != f.granted) => {
+                return Ok(NodeHttpResponse {
+                    status: 409,
+                    body: Some(json!({"error":{"code":"operation_authority_superseded","message":"replaced"}})),
+                });
             }
             "drain" if f.state == "fenced" => f.state = "supervisor_drained",
             "drain" if f.cancel_requested && !f.release_pending && f.state == "supervisor_drained" => {
@@ -732,6 +750,62 @@ async fn expired_authority_waits_until_the_current_controller_reauthorizes() {
         2
     );
     assert_eq!(renewed["authority"]["revision"], 2);
+}
+/// Fenced under authority revision 1, with another device in control.
+async fn fenced_with_authority(app: &AppState, id: &str) -> Arc<Mutex<Fake>> {
+    let node = accepted_only(app, id);
+    authority::issue(&app.db.lock(), "alice", id, "move-1", 60).unwrap();
+    dispatch_once(
+        app,
+        &identity(),
+        id,
+        "move-1",
+        app.nodes.connection("node").unwrap(),
+    )
+    .await
+    .unwrap();
+    take_control(app, id);
+    node
+}
+#[tokio::test]
+async fn a_lost_reauthorization_notice_is_shown_by_the_next_automatic_install() {
+    let (app, _dir, id) =
+        super::super::super::tests::app_with(&[("PIRC_TRANSITION_AUTHORITY_SECONDS", "60")]);
+    let node = fenced_with_authority(&app, &id).await;
+    node.lock().unwrap().lose_authority = true;
+    let lost = reauthorize(&app, &identity(), &id, "move-1", ("tablet".into(), 2)).await;
+    assert!(lost.is_err());
+    let swept = advance(&app, &identity(), &id, "move-1", None)
+        .await
+        .unwrap();
+    assert_eq!(swept["transition"]["state"], "node_fenced", "{swept}");
+    assert_eq!(
+        swept["authority"]["reauthorizationRequired"], true,
+        "{swept}"
+    );
+    node.lock().unwrap().lose_authority = false;
+    let renewed = reauthorize(&app, &identity(), &id, "move-1", ("tablet".into(), 2))
+        .await
+        .unwrap();
+    assert_eq!(renewed["transition"]["state"], "installed", "{renewed}");
+    assert_eq!(renewed["authority"]["revision"], 3);
+}
+#[tokio::test]
+async fn a_refusal_that_overtakes_the_notice_does_not_stop_the_reauthorization() {
+    let (app, _dir, id) =
+        super::super::super::tests::app_with(&[("PIRC_TRANSITION_AUTHORITY_SECONDS", "60")]);
+    let node = fenced_with_authority(&app, &id).await;
+    // A sweep that presented revision 2 before the Node had it was refused.
+    let sweeping = app.clone();
+    node.lock().unwrap().on_authority = Some(Box::new(move || {
+        authority::refused(&sweeping.db.lock(), "alice", "move-1", 2).unwrap();
+    }));
+    let renewed = reauthorize(&app, &identity(), &id, "move-1", ("tablet".into(), 2))
+        .await
+        .unwrap();
+    assert_eq!(renewed["transition"]["state"], "installed", "{renewed}");
+    assert_eq!(renewed["authority"]["state"], "active");
+    assert_eq!(renewed["authority"]["revision"], 3);
 }
 #[tokio::test]
 async fn reauthorization_needs_a_configured_policy() {
