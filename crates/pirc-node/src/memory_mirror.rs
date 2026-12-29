@@ -60,15 +60,6 @@ struct State {
     stamps: HashMap<String, Stamp>,
 }
 
-/// Run file work that must finish before the caller goes on, letting the other
-/// tasks of this async thread move elsewhere meanwhile.
-fn blocking(work: impl FnOnce()) {
-    match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {
-        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
-        _ => work(),
-    }
-}
-
 /// Endpoint-bound feedback lives only as long as the existing in-flight frame.
 struct Flight {
     at: Instant,
@@ -97,6 +88,14 @@ impl MemoryMirror {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Run file work on a thread for blocking work and wait for its end.
+    /// Never `block_in_place`: see `clippy.toml` of this crate.
+    async fn blocking(&self, work: impl FnOnce(&Self) + Send + 'static) {
+        if let Some(node) = self.node.upgrade() {
+            let _ = tokio::task::spawn_blocking(move || work(&node.mirror)).await;
+        }
     }
 
     /// Run `work` with the node's I/O; nothing once the node is gone.
@@ -129,7 +128,7 @@ impl MemoryMirror {
 
     /// The link registered: the gateway's acknowledged offsets by ledger
     /// key; start scanning.
-    pub fn connect(&self, mirrors: IndexMap<String, u64>) {
+    pub async fn connect(&self, mirrors: IndexMap<String, u64>) {
         {
             let mut state = self.lock();
             state.resume(mirrors.into_iter().collect());
@@ -153,15 +152,16 @@ impl MemoryMirror {
                 }));
             }
         }
-        blocking(|| self.scan());
+        self.blocking(Self::scan).await;
     }
 
     /// `memory_mirror_ack`: the gateway stored up to `watermark`; send what
     /// follows, if anything.
-    pub fn receive(&self, ledger_key: &str, watermark: u64, rejected_end: Option<u64>) {
-        blocking(|| {
-            self.with_io(|state, io| state.receive(io, ledger_key, watermark, rejected_end));
-        });
+    pub async fn receive(&self, ledger_key: String, watermark: u64, rejected_end: Option<u64>) {
+        self.blocking(move |mirror| {
+            mirror.with_io(|state, io| state.receive(io, &ledger_key, watermark, rejected_end));
+        })
+        .await;
     }
 
     /// Mirror every ledger that has something new.

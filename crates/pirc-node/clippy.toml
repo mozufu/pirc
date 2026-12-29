@@ -1,0 +1,7 @@
+[[disallowed-methods]]
+path = "tokio::task::block_in_place"
+reason = """
+it gives the calling worker thread to the blocking pool, where the thread ends \
+after ten idle seconds. On Linux every sandbox started by that thread ends with \
+it: `bwrap --die-with-parent` follows the thread, not the process. Use \
+`spawn_blocking`"""

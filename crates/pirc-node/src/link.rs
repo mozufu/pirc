@@ -1521,7 +1521,7 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             node.command_domains.new_link();
             node.agent_gateway.connect();
             node.reader.connect();
-            node.mirror.connect(mirrors.unwrap_or_default());
+            node.mirror.connect(mirrors.unwrap_or_default()).await;
             send_activity(node);
             send_kept_reports(node);
             let providers: Vec<String> = models.providers.keys().cloned().collect();
@@ -1654,7 +1654,11 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             ledger_key,
             watermark,
             rejected_end,
-        } => node.mirror.receive(&ledger_key, watermark, rejected_end),
+        } => {
+            node.mirror
+                .receive(ledger_key, watermark, rejected_end)
+                .await;
+        }
         GatewayMessage::ReaderEnd { request_id, result } => {
             node.reader.receive(&request_id, result);
         }
