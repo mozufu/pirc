@@ -12,4 +12,6 @@ void main() {
   reloadGoldens('zh-TW', dark: true, textFont: cjkGoldenFont);
   securityGoldens('zh-TW', textFont: cjkGoldenFont);
   macReleaseGoldens('zh-TW', textFont: cjkGoldenFont);
+  hostGoldens('zh-TW', textFont: cjkGoldenFont);
+  heldSendGoldens('zh-TW', textFont: cjkGoldenFont);
 }

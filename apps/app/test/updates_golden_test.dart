@@ -10,4 +10,6 @@ void main() {
   reloadGoldens('en', dark: false);
   securityGoldens('en');
   macReleaseGoldens('en');
+  hostGoldens('en');
+  heldSendGoldens('en');
 }
