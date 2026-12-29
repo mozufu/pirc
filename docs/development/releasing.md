@@ -81,9 +81,9 @@ The Gateway database (`crates/pirc-gateway/src/db/schema.rs`) and the node store
 **At 0.11.0 the steps collapse into one baseline per database (P50):**
 
 1. Before changing anything, record each database's fixture as it is (see [Recording the fixtures](#recording-the-fixtures)) to `fixtures/schema/gateway/before-baseline.sql` and `fixtures/schema/node/before-baseline.sql`.
-2. Append the SQL of every step file, in step order, to the end of the last file of the new-database SQL (the Gateway's `fresh` list ends with its step files; the node's `SCHEMA` already includes `pot_gate.sql` and `pot_browser.sql`). Append the text as it is: SQLite keeps the text of each `CREATE` statement, and the fixture check compares that text, so rewriting a `CREATE TABLE` by hand makes the baseline differ from the databases the steps built. Keep `SCHEMA_VERSION`.
+2. Keep the existing `SCHEMA_VERSION` and the exact SQL order and text of each fresh database. The Gateway's `fresh` list runs `SCHEMA` followed by the steps; include each step once, in order, when consolidating that list. The node's `SCHEMA` already includes its steps (`pot_gate.sql`, `pot_browser.sql`, `queued_messages.sql`); do not append them again.
 3. Delete the step files, their version constants, their `Step` entries (leaving `steps: &[]`, and the Gateway's `fresh: &[SCHEMA]`), and every test that builds an old development schema: in `db/tests/fixtures.rs` and `store/tests/fixtures.rs` the `OLDEST_ROWS` constant, `the_steps_run_from_the_oldest_schema_without_a_gap` and the synthetic step-up test, and the per-step tests in `db/tests.rs` and `store/tests.rs`.
-4. Run `recorded_release_fixtures_step_up_to_the_current_schema` for both databases: it compares each `before-baseline.sql` with a new database of the baseline. Then delete the two `before-baseline.sql` files and the fixtures of the 0.11.0 pre-releases and of earlier schema versions (`fixtures/schema/{gateway,node}/0.11.0-*.sql`, such as `0.11.0-dev.1.sql`, and `full-*.sql`): their schemas are below the baseline, so no step can bring them up. Record the 0.11.0 fixtures, and change the paragraph above to say that 0.11.0 is the baseline.
+4. In a disposable release checkout, move the other SQL fixtures outside both fixture directories **before** comparing. `fixture::files` reads every `.sql` file, and a baseline without steps cannot open older versions. Leave only `before-baseline.sql` in each directory. Run `recorded_release_fixtures_step_up_to_the_current_schema` in both crates. It opens that pre-change fixture with the new code and compares it with a fresh database. Record the final 0.11.0 fixtures, remove the temporary pair, retain current-version full coverage and retire obsolete pre-release fixtures. Rerun the fixture suites and update the paragraph above.
 5. In the 0.11.0 CHANGELOG section, say under Upgrade notes that state from a 0.11.0 pre-release (dev, alpha, beta or rc) is not carried to 0.11.0: those installations start fresh, as 0.10.x does. Staged versions are not releases (owner, 2026-12-11).
 
 A database below the baseline is then refused as one from an earlier release, which tells the user to start fresh. That covers 0.10.x and earlier and every 0.11.0 pre-release.
@@ -226,15 +226,15 @@ release. All actions/toolchains are pinned. macOS runs use GitHub's
 
    ```sh
    # Replace the path; the encoded key goes directly to gh, not a file/log.
-   base64 < /secure/path/pirc-preview.keystore | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 --repo iceice666/pirc
+   base64 < /secure/path/pirc-preview.keystore | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 --repo mozufu/pirc
    # Each command prompts privately; do not put passwords in shell arguments.
-   gh secret set ANDROID_STORE_PASSWORD --repo iceice666/pirc
-   gh secret set ANDROID_KEY_ALIAS --repo iceice666/pirc
-   gh secret set ANDROID_KEY_PASSWORD --repo iceice666/pirc
+   gh secret set ANDROID_STORE_PASSWORD --repo mozufu/pirc
+   gh secret set ANDROID_KEY_ALIAS --repo mozufu/pirc
+   gh secret set ANDROID_KEY_PASSWORD --repo mozufu/pirc
    ```
 
 4. Run **Actions → Release setup → Run workflow** on `main` (or
-   `gh workflow run release-setup.yml --ref main --repo iceice666/pirc`). It decodes
+   `gh workflow run release-setup.yml --ref main --repo mozufu/pirc`). It decodes
    the key in runner temporary storage, validates both passwords and the private
    key alias, and reports the public signing certificate SHA-256. Compare this
    with the installed/published app's certificate before enabling upgrades.
@@ -248,7 +248,7 @@ release. All actions/toolchains are pinned. macOS runs use GitHub's
    setup smoke build does not replace device acceptance.
 
 The original repository's dedicated release key was configured on 2026-10-19;
-[Release setup passed](https://github.com/iceice666/pirc/actions/runs/39224437750).
+[Release setup passed](https://github.com/mozufu/pirc/actions/runs/39224437750).
 Its public certificate SHA-256 is
 `f612b5ff5a6f60155debbaa671e2d0ca9248d75d16f65dc64fcd11f7c99f9d81`.
 Release CI signs both Android flavors with this identity; until M14 the published
@@ -270,7 +270,7 @@ still use the debug key. Forks must configure their own secrets.
    `main`, enter the tag and choose whether to include Android. CLI equivalent:
 
    ```sh
-   gh workflow run release.yml --ref main --repo iceice666/pirc -f tag=v0.8.0 -F android=true
+   gh workflow run release.yml --ref main --repo mozufu/pirc -f tag=v0.11.0-rc.1 -F android=true
    ```
 
    The Docker images are built too unless you add `-F images=false`
@@ -285,8 +285,9 @@ still use the debug key. Forks must configure their own secrets.
    and smoke-tests extracted binary versions and the Web bundle's entry files. It then
    builds, packs and smoke-tests the [macOS app](#macos-app). The
    **Linux archives** job (`linux-archives.yml`, [below](#native-linux-archives)) then
-   builds the x86_64 and arm64 archives from the Web bundle the macOS job made. The Android job uses Flutter 3.44.4,
-   analysis, macOS font-dependent Flutter tests, JVM tests, builds signed
+   builds the x86_64 and arm64 archives from the Web bundle the macOS job made.
+   The Android job runs analysis, the app's default Flutter tests and the
+   standard debug JVM tests. It builds signed
    `standard` and `tailscale` release APKs, verifies both manifests, the ML Kit
    reflected constructors, the signing certificate and that the APK holds native
    code for `arm64-v8a` only, and publishes only the standard beta APK until M14.
@@ -294,7 +295,7 @@ still use the debug key. Forks must configure their own secrets.
    release also leaves out the few plugin libraries for those ABIs), built with
    `--target-platform android-arm64` and `--split-debug-info`. The Dart debug symbols
    (`build/symbols/<flavor>`) are kept as the `release-android-symbols` workflow
-   artifact for seven days, to read a release's Dart stack traces, and are never a
+   artifact for 90 days, to read a release's Dart stack traces, and are never a
    release asset. The asset keeps the platform `android` in `pirc-release.json`, which
    now means arm64. Final assembly checks the exact asset set and
    hashes the downloaded bytes into `pirc-release.json` and `SHA256SUMS`:

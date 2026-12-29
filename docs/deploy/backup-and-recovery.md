@@ -72,26 +72,52 @@ Nodes re-register their workspaces on reconnect. Sessions the gateway does not k
 
 ### Node restored from an older backup
 
-The gateway may list sessions that the node no longer has; opening them fails with a not-found error from the node. Delete them from the gateway (below) or leave them.
+The Gateway may list sessions missing from the node. Check the mapping below
+and recover the matching node backup if possible. Do not erase the index to
+make it match a partial restore.
 
 ### Moving a node to another machine
 
 Stop the old node first: while it is connected, the gateway refuses the new one (`node_identity_in_use`). Copy the node's state directory and `PIRC_CONFIG_DIR`, keep the same `PIRC_NODE_ID` and token, and make sure workspace paths resolve to the same real paths (web-added workspaces are stored by canonical path). A different `PIRC_NODE_ID` makes every session a stranger to the gateway: workspace IDs are `<nodeId>:<workspaceId>`.
 
-## Manual database surgery (last resort)
+## Inspecting a restore by hand
 
-Stop the process and take a backup first. The gateway and each node have their own database; a session exists in both and both must be fixed.
-
-- Gateway tables of interest: `workspaces`, `sessions`, `runs`, `commands`, `interactions`, `leases`, `uploads`, `device_tokens`, `memory_*`, `schedules`, `schedule_runs`, `push_subscriptions`, `workspace_capabilities` (`crates/pirc-gateway/src/schema.sql` is authoritative).
-- Foreign keys are on. Delete a session's `leases`, `interactions`, `commands`, `runs` before the `sessions` row.
-- Gateway workspace IDs are `<nodeId>:<workspaceId>`; node ones are the bare `<workspaceId>`.
-- Deleting a `device_tokens` row revokes that phone.
-- The node's `sessions.private_session_path` names the transcript directory; rename rather than delete it until you are sure.
-- Restore ownership and mode afterwards (`chown`, `0600`) and start the service.
+Work in a private directory with **copies** of the two SQLite backups, named
+`gateway.sqlite` and `node.sqlite` here. Do not open the live databases.
+Both services enable foreign keys on their own connections. That setting
+does not carry over to the SQLite shell. Check each copy separately:
 
 ```sh
-sqlite3 /var/lib/pirc/daemon/gateway.sqlite    # or: nix shell nixpkgs#sqlite -c sqlite3 …
+sqlite3 -readonly -bail gateway.sqlite <<'SQL'
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_keys;
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+SELECT id,workspace_id,node_id,pi_session_id FROM sessions ORDER BY id;
+SQL
+
+sqlite3 -readonly -bail node.sqlite <<'SQL'
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_keys;
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+SELECT id,workspace_id,private_session_path FROM sessions ORDER BY id;
+SQL
 ```
+
+Expect `1`, `ok`, no foreign-key violations, then the session rows. If
+either check fails, keep both backups and investigate before restoring.
+Match the Gateway's `node_id` to the host and `pi_session_id` to the node's
+`sessions.id`. An unmapped session can have no remote id yet. These checks
+cannot establish that the two backups correspond or that transcripts exist.
+
+The node holds `runs`, `interactions` and `uploads`; the Gateway has its
+own `commands`, `leases` and `gateway_interaction_answers`. Do not delete
+rows or rename transcripts by hand. Use the app to delete a conversation
+or revoke a device. Session deletion also fences late events, updates
+schedule history and clears proposals. A foreign-key check alone cannot
+verify those operations. For the full schema see `db/schema.rs` in
+`pirc-gateway` and `store/schema.rs` in `pirc-node`.
 
 ## Retention limits to know
 

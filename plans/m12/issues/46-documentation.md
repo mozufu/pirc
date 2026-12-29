@@ -72,3 +72,52 @@ wrongly; three links lead nowhere; two named tests do not exist or are ignored; 
 **Want.** Checked against the repository's settings by the owner, then corrected.
 
 **Done when.** The owner confirms both.
+
+## Comments
+
+### 3. Restore inspection (macOS)
+
+Built two synthetic databases from the full fixtures. In a private temporary
+directory, with `repo` pointing to this checkout, made SQLite backups and ran
+the guide's probes on the copies only:
+
+```sh
+sqlite3 gateway-source.sqlite < "$repo/fixtures/schema/gateway/full-1149.sql"
+sqlite3 node-source.sqlite < "$repo/fixtures/schema/node/full-2105.sql"
+sqlite3 gateway-source.sqlite ".backup 'gateway.sqlite'"
+sqlite3 node-source.sqlite ".backup 'node.sqlite'"
+sqlite3 -readonly -bail gateway.sqlite <<'SQL'
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_keys;
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+SELECT id,workspace_id,node_id,pi_session_id FROM sessions ORDER BY id;
+SQL
+sqlite3 -readonly -bail node.sqlite <<'SQL'
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_keys;
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+SELECT id,workspace_id,private_session_path FROM sessions ORDER BY id;
+SQL
+```
+
+```text
+1
+ok
+s1|w1|n1|
+1
+ok
+s1|w1|/state/sessions/s1.jsonl
+```
+
+Both foreign-key checks returned no rows. The fixtures are independent:
+the Gateway's remote session ID is null. As a negative control, on each
+copy in Python SQLite with `PRAGMA foreign_keys=ON` and `BEGIN`,
+`DELETE FROM sessions WHERE id='s1'` returned `FOREIGN KEY constraint failed`.
+After rollback both checks still returned no rows.
+
+The two `record_the_current_schema_fixture` commands wrote temporary
+`before-baseline.sql` files (one test passed per role). Both matched the
+full fixtures byte for byte. Both `recorded_release_fixtures_step_up_to_the_current_schema`
+tests passed on the current migration chains.
