@@ -451,9 +451,13 @@ impl Native {
             };
             return self.ask_job(plan, op);
         }
-        self.registration
-            .hosts()
-            .and_then(|hosts| self.snapshots().take(&hosts, plan, from, transcripts))
+        let hosts = self.registration.hosts()?;
+        self.snapshots().take(&hosts, plan, from, transcripts)?;
+        if self.registration.saves_node() {
+            let node = self.registration.node_host()?;
+            self.snapshots().add_node(&node, plan, from, transcripts)?;
+        }
+        Ok(())
     }
 
     /// A node host's snapshot: user mode only (the node's own user runs the

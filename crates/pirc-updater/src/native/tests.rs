@@ -524,3 +524,53 @@ fn a_cancel_during_the_backup_ends_the_plan_before_the_swap() {
     assert_eq!(native.releases.current().unwrap(), "0.11.0");
     assert!(!f.state.join("snapshots").join(&entry.plan.id).exists());
 }
+
+/// A coding node registered with its state on the Gateway's host is in the
+/// snapshot and comes back with it; one registered without is named as not
+/// backed up.
+#[test]
+fn the_state_of_a_coding_node_on_this_host_is_in_the_snapshot() {
+    let f = fixture();
+    let node_state = f.state.join("../coding-node");
+    fs::create_dir_all(&node_state).unwrap();
+    let database = node_state.join("gateway.sqlite");
+    Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE notes (body TEXT NOT NULL);
+             INSERT INTO notes VALUES ('before');",
+        )
+        .unwrap();
+    let mut registration = Registration::read(&f.state).unwrap();
+    registration.services.push(Registered {
+        role: Role::Node,
+        name: "pirc-node.service".to_owned(),
+        state: None,
+    });
+    registration.write(&f.state).unwrap();
+    assert_eq!(registration.unsaved(), ["pirc-node.service"]);
+    registration.services.last_mut().unwrap().state = Some(node_state);
+    registration.write(&f.state).unwrap();
+    assert!(registration.unsaved().is_empty());
+
+    let native = f.open(None);
+    let id = "upd_00000000000000000000000000000001";
+    native.take_snapshot(id, "0.11.0", false).unwrap();
+    let root = f.state.join("snapshots").join(id);
+    let mut parts: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .map(|item| item.unwrap().file_name().into_string().unwrap())
+        .collect();
+    parts.sort();
+    assert_eq!(
+        parts,
+        ["chat", "gateway", "hosts.json", "node", "node.json"]
+    );
+    Connection::open(&database)
+        .unwrap()
+        .execute("INSERT INTO notes VALUES ('after')", [])
+        .unwrap();
+    native.snapshots().restore(id, true, false).unwrap();
+    assert_eq!(rows(&database), 1);
+}

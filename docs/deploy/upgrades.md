@@ -80,8 +80,11 @@ On macOS `--name` is the LaunchAgent's label, and the plist must be in
 (`launchctl bootstrap gui/$(id -u) <plist>`) before `install` runs, because `install`
 asks launchd about the label. An agent loaded before its executable existed is not
 started again by itself once `install` has unpacked the release: start each one with
-`launchctl kickstart gui/$(id -u)/<label>`. A coding node on the Gateway's host is
-registered with `--service node` and no `--state`. For system mode, create the
+`launchctl kickstart gui/$(id -u)/<label>`. Register a coding node on the Gateway's
+host with `--service node --state <its PIRC_STATE_DIR>`: in same-user mode its state
+is then backed up and restored with the Gateway's. Registered without `--state`, and
+always in system mode, the node is restarted but not backed up, and a rollback does
+not restore it; the updates page names it. For system mode, create the
 accounts first, then run the same commands as root with `--mode system`:
 
 ```sh

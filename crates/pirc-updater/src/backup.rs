@@ -486,6 +486,9 @@ impl Snapshots {
             .chat
             .restore_snapshot(&chat, transcripts, Some(hosts.chat_owner))
             .map_err(|error| format!("restoring the chat node's state: {error}"))?;
+        if root.join(NODE_FILE).exists() {
+            self.restore_node(plan, true, transcripts)?;
+        }
         Ok(true)
     }
 
@@ -531,24 +534,25 @@ impl Snapshots {
             .create(root)
             .map_err(failed)?;
         sync_dir(&self.dir)?;
-        let host_file = root.join(NODE_FILE);
-        fs::write(&host_file, host.to_json().to_string())
-            .and_then(|()| fs::File::open(&host_file)?.sync_all())
-            .map_err(|error| format!("cannot write {}: {error}", host_file.display()))?;
-        host.node
-            .write_snapshot(&root.join("node"), version, transcripts)
-            .map_err(|error| format!("the node's snapshot: {error}"))?;
-        keep_owner(&host.node.database_path, host.owner)?;
-        let bundle = Bundle::open(&root.join("node"))
-            .map_err(|error| format!("the node's snapshot does not read back: {error}"))?;
-        let manifest = bundle.manifest();
-        if manifest.kind != Kind::Snapshot
-            || manifest.role != Role::Node
-            || manifest.product_version != version
-        {
-            return Err("the node's snapshot reads back as another bundle".to_owned());
+        write_node_into(host, root, version, transcripts)
+    }
+
+    /// Adds the state of a coding node on the Gateway's own host to the
+    /// snapshot of `plan`; a failure removes the whole snapshot.
+    pub fn add_node(
+        &self,
+        host: &NodeHost,
+        plan: &str,
+        version: &str,
+        transcripts: bool,
+    ) -> Result<(), String> {
+        let root = self.of(plan);
+        let added = refuse_links(host.paths())
+            .and_then(|()| write_node_into(host, &root, version, transcripts));
+        if added.is_err() {
+            let _ = fs::remove_dir_all(&root);
         }
-        sync_dir(root)
+        added
     }
 
     /// Puts back the node host's snapshot of `plan`, with the node stopped.
@@ -611,6 +615,34 @@ impl Snapshots {
             let _ = fs::remove_dir_all(old);
         }
     }
+}
+
+/// Writes `host`'s bundle into the snapshot directory `root` and reads it
+/// back.
+fn write_node_into(
+    host: &NodeHost,
+    root: &Path,
+    version: &str,
+    transcripts: bool,
+) -> Result<(), String> {
+    let host_file = root.join(NODE_FILE);
+    fs::write(&host_file, host.to_json().to_string())
+        .and_then(|()| fs::File::open(&host_file)?.sync_all())
+        .map_err(|error| format!("cannot write {}: {error}", host_file.display()))?;
+    host.node
+        .write_snapshot(&root.join("node"), version, transcripts)
+        .map_err(|error| format!("the node's snapshot: {error}"))?;
+    keep_owner(&host.node.database_path, host.owner)?;
+    let bundle = Bundle::open(&root.join("node"))
+        .map_err(|error| format!("the node's snapshot does not read back: {error}"))?;
+    let manifest = bundle.manifest();
+    if manifest.kind != Kind::Snapshot
+        || manifest.role != Role::Node
+        || manifest.product_version != version
+    {
+        return Err("the node's snapshot reads back as another bundle".to_owned());
+    }
+    sync_dir(root)
 }
 
 fn sync_dir(path: &Path) -> Result<(), String> {
