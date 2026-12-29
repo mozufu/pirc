@@ -97,8 +97,16 @@ final nativeGitHubFlavored = md.ExtensionSet(
     for (final syntax in md.ExtensionSet.gitHubFlavored.blockSyntaxes)
       if (syntax is! md.TableSyntax) syntax,
   ]),
-  md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+  List<md.InlineSyntax>.unmodifiable([
+    _longWordSyntax,
+    ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+  ]),
 );
+
+/// A very long word with no space after it, such as a hash or encoded data,
+/// is taken whole. Left to itself the package scans to its end again from
+/// every one of its characters. No address or file name has a part this long.
+final _longWordSyntax = md.TextSyntax(r'(?<![A-Za-z0-9])[A-Za-z0-9]{256,}');
 
 /// The package reads past the end of a paragraph that opens with `[` and ends
 /// with a backslash, and the failure would take the whole message with it.

@@ -60,18 +60,43 @@ int nativeStableBlockEnd(String source, [int from = 0]) {
   probe.root = parser;
   parser.parseLines();
   final open = _openFormulaStart(source, offsets, probe.starts);
-  for (final start in probe.starts.skip(1).toList().reversed) {
-    final end = offsets[start]!;
-    if (open != null && end > open) continue;
-    // A bare marker still arriving can turn out to continue the block before
-    // it: `2` becomes the next item of a list, `#` alone a word of a
-    // paragraph.
-    if (_bareMarker.matchAsPrefix(source, end) != null) continue;
+  final ends = <int>[
+    for (final start in probe.starts.skip(1))
+      if (offsets[start]! case final end
+          when (open == null || end <= open) &&
+              // A bare marker still arriving can turn out to continue the
+              // block before it: `2` becomes the next item of a list, `#`
+              // alone a word of a paragraph.
+              _bareMarker.matchAsPrefix(source, end) == null)
+        end,
+  ];
+  if (ends.isEmpty) return from;
+  bool closed(int end) {
     final prefix = source.substring(from, end);
-    if (!prefix.contains('<') || _htmlScopeClosed(prefix)) return end;
+    if (!prefix.contains('<')) return true;
+    assert(() {
+      debugOnHtmlScopeCheck?.call(prefix.length);
+      return true;
+    }());
+    return _htmlScopeClosed(prefix);
   }
-  return from;
+
+  // Each check parses the whole prefix, so only a few ends are tried: the last,
+  // then by halves. One left open, such as the `<S>` of `Set<S>`, leaves every
+  // later end open too.
+  if (closed(ends.last)) return ends.last;
+  if (ends.length == 1 || !closed(ends.first)) return from;
+  var low = 0, high = ends.length - 1;
+  while (high - low > 1) {
+    final middle = (low + high) ~/ 2;
+    closed(ends[middle]) ? low = middle : high = middle;
+  }
+  return ends[low];
 }
+
+/// Test hook: the length of each prefix whose HTML is checked.
+@visibleForTesting
+void Function(int length)? debugOnHtmlScopeCheck;
 
 /// The last line, when it is no more than the start of a list or heading marker.
 final _bareMarker = RegExp(r' {0,3}(?:\d{1,9}[.)]?|[-+*]|#{1,6}) *$');
