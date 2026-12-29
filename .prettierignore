@@ -23,6 +23,10 @@ deploy/docker/seccomp-chat.json
 # The ptc guest's SDK prelude: guest.ts's template text, kept verbatim.
 crates/pirc-ptc/src/prelude.js
 
+# Written by flutter pub get, build and test, in any package.
+build/
+.dart_tool/
+
 # Flutter generated output and pinned rendering/oracle sources.
 # Chromium captures the renderer tests compare against (moved in M8 step 6).
 packages/pirc_render/test/fixtures/parity/

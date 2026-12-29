@@ -8,7 +8,8 @@
  *
  * Both default to `<state dir>/gateway.sqlite` (or `PIRC_DATABASE_PATH`). A node
  * session is delegated iff the gateway session with its node_id and
- * pi_session_id = the node session id is some delegation's target. Without
+ * pi_session_id = the node session id is a pot's work session (a delegation
+ * target in databases from before 0.11). Without
  * `nodeId=`, a node DB matches on the session id alone.
  */
 import { Database } from 'bun:sqlite';
@@ -97,11 +98,17 @@ export function classify(row: Interaction, scope: Scope): Item {
   return item;
 }
 
-/** `(node_id, pi_session_id)` of every delegation target, as `nodeId\0sessionId`. */
+/** `(node_id, pi_session_id)` of every pot work session, as `nodeId\0sessionId`. */
 export function delegatedTargets(gateway: Database): Set<string> {
+  const hasWorks = gateway
+    .query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pot_works'")
+    .get();
+  const targets = hasWorks
+    ? 'pot_works w JOIN sessions s ON s.id = w.session_id'
+    : 'delegations d JOIN sessions s ON s.id = d.target_session_id';
   const rows = gateway
     .query(
-      `SELECT s.node_id, s.pi_session_id FROM delegations d JOIN sessions s ON s.id = d.target_session_id
+      `SELECT s.node_id, s.pi_session_id FROM ${targets}
        WHERE s.pi_session_id IS NOT NULL`,
     )
     .all() as Array<{ node_id: string | null; pi_session_id: string }>;

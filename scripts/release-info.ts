@@ -362,7 +362,10 @@ async function withdraw(argv: string[]): Promise<string> {
 
 function check(argv: string[]): string {
   const flags = argv.filter((argument) => argument === '--allow-unknown');
-  const paths = argv.filter((argument) => argument !== '--allow-unknown');
+  // The validator runs in the repository root, not where the command was typed.
+  const paths = argv
+    .filter((argument) => argument !== '--allow-unknown')
+    .map((argument) => path.resolve(argument));
   const [index = defaultIndex, ...files] = paths;
   const result = runValidator([...flags, index, ...files]);
   if (result.code !== 0) throw new Refusal(result.err.trim() || `validator exited ${result.code}`);

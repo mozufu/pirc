@@ -2,7 +2,7 @@
 // GitHub. Every refusal must leave the index file byte for byte as it was (P45).
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { releaseInfoBinary } from './release-info-bin.js';
@@ -101,9 +101,12 @@ function indexFile(text: string): string {
   return file;
 }
 
-async function script_(args: string[]): Promise<{ code: number; out: string; err: string }> {
+async function script_(
+  args: string[],
+  cwd = repo,
+): Promise<{ code: number; out: string; err: string }> {
   const child = Bun.spawn([process.execPath, script, ...args], {
-    cwd: repo,
+    cwd,
     env: {
       ...process.env,
       PIRC_RELEASE_INFO_BIN: binary,
@@ -161,6 +164,19 @@ describe('check', () => {
     writeFileSync(file, validRelease);
     const result = await script_(['check', index, file]);
     expect(result.code).toBe(0);
+    expect(result.out).toContain('1 release file(s)');
+  });
+
+  it('checks the files named relative to the current directory', async () => {
+    const dir = workdir();
+    mkdirSync(path.join(dir, 'release'));
+    writeFileSync(path.join(dir, 'release/index.json'), '{}');
+    expect((await script_(['check', 'release/index.json'], dir)).code).toBe(1);
+
+    writeFileSync(path.join(dir, 'release/index.json'), validIndex);
+    writeFileSync(path.join(dir, 'pirc-release.json'), validRelease);
+    const result = await script_(['check', 'release/index.json', 'pirc-release.json'], dir);
+    expect(result.err).toBe('');
     expect(result.out).toContain('1 release file(s)');
   });
 
