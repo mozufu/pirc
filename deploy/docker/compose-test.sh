@@ -882,6 +882,8 @@ YAML
     docker inspect --format '{{.Name}}: {{.State.Status}}, exit code {{.State.ExitCode}}, finished {{.State.FinishedAt}}, restarts {{.RestartCount}}' \
       $(compose ps -aq) 2> /dev/null || true
     compose logs --tail 40 gateway updater
+    # From the file: the container the scenario ran in may have been replaced.
+    compose exec -T chat tail -n 80 "$chat_log" || true
   }
   mixed_node() { # image, what it is: a node of that build joins the Gateway of the other
     local name=pirc-test-mixed-$$ rejected=no
