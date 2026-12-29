@@ -73,3 +73,9 @@ the app's licence page.
 Local macOS: 313 script tests and TypeScript passed. App analysis, formatting,
 licence, settings and UI gate tests passed. No native release, APK, image,
 Nix build or CI run; the corresponding package checks still need CI.
+
+4. Later: the first memory feature came from `pi-observational-memory` (MIT). Of the
+   170 longer lines of its prompts, 169 are the same as that project's at its revision
+   of 2026-09-23, and the notice now says so. The todo, background-task and agent-team
+   features share no such line with the examples of Pi, and a code search found no other
+   project with their messages. Their author has to confirm where they are from.

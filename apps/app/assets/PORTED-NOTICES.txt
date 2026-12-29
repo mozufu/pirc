@@ -321,8 +321,7 @@ SOFTWARE.
 pi-observational-memory
 https://github.com/elpapi42/pi-observational-memory
 
-Included for reference because of the shared memory ledger format.
-The original extension's provenance is unconfirmed.
+Observational memory: the ledger format and the prompts of its first version.
 
 MIT License
 
