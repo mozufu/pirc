@@ -914,7 +914,9 @@ Gateway never read it. Two kinds go from the participant, one comes back.
   `{ "kind": "report", "phase": …, "installed": "<version>", "error": "<text, at most
 512 characters>" }`. `phase` is one of `prepared`, `backed_up`, `swapping`, `swapped`
   (the new release runs and its service stayed up), `healthy` (swapped, and the node is
-  registered with the Gateway: the answer's `link` was `work`), `done`, `rolled_back`,
+  registered with the Gateway: the answer's `link` was `work`), `restoring` (putting
+  back the previous release and the backup; a coordinator that does not know it reads
+  no confirmation in it), `done`, `rolled_back`,
   `discarded` or `failed` (this host cannot go on; `error` says why).
 - **`step`**, the coordinator's answer: `{ "kind": "step", "step": …, "link": "work" |
 "update_only", "plan": {…}, "digest": "…" }`. `link` is how the node's link to the
@@ -955,6 +957,9 @@ Gateway never read it. Two kinds go from the participant, one comes back.
   ID, also when it returns later. After the commit every member answers `commit`, also
   when it returns later. A participant that is not a member of a plan under way is
   answered `wait` while the plan is before its backup and `discard` after.
+- **Holding.** After a plan rolls back, a member that backed up is held until it says
+  it is back (`rolled_back`, `failed`, `discarded` or a `hello`); the Gateway gives a
+  held host no work. The coordinator keeps the list over its restarts.
 - **Offline hosts.** A node that is not present when members are chosen is left out; it
   keeps working when the release changes neither the node protocol nor the node schema.
   When it returns, its `hello` is answered `catch_up` for the last finished update
@@ -964,8 +969,9 @@ Gateway never read it. Two kinds go from the participant, one comes back.
   participant (P38).
 - **Durability.** The participant keeps the plan in its own journal (the coordinator's
   format, `consent: participant`, the coordinator's plan ID) and a restart continues
-  from it; it never rolls back by itself after it has swapped, only on `rollback`
-  (before the commit) or on its own failed health check. The coordinator's answer comes
+  from it, finishing a swap, a restart or a rollback it was cut in; it never rolls
+  back by itself after it has swapped, only on `rollback` (before the commit) or on
+  its own failed health check. The coordinator's answer comes
   from its journal, so a restarted coordinator that finds the plan under way rolls it
   back and every member learns that from its next report.
 - **Eligibility.** A participant takes part in a plan when the release is newer than

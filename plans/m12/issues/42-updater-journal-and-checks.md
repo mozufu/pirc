@@ -1,6 +1,6 @@
 # 42 The updater reads its journal, checks space and says what it did
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: 41
 
@@ -155,3 +155,30 @@ only Android does not shorten the app's wait.
 **Want.** The unknown one is shown with a general label; the wait is 24 hours.
 
 **Done when.** Tests for both.
+
+## Comments
+
+1. A cut end is moved to `<plan file>.cut` before anything is appended; an unreadable
+   plan file is set aside as `.broken` and logged. A damaged file of a plan under way is
+   set aside too: the journal then holds no plan for it.
+2. Room is checked before the download, the backup and a restore; a restore short of
+   space is tried again every five minutes.
+3. A run that finishes a committed plan records the previous version.
+4. A plan left preparing ends by itself, a run by hand's too.
+5. Plans are ordered by a number and the time in the journal.
+6. A release whose file lacks the Gateway's database schema is listed as not
+   installable. The schemas of nodes on other hosts are not compared.
+7. Each user gets one notification for a rollback. There is no Activity entry: the
+   Activity list holds only what pots did (its table requires a pot), so an entry for an
+   update needs a decision on a new kind of item in `GET /api/activity` and its storage.
+8. Done.
+9. Done.
+10. Done.
+11. Done.
+12. Done, with the Android-only advisory's wait.
+13. Install is offered again three seconds after a return when the installer has no
+    active session.
+14. An advisory without a kind is a general notice.
+
+Owner checks: one update from the phone with Home pressed at Android's confirmation,
+and one with the download ending while the app is in the background.
