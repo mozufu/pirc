@@ -1,6 +1,6 @@
 # 37 Messages are drawn completely and correctly
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -84,3 +84,25 @@ missing in the copy.
 **Want.** The note about scripts is shown.
 
 **Done when.** A test.
+
+## Comments
+
+1. Done. A folded answer is laid out afresh when its stream ends, and a code
+   block is not frozen or shown in part during the stream. The linked tests pass.
+2. Done. A formula with a stray line break shows as source. A paragraph that
+   opens with `[` and ends with a backslash is read as text; the fault is in the
+   Markdown package, which this works around.
+3. Done. Ten `code.hl.*` tokens, each at 5.5:1 or better on the code background,
+   with goldens in both themes, phone and wide. An unknown class is ignored.
+4. Done. A tall diagram in a short answer now folds behind "Show full message",
+   as any tall block does.
+5. Done. `ms`, `s`, `m`, `h`, `d`, `w`, `M` and `y` lengths and `until` work.
+   An end that cannot be read shows the source.
+6. Done. A drag copies every part between its ends; the Copy button is left out.
+7. Done for the three reported cases. A boundary is no longer taken before a
+   bare list or heading marker, or inside a formula that is still open.
+8. Done. An inline event handler counts as a script for the note.
+
+Owner checks, on a real device: drag with a mouse over a list, a table and a
+code block and paste; watch a long streamed answer with a numbered list and a
+formula end without a jump.
