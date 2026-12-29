@@ -1,6 +1,6 @@
 # 44 Tests protect the rules that matter
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -143,12 +143,125 @@ not compile. Some goldens drifted. The download of the seccomp profile in
 
 ## Comments
 
+1. The four memory tests used to report success without an agent. All four
+   now run against the Node executable with fake inference, including in the
+   default suite. `bun scripts/agent-tests.ts` also builds the binary and
+   checks the exact list and pass count in Check. All four passed on macOS.
+   Removing either the changed-source guard or the incomplete-tool-group
+   guard failed a test. Since `ffdf6e978` a timeout cancels a waiting hook;
+   the test checks its real end event and cancellation, then moves the
+   recorded operation in the disposable journal to exercise late ordering
+   across a reused call ID and restart. It no longer assumes cancellation
+   lets a waiting hook run on. The CI log still needs verification.
+
+2. Fixed-clock budget tests failed with each of these mutations: omit the
+   December rollover (UTC and Taipei); ignore either window boundary for
+   money or tokens; include older reservations, omit charged ones or count
+   settled ones again; treat missing usage as known, ignore reported usage
+   on failure or abort, or make unknown charges free; omit stale settlement
+   on the request or chain; skip a chain hold, release or spend, or settle
+   twice. Restored code: 438 focused Gateway tests passed.
+
+3. Journal tests failed when a cut UTF-8 tail was rejected, arbitrary invalid
+   bytes were treated as a cut, a failed write could bypass reopening,
+   either append path accepted a byte over 64 MiB or refused the exact
+   limit, or parsing or reading accepted an oversized file. Restored code:
+   39 focused agent tests passed.
+
+4. Breaking each of the following rules failed a new test:
+   - Schedule ownership, pause and revival, proposal expiry on deletion,
+     pruning with unhandled runs, both limits, notification levels, open-run
+     completion, missed-run ownership, missing final answers, withdrawn
+     capabilities, late one-shot approval and redaction.
+   - Connection-scoped probe caching, retry after probe failure, drain and
+     read-only refusals, cumulative deadlines, report ownership and waiting
+     for settlement before automatic checks.
+   - First-message acceptance before materialization, receipt and workspace
+     binding, current attempt and unchanged input, unique command IDs.
+   - New replay epoch resets numbering; unreadable saved answers, drafts on
+     account change or shared mode and another tab's account switch clear
+     the corresponding local state.
+
+   Restored code: 236 focused Gateway tests and 30 Dart tests passed.
+   No mutation of Node replay, Gateway socket backpressure, the app's
+   first-send controller or conformance cases.
+
 5. Both client path filters include shared fixtures and design data. The
    IndexedDB suite uses the browser test configuration. Check runs the isolated
    transport matrix, V1 in a required browser and the SSH agent tests under
    bubblewrap. The workflow tests failed before these edits and passed after.
-   The Linux jobs and Chrome tests still need CI.
+   All four IndexedDB tests passed in local Chrome, and V1 and V2 passed
+   against debug binaries with temporary state. Linux jobs still need CI.
+
+6. Check runs Rust tests on Linux arm64. Release runs Rust workspace
+   tests on macOS before packaging. A weekly job builds an unsigned standard
+   release APK. Signed and unsigned checks compare both version fields to
+   `pubspec.yaml`. Mocked wrong names and build numbers passed before the fix
+   and now fail. Workflow tests passed; the real jobs still need CI.
+
+7. The original data missed 89 Gateway tables and 36 Node tables. Both
+   table-loss tests failed with those rows. New fixtures `full-1149.sql`
+   and `full-2105.sql` cover every table. Six fixture tests passed per
+   database, including losing the contents of each table in turn. New
+   schema versions need a complete fixture. Release preparation also checks
+   that both files for its release version exist at the right schema. Its
+   script test was added after the check; removing the Node guard in a
+   temporary copy turned it red.
+   Historical fixtures are unchanged. Rows are synthetic and do not cover
+   all data-dependent branches. No schema or user database changed.
+
 8. Not reproduced. `compose-test.sh` already captures the entire log before
    matching; `smoke.sh` checks a file. Ran the actual `logged` function under
    `bash -euo pipefail` with the ready line followed by 4 MB of output and
    with no ready line. Both verdicts were correct. No local Docker run.
+
+9. Added 19 product recovery tests and four mid-copy tests. The broker and
+   policy tests already use product code. Kept all prototype cases, including
+   ones whose conflict labels and cleanup differ from the product. Tests find
+   host programs on PATH. Both directory spellings are exercised on either
+   filesystem, with the number of physically distinct files checked.
+
+   Under CPU load on macOS eight integration targets passed 20 times; two of
+   the 20 Node library runs failed. Replaced sleeps with observed pings on
+   a paused clock, heartbeat and upgrade events, and an already expired
+   three-second authority in the fixture. The three failures plus silent-link
+   reconnect passed 20 more loaded rounds. The launch guard's original
+   three-second deadline remains; a cold launch timed out earlier. The ticket
+   does not identify the original four timing tests. Linux and NixOS still
+   need confirmation.
+
+10. Added input, layout and drawing checks for sequence, journey and board
+    diagrams. The real frame host ran in headless Chrome with the Nix headers
+    (five checks); proxy examples were compared statically, not deployed. Added
+    checks of the Kotlin and Dart API constants, script files and notices,
+    APK contents and local release requests in end-to-end runs. Mutations of
+    rendering, headers, the host, Kotlin version, packaged scripts and release
+    location failed. Regenerated icons matched byte for byte. Changing either
+    a source SVG or a PNG failed the new manifest check. Actual Android
+    builds still need CI.
+
+11. All three optional issues reproduced. The formatting check now ignores
+    package build output. A relative release index is checked from the caller's
+    directory. Approval statistics use work sessions on 0.11 and still read the
+    earlier delegation table on older databases. Both fixture suites pass.
+
+12. The isolated Anthropic tests failed on `mapped_effort`, and the standalone
+    Codex transport failed to compile a test and failed strict lint. The matrix
+    now carries the pinned toolchain into its temporary workspace. All seven
+    isolated configurations and the all-features suite passed on macOS.
+    The profile download failed on a local HTTP 503 before the fix; the new
+    loopback test receives the profile on its second request. Shell syntax
+    passed. Docker was not started. The first app run timed out during suite
+    loading. All 2,601 app golden cases across the 127 files and all 122
+    `pirc_ui` cases passed on macOS with unchanged references and tolerance.
+
+Local macOS checks: 307 script tests, TypeScript, Prettier, Dart formatting,
+analysis of the app and both touched packages, and four renderer tests passed.
+Rust formatting and strict clippy passed for the Gateway, agent, migrations,
+conformance and LLM crates. Their test runs passed 1,911 plus 134 LLM cases.
+The 306 ignored cases in the combined run require other environments or the
+conformance executables. Node strict clippy passed. Its suite passed 1,159
+cases, ignored seven and failed one: the first screencast frame was 1280 by
+713 rather than 1280 by 800. The whole browser target passed on rerun (20
+cases); the intermittent mismatch remains for review. No conformance
+snapshots were recorded. No CI job or release was launched.

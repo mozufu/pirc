@@ -88,7 +88,7 @@ else
 fi
 
 # -- chat node ------------------------------------------------------------------
-curl -fsSL "$profile_url" -o "$work/default.json"
+curl -fsSL --retry 4 --retry-connrefused --retry-max-time 90 "$profile_url" -o "$work/default.json"
 python3 -I "$here/seccomp.py" "$work/default.json" "$work/narrow.json" "${narrow[@]}"
 apparmor=()
 case $(docker info --format '{{.SecurityOptions}}') in

@@ -120,6 +120,7 @@ mod shared {
 
         /// `model.thinkingLevelMap?.[effort] ?? effort`.
         #[cfg(any(
+            test,
             feature = "openai-completions",
             feature = "openai-responses",
             feature = "openai-codex-responses"
@@ -468,7 +469,7 @@ mod shared {
 
     /// The request carries the stopped text and says it was stopped.
     #[cfg(test)]
-    pub(crate) fn assert_keeps_stopped_text(sent: &[Value]) {
+    pub(crate) fn assert_keeps_stopped_text(sent: &[serde_json::Value]) {
         let sent = serde_json::to_string(sent).unwrap();
         assert!(sent.contains("The first half"), "{sent}");
         assert!(sent.contains(pirc_llm_types::STOPPED_REPLY_NOTE), "{sent}");

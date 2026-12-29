@@ -83,6 +83,12 @@ impl StreamEnd {
     }
 
     /// The events left when the body ended.
+    #[cfg(any(
+        feature = "openai-chat",
+        feature = "anthropic-messages",
+        feature = "openai-completions",
+        feature = "openai-responses"
+    ))]
     pub fn finished(&mut self, events: usize) {
         self.any_event |= events > 0;
     }

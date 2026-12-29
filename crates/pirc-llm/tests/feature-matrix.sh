@@ -11,6 +11,7 @@ mkdir -p "$stage/crates"
 cp -R "$repo/crates/pirc-llm" "$repo/crates/pirc-llm-types" "$stage/crates/"
 # Keep the reviewed dependency versions without unifying features with the host.
 cp "$repo/Cargo.lock" "$stage/Cargo.lock"
+cp "$repo/rust-toolchain.toml" "$stage/"
 python3 - "$repo" "$stage" <<'PY'
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ source = (root / "Cargo.toml").read_text()
 (stage / "Cargo.toml").write_text(source[:source.index("# Shipped bytes")])
 PY
 cd "$stage"
-export CARGO_TARGET_DIR="$stage/target"
+# Cargo's default target is inside this disposable workspace.
 for feature in '' openai-chat anthropic-messages openai-completions openai-responses openai-codex-responses oauth; do
   echo "=== isolated feature: ${feature:-default-minimal} ==="
   args=(--offline -p pirc-llm --no-default-features)
