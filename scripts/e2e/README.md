@@ -114,6 +114,11 @@ adapter, in front of a real Gateway and Node with a pot and a session, and check
   every worker are attached before their first script (`browser.watch()`). Chrome is also told to resolve no
   other host, so nothing leaves the machine.
 
+In a browser set to Traditional Chinese: a first visit leaves the Roboto and the Chinese interface font slices in
+Cache Storage, and only the CanvasKit build the browser uses; the page behind the app has the theme's colour, light and
+dark; a `sw.js` published before its files does not install; and once the files are there, the open page offers the
+new version.
+
 Then **Reload** and push, each in a browser of its own:
 
 - Two builds are made from the bundle, each with its own `sw.js` from `apps/app/tool/generate_web_sw.py` (so
