@@ -262,6 +262,9 @@ void main() {
     expect(answers, [
       {'answer': 'deny'},
     ]);
+    // Afterwards it reads as what was pressed.
+    expect(_inCard(find.textContaining('Dismissed')), findsOneWidget);
+    expect(find.textContaining('Denied'), findsNothing);
   });
 
   testWidgets('a limit turned on again brings the approval back', (

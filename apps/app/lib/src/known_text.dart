@@ -353,7 +353,9 @@ String? noticeText(
     case 'session_restarted':
       return l10n.noticeSessionRestarted;
     case 'budget_request_denied':
-      return l10n.noticeBudgetDenied;
+      return values['noLimit'] == true
+          ? l10n.noticeBudgetDismissed
+          : l10n.noticeBudgetDenied;
     case 'budget_request_approved':
       final micros = values['amountMicros'];
       final tokens = values['tokens'];

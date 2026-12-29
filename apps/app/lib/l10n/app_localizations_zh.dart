@@ -233,6 +233,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get answeredDenied => '已拒絕';
 
   @override
+  String get answeredDismissed => '已略過';
+
+  @override
   String answeredDeniedWithReason(String reason) {
     return '已拒絕：$reason';
   }
@@ -3657,7 +3660,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String potReachWorkDetail(String name) {
-    return '在預設位置開工作；每個工作標示 From $name，並花額度';
+    return '在預設位置開工作；每個工作都會標上$name的名字，並花它的額度';
   }
 
   @override
@@ -3774,7 +3777,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String potWorkNote(String name) {
-    return '它開的每個工作都標示「From $name」，你隨時可以接管。';
+    return '它開的每個工作都會標上「$name」，你隨時可以接管。';
   }
 
   @override
@@ -3914,7 +3917,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String potWorkModelsNote(String name) {
-    return '要用更強的模型時，$name會開一個工作、選好模型，再跟它對話；那個工作標示 From $name。設成「先問你」的模型，開工作前會等你核准。';
+    return '要用更強的模型時，$name會開一個工作、選好模型，再跟它對話；那個工作會標上「$name」。設成「先問你」的模型，開工作前會等你核准。';
   }
 
   @override
@@ -4653,7 +4656,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String handoverWorkDoes(String name) {
-    return '會做：協調這個工作；紀錄仍標示 From $name';
+    return '會做：協調這個工作；紀錄仍標著「$name」';
   }
 
   @override
@@ -5253,7 +5256,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String potsRestoreBody(String name) {
-    return '$name會以暫停狀態回來，設定和對話都還在。要讓它工作，到它的資料頁按繼續。';
+    return '$name會以暫停狀態回來，設定和對話都還在。要讓它工作，到它的資料頁按「恢復」。';
   }
 
   @override
@@ -6362,7 +6365,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String updatePlanApplying(String version) {
-    return '正在更新到 $version。pirc 會重新啟動，App 會自動重新連線。';
+    return '正在更新到 $version。pirc 會重新啟動，更新完成後請重新打開 App。';
   }
 
   @override
@@ -6868,6 +6871,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeSessionRestarted => '這個 pot 之前的對話已經不在，已開始新的對話。它不記得之前說過的話。';
+
+  @override
+  String get noticeBudgetDismissed => '已略過預算申請。';
 
   @override
   String get noticeBudgetDenied => '預算申請已拒絕。';

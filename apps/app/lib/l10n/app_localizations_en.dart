@@ -239,6 +239,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get answeredDenied => 'Denied';
 
   @override
+  String get answeredDismissed => 'Dismissed';
+
+  @override
   String answeredDeniedWithReason(String reason) {
     return 'Denied: $reason';
   }
@@ -6745,7 +6748,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updatePlanApplying(String version) {
-    return 'Updating to $version. pirc restarts, and the app connects again by itself.';
+    return 'Updating to $version. pirc restarts. Open the app again when the update is done.';
   }
 
   @override
@@ -7281,6 +7284,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noticeSessionRestarted =>
       'The pot\'s earlier session is gone, so a new one was started. It does not remember what was said before.';
+
+  @override
+  String get noticeBudgetDismissed => 'Budget request dismissed.';
 
   @override
   String get noticeBudgetDenied => 'Budget request denied.';

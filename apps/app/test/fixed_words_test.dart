@@ -76,4 +76,21 @@ void main() {
       expect(handover, startsWith('Sign in first.\n\n到側邊面板'));
     },
   );
+
+  test('hints name what the screen shows', () {
+    // A pot's work is labelled with fromPot, which in Chinese is its name.
+    for (final hint in [
+      zh.potReachWorkDetail('Mo'),
+      zh.potWorkNote('Mo'),
+      zh.potWorkModelsNote('Mo'),
+      zh.handoverWorkDoes('Mo'),
+    ]) {
+      expect(hint, isNot(contains('From')));
+      expect(hint, contains('Mo'));
+    }
+    expect(zh.potsRestoreBody('Mo'), contains('「${zh.potActionResume}」'));
+    expect(en.potsRestoreBody('Mo'), contains(en.potActionResume));
+    expect(en.updatePlanApplying('2'), contains('Open the app again'));
+    expect(zh.updatePlanApplying('2'), contains('重新打開 App'));
+  });
 }

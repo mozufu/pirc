@@ -1129,12 +1129,11 @@ pub fn answer(
     }
     // With both limits off an approval has nothing to raise. Not a 409: that
     // reads as "already answered", and this request is still open.
-    if answer.answer != Decision::Deny
-        && store::read(&tx, owner, &current.pot_id)?
-            .input
-            .permissions
-            .no_limits()
-    {
+    let no_limits = store::read(&tx, owner, &current.pot_id)?
+        .input
+        .permissions
+        .no_limits();
+    if answer.answer != Decision::Deny && no_limits {
         return Err(ApiError::new(
             422,
             "budget_unlimited",
@@ -1204,7 +1203,16 @@ pub fn answer(
     };
     let notice = match (request.window, approved_micros, approved_tokens) {
         _ if request.state == RequestState::Denied => {
-            threads::Card::notice("budget_request_denied", Some(&request.pot_id), json!({}))
+            // With no limit the user was only offered Dismiss.
+            threads::Card::notice(
+                "budget_request_denied",
+                Some(&request.pot_id),
+                if no_limits {
+                    json!({ "noLimit": true })
+                } else {
+                    json!({})
+                },
+            )
         }
         (Window::Month, Some(micros), _) => threads::Card::notice(
             "budget_request_approved",

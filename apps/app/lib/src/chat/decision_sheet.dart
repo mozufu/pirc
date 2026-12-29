@@ -448,6 +448,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       actions: !request.pending
           ? SheetAnswered(
               text: switch (request.state) {
+                'denied' when unlimited => l10n.answeredDismissed,
                 'denied' => l10n.answeredDenied,
                 'approved_amount' => l10n.answeredApprovedAmount(
                   asked(request.approvedAmountMicros, request.approvedTokens),

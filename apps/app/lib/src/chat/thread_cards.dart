@@ -778,8 +778,9 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
       return DecidedLine(
         key: ValueKey('card-budget-$id'),
         text: switch (request.state) {
+          // With no limit there was only Dismiss to press.
           'denied' =>
-            '${l10n.answeredDenied} · ${asked(request.amountMicros, request.tokens)}',
+            '${(pot?.budgetLeft?.noLimits ?? false) ? l10n.answeredDismissed : l10n.answeredDenied} · ${asked(request.amountMicros, request.tokens)}',
           'approved_amount' => l10n.answeredApprovedAmount(
             asked(request.approvedAmountMicros, request.approvedTokens),
           ),

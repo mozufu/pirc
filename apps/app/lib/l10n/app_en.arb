@@ -134,6 +134,7 @@
   "answeredAllowedOnce": "Allowed once",
   "answeredUsed": "Allowed once (used)",
   "answeredDenied": "Denied",
+  "answeredDismissed": "Dismissed",
   "answeredDeniedWithReason": "Denied: {reason}",
   "@answeredDeniedWithReason": {
     "placeholders": {
@@ -4225,7 +4226,7 @@
       }
     }
   },
-  "updatePlanApplying": "Updating to {version}. pirc restarts, and the app connects again by itself.",
+  "updatePlanApplying": "Updating to {version}. pirc restarts. Open the app again when the update is done.",
   "@updatePlanApplying": {
     "placeholders": {
       "version": {
@@ -4577,6 +4578,7 @@
   "noticeRootStopped": "This message chain was stopped",
   "noticePotArchived": "The pot is archived",
   "noticeSessionRestarted": "The pot's earlier session is gone, so a new one was started. It does not remember what was said before.",
+  "noticeBudgetDismissed": "Budget request dismissed.",
   "noticeBudgetDenied": "Budget request denied.",
   "noticeBudgetApproved": "Budget request approved.",
   "noticeBudgetApprovedMoney": "Budget request approved: {amount} more this month.",

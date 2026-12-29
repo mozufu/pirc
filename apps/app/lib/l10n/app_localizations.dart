@@ -518,6 +518,12 @@ abstract class AppLocalizations {
   /// **'Denied'**
   String get answeredDenied;
 
+  /// No description provided for @answeredDismissed.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismissed'**
+  String get answeredDismissed;
+
   /// No description provided for @answeredDeniedWithReason.
   ///
   /// In en, this message translates to:
@@ -11297,7 +11303,7 @@ abstract class AppLocalizations {
   /// No description provided for @updatePlanApplying.
   ///
   /// In en, this message translates to:
-  /// **'Updating to {version}. pirc restarts, and the app connects again by itself.'**
+  /// **'Updating to {version}. pirc restarts. Open the app again when the update is done.'**
   String updatePlanApplying(String version);
 
   /// No description provided for @updatePlanRollingBack.
@@ -12115,6 +12121,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The pot\'s earlier session is gone, so a new one was started. It does not remember what was said before.'**
   String get noticeSessionRestarted;
+
+  /// No description provided for @noticeBudgetDismissed.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request dismissed.'**
+  String get noticeBudgetDismissed;
 
   /// No description provided for @noticeBudgetDenied.
   ///
