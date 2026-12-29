@@ -864,6 +864,17 @@ impl Native {
             .map_err(|error| format!("cannot create {}: {error}", downloads.display()))?;
         let file = downloads.join(format!("{}.tar.gz", plan.id));
         let _ = fs::remove_file(&file);
+        // The archive, and what it unpacks to beside the release running.
+        crate::space::require(
+            &[
+                (downloads.clone(), archive.size),
+                (
+                    self.registration.root.join("releases"),
+                    archive.size.saturating_mul(3),
+                ),
+            ],
+            crate::space::free,
+        )?;
         github
             .asset(&tag, &archive.name, archive.size, &archive.sha256, &file)
             .await

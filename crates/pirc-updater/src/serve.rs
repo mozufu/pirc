@@ -27,7 +27,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pirc_release_fetch::Github;
 use pirc_release_info::{Timestamp, Version};
@@ -48,6 +48,8 @@ use crate::native::{self, Native};
 /// How long one connection may take to send its request or read the answer.
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often plans waiting for the owner are checked for their deadline.
+/// How often a recovery short of space is tried again.
+const SPACE_RETRY: Duration = Duration::from_secs(300);
 const TICK: Duration = Duration::from_secs(15);
 /// The longest one image pull of a prepare may take.
 const PULL_LIMIT: Duration = Duration::from_secs(30 * 60);
@@ -122,6 +124,8 @@ struct Server {
     /// The participants on node hosts: who was heard from, and what a plan
     /// waits for (step 6a, P48).
     roster: Roster,
+    /// When a recovery short of space was last tried again.
+    retried: Mutex<Option<Instant>>,
 }
 
 /// Clears `pulling` when the worker ends, a panic included.
@@ -191,6 +195,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
         roster: Roster::new(state_dir_of_roster, options.limits),
+        retried: Mutex::new(None),
     });
     let listener = bind(&options.socket, options.owner, options.group_socket)?;
     log(&format!("listening on {}", options.socket.display()));
@@ -893,6 +898,22 @@ impl Server {
         });
     }
 
+    /// Whether a recovery that ran out of space is due another try.
+    fn may_retry(&self, entry: &Entry) -> bool {
+        if !crate::space::ran_short(&entry.note) {
+            return false;
+        }
+        let mut last = self
+            .retried
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.is_some_and(|at| at.elapsed() < SPACE_RETRY) {
+            return false;
+        }
+        *last = Some(Instant::now());
+        true
+    }
+
     fn tick(self: &Arc<Self>) {
         self.update_itself();
         let waiting = self
@@ -922,12 +943,13 @@ impl Server {
         }
         // A worker that stopped part-way (a journal write failed): finished
         // or rolled back now, not only at the next start. A plan that needs
-        // recovery is retried at the next start or by a run by hand.
+        // recovery is retried at the next start or by a run by hand, and one
+        // that failed for lack of space also every few minutes.
         if waiting.as_ref().is_some_and(|entry| {
             entry.plan.consent == Consent::BoundGrant
                 && left_under_way(entry)
                 && entry.state != State::BackingUp
-                && entry.state != State::RecoveryRequired
+                && (entry.state != State::RecoveryRequired || self.may_retry(entry))
                 && !self.applying.load(Ordering::SeqCst)
         }) {
             let _writing = self.writing();

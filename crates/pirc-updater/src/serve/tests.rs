@@ -477,6 +477,7 @@ fn server(scratch: &Scratch) -> Arc<Server> {
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
         roster: Roster::new(scratch.0.join("state"), Limits::default()),
+        retried: Mutex::new(None),
     })
 }
 
@@ -689,6 +690,7 @@ fn native_server(f: &crate::native::tests::Fixture) -> Arc<Server> {
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
         roster: Roster::new(f.state.clone(), Limits::default()),
+        retried: Mutex::new(None),
     })
 }
 

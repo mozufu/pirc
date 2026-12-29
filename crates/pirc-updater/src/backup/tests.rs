@@ -61,6 +61,12 @@ fn a_snapshot_is_taken_checked_and_restored_over_the_update_s_writes() {
     )
     .unwrap();
     let snapshots = Snapshots::new(&dir.join("updater"));
+    // With no room nothing is written, and it says how much is missing.
+    let mut full = Snapshots::new(&dir.join("updater"));
+    full.free = |_| Some(0);
+    let short = full.take(&hosts, "upd_1", "1.0.0", false).unwrap_err();
+    assert!(short.contains("MB more is needed"), "{short}");
+    assert!(!dir.join("updater/snapshots/upd_1").exists());
     snapshots.take(&hosts, "upd_1", "1.0.0", false).unwrap();
     let root = dir.join("updater/snapshots/upd_1");
     assert_eq!(fs::metadata(&root).unwrap().mode() & 0o777, 0o700);

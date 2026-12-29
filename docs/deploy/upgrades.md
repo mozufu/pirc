@@ -136,6 +136,9 @@ mode only for now: a node host in system mode is updated by hand.
 the services are switched). A plan does not start while a node host it needs is not
 connected. After a rollback, a node host that has not confirmed it went back takes no
 work until it does; the updates page names each host and its state.
+Before the download, the backup and a restore the updater checks for room on the disk
+and says how much is missing. A restore that ran out of space is tried again every
+five minutes.
 
 **The updater itself.** A plan never replaces the updater. Once a plan is done, a
 same-user updater starts a job outside its own service (a transient systemd unit, or

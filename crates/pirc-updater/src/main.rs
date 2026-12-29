@@ -23,6 +23,7 @@ mod journal;
 mod native;
 mod participate;
 mod serve;
+mod space;
 mod target;
 
 const USAGE: &str = "usage:

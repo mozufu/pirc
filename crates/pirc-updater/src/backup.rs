@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use pirc_bundle::{Bundle, GatewayState, Kind, NodeState, Owner, Role};
 use serde_json::{Value, json};
 
-use crate::docker;
+use crate::{docker, space};
 
 /// Where the Gateway keeps its state, in its container and in the updater's.
 pub const GATEWAY_ROOT: &str = "/var/lib/pirc/gateway";
@@ -144,6 +144,20 @@ impl Hosts {
             },
             chat_owner: owner("chat")?,
         })
+    }
+
+    /// What a backup copies.
+    fn paths(&self, transcripts: bool) -> Vec<PathBuf> {
+        let mut paths = vec![
+            self.gateway.database_path.clone(),
+            self.chat.database_path.clone(),
+            self.chat.workspace_memory_dir.clone(),
+        ];
+        if transcripts {
+            paths.push(self.chat.sessions_dir.clone());
+            paths.push(self.chat.uploads_dir.clone());
+        }
+        paths
     }
 
     /// Refuses a link where the state is, or on the way to a Gateway state
@@ -361,6 +375,7 @@ impl<'a> Volume<'a> {
 /// The snapshots in the updater's state directory.
 pub struct Snapshots {
     dir: PathBuf,
+    free: space::Free,
 }
 
 impl Snapshots {
@@ -373,7 +388,20 @@ impl Snapshots {
     pub fn in_dir(dir: &Path) -> Self {
         Self {
             dir: dir.to_owned(),
+            free: space::free,
         }
+    }
+
+    /// Room for the backup of `state` in this directory, and for putting it
+    /// back where it was.
+    fn require_room(&self, state: &[PathBuf]) -> Result<(), String> {
+        let mut needs = Vec::new();
+        for path in state {
+            let bytes = space::size(path);
+            needs.push((self.dir.clone(), bytes));
+            needs.push((path.clone(), bytes));
+        }
+        space::require(&needs, self.free)
     }
 
     fn of(&self, plan: &str) -> PathBuf {
@@ -405,6 +433,7 @@ impl Snapshots {
         transcripts: bool,
     ) -> Result<(), String> {
         hosts.check_links()?;
+        self.require_room(&hosts.paths(transcripts))?;
         let failed = |error: std::io::Error| format!("cannot create {}: {error}", root.display());
         fs::DirBuilder::new()
             .recursive(true)
@@ -458,6 +487,7 @@ impl Snapshots {
         if !backed_up {
             return Ok(false);
         }
+
         let root = self.of(plan);
         let hosts = fs::read(root.join(HOSTS_FILE))
             .ok()
@@ -472,6 +502,15 @@ impl Snapshots {
                 )
             })?;
         hosts.check_links()?;
+        // Before anything is replaced.
+        let copied = |name: &str| space::size(&root.join(name));
+        space::require(
+            &[
+                (hosts.gateway.database_path.clone(), copied("gateway")),
+                (hosts.chat.database_path.clone(), copied("chat")),
+            ],
+            self.free,
+        )?;
         let open = |name: &str| {
             Bundle::open(&root.join(name))
                 .map_err(|error| format!("the {name} snapshot of plan {plan}: {error}"))
@@ -517,6 +556,11 @@ impl Snapshots {
         transcripts: bool,
     ) -> Result<(), String> {
         refuse_links(host.paths())?;
+        let mut copied = host.paths();
+        if !transcripts {
+            copied.truncate(2);
+        }
+        self.require_room(&copied)?;
         let failed = |error: std::io::Error| format!("cannot create {}: {error}", root.display());
         fs::DirBuilder::new()
             .recursive(true)
@@ -547,7 +591,12 @@ impl Snapshots {
         transcripts: bool,
     ) -> Result<(), String> {
         let root = self.of(plan);
+        let mut copied = host.paths();
+        if !transcripts {
+            copied.truncate(2);
+        }
         let added = refuse_links(host.paths())
+            .and_then(|()| self.require_room(&copied))
             .and_then(|()| write_node_into(host, &root, version, transcripts));
         if added.is_err() {
             let _ = fs::remove_dir_all(&root);
@@ -566,6 +615,7 @@ impl Snapshots {
         if !backed_up {
             return Ok(false);
         }
+
         let root = self.of(plan);
         let host = fs::read(root.join(NODE_FILE))
             .ok()
@@ -579,6 +629,13 @@ impl Snapshots {
                 )
             })?;
         refuse_links(host.paths())?;
+        space::require(
+            &[(
+                host.node.database_path.clone(),
+                space::size(&root.join("node")),
+            )],
+            self.free,
+        )?;
         let bundle = Bundle::open(&root.join("node"))
             .map_err(|error| format!("the node snapshot of plan {plan}: {error}"))?;
         host.node
