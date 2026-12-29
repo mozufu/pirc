@@ -1838,6 +1838,7 @@
   "upgradeServerOlder": "你的 Gateway 執行的是 pirc {version}，比這個 App 舊。請把 Gateway 更新到 pirc {appVersion}。",
   "upgradeWebBody": "這個頁面和你的 Gateway 版本不符。重新載入即可取得 Gateway 提供的版本。",
   "updatesLastGood": "上次成功檢查：{time}。",
+  "updatesNoUpgradePath": "pirc {version} 無法直接安裝：它沒有從目前資料庫升級的路徑。請依它的發行說明先安裝指定版本。",
   "updatesMixedVersions": "並非所有部分都執行同一個版本。請一起更新 Gateway、所有節點和 App。",
   "updatePlanTitle": "安裝更新",
   "updatePlanUnavailable": "無法連上更新程式。在它回應之前，只能手動更新。",

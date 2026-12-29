@@ -145,7 +145,7 @@ fn release_file(version: &str) -> Value {
         "apiVersion": 2,
         "nodeProtocol": 23,
         "schema": {
-            "gateway": { "target": 1135, "from": [1135] },
+            "gateway": { "target": crate::db::SCHEMA_VERSION, "from": [crate::db::SCHEMA_VERSION] },
             "node": { "target": 2104, "from": [2104] },
         },
         "rewrites": [],
@@ -1229,4 +1229,25 @@ async fn a_web_advisory_counts_where_the_install_serves_the_web_app() {
     assert_eq!(document["offers"][0]["ready"], true);
     assert_eq!(document["gateway"]["webService"], true);
     assert_eq!(document["index"]["advisories"][0]["kind"], "security");
+}
+
+#[tokio::test]
+async fn a_release_without_an_upgrade_path_is_listed_as_not_installable() {
+    let github = Github::start().await;
+    let mut file = release_file("90.0.0");
+    file["schema"]["gateway"] = json!({ "target": 9000, "from": [8999, 9000] });
+    github.index(&index(
+        &at(0),
+        vec![entry("90.0.0", &at(0), "supported", false)],
+        vec![],
+    ));
+    github.publish_file("90.0.0", &at(0), true, false, &file);
+    let (app, _dir) = app_reading(&github).await;
+    check(&app).await.unwrap();
+    let document = now_document(&app);
+    assert!(offered(&document).is_empty(), "{document}");
+    assert_eq!(
+        document["refused"],
+        json!([{ "version": "90.0.0", "reason": "no_upgrade_path" }])
+    );
 }

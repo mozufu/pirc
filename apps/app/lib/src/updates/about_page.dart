@@ -101,6 +101,15 @@ class AboutPage extends ConsumerWidget {
               ),
             if (report != null && report.offers.isNotEmpty)
               _Newest(report: report, offer: report.offers.first),
+            for (final version in report?.notInstallable ?? const <String>[])
+              GroupedRow(
+                key: Key('updates-not-installable-$version'),
+                leading: const SettingsLeadingIcon(LucideIcons.info),
+                titleWidget: Text(
+                  l10n.updatesNoUpgradePath(version),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
             const AppUpdateTile(),
           ],
         ),
@@ -256,6 +265,7 @@ class _CheckState extends ConsumerWidget {
       } else if (freshness == UpdateFreshness.stale) {
         text = l10n.updatesStale(time(lastGood));
       } else if (report.offers.isEmpty &&
+          report.notInstallable.isEmpty &&
           sameVersions(report) &&
           report.index != null &&
           !report.needsNewerVersion) {

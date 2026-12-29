@@ -282,6 +282,7 @@ class UpdatesReport {
     this.releaseFiles = const {},
     this.releaseGithub = const {},
     this.offers = const [],
+    this.notInstallable = const [],
   });
 
   factory UpdatesReport.fromJson(Object? json) {
@@ -354,8 +355,16 @@ class UpdatesReport {
         for (final offer in array(field(json, 'offers')) ?? const [])
           ?UpdateOffer._fromJson(offer),
       ]..sort((a, b) => b.version.compareTo(a.version)),
+      notInstallable: [
+        for (final refused in array(field(json, 'refused')) ?? const [])
+          if (str(field(refused, 'reason')) == 'no_upgrade_path')
+            ?str(field(refused, 'version')),
+      ],
     );
   }
+
+  /// Newer versions this installation cannot upgrade to from its database.
+  final List<String> notInstallable;
 
   final UpdatesGateway gateway;
   final List<UpdatesNode> nodes;

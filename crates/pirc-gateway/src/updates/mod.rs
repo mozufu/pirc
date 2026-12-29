@@ -317,8 +317,24 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
                     last_good_check: last_good,
                 },
             );
+            // A release that cannot upgrade this database is listed with
+            // that, not offered.
+            let upgradable = |tag: &str| {
+                facts.iter().find(|facts| facts.tag == tag).is_none_or(|facts| {
+                    facts
+                        .file
+                        .gateway_schema
+                        .from
+                        .iter()
+                        .any(|from| i64::from(*from) == crate::db::SCHEMA_VERSION)
+                })
+            };
+            let (offered, stuck): (Vec<_>, Vec<_>) = offers
+                .versions
+                .iter()
+                .partition(|offer| upgradable(&offer.tag));
             // A pre-release is not listed at all while they are not offered.
-            let refused: Vec<Value> = offers
+            let mut refused: Vec<Value> = offers
                 .refused
                 .iter()
                 .filter(|refused| {
@@ -337,9 +353,14 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
                     })
                 })
                 .collect();
-            let versions: Vec<Value> = offers
-                .versions
-                .iter()
+            refused.extend(stuck.iter().map(|offer| {
+                json!({
+                    "version": offer.version.to_string(),
+                    "reason": "no_upgrade_path",
+                })
+            }));
+            let versions: Vec<Value> = offered
+                .into_iter()
                 .map(|offer| {
                     json!({
                         "version": offer.version.to_string(),

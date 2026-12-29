@@ -14,6 +14,16 @@ use serde_json::{Value, json};
 
 const HOUR: u64 = 3600;
 
+/// The schema version of the Gateway under test, from its source: it offers
+/// only a release that can upgrade its database.
+fn gateway_schema() -> i64 {
+    include_str!("../../pirc-gateway/src/db/schema.rs")
+        .split_once("pub const SCHEMA_VERSION: i64 = ")
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .and_then(|(version, _)| version.parse().ok())
+        .expect("SCHEMA_VERSION of the Gateway")
+}
+
 fn release_file(version: &str) -> Value {
     json!({
         "format": 1,
@@ -24,7 +34,7 @@ fn release_file(version: &str) -> Value {
         "apiVersion": 2,
         "nodeProtocol": pirc_protocol::NODE_PROTOCOL_VERSION,
         "schema": {
-            "gateway": { "target": 1135, "from": [1135] },
+            "gateway": { "target": gateway_schema(), "from": [gateway_schema()] },
             "node": { "target": 2104, "from": [2104] },
         },
         "rewrites": [],
@@ -121,6 +131,7 @@ async fn update_checks_read_github_and_report_the_installation() {
             entry("92.0.0", &old, "supported", false),
             entry("93.0.0", &old, "supported", false),
             entry("94.0.0", &old, "supported", false),
+            entry("95.0.0", &old, "supported", false),
             entry("0.1.0", &old, "supported", false),
         ],
     ));
@@ -151,6 +162,11 @@ async fn update_checks_read_github_and_report_the_installation() {
         false,
         &release_file("94.0.0"),
     );
+    // Its steps begin after this Gateway's schema.
+    let mut stuck = release_file("95.0.0");
+    let later = gateway_schema() + 2;
+    stuck["schema"]["gateway"] = json!({ "target": later, "from": [later - 1, later] });
+    github.publish("95.0.0", &old, true, false, &stuck);
 
     let Some(cluster) = Cluster::start_with(GatewayOptions {
         env: vec![("PIRC_UPDATES_GITHUB_BASE", github.url().to_owned())],
@@ -174,6 +190,7 @@ async fn update_checks_read_github_and_report_the_installation() {
             ("92.0.0", "missing_release_info"),
             ("93.0.0", "version_mismatch"),
             ("94.0.0", "published_at_mismatch"),
+            ("95.0.0", "no_upgrade_path"),
         ])
     );
     let gateway_version = document["gateway"]["version"].as_str().unwrap().to_owned();

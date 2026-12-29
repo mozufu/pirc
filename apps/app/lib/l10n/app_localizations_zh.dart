@@ -6179,6 +6179,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String updatesNoUpgradePath(String version) {
+    return 'pirc $version 無法直接安裝：它沒有從目前資料庫升級的路徑。請依它的發行說明先安裝指定版本。';
+  }
+
+  @override
   String get updatesMixedVersions => '並非所有部分都執行同一個版本。請一起更新 Gateway、所有節點和 App。';
 
   @override

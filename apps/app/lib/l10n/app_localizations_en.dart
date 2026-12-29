@@ -6556,6 +6556,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String updatesNoUpgradePath(String version) {
+    return 'pirc $version cannot be installed over this installation: it has no upgrade path from its database. Its release notes say which version to install first.';
+  }
+
+  @override
   String get updatesMixedVersions =>
       'Not every part runs the same version. Update the Gateway, every node and the apps together.';
 

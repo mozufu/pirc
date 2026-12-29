@@ -10988,6 +10988,12 @@ abstract class AppLocalizations {
   /// **'Last good check: {time}.'**
   String updatesLastGood(String time);
 
+  /// No description provided for @updatesNoUpgradePath.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc {version} cannot be installed over this installation: it has no upgrade path from its database. Its release notes say which version to install first.'**
+  String updatesNoUpgradePath(String version);
+
   /// No description provided for @updatesMixedVersions.
   ///
   /// In en, this message translates to:

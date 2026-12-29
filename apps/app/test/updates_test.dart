@@ -92,6 +92,27 @@ void main() {
       ]);
     });
 
+    appTest('a version without an upgrade path is named, not offered', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway({
+          ...updatesJson(offers: false),
+          'refused': [
+            {'version': '0.13.0', 'reason': 'no_upgrade_path'},
+          ],
+        }),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(
+        find.textContaining('pirc 0.13.0 cannot be installed'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Up to date'), findsNothing);
+    });
+
     appTest('each install kind has its own steps', (tester) async {
       for (final (kind, text) in [
         ('archive', 'Download the archive for linux-x86_64'),
