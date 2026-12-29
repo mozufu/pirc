@@ -133,7 +133,8 @@ mode only for now: a node host in system mode is updated by hand.
 
 **During a plan.** From the backup to the end of a plan the Gateway takes no changes
 (it answers `409 update_draining`; reading works and the plan can be cancelled until
-the services are switched). A plan does not start while a node host it needs is not
+the services are switched). The App keeps a refused message in the composer and
+sends it once when the update is over, unless you edit it or cancel. A plan does not start while a node host it needs is not
 connected. After a rollback, a node host that has not confirmed it went back takes no
 work until it does; the updates page names each host and its state.
 Before the download, the backup and a restore the updater checks for room on the disk
