@@ -278,7 +278,7 @@ void main() {
   });
 
   appTest(
-    'general settings toggle each interaction preference and persist it',
+    'general settings toggle each visible interaction preference and persist it',
     (tester) async {
       final container = await pumpApp(
         tester,
@@ -288,8 +288,8 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
 
       await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
-      // Idle motion and haptics are on; avatar movement, proactive
-      // expressions and character-by-character replies are off.
+      // Idle motion and haptics are on; avatar movement and
+      // character-by-character replies are off.
       expect(
         tester.widget<PircSwitch>(_switchIn('avatar-movement')).value,
         isFalse,
@@ -312,22 +312,38 @@ void main() {
       await _toggle(tester, 'haptics');
       expect(container.read(hapticsProvider), isFalse);
       expect(prefs.getBool(PrefKeys.haptics), isFalse);
-
-      await _toggle(tester, 'proactive-expressions');
-      expect(container.read(proactiveExpressionsProvider), isTrue);
-      expect(prefs.getBool(PrefKeys.proactiveExpressions), isTrue);
-
-      // Turning proactive expressions off takes effect immediately.
-      container.read(proactiveExpressionsProvider.notifier).select(false);
-      expect(container.read(proactiveExpressionsProvider), isFalse);
-      expect(prefs.getBool(PrefKeys.proactiveExpressions), isFalse);
-      await tester.pump();
-      expect(
-        tester.widget<PircSwitch>(_switchIn('proactive-expressions')).value,
-        isFalse,
-      );
     },
   );
+
+  appTest('General hides proactive expressions and keeps the saved choice', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.proactiveExpressions: true,
+        },
+      ),
+    );
+    await _toggle(tester, 'haptics');
+    await tester.fling(
+      find.byType(ListView).first,
+      const Offset(0, -1500),
+      3000,
+    );
+    await tester.pumpAndSettle();
+    expect(_switchIn('haptics'), findsOneWidget);
+    expect(find.byKey(const Key('proactive-expressions')), findsNothing);
+    expect(find.text('Pot expressions'), findsNothing);
+    expect(find.text('Allow pots to express proactively'), findsNothing);
+    expect(container.read(proactiveExpressionsProvider), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(PrefKeys.proactiveExpressions), isTrue);
+  });
 
   appTest('visual motion and haptics are independent preferences', (
     tester,
@@ -369,15 +385,7 @@ void main() {
     await _scrollTo(tester, find.byKey(const ValueKey('motion-reduced')));
     expect(find.text('減少'), findsOneWidget);
     expect(find.text('關閉'), findsOneWidget);
-    for (final label in [
-      '互動',
-      '頭像移動',
-      '自然待命動作',
-      '逐字顯示回覆',
-      '觸覺回饋',
-      'Pot 表情',
-      '允許 pot 主動表達',
-    ]) {
+    for (final label in ['互動', '頭像移動', '自然待命動作', '逐字顯示回覆', '觸覺回饋']) {
       await _scrollTo(tester, find.text(label));
       expect(find.text(label), findsOneWidget, reason: label);
     }
@@ -506,21 +514,18 @@ void main() {
       gateway: FakeGateway(),
       location: '/settings/general',
     );
-    await _scrollTo(
-      tester,
-      find.byKey(const ValueKey('proactive-expressions')),
-    );
-    final switchFinder = _switchIn('proactive-expressions');
+    await _scrollTo(tester, find.byKey(const ValueKey('character-reveal')));
+    final switchFinder = _switchIn('character-reveal');
     expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
 
     await tester.tapAt(tester.getCenter(switchFinder));
     await tester.pumpAndSettle();
-    expect(container.read(proactiveExpressionsProvider), isTrue);
+    expect(container.read(characterRevealProvider), isTrue);
     expect(tester.widget<PircSwitch>(switchFinder).value, isTrue);
 
     await tester.tapAt(tester.getCenter(switchFinder));
     await tester.pumpAndSettle();
-    expect(container.read(proactiveExpressionsProvider), isFalse);
+    expect(container.read(characterRevealProvider), isFalse);
     expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
   });
 

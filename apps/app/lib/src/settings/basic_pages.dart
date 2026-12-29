@@ -68,7 +68,6 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
     final characterReveal = ref.watch(characterRevealProvider);
     final idleMotion = ref.watch(idleMotionProvider);
     final haptics = ref.watch(hapticsProvider);
-    final proactiveExpressions = ref.watch(proactiveExpressionsProvider);
     final languages = ref.read(languageProvider.notifier);
     final modes = ref.read(themeModeProvider.notifier);
     final appIcons = ref.watch(appIconPlatformProvider) != null;
@@ -263,19 +262,6 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               wrapSubtitle: true,
               value: haptics,
               onChanged: ref.read(hapticsProvider.notifier).select,
-            ),
-          ],
-        ),
-        GroupLabel(l10n.potExpressions),
-        GroupedList(
-          children: [
-            GroupedSwitchRow(
-              key: const Key('proactive-expressions'),
-              title: l10n.proactiveExpressions,
-              subtitle: l10n.proactiveExpressionsDetail,
-              wrapSubtitle: true,
-              value: proactiveExpressions,
-              onChanged: ref.read(proactiveExpressionsProvider.notifier).select,
             ),
           ],
         ),

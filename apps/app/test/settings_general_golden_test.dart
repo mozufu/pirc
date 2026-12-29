@@ -42,6 +42,20 @@ void main() {
             'goldens/settings_general_${width.toInt()}_${mode.name}.png',
           ),
         );
+        // The interaction group is below the fold on both layouts.
+        if (width == 375 || width == 1300) {
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('haptics')),
+            300,
+          );
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/settings_general_end_${width.toInt()}_${mode.name}.png',
+            ),
+          );
+        }
       });
     }
   }
