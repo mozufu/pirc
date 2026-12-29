@@ -649,3 +649,26 @@ async fn a_retry_that_never_left_the_link_consumes_no_attempt_and_keeps_the_reje
     assert_eq!(db.get_command(&first.command).unwrap().status, "rejected");
     assert_eq!(*seen.lock().unwrap(), 1);
 }
+
+#[tokio::test]
+async fn a_retry_must_name_the_current_attempt_and_send_the_same_input() {
+    let (app, _dir, first) = rejected(false).await;
+    let mut stale = input(&first, "retry-a");
+    stale.previous_command_id = "cmd-older".into();
+    let Err(error) = reserve(&app, &identity(), "draft-1", &stale) else {
+        panic!("an earlier attempt was retried");
+    };
+    assert_eq!(error.code, "admission_attempt_changed");
+    app.db
+        .lock()
+        .execute(
+            "UPDATE conversation_submission_dispatches SET input_hash='other'",
+            [],
+        )
+        .unwrap();
+    let Err(error) = reserve(&app, &identity(), "draft-1", &input(&first, "retry-a")) else {
+        panic!("changed input was retried");
+    };
+    assert_eq!(error.code, "submission_changed");
+    assert_eq!(count(&app.db.lock(), "commands"), 1);
+}

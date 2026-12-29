@@ -22,6 +22,10 @@ struct NodeState {
     /// The answer to a round's start: a status, or `None` for a lost link.
     start: Option<u16>,
     asked: Vec<NodeHttpRequest>,
+    /// No request is answered.
+    failing: bool,
+    /// The run becomes `succeeded` after being read this many times.
+    settles_after: Option<u32>,
 }
 
 struct Host {
@@ -38,6 +42,57 @@ fn spec(name: &str, command: &str) -> CheckSpec {
     }
 }
 
+fn fake_node(
+    state: Arc<Mutex<NodeState>>,
+) -> impl Fn(NodeHttpRequest) -> ApiResult<NodeHttpResponse> + Send + Sync + 'static {
+    move |request| {
+        let mut state = state.lock().unwrap();
+        state.asked.push(request.clone());
+        if state.failing {
+            return Err(crate::nodes::node_offline());
+        }
+        let reply = |status: u16, body: Value| {
+            Ok(NodeHttpResponse {
+                status,
+                body: Some(body),
+            })
+        };
+        let run = state
+            .run
+            .as_ref()
+            .map(|(id, status)| json!({ "id": id, "status": status }));
+        match (request.method, request.url.as_str()) {
+            (HttpMethod::Get, "/api/run-checks/capabilities") if state.supported => {
+                reply(200, json!({ "version": 1, "maxChecks": 10 }))
+            }
+            (HttpMethod::Get, "/api/run-checks/capabilities") => {
+                reply(404, json!({ "error": { "code": "not_found" } }))
+            }
+            (HttpMethod::Get, "/api/sessions/r1/run-checks") => {
+                let run = match state.settles_after {
+                    Some(0) => Some(json!({ "id": "run-1", "status": "succeeded" })),
+                    _ => run,
+                };
+                state.settles_after = state.settles_after.map(|reads| reads.saturating_sub(1));
+                reply(200, json!({ "run": run }))
+            }
+            (HttpMethod::Post, "/api/sessions/r1/run-checks") => match state.start {
+                Some(status) => reply(status, json!({ "accepted": status == 202 })),
+                None => Err(crate::nodes::node_offline()),
+            },
+            (HttpMethod::Get, url)
+                if url.split('?').next() == Some("/api/sessions/r1/snapshot") =>
+            {
+                reply(
+                    200,
+                    json!({ "session": { "runnerState": "stopped" }, "history": [], "run": run }),
+                )
+            }
+            _ => reply(404, json!({ "error": { "code": "not_found" } })),
+        }
+    }
+}
+
 fn host() -> Host {
     let (app, dir) = app_with_models(json!({}));
     let directory = || pirc_protocol::ModeId::new("directory").unwrap();
@@ -46,8 +101,9 @@ fn host() -> Host {
         run: Some(("run-1".into(), "succeeded".into())),
         start: Some(202),
         asked: Vec::new(),
+        failing: false,
+        settles_after: None,
     }));
-    let state = node.clone();
     app.nodes.set_test_node(
         crate::nodes::ConnectedNode {
             id: "node".into(),
@@ -68,44 +124,7 @@ fn host() -> Host {
             updater: None,
             added: Default::default(),
         },
-        move |request| {
-            let mut state = state.lock().unwrap();
-            state.asked.push(request.clone());
-            let reply = |status: u16, body: Value| {
-                Ok(NodeHttpResponse {
-                    status,
-                    body: Some(body),
-                })
-            };
-            let run = state
-                .run
-                .as_ref()
-                .map(|(id, status)| json!({ "id": id, "status": status }));
-            match (request.method, request.url.as_str()) {
-                (HttpMethod::Get, "/api/run-checks/capabilities") if state.supported => {
-                    reply(200, json!({ "version": 1, "maxChecks": 10 }))
-                }
-                (HttpMethod::Get, "/api/run-checks/capabilities") => {
-                    reply(404, json!({ "error": { "code": "not_found" } }))
-                }
-                (HttpMethod::Get, "/api/sessions/r1/run-checks") => {
-                    reply(200, json!({ "run": run }))
-                }
-                (HttpMethod::Post, "/api/sessions/r1/run-checks") => match state.start {
-                    Some(status) => reply(status, json!({ "accepted": status == 202 })),
-                    None => Err(crate::nodes::node_offline()),
-                },
-                (HttpMethod::Get, url)
-                    if url.split('?').next() == Some("/api/sessions/r1/snapshot") =>
-                {
-                    reply(
-                        200,
-                        json!({ "session": { "runnerState": "stopped" }, "history": [], "run": run }),
-                    )
-                }
-                _ => reply(404, json!({ "error": { "code": "not_found" } })),
-            }
-        },
+        fake_node(node.clone()),
     );
     let session = {
         let conn = app.db.lock();
@@ -124,6 +143,15 @@ fn host() -> Host {
 }
 
 impl Host {
+    /// The same node on a new connection.
+    fn reconnect(&self) {
+        let mut node = self.app.nodes.get("node").unwrap();
+        node.connected_at += 1;
+        self.app
+            .nodes
+            .set_test_node(node, fake_node(self.node.clone()));
+    }
+
     fn declare(&self, checks: &[CheckSpec]) {
         self.declare_as("alice", checks);
     }
@@ -1160,4 +1188,103 @@ async fn a_round_lost_with_the_link_still_takes_what_the_node_says_it_did() {
     let verification = host.snapshot().await["run"]["verification"].clone();
     assert_eq!(verification["outcome"], "unknown");
     assert_eq!(verification["reason"], reason::REFUSED);
+}
+
+#[tokio::test]
+async fn a_nodes_answer_about_checks_is_remembered_only_for_the_connection_that_gave_it() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    host.node.lock().unwrap().supported = false;
+    assert!(begin_automatic(&host).await.is_none());
+    // The host was updated, which it says by connecting again.
+    host.node.lock().unwrap().supported = true;
+    assert!(begin_automatic(&host).await.is_none());
+    host.reconnect();
+    assert!(begin_automatic(&host).await.is_some());
+}
+
+#[tokio::test]
+async fn a_failed_question_about_checks_is_asked_again() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    host.node.lock().unwrap().failing = true;
+    assert!(
+        begin(&host.app, &host.session, Trigger::RunEnded, None)
+            .await
+            .is_err()
+    );
+    host.node.lock().unwrap().failing = false;
+    assert!(begin_automatic(&host).await.is_some());
+}
+
+#[tokio::test]
+async fn an_update_that_drains_or_a_read_only_session_starts_no_round_again() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    host.app
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO update_drain_fence(singleton,plan_id,since) VALUES(1,'upd_x',1)",
+            [],
+        )
+        .unwrap();
+    let (code, body) = host.again(json!({})).await;
+    assert_eq!(
+        (code, &body["error"]["code"]),
+        (409, &json!("update_draining"))
+    );
+    host.app
+        .db
+        .lock()
+        .execute_batch("DELETE FROM update_drain_fence; UPDATE workspaces SET kind='gone';")
+        .unwrap();
+    let (code, body) = host.again(json!({})).await;
+    assert_eq!(body["error"]["code"], "mode_unavailable", "{code} {body}");
+    assert!(host.started().is_empty());
+}
+
+#[tokio::test]
+async fn a_rounds_deadline_allows_every_check_its_own_timeout() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test"), spec("Lint", "cargo clippy")]);
+    let round = begin_automatic(&host).await.unwrap();
+    let conn = host.app.db.lock();
+    let late = round.started_at + 2 * 600_000 + store::DEADLINE_SLACK_MS;
+    assert!(store::expire(&conn, late).unwrap().is_empty());
+    assert_eq!(store::expire(&conn, late + 1).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_report_from_another_session_ends_no_round() {
+    let host = host();
+    let check = spec("Tests", "cargo test");
+    host.declare(std::slice::from_ref(&check));
+    let round = begin_automatic(&host).await.unwrap();
+    host.app
+        .db
+        .lock()
+        .create_session("node:repo", "node://node/r2", "node", "r2", "alice")
+        .unwrap();
+    let report = report(
+        &json!({ "roundId": round.id, "runId": "run-1" }),
+        vec![passed(&check)],
+    );
+    let mut event = serde_json::Map::new();
+    event.insert("type".into(), json!("run_checks"));
+    event.insert("data".into(), serde_json::to_value(&report).unwrap());
+    host.app.on_node_event("node", "r2", event);
+    assert_eq!(
+        host.snapshot().await["run"]["verification"]["outcome"],
+        "checking"
+    );
+}
+
+#[tokio::test]
+async fn an_automatic_round_waits_for_the_run_to_be_recorded_as_over() {
+    let host = host();
+    host.declare(&[spec("Tests", "cargo test")]);
+    host.run("run-1", "running");
+    host.node.lock().unwrap().settles_after = Some(2);
+    assert!(begin_automatic(&host).await.is_some());
 }

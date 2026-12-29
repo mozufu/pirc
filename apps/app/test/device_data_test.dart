@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -152,7 +153,68 @@ void main() {
     expect(await backend.list(), isEmpty);
   });
 
+  test('a saved answer the screen cannot read is deleted', () async {
+    final backend = MemorySnapshotBackend();
+    final tab = await _tab(backend);
+    await _identity(tab).connected(_alice);
+    await _store(tab).write(_alice, 'threads', {'reads': <String, Object?>{}});
+    final read = FutureProvider<Object?>(
+      (ref) => readSaved<Object>(
+        ref,
+        'threads',
+        (_) async => throw const FormatException(),
+      ),
+    );
+    tab.listen(read, (_, _) {});
+    expect(await tab.read(read.future), isNull);
+    await _settle();
+    expect(await backend.list(), isEmpty);
+  });
+
+  test('another account deletes the drafts the browser held', () async {
+    final tab = await _tab(MemorySnapshotBackend());
+    final prefs = await SharedPreferences.getInstance();
+    await _identity(tab).connected(_alice);
+    await prefs.setString('draft.new', 'text of alice');
+    await _identity(tab).connected(_bob);
+    await _identity(tab).connected(_alice);
+    expect(prefs.getKeys().where(isStoredDraftKey), isEmpty);
+  });
+
+  test(
+    'the shared-computer choice deletes the stored drafts at once',
+    () async {
+      final tab = await _tab(MemorySnapshotBackend());
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('draft.new', 'unsent');
+      tab.read(sharedComputerProvider.notifier).select(true);
+      await _settle();
+      expect(prefs.getKeys().where(isStoredDraftKey), isEmpty);
+    },
+  );
+
   group('another tab', () {
+    test(
+      'that signs in as someone else ends this account\'s answers',
+      () async {
+        final backend = MemorySnapshotBackend();
+        final changes = StreamController<String?>();
+        final tab = await _tab(backend, changes: changes.stream);
+        await _identity(tab).connected(_alice);
+        await _store(tab).write(_alice, 'threads', ['kept']);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          snapshotIdentityKey,
+          jsonEncode({'gateway': _bob.gateway, 'account': _bob.account}),
+        );
+        changes.add(snapshotIdentityKey);
+        await _settle();
+        expect(tab.read(snapshotIdentityProvider), isNull);
+        expect(await backend.list(), isEmpty);
+      },
+    );
+
     test('that chooses the shared computer stops this one too', () async {
       final backend = MemorySnapshotBackend();
       final changes = StreamController<String?>();

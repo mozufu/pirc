@@ -1637,3 +1637,436 @@ async fn a_task_keeps_its_wall_time_across_a_clock_change() {
         );
     }
 }
+
+fn get(app: &AppState, id: &str) -> super::Schedule {
+    with(app, |ctx| ctx.get(USER, id)).unwrap()
+}
+
+fn hourly_schedule(app: &AppState, extra: Value) -> super::Schedule {
+    let mut value = json!({ "workspace": "work:test", "prompt": "Check.", "cron": hourly() });
+    for (key, item) in extra.as_object().unwrap() {
+        value[key] = item.clone();
+    }
+    create(app, value).unwrap()
+}
+
+fn record(
+    app: &AppState,
+    schedule: &super::Schedule,
+    status: RunStatus,
+    result: Option<&str>,
+) -> super::Run {
+    with(app, |ctx| {
+        ctx.insert_run(schedule, now_ms(), status, result, None, None)
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_owner_who_may_no_longer_use_the_gateway_has_the_schedule_paused() {
+    let f = fixture();
+    let schedule = hourly_schedule(&f.app, json!({}));
+    sql(
+        &f.app,
+        "UPDATE schedules SET owner_user='gone@example.com', next_run_at=? WHERE id=?",
+        rusqlite::params![now_ms(), schedule.id],
+    );
+    tick(&f.app);
+    let after = with(&f.app, |ctx| ctx.must_row(&schedule.id)).unwrap();
+    assert_eq!(after.status, ScheduleStatus::Paused);
+    let run = with(&f.app, |ctx| ctx.last_run(&schedule.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.status, RunStatus::Failed);
+    assert_eq!(
+        run.result.as_deref(),
+        Some("Its owner may no longer use the gateway; the schedule is paused.")
+    );
+}
+
+#[tokio::test]
+async fn pausing_changes_only_an_active_schedule_and_a_new_time_revives_a_done_one() {
+    let f = fixture();
+    let schedule = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Once.", "at": "2040-01-01T09:00Z" }),
+    )
+    .unwrap();
+    sql(
+        &f.app,
+        "UPDATE schedules SET status='done', next_run_at=NULL WHERE id=?",
+        [&schedule.id],
+    );
+    let paused = with(&f.app, |ctx| ctx.pause(USER, &schedule.id)).unwrap();
+    assert_eq!(paused.status, ScheduleStatus::Done);
+    let revived = with(&f.app, |ctx| {
+        ctx.update(
+            USER,
+            &schedule.id,
+            &input(json!({ "at": "2041-01-01T09:00Z" })),
+            &route,
+        )
+    })
+    .unwrap();
+    assert_eq!(revived.status, ScheduleStatus::Active);
+    assert!(revived.next_run_at.is_some());
+}
+
+#[tokio::test]
+async fn deleting_a_schedule_expires_its_waiting_proposals() {
+    let f = fixture();
+    let chat = context(&f.app, "home:pots", "c1");
+    let schedule = hourly_schedule(&f.app, json!({}));
+    let proposed = op(
+        &f.app,
+        &chat,
+        "schedule.update",
+        json!({ "id": schedule.id, "title": "New" }),
+    )
+    .await
+    .unwrap();
+    with(&f.app, |ctx| ctx.delete(USER, &schedule.id)).unwrap();
+    let status: String = f
+        .app
+        .db
+        .lock()
+        .query_row(
+            "SELECT status FROM schedule_proposals WHERE id=?",
+            [proposed["proposalId"].as_str().unwrap()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "expired");
+}
+
+#[tokio::test]
+async fn only_the_newest_runs_are_kept_but_never_at_the_cost_of_an_unhandled_one() {
+    let f = fixture();
+    let schedule = hourly_schedule(&f.app, json!({ "notify": "none" }));
+    let missed = record(&f.app, &schedule, RunStatus::Missed, None);
+    let waiting = record(&f.app, &schedule, RunStatus::WaitingInput, None);
+    let oldest = record(&f.app, &schedule, RunStatus::Completed, Some("first"));
+    for _ in 0..super::RUNS_KEPT {
+        record(&f.app, &schedule, RunStatus::Completed, Some("ok"));
+    }
+    let exists = |id: &str| with(&f.app, |ctx| ctx.run_row(id)).unwrap().is_some();
+    assert!(exists(&missed.id));
+    assert!(exists(&waiting.id));
+    assert!(!exists(&oldest.id));
+}
+
+#[tokio::test]
+async fn a_push_follows_what_the_schedule_asks_to_hear_about() {
+    let f = fixture();
+    for (notify, status, pushes) in [
+        ("all", RunStatus::Completed, 1),
+        ("problems", RunStatus::Completed, 0),
+        ("problems", RunStatus::Failed, 1),
+        ("none", RunStatus::Failed, 0),
+    ] {
+        let schedule = hourly_schedule(&f.app, json!({ "notify": notify }));
+        let run = record(&f.app, &schedule, RunStatus::Running, None);
+        sql(
+            &f.app,
+            "UPDATE schedule_runs SET status=? WHERE id=?",
+            rusqlite::params![status, run.id],
+        );
+        let mut fx = super::Fx::default();
+        let conn = f.app.db.lock();
+        Ctx {
+            app: &f.app,
+            conn: &conn,
+            fx: &mut fx,
+        }
+        .announce(&run.id)
+        .unwrap();
+        let sent =
+            fx.0.iter()
+                .filter(|effect| matches!(effect, super::Effect::Push(..)))
+                .count();
+        assert_eq!(sent, pushes, "{notify} {status:?}");
+    }
+}
+
+#[tokio::test]
+async fn schedules_and_waiting_proposals_are_limited() {
+    let f = fixture();
+    let chat = context(&f.app, "home:pots", "c1");
+    let proposal = json!({ "prompt": "x", "cron": "0 9 * * *" });
+    for _ in 0..super::PENDING_MAX {
+        op(&f.app, &chat, "schedule.create", proposal.clone())
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        message(op(&f.app, &chat, "schedule.create", proposal).await).0,
+        429
+    );
+    for _ in 0..super::SCHEDULES_MAX {
+        hourly_schedule(&f.app, json!({}));
+    }
+    assert_eq!(
+        message(create(
+            &f.app,
+            json!({ "workspace": "work:test", "prompt": "x", "cron": "0 9 * * *" })
+        )),
+        (429, "At most 100 schedules".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn only_the_owner_answers_a_proposal() {
+    let f = fixture();
+    let chat = context(&f.app, "home:pots", "c1");
+    let proposed = op(
+        &f.app,
+        &chat,
+        "schedule.create",
+        json!({ "prompt": "x", "cron": "0 9 * * *" }),
+    )
+    .await
+    .unwrap();
+    let id = proposed["proposalId"].as_str().unwrap();
+    let yes = json!({ "confirmed": true });
+    assert_eq!(
+        message(super::answer(
+            &f.app,
+            &chat.session.id,
+            id,
+            OTHER,
+            Some(&yes)
+        ))
+        .0,
+        403
+    );
+    assert!(with(&f.app, |ctx| ctx.list(OTHER)).unwrap().is_empty());
+    assert_eq!(
+        super::pending_interactions(&f.app, &chat.session.id).len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_one_shot_that_passed_while_waiting_for_approval_is_not_saved() {
+    let f = fixture();
+    let chat = context(&f.app, "home:pots", "c1");
+    let existing = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Old.", "at": "2040-01-01T09:00Z" }),
+    )
+    .unwrap();
+    for (name, args) in [
+        (
+            "schedule.create",
+            json!({ "prompt": "New.", "at": "2040-01-01T09:00Z" }),
+        ),
+        (
+            "schedule.update",
+            json!({ "id": existing.id, "title": "Late" }),
+        ),
+    ] {
+        let proposed = op(&f.app, &chat, name, args).await.unwrap();
+        let id = proposed["proposalId"].as_str().unwrap();
+        sql(
+            &f.app,
+            "UPDATE schedule_proposals SET spec_json=json_set(spec_json,'$.runAt',1) WHERE id=?",
+            [id],
+        );
+        let (status, text) = message(super::answer(
+            &f.app,
+            &chat.session.id,
+            id,
+            USER,
+            Some(&json!({ "confirmed": true })),
+        ));
+        assert_eq!(status, 409, "{name}: {text}");
+        assert!(text.contains("is in the past"), "{name}: {text}");
+    }
+    let listed = with(&f.app, |ctx| ctx.list(USER)).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].spec.run_at, existing.spec.run_at);
+}
+
+#[tokio::test]
+async fn an_agents_prompt_and_a_runs_result_are_stored_without_secrets() {
+    let f = fixture();
+    let chat = context(&f.app, "home:pots", "c1");
+    let secret = format!("ghp_{}", "a1B2".repeat(9));
+    assert!(!crate::dispatch::redact_secrets(&secret).contains(&secret));
+    let proposed = op(
+        &f.app,
+        &chat,
+        "schedule.create",
+        json!({ "prompt": format!("Use {secret}"), "cron": "0 9 * * *" }),
+    )
+    .await
+    .unwrap();
+    let stored: String = f
+        .app
+        .db
+        .lock()
+        .query_row(
+            "SELECT spec_json FROM schedule_proposals WHERE id=?",
+            [proposed["proposalId"].as_str().unwrap()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!stored.contains(&secret));
+    let schedule = hourly_schedule(&f.app, json!({}));
+    let run = record(&f.app, &schedule, RunStatus::Running, None);
+    with(&f.app, |ctx| {
+        ctx.finish(&run.id, RunStatus::Completed, &secret)
+    })
+    .unwrap();
+    let result = runs(&f.app, &schedule.id).remove(0).result.unwrap();
+    assert!(!result.contains(&secret));
+}
+
+#[tokio::test]
+async fn only_an_open_run_is_finished_and_only_its_own_missed_run_is_allowed() {
+    let f = fixture();
+    let schedule = hourly_schedule(&f.app, json!({}));
+    let other = hourly_schedule(&f.app, json!({}));
+    let dismissed = record(&f.app, &schedule, RunStatus::Dismissed, None);
+    with(&f.app, |ctx| {
+        ctx.finish(&dismissed.id, RunStatus::Completed, "late")
+    })
+    .unwrap();
+    assert_eq!(runs(&f.app, &schedule.id)[0].status, RunStatus::Dismissed);
+    let missed = record(&f.app, &other, RunStatus::Missed, None);
+    for id in [&dismissed.id, &missed.id] {
+        assert_eq!(
+            message(with(&f.app, |ctx| ctx.run_now(
+                USER,
+                &schedule.id,
+                Some(id)
+            )))
+            .0,
+            404
+        );
+    }
+    assert_eq!(get(&f.app, &other.id).status, ScheduleStatus::Active);
+}
+
+#[tokio::test]
+async fn a_due_run_that_is_no_longer_allowed_fails_and_pauses_the_schedule() {
+    let f = fixture();
+    let schedule = hourly_schedule(&f.app, json!({}));
+    f.app
+        .db
+        .lock()
+        .patch_workspace_capabilities(
+            "work:test",
+            &crate::db::CapabilitiesPatch {
+                schedules: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    sql(
+        &f.app,
+        "UPDATE schedules SET next_run_at=? WHERE id=?",
+        rusqlite::params![now_ms(), schedule.id],
+    );
+    tick(&f.app);
+    assert_eq!(get(&f.app, &schedule.id).status, ScheduleStatus::Paused);
+    assert_eq!(runs(&f.app, &schedule.id)[0].status, RunStatus::Failed);
+}
+
+/// Node `work` answering `reply`; returns the URLs it was asked.
+fn fake_node(
+    app: &AppState,
+    reply: impl Fn(&str) -> Value + Send + Sync + 'static,
+) -> Arc<std::sync::Mutex<Vec<String>>> {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    app.nodes.set_test_node(
+        crate::nodes::ConnectedNode {
+            id: "work".into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: vec![ModeId::new("directory").unwrap()],
+            workspaces: vec![pirc_protocol::RegisteredWorkspace {
+                checkpoint_private: false,
+                id: "test".into(),
+                display_name: "Test".into(),
+                mode: ModeId::new("directory").unwrap(),
+                roles: None,
+                repo: None,
+                ledger_key: None,
+            }],
+            connected_at: now_ms(),
+            last_seen_at: now_ms(),
+            host: None,
+            updater: None,
+            added: Default::default(),
+        },
+        move |request| {
+            seen.lock().unwrap().push(request.url.clone());
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(reply(&request.url)),
+            })
+        },
+    );
+    asked
+}
+
+#[tokio::test]
+async fn a_run_that_ends_without_a_final_answer_is_failed() {
+    let f = fixture();
+    let schedule = hourly_schedule(&f.app, json!({}));
+    let run = record(&f.app, &schedule, RunStatus::Running, None);
+    let opened = session(&f.app, "work:test", "r1");
+    sql(
+        &f.app,
+        "UPDATE schedule_runs SET session_id=? WHERE id=?",
+        [&opened.id, &run.id],
+    );
+    let id = run.id.clone();
+    fake_node(&f.app, move |_| {
+        json!({
+            "history": [{ "role": "custom", "details": { "runId": id } }],
+            "run": { "status": "succeeded" },
+        })
+    });
+    super::timer::check(&f.app, &run.id).await.unwrap();
+    let ended = runs(&f.app, &schedule.id).remove(0);
+    assert_eq!(
+        (ended.status, ended.result.as_deref()),
+        (
+            RunStatus::Failed,
+            Some("The run ended without a final answer")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_capability_withdrawn_while_the_session_starts_delivers_nothing() {
+    let f = fixture();
+    let schedule = hourly_schedule(&f.app, json!({}));
+    let run = record(&f.app, &schedule, RunStatus::Running, None);
+    let workspace = f.app.db.lock().get_workspace("work:test").unwrap();
+    let app = Arc::downgrade(&f.app);
+    let asked = fake_node(&f.app, move |_| {
+        app.upgrade()
+            .unwrap()
+            .db
+            .lock()
+            .patch_workspace_capabilities(
+                "work:test",
+                &crate::db::CapabilitiesPatch {
+                    schedules: Some(false),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        json!({ "session": { "id": "r9" } })
+    });
+    super::timer::dispatch(f.app.clone(), schedule.clone(), run, workspace).await;
+    assert_eq!(runs(&f.app, &schedule.id)[0].status, RunStatus::Failed);
+    let asked = asked.lock().unwrap();
+    assert!(
+        !asked.iter().any(|url| url.ends_with("/deliver")),
+        "{asked:?}"
+    );
+}

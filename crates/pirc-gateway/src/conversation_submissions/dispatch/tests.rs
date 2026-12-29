@@ -816,3 +816,23 @@ async fn the_update_drain_fence_holds_first_messages_and_commands() {
         "rejected"
     );
 }
+
+#[tokio::test]
+async fn a_first_message_whose_command_identity_is_taken_is_not_dispatched() {
+    let (app, _dir, session) = ready(false).await;
+    let command = specification(&app.db.lock(), "alice", "draft-1")
+        .unwrap()
+        .command;
+    app.db
+        .lock()
+        .receive_command(&command, &session, "other", &json!({"type":"prompt"}))
+        .unwrap();
+    let Err(error) = reserve(&app, &identity(), "draft-1", &control()) else {
+        panic!("the taken identity was reused");
+    };
+    assert_eq!(error.code, "command_identity_conflict");
+    assert_eq!(
+        count(&app.db.lock(), "conversation_submission_dispatches"),
+        0
+    );
+}

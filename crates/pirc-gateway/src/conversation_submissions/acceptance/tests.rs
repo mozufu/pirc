@@ -1130,3 +1130,49 @@ async fn replacing_connection_after_probe_or_allocation_cannot_inherit_capabilit
         assert_eq!(count(&app.db.lock(), "commands"), 0);
     }
 }
+
+#[tokio::test]
+async fn nothing_is_materialized_before_it_is_accepted() {
+    let (app, _dir) = app();
+    model(&app);
+    let requests = register(&app);
+    prepared(&app, false);
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/conversation-submissions/draft-1/materialize",
+        Some("alice"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "submission_not_accepted");
+    assert!(requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_unreceipted_file_or_a_changed_workspace_binding_is_not_accepted() {
+    for (change, code) in [
+        (
+            "DELETE FROM conversation_submission_attachments",
+            "attachments_incomplete",
+        ),
+        (
+            "UPDATE conversation_submissions SET local_workspace_id='other'",
+            "submission_target_changed",
+        ),
+    ] {
+        let (app, _dir) = app();
+        model(&app);
+        register(&app);
+        prepared(&app, true);
+        attachments::stage(&app, "alice", "draft-1", "file-1", b"test").unwrap();
+        app.db.lock().execute(change, []).unwrap();
+        let error = accept_intent(&app, &identity(), "draft-1")
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code);
+        assert_eq!(count(&app.db.lock(), "sessions"), 0);
+    }
+}

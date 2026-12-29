@@ -264,6 +264,22 @@ void main() {
     });
   });
 
+  test('a new epoch starts its numbering over', () {
+    fakeAsync((async) {
+      final h = _Harness(async, cursor: const Cursor(1, 5));
+      h.stream.start();
+      h.flush();
+      h.socket
+        ..push(_event(2, 1))
+        ..push(_event(2, 1))
+        ..push(_event(2, 2));
+      h.flush();
+      expect(h.sequences, [1, 2]);
+      expect(h.stream.cursor, const Cursor(2, 2));
+      unawaited(h.stream.close());
+    });
+  });
+
   test('1013 is a reset and a reconnect', () {
     fakeAsync((async) {
       final h = _Harness(async);
