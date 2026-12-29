@@ -1912,3 +1912,220 @@ async fn a_connection_test_is_recorded_as_one() {
     assert!(row.4 > 0);
     assert_eq!(row.5, None);
 }
+
+fn spent(app: &AppState, pot: &str, at: i64, micros: i64, tokens: i64) {
+    app.db
+        .lock()
+        .execute(
+            "INSERT INTO usage_events(at,owner_user,node_id,node_session,actor_kind,actor_id,
+               provider,model,auth_kind,input_tokens,output_tokens,cache_read_tokens,
+               cache_write_tokens,cost_micros,outcome)
+             VALUES(?1,'alice','node','past','pot',?2,'work-anthropic','claude-fable-5',
+               'api_key',?3,0,0,0,?4,'ok')",
+            rusqlite::params![at, pot, tokens, micros],
+        )
+        .unwrap();
+}
+
+fn hold(app: &AppState, held: &Reservation) {
+    assert_eq!(admission::reserve(&app.db.lock(), held).unwrap(), None);
+}
+
+/// What `pot` has left of the first cap a request of this size does not fit.
+fn short(
+    app: &AppState,
+    pot: &str,
+    windows: budget::Windows,
+    money: i64,
+    tokens: i64,
+) -> Option<(budget::Scope, budget::Unit, i64)> {
+    admission::shortfall(&app.db.lock(), "alice", pot, &windows, money, tokens)
+        .unwrap()
+        .map(|(cap, left)| (cap.scope, cap.unit, left))
+}
+
+#[test]
+fn only_this_windows_spending_counts_against_its_caps() {
+    use budget::{Scope, Unit};
+    let now = chrono::DateTime::parse_from_rfc3339("2027-01-01T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let this = budget::windows("UTC", now);
+    let last = budget::windows("UTC", now - 1);
+    for scope in [Scope::Pot, Scope::Owner] {
+        let (app, _dir) = app();
+        let pot = pot_session(&app, "remote-pot", 1_000, 1_000);
+        if scope == Scope::Pot {
+            owner_caps(&app, 0, 0);
+        } else {
+            owner_caps(&app, 1_000, 1_000);
+            app.db
+                .lock()
+                .execute(
+                    "UPDATE pot_permissions
+                     SET budget_money_month_micros=NULL,budget_tokens_day=NULL",
+                    [],
+                )
+                .unwrap();
+        }
+        // Last month: billed, still held, and of unknown charge.
+        spent(&app, &pot, this.month_start - 1, 900, 900);
+        hold(&app, &reservation("held", "alice", &pot, last, 40, 40));
+        let unknown = reservation("unknown", "alice", &pot, last, 40, 40);
+        hold(&app, &unknown);
+        admission::keep_unknown(&app, Some(&unknown));
+        // Past the end of the windows asked about.
+        spent(&app, &pot, this.month_end, 900, 0);
+        spent(&app, &pot, this.day_end, 0, 900);
+        assert_eq!(short(&app, &pot, this, 1_000, 1_000), None, "{scope:?}");
+
+        spent(&app, &pot, this.month_start, 300, 0);
+        assert_eq!(
+            short(&app, &pot, this, 701, 1),
+            Some((scope, Unit::Money, 700))
+        );
+        spent(&app, &pot, this.day_start, 0, 200);
+        assert_eq!(
+            short(&app, &pot, this, 1, 801),
+            Some((scope, Unit::Tokens, 800))
+        );
+    }
+}
+
+#[test]
+fn an_unknown_charge_keeps_its_upper_bound_and_a_settled_one_leaves_the_reservations() {
+    let (app, _dir) = app();
+    owner_caps(&app, 0, 0);
+    let pot = pot_session(&app, "remote-pot", 1_000_000, 1_000_000);
+    let windows = budget::windows("UTC", now_ms());
+    let unknown = reservation("unknown", "alice", &pot, windows, 600, 60);
+    hold(&app, &unknown);
+    admission::keep_unknown(&app, Some(&unknown));
+    let settled = reservation("settled", "alice", &pot, windows, 200, 20);
+    hold(&app, &settled);
+    admission::finish(&app, &settled, &answer(10, 1));
+    let db = app.db.lock();
+    let status = budget::status(&db, "alice", &pot, windows).unwrap();
+    // The settled request counts through its usage row, not here.
+    assert_eq!(status["money"]["reservedMicros"], 600);
+    assert_eq!(status["tokens"]["reserved"], 60);
+}
+
+#[test]
+fn a_failed_answer_is_charged_its_bound_unless_it_reported_usage() {
+    for stop_reason in [StopReason::Error, StopReason::Aborted] {
+        for reported in [false, true] {
+            let (app, _dir) = app();
+            owner_caps(&app, 0, 0);
+            pot_session(&app, "remote-pot", 10_000_000, 1_000_000);
+            let request = inference("work-anthropic", "claude-fable-5", Some(100));
+            let held = admission::begin(&app, "node", "remote-pot", &request)
+                .unwrap()
+                .unwrap();
+            let mut failed = if reported {
+                answer(10, 1)
+            } else {
+                answer(0, 0)
+            };
+            failed.stop_reason = stop_reason;
+            admission::finish(&app, &held, &failed);
+            let row: (String, i64, i64) = app
+                .db
+                .lock()
+                .query_row(
+                    "SELECT state,actual_money_micros,actual_tokens FROM budget_reservations",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            let expected = if reported {
+                (
+                    "settled".into(),
+                    admission::actual_money(&held, &failed.usage),
+                    11,
+                )
+            } else {
+                ("charged".into(), held.money_micros, held.tokens)
+            };
+            assert_eq!(row, expected, "{stop_reason:?} reported={reported}");
+        }
+    }
+}
+
+/// A chain's record of what it used: a request is reserved while it runs, then
+/// spent once, at its actual charge or at its bound when that is unknown.
+#[test]
+fn a_chain_records_each_request_once() {
+    use crate::pots::roots;
+    let (app, _dir) = app();
+    owner_caps(&app, 0, 0);
+    let pot = pot_session(&app, "remote-pot", 1_000_000, 1_000_000);
+    let root = roots::start(
+        &app.db.lock(),
+        "alice",
+        &pot,
+        roots::Origin::UserMessage,
+        "message",
+        None,
+        "UTC",
+    )
+    .unwrap()
+    .id;
+    let windows = budget::windows("UTC", now_ms());
+    let held = |id, money, tokens| {
+        let mut held = reservation(id, "alice", &pot, windows, money, tokens);
+        held.root_id = Some(root.clone());
+        hold(&app, &held);
+        held
+    };
+    // (reserved money, reserved tokens, spent money, spent tokens)
+    let record = || {
+        let root = roots::read(&app.db.lock(), "alice", &root).unwrap();
+        (
+            root.reserved_money_micros,
+            root.reserved_tokens,
+            root.spent_money_micros,
+            root.spent_tokens,
+        )
+    };
+
+    let refused = held("cancelled", 100_000, 2_000);
+    assert_eq!(record(), (100_000, 2_000, 0, 0));
+    admission::cancel(&app, Some(&refused));
+    assert_eq!(record(), (0, 0, 0, 0));
+
+    let answered = held("answered", 100_000, 2_000);
+    // $10/M input and $50/M output.
+    admission::finish(&app, &answered, &answer(1_000, 100));
+    assert_eq!(record(), (0, 0, 15_000, 1_100));
+    // A second report of the same request changes nothing.
+    admission::keep_unknown(&app, Some(&answered));
+    assert_eq!(record(), (0, 0, 15_000, 1_100));
+
+    let unknown = held("unknown", 400, 40);
+    admission::keep_unknown(&app, Some(&unknown));
+    assert_eq!(record(), (0, 0, 15_400, 1_140));
+
+    // One whose task is long gone is settled by the next admission.
+    held("lost", 70, 7);
+    app.db
+        .lock()
+        .execute(
+            "UPDATE budget_reservations SET created_at=?1 WHERE id='lost'",
+            [now_ms() - 16 * 60_000],
+        )
+        .unwrap();
+    held("running", 30, 3);
+    assert_eq!(record(), (30, 3, 15_470, 1_147));
+    let lost: (String, i64, i64) = app
+        .db
+        .lock()
+        .query_row(
+            "SELECT state,actual_money_micros,actual_tokens FROM budget_reservations
+             WHERE id='lost'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(lost, ("charged".into(), 70, 7));
+}

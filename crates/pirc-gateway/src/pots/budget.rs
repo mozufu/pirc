@@ -1315,4 +1315,47 @@ mod tests {
         assert_eq!(new_york.day_end - new_york.day_start, 23 * 3_600_000);
         assert!(new_york.month_start < new_york.day_start);
     }
+
+    #[test]
+    fn december_and_its_neighbours_end_where_the_next_month_begins() {
+        let at = |text: &str| {
+            chrono::DateTime::parse_from_rfc3339(text)
+                .unwrap()
+                .timestamp_millis()
+        };
+        for (zone, offset) in [("UTC", "Z"), ("Asia/Taipei", "+08:00")] {
+            let local = |text: &str| at(&format!("{text}{offset}"));
+            for (now, month_start, month_end) in [
+                (
+                    "2026-11-30T23:59:59",
+                    "2026-11-01T00:00:00",
+                    "2026-12-01T00:00:00",
+                ),
+                (
+                    "2026-12-01T00:00:00",
+                    "2026-12-01T00:00:00",
+                    "2027-01-01T00:00:00",
+                ),
+                (
+                    "2026-12-31T23:59:59",
+                    "2026-12-01T00:00:00",
+                    "2027-01-01T00:00:00",
+                ),
+                (
+                    "2027-01-01T00:00:00",
+                    "2027-01-01T00:00:00",
+                    "2027-02-01T00:00:00",
+                ),
+            ] {
+                let found = windows(zone, local(now));
+                assert_eq!(
+                    (found.month_start, found.month_end),
+                    (local(month_start), local(month_end)),
+                    "{zone} {now}"
+                );
+            }
+            let last = windows(zone, local("2026-12-31T12:00:00"));
+            assert_eq!(last.day_end, local("2027-01-01T00:00:00"), "{zone}");
+        }
+    }
 }
