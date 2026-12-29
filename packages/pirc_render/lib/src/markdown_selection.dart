@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'html_form_submission.dart';
 import 'dart:convert';
 import 'html_syntax.dart';
@@ -593,6 +594,33 @@ md.Node _cloneMarkdownNode(md.Node node) {
   return node;
 }
 
+/// Test hook: how many block builders have been handed to the package to
+/// register.
+@visibleForTesting
+int debugBlockTagsRegistered = 0;
+
+/// The package appends the tag of every block builder to a list of its own,
+/// which it never clears, each time it builds. It registers them by walking
+/// this map, so a tag it has been given once is left out of the walk.
+class _BlockTagsOnce extends MapView<String, MarkdownElementBuilder> {
+  _BlockTagsOnce(super.map);
+  static final _registered = <String>{};
+
+  @override
+  void forEach(
+    void Function(String key, MarkdownElementBuilder value) action,
+  ) => super.forEach((key, value) {
+    if (value.isBlockElement()) {
+      if (!_registered.add(key)) return;
+      assert(() {
+        debugBlockTagsRegistered++;
+        return true;
+      }());
+    }
+    action(key, value);
+  });
+}
+
 class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     implements MarkdownBuilderDelegate {
   final _recognizers = <TapGestureRecognizer>[];
@@ -776,7 +804,7 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
                 : TextAlign.center,
             style: styles.p,
           ),
-      builders: {
+      builders: _BlockTagsOnce({
         ...widget.builders,
         'pirc-quote-scope': _QuoteBuilder((quote) {
           final nested = styles.copyWith(p: styles.p?.merge(styles.blockquote));
@@ -800,7 +828,7 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
             ),
           );
         }),
-      },
+      }),
       paddingBuilders: widget.paddingBuilders,
       fitContent: widget.fitContent,
       listItemCrossAxisAlignment: widget.listItemCrossAxisAlignment,
