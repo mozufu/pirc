@@ -1448,13 +1448,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get panelTerminal => '終端';
 
   @override
-  String get panelTasks => 'Tasks';
+  String get panelTasks => '任務';
 
   @override
   String get panelBrowser => '瀏覽器';
 
   @override
-  String get panelContext => 'Context';
+  String get panelContext => '上下文';
 
   @override
   String get panelCheckpoints => '檢查點';

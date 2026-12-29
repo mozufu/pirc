@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/connection_screens.dart';
 import 'package:pirc_app/src/connection/hints.dart';
@@ -153,6 +154,7 @@ Future<FixtureSession> _open(
   MediaPlayers? media,
   FilesPlatform? files,
   double height = 900,
+  Saved? saved,
 }) async {
   final s = FixtureSession('joined-mid-stream.json')..lease = lease;
   final gateway = s.install();
@@ -176,6 +178,7 @@ Future<FixtureSession> _open(
     width: width,
     height: height,
     location: '/work?open=s2&side=panel:${section.name}',
+    saved: saved,
     overrides: [
       terminalPollProvider.overrideWithValue(const Duration(milliseconds: 10)),
       ...overrides,
@@ -515,6 +518,23 @@ void main() {
         expect(find.text('/ lib'), findsOneWidget, reason: '$width path');
       }
     });
+  });
+
+  appTest('the panel tabs are in Chinese', (tester) async {
+    await _open(
+      tester,
+      PanelSection.files,
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.language: 'zh-TW',
+        },
+      ),
+    );
+    expect(find.text('任務'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('上下文'), findsOneWidget);
   });
 
   group('states', () {
