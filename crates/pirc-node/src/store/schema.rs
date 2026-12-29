@@ -89,12 +89,7 @@ pub(super) static NODE_SCHEMA: Schema = Schema {
 /// so two processes opening the same store never both apply it.
 pub(super) fn create_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     pirc_migrations::migrate(connection, &NODE_SCHEMA).map_err(|error| match error {
-        Error::Older {
-            version: GATEWAY_SCHEMA_VERSION,
-        } => format!(
-            "{} is a pirc-gateway database, not a node's; give the node its own state directory",
-            path.display()
-        ),
+        Error::Older { version } if of_a_gateway(version) => gateway_database(path),
         Error::Older { .. } => earlier_release(path),
         Error::Newer { version } => format!(
             "{} has schema version {version}, which this node ({SCHEMA_VERSION}) does not know",
@@ -119,10 +114,27 @@ pub fn refuse_earlier_database(path: &Path) -> Result<(), String> {
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    if version != 0 && version < GATEWAY_SCHEMA_VERSION {
+    if of_a_gateway(version) {
+        return Err(gateway_database(path));
+    }
+    if version != 0 && version < NODE_SCHEMA.oldest() {
         return Err(earlier_release(path));
     }
     Ok(())
+}
+
+/// The gateway numbers its schemas from [`GATEWAY_SCHEMA_VERSION`] to
+/// below the node's 2000s.
+fn of_a_gateway(version: i64) -> bool {
+    (GATEWAY_SCHEMA_VERSION..2000).contains(&version)
+}
+
+fn gateway_database(path: &Path) -> String {
+    format!(
+        "{} is a pirc-gateway database, not a node's: this is the Gateway's state folder. \
+         Keep it, and give the node its own state directory (PIRC_STATE_DIR).",
+        path.display()
+    )
 }
 
 fn earlier_release(path: &Path) -> String {

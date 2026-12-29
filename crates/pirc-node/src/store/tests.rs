@@ -282,6 +282,7 @@ fn opens_private_and_refuses_other_databases() {
         (1000, "earlier pirc"),
         (2040, "earlier pirc"),
         (1100, "pirc-gateway database"),
+        (1149, "pirc-gateway database"),
         (5000, "does not know"),
     ] {
         let other = dir.path().join(format!("{version}.sqlite"));
@@ -295,11 +296,21 @@ fn opens_private_and_refuses_other_databases() {
         let error = Db::open(&other).err().unwrap();
         assert!(error.contains(message), "{error}");
     }
-    assert!(
-        refuse_earlier_database(&dir.path().join("19.sqlite"))
-            .unwrap_err()
-            .contains("upgrades.md")
-    );
+    // Beside a database elsewhere too: an earlier node's is refused, and a
+    // Gateway's folder is named without a word about removing it.
+    for version in [19, 2040] {
+        assert!(
+            refuse_earlier_database(&dir.path().join(format!("{version}.sqlite")))
+                .unwrap_err()
+                .contains("upgrades.md")
+        );
+    }
+    for version in [1100, 1149] {
+        let error =
+            refuse_earlier_database(&dir.path().join(format!("{version}.sqlite"))).unwrap_err();
+        assert!(error.contains("Gateway's state folder"), "{error}");
+        assert!(!error.contains("delete"), "{error}");
+    }
     let unversioned = dir.path().join("unversioned.sqlite");
     Connection::open(&unversioned)
         .unwrap()
