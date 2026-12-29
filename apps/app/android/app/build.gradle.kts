@@ -6,6 +6,10 @@ plugins {
 
 val releaseKeystore = System.getenv("PIRC_ANDROID_KEYSTORE")
 val requireReleaseSigning = System.getenv("PIRC_ANDROID_REQUIRE_SIGNING") == "1"
+val unsignedCheck = System.getenv("PIRC_ANDROID_UNSIGNED_CHECK") == "1"
+if (unsignedCheck && (requireReleaseSigning || !releaseKeystore.isNullOrBlank())) {
+    error("Unsigned checks cannot use release signing")
+}
 if (requireReleaseSigning && releaseKeystore.isNullOrBlank()) {
     error("CI release builds require PIRC_ANDROID_KEYSTORE; run Release setup first")
 }
@@ -71,9 +75,11 @@ android {
         release {
             // Local installs keep the debug identity. CI requires the explicitly
             // configured persistent key instead of generating one (plans/roadmap.md M8).
-            signingConfig = signingConfigs.getByName(
-                if (!releaseKeystore.isNullOrBlank()) "ciRelease" else "debug"
-            )
+            signingConfig = when {
+                unsignedCheck -> null
+                !releaseKeystore.isNullOrBlank() -> signingConfigs.getByName("ciRelease")
+                else -> signingConfigs.getByName("debug")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

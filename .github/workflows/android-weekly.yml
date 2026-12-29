@@ -1,0 +1,43 @@
+name: Unsigned Android release check
+
+on:
+  schedule:
+    - cron: '17 4 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: flutter/flutter
+          ref: ad70ec4617166f1c38e5d2bfd388af71fda14f06
+          path: .flutter-sdk
+          fetch-depth: 0
+          persist-credentials: false
+      - run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: flutter pub get --enforce-lockfile
+      - name: Build and verify the unsigned standard APK
+        working-directory: apps/app
+        env:
+          PIRC_ANDROID_UNSIGNED_CHECK: '1'
+        run: |
+          python3 -m unittest discover -s tool -p test_verify_release.py
+          flutter build apk --release --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false \
+            --target-platform android-arm64 --split-debug-info=build/symbols/standard
+          python3 tool/verify_release.py --flavor standard --unsigned-check \
+            --apk build/app/outputs/flutter-apk/app-standard-release.apk \
+            --mapping build/app/outputs/mapping/standardRelease/mapping.txt

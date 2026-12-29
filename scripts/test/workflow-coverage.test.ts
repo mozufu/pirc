@@ -13,6 +13,25 @@ function workflow(name: string) {
 const check = workflow('check');
 const client = workflow('client');
 
+test('native Rust tests cover arm64 on Check and macOS before packaging', () => {
+  const native = workflow('release').jobs.native!;
+  expect(native.steps.findIndex((s) => s.run?.includes('cargo test --locked'))).toBeGreaterThan(-1);
+  expect(native.steps.findIndex((s) => s.run?.includes('cargo test --locked'))).toBeLessThan(
+    native.steps.findIndex((s) => s.run?.includes('package-release.ts')),
+  );
+  expect(check.jobs.arm64?.steps.some((s) => s.run?.includes('cargo test --locked'))).toBe(true);
+});
+
+test('weekly release builds check the actual unsigned APK without signing material', () => {
+  const weekly = workflow('android-weekly');
+  expect(weekly.on.schedule).toMatchObject([{ cron: '17 4 * * 2' }]);
+  const build = weekly.jobs.standard!.steps.find((step) => step.run?.includes('flutter build apk'));
+  expect(build?.env?.PIRC_ANDROID_UNSIGNED_CHECK).toBe('1');
+  expect(build?.run).toContain('flutter build apk --release');
+  expect(build?.run).toContain('verify_release.py --flavor standard --unsigned-check');
+  expect(JSON.stringify(weekly)).not.toMatch(/android-signing|secrets\.|--cert-der/);
+});
+
 test('shared data changes run the Dart suite on pushes and pull requests', () => {
   for (const event of ['push', 'pull_request']) {
     for (const file of [

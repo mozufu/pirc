@@ -59,6 +59,20 @@ jobs:
       - name: Check the isolated transport feature matrix with cached crates
         run: bash crates/pirc-llm/tests/feature-matrix.sh
 
+  arm64:
+    name: Rust tests (Linux arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked --workspace --exclude pirc-conformance --no-fail-fast
+
   nix:
     # The Nix packages' fixed-output hash: cargoHash (nix/package.nix)
     # must follow every Cargo.lock change, version bumps included. Building

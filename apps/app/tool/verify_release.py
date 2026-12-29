@@ -89,6 +89,12 @@ def verify_manifest(aapt2: Path, apk: Path, flavor: str) -> tuple[str, str, str]
     version_name = re.search(r"^package: .* versionName='([^']+)'", badging, re.MULTILINE)
     if not package or package.group(1) != APP_IDS[flavor]:
         fail(f"Expected package {APP_IDS[flavor]}, got {package.group(1) if package else 'none'}")
+    spec = (Path(__file__).resolve().parents[1] / "pubspec.yaml").read_text()
+    expected = re.search(r"^version:\s+(\S+)\+(\d+)$", spec, re.MULTILINE)
+    if not expected or not version_name or not version_code:
+        fail("Missing APK or pubspec version")
+    if (version_name.group(1), version_code.group(1)) != expected.groups():
+        fail(f"APK version does not match pubspec: expected {expected.group(1)}+{expected.group(2)}")
     if re.search(r"^application-debuggable$", badging, re.MULTILINE):
         fail("Release APK is debuggable")
 
@@ -104,11 +110,7 @@ def verify_manifest(aapt2: Path, apk: Path, flavor: str) -> tuple[str, str, str]
         if f'"{alias}"' not in manifest:
             fail(f"Release manifest is missing the launcher alias {alias}")
 
-    return (
-        package.group(1),
-        version_name.group(1) if version_name else "unknown",
-        version_code.group(1) if version_code else "unknown",
-    )
+    return package.group(1), version_name.group(1), version_code.group(1)
 
 
 def verify_mapping(mapping: Path) -> None:
@@ -127,11 +129,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", required=True, type=Path)
     parser.add_argument("--mapping", required=True, type=Path)
-    parser.add_argument("--cert-der", required=True, type=Path)
+    signing = parser.add_mutually_exclusive_group(required=True)
+    signing.add_argument("--cert-der", type=Path)
+    signing.add_argument("--unsigned-check", action="store_true")
     parser.add_argument("--flavor", required=True, choices=sorted(APP_IDS))
     args = parser.parse_args()
 
-    for file in (args.apk, args.cert_der):
+    for file in ([args.apk] if args.unsigned_check else [args.apk, args.cert_der]):
         if not file.is_file():
             fail(f"Missing file: {file}")
     sdk_root = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "")
@@ -142,12 +146,16 @@ def main() -> None:
     aapt2 = build_tool(sdk_root, "aapt2")
     verify_mapping(args.mapping)
     verify_abis(args.apk)
-    digest = verify_signing(apksigner, args.apk, args.cert_der)
+    if args.unsigned_check:
+        if subprocess.run([str(apksigner), "verify", str(args.apk)], capture_output=True).returncode == 0:
+            fail("Expected an unsigned APK")
+    else:
+        digest = verify_signing(apksigner, args.apk, args.cert_der)
+        print(f"Signing certificate SHA-256: {digest}")
     package, version_name, version_code = verify_manifest(aapt2, args.apk, args.flavor)
     apk_digest = hashlib.sha256(args.apk.read_bytes()).hexdigest()
     print(f"Verified {args.flavor} release APK: {package} {version_name} ({version_code})")
     print(f"APK SHA-256: {apk_digest}")
-    print(f"Signing certificate SHA-256: {digest}")
 
 
 if __name__ == "__main__":
