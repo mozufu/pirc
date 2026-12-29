@@ -10,6 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../../updates/held_sends.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../installed_program.dart';
 import '../../composer/composer_drafts.dart';
@@ -372,6 +373,11 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         knownRefusal(l10n, reason) ?? l10n.refusedBecause(reason),
       final message => message,
     };
+    final held = ref.watch(
+      heldSendsProvider.select(
+        (keys) => keys.contains('work:${widget.sessionId}'),
+      ),
+    );
     return SafeArea(
       top: false,
       child: Column(
@@ -427,7 +433,9 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (errorText != null)
+          if (held)
+            HeldSendNote(onCancel: actions.cancelHeld)
+          else if (errorText != null)
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 20,

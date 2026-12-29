@@ -43,6 +43,15 @@ const _moving = {
   'rolling_back',
 };
 
+/// Whether an update is changing things, so that the Gateway takes no
+/// writes or restarts.
+bool updateUnderWay(UpdatePlanStatus status) {
+  final state = status.active?.state;
+  return status.draining ||
+      state == 'recovery_required' ||
+      (state != 'preparing' && _moving.contains(state));
+}
+
 /// The update plan (plans/updates.md step 6a): read on the `updates_changed`
 /// hint, and every few seconds while a plan moves on its own. Null when the
 /// Gateway has no updater.

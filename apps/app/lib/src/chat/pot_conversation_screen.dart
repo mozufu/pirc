@@ -7,6 +7,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../updates/held_sends.dart';
+import '../work/composer/composer_controller.dart' show updateDrainingError;
+import '../updates/update_plan.dart';
 import '../diagnostics/shown_error.dart';
 import '../../l10n/app_localizations.dart';
 import '../composer/composer_drafts.dart';
@@ -111,6 +114,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     }
     _drafts.setText(_draftKey, value);
     _syncUncertainFromDrafts();
+    ref.read(heldSendsProvider.notifier).check(_draftKey);
   }
 
   bool _matchesUncertain(UncertainDraft uncertain) {
@@ -257,6 +261,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       }
       return false;
     }
+    // A send by hand takes the place of a held one.
+    ref.read(heldSendsProvider.notifier).cancel(_draftKey);
     _posting = true;
     final textVersion = _drafts.textVersion(_draftKey);
     final token = randomId();
@@ -280,7 +286,13 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       return true;
     } on PircException catch (error) {
       if (_drafts.epoch != textVersion.epoch) return false;
-      if (sendOutcomeUnknown(error)) {
+      if (error is ApiError &&
+          error.code == updateDrainingError &&
+          mounted &&
+          ref.read(updatePlanFeatureProvider) &&
+          _drafts.textVersion(_draftKey) == textVersion) {
+        _holdForUpdate(body, textVersion);
+      } else if (sendOutcomeUnknown(error)) {
         _recordUncertain(UncertainDraft(version: textVersion, body: body));
       } else if (mounted) {
         setState(() => _postError = ShownError.of(error));
@@ -295,6 +307,46 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       _clearPending(token);
       _posting = false;
     }
+  }
+
+  /// Keeps the message the update refused, to post it once when the update
+  /// is over, also if this screen is closed by then.
+  void _holdForUpdate(String body, ComposerDraftVersion version) {
+    final drafts = _drafts;
+    final key = _draftKey;
+    final threadId = ref
+        .read(threadControllerProvider(widget.chatKey))
+        .thread
+        ?.id;
+    if (threadId == null) return;
+    ref
+        .read(heldSendsProvider.notifier)
+        .hold(
+          key,
+          valid: () => drafts.textVersion(key) == version,
+          send: (api) async {
+            try {
+              final posted = await postHeld(
+                api,
+                drafts: drafts,
+                key: key,
+                threadId: threadId,
+                body: body,
+                version: version,
+              );
+              if (posted == null || !mounted) return;
+              setState(() => _refused = posted.refused);
+              unawaited(_controller.refresh());
+            } on PircException catch (error) {
+              if (!mounted || drafts.textVersion(key) != version) return;
+              if (error is ApiError && error.code == updateDrainingError) {
+                _holdForUpdate(body, version);
+              } else if (!sendOutcomeUnknown(error)) {
+                setState(() => _postError = ShownError.of(error));
+              }
+            }
+          },
+        );
   }
 
   /// Reads the conversation again after an uncertain send; never sends the
@@ -420,6 +472,13 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
               onSendAgain: _retry,
             ),
           if (_notSent) NotSentNote(onRetry: _retry),
+          if (ref.watch(
+            heldSendsProvider.select((keys) => keys.contains(_draftKey)),
+          ))
+            HeldSendNote(
+              onCancel: () =>
+                  ref.read(heldSendsProvider.notifier).cancel(_draftKey),
+            ),
           ThreadComposer(
             hint: l10n.threadComposerHint(name),
             controller: _draft,

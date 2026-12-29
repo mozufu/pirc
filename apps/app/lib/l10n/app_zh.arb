@@ -1894,6 +1894,7 @@
   "updateSheetWebConfirmTitle": "要把 pirc 更新到 {version} 嗎？",
   "updateSheetWebConfirmBody": "你以這個 pirc 擁有者的身分核准這個計畫。會停止的項目已列在計畫中。",
   "updateDrainingBanner": "pirc 正在更新。新訊息和工作會等更新完成後再開始。",
+  "composerHeldForUpdate": "更新完成後送出",
   "composerUpdateDraining": "pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。",
   "updatePlanRenew": "再次核准更新到 {version}",
   "updateSheetFixes": "修正：{titles}",

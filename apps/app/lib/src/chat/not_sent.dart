@@ -156,3 +156,61 @@ class SendUncertainNote extends StatelessWidget {
     );
   }
 }
+
+/// Posts a held message once, whether or not its screen is open, and clears
+/// its draft; null when the draft is another one now. An answer that is lost
+/// is recorded with the draft, so that it is not posted again.
+Future<PostedMessage?> postHeld(
+  ApiClient api, {
+  required ComposerDrafts drafts,
+  required String key,
+  required String threadId,
+  required String body,
+  required ComposerDraftVersion version,
+  List<String> mentions = const [],
+  bool all = false,
+  ComposerDraftVersion? targetsVersion,
+}) async {
+  if (drafts.textVersion(key) != version) return null;
+  final token = randomId();
+  drafts.setExtra(
+    key,
+    sendPendingKey,
+    PendingSend(
+      token: token,
+      version: version,
+      body: body,
+      mentions: mentions,
+      all: all,
+    ),
+  );
+  try {
+    final posted = await ThreadsApi(
+      api,
+    ).post(threadId, body, mentions: mentions, all: all);
+    drafts.clearTextIfVersion(key, version);
+    if (targetsVersion != null) {
+      drafts.clearExtraIfVersion(key, 'targets', targetsVersion);
+    }
+    return posted;
+  } on PircException catch (error) {
+    if (sendOutcomeUnknown(error) && drafts.textVersion(key) == version) {
+      drafts.setExtra(
+        key,
+        sendUncertainKey,
+        UncertainDraft(
+          version: version,
+          body: body,
+          mentions: mentions,
+          all: all,
+        ),
+      );
+    }
+    rethrow;
+  } finally {
+    final pending = drafts.extra(key, sendPendingKey);
+    if (pending is PendingSend && pending.token == token) {
+      drafts.setExtra(key, sendPendingKey, null);
+    }
+  }
+}

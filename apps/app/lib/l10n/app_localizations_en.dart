@@ -6798,6 +6798,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'pirc is updating. New messages and runs wait until it is done.';
 
   @override
+  String get composerHeldForUpdate => 'Will be sent after the update';
+
+  @override
   String get composerUpdateDraining =>
       'pirc is updating, so this message was not sent. It stays here: send it again when the update is done.';
 

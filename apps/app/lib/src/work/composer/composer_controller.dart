@@ -8,6 +8,8 @@ import 'package:pirc_client/pirc_client.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
 import '../../installed_program.dart';
+import '../../updates/held_sends.dart';
+import '../../updates/update_plan.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
 import '../../diagnostics/shown_error.dart';
@@ -188,6 +190,12 @@ class ComposerController extends Notifier<ComposerState> {
 
   static const _uncertainExtra = 'uncertainSends';
 
+  /// This composer in [heldSendsProvider].
+  String get heldKey => 'work:$sessionId';
+
+  /// The text and attachments of the held send.
+  (String, Set<String>)? _held;
+
   String get _draftKey => '${PrefKeys.draftPrefix}$sessionId';
 
   ComposerDrafts get _drafts => ref.read(composerDraftsProvider);
@@ -307,7 +315,16 @@ class ComposerController extends Notifier<ComposerState> {
 
   @override
   ComposerState build() {
-    listenSelf((_, next) => _view = next);
+    listenSelf((_, next) {
+      _view = next;
+      final held = _held;
+      if (held == null || _heldUnchanged(held)) return;
+      _held = null;
+      // Not while the composer is being built.
+      scheduleMicrotask(() {
+        if (ref.mounted) ref.read(heldSendsProvider.notifier).cancel(heldKey);
+      });
+    });
     ref.listen(
       sessionControllerProvider(
         sessionId,
@@ -540,10 +557,74 @@ class ComposerController extends Notifier<ComposerState> {
   /// [when] is the per-send choice for an active run: it is captured before
   /// the first await (control lease and uploads), and a one-shot choice does
   /// not change the stored preference. Null keeps the stored preference.
+  bool _heldUnchanged((String, Set<String>) held) =>
+      _view.draft == held.$1 &&
+      setEquals(held.$2, {for (final a in _view.attachments) a.id});
+
+  /// Keeps the send the update refused, to make it once when the update is
+  /// over: the same draft, under the same [commandId].
+  void _holdForUpdate(String commandId, {SendWhen? when}) {
+    if (!ref.read(updatePlanFeatureProvider)) return;
+    final held = (
+      state.draft,
+      {for (final attachment in state.attachments) attachment.id},
+    );
+    final version = _drafts.textVersion(sessionId);
+    final drafts = _drafts;
+    final alive = ref.keepAlive();
+    _held = held;
+    ref
+        .read(heldSendsProvider.notifier)
+        .hold(
+          heldKey,
+          valid: () =>
+              ref.mounted &&
+              drafts.epoch == version.epoch &&
+              drafts.textVersion(sessionId) == version &&
+              _heldUnchanged(held),
+          send: (_) async {
+            _held = null;
+            // The host may have restarted: its binding is read again.
+            await _session.reload();
+            if (!ref.mounted ||
+                drafts.textVersion(sessionId) != version ||
+                !_heldUnchanged(held)) {
+              return;
+            }
+            final run = ref
+                .read(sessionControllerProvider(sessionId))
+                .state
+                ?.run
+                ?.status;
+            await send(
+              runActive: const {
+                'queued',
+                'running',
+                'waiting_input',
+              }.contains(run),
+              when: when,
+              commandId: commandId,
+            );
+          },
+          release: alive.close,
+        );
+  }
+
+  /// Takes the message out of [heldSendsProvider]; the draft stays.
+  void cancelHeld() {
+    _held = null;
+    ref.read(heldSendsProvider.notifier).cancel(heldKey);
+    if (state.error == updateDrainingError) {
+      state = state.copyWith(clearError: true);
+      _notSent.clear(sessionId);
+    }
+  }
+
   Future<void> send({
     required bool runActive,
     SendWhen? when,
     Future<bool> Function(String name)? confirmTakeover,
+    String? commandId,
   }) async {
     if (_stopping) return;
     final submittedDraft = state.draft;
@@ -562,6 +643,10 @@ class ComposerController extends Notifier<ComposerState> {
         _preparing) {
       return;
     }
+    // A send by hand takes the place of a held one.
+    cancelHeld();
+    final key = commandId ?? randomId();
+    var posted = false;
     _sentDraft = submittedDraft;
     final generation = _generation;
     final connection = ref.read(connectionProvider).connection;
@@ -627,7 +712,9 @@ class ComposerController extends Notifier<ComposerState> {
       } on PircException catch (error) {
         if (!_isCurrent(generation, connection)) return;
         // Nothing was sent: the draft and the attachments stay.
-        if (!ref.read(connectionProvider.notifier).report(error)) {
+        if (error is ApiError && error.code == updateDrainingError) {
+          state = state.copyWith(error: updateDrainingError);
+        } else if (!ref.read(connectionProvider.notifier).report(error)) {
           final name = uploading?.name;
           state = state.copyWith(
             error: name == null || name.isEmpty
@@ -658,7 +745,11 @@ class ComposerController extends Notifier<ComposerState> {
         sender: sender,
         generation: generation,
         connection: connection,
-        commandId: randomId(),
+        commandId: () {
+          if (posted) return randomId();
+          posted = true;
+          return key;
+        }(),
         stillCurrent: () => _isDispatched(token, identity),
         onLostControl: onLost,
       );
@@ -724,6 +815,12 @@ class ComposerController extends Notifier<ComposerState> {
             state = state.copyWith(error: NotSentReason.notSent);
           }
         }
+        if (!left &&
+            _identity == identity &&
+            state.error == updateDrainingError &&
+            state.draft == submittedDraft) {
+          _holdForUpdate(key, when: when);
+        }
         if (owns || _isCurrent(generation, connection)) {
           _preparing = false;
           if (state.sending || state.preparing || state.upload != null) {
@@ -788,6 +885,11 @@ class ComposerController extends Notifier<ComposerState> {
 
   void _refuseControl(LeaseRefused refusal) {
     final error = refusal.error;
+    if (error is ApiError && error.code == updateDrainingError) {
+      // Taking control is a write too.
+      state = state.copyWith(error: updateDrainingError);
+      return;
+    }
     state = state.copyWith(
       error: 'no_control',
       holder: refusal.holder,

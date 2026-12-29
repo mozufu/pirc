@@ -6403,6 +6403,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateDrainingBanner => 'pirc 正在更新。新訊息和工作會等更新完成後再開始。';
 
   @override
+  String get composerHeldForUpdate => '更新完成後送出';
+
+  @override
   String get composerUpdateDraining =>
       'pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。';
 

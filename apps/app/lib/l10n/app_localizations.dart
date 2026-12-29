@@ -11324,6 +11324,12 @@ abstract class AppLocalizations {
   /// **'pirc is updating. New messages and runs wait until it is done.'**
   String get updateDrainingBanner;
 
+  /// No description provided for @composerHeldForUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Will be sent after the update'**
+  String get composerHeldForUpdate;
+
   /// No description provided for @composerUpdateDraining.
   ///
   /// In en, this message translates to:
