@@ -74,7 +74,7 @@ class AboutPage extends ConsumerWidget {
               ?_chromiumTile(context, l10n, node),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
               if (node.manualUpdate)
-                _ManualUpdate(node: node, url: report?.offers.firstOrNull?.url),
+                _ManualUpdate(node: node, url: _manualUpdateUrl(report)),
           ],
         ),
         GroupLabel(l10n.updatesTitle),
@@ -186,6 +186,15 @@ class AboutPage extends ConsumerWidget {
 
 /// A node whose host has no updater taking part (P48, P66): the Gateway's
 /// plan does not update it, so it is updated by hand, from the release.
+/// The release a node is updated to by hand: the newest one offered, else
+/// the Gateway's own.
+String? _manualUpdateUrl(UpdatesReport? report) {
+  if (report == null) return null;
+  final own = report.gateway.host.version;
+  return report.offers.firstOrNull?.url ??
+      (own == null ? null : releaseUrl(report, own));
+}
+
 class _ManualUpdate extends ConsumerWidget {
   const _ManualUpdate({required this.node, required this.url});
 

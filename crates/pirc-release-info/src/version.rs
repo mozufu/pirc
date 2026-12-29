@@ -75,6 +75,11 @@ fn number(text: &str, positive: bool) -> Option<u64> {
 }
 
 impl Version {
+    /// The same major and minor version: a patch of one another.
+    pub fn same_line(&self, other: &Self) -> bool {
+        (self.major, self.minor) == (other.major, other.minor)
+    }
+
     pub fn parse(text: &str) -> Result<Self, String> {
         Self::parse_inner(text).ok_or_else(|| {
             format!(

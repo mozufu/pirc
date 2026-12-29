@@ -118,11 +118,43 @@ AppUpdate? appUpdateFor(
       tag: entry.tag,
       asset: asset,
       publishedAt: github.publishedAt,
-      waitHours: offer.isEmpty ? waitHours : offer.first.waitHours,
+      waitHours: _appWaitHours(
+        report,
+        entry,
+        installed,
+        offer.isEmpty ? waitHours : offer.first.waitHours,
+      ),
       prerelease: entry.prerelease,
     );
   }
   return null;
+}
+
+/// The app's wait for [entry]: [usual], shortened when it fixes a security
+/// advisory that reaches this install. The Gateway's offer does not count
+/// the app, and there is none once the Gateway runs the release itself.
+int _appWaitHours(
+  UpdatesReport report,
+  ReleaseEntry entry,
+  ReleaseVersion installed,
+  int usual,
+) {
+  const components = [
+    ReleaseComponent.gateway,
+    ReleaseComponent.node,
+    ReleaseComponent.chat,
+    ReleaseComponent.appAndroid,
+    ReleaseComponent.appMacos,
+  ];
+  final index = report.index!.index;
+  final fixes = matchingAdvisories(index, components, installed).any(
+    (advisory) =>
+        advisory.kind == AdvisoryKind.security &&
+        advisory.fixedIn != null &&
+        entry.version.compareTo(advisory.fixedIn!) >= 0 &&
+        !advisory.affected.any((range) => range.contains(entry.version)),
+  );
+  return fixes && usual > securityWaitHours ? securityWaitHours : usual;
 }
 
 /// Whether this app can install its own update: Android, not Web, and the

@@ -1251,3 +1251,18 @@ async fn a_release_without_an_upgrade_path_is_listed_as_not_installable() {
         json!([{ "version": "90.0.0", "reason": "no_upgrade_path" }])
     );
 }
+
+#[test]
+fn a_patch_of_the_installed_line_is_looked_up_behind_newer_releases() {
+    let mut versions = vec!["0.11.1".to_owned()];
+    versions.extend((0..12).map(|minor| format!("0.{}.0", 20 + minor)));
+    let entries = versions
+        .iter()
+        .map(|version| entry(version, &at(0), "supported", false))
+        .collect();
+    let parsed =
+        pirc_release_info::parse_index(&index(&at(0), entries, vec![]).to_string()).unwrap();
+    let tags = fetch::newer_tags(&parsed.index, &Version::parse("0.11.0").unwrap());
+    assert_eq!(tags.len(), fetch::MAX_RELEASES);
+    assert!(tags.contains(&"v0.11.1".to_owned()), "{tags:?}");
+}

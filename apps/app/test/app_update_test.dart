@@ -337,6 +337,28 @@ void main() {
       },
     );
 
+    test('a security fix for the app alone shortens its wait', () {
+      for (final (advisory, hours) in [
+        (advisoryJson('PIRC-1', components: ['app-android']), 24),
+        // After the Gateway was updated no offer is left to say so.
+        (advisoryJson('PIRC-1'), 24),
+        (advisoryJson('PIRC-1', kind: null), 48),
+      ]) {
+        final update = appUpdateFor(
+          _report(
+            edit: (json) {
+              (json['index']! as Map<String, Object?>)['advisories'] = [
+                advisory,
+              ];
+              json['offers'] = <Object?>[];
+            },
+          ),
+          installed: _installed,
+        );
+        expect(update?.waitHours, hours, reason: '$advisory');
+      }
+    });
+
     test('a release for another API version is never taken', () {
       // 0.13.0 speaks API 3; the Gateway serves API 2.
       final mixed = report('0.12.2', {'0.12.2': 2, '0.13.0': 3});

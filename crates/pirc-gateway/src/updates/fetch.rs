@@ -52,7 +52,9 @@ impl Github {
 
 /// The tags to look up: versions newer than `installed` that the index does
 /// not list as withdrawn, at most [`MAX_RELEASES`]: stable versions first,
-/// newest first, so pre-releases never crowd out a stable update.
+/// newest first, so pre-releases never crowd out a stable update. The newest
+/// patch of the installed line is looked up beside them: it keeps the API
+/// version, so the app can take it however many releases of another followed.
 pub fn newer_tags(index: &pirc_release_info::ReleaseIndex, installed: &Version) -> Vec<String> {
     use pirc_release_info::ReleaseStatus;
     let mut entries: Vec<_> = index
@@ -71,6 +73,12 @@ pub fn newer_tags(index: &pirc_release_info::ReleaseIndex, installed: &Version) 
             .cmp(&b.prerelease)
             .then_with(|| b.version.cmp(&a.version))
     });
+    let patch = entries
+        .iter()
+        .position(|entry| !entry.prerelease && entry.version.same_line(installed));
+    if let Some(at) = patch.filter(|at| *at >= MAX_RELEASES) {
+        entries.swap(MAX_RELEASES - 1, at);
+    }
     entries
         .into_iter()
         .take(MAX_RELEASES)

@@ -101,7 +101,8 @@ impl Github {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let stand_in = base.clone();
         let policy = reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTS {
+            // The first of `previous` is the request itself.
+            if attempt.previous().len() > MAX_REDIRECTS {
                 return attempt.stop();
             }
             let url = attempt.url();
@@ -441,5 +442,45 @@ mod tests {
             Err(Failure::Write)
         );
         assert_eq!(std::fs::read(&good).unwrap(), b"archive bytes");
+    }
+
+    #[tokio::test]
+    async fn three_redirects_are_followed_and_a_fourth_is_not() {
+        for (redirects, followed) in [(3, true), (4, false)] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let target = base.clone();
+            tokio::spawn(async move {
+                let mut asked = 0;
+                loop {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut request = [0u8; 4096];
+                    let _ = stream.read(&mut request).await;
+                    let answer = match asked < redirects {
+                        true => format!(
+                            "HTTP/1.1 302 Found\r\nlocation: {target}/{asked}\r\n\
+                             content-length: 0\r\nconnection: close\r\n\r\n"
+                        ),
+                        false => "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\
+                                  connection: close\r\n\r\nok"
+                            .to_owned(),
+                    };
+                    asked += 1;
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                }
+            });
+            let github = Github::new(Some(base), "pirc-test", |builder| builder);
+            let dir = tempfile::tempdir().unwrap();
+            let got = github
+                .asset(
+                    "v1.0.0",
+                    "a.tar.gz",
+                    2,
+                    &hex(&Sha256::digest(b"ok")),
+                    &dir.path().join("a"),
+                )
+                .await;
+            assert_eq!(got.is_ok(), followed, "{redirects}: {got:?}");
+        }
     }
 }
