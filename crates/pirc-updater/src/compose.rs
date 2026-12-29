@@ -75,8 +75,9 @@ impl Install {
             .write(true)
             .open(dir.join(LOCK))
             .map_err(|error| format!("cannot open {LOCK}: {error}"))?;
-        lock.try_lock()
-            .map_err(|_| "another pirc-updater is working on this install".to_owned())?;
+        if !crate::install_lock::take(&lock) {
+            return Err("another pirc-updater is working on this install".to_owned());
+        }
         // Compose records the directory it ran in on every container; the
         // updater must see the install at that same path (P46), or the
         // relative paths in compose.yaml would name other files.

@@ -415,8 +415,9 @@ impl Native {
             .write(true)
             .open(state_dir.join(LOCK))
             .map_err(|error| format!("cannot open {LOCK}: {error}"))?;
-        lock.try_lock()
-            .map_err(|_| "another pirc-updater is working on this install".to_owned())?;
+        if !crate::install_lock::take(&lock) {
+            return Err("another pirc-updater is working on this install".to_owned());
+        }
         Ok(Self {
             state_dir: state_dir.to_owned(),
             releases: Releases::new(&registration.root),

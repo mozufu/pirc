@@ -263,12 +263,12 @@ fn hold_install(path: &Path) -> Result<File, Failure> {
         .write(true)
         .open(path)
         .map_err(|error| internal(format!("cannot open {}: {error}", path.display())))?;
-    lock.try_lock().map_err(|_| {
-        Failure::new(
+    if !crate::install_lock::take(&lock) {
+        return Err(Failure::new(
             Failure::BUSY,
             "the updater is working on this install; try again shortly",
-        )
-    })?;
+        ));
+    }
     Ok(lock)
 }
 

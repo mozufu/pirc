@@ -19,6 +19,7 @@ mod compose_self;
 mod cross;
 mod docker;
 mod images;
+mod install_lock;
 mod journal;
 mod native;
 mod participate;
