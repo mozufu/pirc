@@ -266,6 +266,12 @@ Every push payload is encrypted for its target and holds no secret. It has `{ ti
 - A missed run opens `{ schedules: true, scheduleId, runId }`; the background client reads the run with `GET /api/schedules/:id/runs/:runId`.
 - Pot pushes name their target: `{ approvalId }` (a model approval), `{ budgetRequestId }` (a budget request), `{ potId, threadId }` (a pot's reply, a handover or opened work) and `{ activityNotificationId }` (an observation notification). No pot push carries text a pot wrote or chose (a reply, a work's title, a note, the model it asks for); the bodies are fixed, and a pot's name may be in the title.
 
+**Registrations.** The app keeps them current without a new route:
+
+- The Web app registers one attempt at a time. An entry it still has to remove is kept until the Gateway has removed it, and it never removes the entry in use. It sends the browser's time zone again when it changed, and a browser turned off and on keeps its levels, quiet hours and summary time.
+- The Android app keeps a new endpoint until the Gateway has it, and registers with the distributor again at each start. An endpoint that did not change is not sent again, so a phone removed at the Gateway is not added back. A waiting endpoint belongs to one pairing and account and is dropped with it.
+- When reading the state for a question or a missed run takes 5 s, the Android app shows a general notification that names nothing, and replaces or removes it when the answer arrives.
+
 Mutations that affect the agent require `{clientId,generation}` from a live control lease. Commands additionally require a client-generated `commandId`. Reusing the ID with the same canonical payload returns the known command; using it with a different payload returns `409`.
 
 ### Client version

@@ -1,6 +1,6 @@
 # 34 Notifications stay registered and use the right times
 
-Status: ready-for-agent
+Status: resolved
 
 Blocked by: none
 
@@ -83,3 +83,28 @@ Android freeze the process before the notification is shown.
 **Want.** It says "this Mac".
 
 **Done when.** A widget test.
+
+## Comments
+
+1. A confirmed subscription stays when the old entry cannot be removed. The removal is
+   queued and tried again.
+2. One registration or round of removals runs at a time. The queue is saved (on a shared
+   computer in memory only) and never removes the entry in use. In the linked overlap
+   test, Retry therefore sends after the first attempt has its answer, not beside it; the
+   test expects that order.
+3. "No longer has this browser" is said only against a list that was read; a change made
+   in another tab is followed; "Not sure" goes once the subscription is confirmed; a tab
+   signed in as an account that left touches nothing of the new one.
+4. A new endpoint is saved until the Gateway has it, and the app registers with the
+   distributor again each time it connects. An unchanged endpoint is not sent again: a
+   phone removed from the list at the Gateway is not added back, and the page still asks
+   to turn push off and on. The account is now part of what starts a new pairing stamp.
+5. The zone is sent when it differs from the entry's. Levels, quiet hours and the summary
+   time of an entry that goes are set on the one that replaces it.
+6. After 5 s without the state of a question or a missed run, a notification that names
+   nothing is shown, then replaced without sounding again, or removed. The delay assumed
+   behind this (Android freezing the process) has not been seen on a device.
+7. The test-push warning and the warning that pairing ends name this Mac.
+
+Owner checks: one push with the VPN off; on a phone with a distributor, change or restart
+the distributor while the Gateway is away, then open the app.
