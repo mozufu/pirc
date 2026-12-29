@@ -152,9 +152,18 @@ tests passed on the current migration chains.
   publishing or workflow dispatch. Fixture recording used temporary files;
   the release-only baseline collapse was not performed.
 
-### 4 and 6. Owner review
+### 4. Owner review
 
-Please read the operator steps and confirm both GitHub settings: whether
-immutable releases are enabled for `mozufu/pirc` and whether `pirc-web`
-starts private on first publication. The two statements in `releasing.md`
-are unchanged pending that check.
+Please read the operator steps in the upgrade guide and release notes.
+
+### 6. Completed (2026-12-30)
+
+The owner confirmed by read-only queries that immutable releases are
+enabled for `mozufu/pirc` (`enabled: true`). Both `v0.11.0-dev.2` and
+`v0.11.0-alpha.1` reported `immutable: true`. The guide keeps that statement.
+
+The owner also confirmed that `pirc-gateway`, `pirc-node`, `pirc-updater`
+and `pirc-web` under `ghcr.io/mozufu` are public and accessible without
+signing in. `pirc-web` shipped with `v0.11.0-alpha.1`. The guide now calls
+for a visibility and repository-link check only when adding a new package,
+without assuming its initial visibility.
