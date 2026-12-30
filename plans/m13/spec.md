@@ -24,6 +24,7 @@ It follows M12. Tickets whose blockers are resolved may start earlier.
 - [07 Settings: leaving, names and refresh rate](issues/07-settings-behaviour.md)
 - [08 Pictures can be cropped and colours chosen freely](issues/08-pictures-and-colours.md)
 - [09 The rest of the UI plan is checked and finished](issues/09-ui-gate-sweep.md)
+- [30 A picture can be edited before it is sent](issues/30-edit-images-before-sending.md)
 
 **Work: folders, trash, files**
 
@@ -35,6 +36,7 @@ It follows M12. Tickets whose blockers are resolved may start earlier.
 - [15 Files in Work and Chat](issues/15-files-in-chat.md)
 - [16 A page for all files](issues/16-files-page.md)
 - [17 Commands that would erase everything](issues/17-destructive-commands.md)
+- [31 Removing a workspace frees its place](issues/31-removed-workspace-frees-its-place.md)
 
 **Pots, groups, notifications**
 
