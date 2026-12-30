@@ -275,6 +275,35 @@ void main() {
     });
   });
 
+  testWidgets('only the selected tab has the soft pill, and it fades with the '
+      'selection', (tester) async {
+    Color? pill(String label) =>
+        (tester
+                    .widget<Container>(find.byKey(ValueKey('tab-pill-$label')))
+                    .decoration!
+                as BoxDecoration)
+            .color;
+    for (final width in [375.0, 700.0]) {
+      final state = await _pumpHarness(tester, width: width);
+      final soft = PircColorTokens(
+        PircTheme.colors(Brightness.light),
+      )['accent.soft'];
+      expect(pill('Chat'), soft);
+      for (final label in _labels.skip(1)) {
+        expect(pill(label)!.a, 0, reason: label);
+      }
+
+      state.setSelected(1);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(pill('Work')!.a, inExclusiveRange(0, 1));
+      expect(pill('Chat')!.a, inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(pill('Work'), soft);
+      expect(pill('Chat')!.a, 0);
+    }
+  });
+
   group('tab badge motion', () {
     testWidgets('new badge pops 0.4 to 1.12 to 1 over 400 ms', (tester) async {
       final state = await _pumpHarness(tester, width: 375);
@@ -484,6 +513,9 @@ void main() {
         );
         final icon = tester.getRect(find.byIcon(_icons[0]));
         final label = tester.getRect(find.text('Chat'));
+        final pill = tester.getRect(
+          find.byKey(const ValueKey('tab-pill-Chat')),
+        );
         final reason = 'w=$width';
         expect(
           item.height,
@@ -496,8 +528,11 @@ void main() {
           reason: reason,
         );
         expect(icon.center.dx, closeTo(label.center.dx, 0.01), reason: reason);
-        expect(label.top - icon.bottom, closeTo(3, 0.6), reason: reason);
-        final topGap = icon.top - item.top;
+        expect(pill.height, PircSize.tabIndicatorHeight, reason: reason);
+        expect(pill.center.dx, closeTo(icon.center.dx, 0.01), reason: reason);
+        expect(pill.center.dy, closeTo(icon.center.dy, 0.01), reason: reason);
+        expect(label.top - pill.bottom, closeTo(3, 0.6), reason: reason);
+        final topGap = pill.top - item.top;
         final bottomGap = item.bottom - label.bottom;
         expect(topGap, closeTo(bottomGap, 0.6), reason: reason);
 
@@ -509,7 +544,9 @@ void main() {
         );
         expect(badge.height, closeTo(14, 0.01), reason: reason);
         expect(badge.width, greaterThanOrEqualTo(14), reason: reason);
-        expect(badge.center.dx, closeTo(icon.right - 4, 0.6), reason: reason);
+        expect(badge.left, closeTo(icon.right - 5, 0.6), reason: reason);
+        // The middle of the icon stays free.
+        expect(badge.left, greaterThan(icon.center.dx + 5), reason: reason);
         expect(badge.top, closeTo(icon.top - 3, 0.6), reason: reason);
         expect(badge.right, greaterThan(icon.right), reason: reason);
         expect(badge.top, lessThan(icon.top), reason: reason);
@@ -535,7 +572,7 @@ void main() {
         findsOneWidget,
       );
       final icon = tester.getRect(find.byIcon(_icons[0]));
-      expect(badge.center.dx, closeTo(icon.right - 4, 0.5));
+      expect(badge.right, lessThanOrEqualTo(icon.right + 24.5));
       expect(badge.right, lessThanOrEqualTo(320 / _icons.length));
     });
   });

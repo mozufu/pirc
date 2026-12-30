@@ -686,7 +686,7 @@ abstract final class PircTheme {
           borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
         ),
         // `e-tab`/F tab: muted until chosen, then accent ink with a heavier
-        // selected label; no selected fill.
+        // selected label. The tab item draws the selected pill itself.
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => resolvedTextTheme.labelSmall!.copyWith(
             fontSize: PircType.navigationLabel.size,

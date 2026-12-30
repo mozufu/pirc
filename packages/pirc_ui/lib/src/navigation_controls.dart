@@ -1,9 +1,95 @@
 part of 'adaptive_scaffold.dart';
 
-/// One destination in the bottom bar or the rail. Selection is shown only by
-/// the icon and label color (with a heavier label in the bottom bar); the
-/// selected icon bounces 1 -> 1.14 -> 1 over [PircMotion.tabIcon] and both
-/// colors cross-fade over [PircMotion.standard]. The label keeps its slot
+/// Shapes of the tab icons on Lucide's 24-unit grid. The icon font has strokes
+/// only, so a selected tab paints one of the bodies under its icon.
+abstract final class PircTabGlyph {
+  /// A plain briefcase: Lucide's has two straps, which crowd it at this size.
+  static Path briefcase() => work()
+    ..moveTo(16, 6)
+    ..lineTo(16, 4)
+    ..arcToPoint(
+      const Offset(14, 2),
+      radius: const Radius.circular(2),
+      clockwise: false,
+    )
+    ..lineTo(10, 2)
+    ..arcToPoint(
+      const Offset(8, 4),
+      radius: const Radius.circular(2),
+      clockwise: false,
+    )
+    ..lineTo(8, 6);
+
+  /// `message-circle`.
+  static Path chat() => Path.combine(
+    PathOperation.union,
+    Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 10)),
+    Path()
+      ..addPolygon(const [Offset(3, 15), Offset(2, 22), Offset(9, 21)], true),
+  );
+
+  /// `briefcase`, without its handle.
+  static Path work() =>
+      Path()..addRRect(RRect.fromLTRBR(2, 6, 22, 20, const Radius.circular(2)));
+
+  /// `clock`.
+  static Path activity() =>
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 10));
+
+  /// `calendar`.
+  static Path calendar() =>
+      Path()..addRRect(RRect.fromLTRBR(3, 3, 21, 21, const Radius.circular(2)));
+}
+
+/// How strongly a selected icon's body is tinted with the icon's own color.
+const double _tabFillOpacity = 0.16;
+
+class _TabGlyphPainter extends CustomPainter {
+  const _TabGlyphPainter({
+    required this.outline,
+    required this.fill,
+    required this.color,
+    required this.fillOpacity,
+  });
+
+  final Path Function()? outline;
+  final Path Function()? fill;
+  final Color color;
+  final double fillOpacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    if (fill case final fill? when fillOpacity > 0) {
+      canvas.drawPath(fill(), Paint()..color = _faded(color, fillOpacity));
+    }
+    if (outline case final outline?) {
+      canvas.drawPath(
+        outline(),
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TabGlyphPainter old) =>
+      old.outline != outline ||
+      old.fill != fill ||
+      old.color != color ||
+      old.fillOpacity != fillOpacity;
+}
+
+/// One destination in the bottom bar or the rail. The selected one has a soft
+/// accent pill behind its icon, a tinted icon and the accent color on icon and
+/// label (with a heavier label in the bottom bar). The selected icon bounces
+/// 1 -> 1.14 -> 1 over [PircMotion.tabIcon]; the colors and the pill
+/// cross-fade over [PircMotion.standard]. The label keeps its slot
 /// centered whichever badge count or text scale is shown.
 class _NavigationTabItem extends StatefulWidget {
   const _NavigationTabItem({
@@ -30,8 +116,7 @@ class _NavigationTabItem extends StatefulWidget {
 /// so it tucks into the icon's upper trailing corner without covering it.
 const double _tabBadgeSize = 14;
 
-/// Visible space between the icon and its label. The icon slot is the icon's
-/// own square, so this gap is the optical distance in the bottom bar and rail.
+/// Visible space between the selected tab's pill and its label.
 const double _tabIconLabelGap = 3;
 
 class _NavigationTabItemState extends State<_NavigationTabItem>
@@ -53,6 +138,8 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
 
   late Color _colorFrom;
   late Color _colorTo;
+  late double _pillFrom;
+  late double _pillTo;
   Curve _colorCurve = PircMotion.ease;
   late PircMotionPolicy _policy;
   late PircColorTokens _colors;
@@ -68,6 +155,12 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
         _colorCurve.transform(_colorAnim.value),
       ) ??
       _colorTo;
+
+  /// How far the pill and the tint are shown: 0 while not selected, 1 once
+  /// selected.
+  double get _currentPill =>
+      _pillFrom +
+      (_pillTo - _pillFrom) * _colorCurve.transform(_colorAnim.value);
 
   double _bounceScale(double t) {
     if (t <= 0) return 1;
@@ -85,6 +178,8 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
     final policy = PircMotionPolicy.of(context);
     final colors = PircColorTokens.of(context);
     final target = _targetColor(widget.selected, colors);
+    // Every change here resolves at once, or leaves a running change alone.
+    if (!_initialized) _pillFrom = _pillTo = widget.selected ? 1 : 0;
     if (!_initialized) {
       _initialized = true;
       _policy = policy;
@@ -143,10 +238,13 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
     final curve = _policy.transitionCurve(PircMotion.ease);
     if (duration == Duration.zero || current == target) {
       _colorAnim.stop();
+      _pillFrom = _pillTo = widget.selected ? 1 : 0;
       _colorFrom = _colorTo = target;
       _colorAnim.value = 1;
       return;
     }
+    _pillFrom = _currentPill;
+    _pillTo = widget.selected ? 1 : 0;
     _colorFrom = current;
     _colorTo = target;
     _colorCurve = curve;
@@ -177,6 +275,7 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
         final icon = selected
             ? destination.selectedIcon ?? destination.icon
             : destination.icon;
+        final pill = _currentPill;
         final bounce = _policy.moves ? _bounceScale(_bounceAnim.value) : 1.0;
         final labelStyle = widget.bottomBar
             ? theme.navigationBarTheme.labelTextStyle
@@ -189,9 +288,14 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
             : theme.textTheme.labelSmall?.copyWith(color: color);
         final iconSlot = KeyedSubtree(
           key: _iconKey,
-          child: SizedBox(
+          child: Container(
+            key: ValueKey('tab-pill-$label'),
             width: widget.iconSlotWidth,
             height: widget.iconSlotHeight,
+            decoration: BoxDecoration(
+              color: _faded(colors['accent.soft'], pill),
+              borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
+            ),
             child: Center(
               child: IconTheme.merge(
                 data: IconThemeData(size: PircSize.iconBar, color: color),
@@ -199,11 +303,32 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
                   count: count,
                   iconSize: PircSize.iconBar,
                   badgeSize: _tabBadgeSize,
+                  ringColor: Color.alphaBlend(
+                    _faded(colors['accent.soft'], pill),
+                    widget.bottomBar
+                        ? colors['surface.page']
+                        : colors['surface.sidebar'],
+                  ),
                   child: Transform.scale(
                     key: ValueKey('tab-icon-bounce-$label'),
                     scale: bounce,
                     alignment: Alignment.center,
-                    child: Icon(icon),
+                    child: CustomPaint(
+                      painter: _TabGlyphPainter(
+                        outline: destination.outline,
+                        fill: destination.selectedFill,
+                        color: color,
+                        fillOpacity: pill * _tabFillOpacity,
+                      ),
+                      // The glyph keeps its place where strokes are drawn
+                      // instead.
+                      child: Icon(
+                        icon,
+                        color: destination.outline == null
+                            ? null
+                            : Colors.transparent,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -259,6 +384,9 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
     );
   }
 }
+
+Color _faded(Color color, double opacity) =>
+    color.withValues(alpha: color.a * opacity);
 
 /// Press feedback limited to the icon block, matching the bottom tab design.
 class _TabIconInkResponse extends InkResponse {
@@ -329,7 +457,7 @@ class _Rail extends StatelessWidget {
                               selected: index == selectedIndex,
                               onTap: () => onSelected(index),
                               iconSlotWidth: 48,
-                              iconSlotHeight: PircSize.iconBar,
+                              iconSlotHeight: PircSize.tabIndicatorHeight,
                               bottomBar: false,
                             ),
                           ),

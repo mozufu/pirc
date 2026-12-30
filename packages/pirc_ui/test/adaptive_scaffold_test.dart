@@ -546,7 +546,7 @@ void main() {
   });
 
   testWidgets(
-    'tabs keep focus and selected semantics without a selected fill',
+    'tabs keep focus and selected semantics with the pill on one tab only',
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
@@ -585,36 +585,25 @@ void main() {
           focus.requestFocus();
           await tester.pump();
           expect(focus.hasFocus, isTrue, reason: '$reason focus reached');
-          final app = find.byType(AdaptiveScaffold);
+          // The tab item draws its own pill, never the framework's indicator.
           expect(
             find.descendant(
-              of: app,
+              of: find.byType(AdaptiveScaffold),
               matching: find.byType(NavigationIndicator),
             ),
             findsNothing,
-            reason: '$reason no selection indicator',
+            reason: '$reason no framework indicator',
           );
-          if (width >= 600) {
-            final item = find.ancestor(
-              of: find.text('Work'),
-              matching: find.byType(InkWell),
-            );
-            expect(
-              find.descendant(of: item, matching: find.byType(Container)),
-              findsNothing,
-              reason: '$reason selected rail tab has no fill',
-            );
-          } else {
-            final item = find.ancestor(
-              of: find.text('Work'),
-              matching: find.byType(InkResponse),
-            );
-            expect(
-              find.descendant(of: item, matching: find.byType(Container)),
-              findsNothing,
-              reason: '$reason selected bar tab has no fill',
-            );
-          }
+          Color? pill(String label) =>
+              (tester
+                          .widget<Container>(
+                            find.byKey(ValueKey('tab-pill-$label')),
+                          )
+                          .decoration!
+                      as BoxDecoration)
+                  .color;
+          expect(pill('Work')!.a, greaterThan(0), reason: '$reason pill');
+          expect(pill('Chat')!.a, 0, reason: '$reason no pill');
           await tester.tap(find.text('Activity'));
           await tester.pumpAndSettle();
           expect(selected, 2, reason: '$reason tap still selects');

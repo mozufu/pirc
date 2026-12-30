@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../motion.dart';
@@ -8,8 +10,8 @@ import '../tokens.g.dart';
 /// A badge that appears pops lightly from 0.4 to 1.12 to 1 over
 /// [PircMotion.badgePop] (`spring`); a changed number rolls up from 70% below
 /// over [PircMotion.badgeRoll] (`enter`). The visual pill is drawn around
-/// [child] and anchored to its top-right corner like the shared Material
-/// badge, but only the pill animates: the icon itself stays steady.
+/// [child] and starts at its top-right corner, so a longer count grows away
+/// from the icon. Only the pill animates: the icon itself stays steady.
 ///
 /// Under reduced motion the scale and slide are skipped, keeping a 150 ms
 /// linear fade. With motion off the new count appears immediately. Switching
@@ -21,6 +23,7 @@ class PircTabBadge extends StatefulWidget {
     required this.child,
     this.iconSize = PircSize.iconBar,
     this.badgeSize,
+    this.ringColor,
   });
 
   /// Unread count shown on the tab; null or 0 hides the badge.
@@ -35,6 +38,10 @@ class PircTabBadge extends StatefulWidget {
   /// Optional optical size override for the pill; defaults to the theme's
   /// badge size.
   final double? badgeSize;
+
+  /// The color behind the tab, drawn as a thin ring that keeps the pill apart
+  /// from the icon's strokes; null draws none.
+  final Color? ringColor;
 
   @override
   State<PircTabBadge> createState() => _PircTabBadgeState();
@@ -144,7 +151,16 @@ class _PircTabBadgeState extends State<PircTabBadge>
         clipBehavior: Clip.antiAlias,
         decoration: ShapeDecoration(
           color: background,
-          shape: const StadiumBorder(),
+          shape: StadiumBorder(
+            side: switch (widget.ringColor) {
+              final ring? => BorderSide(
+                color: ring,
+                width: 1.5,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
+              null => BorderSide.none,
+            },
+          ),
         ),
         child: AnimatedSwitcher(
           duration: rollDuration,
@@ -220,10 +236,12 @@ class _BadgePlacement extends SingleChildLayoutDelegate {
       const BoxConstraints();
 
   @override
-  // Grow in both directions around the corner, so a 99+ badge does not
-  // cover the full width of the icon.
-  Offset getPositionForChild(Size size, Size childSize) =>
-      Offset(size.width - 4 - childSize.width / 2, 4 - childSize.height / 2);
+  // The leading edge stays at the corner, so no count covers the middle of
+  // the icon; one too wide for a narrow tab is moved back.
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    math.min(size.width - 5, size.width + 24 - childSize.width),
+    4 - childSize.height / 2,
+  );
 
   @override
   bool shouldRelayout(_BadgePlacement oldDelegate) => false;

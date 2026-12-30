@@ -339,22 +339,27 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           child: AdaptiveScaffold(
             destinations: [
               PircDestination(
-                icon: LucideIcons.messageSquare,
+                icon: LucideIcons.messageCircle,
+                selectedFill: PircTabGlyph.chat,
                 label: l10n.tabChat,
                 badge: ref.watch(chatBadgeProvider),
               ),
               PircDestination(
-                icon: LucideIcons.folder,
+                icon: LucideIcons.briefcase,
+                selectedFill: PircTabGlyph.work,
+                outline: PircTabGlyph.briefcase,
                 label: l10n.tabWork,
                 badge: ref.watch(workBadgeProvider),
               ),
               PircDestination(
-                icon: LucideIcons.activity,
+                icon: LucideIcons.clock,
+                selectedFill: PircTabGlyph.activity,
                 label: l10n.tabActivity,
                 badge: ref.watch(activityBadgeProvider),
               ),
               PircDestination(
                 icon: LucideIcons.calendar,
+                selectedFill: PircTabGlyph.calendar,
                 label: l10n.tabCalendar,
               ),
             ],

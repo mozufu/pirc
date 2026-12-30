@@ -3,10 +3,30 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 const _galleryDestinations = [
-  PircDestination(icon: LucideIcons.messageSquare, label: 'Chat', badge: 3),
-  PircDestination(icon: LucideIcons.folder, label: 'Work', badge: 12),
-  PircDestination(icon: LucideIcons.activity, label: 'Activity', badge: 120),
-  PircDestination(icon: LucideIcons.calendar, label: 'Calendar'),
+  PircDestination(
+    icon: LucideIcons.messageCircle,
+    selectedFill: PircTabGlyph.chat,
+    label: 'Chat',
+    badge: 3,
+  ),
+  PircDestination(
+    icon: LucideIcons.briefcase,
+    selectedFill: PircTabGlyph.work,
+    outline: PircTabGlyph.briefcase,
+    label: 'Work',
+    badge: 12,
+  ),
+  PircDestination(
+    icon: LucideIcons.clock,
+    selectedFill: PircTabGlyph.activity,
+    label: 'Activity',
+    badge: 120,
+  ),
+  PircDestination(
+    icon: LucideIcons.calendar,
+    selectedFill: PircTabGlyph.calendar,
+    label: 'Calendar',
+  ),
 ];
 
 const _galleryNames = [

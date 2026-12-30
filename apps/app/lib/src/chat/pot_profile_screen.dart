@@ -227,7 +227,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     ];
     final actions = [
       ProfileAction(
-        icon: LucideIcons.messageSquare,
+        icon: LucideIcons.messageCircle,
         label: l10n.potActionMessage,
         onTap: () => context.go(chatLocation(potChatKey(pot.id))),
       ),
@@ -246,7 +246,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
           onTap: () => context.go(chatLocation(handoverNewKey(pot.id))),
         ),
       ProfileAction(
-        icon: LucideIcons.activity,
+        icon: LucideIcons.clock,
         label: l10n.potActionActivity,
         onTap: () => context.go(potActivityLocation(pot.id)),
       ),

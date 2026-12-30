@@ -105,11 +105,21 @@ class PircDestination {
     required this.icon,
     required this.label,
     this.selectedIcon,
+    this.outline,
+    this.selectedFill,
     this.badge,
   });
 
   final IconData icon;
   final IconData? selectedIcon;
+
+  /// Strokes drawn in place of [icon]'s glyph, on the same 24-unit grid; see
+  /// [PircTabGlyph].
+  final Path Function()? outline;
+
+  /// The body of [icon] on its 24-unit grid, tinted while the destination is
+  /// selected; see [PircTabGlyph].
+  final Path Function()? selectedFill;
   final String label;
 
   /// Unread count shown on the tab (yellow); null or 0 hides it.
@@ -1284,8 +1294,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                       destination: d,
                       selected: index == widget.selectedIndex,
                       onTap: () => widget.onDestinationSelected(index),
-                      iconSlotWidth: 60,
-                      iconSlotHeight: PircSize.iconBar,
+                      iconSlotWidth: PircSize.tabIndicatorWidth,
+                      iconSlotHeight: PircSize.tabIndicatorHeight,
                       bottomBar: true,
                     ),
                 ],
