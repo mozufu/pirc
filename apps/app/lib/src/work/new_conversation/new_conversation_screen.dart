@@ -740,8 +740,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                           style: TextButton.styleFrom(
                                             backgroundColor:
                                                 colors['fill.hover'],
-                                            shape: const StadiumBorder(),
-                                          ),
+                                          ).merge(composerChipStyle),
                                           child: Text(
                                             [
                                               if (goneModel != null)

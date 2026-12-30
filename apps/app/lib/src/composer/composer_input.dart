@@ -55,6 +55,14 @@ final composerActionStyle = IconButton.styleFrom(
   iconSize: PircSize.iconRow,
 );
 
+/// The model button in the tool row: a pill as high as the Send button, which
+/// grows only with larger text.
+final composerChipStyle = TextButton.styleFrom(
+  minimumSize: const Size(PircSize.touchTargetMin, PircSize.composerSend),
+  padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackMd),
+  shape: const StadiumBorder(),
+);
+
 /// A button of a one-line input row, in the middle of the line. In a field of
 /// several lines it stays in the middle of the last one.
 class ComposerRowAction extends StatelessWidget {

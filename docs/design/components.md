@@ -123,9 +123,11 @@ differences: [controls.md](controls.md).
 - Flat panel: `surface.input`, radius 28, 12 from screen sides. No shadow, at rest
   or when typing: light mode draws a `line.default` hairline outside the box, dark
   mode separates by fill alone. The expanded draft editor uses the same surface.
-- Input area minimum 52; toolbar 52: + attachment (no outline, background only on
-  press), model and thinking buttons (c-sel, fully rounded `fill.hover`), send
-  timing, stop, send.
+- One line: a 52 row with + attachment (no outline, background only on press), the
+  text, stop and send. Focused, or with a draft or attachments, the text has the
+  whole width and the buttons stand in a 52 toolbar row under it, which holds no
+  text: + attachment, model and thinking (c-sel, fully rounded `fill.hover`, as high
+  as send), approval shield, expand, send timing, stop, send.
 - Send button: a `composer.send` (36) circle in the middle of the 52 row, with its
   touch target at the usual size; the stop button beside it has the same size.
   `action.primary` (ink); empty `surface.subtle` background +

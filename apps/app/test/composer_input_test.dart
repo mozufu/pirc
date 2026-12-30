@@ -799,6 +799,60 @@ void main() {
             find.descendant(of: field, matching: find.byType(EditableText)),
           );
           expect(text.center.dy, moreOrLessEquals(box.center.dy, epsilon: 1));
+
+          // Grown, the buttons are a row of their own under the text.
+          await _type(tester, field, 'One\nTwo\nThree');
+          await tester.pumpAndSettle();
+          final grown = tester.getRect(shell);
+          final below = tester.getRect(
+            find
+                .descendant(
+                  of: find.ancestor(
+                    of: find.byIcon(LucideIcons.arrowUp),
+                    matching: find.byType(IconButton),
+                  ),
+                  matching: find.byType(Material),
+                )
+                .last,
+          );
+          expect(below.size, const Size.square(PircSize.composerSend));
+          expect(grown.bottom - below.bottom, 8);
+          expect(grown.right - below.right, 8);
+          final lines = tester.getRect(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          );
+          expect(lines.bottom, lessThanOrEqualTo(grown.bottom - 48));
+          final model = find.byKey(
+            Key(name == 'Work' ? 'model-button' : 'new-conversation-model'),
+          );
+          if (location.startsWith('/work')) {
+            final chip = tester.getRect(
+              find.descendant(of: model, matching: find.byType(Material)).first,
+            );
+            expect(chip.height, below.height);
+            expect(chip.center.dy, below.center.dy);
+          }
+          for (final icon in [LucideIcons.plus, LucideIcons.atSign]) {
+            final tool = find.descendant(
+              of: shell,
+              matching: find.byIcon(icon),
+            );
+            if (tool.evaluate().isEmpty) continue;
+            expect(tester.getCenter(tool).dy, below.center.dy);
+          }
+          expect(
+            tester
+                .state<EditableTextState>(
+                  find.descendant(
+                    of: field,
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .widget
+                .focusNode
+                .hasFocus,
+            isTrue,
+          );
         });
       }
     }

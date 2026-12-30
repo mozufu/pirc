@@ -505,10 +505,11 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   }
 }
 
-/// The composer body: the field and its always-visible Stop/Send actions on
-/// one ~52 row, plus the tool row (attach, model, approval shield, expanded
-/// draft, wide steer/queue toggle) when expanded by focus, content,
-/// attachments or a transient menu. Compact active runs use Send gestures
+/// The composer body: one ~52 row with attach, the field and the
+/// always-visible Stop/Send actions. Expanded by focus, content, attachments
+/// or a transient menu, the field has the whole width and the actions stand in
+/// the tool row under it (attach, model, approval shield, expanded draft, wide
+/// steer/queue toggle, Stop, Send). Compact active runs use Send gestures
 /// instead of the toggle: tap steers immediately; long press opens the
 /// drag-to-choose Steer/Queue targets and releases once over a target, while
 /// releasing outside cancels.
@@ -604,6 +605,12 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
   bool _hasText = false;
   bool _gestureMode = false;
   bool _wasExpanded = false;
+
+  // These move between the one-line row and the tool row: a press, the focus
+  // or an animation under way goes with them.
+  final _attachSlot = GlobalKey();
+  final _stopSlot = GlobalKey();
+  final _sendSlot = GlobalKey();
 
   @override
   void initState() {
@@ -712,9 +719,13 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     final toggle = cell * 2 + 2.0 + 6.0;
     const shield = 44.0;
     const expand = 48.0;
-    const margins = 16.0;
+    const attach = 48.0;
+    const stop = 52.0;
+    const send = 48.0;
+    const margins = 12.0;
     final modelMin = scaler.scale(160.0);
-    return width >= shield + expand + toggle + margins + modelMin;
+    return width >=
+        attach + shield + expand + toggle + stop + send + margins + modelMin;
   }
 
   void _openKeyboardChooser() {
@@ -988,41 +999,46 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
               tooltip: widget.stopping ? l10n.stateStopping : l10n.stopWork,
               onPressed: widget.onStop,
             );
-            final trailingWidth =
-                48.0 +
-                48.0 +
-                2.0 +
-                (stopVisible ? 52.0 : 0.0) +
-                (!expanded && state.approvalMode == 'full-access' ? 44.0 : 0.0);
-            final fieldWidth = math.max(1.0, width - trailingWidth - 40.0);
+            final attach = ComposerRowAction(
+              key: _attachSlot,
+              child: IconButton(
+                tooltip: l10n.attach,
+                icon: const Icon(LucideIcons.plus),
+                onPressed: widget.canWrite
+                    ? () => _withHold(Object(), widget.onAttach)
+                    : null,
+              ),
+            );
+            // At the end of the lowest row: beside the one line, or in the
+            // tool row under a field that has grown.
+            final actions = [
+              ComposerRowAction(key: _stopSlot, child: stop),
+              ComposerRowAction(
+                key: _sendSlot,
+                child: _sendButton(context, gestureMode: gestureMode),
+              ),
+              const SizedBox(width: 2),
+            ];
+            final fieldWidth = math.max(1.0, width - 40.0);
             final fieldRow = Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                ComposerRowAction(
-                  child: IconButton(
-                    tooltip: l10n.attach,
-                    icon: const Icon(LucideIcons.plus),
-                    onPressed: widget.canWrite
-                        ? () => _withHold(Object(), widget.onAttach)
-                        : null,
-                  ),
-                ),
-                Expanded(child: field),
-                if (!expanded && state.approvalMode == 'full-access')
-                  ComposerRowAction(
-                    child: ApprovalModeButton(
-                      mode: state.approvalMode,
-                      external: widget.external,
-                      enabled: widget.approvalModeEnabled,
-                      onSelected: widget.onSetApprovalMode,
-                      onOpenChanged: _onApprovalOpenChanged,
+                if (!expanded) attach,
+                // Keyed: what stands around the field comes and goes.
+                Expanded(key: const ValueKey('field-slot'), child: field),
+                if (!expanded) ...[
+                  if (state.approvalMode == 'full-access')
+                    ComposerRowAction(
+                      child: ApprovalModeButton(
+                        mode: state.approvalMode,
+                        external: widget.external,
+                        enabled: widget.approvalModeEnabled,
+                        onSelected: widget.onSetApprovalMode,
+                        onOpenChanged: _onApprovalOpenChanged,
+                      ),
                     ),
-                  ),
-                ComposerRowAction(child: stop),
-                ComposerRowAction(
-                  child: _sendButton(context, gestureMode: gestureMode),
-                ),
-                const SizedBox(width: 2),
+                  ...actions,
+                ],
               ],
             );
             final choiceReserve = 48.0 + 2.0 + (stopVisible ? 52.0 : 0.0);
@@ -1033,115 +1049,112 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                   attachments: widget.attachments,
                   onDeleted: widget.onRemoveAttachment,
                 ),
-                Stack(
-                  children: [
-                    fieldRow,
-                    if (_choiceOpen)
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        right: choiceReserve,
-                        child: _SendChoiceOverlay(
-                          highlighted: _choiceHover,
-                          steerKey: _steerChoiceKey,
-                          queueKey: _queueChoiceKey,
-                          steerLabel: l10n.whenSteer,
-                          queueLabel: l10n.whenQueue,
-                          pointerMode: _choicePointerMode,
-                          initial: SendWhen.steer,
-                          onActivate: _commitChoice,
-                          onCancel: _cancelChooser,
-                        ),
-                      ),
-                  ],
-                ),
+                fieldRow,
                 if (expanded)
                   SizedBox(
                     height: composerToolbarHeight,
-                    child: Row(
+                    child: Stack(
                       children: [
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: TextButton(
-                                  key: const Key('model-button'),
-                                  onPressed:
-                                      widget.canCommand && !widget.external
-                                      ? () => _withHold(
-                                          Object(),
-                                          widget.onOpenModel,
-                                        )
-                                      : null,
-                                  style: TextButton.styleFrom(
-                                    backgroundColor: colors['fill.hover'],
-                                    // A chip that names, not a control that
-                                    // is off.
-                                    disabledBackgroundColor: widget.external
-                                        ? colors['fill.hover']
-                                        : null,
-                                    disabledForegroundColor: widget.external
-                                        ? colors['text.secondary']
-                                        : null,
-                                    shape: const StadiumBorder(),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: PircSpacing.stackMd,
+                        Row(
+                          children: [
+                            attach,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: TextButton(
+                                      key: const Key('model-button'),
+                                      onPressed:
+                                          widget.canCommand && !widget.external
+                                          ? () => _withHold(
+                                              Object(),
+                                              widget.onOpenModel,
+                                            )
+                                          : null,
+                                      style: TextButton.styleFrom(
+                                        backgroundColor: colors['fill.hover'],
+                                        // A chip that names, not a control that
+                                        // is off.
+                                        disabledBackgroundColor: widget.external
+                                            ? colors['fill.hover']
+                                            : null,
+                                        disabledForegroundColor: widget.external
+                                            ? colors['text.secondary']
+                                            : null,
+                                      ).merge(composerChipStyle),
+                                      child: Text(
+                                        widget.modelLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
-                                  child: Text(
-                                    widget.modelLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  ApprovalModeButton(
+                                    mode: state.approvalMode,
+                                    external: widget.external,
+                                    enabled: widget.approvalModeEnabled,
+                                    onSelected: widget.onSetApprovalMode,
+                                    onOpenChanged: _onApprovalOpenChanged,
                                   ),
-                                ),
+                                  ValueListenableBuilder<TextEditingValue>(
+                                    valueListenable: widget.controller,
+                                    builder: (context, value, _) {
+                                      if (!_draftIsLong(
+                                        context,
+                                        value.text,
+                                        fieldWidth,
+                                      )) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return IconButton(
+                                        key: const ValueKey('expand-draft'),
+                                        tooltip: l10n.expandDraft,
+                                        icon: const Icon(LucideIcons.maximize2),
+                                        onPressed: widget.canWrite
+                                            ? () => _withHold(
+                                                Object(),
+                                                widget.onOpenExpandedDraft,
+                                              )
+                                            : null,
+                                      );
+                                    },
+                                  ),
+                                ],
                               ),
-                              ApprovalModeButton(
-                                mode: state.approvalMode,
-                                external: widget.external,
-                                enabled: widget.approvalModeEnabled,
-                                onSelected: widget.onSetApprovalMode,
-                                onOpenChanged: _onApprovalOpenChanged,
+                            ),
+                            if (!widget.external &&
+                                widget.active &&
+                                widget.canWrite &&
+                                !widget.stopping &&
+                                !gestureMode) ...[
+                              const SizedBox(width: 4),
+                              _WhenToggle(
+                                when: widget.composerWhen,
+                                onChanged: widget.onSetWhen,
                               ),
-                              ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: widget.controller,
-                                builder: (context, value, _) {
-                                  if (!_draftIsLong(
-                                    context,
-                                    value.text,
-                                    fieldWidth,
-                                  )) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return IconButton(
-                                    key: const ValueKey('expand-draft'),
-                                    tooltip: l10n.expandDraft,
-                                    icon: const Icon(LucideIcons.maximize2),
-                                    onPressed: widget.canWrite
-                                        ? () => _withHold(
-                                            Object(),
-                                            widget.onOpenExpandedDraft,
-                                          )
-                                        : null,
-                                  );
-                                },
-                              ),
+                              const SizedBox(width: 4),
                             ],
-                          ),
+                            ...actions,
+                          ],
                         ),
-                        if (!widget.external &&
-                            widget.active &&
-                            widget.canWrite &&
-                            !widget.stopping &&
-                            !gestureMode) ...[
-                          const SizedBox(width: 4),
-                          _WhenToggle(
-                            when: widget.composerWhen,
-                            onChanged: widget.onSetWhen,
+                        if (_choiceOpen)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            right: choiceReserve,
+                            child: _SendChoiceOverlay(
+                              highlighted: _choiceHover,
+                              steerKey: _steerChoiceKey,
+                              queueKey: _queueChoiceKey,
+                              steerLabel: l10n.whenSteer,
+                              queueLabel: l10n.whenQueue,
+                              pointerMode: _choicePointerMode,
+                              initial: SendWhen.steer,
+                              onActivate: _commitChoice,
+                              onCancel: _cancelChooser,
+                            ),
                           ),
-                        ],
-                        const SizedBox(width: 6),
                       ],
                     ),
                   ),
@@ -1238,10 +1251,15 @@ class _SendChoiceOverlayState extends State<_SendChoiceOverlay> {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final elevation = Theme.of(context).extension<PircElevationTokens>();
     final text = Theme.of(context).textTheme;
-    return ColoredBox(
-      color: colors['surface.input'],
+    // In place of the tools it covers, inside the corner of the box.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors['surface.input'],
+        borderRadius: const BorderRadius.only(
+          bottomLeft: Radius.circular(PircRadius.panel),
+        ),
+      ),
       child: Center(
         child: Focus(
           canRequestFocus: false,
@@ -1269,7 +1287,7 @@ class _SendChoiceOverlayState extends State<_SendChoiceOverlay> {
                     inMutuallyExclusiveGroup: true,
                     shape: PircPressableShape.pill,
                     selectedBackground: colors['accent.soft'],
-                    baseColor: Colors.transparent,
+                    baseColor: colors['fill.hover'],
                     focusNode: focusNode,
                     onTap: () => widget.onActivate(value),
                     constraints: const BoxConstraints(
@@ -1310,35 +1328,28 @@ class _SendChoiceOverlayState extends State<_SendChoiceOverlay> {
                 child: Semantics(
                   container: true,
                   explicitChildNodes: true,
-                  child: DecoratedBox(
+                  child: Padding(
                     key: const ValueKey('send-choice-overlay'),
-                    decoration: BoxDecoration(
-                      color: colors['surface.layer'],
-                      borderRadius: BorderRadius.circular(PircRadius.lg),
-                      boxShadow: elevation?.overlayFloat,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(PircSpacing.stackXs),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          choice(
-                            SendWhen.steer,
-                            widget.steerLabel,
-                            LucideIcons.arrowUp,
-                            widget.steerKey,
-                            _steerFocus,
-                          ),
-                          const SizedBox(width: PircSpacing.stackXs),
-                          choice(
-                            SendWhen.followUp,
-                            widget.queueLabel,
-                            LucideIcons.listPlus,
-                            widget.queueKey,
-                            _queueFocus,
-                          ),
-                        ],
-                      ),
+                    padding: const EdgeInsets.all(PircSpacing.stackXs),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        choice(
+                          SendWhen.steer,
+                          widget.steerLabel,
+                          LucideIcons.arrowUp,
+                          widget.steerKey,
+                          _steerFocus,
+                        ),
+                        const SizedBox(width: PircSpacing.stackXs),
+                        choice(
+                          SendWhen.followUp,
+                          widget.queueLabel,
+                          LucideIcons.listPlus,
+                          widget.queueKey,
+                          _queueFocus,
+                        ),
+                      ],
                     ),
                   ),
                 ),
