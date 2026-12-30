@@ -213,7 +213,15 @@ fn a_call_of_work_of_a_deleted_pot_lowers_the_record_not_another_work() {
     card(answer);
     assert_eq!(level(&second), "external");
     // The record never goes back up.
-    assert_eq!(trust::admit_session(&conn, &second, "again").unwrap(), None);
+    assert_eq!(
+        trust::admit_session(
+            &conn,
+            &second,
+            &crate::pots::activity_text::Text::OutsideEvent {}
+        )
+        .unwrap(),
+        None
+    );
 }
 
 /// The user's answer to the card of a tombstoned work is bound to that
@@ -417,7 +425,12 @@ fn a_registering_node_is_told_the_work_of_a_deleted_pot() {
     delete_pot(&mut conn, &w.pot);
     assert_eq!(told(&conn), vec![known("clean", "strict")]);
     // Its trust goes down with the record.
-    trust::admit_session(&conn, &work, "test").unwrap();
+    trust::admit_session(
+        &conn,
+        &work,
+        &crate::pots::activity_text::Text::OutsideEvent {},
+    )
+    .unwrap();
     assert_eq!(told(&conn), vec![known("external", "strict")]);
     assert!(delivery::works_on(&conn, "other").unwrap().is_empty());
 }

@@ -28,6 +28,7 @@
 //! confirmed handover) are decided on permissions only: the pot did not
 //! attempt them in the run that admits them.
 
+use super::activity_text::Text;
 use rusqlite::Connection;
 
 use pirc_protocol::effect::{Caller, EffectClass, Gate};
@@ -362,22 +363,28 @@ fn evaluate(
 /// refusal is a `refused` row, so no refusal is listed as the effect itself
 /// (an opened work, a message). A refused event wake keeps its refusal on the
 /// wake itself.
-fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
-    let entry = |summary: String| Entry::new(Kind::Refused, summary);
+fn record(conn: &Connection, effect: &Effect, why: &Refusal) -> Option<Entry> {
+    let entry = |text: Text| Entry::new(Kind::Refused, text);
+    let code = why.error.code.to_owned();
+    let reason = why.why.clone();
     Some(match *effect {
-        Effect::OpenWork { workspace_id, .. } => {
-            entry(format!("Opening work in {workspace_id} refused: {why}"))
-                .toward(Counterpart::Workspace(workspace_id.to_owned()))
-        }
-        Effect::Instruct { work, .. } => {
-            entry(format!("Instruction to \"{}\" refused: {why}", work.title))
-                .toward(Counterpart::WorkSession(work.session_id.clone()))
-                .refs(Refs {
-                    session: Some(work.session_id.clone()),
-                    ..Refs::default()
-                })
-        }
-        Effect::Post { thread_id, group } => entry(format!("Message refused: {why}"))
+        Effect::OpenWork { workspace_id, .. } => entry(Text::OpenWorkRefused {
+            workspace: workspace_id.to_owned(),
+            code,
+            reason,
+        })
+        .toward(Counterpart::Workspace(workspace_id.to_owned())),
+        Effect::Instruct { work, .. } => entry(Text::InstructionRefused {
+            title: work.title.clone(),
+            code,
+            reason,
+        })
+        .toward(Counterpart::WorkSession(work.session_id.clone()))
+        .refs(Refs {
+            session: Some(work.session_id.clone()),
+            ..Refs::default()
+        }),
+        Effect::Post { thread_id, group } => entry(Text::MessageRefused { code, reason })
             .toward(if group {
                 Counterpart::System
             } else {
@@ -387,38 +394,41 @@ fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
                 thread: Some(thread_id.to_owned()),
                 ..Refs::default()
             }),
-        Effect::Dm { to, root } => {
-            entry(format!("Message to {} refused: {why}", pot_name(conn, to)))
-                .toward(Counterpart::Pot(to.to_owned()))
-                .root(root)
-        }
+        Effect::Dm { to, root } => entry(Text::MessageToPotRefused {
+            name: pot_name(conn, to),
+            code,
+            reason,
+        })
+        .toward(Counterpart::Pot(to.to_owned()))
+        .root(root),
         Effect::Mention {
             to,
             thread_id,
             root,
-        } => entry(format!("Did not wake {}: {why}", pot_name(conn, to)))
-            .toward(Counterpart::Pot(to.to_owned()))
-            .refs(Refs {
-                thread: Some(thread_id.to_owned()),
-                root: root.map(str::to_owned),
-                ..Refs::default()
-            })
-            .root(root),
+        } => entry(Text::PotNotWoken {
+            name: pot_name(conn, to),
+            code,
+            reason,
+        })
+        .toward(Counterpart::Pot(to.to_owned()))
+        .refs(Refs {
+            thread: Some(thread_id.to_owned()),
+            root: root.map(str::to_owned),
+            ..Refs::default()
+        })
+        .root(root),
         Effect::WakePot { to, group } => {
-            let what = if group.is_some() {
-                "Mention of"
+            let name = pot_name(conn, to);
+            entry(if group.is_some() {
+                Text::MentionNotDelivered { name, code, reason }
             } else {
-                "Message to"
-            };
-            entry(format!(
-                "{what} {} not delivered: {why}",
-                pot_name(conn, to)
-            ))
+                Text::MessageNotDelivered { name, code, reason }
+            })
             .toward(Counterpart::Pot(to.to_owned()))
         }
         Effect::ObserveEvent { .. } | Effect::TakeHandover => return None,
         Effect::ProposeHandover { to } => {
-            entry(format!("Handover refused: {why}")).toward(match to {
+            entry(Text::HandoverRefused { code, reason }).toward(match to {
                 Some(pot) => Counterpart::Pot(pot.to_owned()),
                 None => Counterpart::User,
             })
@@ -426,27 +436,37 @@ fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
         Effect::TakeWork {
             workspace_id,
             handover_id,
-        } => entry(format!("Could not take over work in {workspace_id}: {why}"))
-            .toward(Counterpart::Workspace(workspace_id.to_owned()))
-            .refs(Refs {
-                handover: handover_id.map(str::to_owned),
-                ..Refs::default()
-            }),
-        Effect::Internal { what } | Effect::Feature { what } => {
-            entry(format!("Could not {what}: {why}")).toward(Counterpart::System)
-        }
-        Effect::UseTool { tool } => {
-            entry(format!("Could not use {tool}: {why}")).toward(Counterpart::System)
-        }
+        } => entry(Text::TakeWorkRefused {
+            workspace: workspace_id.to_owned(),
+            code,
+            reason,
+        })
+        .toward(Counterpart::Workspace(workspace_id.to_owned()))
+        .refs(Refs {
+            handover: handover_id.map(str::to_owned),
+            ..Refs::default()
+        }),
+        Effect::Internal { what } | Effect::Feature { what } => entry(Text::ActionRefused {
+            what: what.to_owned(),
+            code,
+            reason,
+        })
+        .toward(Counterpart::System),
+        Effect::UseTool { tool } => entry(Text::ToolUseRefused {
+            tool: tool.to_owned(),
+            code,
+            reason,
+        })
+        .toward(Counterpart::System),
         Effect::ObserveRead { .. } => {
-            entry(format!("Could not read an observed event: {why}")).toward(Counterpart::System)
+            entry(Text::EventReadRefused { code, reason }).toward(Counterpart::System)
         }
         Effect::ObserveNote { .. } => {
-            entry(format!("Could not note an observation: {why}")).toward(Counterpart::System)
+            entry(Text::EventNoteRefused { code, reason }).toward(Counterpart::System)
         }
         Effect::Fallback | Effect::WorkCall => return None,
         Effect::BudgetRequest => {
-            entry(format!("Budget request refused: {why}")).toward(Counterpart::User)
+            entry(Text::BudgetRequestRefused { code, reason }).toward(Counterpart::User)
         }
     })
 }
@@ -465,7 +485,7 @@ pub fn decide(
     let Some(refusal) = evaluate(conn, owner, &pot, effect)? else {
         return Ok(Decision::Allowed(Box::new(pot)));
     };
-    if let Some(entry) = record(conn, effect, &refusal.why) {
+    if let Some(entry) = record(conn, effect, &refusal) {
         activity::log(conn, owner, pot_id, entry)?;
     }
     Ok(Decision::Refused(refusal.error))
@@ -505,7 +525,11 @@ pub fn decide_attempt(
             pot_id,
             Entry::new(
                 Kind::Refused,
-                format!("{} refused: {}", attempt.call.op, error.message),
+                Text::ToolRefused {
+                    tool: attempt.call.op.clone(),
+                    code: error.code.to_owned(),
+                    reason: error.message.clone(),
+                },
             )
             .toward(Counterpart::System)
             .refs(Refs {
@@ -517,15 +541,19 @@ pub fn decide_attempt(
         )?;
         Ok(Decision::Refused(error))
     };
-    let allowed_by = |how: String, approval: Option<String>| -> ApiResult<Decision> {
+    let allowed_by = |grant: bool, approval: Option<String>| -> ApiResult<Decision> {
         activity::log(
             conn,
             owner,
             pot_id,
-            Entry::new(
-                Kind::EffectApproval,
-                format!("{} toward {}: {how}", attempt.call.op, attempt.target),
-            )
+            Entry::new(Kind::EffectApproval, {
+                let (op, target) = (attempt.call.op.clone(), attempt.target.clone());
+                if grant {
+                    Text::AllowedByGrant { op, target }
+                } else {
+                    Text::AllowedByApproval { op, target }
+                }
+            })
             .toward(Counterpart::User)
             .refs(Refs {
                 effect_approval: approval,
@@ -548,7 +576,7 @@ pub fn decide_attempt(
                     // Arguments the Node could not send: a grant may cover the
                     // call, but it is never a card the user could not review.
                     if gate::covering_grant(conn, &holder, attempt)?.is_some() {
-                        allowed_by("allowed by a time-limited grant".to_owned(), None)?
+                        allowed_by(true, None)?
                     } else {
                         return refuse(ApiError::new(
                             400,
@@ -559,15 +587,13 @@ pub fn decide_attempt(
                     }
                 } else if let Some(id) = &attempt.call.approval_id {
                     match gate::consume_named(conn, owner, &pot, id, attempt) {
-                        Ok(id) => {
-                            allowed_by("allowed by the user's approval".to_owned(), Some(id))?
-                        }
+                        Ok(id) => allowed_by(false, Some(id))?,
                         Err(error) => return refuse(error),
                     }
                 } else if let Some(id) = gate::consume_matching(conn, &holder, attempt)? {
-                    allowed_by("allowed by the user's approval".to_owned(), Some(id))?
+                    allowed_by(false, Some(id))?
                 } else if gate::covering_grant(conn, &holder, attempt)?.is_some() {
-                    allowed_by("allowed by a time-limited grant".to_owned(), None)?
+                    allowed_by(true, None)?
                 } else {
                     let approval = gate::request(conn, owner, &holder, attempt, trust, &run)?;
                     return Ok(Decision::AwaitingApproval(Box::new(approval)));
@@ -582,7 +608,9 @@ pub fn decide_attempt(
     if attempt.class == EffectClass::RawPageAccess
         || pirc_protocol::effect::tool_admits_external_content(&attempt.call.op)
     {
-        let why = format!("used {}", attempt.call.op);
+        let why = Text::OutsideTool {
+            tool: attempt.call.op.clone(),
+        };
         match &attempt.scope {
             Scope::Pot => {
                 super::trust::admit(conn, owner, pot_id, super::trust::Trust::External, &why)?;

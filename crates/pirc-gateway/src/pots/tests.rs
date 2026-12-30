@@ -5853,7 +5853,10 @@ mod activity {
                 &conn,
                 "alice",
                 &a.id,
-                Entry::new(Kind::Review, format!("review {i}")),
+                Entry::new(
+                    Kind::Review,
+                    crate::pots::activity_text::Text::Plain(format!("review {i}")),
+                ),
             )
             .unwrap();
         }
@@ -6030,6 +6033,46 @@ mod activity {
     }
 
     #[test]
+    fn a_row_says_its_summary_as_a_key_and_values_beside_the_english_sentence() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+        let note = "é".repeat(1000);
+        activity::log(
+            &conn,
+            "alice",
+            &pot.id,
+            Entry::new(
+                Kind::Refused,
+                crate::pots::activity_text::Text::ReminderMissed { note },
+            ),
+        )
+        .unwrap();
+        let page = activity::list(&conn, "alice", &activity::Query::default()).unwrap();
+        let [missed, created] = &page.activity[..] else {
+            panic!("two rows: {page:?}");
+        };
+        let sent = serde_json::to_value(created).unwrap();
+        assert_eq!(sent["summary"], "Tester was created");
+        assert_eq!(
+            sent["text"],
+            json!({ "key": "created", "args": { "name": "Tester" } })
+        );
+        // A long value is cut as the summary is.
+        let note = missed.text.as_ref().unwrap()["args"]["note"]
+            .as_str()
+            .unwrap();
+        assert_eq!(note.chars().count(), activity::MAX_SUMMARY);
+        // A row written before the words has its sentence only.
+        conn.execute("UPDATE pot_activity SET text_json=NULL", [])
+            .unwrap();
+        let page = activity::list(&conn, "alice", &activity::Query::default()).unwrap();
+        let sent = serde_json::to_value(&page.activity[1]).unwrap();
+        assert_eq!(sent["summary"], "Tester was created");
+        assert!(sent.get("text").is_none());
+    }
+
+    #[test]
     fn a_row_keeps_the_pots_name_after_it_is_gone_and_summaries_are_bounded() {
         let db = db();
         let mut conn = db.lock();
@@ -6038,7 +6081,10 @@ mod activity {
             &conn,
             "alice",
             &pot.id,
-            Entry::new(Kind::Review, "é".repeat(1000)),
+            Entry::new(
+                Kind::Review,
+                crate::pots::activity_text::Text::Plain("é".repeat(1000)),
+            ),
         )
         .unwrap();
         assert_eq!(
@@ -6046,16 +6092,32 @@ mod activity {
             activity::MAX_SUMMARY
         );
         assert_eq!(
-            activity::log(&conn, "alice", &pot.id, Entry::new(Kind::Review, "  "))
-                .unwrap_err()
-                .status,
+            activity::log(
+                &conn,
+                "alice",
+                &pot.id,
+                Entry::new(
+                    Kind::Review,
+                    crate::pots::activity_text::Text::Plain("  ".to_owned())
+                )
+            )
+            .unwrap_err()
+            .status,
             400
         );
         // Another owner's pot cannot be logged against.
         assert_eq!(
-            activity::log(&conn, "bob", &pot.id, Entry::new(Kind::Review, "x"))
-                .unwrap_err()
-                .status,
+            activity::log(
+                &conn,
+                "bob",
+                &pot.id,
+                Entry::new(
+                    Kind::Review,
+                    crate::pots::activity_text::Text::Plain("x".to_owned())
+                )
+            )
+            .unwrap_err()
+            .status,
             404
         );
         conn.execute("DELETE FROM pots WHERE id=?1", [&pot.id])

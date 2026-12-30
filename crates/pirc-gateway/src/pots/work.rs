@@ -27,6 +27,7 @@
 //! before it runs, so a revocation after admission refuses an instruction that
 //! still waits in the Node's queue.
 
+use super::activity_text::Text;
 use pirc_protocol::InputOrigin;
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -445,7 +446,10 @@ async fn instruct(
         &work.pot_id,
         Entry::new(
             Kind::WorkInstruction,
-            format!("To \"{}\": {preview}", work.title),
+            Text::WorkInstruction {
+                title: work.title.clone(),
+                preview,
+            },
         )
         .toward(Counterpart::WorkSession(work.session_id.clone()))
         .refs(Refs {
@@ -663,7 +667,10 @@ pub async fn open_call(
             pot_id,
             Entry::new(
                 Kind::WorkOpened,
-                format!("Opened \"{title}\" with {}/{}", plan.provider, plan.model),
+                Text::WorkOpened {
+                    title: title.to_string(),
+                    model: format!("{}/{}", plan.provider, plan.model),
+                },
             )
             .toward(Counterpart::Workspace(plan.workspace.id.clone()))
             .refs(Refs {
@@ -820,7 +827,9 @@ pub async fn status(
                 // The result inherits the work's trust and enters the pot's context.
                 let trust = pot_work(&conn, owner, pot_id, session_id)?.trust;
                 out["work"]["trust"] = json!(trust);
-                let why = format!("the result of the work \"{}\"", work.title);
+                let why = Text::OutsideWorkResult {
+                    title: work.title.clone(),
+                };
                 if super::trust::admit(&conn, owner, pot_id, trust, &why)? {
                     drop(conn);
                     app.pots_changed(owner);

@@ -2,6 +2,7 @@
 //! read, update by section with a revision check, pause/resume/archive, and the
 //! owner-wide settings. All queries are owner-scoped.
 
+use super::activity_text::Text;
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -723,7 +724,9 @@ pub fn create_once(
         &id,
         Entry::new(
             Kind::Created,
-            format!("{} was created", pot.input.profile.name),
+            Text::Created {
+                name: pot.input.profile.name.clone(),
+            },
         )
         .toward(Counterpart::User),
     )?;
@@ -1113,7 +1116,9 @@ pub fn update_checked(
             id,
             Entry::new(
                 Kind::Updated,
-                format!("The user changed: {}", sections.join(", ")),
+                Text::Updated {
+                    sections: sections.iter().map(|s| (*s).to_owned()).collect(),
+                },
             )
             .toward(Counterpart::User),
         )?;
@@ -1157,21 +1162,18 @@ pub fn set_state(
         super::missed::summarize(&tx, id)?;
     }
     let pot = read(&tx, owner, id)?;
-    let name = &pot.input.profile.name;
-    let (kind, summary) = match (current.state, to) {
-        (_, PotState::Archived) => (Kind::Archived, format!("The user archived {name}")),
-        (PotState::Archived, _) => (
-            Kind::Restored,
-            format!("The user restored {name}; it stays paused until resumed"),
-        ),
-        (_, PotState::Paused) => (Kind::Paused, format!("The user paused {name}")),
-        _ => (Kind::Resumed, format!("The user resumed {name}")),
+    let name = pot.input.profile.name.clone();
+    let (kind, text) = match (current.state, to) {
+        (_, PotState::Archived) => (Kind::Archived, Text::Archived { name }),
+        (PotState::Archived, _) => (Kind::Restored, Text::Restored { name }),
+        (_, PotState::Paused) => (Kind::Paused, Text::Paused { name }),
+        _ => (Kind::Resumed, Text::Resumed { name }),
     };
     super::activity::log(
         &tx,
         owner,
         id,
-        Entry::new(kind, summary).toward(Counterpart::User),
+        Entry::new(kind, text).toward(Counterpart::User),
     )?;
     tx.commit()?;
     Ok(pot)

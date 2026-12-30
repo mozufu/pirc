@@ -71,8 +71,26 @@ fn external_input_lowers_the_context_until_the_user_resets_it() {
         .unwrap();
     assert_eq!(run_trust, "clean");
 
-    assert!(trust::admit(&conn, "alice", &w.pot, Trust::External, "a web page").unwrap());
-    assert!(!trust::admit(&conn, "alice", &w.pot, Trust::External, "another page").unwrap());
+    assert!(
+        trust::admit(
+            &conn,
+            "alice",
+            &w.pot,
+            Trust::External,
+            &crate::pots::activity_text::Text::OutsideEvent {}
+        )
+        .unwrap()
+    );
+    assert!(
+        !trust::admit(
+            &conn,
+            "alice",
+            &w.pot,
+            Trust::External,
+            &crate::pots::activity_text::Text::OutsideEvent {}
+        )
+        .unwrap()
+    );
     assert_eq!(effective(&conn, &w.pot), Trust::External);
     let lowered = kinds(&conn, &w.pot, "context_external");
     assert_eq!(lowered.len(), 1, "recorded once");

@@ -7,6 +7,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use super::activity_text::Text;
 use super::appearance::Appearance;
 use crate::app::App;
 use crate::error::{ApiError, ApiResult};
@@ -148,8 +149,8 @@ pub struct Refs {
 pub struct Entry {
     pub kind: Kind,
     pub counterpart: Option<Counterpart>,
-    /// Up to two short lines for the user; cut to [`MAX_SUMMARY`].
-    pub summary: String,
+    /// What it says: the English sentence and its words for the app.
+    pub text: Text,
     pub refs: Refs,
     pub causal_root: Option<String>,
     /// The origin of the run it happened in, when known.
@@ -159,11 +160,11 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn new(kind: Kind, summary: impl Into<String>) -> Self {
+    pub fn new(kind: Kind, text: Text) -> Self {
         Self {
             kind,
             counterpart: None,
-            summary: summary.into(),
+            text,
             refs: Refs::default(),
             causal_root: None,
             origin: None,
@@ -209,7 +210,7 @@ fn clip(summary: &str) -> String {
 /// it has one. Returns the row's id. Callers that hold the app also call
 /// [`App::activity_changed`] (or use [`App::log_activity`]).
 pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiResult<String> {
-    let summary = clip(&entry.summary);
+    let summary = clip(&entry.text.summary());
     if summary.is_empty() {
         return Err(ApiError::new(
             400,
@@ -229,8 +230,8 @@ pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiRes
         &format!(
             "INSERT INTO pot_activity(id,owner_user,pot_id,pot_name,
            pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,at,kind,
-           counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust)
-         SELECT ?1,?2,p.id,p.name,{},?4,?5,?6,?7,?8,?9,?10,?11,?12 FROM pots p WHERE p.id=?3 AND p.owner_user=?2",
+           counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,text_json)
+         SELECT ?1,?2,p.id,p.name,{},?4,?5,?6,?7,?8,?9,?10,?11,?12,?13 FROM pots p WHERE p.id=?3 AND p.owner_user=?2",
             super::appearance::RETAINED_COLUMNS
         ),
         params![
@@ -246,6 +247,7 @@ pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiRes
             entry.causal_root,
             entry.origin.map(super::trust::origin_str),
             entry.trust.map(super::trust::Trust::as_str),
+            entry.text.words().map(|words| words.to_string()),
         ],
     )?;
     if inserted != 1 {
@@ -282,6 +284,10 @@ pub struct Activity {
     pub kind: String,
     pub counterpart: Option<CounterpartView>,
     pub summary: String,
+    /// The same as a key and its values (`{key, args}`), for the app's own
+    /// language; absent for rows written before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<serde_json::Value>,
     pub refs: Refs,
     pub causal_root: Option<String>,
     /// The origin of the run it happened in: `user`, `pot`, `event`, `self`,
@@ -389,6 +395,9 @@ fn activity_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
             id: r.get(6).ok().flatten(),
         }),
         summary: r.get(7)?,
+        text: r
+            .get::<_, Option<String>>(16)?
+            .and_then(|text| serde_json::from_str(&text).ok()),
         refs: serde_json::from_str(&refs).unwrap_or_default(),
         causal_root: r.get(9)?,
         origin: r.get(10)?,
@@ -404,7 +413,7 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
     }
     let mut sql = String::from(
         "SELECT id,pot_id,pot_name,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,
-           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed
+           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,text_json
          FROM pot_activity WHERE owner_user=?",
     );
     let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];

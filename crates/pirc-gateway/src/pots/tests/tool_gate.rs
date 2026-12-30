@@ -968,7 +968,12 @@ fn a_registering_node_is_told_its_pot_works() {
     let w = pots(TrustPreset::Standard);
     let conn = w.app.db.lock();
     let work = work_on(&conn, &w.pot, "node", "work-a");
-    trust::admit_session(&conn, &work, "test").unwrap();
+    trust::admit_session(
+        &conn,
+        &work,
+        &crate::pots::activity_text::Text::OutsideEvent {},
+    )
+    .unwrap();
     let works = super::super::delivery::works_on(&conn, "node").unwrap();
     assert_eq!(
         works,

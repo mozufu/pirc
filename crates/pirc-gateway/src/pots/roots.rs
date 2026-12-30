@@ -471,7 +471,7 @@ pub fn resume(conn: &Connection, owner: &str, id: &str) -> ApiResult<Root> {
                 &root.initiator_pot,
                 super::activity::Entry::new(
                     super::activity::Kind::LoopGuard,
-                    "The user resumed a suspended causal root",
+                    super::activity_text::Text::RootResumed {},
                 )
                 .toward(super::activity::Counterpart::User)
                 .refs(super::activity::Refs {
@@ -513,7 +513,7 @@ pub fn stop(conn: &Connection, owner: &str, id: &str) -> ApiResult<Root> {
         &root.initiator_pot,
         super::activity::Entry::new(
             super::activity::Kind::LoopGuard,
-            format!("The user stopped a causal root, failing {failed} queued wakes"),
+            super::activity_text::Text::RootStopped { count: failed },
         )
         .toward(super::activity::Counterpart::User)
         .refs(super::activity::Refs {

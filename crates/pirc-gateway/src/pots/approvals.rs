@@ -7,6 +7,7 @@
 //! "Allow once" covers exactly one start: consuming it moves the row to `used`
 //! in one conditional update, so it can never start two works.
 
+use super::activity_text::Text;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -356,10 +357,10 @@ pub fn request(
         pot_id,
         Entry::new(
             Kind::AwaitingApproval,
-            format!(
-                "Asks to use {}/{} for \"{}\"",
-                input.provider, input.model, input.work_title
-            ),
+            Text::ModelRequested {
+                model: format!("{}/{}", input.provider, input.model),
+                title: input.work_title.clone(),
+            },
         )
         .toward(Counterpart::User)
         .refs(Refs {
@@ -535,26 +536,22 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
     );
     // A stopped root takes nothing more; the answer itself still stands.
     runtime::unless_stopped(woken)?;
+    let model = format!("{}/{}", approval.provider, approval.model);
+    let title = approval.work_title.clone();
     let verdict = match approval.state {
-        ApprovalState::AllowedOnce => "allowed once",
-        _ => "denied",
+        ApprovalState::AllowedOnce => Text::ModelAllowed { model, title },
+        _ => Text::ModelDenied { model, title },
     };
     activity::log(
         &tx,
         owner,
         &approval.pot_id,
-        Entry::new(
-            Kind::ApprovalAnswered,
-            format!(
-                "The user {verdict} {}/{} for \"{}\"",
-                approval.provider, approval.model, approval.work_title
-            ),
-        )
-        .toward(Counterpart::User)
-        .refs(Refs {
-            approval: Some(approval.id.clone()),
-            ..Refs::default()
-        }),
+        Entry::new(Kind::ApprovalAnswered, verdict)
+            .toward(Counterpart::User)
+            .refs(Refs {
+                approval: Some(approval.id.clone()),
+                ..Refs::default()
+            }),
     )?;
     tx.commit()?;
     Ok(approval)

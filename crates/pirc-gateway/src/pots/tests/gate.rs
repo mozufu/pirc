@@ -91,7 +91,14 @@ pub(super) fn settle(conn: &Connection, pot: &str) {
 }
 
 pub(super) fn make_external(conn: &Connection, pot: &str) {
-    trust::admit(conn, "alice", pot, Trust::External, "a test page").unwrap();
+    trust::admit(
+        conn,
+        "alice",
+        pot,
+        Trust::External,
+        &crate::pots::activity_text::Text::OutsideEvent {},
+    )
+    .unwrap();
 }
 
 /// Work of `pot` in `session`, at `trust`; its id is `w-<session>`.

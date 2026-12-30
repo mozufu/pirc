@@ -696,7 +696,7 @@ pub fn note(conn: &Connection, owner: &str, pot_id: &str, input: Note) -> ApiRes
             pot_id,
             super::activity::Entry::new(
                 super::activity::Kind::ForwardedToUser,
-                format!("Told the user: {preview}"),
+                super::activity_text::Text::ToldUser { preview },
             )
             .toward(super::activity::Counterpart::User),
         )?;

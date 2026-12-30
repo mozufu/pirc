@@ -1,6 +1,7 @@
 //! Multiple named pots (plans/pots.md). Built in the steps of roadmap M4.
 
 pub mod activity;
+pub mod activity_text;
 pub mod api;
 pub mod appearance;
 pub mod approvals;

@@ -11,6 +11,7 @@
 //! user message from the signed-in owner, a pot message from the pot whose
 //! session sent it or whose wake it answers.
 
+use super::activity_text::Text;
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -1450,28 +1451,34 @@ pub fn post_pot(
         .chars()
         .take(160)
         .collect();
-    let (kind, counterpart, summary) = match (dm_recipient.as_deref(), thread.kind.as_str()) {
+    let (kind, counterpart, text) = match (dm_recipient.as_deref(), thread.kind.as_str()) {
         (Some(to), _) => (
             Kind::Dm,
             Counterpart::Pot(to.to_owned()),
-            format!("Message to {}: {preview}", pot_name(conn, to)),
+            Text::MessageToPot {
+                name: pot_name(conn, to),
+                preview,
+            },
         ),
         (_, "group") => (
             Kind::GroupMessage,
             Counterpart::System,
-            format!("In {}: {preview}", thread.name),
+            Text::MessageInGroup {
+                group: thread.name.clone(),
+                preview,
+            },
         ),
         _ => (
             Kind::ForwardedToUser,
             Counterpart::User,
-            format!("To the user: {preview}"),
+            Text::MessageToUser { preview },
         ),
     };
     activity::log(
         conn,
         owner,
         from,
-        Entry::new(kind, summary)
+        Entry::new(kind, text)
             .toward(counterpart)
             .refs(Refs {
                 thread: Some(thread.id.clone()),
@@ -1566,11 +1573,11 @@ pub fn post_pot(
                     from,
                     Entry::new(
                         Kind::LoopGuard,
-                        format!(
-                            "Did not wake {}: {}",
-                            pot_name(conn, &refused_pot.pot_id),
-                            refused_pot.reason
-                        ),
+                        Text::PotNotWoken {
+                            name: pot_name(conn, &refused_pot.pot_id),
+                            code: refused_pot.code.clone(),
+                            reason: refused_pot.reason.clone(),
+                        },
                     )
                     .toward(Counterpart::Pot(refused_pot.pot_id.clone()))
                     .refs(Refs {
@@ -1777,15 +1784,12 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
             conn,
             &owner,
             &pot,
-            Entry::new(
-                Kind::Refused,
-                "Reply not posted: you are no longer a member of that group".to_owned(),
-            )
-            .toward(Counterpart::System)
-            .refs(Refs {
-                thread: Some(thread_id.clone()),
-                ..Refs::default()
-            }),
+            Entry::new(Kind::Refused, Text::ReplyNotPosted {})
+                .toward(Counterpart::System)
+                .refs(Refs {
+                    thread: Some(thread_id.clone()),
+                    ..Refs::default()
+                }),
         )?;
         return Ok(None);
     }

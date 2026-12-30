@@ -31,6 +31,7 @@
 //! it. Every answer wakes the pot with a `system`-origin result; an answer to
 //! a work session's call is also delivered into that work session.
 
+use super::activity_text::Text;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -633,7 +634,7 @@ pub fn announce(
     awaiting(approval)
 }
 
-fn class_words(class: &str) -> &'static str {
+pub(super) fn class_words(class: &str) -> &'static str {
     match EffectClass::parse(class) {
         Some(EffectClass::Read) => "a read",
         Some(EffectClass::Internal) => "a change to its own state",
@@ -778,9 +779,12 @@ pub(super) fn request(
             pot_id,
             Entry::new(
                 Kind::EffectApproval,
-                match &attempt.reason {
-                    Some(reason) => format!("Asks before {what}, because: {reason}"),
-                    None => format!("Asks before {what}"),
+                Text::EffectAsks {
+                    op: attempt.call.op.clone(),
+                    class: attempt.class.as_str().to_owned(),
+                    target: attempt.target.clone(),
+                    session: session.map(str::to_owned).unwrap_or_default(),
+                    reason: attempt.reason.clone().unwrap_or_default(),
                 },
             )
             .toward(Counterpart::User)
@@ -1045,30 +1049,27 @@ pub fn answer(
             },
         );
         runtime::unless_stopped(woken)?;
+        let (op, target) = (approval.op.clone(), approval.target.clone());
         let verdict = match approval.state {
-            ApprovalState::AllowedOnce => "allowed once".to_owned(),
-            ApprovalState::AllowedFor => {
-                format!("allowed for {} minutes", duration.unwrap_or_default() / 60)
-            }
-            _ => "denied".to_owned(),
+            ApprovalState::AllowedOnce => Text::EffectAllowedOnce { op, target },
+            ApprovalState::AllowedFor => Text::EffectAllowedFor {
+                minutes: duration.unwrap_or_default() / 60,
+                op,
+                target,
+            },
+            _ => Text::EffectDenied { op, target },
         };
         activity::log(
             &tx,
             owner,
             pot_id,
-            Entry::new(
-                Kind::ApprovalAnswered,
-                format!(
-                    "The user {verdict} {} toward {}",
-                    approval.op, approval.target
-                ),
-            )
-            .toward(Counterpart::User)
-            .refs(Refs {
-                effect_approval: Some(approval.id.clone()),
-                ..Refs::default()
-            })
-            .provenance(Some(InputOrigin::User), None),
+            Entry::new(Kind::ApprovalAnswered, verdict)
+                .toward(Counterpart::User)
+                .refs(Refs {
+                    effect_approval: Some(approval.id.clone()),
+                    ..Refs::default()
+                })
+                .provenance(Some(InputOrigin::User), None),
         )?;
     }
     tx.commit()?;

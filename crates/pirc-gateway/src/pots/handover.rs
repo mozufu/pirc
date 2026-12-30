@@ -8,6 +8,7 @@
 //! propose; only the user confirms. Loop-guard rule 1: a pot may not hand an
 //! item to a pot that held it within the owner's cooldown (the user may).
 
+use super::activity_text::Text;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -779,16 +780,16 @@ pub fn propose_from(
             params![id, item.kind.as_str(), item.r#ref, item.label, item_key(item), fit.as_str(), why],
         )?;
     }
-    let to_name = receiver
-        .as_ref()
-        .map_or_else(|| "the user".to_owned(), |p| p.input.profile.name.clone());
     activity::log(
         conn,
         owner,
         &from.id,
         Entry::new(
             Kind::HandoverProposed,
-            format!("Handover of {} items to {to_name} proposed", chosen.len()),
+            Text::HandoverProposed {
+                count: chosen.len(),
+                to: receiver_name(receiver.as_ref()),
+            },
         )
         .toward(match &input.to {
             To::Pot { pot_id } => Counterpart::Pot(pot_id.clone()),
@@ -800,6 +801,11 @@ pub fn propose_from(
         }),
     )?;
     get(conn, owner, &id)
+}
+
+/// The receiving pot's name; empty for the user.
+fn receiver_name(receiver: Option<&Pot>) -> String {
+    receiver.map_or_else(String::new, |pot| pot.input.profile.name.clone())
 }
 
 /// Move one item that fits; `false` when it is gone or stops after all.
@@ -963,16 +969,16 @@ pub fn apply(
             )?;
         }
     }
-    let to_name = receiver
-        .as_ref()
-        .map_or_else(|| "the user".to_owned(), |p| p.input.profile.name.clone());
     activity::log(
         conn,
         owner,
         &from.id,
         Entry::new(
             Kind::Assign,
-            format!("Handed {} items over to {to_name}", moved.len()),
+            Text::HandedOver {
+                count: moved.len(),
+                to: receiver_name(receiver.as_ref()),
+            },
         )
         .toward(match &handover.to {
             To::Pot { pot_id } => Counterpart::Pot(pot_id.clone()),

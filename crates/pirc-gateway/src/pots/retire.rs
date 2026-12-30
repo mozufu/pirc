@@ -13,6 +13,7 @@
 //! default creature, and its pictures are released) until the owner's
 //! activity retention removes them.
 
+use super::activity_text::Text;
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, TransactionBehavior, params};
@@ -410,7 +411,7 @@ pub fn retire(
                 &tx,
                 owner,
                 pot_id,
-                Entry::new(Kind::Archived, format!("The user archived {name}"))
+                Entry::new(Kind::Archived, Text::Archived { name: name.clone() })
                     .toward(Counterpart::User),
             )?;
             json!({ "pot": store::read(&tx, owner, pot_id)?, "handovers": handovers })
@@ -420,7 +421,7 @@ pub fn retire(
                 &tx,
                 owner,
                 pot_id,
-                Entry::new(Kind::Deleted, format!("The user deleted {name}"))
+                Entry::new(Kind::Deleted, Text::Deleted { name: name.clone() })
                     .toward(Counterpart::User),
             )?;
             // Its files are removed by their Node, which may be away: the

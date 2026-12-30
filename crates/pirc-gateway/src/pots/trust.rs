@@ -29,6 +29,7 @@
 //! Provenance is data the Gateway sets; it is never read from text. It is
 //! separate from authorization: clean content grants no permission.
 
+use super::activity_text::Text;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -107,7 +108,7 @@ pub fn admit(
     owner: &str,
     pot_id: &str,
     trust: Trust,
-    why: &str,
+    why: &Text,
 ) -> ApiResult<bool> {
     if trust == Trust::Clean {
         return Ok(false);
@@ -122,12 +123,9 @@ pub fn admit(
             conn,
             owner,
             pot_id,
-            Entry::new(
-                Kind::ContextExternal,
-                format!("Read outside content: {why}"),
-            )
-            .toward(Counterpart::System)
-            .provenance(None, Some(Trust::External)),
+            Entry::new(Kind::ContextExternal, why.clone())
+                .toward(Counterpart::System)
+                .provenance(None, Some(Trust::External)),
         )?;
     }
     Ok(changed)
@@ -239,7 +237,7 @@ pub(super) fn admit_wake(
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let input = Trust::parse_or_external(Some(&input));
-    admit(conn, owner, pot_id, input, &format!("a {source} wake"))?;
+    admit(conn, owner, pot_id, input, &Text::OutsideWake { source })?;
     let run = context(conn, pot_id)?.trust.and(input);
     conn.execute(
         "UPDATE pot_wakes SET run_trust=?2 WHERE id=?1",
@@ -368,7 +366,13 @@ pub fn admit_session_tool(
     if !pirc_protocol::effect::tool_admits_external_content(tool) {
         return Ok(None);
     }
-    admit_session(conn, session_id, &format!("used {tool}"))
+    admit_session(
+        conn,
+        session_id,
+        &Text::OutsideTool {
+            tool: tool.to_owned(),
+        },
+    )
 }
 
 /// Whether `session_id` is a pot's: its own session, also one a trust reset
@@ -389,7 +393,7 @@ pub fn of_a_pot(conn: &Connection, session_id: &str) -> ApiResult<bool> {
 /// pot's context, a pot's work session (also one whose pot was deleted) the
 /// work's trust. Other sessions
 /// have no level here. Returns the owner when a level changed.
-pub fn admit_session(conn: &Connection, session_id: &str, why: &str) -> ApiResult<Option<String>> {
+pub fn admit_session(conn: &Connection, session_id: &str, why: &Text) -> ApiResult<Option<String>> {
     if let Some((owner, pot_id)) = super::runtime::pot_of(conn, session_id) {
         let changed = admit(conn, &owner, &pot_id, Trust::External, why)?;
         return Ok(changed.then_some(owner));
@@ -413,7 +417,7 @@ pub fn admit_session(conn: &Connection, session_id: &str, why: &str) -> ApiResul
 }
 
 /// Mark `sessions` external with `why`; the owners whose levels changed.
-fn fail_closed(conn: &Connection, mut sessions: Vec<String>, why: &str) -> ApiResult<Vec<String>> {
+fn fail_closed(conn: &Connection, mut sessions: Vec<String>, why: &Text) -> ApiResult<Vec<String>> {
     sessions.sort();
     sessions.dedup();
     let mut owners = Vec::new();
@@ -449,7 +453,7 @@ fn pot_sessions_in_flight(conn: &Connection, node_id: Option<&str>) -> ApiResult
 pub fn events_lost(conn: &Connection, node_id: &str, running: &[String]) -> ApiResult<Vec<String>> {
     let mut sessions = pot_sessions_in_flight(conn, Some(node_id))?;
     sessions.extend(running.iter().cloned());
-    fail_closed(conn, sessions, "its node's link dropped during a run")
+    fail_closed(conn, sessions, &Text::OutsideLinkDropped {})
 }
 
 /// The Gateway started: the events of every run that was in flight while
@@ -458,11 +462,7 @@ pub fn events_lost(conn: &Connection, node_id: &str, running: &[String]) -> ApiR
 /// registers ([`running_at_register`]).
 pub fn gateway_started(conn: &Connection) -> ApiResult<Vec<String>> {
     let sessions = pot_sessions_in_flight(conn, None)?;
-    fail_closed(
-        conn,
-        sessions,
-        "the Gateway restarted while it may have been running",
-    )
+    fail_closed(conn, sessions, &Text::OutsideRestart {})
 }
 
 /// A node registered, after its link dropped or the Gateway restarted, and
@@ -478,11 +478,7 @@ pub fn running_at_register(conn: &Connection, running: &[String]) -> ApiResult<V
         .filter(|session| super::runtime::pot_of(conn, session).is_none())
         .cloned()
         .collect();
-    fail_closed(
-        conn,
-        work,
-        "it was running while its node was not connected",
-    )
+    fail_closed(conn, work, &Text::OutsideReconnect {})
 }
 
 /// The user resets the pot's trust: a fresh context. The old session stays
@@ -544,16 +540,13 @@ pub fn reset(conn: &mut Connection, owner: &str, pot_id: &str, revision: i64) ->
         &tx,
         owner,
         pot_id,
-        Entry::new(
-            Kind::TrustReset,
-            "The user reset trust: a fresh context, the conversation is not remembered",
-        )
-        .toward(Counterpart::User)
-        .refs(Refs {
-            session: pot.session_id.clone(),
-            ..Refs::default()
-        })
-        .provenance(Some(InputOrigin::User), Some(Trust::Clean)),
+        Entry::new(Kind::TrustReset, Text::TrustReset {})
+            .toward(Counterpart::User)
+            .refs(Refs {
+                session: pot.session_id.clone(),
+                ..Refs::default()
+            })
+            .provenance(Some(InputOrigin::User), Some(Trust::Clean)),
     )?;
     let pot = store::read(&tx, owner, pot_id)?;
     tx.commit()?;

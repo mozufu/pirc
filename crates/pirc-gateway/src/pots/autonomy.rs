@@ -6,6 +6,7 @@
 //! The agent never names a pot: every operation resolves it from the asking
 //! session first (see [`super::ops`]).
 
+use super::activity_text::Text;
 use pirc_protocol::Models;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -46,31 +47,7 @@ fn checked_reason(value: &str) -> ApiResult<String> {
     Ok(value.to_owned())
 }
 
-fn with_reason(summary: String, reason: &str) -> String {
-    if reason.is_empty() {
-        summary
-    } else {
-        format!("{summary}: {reason}")
-    }
-}
-
-/// `2 days`, `1 hour`, `90 minutes`; whole units only.
-fn duration(seconds: i64) -> String {
-    let (count, unit) = if seconds % 86_400 == 0 {
-        (seconds / 86_400, "day")
-    } else if seconds % 3_600 == 0 {
-        (seconds / 3_600, "hour")
-    } else {
-        (seconds / 60, "minute")
-    };
-    if count == 1 {
-        format!("1 {unit}")
-    } else {
-        format!("{count} {unit}s")
-    }
-}
-
-fn utc(millis: i64) -> String {
+pub(super) fn utc(millis: i64) -> String {
     chrono::DateTime::from_timestamp_millis(millis)
         .map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_else(|| millis.to_string())
@@ -235,19 +212,20 @@ pub fn set_autonomy(
         params![pot_id, interval_s, next, trust.as_str()],
     )?;
     touch(&tx, owner, pot_id)?;
-    let summary = match interval_s {
-        Some(interval) => format!(
-            "{} set its autonomy review interval to {}",
-            pot.input.profile.name,
-            duration(interval)
-        ),
-        None => format!("{} turned its autonomy reviews off", pot.input.profile.name),
+    let name = pot.input.profile.name.clone();
+    let text = match interval_s {
+        Some(seconds) => Text::ReviewsEvery {
+            name,
+            seconds,
+            reason,
+        },
+        None => Text::ReviewsOff { name, reason },
     };
     super::activity::log(
         &tx,
         owner,
         pot_id,
-        Entry::new(Kind::AutonomyChanged, with_reason(summary, &reason))
+        Entry::new(Kind::AutonomyChanged, text)
             .toward(Counterpart::System)
             .provenance(Some(run.origin), Some(trust)),
     )?;
@@ -305,13 +283,11 @@ pub fn set_thinking(
         pot_id,
         Entry::new(
             Kind::ThinkingAdjust,
-            with_reason(
-                format!(
-                    "{} set its thinking level to {level}",
-                    pot.input.profile.name
-                ),
-                &reason,
-            ),
+            Text::ThinkingSet {
+                name: pot.input.profile.name.clone(),
+                level: level.to_owned(),
+                reason,
+            },
         )
         .toward(Counterpart::System)
         .provenance(Some(run.origin), Some(trust)),
@@ -369,11 +345,11 @@ pub fn create_reminder(
         pot_id,
         Entry::new(
             Kind::ReminderSet,
-            format!(
-                "{} set a reminder for {}: {note}",
-                pot.input.profile.name,
-                utc(at)
-            ),
+            Text::ReminderSet {
+                name: pot.input.profile.name.clone(),
+                at,
+                note: note.to_owned(),
+            },
         )
         .toward(Counterpart::System)
         .provenance(Some(run.origin), Some(trust)),
@@ -418,13 +394,12 @@ pub fn record_fallback(
         pot_id,
         Entry::new(
             Kind::Fallback,
-            with_reason(
-                format!(
-                    "{} moved from {}/{} to {}/{}",
-                    pot.input.profile.name, from.provider, from.model, to.provider, to.model
-                ),
-                &reason,
-            ),
+            Text::ModelFallback {
+                name: pot.input.profile.name.clone(),
+                from: format!("{}/{}", from.provider, from.model),
+                to: format!("{}/{}", to.provider, to.model),
+                reason,
+            },
         )
         .toward(Counterpart::System),
     )?;
@@ -640,7 +615,7 @@ fn due_reviews(
                     "It has been {}. Review your responsibilities and any work you started; \
                      do anything useful that is due. You may keep, shorten or turn off these \
                      reviews with set_autonomy.",
-                    duration(interval_s)
+                    super::activity_text::duration(interval_s)
                 ),
                 details: json!({ "intervalS": interval_s, "lastEngagedAt": last_engaged_at }),
                 // A typed timer with Gateway text, at the trust of the
@@ -656,7 +631,7 @@ fn due_reviews(
             &tx,
             &owner,
             &pot_id,
-            Entry::new(Kind::Review, "Autonomy review started").toward(Counterpart::System),
+            Entry::new(Kind::Review, Text::ReviewStarted {}).toward(Counterpart::System),
         )?;
         tx.commit()?;
         woken.push((owner, pot_id));

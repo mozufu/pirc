@@ -13,6 +13,7 @@
 //! Only the user can lift a suspension ([`super::roots::resume`]); nothing a pot
 //! does changes a suspended root's state.
 
+use super::activity_text::Text;
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -231,8 +232,7 @@ fn evaluate(conn: &Connection, root_id: &str) -> ApiResult<()> {
             |r| r.get(0),
         )?;
         if blocked_since.is_some_and(|since| now_ms() - since >= BACKPRESSURE_SUSPEND_MS) {
-            let reason = "the rate ceilings stayed exceeded".to_owned();
-            suspend(conn, &owner, &root, &streak, &reason)?;
+            suspend(conn, &owner, &root, &streak, Text::RootSuspendedCeiling {})?;
         }
         return Ok(());
     }
@@ -243,22 +243,29 @@ fn evaluate(conn: &Connection, root_id: &str) -> ApiResult<()> {
 
     let wake_limit = settings.loop_no_progress_wakes as i64;
     let message_limit = settings.loop_no_progress_messages as i64;
-    let mut pair_over: Vec<(String, i64, i64)> = Vec::new();
+    let mut pair_over: Vec<(Vec<String>, i64, i64)> = Vec::new();
     for (pair, (wakes, messages)) in &streak.pairs {
         if *wakes >= wake_limit || *messages >= message_limit {
-            pair_over.push((pair.replace('\u{0}', " and "), *wakes, *messages));
+            pair_over.push((
+                pair.split('\u{0}').map(str::to_owned).collect::<Vec<_>>(),
+                *wakes,
+                *messages,
+            ));
         }
     }
     if streak.wakes >= wake_limit {
-        let reason = format!("{wake_limit} wakes without progress ({} now)", streak.wakes);
-        return suspend(conn, &owner, &root, &streak, &reason);
+        let why = Text::RootSuspendedWakes {
+            limit: wake_limit,
+            count: streak.wakes,
+        };
+        return suspend(conn, &owner, &root, &streak, why);
     }
     if streak.messages >= message_limit {
-        let reason = format!(
-            "{message_limit} messages without progress ({} now)",
-            streak.messages
-        );
-        return suspend(conn, &owner, &root, &streak, &reason);
+        let why = Text::RootSuspendedMessages {
+            limit: message_limit,
+            count: streak.messages,
+        };
+        return suspend(conn, &owner, &root, &streak, why);
     }
     // Each same-purpose repeat counts as one more wake: no progress in
     // between means the repeated purpose is the loop, wording aside.
@@ -267,15 +274,20 @@ fn evaluate(conn: &Connection, root_id: &str) -> ApiResult<()> {
     {
         let target = purpose["target"].as_str().unwrap_or("an unknown target");
         let action = purpose["action"].as_str().unwrap_or("an unknown action");
-        let reason =
-            format!("the same purpose repeated {count} times without progress: {action} {target}");
-        return suspend(conn, &owner, &root, &streak, &reason);
+        let why = Text::RootSuspendedRepeat {
+            count: *count,
+            action: action.to_owned(),
+            target: target.to_owned(),
+        };
+        return suspend(conn, &owner, &root, &streak, why);
     }
     if let Some((pair, wakes, messages)) = pair_over.first() {
-        let reason = format!(
-            "the pair {pair} exchanged {wakes} wakes and {messages} messages without progress"
-        );
-        return suspend(conn, &owner, &root, &streak, &reason);
+        let why = Text::RootSuspendedPair {
+            pots: pair.clone(),
+            wakes: *wakes,
+            messages: *messages,
+        };
+        return suspend(conn, &owner, &root, &streak, why);
     }
     Ok(())
 }
@@ -380,9 +392,10 @@ fn suspend(
     owner: &str,
     root: &Root,
     streak: &Streak,
-    reason: &str,
+    why: Text,
 ) -> ApiResult<()> {
     let now = now_ms();
+    let reason = why.suspension();
     let changed = conn.execute(
         "UPDATE causal_roots SET state='suspended',suspend_reason=?2,suspended_at=?3,
            blocked_since=NULL WHERE id=?1 AND state='active'",
@@ -445,17 +458,14 @@ fn suspend(
         conn,
         owner,
         &root.initiator_pot,
-        Entry::new(
-            Kind::LoopGuard,
-            format!("Suspended a causal root: {reason}"),
-        )
-        .toward(Counterpart::User)
-        .refs(Refs {
-            root: Some(root.id.clone()),
-            thread: root.thread_id.clone(),
-            ..Refs::default()
-        })
-        .root(Some(&root.id)),
+        Entry::new(Kind::LoopGuard, why)
+            .toward(Counterpart::User)
+            .refs(Refs {
+                root: Some(root.id.clone()),
+                thread: root.thread_id.clone(),
+                ..Refs::default()
+            })
+            .root(Some(&root.id)),
     )?;
     Ok(())
 }

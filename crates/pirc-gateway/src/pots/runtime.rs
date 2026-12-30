@@ -615,10 +615,9 @@ fn log_missed(conn: &Connection, owner: &str, pot_id: &str, note: &str) -> ApiRe
         pot_id,
         super::activity::Entry::new(
             super::activity::Kind::Refused,
-            format!(
-                "Missed a reminder more than a day late: {}",
-                crate::dispatch::clip(&crate::dispatch::one_line(note), 200)
-            ),
+            super::activity_text::Text::ReminderMissed {
+                note: crate::dispatch::clip(&crate::dispatch::one_line(note), 200),
+            },
         )
         .toward(super::activity::Counterpart::System),
     )?;

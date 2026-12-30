@@ -11,6 +11,7 @@
 //! pot's context. So does `pot.context` when a note the user promoted into
 //! the prompt was written in an external context.
 
+use super::activity_text::Text;
 use pirc_protocol::effect::EffectClass;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -453,9 +454,9 @@ fn admit(
     owner: &str,
     pot_id: &str,
     trust: Trust,
-    why: &str,
+    why: Text,
 ) -> ApiResult<()> {
-    if trust::admit(conn, owner, pot_id, trust, why)? {
+    if trust::admit(conn, owner, pot_id, trust, &why)? {
         app.pots_changed(owner);
         app.activity_changed(owner);
     }
@@ -598,7 +599,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
                 owner,
                 pot_id,
                 confirmed_trust(&answer),
-                "a confirmed note written in an external context",
+                Text::OutsideConfirmedNote {},
             )?;
             Ok(answer)
         }
@@ -890,14 +891,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
             let read = hits
                 .iter()
                 .fold(Trust::Clean, |trust, note| trust.and(note.trust));
-            admit(
-                app,
-                &conn,
-                owner,
-                &pot.id,
-                read,
-                "a note written in an external context",
-            )?;
+            admit(app, &conn, owner, &pot.id, read, Text::OutsideNote {})?;
             Ok(json!({ "hits": hits }))
         }
         Op::ObserveRead(read) => {
@@ -928,7 +922,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
                 owner,
                 &pot.id,
                 Trust::External,
-                "an observed event",
+                Text::OutsideEvent {},
             )?;
             Ok(result)
         }

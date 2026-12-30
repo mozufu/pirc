@@ -26,6 +26,7 @@
 //! A claim that wins finishes the instruction; it gives the work nothing for
 //! the next one, which is claimed on its own.
 
+use super::activity_text::Text;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -149,26 +150,25 @@ fn refused_because(
     owner: &str,
     work: &Work,
     instruction: &Recorded,
-) -> ApiResult<Option<String>> {
+) -> ApiResult<Option<(&'static str, String)>> {
+    let because = |why: &str| Ok(Some((INSTRUCTION_REFUSED, why.to_owned())));
     if instruction.claimed {
-        return Ok(Some("it was claimed already".to_owned()));
+        return because("it was claimed already");
     }
     if instruction.refused {
-        return Ok(Some("it was refused already".to_owned()));
+        return because("it was refused already");
     }
     let Some(revision) = instruction.pot_revision else {
-        return Ok(Some("it carries no revision of the pot".to_owned()));
+        return because("it carries no revision of the pot");
     };
     // The pot that sent it must still be the work's pot: work handed over to
     // another pot is no longer the sender's to instruct, at any revision.
     match &instruction.sender_pot {
         None => {
-            return Ok(Some(
-                "it carries no record of the pot that sent it".to_owned(),
-            ));
+            return because("it carries no record of the pot that sent it");
         }
         Some(sender) if sender != &work.pot_id => {
-            return Ok(Some("the work is no longer that pot's".to_owned()));
+            return because("the work is no longer that pot's");
         }
         Some(_) => {}
     }
@@ -182,13 +182,11 @@ fn refused_because(
         },
     ) {
         Ok(pot) => pot,
-        Err(error) if error.status == 404 => return Ok(Some("the pot is gone".to_owned())),
-        Err(error) => return Ok(Some(error.message)),
+        Err(error) if error.status == 404 => return because("the pot is gone"),
+        Err(error) => return Ok(Some((error.code, error.message))),
     };
     if pot.revision != revision {
-        return Ok(Some(
-            "the pot's settings changed after it was admitted".to_owned(),
-        ));
+        return because("the pot's settings changed after it was admitted");
     }
     if let (Some(provider), Some(model)) = (&instruction.provider, &instruction.model) {
         let listed = pot
@@ -206,9 +204,7 @@ fn refused_because(
             None => false,
         };
         if !runs {
-            return Ok(Some(
-                "its model is no longer one the pot starts directly".to_owned(),
-            ));
+            return because("its model is no longer one the pot starts directly");
         }
     }
     Ok(None)
@@ -236,7 +232,7 @@ fn decide(
             return unknown();
         }
         let why = refused_because(conn, owner, &work, &instruction)?;
-        if let Some(why) = why {
+        if let Some((code, why)) = why {
             // A claim made twice or already refused changes nothing.
             if !instruction.claimed && !instruction.refused {
                 conn.execute(
@@ -254,7 +250,11 @@ fn decide(
                     &told,
                     Entry::new(
                         Kind::Refused,
-                        format!("Instruction to \"{}\" was not run: {why}", work.title),
+                        Text::InstructionNotRun {
+                            title: work.title.clone(),
+                            code: code.to_owned(),
+                            reason: why.clone(),
+                        },
                     )
                     .toward(Counterpart::WorkSession(work.session_id.clone()))
                     .refs(Refs {

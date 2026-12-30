@@ -10,6 +10,7 @@
 //! cap cannot both pass. This module owns the windows, the sums the reservation
 //! checks, exhaustion and a pot's budget requests to the user.
 
+use super::activity_text::Text;
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDate, TimeZone};
 use chrono_tz::Tz;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -417,25 +418,16 @@ pub fn note_exhausted(
         if seen.is_some() {
             return Ok(ExhaustionNotice::default());
         }
-        let window = if exhaustion.unit == Unit::Money {
-            "this month"
-        } else {
-            "today"
-        };
         activity::log(
             conn,
             owner,
             pot_id,
             Entry::new(
                 Kind::BudgetExhausted,
-                format!(
-                    "{} {} budget exhausted {window}",
-                    match exhaustion.scope {
-                        Scope::Pot => "Its",
-                        Scope::Owner => "The owner's",
-                    },
-                    exhaustion.unit.as_str()
-                ),
+                Text::BudgetUsed {
+                    scope: exhaustion.scope.as_str().to_owned(),
+                    unit: exhaustion.unit.as_str().to_owned(),
+                },
             )
             .toward(Counterpart::User)
             .refs(Refs {
@@ -929,6 +921,15 @@ impl RequestInput {
         })
     }
 
+    /// The activity row of the ask.
+    fn asked(&self) -> Text {
+        match (self.amount_micros, self.tokens) {
+            (Some(micros), _) => Text::BudgetAskedMoney { micros },
+            (_, Some(tokens)) => Text::BudgetAskedTokens { tokens },
+            _ => unreachable!("normalize requires one amount"),
+        }
+    }
+
     fn describe(&self) -> String {
         match (self.amount_micros, self.tokens) {
             (Some(amount), _) => format!("{amount} more micro-dollars this month"),
@@ -1059,7 +1060,7 @@ pub fn request(
         &tx,
         owner,
         pot_id,
-        Entry::new(Kind::BudgetRequest, format!("Asked the user for {ask}"))
+        Entry::new(Kind::BudgetRequest, input.asked())
             .toward(Counterpart::User)
             .refs(Refs {
                 budget: Some(id.clone()),
@@ -1287,9 +1288,16 @@ pub fn answer(
         &request.pot_id,
         Entry::new(
             Kind::BudgetRequest,
-            match request.state {
-                RequestState::Denied => "The user denied the budget request".to_owned(),
-                _ => format!("The user approved {grant}"),
+            match (
+                request.state,
+                request.window,
+                approved_micros,
+                approved_tokens,
+            ) {
+                (RequestState::Denied, ..) => Text::BudgetDenied {},
+                (_, Window::Month, Some(micros), _) => Text::BudgetGrantedMoney { micros },
+                (_, Window::Day, _, Some(tokens)) => Text::BudgetGrantedTokens { tokens },
+                _ => Text::BudgetGrantedNothing {},
             },
         )
         .toward(Counterpart::User)

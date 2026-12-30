@@ -58,6 +58,7 @@
 //!   only where the preset lets it run or a grant covers it, and is never
 //!   made into a card that the user could not review.
 
+use super::activity_text::Text;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -319,12 +320,19 @@ fn refused(
             conn,
             owner,
             pot_id,
-            Entry::new(Kind::Refused, format!("{tool} refused: {}", error.message))
-                .toward(Counterpart::System)
-                .refs(Refs {
-                    session: session.map(str::to_owned),
-                    ..Refs::default()
-                }),
+            Entry::new(
+                Kind::Refused,
+                Text::ToolRefused {
+                    tool: tool.to_owned(),
+                    code: error.code.to_owned(),
+                    reason: error.message.clone(),
+                },
+            )
+            .toward(Counterpart::System)
+            .refs(Refs {
+                session: session.map(str::to_owned),
+                ..Refs::default()
+            }),
         )?;
     }
     Ok(Answer::Refused(error))
@@ -851,7 +859,9 @@ pub fn ended_unasked(
                     trust::admit_session(
                         conn,
                         session_id,
-                        &format!("{tool} ran without the gate's answer"),
+                        &Text::OutsideUnanswered {
+                            tool: tool.to_owned(),
+                        },
                     )?;
                     crate::log::warn_event(
                         "tool_gate_unanswered",
@@ -868,24 +878,23 @@ pub fn ended_unasked(
     trust::admit_session(
         conn,
         session_id,
-        &format!("{tool} ran without the gate's answer"),
+        &Text::OutsideUnanswered {
+            tool: tool.to_owned(),
+        },
     )?;
     let session = (caller == Caller::Work).then(|| session_id.to_owned());
     activity::log(
         conn,
         &owner,
         &pot_id,
-        Entry::new(
-            Kind::Refused,
-            format!(
-                "{tool} ran without the gate's answer; the {} is external now",
-                if session.is_some() {
-                    "work"
-                } else {
-                    "pot's context"
-                }
-            ),
-        )
+        Entry::new(Kind::Refused, {
+            let tool = tool.to_owned();
+            if session.is_some() {
+                Text::ToolUnansweredWork { tool }
+            } else {
+                Text::ToolUnansweredPot { tool }
+            }
+        })
         .toward(Counterpart::System)
         .refs(Refs {
             session,
