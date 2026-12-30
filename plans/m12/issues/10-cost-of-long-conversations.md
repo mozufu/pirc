@@ -1,6 +1,6 @@
 # 10 Long conversations stay cheap to read and extend
 
-Status: needs-info
+Status: resolved
 
 Blocked by: 07
 
@@ -104,8 +104,8 @@ All problems but 6 are done. The ticket waits for an answer on 6.
    memory take effect at once, and the agent cannot know that nothing changed
    without asking. Fewer requests need the Gateway to tell Nodes when memory
    changes: a new message on the Node link, and a cache of memory on the Node that
-   must be dropped on every change that can withdraw it. Question for the owner:
-   is that wanted, or are the requests accepted as they are?
+   must be dropped on every change that can withdraw it. The owner accepts the
+   requests as they are (2026-12-30).
 7. An agent that has done nothing for 30 minutes ends, and the next message starts
    it again. Besides the cases named above it is kept for a subagent, an active
    goal, a waiting question or approval, a network host allowed for the session,

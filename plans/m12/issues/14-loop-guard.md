@@ -45,4 +45,4 @@ Done:
 Not changed: the same-purpose rule still counts repeated requests, so five pieces of
 work to one pot with no progress in between suspend the chain; four do not.
 
-For the owner to check: whether that rule for what a report is matches what you meant.
+The owner accepted both rules (2026-12-30).

@@ -1,6 +1,6 @@
 # 35 The Web app starts offline, updates, and draws text without jumps
 
-Status: needs-info
+Status: resolved
 
 Blocked by: 32
 
@@ -164,8 +164,8 @@ Not met:
      switch 414 ms. There is no run of the old build on this target, so no gain is claimed.
      The traces were not attributed task by task; new characters fetch the engine's own
      fallback fonts, which the app does not register and cannot batch, and the interface's
-     family choice does not limit which families the engine fetches. Whether to accept this,
-     or to look for a way to steer the engine, is open.
+     family choice does not limit which families the engine fetches. The owner accepts
+     this for now (2026-12-30).
 
 Not checked in a browser (unit or widget tests only): Chinese text drawn after an offline
 reload, a reload during a deployment, an old tab beside a new version's store, and Reload

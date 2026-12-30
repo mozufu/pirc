@@ -1,6 +1,6 @@
 # 46 The documents describe what is there
 
-Status: ready-for-human
+Status: resolved
 
 Blocked by: none
 
@@ -154,7 +154,8 @@ tests passed on the current migration chains.
 
 ### 4. Owner review
 
-Please read the operator steps in the upgrade guide and release notes.
+The owner accepted the operator steps (2026-12-30). They were compared with the
+program; nobody has followed them on a live installation yet.
 
 ### 6. Completed (2026-12-30)
 
