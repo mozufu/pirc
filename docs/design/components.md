@@ -127,7 +127,7 @@ differences: [controls.md](controls.md).
   text and the send button. Focused, or with a draft or attachments, the text has the
   whole width and the buttons stand in a 52 toolbar row under it, which holds no
   text: + attachment, model and thinking (c-sel, fully rounded `fill.hover`, as high
-  as send), approval shield (by setting), expand, send timing, send.
+  as send), approval shield (by setting), expand, send.
 - Send button: a `composer.send` (36) circle in the middle of the 52 row, with its
   touch target at the usual size. `action.primary` (ink); empty `surface.subtle`
   background + `text.faint`.
@@ -156,6 +156,10 @@ differences: [controls.md](controls.md).
   sheet with the approval mode of the conversation, each choice with a one-line
   explanation (Ask and Full access only for an installed program). It asks before
   full access and follows the shield's enabled rules.
+- While a run is active, a tap on Send and Enter follow the device setting "Send
+  while it is working" (Steer by default, or Queue); holding Send opens the hold
+  chooser for that one message, at every width. An installed program's
+  conversation always queues and has no chooser.
 - Variants: new conversation, in conversation, read-only (control elsewhere),
   offline (disconnect row above).
 

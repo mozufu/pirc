@@ -295,6 +295,37 @@ class HapticsNotifier extends _BoolPreferenceNotifier {
   bool get defaultValue => true;
 }
 
+/// How a message sent while a Work conversation is working reaches it: steering
+/// the current turn, or queued after it.
+enum SendWhen { steer, followUp }
+
+/// What a plain tap on Send and Enter do while a run is working. Holding Send
+/// offers both for one message.
+final sendWhileWorkingProvider =
+    NotifierProvider<SendWhileWorkingNotifier, SendWhen>(
+      SendWhileWorkingNotifier.new,
+    );
+
+class SendWhileWorkingNotifier extends Notifier<SendWhen> {
+  @override
+  SendWhen build() {
+    final saved = ref
+        .read(sharedPreferencesProvider)
+        .get(PrefKeys.sendWhileWorking);
+    return SendWhen.values.firstWhere(
+      (value) => value.name == saved,
+      orElse: () => SendWhen.steer,
+    );
+  }
+
+  void select(SendWhen value) {
+    state = value;
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(PrefKeys.sendWhileWorking, value.name);
+  }
+}
+
 /// When the approval mode shield stands in the message box.
 enum ApprovalShield {
   /// Only as the warning of a conversation in full access.

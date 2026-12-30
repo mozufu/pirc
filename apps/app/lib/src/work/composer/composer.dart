@@ -32,10 +32,6 @@ import 'takeover.dart';
 import 'dock.dart';
 import 'model_sheet.dart';
 
-/// What a plain tap on Send, and Enter, do while a run is active. Holding Send
-/// offers both for one message.
-const _tapSendWhen = SendWhen.steer;
-
 /// Runs in these states take `steer`/`follow_up` and show "Stop this work".
 bool runActive(SessionState state) =>
     const {'queued', 'running', 'waiting_input'}.contains(state.run?.status);
@@ -118,9 +114,8 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   }
 
   /// Desktop Enter sends when the same rules as the button allow it, and
-  /// never inserts a newline by accident. [when] is the compact one-shot
-  /// choice captured before the send; null keeps the explicit wide toggle.
-  void _submitFromKeyboard([SendWhen? when]) {
+  /// never inserts a newline by accident.
+  void _submitFromKeyboard() {
     if (!mounted) return;
     final state = ref.read(composerProvider(widget.sessionId));
     final view = widget.view.state;
@@ -139,15 +134,11 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     if (!canSend) return;
     ref
         .read(composerProvider(widget.sessionId).notifier)
-        .send(
-          runActive: active,
-          when: active ? when : null,
-          confirmTakeover: _confirmTakeover,
-        );
+        .send(runActive: active, confirmTakeover: _confirmTakeover);
   }
 
-  /// The Send button and its compact gestures. [when] is captured before the
-  /// send starts; null keeps the wide explicit toggle.
+  /// The Send button and its chooser. [when] is the choice for this one
+  /// message; null leaves it to the device's setting.
   void _sendFromCard(SendWhen? when) {
     if (!mounted) return;
     final view = widget.view.state;
@@ -303,7 +294,6 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     final files = ref.watch(filesPlatformProvider);
     final (
       attachments,
-      sendWhen,
       sending,
       stopRequested,
       uncertainSends,
@@ -318,7 +308,6 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       composerProvider(widget.sessionId).select(
         (s) => (
           s.attachments,
-          s.when,
           s.sending,
           s.stopRequested,
           s.uncertainSends,
@@ -498,7 +487,6 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
               child: _WorkComposerCard(
                 controller: _text,
                 state: state,
-                composerWhen: sendWhen,
                 attachments: attachments,
                 sending: sending,
                 active: active,
@@ -520,7 +508,6 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 onDraftChanged: actions.setDraft,
                 onRemoveAttachment: actions.removeAttachment,
                 onOpenModel: _openModel,
-                onSetWhen: actions.setWhen,
                 onSend: _sendFromCard,
                 onSubmitKeyboard: _submitFromKeyboard,
                 onStop: actions.stop,
@@ -540,14 +527,13 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
 /// always-visible Send or Stop button. Expanded by focus, content, attachments
 /// or a transient menu, the field has the whole width and the actions stand in
 /// the tool row under it (attach, model, approval shield, expanded draft, wide
-/// steer/queue toggle, Send or Stop). Compact active runs use Send gestures
-/// instead of the toggle: a tap steers, and holding Send opens the Steer/Queue
-/// chooser ([PircHoldChooser]) for that one message.
+/// Send or Stop). While a run is active a tap sends the way the device's
+/// setting says, and holding Send opens the Steer/Queue chooser
+/// ([PircHoldChooser]) for that one message.
 class _WorkComposerCard extends StatefulWidget {
   const _WorkComposerCard({
     required this.controller,
     required this.state,
-    required this.composerWhen,
     required this.attachments,
     required this.sending,
     required this.active,
@@ -569,7 +555,6 @@ class _WorkComposerCard extends StatefulWidget {
     required this.onDraftChanged,
     required this.onRemoveAttachment,
     required this.onOpenModel,
-    required this.onSetWhen,
     required this.onSend,
     required this.onSubmitKeyboard,
     required this.onStop,
@@ -579,7 +564,6 @@ class _WorkComposerCard extends StatefulWidget {
 
   final TextEditingController controller;
   final SessionState state;
-  final SendWhen composerWhen;
   final List<PendingAttachment> attachments;
   final bool sending;
   final bool active;
@@ -604,9 +588,8 @@ class _WorkComposerCard extends StatefulWidget {
   final ValueChanged<String> onDraftChanged;
   final ValueChanged<String> onRemoveAttachment;
   final Future<void> Function() onOpenModel;
-  final ValueChanged<SendWhen> onSetWhen;
   final void Function(SendWhen? when) onSend;
-  final void Function(SendWhen? when) onSubmitKeyboard;
+  final VoidCallback onSubmitKeyboard;
   final VoidCallback onStop;
   final ValueChanged<String> onSetApprovalMode;
   final Future<void> Function() onOpenExpandedDraft;
@@ -717,41 +700,6 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     }
   }
 
-  bool _fitsExplicitToggle(BuildContext context, double width) {
-    final l10n = AppLocalizations.of(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final style = Theme.of(context).textTheme.labelLarge;
-    double labelWidth(String label) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: style?.copyWith(fontSize: PircType.segment.size),
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      final value = painter.width;
-      painter.dispose();
-      return value;
-    }
-
-    final maxLabel = math.max(
-      labelWidth(l10n.whenSteer),
-      labelWidth(l10n.whenQueue),
-    );
-    final cell = math.max(maxLabel + 8.0, PircSize.touchTargetMin);
-    final toggle = cell * 2 + 2.0 + 6.0;
-    const expand = 48.0;
-    const attach = 48.0;
-    const send = 48.0;
-    const margins = 12.0;
-    final modelMin = scaler.scale(160.0);
-    final shield = widget.shield == ApprovalShield.never ? 0.0 : 44.0;
-    return width >=
-        attach + shield + expand + toggle + send + margins + modelMin;
-  }
-
   // A caret that only moves changes nothing the count depends on.
   Object? _longFor;
   bool _long = false;
@@ -803,9 +751,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
               ? l10n.stateStopping
               : l10n.stopWork,
           showTooltip: stops || !gestureMode,
-          onPressed: stops
-              ? widget.onStop
-              : () => widget.onSend(gestureMode ? _tapSendWhen : null),
+          onPressed: stops ? widget.onStop : () => widget.onSend(null),
         );
         if (gestureMode && !stops) {
           button = Semantics(
@@ -814,7 +760,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
             label: l10n.send,
             hint: l10n.sendChoiceHint,
             excludeSemantics: true,
-            onTap: canSend ? () => widget.onSend(_tapSendWhen) : null,
+            onTap: canSend ? () => widget.onSend(null) : null,
             onLongPress: canSend
                 ? () => _chooser.currentState?.openToStay()
                 : null,
@@ -872,12 +818,12 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
+          // Steer or Queue is a choice while pirc's own run works.
           final gestureMode =
               !widget.external &&
               widget.active &&
               widget.canWrite &&
-              !widget.stopping &&
-              !_fitsExplicitToggle(context, width);
+              !widget.stopping;
           final expanded = _expanded;
           _wasExpanded = expanded;
           final field = Actions(
@@ -891,8 +837,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
               controller: widget.controller,
               enabled: widget.canWrite,
               onChanged: widget.onDraftChanged,
-              onSubmit: () =>
-                  widget.onSubmitKeyboard(gestureMode ? _tapSendWhen : null),
+              onSubmit: widget.onSubmitKeyboard,
               contentInsertionConfiguration: keyboardImages(
                 files: widget.canWrite ? widget.files : null,
                 onPick: widget.onTake,
@@ -945,7 +890,12 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
             children: [
               if (!expanded) attach,
               // Keyed: what stands around the field comes and goes.
-              Expanded(key: const ValueKey('field-slot'), child: field),
+              // Its own semantics node: without a boundary the field's
+              // actions merge into the page around it.
+              Expanded(
+                key: const ValueKey('field-slot'),
+                child: Semantics(container: true, child: field),
+              ),
               if (!expanded) ...[
                 if (warnsFullAccess)
                   ComposerRowAction(
@@ -1039,18 +989,6 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                           ],
                         ),
                       ),
-                      if (!widget.external &&
-                          widget.active &&
-                          widget.canWrite &&
-                          !widget.stopping &&
-                          !gestureMode) ...[
-                        const SizedBox(width: 4),
-                        _WhenToggle(
-                          when: widget.composerWhen,
-                          onChanged: widget.onSetWhen,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
                       ...actions,
                     ],
                   ),
@@ -1362,27 +1300,6 @@ class _StopGlyph extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Steer the current turn, or queue after it.
-class _WhenToggle extends StatelessWidget {
-  const _WhenToggle({required this.when, required this.onChanged});
-  final SendWhen when;
-  final ValueChanged<SendWhen> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Segmented<SendWhen>(
-      key: const ValueKey('when-toggle'),
-      items: [
-        SegmentedItem(SendWhen.steer, l10n.whenSteer),
-        SegmentedItem(SendWhen.followUp, l10n.whenQueue),
-      ],
-      selected: when,
-      onSelected: onChanged,
-    );
-  }
 }
 
 double _pendingMaxHeight(BuildContext context) {

@@ -70,6 +70,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
     final idleMotion = ref.watch(idleMotionProvider);
     final haptics = ref.watch(hapticsProvider);
     final shield = ref.watch(approvalShieldProvider);
+    final sendWhileWorking = ref.watch(sendWhileWorkingProvider);
     final languages = ref.read(languageProvider.notifier);
     final modes = ref.read(themeModeProvider.notifier);
     final appIcons = ref.watch(appIconPlatformProvider) != null;
@@ -270,6 +271,23 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
             ),
           ],
         ),
+        GroupLabel(l10n.sendWhileWorkingSetting),
+        GroupedList(
+          children: [
+            for (final (value, label) in [
+              (SendWhen.steer, l10n.whenSteer),
+              (SendWhen.followUp, l10n.whenQueue),
+            ])
+              GroupedRow(
+                key: ValueKey('send-while-working-${value.name}'),
+                title: label,
+                selected: sendWhileWorking == value,
+                onTap: () =>
+                    ref.read(sendWhileWorkingProvider.notifier).select(value),
+              ),
+          ],
+        ),
+        GroupNote(l10n.sendWhileWorkingNote),
         GroupLabel(l10n.approvalShieldSetting),
         GroupedList(
           children: [

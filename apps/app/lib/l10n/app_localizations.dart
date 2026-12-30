@@ -1625,7 +1625,7 @@ abstract class AppLocalizations {
   /// No description provided for @sendChoiceHint.
   ///
   /// In en, this message translates to:
-  /// **'Slide to Steer or Queue, then release. Shift+F10 opens the choices.'**
+  /// **'Drag up to Steer or Queue, then release. Shift+F10 opens the choices.'**
   String get sendChoiceHint;
 
   /// No description provided for @thinkingOff.
@@ -3001,6 +3001,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow full access'**
   String get approvalFullAccessConfirm;
+
+  /// No description provided for @sendWhileWorkingSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Send while it is working'**
+  String get sendWhileWorkingSetting;
+
+  /// No description provided for @sendWhileWorkingNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold Send to choose for one message. Claude Code and Antigravity conversations always queue.'**
+  String get sendWhileWorkingNote;
 
   /// No description provided for @approvalShieldSetting.
   ///

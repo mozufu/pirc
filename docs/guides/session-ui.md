@@ -22,7 +22,7 @@ Open the panels of a conversation and tap the gear for **Work settings** to chan
 
 Send and **Stop** share one button. Type something and it is Send; clear the box while work or a reply is running and it is Stop.
 
-While a Work conversation is running, tapping **Send** steers the current turn. To choose for one message, hold **Send**, drag up to **Steer** or **Queue** and let go; letting go on the button or elsewhere sends nothing. With a mouse or keyboard, right click the button or press Shift+F10 on it, then choose.
+While a Work conversation is running, tapping **Send** (or Enter) steers the current turn. **Settings > General > Send while it is working** can make it queue instead. Claude Code and Antigravity conversations always queue. To choose for one message, hold **Send**, drag up to **Steer** or **Queue** and let go; letting go on the button or elsewhere sends nothing. With a mouse or keyboard, right click the button or press Shift+F10 on it, then choose.
 
 A message sent while a Work conversation is running waits in a queue above the composer. Tap the queue to see it:
 

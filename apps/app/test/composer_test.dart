@@ -412,7 +412,9 @@ void main() {
       expect(find.byTooltip('Stop this work'), findsOneWidget);
       await _type(tester, 'Also check B');
       await _send(tester);
-      await tester.tap(find.text('Queue'));
+      _containerFor(
+        tester,
+      ).read(sendWhileWorkingProvider.notifier).select(SendWhen.followUp);
       await tester.pump();
       await _type(tester, 'Then C');
       await _send(tester);

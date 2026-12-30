@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -176,7 +178,13 @@ void main() {
     await tester.pump();
     await _type(tester, 'Hi');
     expect(tester.widget<TextButton>(_chip).onPressed, isNotNull);
-    expect(_toggle, findsOneWidget);
+    // Steer or Queue is offered on the Send button.
+    await tester.tap(find.byTooltip('Send'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Steer'), findsOneWidget);
+    expect(find.text('Queue'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Approval mode'));
     await tester.pumpAndSettle();
     expect(find.text('Auto'), findsOneWidget);

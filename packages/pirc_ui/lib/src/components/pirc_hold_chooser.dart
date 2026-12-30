@@ -112,7 +112,11 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
   final _scope = FocusScopeNode(debugLabel: 'pirc-hold-chooser');
   final List<FocusNode> _stopFocus = [];
   late final AnimationController _enter;
+
+  /// Where the button stands in the root overlay, and that overlay's size.
+  final _place = ValueNotifier<(Rect, Size)?>(null);
   FocusNode? _returnFocus;
+  bool _measuring = false;
   bool _open = false;
   bool _stays = false;
 
@@ -128,6 +132,7 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
     }
     _returnFocus = stays ? FocusManager.instance.primaryFocus : null;
     _highlighted.value = null;
+    _place.value = _measure();
     setState(() {
       _open = true;
       _stays = stays;
@@ -206,12 +211,38 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
   @override
   void dispose() {
     _highlighted.dispose();
+    _place.dispose();
     _scope.dispose();
     for (final node in _stopFocus) {
       node.dispose();
     }
     _enter.dispose();
     super.dispose();
+  }
+
+  (Rect, Size)? _measure() {
+    final box = context.findRenderObject();
+    final overlay = Overlay.of(
+      context,
+      rootOverlay: true,
+    ).context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || overlay is! RenderBox) return null;
+    return (
+      box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
+      overlay.size,
+    );
+  }
+
+  /// The button moves with the keyboard and the composer around it; the open
+  /// chooser follows it after the frame that moved it.
+  void _followAnchor() {
+    if (_measuring) return;
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuring = false;
+      if (!mounted || !_open) return;
+      _place.value = _measure() ?? _place.value;
+    });
   }
 
   static double _safeTop(BuildContext context) {
@@ -283,7 +314,8 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
   @override
   Widget build(BuildContext context) {
     final enabled = widget.enabled;
-    return OverlayPortal.overlayChildLayoutBuilder(
+    if (_open) _followAnchor();
+    return OverlayPortal(
       controller: _portal,
       overlayLocation: OverlayChildLocation.rootOverlay,
       overlayChildBuilder: _buildOverlay,
@@ -312,13 +344,22 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
     );
   }
 
-  Widget _buildOverlay(BuildContext context, OverlayChildLayoutInfo info) {
+  Widget _buildOverlay(BuildContext context) {
+    // A new size or keyboard moves the button.
+    MediaQuery.sizeOf(context);
+    MediaQuery.viewInsetsOf(context);
+    _followAnchor();
+    return ValueListenableBuilder<(Rect, Size)?>(
+      valueListenable: _place,
+      builder: (context, place, _) => place == null
+          ? const SizedBox.shrink()
+          : _buildChooser(context, place.$1, place.$2),
+    );
+  }
+
+  Widget _buildChooser(BuildContext context, Rect anchor, Size size) {
     final colors = PircColorTokens.of(context);
     final policy = PircMotionPolicy.of(context);
-    final anchor = MatrixUtils.transformRect(
-      info.childPaintTransform,
-      Offset.zero & info.childSize,
-    );
     final geometry = _Geometry(anchor, widget.stops.length, _safeTop(context));
     final trackLeft = anchor.center.dx - _Geometry.trackWidth / 2;
     final fade = CurvedAnimation(
@@ -329,8 +370,8 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
         ? ScaleTransition(
             scale: Tween(begin: 0.85, end: 1.0).animate(fade),
             alignment: Alignment(
-              2 * anchor.center.dx / info.overlaySize.width - 1,
-              2 * geometry.trackBottom / info.overlaySize.height - 1,
+              2 * anchor.center.dx / size.width - 1,
+              2 * geometry.trackBottom / size.height - 1,
             ),
             child: child,
           )
@@ -389,9 +430,7 @@ class PircHoldChooserState<T> extends State<PircHoldChooser<T>>
                           for (var i = 0; i < widget.stops.length; i++)
                             Positioned(
                               right:
-                                  info.overlaySize.width -
-                                  trackLeft -
-                                  _Geometry.trackWidth,
+                                  size.width - trackLeft - _Geometry.trackWidth,
                               top: geometry.center(i) - geometry.spacing / 2,
                               height: geometry.spacing,
                               child: ConstrainedBox(

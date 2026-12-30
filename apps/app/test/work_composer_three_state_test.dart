@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/gestures.dart' show kLongPressTimeout, kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -637,6 +637,93 @@ void main() {
     );
   });
 
+  group('send while working setting', () {
+    Future<void> send(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('send-button')));
+      await tester.pumpAndSettle();
+    }
+
+    appTest('steers by default', (tester) async {
+      final h = _Harness(running: true);
+      final container = await _pump(tester, h);
+      expect(container.read(sendWhileWorkingProvider), SendWhen.steer);
+      await _type(tester, 'Now');
+      await send(tester);
+      expect(h.payloads.single['type'], 'steer');
+    });
+
+    appTest('queue: a tap, Enter and the screen reader action queue, and the '
+        'chooser still steers one message', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final h = _Harness(running: true);
+      final container = await _pump(tester, h, width: 700);
+      container
+          .read(sendWhileWorkingProvider.notifier)
+          .select(SendWhen.followUp);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(PrefKeys.sendWhileWorking), 'followUp');
+
+      await _type(tester, 'Tapped');
+      await send(tester);
+      await tester.tap(find.byKey(const Key('composer-field')));
+      await _type(tester, 'Entered');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await _type(tester, 'Read out');
+      tester.semantics.tap(find.semantics.byLabel('Send'));
+      await tester.pumpAndSettle();
+      await _type(tester, 'Chosen');
+      final gesture = await _startLongPress(tester);
+      await gesture.moveTo(tester.getCenter(find.text('Steer')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        [for (final p in h.payloads) (p['type'], p['message'])],
+        [
+          ('follow_up', 'Tapped'),
+          ('follow_up', 'Entered'),
+          ('follow_up', 'Read out'),
+          ('steer', 'Chosen'),
+        ],
+      );
+      semantics.dispose();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    appTest('is kept on the device and chosen in the General settings', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        gateway: _Harness().gateway,
+        location: '/settings/general',
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.sendWhileWorking: 'followUp',
+          },
+        ),
+      );
+      expect(container.read(sendWhileWorkingProvider), SendWhen.followUp);
+      final row = find.byKey(const ValueKey('send-while-working-steer'));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(container.read(sendWhileWorkingProvider), SendWhen.steer);
+    });
+  });
+
   group('compact send gestures', () {
     appTest('tap steers immediately; long press drag chooses queue once '
         'without changing the stored preference', (tester) async {
@@ -653,8 +740,6 @@ void main() {
       expect(h.payloads, [
         {'type': 'steer', 'message': 'First'},
       ]);
-      expect(container.read(composerProvider('s2')).when, SendWhen.steer);
-
       await _type(tester, 'Second');
       var gesture = await _startLongPress(tester);
       expect(_overlay, findsOneWidget);
@@ -670,9 +755,9 @@ void main() {
         {'type': 'follow_up', 'message': 'Second'},
       ]);
       expect(
-        container.read(composerProvider('s2')).when,
+        container.read(sendWhileWorkingProvider),
         SendWhen.steer,
-        reason: 'a compact gesture is a one-shot choice',
+        reason: 'a choice from the chooser is for one message',
       );
 
       await _type(tester, 'Third');
@@ -771,7 +856,7 @@ void main() {
       }
       expect(h.gateway.sent('POST', '/api/sessions/s2/uploads'), hasLength(1));
       // The per-send choice was captured when Send was activated.
-      container.read(composerProvider('s2').notifier).setWhen(SendWhen.steer);
+      container.read(sendWhileWorkingProvider.notifier).select(SendWhen.steer);
       await tester.pump();
       upload.complete(
         reply(200, {
@@ -788,27 +873,21 @@ void main() {
       ]);
     });
 
-    appTest('a wide run keeps the explicit toggle; a tap after resizing '
-        'compact steers even if queue was stored', (tester) async {
+    appTest('a wide run has no toggle and offers the same chooser', (
+      tester,
+    ) async {
       final h = _Harness(running: true);
-      final container = await _pump(tester, h, width: 1300);
+      await _pump(tester, h, width: 1300);
       await _type(tester, 'Wide');
-      expect(find.byKey(const ValueKey('when-toggle')), findsOneWidget);
-      expect(find.byType(Segmented<SendWhen>), findsOneWidget);
+      expect(find.byType(Segmented<SendWhen>), findsNothing);
+      await tester.tap(
+        find.byKey(const Key('send-button')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Queue'));
-      await tester.pump();
-      expect(container.read(composerProvider('s2')).when, SendWhen.followUp);
-      await tester.tap(find.byKey(const Key('send-button')));
       await tester.pumpAndSettle();
       expect(h.payloads.single, {'type': 'follow_up', 'message': 'Wide'});
-
-      tester.view.physicalSize = const Size(375, 812);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('when-toggle')), findsNothing);
-      await _type(tester, 'Compact');
-      await tester.tap(find.byKey(const Key('send-button')));
-      await tester.pumpAndSettle();
-      expect(h.payloads.last, {'type': 'steer', 'message': 'Compact'});
       expect(tester.takeException(), isNull);
     });
 
@@ -869,7 +948,7 @@ void main() {
       expect(send, findsOneWidget);
       final node = tester.getSemantics(send);
       final data = node.getSemanticsData();
-      expect(data.hint, contains('Slide'));
+      expect(data.hint, contains('Drag up'));
       final ids = data.customSemanticsActionIds ?? const <int>[];
       final labels = {
         for (final id in ids) CustomSemanticsAction.getAction(id)?.label,

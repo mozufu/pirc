@@ -901,7 +901,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendChoiceHint =>
-      'Slide to Steer or Queue, then release. Shift+F10 opens the choices.';
+      'Drag up to Steer or Queue, then release. Shift+F10 opens the choices.';
 
   @override
   String get thinkingOff => 'Off';
@@ -1794,6 +1794,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get approvalFullAccessConfirm => 'Allow full access';
+
+  @override
+  String get sendWhileWorkingSetting => 'Send while it is working';
+
+  @override
+  String get sendWhileWorkingNote =>
+      'Hold Send to choose for one message. Claude Code and Antigravity conversations always queue.';
 
   @override
   String get approvalShieldSetting => 'Approval mode in the message box';

@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
 import '../../installed_program.dart';
+import '../../preferences.dart';
 import '../../updates/held_sends.dart';
 import '../../updates/update_plan.dart';
 import '../../connection/connection.dart';
@@ -19,13 +20,11 @@ import '../session_controller.dart';
 import 'attachments.dart';
 import 'model_sheet.dart';
 
+export '../../preferences.dart' show SendWhen;
+
 /// The Gateway refused a message while it drains for an update (`409
 /// update_draining`, retryable).
 const updateDrainingError = 'update_draining';
-
-/// Where a message goes while a run is active: `steer` (into the current
-/// turn) or `follow_up` (after it).
-enum SendWhen { steer, followUp }
 
 /// A command whose outcome is not known ("Not sure it arrived").
 @immutable
@@ -61,7 +60,6 @@ class UncertainSend {
 class ComposerState {
   const ComposerState({
     this.draft = '',
-    this.when = SendWhen.steer,
     this.attachments = const [],
     this.sending = false,
     this.preparing = false,
@@ -77,7 +75,6 @@ class ComposerState {
   });
 
   final String draft;
-  final SendWhen when;
   final List<PendingAttachment> attachments;
   final bool sending;
 
@@ -122,7 +119,6 @@ class ComposerState {
 
   ComposerState copyWith({
     String? draft,
-    SendWhen? when,
     List<PendingAttachment>? attachments,
     bool? sending,
     bool? preparing,
@@ -142,7 +138,6 @@ class ComposerState {
     takingControl: takingControl ?? this.takingControl,
     holder: clearError ? null : holder ?? this.holder,
     draft: draft ?? this.draft,
-    when: when ?? this.when,
     attachments: attachments ?? this.attachments,
     sending: sending ?? this.sending,
     preparing: preparing ?? this.preparing,
@@ -220,10 +215,8 @@ class ComposerController extends Notifier<ComposerState> {
   ComposerState _draftState() {
     final saved = ref.read(draftStorageProvider).read(_draftKey);
     final stored = _drafts.text(sessionId);
-    final when = _drafts.extra(sessionId, 'when');
     return ComposerState(
       draft: stored?.text ?? saved ?? '',
-      when: when is SendWhen ? when : SendWhen.steer,
       attachments: _drafts.attachments(sessionId) ?? const [],
       uncertainSends: _storedUncertain(),
       error: ref.read(notSentProvider)[sessionId]?.error,
@@ -528,11 +521,6 @@ class ComposerController extends Notifier<ComposerState> {
     );
   }
 
-  void setWhen(SendWhen when) {
-    state = state.copyWith(when: when);
-    _drafts.setExtra(sessionId, 'when', when);
-  }
-
   /// Adds picked, pasted or dropped files to the next message.
   void addAttachments(AttachmentPick picked) {
     if (picked.files.isEmpty) return;
@@ -627,6 +615,8 @@ class ComposerController extends Notifier<ComposerState> {
     String? commandId,
   }) async {
     if (_stopping) return;
+    // Fixed now, so that a send held for an update keeps it.
+    final choice = when ?? ref.read(sendWhileWorkingProvider);
     final submittedDraft = state.draft;
     // An installed program takes a message sent while it runs after its
     // answer.
@@ -636,7 +626,7 @@ class ComposerController extends Notifier<ComposerState> {
             ) !=
             null
         ? SendWhen.followUp
-        : when ?? state.when;
+        : choice;
     final text = submittedDraft.trim();
     if ((text.isEmpty && state.attachments.isEmpty) ||
         state.sending ||
@@ -819,7 +809,7 @@ class ComposerController extends Notifier<ComposerState> {
             _identity == identity &&
             state.error == updateDrainingError &&
             state.draft == submittedDraft) {
-          _holdForUpdate(key, when: when);
+          _holdForUpdate(key, when: choice);
         }
         if (owns || _isCurrent(generation, connection)) {
           _preparing = false;

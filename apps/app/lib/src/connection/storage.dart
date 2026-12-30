@@ -55,6 +55,9 @@ abstract final class PrefKeys {
   /// conversation.
   static const approvalShield = 'approvalShield';
 
+  /// What Send does while a Work conversation is working.
+  static const sendWhileWorking = 'sendWhileWorking';
+
   /// The app icon (Android and macOS): whether it follows the app's light or
   /// dark look, and the icon to keep when it does not. Local to this device.
   static const appIconFollow = 'appIconFollow';

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/composer/composer_drafts.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
@@ -11,7 +12,6 @@ import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_app/src/work/composer/composer_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
-import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
@@ -183,8 +183,7 @@ Future<String> _stageComposer(
 
   await tester.enterText(field, 'Follow up after retry');
   await tester.pump();
-  await tester.tap(find.text('Queue'));
-  await tester.pump();
+  container.read(sendWhileWorkingProvider.notifier).select(SendWhen.followUp);
   await tester.tap(find.byTooltip('Attach files'));
   await tester.pumpAndSettle();
   expect(find.text('photo.png'), findsOneWidget);
@@ -198,7 +197,6 @@ void _expectStaged(
 }) {
   final state = container.read(composerProvider('s2'));
   expect(state.draft, draft);
-  expect(state.when, SendWhen.followUp);
   expect(state.attachments.map((a) => a.id), ['pending-1']);
   expect(state.uncertain?.commandId, commandId);
   expect(state.sending, isFalse);
@@ -330,12 +328,6 @@ void main() {
         );
         expect(find.text('photo.png'), findsOneWidget);
         expect(find.text('Not sure it arrived'), findsOneWidget);
-        expect(
-          tester
-              .widget<Segmented<SendWhen>>(find.byType(Segmented<SendWhen>))
-              .selected,
-          SendWhen.followUp,
-        );
 
         await tester.pump(const Duration(seconds: 5));
         expect(
@@ -361,7 +353,6 @@ void main() {
         expect(resolved.uncertain, isNull);
         expect(resolved.checking, isFalse);
         expect(resolved.draft, 'Follow up after retry');
-        expect(resolved.when, SendWhen.followUp);
         expect(resolved.attachments.map((a) => a.id), ['pending-1']);
         expect(
           work.gateway.sent('POST', '/api/sessions/s2/commands'),
@@ -393,7 +384,6 @@ void main() {
         final sent = container.read(composerProvider('s2'));
         expect(sent.draft, isEmpty);
         expect(sent.attachments, isEmpty);
-        expect(sent.when, SendWhen.followUp);
         expect(sent.uncertain, isNull);
       },
     );
@@ -2217,7 +2207,6 @@ void main() {
       expect(container.read(connectionProvider).connection?.account, 'bob');
       final fresh = container.read(composerProvider('s2'));
       expect(fresh.attachments, isEmpty);
-      expect(fresh.when, SendWhen.steer);
       expect(fresh.uncertain, isNull);
       expect(fresh.uncertainSends, isEmpty);
       expect(fresh.draft, isEmpty);
@@ -2275,7 +2264,6 @@ void main() {
     );
     var state = container.read(composerProvider('s2'));
     expect(state.draft, isEmpty);
-    expect(state.when, SendWhen.steer);
     expect(state.attachments, isEmpty);
     expect(state.uncertain, isNull);
     expect(state.uncertainSends, isEmpty);
@@ -2289,14 +2277,12 @@ void main() {
     container
         .read(composerProvider('s2').notifier)
         .addAttachments(_photoPick());
-    container.read(composerProvider('s2').notifier).setWhen(SendWhen.followUp);
     await tester.pump();
     await container.read(connectionProvider.notifier).unpair();
     await tester.pumpAndSettle();
     expect(container.read(connectionProvider).phase, ConnectionPhase.unpaired);
     state = container.read(composerProvider('s2'));
     expect(state.draft, isEmpty);
-    expect(state.when, SendWhen.steer);
     expect(state.attachments, isEmpty);
     expect(state.uncertain, isNull);
     expect(state.uncertainSends, isEmpty);

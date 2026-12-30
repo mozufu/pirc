@@ -853,7 +853,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendQueueAction => '排隊送出';
 
   @override
-  String get sendChoiceHint => '滑動到「插話」或「排隊」後放開。Shift+F10 可開啟選項。';
+  String get sendChoiceHint => '往上拖到「插話」或「排隊」後放開。Shift+F10 可開啟選項。';
 
   @override
   String get thinkingOff => '關閉';
@@ -1712,6 +1712,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get approvalFullAccessConfirm => '允許完全存取';
+
+  @override
+  String get sendWhileWorkingSetting => '工作進行中送出';
+
+  @override
+  String get sendWhileWorkingNote =>
+      '長按送出鍵可為單一訊息另選。Claude Code 與 Antigravity 對話一律排隊。';
 
   @override
   String get approvalShieldSetting => '訊息框中的核准模式';
