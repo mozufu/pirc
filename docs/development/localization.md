@@ -45,6 +45,9 @@ an English sentence that older apps show. The app holds the words in both langua
 - Refusals and errors: `lib/src/error_words.dart`, the `errorByCode` and
   `errorByReason` messages. A new code needs Chinese words; a test reads the codes
   from the Rust sources and fails without them.
+- Activity summaries: `lib/src/activity/activity_words.dart` words the key and
+  values of a row. A new key needs words; a test reads the keys and value names
+  from `activity_text.rs` and fails without them.
 - Thread notices, confirmation titles and other fixed sentences:
   `lib/src/known_text.dart`. Rows stored in English are recognised when they are
   shown, not rewritten.

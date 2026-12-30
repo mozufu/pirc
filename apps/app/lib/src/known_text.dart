@@ -365,7 +365,7 @@ String? noticeText(
           if (entry is Map)
             l10n.noticeNotWoken(
               '${entry['name']}',
-              _wakeRefusal(l10n, '${entry['code']}', '${entry['reason']}'),
+              wakeRefusal(l10n, '${entry['code']}', '${entry['reason']}'),
             ),
       ].join('\n');
     case 'session_restarted':
@@ -406,7 +406,7 @@ String _reason(AppLocalizations l10n, String reason) =>
     _limitNotice(l10n, reason);
 
 /// Why a pot was not woken.
-String _wakeRefusal(AppLocalizations l10n, String code, String reason) {
+String wakeRefusal(AppLocalizations l10n, String code, String reason) {
   final number = RegExp(r'\((\d+)\)').firstMatch(reason)?[1] ?? '';
   return switch (code) {
     'wake_depth' => l10n.noticeWakeDepth(number),
@@ -437,6 +437,13 @@ final _wakeSentences = {
   'root_stopped': RegExp(r'^This causal root was stopped'),
   'pot_archived': RegExp(r'^The pot is archived$'),
 };
+
+/// The code of a wake refusal's sentence, for text stored without it; null
+/// for any other sentence.
+String? wakeRefusalCode(String reason) => _wakeSentences.entries
+    .where((entry) => entry.value.hasMatch(reason))
+    .firstOrNull
+    ?.key;
 
 /// A value the Gateway quoted as a JSON string, as it was.
 String _unquoted(String text) {
@@ -474,10 +481,7 @@ String? _storedNotice(AppLocalizations l10n, String text, bool readOnly) {
           {
             'name': match[1],
             'reason': match[2],
-            'code': _wakeSentences.entries
-                .where((entry) => entry.value.hasMatch(match[2]!))
-                .firstOrNull
-                ?.key,
+            'code': wakeRefusalCode(match[2]!),
           },
     ];
     return say('pots_not_woken', {'pots': pots});

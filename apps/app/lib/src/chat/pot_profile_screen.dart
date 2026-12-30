@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../activity/activity_data.dart';
 import '../activity/activity_kinds.dart';
+import '../activity/activity_words.dart';
 import '../activity/activity_screen.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -565,7 +566,9 @@ class _ActivitySection extends ConsumerWidget {
                     activityKindLabel(l10n, entry.kind),
                     tone: activityKindTone(entry.kind),
                   ),
-                  quote: entry.summary.isEmpty ? null : entry.summary,
+                  quote: entry.summary.isEmpty
+                      ? null
+                      : activitySummary(context, entry),
                   onTap: switch (activityOpenOf(entry, threads, pots: pots)) {
                     final open? => () => openActivity(context, open),
                     null => null,

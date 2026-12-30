@@ -9158,6 +9158,762 @@ abstract class AppLocalizations {
   /// **'Status'**
   String get activityKindStatus;
 
+  /// No description provided for @activitySayCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was created'**
+  String activitySayCreated(String name);
+
+  /// No description provided for @activitySayUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'You changed: {sections}'**
+  String activitySayUpdated(String sections);
+
+  /// No description provided for @activitySayPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'You paused {name}'**
+  String activitySayPaused(String name);
+
+  /// No description provided for @activitySayResumed.
+  ///
+  /// In en, this message translates to:
+  /// **'You resumed {name}'**
+  String activitySayResumed(String name);
+
+  /// No description provided for @activitySayRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'You restored {name}; it stays paused until resumed'**
+  String activitySayRestored(String name);
+
+  /// No description provided for @activitySayArchived.
+  ///
+  /// In en, this message translates to:
+  /// **'You archived {name}'**
+  String activitySayArchived(String name);
+
+  /// No description provided for @activitySayDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'You deleted {name}'**
+  String activitySayDeleted(String name);
+
+  /// No description provided for @activitySaySectionProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Look and personality'**
+  String get activitySaySectionProfile;
+
+  /// No description provided for @activitySaySectionWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Job'**
+  String get activitySaySectionWork;
+
+  /// No description provided for @activitySaySectionPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'What it may do'**
+  String get activitySaySectionPermissions;
+
+  /// No description provided for @activitySaySectionModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Models'**
+  String get activitySaySectionModels;
+
+  /// No description provided for @activitySaySectionAutonomy.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviews'**
+  String get activitySaySectionAutonomy;
+
+  /// No description provided for @activitySaySectionTrust.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust level'**
+  String get activitySaySectionTrust;
+
+  /// No description provided for @activitySayModelRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks to use {model} for “{title}”'**
+  String activitySayModelRequested(String model, String title);
+
+  /// No description provided for @activitySayModelAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You allowed {model} once for “{title}”'**
+  String activitySayModelAllowed(String model, String title);
+
+  /// No description provided for @activitySayModelDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'You denied {model} for “{title}”'**
+  String activitySayModelDenied(String model, String title);
+
+  /// No description provided for @activitySayDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day} other{{count} days}}'**
+  String activitySayDays(int count);
+
+  /// No description provided for @activitySayHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 hour} other{{count} hours}}'**
+  String activitySayHours(int count);
+
+  /// No description provided for @activitySayMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 minute} other{{count} minutes}}'**
+  String activitySayMinutes(int count);
+
+  /// No description provided for @activitySayWithReason.
+  ///
+  /// In en, this message translates to:
+  /// **'{text}: {reason}'**
+  String activitySayWithReason(String text, String reason);
+
+  /// No description provided for @activitySayReviewsEvery.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} set its reviews to every {interval}'**
+  String activitySayReviewsEvery(String name, String interval);
+
+  /// No description provided for @activitySayReviewsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} turned its reviews off'**
+  String activitySayReviewsOff(String name);
+
+  /// No description provided for @activitySayThinkingSet.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} set its thinking level to {level}'**
+  String activitySayThinkingSet(String name, String level);
+
+  /// No description provided for @activitySayReminderSet.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} set a reminder for {time}: {note}'**
+  String activitySayReminderSet(String name, String time, String note);
+
+  /// No description provided for @activitySayReminderMissed.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed a reminder more than a day late: {note}'**
+  String activitySayReminderMissed(String note);
+
+  /// No description provided for @activitySayModelFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} moved from {from} to {to}'**
+  String activitySayModelFallback(String name, String from, String to);
+
+  /// No description provided for @activitySayReviewStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Started a review'**
+  String get activitySayReviewStarted;
+
+  /// No description provided for @activitySayBudgetPotMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Its money budget for this month is used up'**
+  String get activitySayBudgetPotMoney;
+
+  /// No description provided for @activitySayBudgetPotTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Its token budget for today is used up'**
+  String get activitySayBudgetPotTokens;
+
+  /// No description provided for @activitySayBudgetOwnerMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'The account’s money budget for this month is used up'**
+  String get activitySayBudgetOwnerMoney;
+
+  /// No description provided for @activitySayBudgetOwnerTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'The account’s token budget for today is used up'**
+  String get activitySayBudgetOwnerTokens;
+
+  /// No description provided for @activitySayBudgetAskedMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Asked you for {amount} more this month'**
+  String activitySayBudgetAskedMoney(String amount);
+
+  /// No description provided for @activitySayBudgetAskedTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Asked you for {count} more tokens today'**
+  String activitySayBudgetAskedTokens(String count);
+
+  /// No description provided for @activitySayBudgetDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'You denied the budget request'**
+  String get activitySayBudgetDenied;
+
+  /// No description provided for @activitySayBudgetGrantedMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'You approved {amount} more this month'**
+  String activitySayBudgetGrantedMoney(String amount);
+
+  /// No description provided for @activitySayBudgetGrantedTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'You approved {count} more tokens today'**
+  String activitySayBudgetGrantedTokens(String count);
+
+  /// No description provided for @activitySayBudgetGrantedNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'You approved no increase'**
+  String get activitySayBudgetGrantedNothing;
+
+  /// No description provided for @activitySayRootSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused a message chain: {why}'**
+  String activitySayRootSuspended(String why);
+
+  /// No description provided for @activitySayRootCeiling.
+  ///
+  /// In en, this message translates to:
+  /// **'it stayed over the rate limits'**
+  String get activitySayRootCeiling;
+
+  /// No description provided for @activitySayRootWakes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 wake} other{{count} wakes}} without progress (limit {limit})'**
+  String activitySayRootWakes(int count, int limit);
+
+  /// No description provided for @activitySayRootMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 message} other{{count} messages}} without progress (limit {limit})'**
+  String activitySayRootMessages(int count, int limit);
+
+  /// No description provided for @activitySayRootRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'the same step repeated {count} times without progress: {action} {target}'**
+  String activitySayRootRepeat(int count, String action, String target);
+
+  /// No description provided for @activitySayRootPair.
+  ///
+  /// In en, this message translates to:
+  /// **'{pots} exchanged {wakes} wakes and {messages} messages without progress'**
+  String activitySayRootPair(String pots, int wakes, int messages);
+
+  /// No description provided for @activitySayRootResumed.
+  ///
+  /// In en, this message translates to:
+  /// **'You resumed a paused message chain'**
+  String get activitySayRootResumed;
+
+  /// No description provided for @activitySayRootStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'You stopped a message chain; {count, plural, =1{1 queued wake} other{{count} queued wakes}} will not run'**
+  String activitySayRootStopped(int count);
+
+  /// No description provided for @activitySayToldUser.
+  ///
+  /// In en, this message translates to:
+  /// **'Told you: {preview}'**
+  String activitySayToldUser(String preview);
+
+  /// No description provided for @activitySayHandoverProposed.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed handing {count, plural, =1{1 item} other{{count} items}} to {name}'**
+  String activitySayHandoverProposed(int count, String name);
+
+  /// No description provided for @activitySayHandoverProposedYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed handing {count, plural, =1{1 item} other{{count} items}} to you'**
+  String activitySayHandoverProposedYou(int count);
+
+  /// No description provided for @activitySayHandedOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Handed {count, plural, =1{1 item} other{{count} items}} over to {name}'**
+  String activitySayHandedOver(int count, String name);
+
+  /// No description provided for @activitySayHandedOverYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Handed {count, plural, =1{1 item} other{{count} items}} over to you'**
+  String activitySayHandedOverYou(int count);
+
+  /// No description provided for @activitySayMessageToPot.
+  ///
+  /// In en, this message translates to:
+  /// **'Message to {name}: {preview}'**
+  String activitySayMessageToPot(String name, String preview);
+
+  /// No description provided for @activitySayMessageInGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'In {group}: {preview}'**
+  String activitySayMessageInGroup(String group, String preview);
+
+  /// No description provided for @activitySayMessageToUser.
+  ///
+  /// In en, this message translates to:
+  /// **'To you: {preview}'**
+  String activitySayMessageToUser(String preview);
+
+  /// No description provided for @activitySayReplyNotPosted.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply not posted: it is no longer a member of that group'**
+  String get activitySayReplyNotPosted;
+
+  /// No description provided for @activitySayWorkOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened “{title}” with {model}'**
+  String activitySayWorkOpened(String title, String model);
+
+  /// No description provided for @activitySayWorkInstruction.
+  ///
+  /// In en, this message translates to:
+  /// **'To “{title}”: {preview}'**
+  String activitySayWorkInstruction(String title, String preview);
+
+  /// No description provided for @activitySayEffectAsks.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks before {op} toward {target} ({kind})'**
+  String activitySayEffectAsks(String op, String target, String kind);
+
+  /// No description provided for @activitySayEffectInSession.
+  ///
+  /// In en, this message translates to:
+  /// **'{text}, in its work session {session}'**
+  String activitySayEffectInSession(String text, String session);
+
+  /// No description provided for @activitySayEffectBecause.
+  ///
+  /// In en, this message translates to:
+  /// **'{text}. Its reason: {reason}'**
+  String activitySayEffectBecause(String text, String reason);
+
+  /// No description provided for @activitySayEffectAllowedOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'You allowed {op} toward {target} once'**
+  String activitySayEffectAllowedOnce(String op, String target);
+
+  /// No description provided for @activitySayEffectAllowedFor.
+  ///
+  /// In en, this message translates to:
+  /// **'You allowed {op} toward {target} for {minutes, plural, =1{1 minute} other{{minutes} minutes}}'**
+  String activitySayEffectAllowedFor(String op, String target, int minutes);
+
+  /// No description provided for @activitySayEffectDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'You denied {op} toward {target}'**
+  String activitySayEffectDenied(String op, String target);
+
+  /// No description provided for @activitySayAllowedByGrant.
+  ///
+  /// In en, this message translates to:
+  /// **'{op} toward {target}: allowed by a time-limited grant'**
+  String activitySayAllowedByGrant(String op, String target);
+
+  /// No description provided for @activitySayAllowedByApproval.
+  ///
+  /// In en, this message translates to:
+  /// **'{op} toward {target}: allowed by your approval'**
+  String activitySayAllowedByApproval(String op, String target);
+
+  /// No description provided for @activitySayTrustReset.
+  ///
+  /// In en, this message translates to:
+  /// **'You reset trust: a fresh context, the conversation is not remembered'**
+  String get activitySayTrustReset;
+
+  /// No description provided for @activitySayOutside.
+  ///
+  /// In en, this message translates to:
+  /// **'Read outside content: {why}'**
+  String activitySayOutside(String why);
+
+  /// No description provided for @activitySayWakeUser.
+  ///
+  /// In en, this message translates to:
+  /// **'a message of yours'**
+  String get activitySayWakeUser;
+
+  /// No description provided for @activitySayWakeGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'a group message'**
+  String get activitySayWakeGroup;
+
+  /// No description provided for @activitySayWakeDm.
+  ///
+  /// In en, this message translates to:
+  /// **'a message from a pot'**
+  String get activitySayWakeDm;
+
+  /// No description provided for @activitySayWakeApproval.
+  ///
+  /// In en, this message translates to:
+  /// **'an approval’s answer'**
+  String get activitySayWakeApproval;
+
+  /// No description provided for @activitySayWakeHandover.
+  ///
+  /// In en, this message translates to:
+  /// **'a handover'**
+  String get activitySayWakeHandover;
+
+  /// No description provided for @activitySayWakeReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'a reminder'**
+  String get activitySayWakeReminder;
+
+  /// No description provided for @activitySayWakeReview.
+  ///
+  /// In en, this message translates to:
+  /// **'a review'**
+  String get activitySayWakeReview;
+
+  /// No description provided for @activitySayWakeBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'a budget answer'**
+  String get activitySayWakeBudget;
+
+  /// No description provided for @activitySayWakeEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'an event'**
+  String get activitySayWakeEvent;
+
+  /// No description provided for @activitySayOutsideWake.
+  ///
+  /// In en, this message translates to:
+  /// **'woken by {source}'**
+  String activitySayOutsideWake(String source);
+
+  /// No description provided for @activitySayOutsideTool.
+  ///
+  /// In en, this message translates to:
+  /// **'used {tool}'**
+  String activitySayOutsideTool(String tool);
+
+  /// No description provided for @activitySayOutsideUnanswered.
+  ///
+  /// In en, this message translates to:
+  /// **'{tool} ran without the permission check’s answer'**
+  String activitySayOutsideUnanswered(String tool);
+
+  /// No description provided for @activitySayOutsideWorkResult.
+  ///
+  /// In en, this message translates to:
+  /// **'the result of the work “{title}”'**
+  String activitySayOutsideWorkResult(String title);
+
+  /// No description provided for @activitySayOutsideConfirmedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'a note you confirmed, written after reading outside content'**
+  String get activitySayOutsideConfirmedNote;
+
+  /// No description provided for @activitySayOutsideNote.
+  ///
+  /// In en, this message translates to:
+  /// **'a note written after reading outside content'**
+  String get activitySayOutsideNote;
+
+  /// No description provided for @activitySayOutsideEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'an observed event'**
+  String get activitySayOutsideEvent;
+
+  /// No description provided for @activitySayOutsideLinkDropped.
+  ///
+  /// In en, this message translates to:
+  /// **'its Node’s link dropped during a run'**
+  String get activitySayOutsideLinkDropped;
+
+  /// No description provided for @activitySayOutsideRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'the Gateway restarted while it may have been running'**
+  String get activitySayOutsideRestart;
+
+  /// No description provided for @activitySayOutsideReconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'it was running while its Node was not connected'**
+  String get activitySayOutsideReconnect;
+
+  /// No description provided for @activitySayInstructionNotRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Instruction to “{title}” was not run: {why}'**
+  String activitySayInstructionNotRun(String title, String why);
+
+  /// No description provided for @activitySayToolRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'{tool} refused: {why}'**
+  String activitySayToolRefused(String tool, String why);
+
+  /// No description provided for @activitySayToolUnansweredWork.
+  ///
+  /// In en, this message translates to:
+  /// **'{tool} ran without the permission check’s answer; the work now counts as having read outside content'**
+  String activitySayToolUnansweredWork(String tool);
+
+  /// No description provided for @activitySayToolUnansweredPot.
+  ///
+  /// In en, this message translates to:
+  /// **'{tool} ran without the permission check’s answer; the pot now counts as having read outside content'**
+  String activitySayToolUnansweredPot(String tool);
+
+  /// No description provided for @activitySayOpenWorkRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening work in {workspace} refused: {why}'**
+  String activitySayOpenWorkRefused(String workspace, String why);
+
+  /// No description provided for @activitySayInstructionRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Instruction to “{title}” refused: {why}'**
+  String activitySayInstructionRefused(String title, String why);
+
+  /// No description provided for @activitySayMessageRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Message refused: {why}'**
+  String activitySayMessageRefused(String why);
+
+  /// No description provided for @activitySayMessageToPotRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Message to {name} refused: {why}'**
+  String activitySayMessageToPotRefused(String name, String why);
+
+  /// No description provided for @activitySayPotNotWoken.
+  ///
+  /// In en, this message translates to:
+  /// **'Did not wake {name}: {why}'**
+  String activitySayPotNotWoken(String name, String why);
+
+  /// No description provided for @activitySayMentionNotDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'Mention of {name} not delivered: {why}'**
+  String activitySayMentionNotDelivered(String name, String why);
+
+  /// No description provided for @activitySayMessageNotDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'Message to {name} not delivered: {why}'**
+  String activitySayMessageNotDelivered(String name, String why);
+
+  /// No description provided for @activitySayHandoverRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Handover refused: {why}'**
+  String activitySayHandoverRefused(String why);
+
+  /// No description provided for @activitySayTakeWorkRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not take over work in {workspace}: {why}'**
+  String activitySayTakeWorkRefused(String workspace, String why);
+
+  /// No description provided for @activitySayActionRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not {what}: {why}'**
+  String activitySayActionRefused(String what, String why);
+
+  /// No description provided for @activitySayToolUseRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not use {tool}: {why}'**
+  String activitySayToolUseRefused(String tool, String why);
+
+  /// No description provided for @activitySayEventReadRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read an observed event: {why}'**
+  String activitySayEventReadRefused(String why);
+
+  /// No description provided for @activitySayEventNoteRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not note an observation: {why}'**
+  String activitySayEventNoteRefused(String why);
+
+  /// No description provided for @activitySayBudgetRequestRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget request refused: {why}'**
+  String activitySayBudgetRequestRefused(String why);
+
+  /// No description provided for @activitySayWhatReviewInterval.
+  ///
+  /// In en, this message translates to:
+  /// **'set its review interval'**
+  String get activitySayWhatReviewInterval;
+
+  /// No description provided for @activitySayWhatReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'set a reminder'**
+  String get activitySayWhatReminder;
+
+  /// No description provided for @activitySayWhatThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'set its thinking level'**
+  String get activitySayWhatThinking;
+
+  /// No description provided for @activitySayWhatNote.
+  ///
+  /// In en, this message translates to:
+  /// **'write a note'**
+  String get activitySayWhatNote;
+
+  /// No description provided for @activitySayWhatSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'propose a schedule'**
+  String get activitySayWhatSchedule;
+
+  /// No description provided for @activitySayWhatScheduleChange.
+  ///
+  /// In en, this message translates to:
+  /// **'propose a schedule change'**
+  String get activitySayWhatScheduleChange;
+
+  /// No description provided for @activitySayWhatEventCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'propose a new calendar event'**
+  String get activitySayWhatEventCreate;
+
+  /// No description provided for @activitySayWhatEventUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'propose a calendar change'**
+  String get activitySayWhatEventUpdate;
+
+  /// No description provided for @activitySayWhatEventDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'propose a calendar deletion'**
+  String get activitySayWhatEventDelete;
+
+  /// No description provided for @activitySayWhySenderPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'the sender is paused'**
+  String get activitySayWhySenderPaused;
+
+  /// No description provided for @activitySayWhySenderArchived.
+  ///
+  /// In en, this message translates to:
+  /// **'the sender is archived'**
+  String get activitySayWhySenderArchived;
+
+  /// No description provided for @activitySayWhyReceiverArchived.
+  ///
+  /// In en, this message translates to:
+  /// **'the receiver is archived'**
+  String get activitySayWhyReceiverArchived;
+
+  /// No description provided for @activitySayWhySenderRules.
+  ///
+  /// In en, this message translates to:
+  /// **'the sender’s message rules do not allow it'**
+  String get activitySayWhySenderRules;
+
+  /// No description provided for @activitySayWhyReceiverRules.
+  ///
+  /// In en, this message translates to:
+  /// **'the receiver’s message rules do not allow it'**
+  String get activitySayWhyReceiverRules;
+
+  /// No description provided for @activitySayWhyReceiverLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'the receiver is no longer in the group'**
+  String get activitySayWhyReceiverLeft;
+
+  /// No description provided for @activitySayWhyClaimed.
+  ///
+  /// In en, this message translates to:
+  /// **'it was claimed already'**
+  String get activitySayWhyClaimed;
+
+  /// No description provided for @activitySayWhyRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'it was refused already'**
+  String get activitySayWhyRefused;
+
+  /// No description provided for @activitySayWhyNoRevision.
+  ///
+  /// In en, this message translates to:
+  /// **'it carries no revision of the pot'**
+  String get activitySayWhyNoRevision;
+
+  /// No description provided for @activitySayWhyNoSender.
+  ///
+  /// In en, this message translates to:
+  /// **'it carries no record of the pot that sent it'**
+  String get activitySayWhyNoSender;
+
+  /// No description provided for @activitySayWhyWorkMoved.
+  ///
+  /// In en, this message translates to:
+  /// **'the work is no longer that pot’s'**
+  String get activitySayWhyWorkMoved;
+
+  /// No description provided for @activitySayWhyPotGone.
+  ///
+  /// In en, this message translates to:
+  /// **'the pot is gone'**
+  String get activitySayWhyPotGone;
+
+  /// No description provided for @activitySayWhySettingsChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'the pot’s settings changed after it was admitted'**
+  String get activitySayWhySettingsChanged;
+
+  /// No description provided for @activitySayWhyModelNotDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'its model is no longer one the pot starts directly'**
+  String get activitySayWhyModelNotDirect;
+
   /// No description provided for @potProfileArchived.
   ///
   /// In en, this message translates to:

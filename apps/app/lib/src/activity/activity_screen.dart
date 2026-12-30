@@ -24,6 +24,7 @@ import '../work/work_side.dart';
 import '../cache/snapshot_reads.dart';
 import 'activity_data.dart';
 import 'activity_kinds.dart';
+import 'activity_words.dart';
 
 /// Opens what an activity row points at.
 void openActivity(BuildContext context, ActivityOpen open) => switch (open) {
@@ -420,7 +421,9 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             ? l10n.savedStateWaiting
             : activityProvenance(l10n, entry);
         final timeLabel = DateFormat.Hm(locale).format(time);
-        final quote = entry.summary.isEmpty ? null : entry.summary;
+        final quote = entry.summary.isEmpty
+            ? null
+            : activitySummary(context, entry);
         rows.add(
           PircListRow(
             'activity:${entry.id}',

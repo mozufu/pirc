@@ -5416,6 +5416,609 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityKindStatus => 'Status';
 
   @override
+  String activitySayCreated(String name) {
+    return '$name was created';
+  }
+
+  @override
+  String activitySayUpdated(String sections) {
+    return 'You changed: $sections';
+  }
+
+  @override
+  String activitySayPaused(String name) {
+    return 'You paused $name';
+  }
+
+  @override
+  String activitySayResumed(String name) {
+    return 'You resumed $name';
+  }
+
+  @override
+  String activitySayRestored(String name) {
+    return 'You restored $name; it stays paused until resumed';
+  }
+
+  @override
+  String activitySayArchived(String name) {
+    return 'You archived $name';
+  }
+
+  @override
+  String activitySayDeleted(String name) {
+    return 'You deleted $name';
+  }
+
+  @override
+  String get activitySaySectionProfile => 'Look and personality';
+
+  @override
+  String get activitySaySectionWork => 'Job';
+
+  @override
+  String get activitySaySectionPermissions => 'What it may do';
+
+  @override
+  String get activitySaySectionModels => 'Models';
+
+  @override
+  String get activitySaySectionAutonomy => 'Reviews';
+
+  @override
+  String get activitySaySectionTrust => 'Trust level';
+
+  @override
+  String activitySayModelRequested(String model, String title) {
+    return 'Asks to use $model for “$title”';
+  }
+
+  @override
+  String activitySayModelAllowed(String model, String title) {
+    return 'You allowed $model once for “$title”';
+  }
+
+  @override
+  String activitySayModelDenied(String model, String title) {
+    return 'You denied $model for “$title”';
+  }
+
+  @override
+  String activitySayDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days',
+      one: '1 day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours',
+      one: '1 hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes',
+      one: '1 minute',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activitySayWithReason(String text, String reason) {
+    return '$text: $reason';
+  }
+
+  @override
+  String activitySayReviewsEvery(String name, String interval) {
+    return '$name set its reviews to every $interval';
+  }
+
+  @override
+  String activitySayReviewsOff(String name) {
+    return '$name turned its reviews off';
+  }
+
+  @override
+  String activitySayThinkingSet(String name, String level) {
+    return '$name set its thinking level to $level';
+  }
+
+  @override
+  String activitySayReminderSet(String name, String time, String note) {
+    return '$name set a reminder for $time: $note';
+  }
+
+  @override
+  String activitySayReminderMissed(String note) {
+    return 'Missed a reminder more than a day late: $note';
+  }
+
+  @override
+  String activitySayModelFallback(String name, String from, String to) {
+    return '$name moved from $from to $to';
+  }
+
+  @override
+  String get activitySayReviewStarted => 'Started a review';
+
+  @override
+  String get activitySayBudgetPotMoney =>
+      'Its money budget for this month is used up';
+
+  @override
+  String get activitySayBudgetPotTokens =>
+      'Its token budget for today is used up';
+
+  @override
+  String get activitySayBudgetOwnerMoney =>
+      'The account’s money budget for this month is used up';
+
+  @override
+  String get activitySayBudgetOwnerTokens =>
+      'The account’s token budget for today is used up';
+
+  @override
+  String activitySayBudgetAskedMoney(String amount) {
+    return 'Asked you for $amount more this month';
+  }
+
+  @override
+  String activitySayBudgetAskedTokens(String count) {
+    return 'Asked you for $count more tokens today';
+  }
+
+  @override
+  String get activitySayBudgetDenied => 'You denied the budget request';
+
+  @override
+  String activitySayBudgetGrantedMoney(String amount) {
+    return 'You approved $amount more this month';
+  }
+
+  @override
+  String activitySayBudgetGrantedTokens(String count) {
+    return 'You approved $count more tokens today';
+  }
+
+  @override
+  String get activitySayBudgetGrantedNothing => 'You approved no increase';
+
+  @override
+  String activitySayRootSuspended(String why) {
+    return 'Paused a message chain: $why';
+  }
+
+  @override
+  String get activitySayRootCeiling => 'it stayed over the rate limits';
+
+  @override
+  String activitySayRootWakes(int count, int limit) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count wakes',
+      one: '1 wake',
+    );
+    return '$_temp0 without progress (limit $limit)';
+  }
+
+  @override
+  String activitySayRootMessages(int count, int limit) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count messages',
+      one: '1 message',
+    );
+    return '$_temp0 without progress (limit $limit)';
+  }
+
+  @override
+  String activitySayRootRepeat(int count, String action, String target) {
+    return 'the same step repeated $count times without progress: $action $target';
+  }
+
+  @override
+  String activitySayRootPair(String pots, int wakes, int messages) {
+    return '$pots exchanged $wakes wakes and $messages messages without progress';
+  }
+
+  @override
+  String get activitySayRootResumed => 'You resumed a paused message chain';
+
+  @override
+  String activitySayRootStopped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count queued wakes',
+      one: '1 queued wake',
+    );
+    return 'You stopped a message chain; $_temp0 will not run';
+  }
+
+  @override
+  String activitySayToldUser(String preview) {
+    return 'Told you: $preview';
+  }
+
+  @override
+  String activitySayHandoverProposed(int count, String name) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return 'Proposed handing $_temp0 to $name';
+  }
+
+  @override
+  String activitySayHandoverProposedYou(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return 'Proposed handing $_temp0 to you';
+  }
+
+  @override
+  String activitySayHandedOver(int count, String name) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return 'Handed $_temp0 over to $name';
+  }
+
+  @override
+  String activitySayHandedOverYou(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return 'Handed $_temp0 over to you';
+  }
+
+  @override
+  String activitySayMessageToPot(String name, String preview) {
+    return 'Message to $name: $preview';
+  }
+
+  @override
+  String activitySayMessageInGroup(String group, String preview) {
+    return 'In $group: $preview';
+  }
+
+  @override
+  String activitySayMessageToUser(String preview) {
+    return 'To you: $preview';
+  }
+
+  @override
+  String get activitySayReplyNotPosted =>
+      'Reply not posted: it is no longer a member of that group';
+
+  @override
+  String activitySayWorkOpened(String title, String model) {
+    return 'Opened “$title” with $model';
+  }
+
+  @override
+  String activitySayWorkInstruction(String title, String preview) {
+    return 'To “$title”: $preview';
+  }
+
+  @override
+  String activitySayEffectAsks(String op, String target, String kind) {
+    return 'Asks before $op toward $target ($kind)';
+  }
+
+  @override
+  String activitySayEffectInSession(String text, String session) {
+    return '$text, in its work session $session';
+  }
+
+  @override
+  String activitySayEffectBecause(String text, String reason) {
+    return '$text. Its reason: $reason';
+  }
+
+  @override
+  String activitySayEffectAllowedOnce(String op, String target) {
+    return 'You allowed $op toward $target once';
+  }
+
+  @override
+  String activitySayEffectAllowedFor(String op, String target, int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: '$minutes minutes',
+      one: '1 minute',
+    );
+    return 'You allowed $op toward $target for $_temp0';
+  }
+
+  @override
+  String activitySayEffectDenied(String op, String target) {
+    return 'You denied $op toward $target';
+  }
+
+  @override
+  String activitySayAllowedByGrant(String op, String target) {
+    return '$op toward $target: allowed by a time-limited grant';
+  }
+
+  @override
+  String activitySayAllowedByApproval(String op, String target) {
+    return '$op toward $target: allowed by your approval';
+  }
+
+  @override
+  String get activitySayTrustReset =>
+      'You reset trust: a fresh context, the conversation is not remembered';
+
+  @override
+  String activitySayOutside(String why) {
+    return 'Read outside content: $why';
+  }
+
+  @override
+  String get activitySayWakeUser => 'a message of yours';
+
+  @override
+  String get activitySayWakeGroup => 'a group message';
+
+  @override
+  String get activitySayWakeDm => 'a message from a pot';
+
+  @override
+  String get activitySayWakeApproval => 'an approval’s answer';
+
+  @override
+  String get activitySayWakeHandover => 'a handover';
+
+  @override
+  String get activitySayWakeReminder => 'a reminder';
+
+  @override
+  String get activitySayWakeReview => 'a review';
+
+  @override
+  String get activitySayWakeBudget => 'a budget answer';
+
+  @override
+  String get activitySayWakeEvent => 'an event';
+
+  @override
+  String activitySayOutsideWake(String source) {
+    return 'woken by $source';
+  }
+
+  @override
+  String activitySayOutsideTool(String tool) {
+    return 'used $tool';
+  }
+
+  @override
+  String activitySayOutsideUnanswered(String tool) {
+    return '$tool ran without the permission check’s answer';
+  }
+
+  @override
+  String activitySayOutsideWorkResult(String title) {
+    return 'the result of the work “$title”';
+  }
+
+  @override
+  String get activitySayOutsideConfirmedNote =>
+      'a note you confirmed, written after reading outside content';
+
+  @override
+  String get activitySayOutsideNote =>
+      'a note written after reading outside content';
+
+  @override
+  String get activitySayOutsideEvent => 'an observed event';
+
+  @override
+  String get activitySayOutsideLinkDropped =>
+      'its Node’s link dropped during a run';
+
+  @override
+  String get activitySayOutsideRestart =>
+      'the Gateway restarted while it may have been running';
+
+  @override
+  String get activitySayOutsideReconnect =>
+      'it was running while its Node was not connected';
+
+  @override
+  String activitySayInstructionNotRun(String title, String why) {
+    return 'Instruction to “$title” was not run: $why';
+  }
+
+  @override
+  String activitySayToolRefused(String tool, String why) {
+    return '$tool refused: $why';
+  }
+
+  @override
+  String activitySayToolUnansweredWork(String tool) {
+    return '$tool ran without the permission check’s answer; the work now counts as having read outside content';
+  }
+
+  @override
+  String activitySayToolUnansweredPot(String tool) {
+    return '$tool ran without the permission check’s answer; the pot now counts as having read outside content';
+  }
+
+  @override
+  String activitySayOpenWorkRefused(String workspace, String why) {
+    return 'Opening work in $workspace refused: $why';
+  }
+
+  @override
+  String activitySayInstructionRefused(String title, String why) {
+    return 'Instruction to “$title” refused: $why';
+  }
+
+  @override
+  String activitySayMessageRefused(String why) {
+    return 'Message refused: $why';
+  }
+
+  @override
+  String activitySayMessageToPotRefused(String name, String why) {
+    return 'Message to $name refused: $why';
+  }
+
+  @override
+  String activitySayPotNotWoken(String name, String why) {
+    return 'Did not wake $name: $why';
+  }
+
+  @override
+  String activitySayMentionNotDelivered(String name, String why) {
+    return 'Mention of $name not delivered: $why';
+  }
+
+  @override
+  String activitySayMessageNotDelivered(String name, String why) {
+    return 'Message to $name not delivered: $why';
+  }
+
+  @override
+  String activitySayHandoverRefused(String why) {
+    return 'Handover refused: $why';
+  }
+
+  @override
+  String activitySayTakeWorkRefused(String workspace, String why) {
+    return 'Could not take over work in $workspace: $why';
+  }
+
+  @override
+  String activitySayActionRefused(String what, String why) {
+    return 'Could not $what: $why';
+  }
+
+  @override
+  String activitySayToolUseRefused(String tool, String why) {
+    return 'Could not use $tool: $why';
+  }
+
+  @override
+  String activitySayEventReadRefused(String why) {
+    return 'Could not read an observed event: $why';
+  }
+
+  @override
+  String activitySayEventNoteRefused(String why) {
+    return 'Could not note an observation: $why';
+  }
+
+  @override
+  String activitySayBudgetRequestRefused(String why) {
+    return 'Budget request refused: $why';
+  }
+
+  @override
+  String get activitySayWhatReviewInterval => 'set its review interval';
+
+  @override
+  String get activitySayWhatReminder => 'set a reminder';
+
+  @override
+  String get activitySayWhatThinking => 'set its thinking level';
+
+  @override
+  String get activitySayWhatNote => 'write a note';
+
+  @override
+  String get activitySayWhatSchedule => 'propose a schedule';
+
+  @override
+  String get activitySayWhatScheduleChange => 'propose a schedule change';
+
+  @override
+  String get activitySayWhatEventCreate => 'propose a new calendar event';
+
+  @override
+  String get activitySayWhatEventUpdate => 'propose a calendar change';
+
+  @override
+  String get activitySayWhatEventDelete => 'propose a calendar deletion';
+
+  @override
+  String get activitySayWhySenderPaused => 'the sender is paused';
+
+  @override
+  String get activitySayWhySenderArchived => 'the sender is archived';
+
+  @override
+  String get activitySayWhyReceiverArchived => 'the receiver is archived';
+
+  @override
+  String get activitySayWhySenderRules =>
+      'the sender’s message rules do not allow it';
+
+  @override
+  String get activitySayWhyReceiverRules =>
+      'the receiver’s message rules do not allow it';
+
+  @override
+  String get activitySayWhyReceiverLeft =>
+      'the receiver is no longer in the group';
+
+  @override
+  String get activitySayWhyClaimed => 'it was claimed already';
+
+  @override
+  String get activitySayWhyRefused => 'it was refused already';
+
+  @override
+  String get activitySayWhyNoRevision => 'it carries no revision of the pot';
+
+  @override
+  String get activitySayWhyNoSender =>
+      'it carries no record of the pot that sent it';
+
+  @override
+  String get activitySayWhyWorkMoved => 'the work is no longer that pot’s';
+
+  @override
+  String get activitySayWhyPotGone => 'the pot is gone';
+
+  @override
+  String get activitySayWhySettingsChanged =>
+      'the pot’s settings changed after it was admitted';
+
+  @override
+  String get activitySayWhyModelNotDirect =>
+      'its model is no longer one the pot starts directly';
+
+  @override
   String get potProfileArchived => 'Archived';
 
   @override

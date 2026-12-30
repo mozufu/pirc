@@ -5157,6 +5157,526 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityKindStatus => '狀態';
 
   @override
+  String activitySayCreated(String name) {
+    return '$name已建立';
+  }
+
+  @override
+  String activitySayUpdated(String sections) {
+    return '你修改了：$sections';
+  }
+
+  @override
+  String activitySayPaused(String name) {
+    return '你暫停了$name';
+  }
+
+  @override
+  String activitySayResumed(String name) {
+    return '你讓$name繼續運作';
+  }
+
+  @override
+  String activitySayRestored(String name) {
+    return '你恢復了$name；按「繼續」之前會維持暫停';
+  }
+
+  @override
+  String activitySayArchived(String name) {
+    return '你封存了$name';
+  }
+
+  @override
+  String activitySayDeleted(String name) {
+    return '你刪除了$name';
+  }
+
+  @override
+  String get activitySaySectionProfile => '外觀與個性';
+
+  @override
+  String get activitySaySectionWork => '工作內容';
+
+  @override
+  String get activitySaySectionPermissions => '能做什麼';
+
+  @override
+  String get activitySaySectionModels => '模型';
+
+  @override
+  String get activitySaySectionAutonomy => '自主回顧';
+
+  @override
+  String get activitySaySectionTrust => '信任等級';
+
+  @override
+  String activitySayModelRequested(String model, String title) {
+    return '要求使用 $model 做「$title」';
+  }
+
+  @override
+  String activitySayModelAllowed(String model, String title) {
+    return '你允許使用一次 $model 做「$title」';
+  }
+
+  @override
+  String activitySayModelDenied(String model, String title) {
+    return '你拒絕使用 $model 做「$title」';
+  }
+
+  @override
+  String activitySayDays(int count) {
+    return '$count 天';
+  }
+
+  @override
+  String activitySayHours(int count) {
+    return '$count 小時';
+  }
+
+  @override
+  String activitySayMinutes(int count) {
+    return '$count 分鐘';
+  }
+
+  @override
+  String activitySayWithReason(String text, String reason) {
+    return '$text：$reason';
+  }
+
+  @override
+  String activitySayReviewsEvery(String name, String interval) {
+    return '$name把自主回顧的間隔設為 $interval';
+  }
+
+  @override
+  String activitySayReviewsOff(String name) {
+    return '$name關閉了自主回顧';
+  }
+
+  @override
+  String activitySayThinkingSet(String name, String level) {
+    return '$name把思考等級設為「$level」';
+  }
+
+  @override
+  String activitySayReminderSet(String name, String time, String note) {
+    return '$name設定了 $time 的提醒：$note';
+  }
+
+  @override
+  String activitySayReminderMissed(String note) {
+    return '提醒晚了超過一天，已錯過：$note';
+  }
+
+  @override
+  String activitySayModelFallback(String name, String from, String to) {
+    return '$name從 $from 改用 $to';
+  }
+
+  @override
+  String get activitySayReviewStarted => '開始自主回顧';
+
+  @override
+  String get activitySayBudgetPotMoney => '它本月的金額預算已用完';
+
+  @override
+  String get activitySayBudgetPotTokens => '它今天的 token 預算已用完';
+
+  @override
+  String get activitySayBudgetOwnerMoney => '帳號本月的金額預算已用完';
+
+  @override
+  String get activitySayBudgetOwnerTokens => '帳號今天的 token 預算已用完';
+
+  @override
+  String activitySayBudgetAskedMoney(String amount) {
+    return '向你申請本月再增加 $amount';
+  }
+
+  @override
+  String activitySayBudgetAskedTokens(String count) {
+    return '向你申請今天再增加 $count token';
+  }
+
+  @override
+  String get activitySayBudgetDenied => '你拒絕了預算申請';
+
+  @override
+  String activitySayBudgetGrantedMoney(String amount) {
+    return '你核准本月再增加 $amount';
+  }
+
+  @override
+  String activitySayBudgetGrantedTokens(String count) {
+    return '你核准今天再增加 $count token';
+  }
+
+  @override
+  String get activitySayBudgetGrantedNothing => '你沒有核准增加';
+
+  @override
+  String activitySayRootSuspended(String why) {
+    return '暫停了一串訊息：$why';
+  }
+
+  @override
+  String get activitySayRootCeiling => '超過頻率上限太久';
+
+  @override
+  String activitySayRootWakes(int count, int limit) {
+    return '沒有進展就喚醒了 $count 次（上限 $limit）';
+  }
+
+  @override
+  String activitySayRootMessages(int count, int limit) {
+    return '沒有進展就傳了 $count 則訊息（上限 $limit）';
+  }
+
+  @override
+  String activitySayRootRepeat(int count, String action, String target) {
+    return '同一個步驟重複 $count 次仍沒有進展：$action $target';
+  }
+
+  @override
+  String activitySayRootPair(String pots, int wakes, int messages) {
+    return '$pots 之間喚醒 $wakes 次、傳了 $messages 則訊息，仍沒有進展';
+  }
+
+  @override
+  String get activitySayRootResumed => '你讓暫停的訊息串繼續';
+
+  @override
+  String activitySayRootStopped(int count) {
+    return '你停止了一串訊息；等待中的 $count 次喚醒不會執行';
+  }
+
+  @override
+  String activitySayToldUser(String preview) {
+    return '告訴你：$preview';
+  }
+
+  @override
+  String activitySayHandoverProposed(int count, String name) {
+    return '提議把 $count 個項目交接給$name';
+  }
+
+  @override
+  String activitySayHandoverProposedYou(int count) {
+    return '提議把 $count 個項目交接給你';
+  }
+
+  @override
+  String activitySayHandedOver(int count, String name) {
+    return '把 $count 個項目交接給了$name';
+  }
+
+  @override
+  String activitySayHandedOverYou(int count) {
+    return '把 $count 個項目交接給了你';
+  }
+
+  @override
+  String activitySayMessageToPot(String name, String preview) {
+    return '給$name：$preview';
+  }
+
+  @override
+  String activitySayMessageInGroup(String group, String preview) {
+    return '在「$group」：$preview';
+  }
+
+  @override
+  String activitySayMessageToUser(String preview) {
+    return '給你：$preview';
+  }
+
+  @override
+  String get activitySayReplyNotPosted => '回覆沒有貼出：它已經不在那個群組裡';
+
+  @override
+  String activitySayWorkOpened(String title, String model) {
+    return '用 $model 開了工作「$title」';
+  }
+
+  @override
+  String activitySayWorkInstruction(String title, String preview) {
+    return '給「$title」：$preview';
+  }
+
+  @override
+  String activitySayEffectAsks(String op, String target, String kind) {
+    return '想對 $target 執行 $op（$kind），先問你';
+  }
+
+  @override
+  String activitySayEffectInSession(String text, String session) {
+    return '$text，在它的工作對話 $session 裡';
+  }
+
+  @override
+  String activitySayEffectBecause(String text, String reason) {
+    return '$text。它的理由：$reason';
+  }
+
+  @override
+  String activitySayEffectAllowedOnce(String op, String target) {
+    return '你允許對 $target 執行一次 $op';
+  }
+
+  @override
+  String activitySayEffectAllowedFor(String op, String target, int minutes) {
+    return '你允許在 $minutes 分鐘內對 $target 執行 $op';
+  }
+
+  @override
+  String activitySayEffectDenied(String op, String target) {
+    return '你拒絕對 $target 執行 $op';
+  }
+
+  @override
+  String activitySayAllowedByGrant(String op, String target) {
+    return '對 $target 執行 $op：依限時許可放行';
+  }
+
+  @override
+  String activitySayAllowedByApproval(String op, String target) {
+    return '對 $target 執行 $op：依你的核准放行';
+  }
+
+  @override
+  String get activitySayTrustReset => '你重設了信任：從空白的內容開始，不記得先前的對話';
+
+  @override
+  String activitySayOutside(String why) {
+    return '讀了外部內容：$why';
+  }
+
+  @override
+  String get activitySayWakeUser => '你的訊息';
+
+  @override
+  String get activitySayWakeGroup => '群組訊息';
+
+  @override
+  String get activitySayWakeDm => 'pot 傳來的訊息';
+
+  @override
+  String get activitySayWakeApproval => '核准的回覆';
+
+  @override
+  String get activitySayWakeHandover => '交接';
+
+  @override
+  String get activitySayWakeReminder => '提醒';
+
+  @override
+  String get activitySayWakeReview => '自主回顧';
+
+  @override
+  String get activitySayWakeBudget => '預算申請的回覆';
+
+  @override
+  String get activitySayWakeEvent => '事件';
+
+  @override
+  String activitySayOutsideWake(String source) {
+    return '喚醒它的是$source';
+  }
+
+  @override
+  String activitySayOutsideTool(String tool) {
+    return '使用了 $tool';
+  }
+
+  @override
+  String activitySayOutsideUnanswered(String tool) {
+    return '$tool 沒有等到權限檢查的回覆就執行了';
+  }
+
+  @override
+  String activitySayOutsideWorkResult(String title) {
+    return '工作「$title」的結果';
+  }
+
+  @override
+  String get activitySayOutsideConfirmedNote => '一則經你確認、在讀過外部內容時寫下的筆記';
+
+  @override
+  String get activitySayOutsideNote => '一則在讀過外部內容時寫下的筆記';
+
+  @override
+  String get activitySayOutsideEvent => '觀察到的事件';
+
+  @override
+  String get activitySayOutsideLinkDropped => '執行中與它的 Node 斷線';
+
+  @override
+  String get activitySayOutsideRestart => 'Gateway 重新啟動時，它可能正在執行';
+
+  @override
+  String get activitySayOutsideReconnect => 'Node 沒有連線時，它正在執行';
+
+  @override
+  String activitySayInstructionNotRun(String title, String why) {
+    return '給「$title」的指示沒有執行：$why';
+  }
+
+  @override
+  String activitySayToolRefused(String tool, String why) {
+    return '$tool 被拒絕：$why';
+  }
+
+  @override
+  String activitySayToolUnansweredWork(String tool) {
+    return '$tool 沒有等到權限檢查的回覆就執行了；這項工作現在視為讀過外部內容';
+  }
+
+  @override
+  String activitySayToolUnansweredPot(String tool) {
+    return '$tool 沒有等到權限檢查的回覆就執行了；這個 pot 現在視為讀過外部內容';
+  }
+
+  @override
+  String activitySayOpenWorkRefused(String workspace, String why) {
+    return '在 $workspace 開工作被拒絕：$why';
+  }
+
+  @override
+  String activitySayInstructionRefused(String title, String why) {
+    return '給「$title」的指示被拒絕：$why';
+  }
+
+  @override
+  String activitySayMessageRefused(String why) {
+    return '訊息被拒絕：$why';
+  }
+
+  @override
+  String activitySayMessageToPotRefused(String name, String why) {
+    return '給$name的訊息被拒絕：$why';
+  }
+
+  @override
+  String activitySayPotNotWoken(String name, String why) {
+    return '沒有喚醒$name：$why';
+  }
+
+  @override
+  String activitySayMentionNotDelivered(String name, String why) {
+    return '對$name的提及沒有送達：$why';
+  }
+
+  @override
+  String activitySayMessageNotDelivered(String name, String why) {
+    return '給$name的訊息沒有送達：$why';
+  }
+
+  @override
+  String activitySayHandoverRefused(String why) {
+    return '交接被拒絕：$why';
+  }
+
+  @override
+  String activitySayTakeWorkRefused(String workspace, String why) {
+    return '無法接手 $workspace 的工作：$why';
+  }
+
+  @override
+  String activitySayActionRefused(String what, String why) {
+    return '無法$what：$why';
+  }
+
+  @override
+  String activitySayToolUseRefused(String tool, String why) {
+    return '無法使用 $tool：$why';
+  }
+
+  @override
+  String activitySayEventReadRefused(String why) {
+    return '無法讀取觀察到的事件：$why';
+  }
+
+  @override
+  String activitySayEventNoteRefused(String why) {
+    return '無法記下觀察：$why';
+  }
+
+  @override
+  String activitySayBudgetRequestRefused(String why) {
+    return '預算申請被拒絕：$why';
+  }
+
+  @override
+  String get activitySayWhatReviewInterval => '設定回顧間隔';
+
+  @override
+  String get activitySayWhatReminder => '設定提醒';
+
+  @override
+  String get activitySayWhatThinking => '設定思考等級';
+
+  @override
+  String get activitySayWhatNote => '寫筆記';
+
+  @override
+  String get activitySayWhatSchedule => '提議排程';
+
+  @override
+  String get activitySayWhatScheduleChange => '提議修改排程';
+
+  @override
+  String get activitySayWhatEventCreate => '提議新增行事曆活動';
+
+  @override
+  String get activitySayWhatEventUpdate => '提議修改行事曆活動';
+
+  @override
+  String get activitySayWhatEventDelete => '提議刪除行事曆活動';
+
+  @override
+  String get activitySayWhySenderPaused => '傳送方已暫停';
+
+  @override
+  String get activitySayWhySenderArchived => '傳送方已封存';
+
+  @override
+  String get activitySayWhyReceiverArchived => '接收方已封存';
+
+  @override
+  String get activitySayWhySenderRules => '傳送方的訊息規則不允許';
+
+  @override
+  String get activitySayWhyReceiverRules => '接收方的訊息規則不允許';
+
+  @override
+  String get activitySayWhyReceiverLeft => '接收方已經不在群組裡';
+
+  @override
+  String get activitySayWhyClaimed => '這則指示已經領取過';
+
+  @override
+  String get activitySayWhyRefused => '這則指示已經被拒絕過';
+
+  @override
+  String get activitySayWhyNoRevision => '指示沒有附上 pot 的版本';
+
+  @override
+  String get activitySayWhyNoSender => '指示沒有記錄是哪個 pot 傳的';
+
+  @override
+  String get activitySayWhyWorkMoved => '這項工作已經不屬於那個 pot';
+
+  @override
+  String get activitySayWhyPotGone => '那個 pot 已經不存在';
+
+  @override
+  String get activitySayWhySettingsChanged => '指示受理後，pot 的設定改過了';
+
+  @override
+  String get activitySayWhyModelNotDirect => '它的模型已經不在 pot 可以直接啟動的範圍';
+
+  @override
   String get potProfileArchived => '已封存';
 
   @override

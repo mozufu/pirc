@@ -65,6 +65,25 @@ class ActivityRefs {
   final String? effectApproval;
 }
 
+/// What a row says as a key and its values, for the app's own language.
+@immutable
+class ActivityText {
+  const ActivityText({required this.key, this.args = const {}});
+
+  static ActivityText? fromJson(Object? json) {
+    final key = text(field(json, 'key'));
+    if (key == null) return null;
+    final args = field(json, 'args');
+    return ActivityText(
+      key: key,
+      args: args is Map ? args.cast<String, Object?>() : const {},
+    );
+  }
+
+  final String key;
+  final Map<String, Object?> args;
+}
+
 /// One thing a pot did (`GET /api/activity`).
 @immutable
 class ActivityEntry {
@@ -78,6 +97,7 @@ class ActivityEntry {
     this.at = 0,
     this.counterpart,
     this.summary = '',
+    this.words,
     this.refs = const ActivityRefs(),
     this.causalRoot,
     this.origin,
@@ -96,6 +116,7 @@ class ActivityEntry {
         ? ActivityCounterpart.fromJson(field(json, 'counterpart'))
         : null,
     summary: str(field(json, 'summary')) ?? '',
+    words: ActivityText.fromJson(field(json, 'text')),
     refs: ActivityRefs.fromJson(field(json, 'refs')),
     causalRoot: text(field(json, 'causalRoot')),
     origin: str(field(json, 'origin')),
@@ -122,7 +143,12 @@ class ActivityEntry {
   /// Epoch milliseconds.
   final int at;
   final ActivityCounterpart? counterpart;
+
+  /// The English sentence.
   final String summary;
+
+  /// Null from an older Gateway and for rows stored before it sent one.
+  final ActivityText? words;
   final ActivityRefs refs;
   final String? causalRoot;
 
