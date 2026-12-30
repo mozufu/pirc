@@ -218,7 +218,8 @@ class _Wrapper {
 const _sharedWrappers = <_Wrapper>[
   _Wrapper(
     path: 'packages/pirc_ui/lib/src/components/pirc_hold_chooser.dart',
-    calls: {'OverlayPortal': 1},
+    // `Overlay.of` only measures where the button stands.
+    calls: {'OverlayPortal': 1, 'Overlay': 1},
     component: 'PircHoldChooser',
     legend: ['docs/design/components.md'],
     gallery: ['packages/pirc_ui/test/support/hold_chooser_gallery.dart'],
