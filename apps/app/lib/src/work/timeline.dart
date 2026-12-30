@@ -10,6 +10,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
+import '../agent_words.dart';
 import '../known_text.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
@@ -1149,7 +1150,10 @@ class AssistantMessage extends StatelessWidget {
                       null => l10n.turnFailed,
                       final error when isInterruptedReply(error) =>
                         l10n.turnInterrupted,
-                      final error => claudeCodeText(context, error),
+                      final error => agentNotice(
+                        l10n,
+                        claudeCodeText(context, error),
+                      ),
                     }
                   : l10n.turnStopped,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1356,7 +1360,10 @@ class SystemEvent extends StatelessWidget {
     final label = message.label;
     var content = message.content.trim();
     if (message.systemKind == 'notice') {
-      content = claudeCodeText(context, content);
+      content = agentNotice(
+        AppLocalizations.of(context),
+        claudeCodeText(context, content),
+      );
     }
     if (message.claudeUsage case final usage?) {
       return _ClaudeCodeUsageLine(usage: usage);

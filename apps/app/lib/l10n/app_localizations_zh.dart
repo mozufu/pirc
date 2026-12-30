@@ -1362,6 +1362,242 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cardScheduleDeletes => '排程和它的執行紀錄會刪除；各次執行的工作階段會保留。';
 
   @override
+  String get agentProjectUntrusted =>
+      '這個工作區的 .pirc/config.json 設定了 hooks、env、allowedPaths 或 defaultModel；因為工作區尚未受信任（或信任之後內容改過），這些設定沒有套用。請到工作區設定檢視並信任。';
+
+  @override
+  String agentIgnoredModel(String model) {
+    return '未套用的 defaultModel 是 $model。';
+  }
+
+  @override
+  String get agentAutoModeRetired =>
+      'features.autoMode.enabled 已停用：請改把 features.autoMode.mode 設為 \"read-only\"、\"auto\" 或 \"full-access\"。在那之前，enabled: false 代表 full-access（不做核准檢查），enabled: true 代表 auto。';
+
+  @override
+  String agentNotFeature(String name) {
+    return 'features.$name 不是一項功能，已忽略。';
+  }
+
+  @override
+  String agentNotSetting(String name) {
+    return 'features.autoMode.$name 不是一個設定項目，已忽略。';
+  }
+
+  @override
+  String agentSettingInvalid(String name, String used) {
+    return 'features.autoMode.$name 的值不正確；$used。';
+  }
+
+  @override
+  String get agentUsesReadOnly => '改用 read-only';
+
+  @override
+  String get agentUsesFalse => '改用 false';
+
+  @override
+  String get agentUsesDefault => '改用預設值';
+
+  @override
+  String get agentUsesText => '不是文字的項目已忽略';
+
+  @override
+  String get agentAutoModeObject =>
+      'features.autoMode 必須是物件；改正之前，核准模式是 read-only。';
+
+  @override
+  String agentFeatureBool(String name) {
+    return 'features.$name.enabled 必須是 true 或 false；改正之前 $name 保持關閉。';
+  }
+
+  @override
+  String agentFeatureObject(String name) {
+    return 'features.$name 必須是物件；改正之前 $name 保持關閉。';
+  }
+
+  @override
+  String agentMemoryConfig(String summary, String fields) {
+    return '工作區記憶設定：$summary$fields。請修正 Node 的 config.json 裡的 features.workspaceMemory，然後重新啟動 agent。';
+  }
+
+  @override
+  String get agentMemoryUnknown => '不認得的欄位已忽略，正確的設定仍然有效。';
+
+  @override
+  String get agentMemoryInvalid => '不正確的欄位改用預設值或直接停用，正確的設定仍然有效。';
+
+  @override
+  String agentField(String field, String problem) {
+    return '$field：$problem';
+  }
+
+  @override
+  String get agentFieldUnknown => '不認得的欄位（已忽略）';
+
+  @override
+  String get agentFieldOption => '需要支援的選項';
+
+  @override
+  String agentFieldType(String type) {
+    return '類型應為 $type';
+  }
+
+  @override
+  String agentFieldAtLeast(String value) {
+    return '至少要是 $value';
+  }
+
+  @override
+  String agentFieldOver(String value) {
+    return '必須大於 $value';
+  }
+
+  @override
+  String agentHookPattern(String matcher, String command) {
+    return 'Hook 的比對式 \"$matcher\" 不是有效的樣式；改正之前這個 hook 會在每個工具執行：$command';
+  }
+
+  @override
+  String agentHookRetired(String matcher) {
+    return 'Hook 的比對式 \"$matcher\" 指的是已停用的 code 工具，現在套用到 ptc。請改成比對 \"ptc\"。';
+  }
+
+  @override
+  String agentHookTimeout(String name, String command) {
+    return 'Hook $name 逾時：$command';
+  }
+
+  @override
+  String agentHookExited(String name, String code, String detail) {
+    return 'Hook $name 結束代碼 $code：$detail';
+  }
+
+  @override
+  String agentHookStart(String name, String detail) {
+    return 'Hook $name 無法啟動：$detail';
+  }
+
+  @override
+  String get agentHandoffRefresh => '交接已完成，但有一個面板沒有更新成功';
+
+  @override
+  String get agentWarmUpFailed => '壓縮成功，但快取預熱失敗；下一輪照常進行。';
+
+  @override
+  String agentToolsIgnored(String names) {
+    return '工具清單：已忽略 $names；只要有任何能力就會附帶 ptc 和 ptc_docs';
+  }
+
+  @override
+  String agentToolsUnknown(String names) {
+    return '工具清單：不認得或無法使用的能力 $names 不會給任何權限';
+  }
+
+  @override
+  String agentRunStart(String detail) {
+    return '無法開始執行：$detail';
+  }
+
+  @override
+  String agentCrashed(String detail) {
+    return 'agent 迴圈異常中止：$detail';
+  }
+
+  @override
+  String agentBackgroundResult(String detail) {
+    return '有一項背景結果無法記錄：$detail';
+  }
+
+  @override
+  String agentInstructionNotRun(String reason) {
+    return 'pot 的指示沒有執行：$reason。';
+  }
+
+  @override
+  String get agentContextNotSaved => '無法儲存上下文快照；即時檢視仍然可用。';
+
+  @override
+  String agentImagesOmitted(String count, String limit) {
+    return '為了符合 $limit MiB 的推論上限，這次模型要求省略了 $count 張較早的圖片。已儲存的紀錄沒有改變；可以用 /compact 縮減對話。';
+  }
+
+  @override
+  String agentTurnLimit(String count) {
+    return '執行 $count 輪後停止';
+  }
+
+  @override
+  String agentTurnLimitTeam(String count) {
+    return '執行 $count 輪後停止；團隊的工作可能還沒完成。';
+  }
+
+  @override
+  String get agentCheckpointOutside => '這個已允許的檔案操作在檢查點工作區之外，不會記錄。';
+
+  @override
+  String get agentCheckpointFull => '檢查點儲存空間已滿：這次變更無法復原。';
+
+  @override
+  String get agentCheckpointIncomplete => '檔案操作已完成，但檢查點不完整。請不要依賴它來復原。';
+
+  @override
+  String agentModelSwitched(String from, String reason, String to) {
+    return '模型 $from 失敗（$reason），改用 $to';
+  }
+
+  @override
+  String get agentGoalHistory => '目標紀錄有問題；已略過損壞的快照。';
+
+  @override
+  String get agentTodoHistory => '待辦紀錄有問題；已略過損壞的快照。';
+
+  @override
+  String agentGoalRounds(String count) {
+    return '目標已暫停：$count 輪自動接續已用完。';
+  }
+
+  @override
+  String get agentGoalStopped => '目標已暫停：上一次執行被中斷或失敗。';
+
+  @override
+  String get agentGoalComplete => '目標已完成。';
+
+  @override
+  String agentGoalBlocked(String reason) {
+    return '目標受阻：$reason';
+  }
+
+  @override
+  String agentSkillSkipped(String problem) {
+    return '已略過一個 skill：$problem';
+  }
+
+  @override
+  String agentPreferences(String detail) {
+    return '無法更新你的 USER 偏好：$detail；舊的快取偏好不會使用。';
+  }
+
+  @override
+  String get agentRecapRunning => '回顧已經在進行中。';
+
+  @override
+  String get agentRecapCancelled => '回顧已取消或逾時；沒有儲存部分報告。';
+
+  @override
+  String get agentRecapFailed => '回顧失敗；沒有儲存部分報告。';
+
+  @override
+  String get agentRecapDays => '回顧天數必須是 1 到 90 的整數。';
+
+  @override
+  String get agentRecapFocus => '回顧重點最多 2000 個字元。';
+
+  @override
+  String agentBackgroundTask(String summary) {
+    return '背景工作：$summary';
+  }
+
+  @override
   String get questionInputPlaceholder => '輸入你的回答';
 
   @override

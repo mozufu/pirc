@@ -2456,6 +2456,348 @@ abstract class AppLocalizations {
   /// **'The schedule and its run history are deleted; run sessions stay.'**
   String get cardScheduleDeletes;
 
+  /// No description provided for @agentProjectUntrusted.
+  ///
+  /// In en, this message translates to:
+  /// **'This workspace\'s .pirc/config.json sets hooks, env, allowedPaths or defaultModel; they were ignored because the workspace is not trusted (or they changed since it was trusted). Review and trust them in the workspace\'s Settings.'**
+  String get agentProjectUntrusted;
+
+  /// No description provided for @agentIgnoredModel.
+  ///
+  /// In en, this message translates to:
+  /// **' The ignored defaultModel is {model}.'**
+  String agentIgnoredModel(String model);
+
+  /// No description provided for @agentAutoModeRetired.
+  ///
+  /// In en, this message translates to:
+  /// **'features.autoMode.enabled is retired: set features.autoMode.mode to \"read-only\", \"auto\" or \"full-access\" instead. Until then enabled: false means full-access (no approval checks) and enabled: true means auto.'**
+  String get agentAutoModeRetired;
+
+  /// No description provided for @agentNotFeature.
+  ///
+  /// In en, this message translates to:
+  /// **'features.{name} is not a feature and is ignored.'**
+  String agentNotFeature(String name);
+
+  /// No description provided for @agentNotSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'features.autoMode.{name} is not a setting and is ignored.'**
+  String agentNotSetting(String name);
+
+  /// No description provided for @agentSettingInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'features.autoMode.{name} is not valid; {used}.'**
+  String agentSettingInvalid(String name, String used);
+
+  /// No description provided for @agentUsesReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'read-only is used'**
+  String get agentUsesReadOnly;
+
+  /// No description provided for @agentUsesFalse.
+  ///
+  /// In en, this message translates to:
+  /// **'false is used'**
+  String get agentUsesFalse;
+
+  /// No description provided for @agentUsesDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'the default is used'**
+  String get agentUsesDefault;
+
+  /// No description provided for @agentUsesText.
+  ///
+  /// In en, this message translates to:
+  /// **'entries that are not text are ignored'**
+  String get agentUsesText;
+
+  /// No description provided for @agentAutoModeObject.
+  ///
+  /// In en, this message translates to:
+  /// **'features.autoMode must be an object; until it is corrected the approval mode is read-only.'**
+  String get agentAutoModeObject;
+
+  /// No description provided for @agentFeatureBool.
+  ///
+  /// In en, this message translates to:
+  /// **'features.{name}.enabled must be true or false; {name} is off until it is corrected.'**
+  String agentFeatureBool(String name);
+
+  /// No description provided for @agentFeatureObject.
+  ///
+  /// In en, this message translates to:
+  /// **'features.{name} must be an object; {name} is off until it is corrected.'**
+  String agentFeatureObject(String name);
+
+  /// No description provided for @agentMemoryConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace memory configuration: {summary} {fields} Fix features.workspaceMemory in the node config.json and restart the agent.'**
+  String agentMemoryConfig(String summary, String fields);
+
+  /// No description provided for @agentMemoryUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown fields were ignored; valid settings remain in effect.'**
+  String get agentMemoryUnknown;
+
+  /// No description provided for @agentMemoryInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'invalid fields use defaults or fail closed; valid settings remain in effect.'**
+  String get agentMemoryInvalid;
+
+  /// No description provided for @agentField.
+  ///
+  /// In en, this message translates to:
+  /// **'{field}: {problem}'**
+  String agentField(String field, String problem);
+
+  /// No description provided for @agentFieldUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown field (ignored)'**
+  String get agentFieldUnknown;
+
+  /// No description provided for @agentFieldOption.
+  ///
+  /// In en, this message translates to:
+  /// **'expected a supported option'**
+  String get agentFieldOption;
+
+  /// No description provided for @agentFieldType.
+  ///
+  /// In en, this message translates to:
+  /// **'expected {type}'**
+  String agentFieldType(String type);
+
+  /// No description provided for @agentFieldAtLeast.
+  ///
+  /// In en, this message translates to:
+  /// **'must be at least {value}'**
+  String agentFieldAtLeast(String value);
+
+  /// No description provided for @agentFieldOver.
+  ///
+  /// In en, this message translates to:
+  /// **'must be greater than {value}'**
+  String agentFieldOver(String value);
+
+  /// No description provided for @agentHookPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook matcher \"{matcher}\" is not a valid pattern; the hook runs for every tool until it is corrected: {command}'**
+  String agentHookPattern(String matcher, String command);
+
+  /// No description provided for @agentHookRetired.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook matcher \"{matcher}\" names the retired code tool; it now applies to ptc. Match \"ptc\" instead.'**
+  String agentHookRetired(String matcher);
+
+  /// No description provided for @agentHookTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook {name} timed out: {command}'**
+  String agentHookTimeout(String name, String command);
+
+  /// No description provided for @agentHookExited.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook {name} exited {code}: {detail}'**
+  String agentHookExited(String name, String code, String detail);
+
+  /// No description provided for @agentHookStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook {name} failed to start: {detail}'**
+  String agentHookStart(String name, String detail);
+
+  /// No description provided for @agentHandoffRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff committed; a panel refresh failed'**
+  String get agentHandoffRefresh;
+
+  /// No description provided for @agentWarmUpFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Compaction succeeded, but cache warm-up failed; the next turn will continue normally.'**
+  String get agentWarmUpFailed;
+
+  /// No description provided for @agentToolsIgnored.
+  ///
+  /// In en, this message translates to:
+  /// **'Tool list: {names} ignored; ptc and ptc_docs come with any capability'**
+  String agentToolsIgnored(String names);
+
+  /// No description provided for @agentToolsUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Tool list: unknown or unavailable capabilities {names} grant nothing'**
+  String agentToolsUnknown(String names);
+
+  /// No description provided for @agentRunStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to start run: {detail}'**
+  String agentRunStart(String detail);
+
+  /// No description provided for @agentCrashed.
+  ///
+  /// In en, this message translates to:
+  /// **'Agent loop crashed: {detail}'**
+  String agentCrashed(String detail);
+
+  /// No description provided for @agentBackgroundResult.
+  ///
+  /// In en, this message translates to:
+  /// **'A background result could not be recorded: {detail}'**
+  String agentBackgroundResult(String detail);
+
+  /// No description provided for @agentInstructionNotRun.
+  ///
+  /// In en, this message translates to:
+  /// **'A pot\'s instruction was not run: {reason}.'**
+  String agentInstructionNotRun(String reason);
+
+  /// No description provided for @agentContextNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to persist the context snapshot; the live inspector is still available.'**
+  String get agentContextNotSaved;
+
+  /// No description provided for @agentImagesOmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Omitted {count} older images from this model request to fit the {limit} MiB inference limit. Saved history is unchanged; use /compact to reduce the conversation.'**
+  String agentImagesOmitted(String count, String limit);
+
+  /// No description provided for @agentTurnLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped after {count} turns'**
+  String agentTurnLimit(String count);
+
+  /// No description provided for @agentTurnLimitTeam.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped after {count} turns; team work may still be pending.'**
+  String agentTurnLimitTeam(String count);
+
+  /// No description provided for @agentCheckpointOutside.
+  ///
+  /// In en, this message translates to:
+  /// **'This allowed file operation is outside the checkpoint workspace and will not be captured.'**
+  String get agentCheckpointOutside;
+
+  /// No description provided for @agentCheckpointFull.
+  ///
+  /// In en, this message translates to:
+  /// **'The checkpoint store is full: this change cannot be undone.'**
+  String get agentCheckpointFull;
+
+  /// No description provided for @agentCheckpointIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'The file operation finished, but its checkpoint is incomplete. Do not rely on it for recovery.'**
+  String get agentCheckpointIncomplete;
+
+  /// No description provided for @agentModelSwitched.
+  ///
+  /// In en, this message translates to:
+  /// **'Model {from} failed ({reason}); switching to {to}'**
+  String agentModelSwitched(String from, String reason, String to);
+
+  /// No description provided for @agentGoalHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid goal history; corrupted snapshots were skipped.'**
+  String get agentGoalHistory;
+
+  /// No description provided for @agentTodoHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid todo history; corrupted snapshots were skipped.'**
+  String get agentTodoHistory;
+
+  /// No description provided for @agentGoalRounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Goal paused: used all {count} continuation rounds.'**
+  String agentGoalRounds(String count);
+
+  /// No description provided for @agentGoalStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Goal paused: the last run was interrupted or failed.'**
+  String get agentGoalStopped;
+
+  /// No description provided for @agentGoalComplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Goal complete.'**
+  String get agentGoalComplete;
+
+  /// No description provided for @agentGoalBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Goal blocked: {reason}'**
+  String agentGoalBlocked(String reason);
+
+  /// No description provided for @agentSkillSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Skill skipped: {problem}'**
+  String agentSkillSkipped(String problem);
+
+  /// No description provided for @agentPreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Your USER preferences could not be refreshed: {detail}; old cached preferences are withheld.'**
+  String agentPreferences(String detail);
+
+  /// No description provided for @agentRecapRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'A recap is already running.'**
+  String get agentRecapRunning;
+
+  /// No description provided for @agentRecapCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Recap cancelled or timed out; no partial report was saved.'**
+  String get agentRecapCancelled;
+
+  /// No description provided for @agentRecapFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Recap failed; no partial report was saved.'**
+  String get agentRecapFailed;
+
+  /// No description provided for @agentRecapDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Recap days must be an integer from 1 to 90.'**
+  String get agentRecapDays;
+
+  /// No description provided for @agentRecapFocus.
+  ///
+  /// In en, this message translates to:
+  /// **'Recap focus must be at most 2000 characters.'**
+  String get agentRecapFocus;
+
+  /// No description provided for @agentBackgroundTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Background task: {summary}'**
+  String agentBackgroundTask(String summary);
+
   /// No description provided for @questionInputPlaceholder.
   ///
   /// In en, this message translates to:

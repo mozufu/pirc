@@ -1426,6 +1426,253 @@ class AppLocalizationsEn extends AppLocalizations {
       'The schedule and its run history are deleted; run sessions stay.';
 
   @override
+  String get agentProjectUntrusted =>
+      'This workspace\'s .pirc/config.json sets hooks, env, allowedPaths or defaultModel; they were ignored because the workspace is not trusted (or they changed since it was trusted). Review and trust them in the workspace\'s Settings.';
+
+  @override
+  String agentIgnoredModel(String model) {
+    return ' The ignored defaultModel is $model.';
+  }
+
+  @override
+  String get agentAutoModeRetired =>
+      'features.autoMode.enabled is retired: set features.autoMode.mode to \"read-only\", \"auto\" or \"full-access\" instead. Until then enabled: false means full-access (no approval checks) and enabled: true means auto.';
+
+  @override
+  String agentNotFeature(String name) {
+    return 'features.$name is not a feature and is ignored.';
+  }
+
+  @override
+  String agentNotSetting(String name) {
+    return 'features.autoMode.$name is not a setting and is ignored.';
+  }
+
+  @override
+  String agentSettingInvalid(String name, String used) {
+    return 'features.autoMode.$name is not valid; $used.';
+  }
+
+  @override
+  String get agentUsesReadOnly => 'read-only is used';
+
+  @override
+  String get agentUsesFalse => 'false is used';
+
+  @override
+  String get agentUsesDefault => 'the default is used';
+
+  @override
+  String get agentUsesText => 'entries that are not text are ignored';
+
+  @override
+  String get agentAutoModeObject =>
+      'features.autoMode must be an object; until it is corrected the approval mode is read-only.';
+
+  @override
+  String agentFeatureBool(String name) {
+    return 'features.$name.enabled must be true or false; $name is off until it is corrected.';
+  }
+
+  @override
+  String agentFeatureObject(String name) {
+    return 'features.$name must be an object; $name is off until it is corrected.';
+  }
+
+  @override
+  String agentMemoryConfig(String summary, String fields) {
+    return 'Workspace memory configuration: $summary $fields Fix features.workspaceMemory in the node config.json and restart the agent.';
+  }
+
+  @override
+  String get agentMemoryUnknown =>
+      'unknown fields were ignored; valid settings remain in effect.';
+
+  @override
+  String get agentMemoryInvalid =>
+      'invalid fields use defaults or fail closed; valid settings remain in effect.';
+
+  @override
+  String agentField(String field, String problem) {
+    return '$field: $problem';
+  }
+
+  @override
+  String get agentFieldUnknown => 'unknown field (ignored)';
+
+  @override
+  String get agentFieldOption => 'expected a supported option';
+
+  @override
+  String agentFieldType(String type) {
+    return 'expected $type';
+  }
+
+  @override
+  String agentFieldAtLeast(String value) {
+    return 'must be at least $value';
+  }
+
+  @override
+  String agentFieldOver(String value) {
+    return 'must be greater than $value';
+  }
+
+  @override
+  String agentHookPattern(String matcher, String command) {
+    return 'Hook matcher \"$matcher\" is not a valid pattern; the hook runs for every tool until it is corrected: $command';
+  }
+
+  @override
+  String agentHookRetired(String matcher) {
+    return 'Hook matcher \"$matcher\" names the retired code tool; it now applies to ptc. Match \"ptc\" instead.';
+  }
+
+  @override
+  String agentHookTimeout(String name, String command) {
+    return 'Hook $name timed out: $command';
+  }
+
+  @override
+  String agentHookExited(String name, String code, String detail) {
+    return 'Hook $name exited $code: $detail';
+  }
+
+  @override
+  String agentHookStart(String name, String detail) {
+    return 'Hook $name failed to start: $detail';
+  }
+
+  @override
+  String get agentHandoffRefresh => 'Handoff committed; a panel refresh failed';
+
+  @override
+  String get agentWarmUpFailed =>
+      'Compaction succeeded, but cache warm-up failed; the next turn will continue normally.';
+
+  @override
+  String agentToolsIgnored(String names) {
+    return 'Tool list: $names ignored; ptc and ptc_docs come with any capability';
+  }
+
+  @override
+  String agentToolsUnknown(String names) {
+    return 'Tool list: unknown or unavailable capabilities $names grant nothing';
+  }
+
+  @override
+  String agentRunStart(String detail) {
+    return 'Failed to start run: $detail';
+  }
+
+  @override
+  String agentCrashed(String detail) {
+    return 'Agent loop crashed: $detail';
+  }
+
+  @override
+  String agentBackgroundResult(String detail) {
+    return 'A background result could not be recorded: $detail';
+  }
+
+  @override
+  String agentInstructionNotRun(String reason) {
+    return 'A pot\'s instruction was not run: $reason.';
+  }
+
+  @override
+  String get agentContextNotSaved =>
+      'Unable to persist the context snapshot; the live inspector is still available.';
+
+  @override
+  String agentImagesOmitted(String count, String limit) {
+    return 'Omitted $count older images from this model request to fit the $limit MiB inference limit. Saved history is unchanged; use /compact to reduce the conversation.';
+  }
+
+  @override
+  String agentTurnLimit(String count) {
+    return 'Stopped after $count turns';
+  }
+
+  @override
+  String agentTurnLimitTeam(String count) {
+    return 'Stopped after $count turns; team work may still be pending.';
+  }
+
+  @override
+  String get agentCheckpointOutside =>
+      'This allowed file operation is outside the checkpoint workspace and will not be captured.';
+
+  @override
+  String get agentCheckpointFull =>
+      'The checkpoint store is full: this change cannot be undone.';
+
+  @override
+  String get agentCheckpointIncomplete =>
+      'The file operation finished, but its checkpoint is incomplete. Do not rely on it for recovery.';
+
+  @override
+  String agentModelSwitched(String from, String reason, String to) {
+    return 'Model $from failed ($reason); switching to $to';
+  }
+
+  @override
+  String get agentGoalHistory =>
+      'Invalid goal history; corrupted snapshots were skipped.';
+
+  @override
+  String get agentTodoHistory =>
+      'Invalid todo history; corrupted snapshots were skipped.';
+
+  @override
+  String agentGoalRounds(String count) {
+    return 'Goal paused: used all $count continuation rounds.';
+  }
+
+  @override
+  String get agentGoalStopped =>
+      'Goal paused: the last run was interrupted or failed.';
+
+  @override
+  String get agentGoalComplete => 'Goal complete.';
+
+  @override
+  String agentGoalBlocked(String reason) {
+    return 'Goal blocked: $reason';
+  }
+
+  @override
+  String agentSkillSkipped(String problem) {
+    return 'Skill skipped: $problem';
+  }
+
+  @override
+  String agentPreferences(String detail) {
+    return 'Your USER preferences could not be refreshed: $detail; old cached preferences are withheld.';
+  }
+
+  @override
+  String get agentRecapRunning => 'A recap is already running.';
+
+  @override
+  String get agentRecapCancelled =>
+      'Recap cancelled or timed out; no partial report was saved.';
+
+  @override
+  String get agentRecapFailed => 'Recap failed; no partial report was saved.';
+
+  @override
+  String get agentRecapDays => 'Recap days must be an integer from 1 to 90.';
+
+  @override
+  String get agentRecapFocus => 'Recap focus must be at most 2000 characters.';
+
+  @override
+  String agentBackgroundTask(String summary) {
+    return 'Background task: $summary';
+  }
+
+  @override
   String get questionInputPlaceholder => 'Enter your answer';
 
   @override
