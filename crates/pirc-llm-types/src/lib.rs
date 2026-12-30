@@ -42,6 +42,9 @@ pub const STREAM_INTERRUPTED_MESSAGE: &str =
     "The reply was interrupted: the connection terminated before the provider finished it.";
 /// A successful status whose body is not an event stream.
 pub const NOT_A_STREAM_MESSAGE: &str = "The provider's answer was not an event stream.";
+/// The provider refused to answer or cut the answer with its content filter.
+/// Asking again does not change that.
+pub const PROVIDER_REFUSED_MESSAGE: &str = "The model provider refused or filtered this answer.";
 /// What follows it in an error message is the provider's own code and reason.
 /// It is shown to the user and never decides how the failure is handled.
 pub const PROVIDER_REASON_MARK: &str = " Provider said: ";

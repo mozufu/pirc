@@ -12,7 +12,9 @@ use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::{ResolvedEndpoint, RunRequest as StreamRequest};
 use std::time::Duration;
 
-use pirc_llm_types::{AssistantContent, AssistantDelta, AssistantMessage, StopReason};
+use pirc_llm_types::{
+    AssistantContent, AssistantDelta, AssistantMessage, PROVIDER_REFUSED_MESSAGE, StopReason,
+};
 use serde_json::{Map, Value};
 
 use crate::errors::pi_response_failure;
@@ -405,8 +407,13 @@ impl AnthropicRun {
             self.out.stop_reason,
             StopReason::Aborted | StopReason::Error
         ) {
-            emit.record_error(LlmError::new(ErrorKind::Provider));
-            return Err(Failure::upstream("An unknown error occurred"));
+            // Only a refusal sets the reason to an error here. pi-ai reports
+            // "An unknown error occurred"; the user is told what happened.
+            emit.record_error(LlmError::diagnostic(
+                ErrorKind::Provider,
+                PROVIDER_REFUSED_MESSAGE,
+            ));
+            return Err(Failure::upstream(PROVIDER_REFUSED_MESSAGE));
         }
         Ok(self.out.clone())
     }

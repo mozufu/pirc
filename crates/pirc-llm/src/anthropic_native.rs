@@ -6,8 +6,8 @@ use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::{ResolvedModel, RunRequest as StreamRequest};
 use pirc_llm_types::{
-    AssistantContent, AssistantDelta, AssistantMessage, Message, StopReason, ThinkingLevel,
-    ToolChoice, UserBlock, UserContent,
+    AssistantContent, AssistantDelta, AssistantMessage, Message, PROVIDER_REFUSED_MESSAGE,
+    StopReason, ThinkingLevel, ToolChoice, UserBlock, UserContent,
 };
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Map, Value, json};
@@ -522,6 +522,18 @@ impl NativeAnthropicRun {
         }
         if let Some(failure) = end.failure(self.signalled, request.endpoint, emit) {
             return Err(Failure::upstream(failure));
+        }
+        // A deliberate departure from the gateway's TypeScript transport, which
+        // ended these as finished answers.
+        if matches!(
+            stop.as_ref().and_then(Value::as_str),
+            Some("refusal" | "sensitive")
+        ) {
+            emit.record_error(LlmError::diagnostic(
+                ErrorKind::Provider,
+                PROVIDER_REFUSED_MESSAGE,
+            ));
+            return Err(Failure::upstream(PROVIDER_REFUSED_MESSAGE));
         }
         self.message.stop_reason = match stop.as_ref().and_then(Value::as_str) {
             Some("tool_use") => StopReason::ToolUse,

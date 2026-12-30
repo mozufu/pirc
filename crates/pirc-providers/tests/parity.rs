@@ -290,6 +290,11 @@ async fn run_scenario(scenario: &Value) -> Result<(), String> {
     // The wire's `role` tag belongs to `Message`, not `AssistantMessage`.
     expected_message.as_object_mut().unwrap().remove("role");
     object_arguments(&mut expected_message);
+    // The TS gateway reported a refused or filtered answer as any failed
+    // request. The reply now says what happened.
+    if ["stop_refusal", "stop_sensitive", "pi_content_filter"].contains(&name) {
+        expected_message["errorMessage"] = json!(pirc_llm::types::PROVIDER_REFUSED_MESSAGE);
+    }
     if actual_message != expected_message {
         problems.push(format!(
             "message:\n  actual   {actual_message}\n  expected {expected_message}"

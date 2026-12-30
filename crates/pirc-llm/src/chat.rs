@@ -5,8 +5,8 @@ use crate::classify::{StreamEnd, broken};
 use crate::outcome::{ErrorKind, LlmError};
 use crate::runtime::{ResolvedModel, RunRequest as StreamRequest};
 use pirc_llm_types::{
-    AssistantContent, AssistantDelta, AssistantMessage, Message, StopReason, ThinkingLevel,
-    UserBlock, UserContent,
+    AssistantContent, AssistantDelta, AssistantMessage, Message, PROVIDER_REFUSED_MESSAGE,
+    StopReason, ThinkingLevel, UserBlock, UserContent,
 };
 use serde_json::{Map, Value, json};
 
@@ -491,8 +491,18 @@ impl ChatRun {
         if let Some(failure) = end.failure(done || finish.is_some(), request.endpoint, emit) {
             return Err(Failure::upstream(failure));
         }
-        if finish.as_ref().and_then(Value::as_str) == Some("length") {
-            self.message.stop_reason = StopReason::Length;
+        match finish.as_ref().and_then(Value::as_str) {
+            Some("length") => self.message.stop_reason = StopReason::Length,
+            // A deliberate departure from the gateway's TypeScript transport,
+            // which ended this as a finished answer.
+            Some("content_filter") => {
+                emit.record_error(LlmError::diagnostic(
+                    ErrorKind::Provider,
+                    PROVIDER_REFUSED_MESSAGE,
+                ));
+                return Err(Failure::upstream(PROVIDER_REFUSED_MESSAGE));
+            }
+            _ => {}
         }
         Ok(())
     }

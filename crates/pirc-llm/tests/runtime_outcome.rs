@@ -574,3 +574,78 @@ async fn caller_timeout_is_distinct_from_network_and_http_failures() {
         assert_eq!(failed(&outcome).status(), None, "{route:?}");
     }
 }
+
+/// A refused or filtered answer ends as an error that says so on every route
+/// that reads such a reason: not as a finished answer, not as a broken
+/// connection, and with the text that arrived.
+#[cfg(all(
+    feature = "openai-chat",
+    feature = "anthropic-messages",
+    feature = "openai-completions"
+))]
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_or_filtered_answer_is_an_error_that_keeps_its_text() {
+    use pirc_llm::types::{AssistantContent, PROVIDER_REFUSED_MESSAGE};
+    let anthropic = |reason: &str| {
+        let events = [
+            json!({"type":"message_start","message":{"id":"m","usage":{"input_tokens":1,"output_tokens":0}}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"So far"}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"message_delta","delta":{"stop_reason":reason},"usage":{"output_tokens":2}}),
+            json!({"type":"message_stop"}),
+        ];
+        events
+            .iter()
+            .map(|event| {
+                format!(
+                    "event: {}\ndata: {event}\n\n",
+                    event["type"].as_str().unwrap()
+                )
+            })
+            .collect::<String>()
+    };
+    let chat = format!(
+        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        json!({"choices":[{"index":0,"delta":{"content":"So far"}}]}),
+        json!({"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}),
+    );
+    let cases = [
+        (
+            Route::NativeAnthropic,
+            ModelApi::AnthropicMessages,
+            anthropic("refusal"),
+        ),
+        (
+            Route::NativeAnthropic,
+            ModelApi::AnthropicMessages,
+            anthropic("sensitive"),
+        ),
+        (
+            Route::Anthropic,
+            ModelApi::AnthropicMessages,
+            anthropic("refusal"),
+        ),
+        (Route::Chat, ModelApi::OpenaiChat, chat.clone()),
+        (Route::Completions, ModelApi::OpenaiCompletions, chat),
+    ];
+    for (route, api, body) in cases {
+        let server = server(StatusCode::OK, &body).await;
+        let endpoint = ResolvedEndpoint::new(api, "synthetic", &server.base);
+        let model = ResolvedModel::new("synthetic", 64);
+        let mut request = RunRequest::new("host", &endpoint, &model);
+        request.auth = Auth::Key(key(route));
+        let outcome = execute(route, &request).await;
+        failed(&outcome);
+        assert_eq!(outcome.message.stop_reason, StopReason::Error, "{route:?}");
+        assert!(
+            matches!(&outcome.message.content[..], [AssistantContent::Text { text, .. }] if text == "So far"),
+            "{route:?}"
+        );
+        assert_eq!(
+            outcome.into_legacy_message().error_message.as_deref(),
+            Some(PROVIDER_REFUSED_MESSAGE),
+            "{route:?}"
+        );
+    }
+}

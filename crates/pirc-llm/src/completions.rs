@@ -12,8 +12,8 @@ use std::collections::HashMap;
 
 use indexmap::IndexMap;
 use pirc_llm_types::{
-    AssistantContent, AssistantDelta, AssistantMessage, StopReason, ToolChoice, UserBlock,
-    UserContent,
+    AssistantContent, AssistantDelta, AssistantMessage, PROVIDER_REFUSED_MESSAGE, StopReason,
+    ToolChoice, UserBlock, UserContent,
 };
 use serde_json::{Map, Value, json};
 
@@ -1494,6 +1494,8 @@ fn map_stop_reason(reason: &Value) -> (StopReason, Option<String>) {
         Some("stop" | "end") => (StopReason::Stop, None),
         Some("length") => (StopReason::Length, None),
         Some("function_call" | "tool_calls") => (StopReason::ToolUse, None),
+        // pi-ai quotes the reason, which then reads as any failed request.
+        Some("content_filter") => (StopReason::Error, Some(PROVIDER_REFUSED_MESSAGE.to_owned())),
         _ => (
             StopReason::Error,
             Some(format!(

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use pirc_llm::types::{
     NOT_A_STREAM_MESSAGE, PROVIDER_OVERLOADED_MESSAGE, PROVIDER_REASON_MARK,
-    STREAM_INTERRUPTED_MESSAGE,
+    PROVIDER_REFUSED_MESSAGE, STREAM_INTERRUPTED_MESSAGE,
 };
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use regex_lite::Regex;
@@ -36,6 +36,7 @@ pub fn safe_inference_error(text: &str) -> String {
         PROVIDER_OVERLOADED_MESSAGE,
         STREAM_INTERRUPTED_MESSAGE,
         NOT_A_STREAM_MESSAGE,
+        PROVIDER_REFUSED_MESSAGE,
     ]
     .contains(&text)
     {

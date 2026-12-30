@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use pirc_llm_types::{NOT_A_STREAM_MESSAGE, STREAM_INTERRUPTED_MESSAGE};
+use pirc_llm_types::{NOT_A_STREAM_MESSAGE, PROVIDER_REFUSED_MESSAGE, STREAM_INTERRUPTED_MESSAGE};
 use regex_lite::Regex;
 
 use crate::is_context_overflow_text;
@@ -17,9 +17,14 @@ fn pi_failure_with(
 ) -> String {
     let upstream = upstream.filter(|text| !text.is_empty());
     // The transport's own sentences say what happened; they pass unchanged.
-    if let Some(own) =
-        upstream.filter(|text| [STREAM_INTERRUPTED_MESSAGE, NOT_A_STREAM_MESSAGE].contains(text))
-    {
+    if let Some(own) = upstream.filter(|text| {
+        [
+            STREAM_INTERRUPTED_MESSAGE,
+            NOT_A_STREAM_MESSAGE,
+            PROVIDER_REFUSED_MESSAGE,
+        ]
+        .contains(text)
+    }) {
         return own.to_owned();
     }
     let rate_limited = upstream.is_some_and(|text| PI_RATE_LIMIT.is_match(text));
