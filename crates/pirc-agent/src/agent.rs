@@ -3283,6 +3283,7 @@ impl Agent {
             let error = message.error_message.as_deref().unwrap_or_default();
             let retryable = may_repeat && pirc_agent_loop::is_retryable(error);
             let plan_limit = may_repeat && pirc_agent_loop::is_plan_limit(error);
+            let unavailable = may_repeat && pirc_agent_loop::is_model_unavailable(error);
             if retryable && attempt < RETRY_DELAYS.len() {
                 if emit {
                     self.emit_end(&message);
@@ -3304,7 +3305,7 @@ impl Agent {
                 attempt += 1;
                 continue;
             }
-            if (retryable || plan_limit)
+            if (retryable || plan_limit || unavailable)
                 && self.fall_back(message.error_message.as_deref().unwrap_or("error"))?
             {
                 if emit {

@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use crate::backends::chatgpt::PLAN_COMPAT;
 use crate::claude_token::{CLAUDE_TOKEN_REFUSED, carries_claude_token};
-use crate::errors::{safe_inference_error, with_provider_reason};
+use crate::errors::{safe_inference_error, unavailable_message, with_provider_reason};
 use pirc_llm::{
     Auth, Context, RequestOptions, ResolvedEndpoint, ResolvedModel, Route, RunRequest, Termination,
     TextVerbosity, Transport, api_name, assistant,
@@ -347,9 +347,9 @@ impl Inference {
             .transport
             .run_request_with_usage(route, &stream_request, cancel, on_delta, on_usage)
             .await;
-        let diagnostics = match &outcome.termination {
-            Termination::Failed(error) => error.diagnostics().map(str::to_owned),
-            _ => None,
+        let (status, diagnostics) = match &outcome.termination {
+            Termination::Failed(error) => (error.status(), error.diagnostics().map(str::to_owned)),
+            _ => (None, None),
         };
         let mut message = outcome.into_legacy_message();
         // Native errors may contain upstream bodies; only fixed classifications
@@ -361,6 +361,12 @@ impl Inference {
             message.error_message = Some(safe_inference_error(error));
         }
         if message.stop_reason == StopReason::Error {
+            if let Some(own) = status.and_then(|status| {
+                let body = diagnostics.as_deref().unwrap_or_default();
+                unavailable_message(status, body, &model.id)
+            }) {
+                message.error_message = Some(own.to_owned());
+            }
             let secrets: Vec<&str> = resolved
                 .api_key
                 .as_deref()

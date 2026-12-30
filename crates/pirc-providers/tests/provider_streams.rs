@@ -297,3 +297,66 @@ async fn an_unknown_refusal_gives_the_code_and_reason() {
         );
     }
 }
+
+/// A provider without balance and one without the model say so in pirc's own
+/// words, which the agent reads to move on to a fallback model. Another 404,
+/// as a wrong address gives, is not taken for a missing model.
+#[tokio::test]
+async fn no_balance_and_a_missing_model_are_told_apart() {
+    const NO_BALANCE: &str = "Model provider request failed (HTTP 402): no balance left.";
+    const NO_MODEL: &str = "Model provider request failed (HTTP 404): the model was not found.";
+    let server = Provider::start().await;
+    let own_words = |reply: AssistantMessage| {
+        assert_eq!(reply.stop_reason, StopReason::Error);
+        let message = reply.error_message.unwrap_or_default();
+        message.split(" Provider said: ").next().unwrap().to_owned()
+    };
+    for (status, body, expected) in [
+        (
+            402,
+            json!({ "error": { "message": "Insufficient Balance" } }).to_string(),
+            Some(NO_BALANCE),
+        ),
+        (
+            402,
+            json!({ "error": { "message": "Quota used up, lower max_tokens" } }).to_string(),
+            Some(NO_BALANCE),
+        ),
+        (
+            404,
+            json!({ "error": { "code": "model_not_found", "message": "Gone." } }).to_string(),
+            Some(NO_MODEL),
+        ),
+        (
+            404,
+            json!({ "type": "error", "error": { "type": "not_found_error",
+                "message": "model: m" } })
+            .to_string(),
+            Some(NO_MODEL),
+        ),
+        (
+            404,
+            json!({ "error": "model 'm' not found" }).to_string(),
+            Some(NO_MODEL),
+        ),
+        (404, json!({ "detail": "Not Found" }).to_string(), None),
+        (
+            404,
+            json!({ "error": { "message": "Invalid URL (POST /v1/x)" } }).to_string(),
+            None,
+        ),
+        (404, "404 page not found".to_owned(), None),
+    ] {
+        server.replies(status, "application/json", body.clone());
+        for route in ROUTES {
+            let said = own_words(server.ask(route, json!({})).await);
+            match expected {
+                Some(expected) => assert_eq!(said, expected, "{route} {body}"),
+                None => assert!(
+                    said != NO_BALANCE && said != NO_MODEL,
+                    "{route} {body}: {said}"
+                ),
+            }
+        }
+    }
+}

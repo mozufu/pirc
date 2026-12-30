@@ -4,8 +4,9 @@
 use std::sync::LazyLock;
 
 use pirc_llm::types::{
-    NOT_A_STREAM_MESSAGE, PROVIDER_OVERLOADED_MESSAGE, PROVIDER_REASON_MARK,
-    PROVIDER_REFUSED_MESSAGE, STREAM_INTERRUPTED_MESSAGE,
+    NOT_A_STREAM_MESSAGE, PROVIDER_NO_BALANCE_MESSAGE, PROVIDER_NO_MODEL_MESSAGE,
+    PROVIDER_OVERLOADED_MESSAGE, PROVIDER_REASON_MARK, PROVIDER_REFUSED_MESSAGE,
+    STREAM_INTERRUPTED_MESSAGE,
 };
 use pirc_protocol::REMOVED_SIGN_IN_MESSAGE;
 use regex_lite::Regex;
@@ -146,6 +147,53 @@ pub fn provider_reason(diagnostics: &str, secrets: &[&str]) -> Option<String> {
         (Some(code), None) => Some(format!("[{code}]")),
         (None, message) => message,
     }
+}
+
+/// pirc's own sentence for a refusal another model may not give: no balance
+/// (402), or a 404 whose body is an API error about the model. Any other 404,
+/// as a wrong address gives, keeps its text.
+pub fn unavailable_message(status: u16, diagnostics: &str, model_id: &str) -> Option<&'static str> {
+    match status {
+        402 => Some(PROVIDER_NO_BALANCE_MESSAGE),
+        404 if names_missing_model(diagnostics, model_id) => Some(PROVIDER_NO_MODEL_MESSAGE),
+        _ => None,
+    }
+}
+
+fn names_missing_model(diagnostics: &str, model_id: &str) -> bool {
+    let Some(value) = diagnostics
+        .find('{')
+        .and_then(|start| serde_json::from_str::<Value>(&diagnostics[start..]).ok())
+    else {
+        return false;
+    };
+    let error = value.get("error").unwrap_or(&value);
+    if ["code", "type"]
+        .iter()
+        .any(|name| error.get(name).and_then(Value::as_str) == Some("model_not_found"))
+    {
+        return true;
+    }
+    let Some(message) = error
+        .get("message")
+        .unwrap_or(error)
+        .as_str()
+        .map(str::to_ascii_lowercase)
+    else {
+        return false;
+    };
+    let names_it = message
+        .split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ',' | '(' | ')'))
+        .map(|word| word.trim_end_matches(['.', ':']))
+        .any(|word| {
+            let id = model_id.to_ascii_lowercase();
+            word == id || word.strip_prefix("models/") == Some(&id)
+        });
+    names_it
+        || message.contains("model")
+            && ["not found", "not exist", "no longer available"]
+                .iter()
+                .any(|words| message.contains(words))
 }
 
 /// Adds the provider's reason to an error message that does not say why.

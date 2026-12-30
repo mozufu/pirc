@@ -45,6 +45,13 @@ pub const NOT_A_STREAM_MESSAGE: &str = "The provider's answer was not an event s
 /// The provider refused to answer or cut the answer with its content filter.
 /// Asking again does not change that.
 pub const PROVIDER_REFUSED_MESSAGE: &str = "The model provider refused or filtered this answer.";
+/// The provider answered HTTP 402. The same model cannot answer before the
+/// account is topped up, but a fallback the user configured may.
+pub const PROVIDER_NO_BALANCE_MESSAGE: &str =
+    "Model provider request failed (HTTP 402): no balance left.";
+/// The provider does not have the model (anymore). Another one may answer.
+pub const PROVIDER_NO_MODEL_MESSAGE: &str =
+    "Model provider request failed (HTTP 404): the model was not found.";
 /// What follows it in an error message is the provider's own code and reason.
 /// It is shown to the user and never decides how the failure is handled.
 pub const PROVIDER_REASON_MARK: &str = " Provider said: ";

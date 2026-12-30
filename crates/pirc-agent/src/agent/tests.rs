@@ -564,13 +564,14 @@ impl crate::stream::StreamFn for Scripted {
 }
 
 /// Answers confirmations in order, recording each with the agent loop's
-/// waits while it is open; records statuses.
+/// waits while it is open; records statuses and notices.
 #[derive(Default)]
 struct ScriptedUi {
     agent: RefCell<Weak<Agent>>,
     answers: RefCell<std::collections::VecDeque<Option<bool>>>,
     confirms: Looked,
     statuses: RefCell<Vec<(String, Option<String>)>>,
+    notices: RefCell<Vec<String>>,
 }
 
 impl Ui for ScriptedUi {
@@ -618,7 +619,9 @@ impl Ui for ScriptedUi {
     ) -> LocalBoxFuture<'a, Option<String>> {
         Box::pin(async { None })
     }
-    fn notify(&self, _message: &str, _level: NotifyLevel) {}
+    fn notify(&self, message: &str, _level: NotifyLevel) {
+        self.notices.borrow_mut().push(message.to_owned());
+    }
     fn set_status(&self, key: &str, text: Option<&str>) {
         self.statuses
             .borrow_mut()
@@ -2888,6 +2891,58 @@ async fn a_plan_limit_falls_back_without_retries() {
                         .borrow()
                         .iter()
                         .any(|event| event["type"] == "auto_retry_start")
+                );
+            })
+            .await;
+    }
+}
+
+/// No balance and a missing model go to the fallback at once, and the notice
+/// says why. Any other refusal stays on the model.
+#[tokio::test(start_paused = true)]
+async fn no_balance_and_a_missing_model_fall_back_without_retries() {
+    let gone = format!(
+        "{}{}[model_not_found] Gone.",
+        pirc_agent_loop::PROVIDER_NO_MODEL_MESSAGE,
+        pirc_agent_loop::PROVIDER_REASON_MARK
+    );
+    let both = &["fake/main", "fake/backup"][..];
+    let alone = &["fake/main"][..];
+    for (error, models, expected) in [
+        (pirc_agent_loop::PROVIDER_NO_BALANCE_MESSAGE, both, both),
+        (gone.as_str(), both, both),
+        (pirc_agent_loop::PROVIDER_NO_BALANCE_MESSAGE, alone, alone),
+        ("Model provider request failed (HTTP 404).", both, alone),
+        ("Model provider request failed (HTTP 401).", both, alone),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+        let run = ScriptedRun::scripted(vec![
+            ScriptedReply::Failed(error.to_owned()),
+            ScriptedReply::Reply(vec![reply_text("From the fallback.")], StopReason::Stop),
+        ])
+        .with_models(&["main", "backup"]);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let recorded = events.clone();
+        let emit: crate::rpc::Write =
+            Rc::new(move |event: Value| recorded.borrow_mut().push(event));
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let agent = run.agent_with_emitter(dir.path(), config, Some(emit));
+                set_role_models(&agent, models);
+                run_prompt(&agent, "Work").await;
+                assert_eq!(*run.stream.model_requests.borrow(), expected, "{error}");
+                let events = events.borrow();
+                assert!(
+                    !events
+                        .iter()
+                        .any(|event| event["type"] == "auto_retry_start")
+                );
+                let notice = format!("Model fake/main failed ({error}); switching to fake/backup");
+                assert_eq!(
+                    run.ui.notices.borrow().contains(&notice),
+                    expected.len() == 2,
+                    "{error}"
                 );
             })
             .await;

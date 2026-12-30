@@ -3,7 +3,8 @@
 use std::sync::LazyLock;
 
 use pirc_llm_types::{
-    AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, PROVIDER_REASON_MARK, StopReason,
+    AssistantMessage, CHATGPT_USAGE_LIMIT_MESSAGE, PROVIDER_NO_BALANCE_MESSAGE,
+    PROVIDER_NO_MODEL_MESSAGE, PROVIDER_REASON_MARK, StopReason,
 };
 use regex_lite::Regex;
 
@@ -45,6 +46,12 @@ pub fn is_retryable(message: &str) -> bool {
 /// again, since no reset time is known, but another one may answer.
 pub fn is_plan_limit(message: &str) -> bool {
     message == CHATGPT_USAGE_LIMIT_MESSAGE
+}
+
+/// The provider has no balance left or no longer has the model. The same
+/// model is not asked again, but another one may answer.
+pub fn is_model_unavailable(message: &str) -> bool {
+    [PROVIDER_NO_BALANCE_MESSAGE, PROVIDER_NO_MODEL_MESSAGE].contains(&own_words(message))
 }
 
 /// `reply` failed because the request did not fit the model's context.
