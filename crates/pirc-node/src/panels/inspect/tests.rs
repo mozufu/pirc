@@ -917,3 +917,40 @@ async fn lfs_storage_is_the_sandboxs_temp_directory() {
         format!("{}\n9\n", f.run.join("tmp/lfs").display())
     );
 }
+
+/// Only the end of what git writes to stderr is kept, while all of it is
+/// read so that git never waits.
+#[tokio::test]
+async fn a_flood_of_stderr_is_read_and_only_its_end_kept() {
+    let f = fixture();
+    let prepared = Prepared::new(
+        PathBuf::from("/bin/sh"),
+        vec![
+            "-c".into(),
+            "head -c 4000000 /dev/zero | tr '\\0' x >&2; printf '\\nfatal: the end\\n' >&2; exit 128"
+                .into(),
+        ],
+        Vec::new(),
+        SessionPolicy::default(),
+        Vec::new(),
+        None,
+        || {},
+    );
+    let error = run_prepared(&prepared, &f.ws, &env(&f.run), GIT_TIMEOUT)
+        .await
+        .err()
+        .unwrap();
+    let GitError::Api(error) = error else {
+        panic!("not an exit code")
+    };
+    assert!(
+        error.message.ends_with("fatal: the end"),
+        "{}",
+        error.message.len()
+    );
+    assert!(
+        error.message.len() <= STDERR_LIMIT,
+        "{}",
+        error.message.len()
+    );
+}

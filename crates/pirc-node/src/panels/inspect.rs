@@ -347,6 +347,22 @@ fn lfs_storage(env: &ChildEnv, temp_dir: &Path) -> [(String, String); 3] {
     ]
 }
 
+/// The most of git's stderr that is kept: its end, which says what failed.
+const STDERR_LIMIT: usize = 64 * 1024;
+
+/// Reads `pipe` to its end, keeping the last [`STDERR_LIMIT`] bytes.
+async fn read_tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> Vec<u8> {
+    let mut tail = Vec::new();
+    let mut chunk = vec![0; 8 * 1024];
+    while let Ok(n) = pipe.read(&mut chunk).await
+        && n > 0
+    {
+        tail.extend_from_slice(&chunk[..n]);
+        tail.drain(..tail.len().saturating_sub(STDERR_LIMIT));
+    }
+    tail
+}
+
 /// Run a prepared git with `timeout` (15 s; shorter in tests).
 async fn run_prepared(
     prepared: &Prepared,
@@ -383,14 +399,9 @@ async fn run_prepared(
         .map_err(GitError::Spawn)?;
     let mut group = Group(child.id().and_then(|pid| i32::try_from(pid).ok()));
     let mut stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
-    // Read concurrently, so a chatty stderr never blocks git (TS read it
-    // after stdout, without a bound).
-    let mut stderr = tokio::spawn(async move {
-        let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes).await;
-        bytes
-    });
+    let stderr = child.stderr.take().expect("piped stderr");
+    // Read concurrently, so a chatty stderr never blocks git.
+    let mut stderr = tokio::spawn(read_tail(stderr));
     let timer = tokio::time::sleep(timeout);
     tokio::pin!(timer);
     let mut timed_out = false;
