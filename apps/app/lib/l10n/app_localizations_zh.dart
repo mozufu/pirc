@@ -447,6 +447,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appIconFollowDetail => '外觀為淺色時顯示淺色圖示，否則顯示深色圖示。離開應用程式後，圖示才會更換。';
 
   @override
+  String get appIconFollowDetailAndroid =>
+      '外觀為淺色時顯示淺色圖示，否則顯示深色圖示。離開應用程式後，圖示才會更換。有些主畫面在圖示更換時，可能會讓圖示消失或移位。';
+
+  @override
   String get appIconDark => '深色';
 
   @override

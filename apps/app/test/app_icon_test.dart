@@ -24,6 +24,13 @@ Future<ProviderContainer> _container([
   return container;
 }
 
+Saved _following() => Saved(
+  prefs: {
+    PrefKeys.gatewayUrl: 'https://gateway.test/',
+    PrefKeys.appIconFollow: true,
+  },
+);
+
 Finder get _followSwitch => find.descendant(
   of: find.byKey(const ValueKey('app-icon-follow')),
   matching: find.byType(PircSwitch),
@@ -129,13 +136,18 @@ void main() {
 
   group('the preferences', () {
     test(
-      'default to following, with the dark icon as the manual choice',
+      'default to not following, with the dark icon as the choice',
       () async {
         final container = await _container();
-        expect(container.read(appIconFollowProvider), isTrue);
+        expect(container.read(appIconFollowProvider), isFalse);
         expect(container.read(appIconChoiceProvider), AppIconVariant.dark);
       },
     );
+
+    test('keep a stored choice to follow', () async {
+      final container = await _container({PrefKeys.appIconFollow: true});
+      expect(container.read(appIconFollowProvider), isTrue);
+    });
 
     test('are written and read back', () async {
       final container = await _container();
@@ -162,13 +174,13 @@ void main() {
           PrefKeys.appIconFollow: 'yes',
           PrefKeys.appIconChoice: 'sepia',
         });
-        expect(container.read(appIconFollowProvider), isTrue);
+        expect(container.read(appIconFollowProvider), isFalse);
         expect(container.read(appIconChoiceProvider), AppIconVariant.dark);
         final other = await _container({
           PrefKeys.appIconFollow: 1,
           PrefKeys.appIconChoice: 3,
         });
-        expect(other.read(appIconFollowProvider), isTrue);
+        expect(other.read(appIconFollowProvider), isFalse);
         expect(other.read(appIconChoiceProvider), AppIconVariant.dark);
       },
     );
@@ -247,21 +259,38 @@ void main() {
       await _scrollTo(tester, find.byKey(const ValueKey('app-icon-follow')));
       expect(find.text('App icon'), findsOneWidget);
       expect(find.text('Follow light and dark'), findsOneWidget);
-      // Following: the manual choice is not offered.
-      expect(find.byKey(const ValueKey('app-icon-dark')), findsNothing);
-      expect(find.byKey(const ValueKey('app-icon-light')), findsNothing);
+      // Not following: the choice is offered, with the dark icon.
+      expect(find.byKey(const ValueKey('app-icon-dark')), findsOneWidget);
+      expect(find.byKey(const ValueKey('app-icon-light')), findsOneWidget);
       expect(
         tester.getSemantics(find.byKey(const ValueKey('app-icon-follow'))),
         isSemantics(
           label: 'Follow light and dark',
           hasToggledState: true,
-          isToggled: true,
+          isToggled: false,
           isEnabled: true,
           hasEnabledState: true,
           isFocusable: true,
           hasTapAction: true,
         ),
       );
+    });
+
+    appTest('keeps the dark icon on a light look until the user chooses', (
+      tester,
+    ) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final platform = FakeAppIconPlatform();
+      await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        location: '/settings/general',
+        appIcon: platform,
+      );
+      // Sent once, so an install that had the light icon by the old default
+      // goes back to the dark one.
+      expect(platform.selected, [AppIconVariant.dark]);
     });
 
     appTest('asks for the icon at start and when the appearance changes', (
@@ -273,6 +302,7 @@ void main() {
       final container = await pumpApp(
         tester,
         gateway: FakeGateway(),
+        saved: _following(),
         location: '/settings/general',
         appIcon: platform,
       );
@@ -347,6 +377,7 @@ void main() {
         final container = await pumpApp(
           tester,
           gateway: FakeGateway(),
+          saved: _following(),
           location: '/settings/general',
           appIcon: platform,
         );
@@ -399,10 +430,23 @@ void main() {
         location: '/settings/general',
         appIcon: platform,
       );
-      await _toggleFollow(tester);
       await _choose(tester, AppIconVariant.light);
       expect(container.read(appIconChoiceProvider), AppIconVariant.light);
       expect(tester.takeException(), isNull);
+    });
+
+    appTest('says on Android that a launcher may lose or move the icon', (
+      tester,
+    ) async {
+      const warning = 'Some home screens can lose or move the icon';
+      await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        location: '/settings/general',
+        appIcon: FakeAppIconPlatform(),
+      );
+      await _scrollTo(tester, find.byKey(const ValueKey('app-icon-follow')));
+      expect(find.textContaining(warning), findsOneWidget);
     });
   });
 }

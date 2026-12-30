@@ -884,6 +884,12 @@ abstract class AppLocalizations {
   /// **'Show the light icon while the app looks light and the dark icon otherwise. The icon changes when you leave the app.'**
   String get appIconFollowDetail;
 
+  /// No description provided for @appIconFollowDetailAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the light icon while the app looks light and the dark icon otherwise. The icon changes when you leave the app. Some home screens can lose or move the icon when it changes.'**
+  String get appIconFollowDetailAndroid;
+
   /// No description provided for @appIconDark.
   ///
   /// In en, this message translates to:

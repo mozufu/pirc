@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -129,7 +130,10 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               GroupedSwitchRow(
                 key: const Key('app-icon-follow'),
                 title: l10n.appIconFollow,
-                subtitle: l10n.appIconFollowDetail,
+                // Only Android has home screens that keep the icon.
+                subtitle: defaultTargetPlatform == TargetPlatform.android
+                    ? l10n.appIconFollowDetailAndroid
+                    : l10n.appIconFollowDetail,
                 wrapSubtitle: true,
                 value: appIconFollow,
                 onChanged: (follow) {

@@ -77,8 +77,9 @@ class TextScaleNotifier extends Notifier<double> {
   }
 }
 
-/// Whether the app icon follows the app's light or dark look. On by default;
-/// a missing or wrong-type value means on. Only used where the platform can
+/// Whether the app icon follows the app's light or dark look. Off by default:
+/// a missing or wrong-type value means off, so the icon stays the dark one
+/// until the user chooses. A launcher may lose or move an icon that changes. Only used where the platform can
 /// switch its icon (`appIconPlatformProvider`).
 final appIconFollowProvider = NotifierProvider<AppIconFollowNotifier, bool>(
   AppIconFollowNotifier.new,
@@ -89,7 +90,7 @@ class AppIconFollowNotifier extends _BoolPreferenceNotifier {
   String get preferenceKey => PrefKeys.appIconFollow;
 
   @override
-  bool get defaultValue => true;
+  bool get defaultValue => false;
 }
 
 /// The icon to keep while [appIconFollowProvider] is off: dark unless the

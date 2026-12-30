@@ -131,6 +131,7 @@
   "appIcon": "應用程式圖示",
   "appIconFollow": "跟隨淺色與深色",
   "appIconFollowDetail": "外觀為淺色時顯示淺色圖示，否則顯示深色圖示。離開應用程式後，圖示才會更換。",
+  "appIconFollowDetailAndroid": "外觀為淺色時顯示淺色圖示，否則顯示深色圖示。離開應用程式後，圖示才會更換。有些主畫面在圖示更換時，可能會讓圖示消失或移位。",
   "appIconDark": "深色",
   "appIconLight": "淺色",
   "pairTitle": "配對這台裝置",
