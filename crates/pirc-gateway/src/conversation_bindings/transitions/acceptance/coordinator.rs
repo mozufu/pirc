@@ -592,7 +592,10 @@ async fn cancel(
     lease: (String, i64),
 ) -> ApiResult<Value> {
     let node = current(app, identity, id, op)?.0.node;
-    if app.nodes.connection(&node).is_ok() {
+    let connected = app.nodes.connection(&node).is_ok();
+    #[cfg(test)]
+    let connected = connected && !tests::AWAY_AT_CANCEL.take();
+    if connected {
         control(&app.db.lock(), id, &identity.user, &lease)?;
     }
     // An unknown outcome ends only on the Node's own proof (a void receipt), or by
@@ -648,8 +651,10 @@ async fn cancel(
             ));
         }
     }
+    // A lease nobody checked, because the Node was away then, is not sent.
+    let checked = connected.then_some(&lease);
     let sent = match app.nodes.connection(&f.node) {
-        Ok(connection) => finish_cancel(app, identity, id, op, &f, connection, Some(&lease)).await,
+        Ok(connection) => finish_cancel(app, identity, id, op, &f, connection, checked).await,
         Err(error) => Err(error),
     };
     match current(app, identity, id, op)?.1.as_str() {

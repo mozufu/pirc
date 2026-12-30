@@ -20,6 +20,8 @@ struct Fake {
     /// The newest operation authority revision the Node recorded.
     granted: Option<i64>,
     lose_authority: bool,
+    /// The only control generation the Node releases a fence for, if set.
+    controller: Option<i64>,
     on_authority: Option<Box<dyn Fn() + Send>>,
 }
 const DIGEST: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
@@ -113,6 +115,12 @@ fn fake(app: &AppState, unproven: bool) -> Arc<Mutex<Fake>> {
                 }
                 f.state = "installed";
                 f.installed_target = payload["targetWorkspaceId"].clone();
+            }
+            "release" if f.controller.is_some_and(|g| payload["generation"].as_i64() != Some(g)) => {
+                return Ok(NodeHttpResponse {
+                    status: 409,
+                    body: Some(json!({"error":{"code":"lost_control","message":"taken"}})),
+                });
             }
             "release" if f.state != "installed" => {
                 f.cancel_requested = true;
@@ -950,4 +958,22 @@ async fn client_reported_contract_gaps_are_closed() {
     let before = clock(&app);
     status_if_present(&app, &identity(), &id, "move-1").unwrap();
     assert_eq!(clock(&app), before);
+}
+
+thread_local! {
+    /// The Node is away when `cancel` looks, and back right after.
+    pub(super) static AWAY_AT_CANCEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[tokio::test]
+async fn a_node_back_during_a_cancel_gets_no_unchecked_control() {
+    let (app, _dir, id) = app();
+    let node = fenced(&app, &id, false).await;
+    take_control(&app, &id);
+    node.lock().unwrap().controller = Some(2);
+    AWAY_AT_CANCEL.set(true);
+    let done = cancel(&app, &identity(), &id, "move-1", ("phone".into(), 1))
+        .await
+        .unwrap();
+    assert_eq!(done["transition"]["state"], "released", "{done}");
 }
