@@ -10337,6 +10337,43 @@ mod no_limits {
     }
 
     #[test]
+    fn a_request_for_a_limit_turned_off_since_can_only_be_denied() {
+        use budget::{Answer, Decision, RequestState};
+
+        for (window, unit) in [(Window::Month, "money"), (Window::Day, "token")] {
+            let db = db();
+            let mut conn = db.lock();
+            let answer = |conn: &mut Connection, id: &str, answer| {
+                budget::answer(
+                    conn,
+                    "alice",
+                    id,
+                    Answer {
+                        answer,
+                        amount: None,
+                    },
+                )
+            };
+            let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+            let request = budget::request(&mut conn, "alice", &pot.id, ask(window)).unwrap();
+            let off = patch(
+                &read(&conn, "alice", &pot.id).unwrap(),
+                |p| match window {
+                    Window::Month => p.budget_money_month_micros = None,
+                    Window::Day => p.budget_tokens_day = None,
+                },
+                false,
+            );
+            update(&mut conn, "alice", &pot.id, off).unwrap();
+            let refused = answer(&mut conn, &request.id, Decision::Approve).unwrap_err();
+            assert_eq!((refused.status, refused.code), (422, "budget_unlimited"));
+            assert!(refused.message.contains(unit), "{}", refused.message);
+            let denied = answer(&mut conn, &request.id, Decision::Deny).unwrap();
+            assert_eq!(denied.state, RequestState::Denied);
+        }
+    }
+
+    #[test]
     fn a_limit_that_is_off_cannot_be_asked_for() {
         for (off_window, on_window, unit) in [
             (Window::Month, Window::Day, "money"),
@@ -10403,8 +10440,28 @@ mod no_limits {
             before
         );
 
-        // Either limit on again: the request can be approved as before.
+        // Only the other limit on again: there is still no money limit for
+        // this request to raise, and nothing is stored for when there is.
         let on = patch(&pot, |p| p.budget_tokens_day = Some(1_000), false);
+        let pot = update(&mut conn, "alice", &pot.id, on).unwrap();
+        for (decision, amount) in [
+            (Decision::Approve, None),
+            (Decision::ApproveAmount, Some(5)),
+        ] {
+            let refused = answer(&mut conn, &request.id, decision, amount).unwrap_err();
+            assert_eq!((refused.status, refused.code), (422, "budget_unlimited"));
+            assert!(refused.message.contains("money"), "{}", refused.message);
+        }
+        let stored = budget::read(&conn, "alice", &request.id).unwrap();
+        assert_eq!(stored.state, RequestState::Pending);
+        assert_eq!(stored.approved_amount_micros, None);
+
+        // Its own limit on again: the request can be approved as before.
+        let on = patch(
+            &pot,
+            |p| p.budget_money_month_micros = Some(1_000_000),
+            false,
+        );
         update(&mut conn, "alice", &pot.id, on).unwrap();
         let approved = answer(&mut conn, &request.id, Decision::Approve, None).unwrap();
         assert_eq!(approved.state, RequestState::Approved);

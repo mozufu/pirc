@@ -1127,18 +1127,31 @@ pub fn answer(
     if current.state != RequestState::Pending {
         return Err(already_answered());
     }
-    // With both limits off an approval has nothing to raise. Not a 409: that
-    // reads as "already answered", and this request is still open.
-    let no_limits = store::read(&tx, owner, &current.pot_id)?
-        .input
-        .permissions
-        .no_limits();
-    if answer.answer != Decision::Deny && no_limits {
+    // An approval raises the pot's own limit of the request's unit: with that
+    // one off there is nothing to raise, and a stored amount would count once
+    // it is on again. Not a 409: that reads as "already answered", and this
+    // request is still open.
+    let permissions = store::read(&tx, owner, &current.pot_id)?.input.permissions;
+    let no_limits = permissions.no_limits();
+    let off = match current.window {
+        Window::Month if permissions.budget_money_month_micros.is_none() => Some("money"),
+        Window::Day if permissions.budget_tokens_day.is_none() => Some("token"),
+        _ => None,
+    };
+    if answer.answer != Decision::Deny
+        && let Some(unit) = off
+    {
+        let which = if no_limits {
+            "This pot has no budget limit now, so there is no limit".to_owned()
+        } else {
+            format!("This pot has no {unit} limit of its own now, so there is nothing")
+        };
         return Err(ApiError::new(
             422,
             "budget_unlimited",
-            "This pot has no budget limit now, so there is no limit for an approval to raise. \
-             Nothing changed; deny the request to close it.",
+            format!(
+                "{which} for an approval to raise. Nothing changed; deny the request to close it."
+            ),
         ));
     }
     let (state, approved_micros, approved_tokens) = match answer.answer {
