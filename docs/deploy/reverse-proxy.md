@@ -21,6 +21,7 @@ Rules that hold for every route:
 - Pass `Host` and `Origin` through unchanged; the gateway compares them exactly against `PIRC_ALLOWED_HOSTS` and `PIRC_ALLOWED_ORIGINS`.
 - Pass the client's `X-Pirc-Request` and `X-Pirc-Client` headers through unchanged, and never add them: the gateway refuses a state-changing request without `X-Pirc-Request`, which an HTML form cannot send, so a proxy that adds it would let a hostile page's form through.
 - Allow request bodies of at least 12 MiB on `/api/` (`client_max_body_size 12m;` in nginx, whose default is 1 MiB): uploads go up to `PIRC_UPLOAD_MAX_BYTES`, at most 11 MiB, plus the multipart framing.
+- When a sign-in has expired, answer `/api/` requests with `401`, never with a redirect to a login page: the Web app's uploads and API calls cannot use one. Page loads may redirect. The nginx examples (here, in `deploy/docker/` and in the NixOS module) pass the `401` of `auth_request` on, so do not add an `error_page` redirect for it to `/api/`. With Traefik the client gets Authelia's own answer, which is `401` for a request that is not a page navigation; check another forward-auth service with [the first check](#verifying).
 - Use TLS end to end from the client to the proxy. The proxy → gateway hop is plain HTTP on loopback or a private interface.
 - Do not expose the gateway or the proxy on the public Internet (no Tailscale Funnel). Forward auth is a second factor for a private network, not an Internet-facing login.
 - Static serving: send `Cache-Control: no-cache` (store, but revalidate) with every file. The Flutter Web build has no content-hashed file names (`main.dart.js`, `flutter_bootstrap.js`, `canvaskit/` and `assets/` keep their names from build to build), so nothing may be cached for long, and a stale entry file would pair a new page with old code. See [Web bundle](#web-bundle).
@@ -464,8 +465,8 @@ Run these from a machine that goes through the proxy; replace the host.
 ```sh
 H=https://pirc.example.ts.net
 
-# 1. Browser path without a session cookie: the auth login redirect, not gateway JSON.
-curl -s -o /dev/null -w '%{http_code}\n' $H/api/sessions
+# 1. An API call of the Web app without a session cookie: 401, not a redirect and not gateway JSON.
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Sec-Fetch-Mode: cors' -H 'Accept: application/json' $H/api/sessions
 
 # 2. Forged identity header from outside: must NOT be accepted (redirect or 401/403; never 200).
 #    Use the name in PIRC_IDENTITY_HEADER if you set one (Traefik: remote-user).
