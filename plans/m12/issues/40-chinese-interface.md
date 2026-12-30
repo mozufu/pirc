@@ -96,8 +96,12 @@ Done later (P101):
   words in the app, the Android app and the web service worker. The Android
   overlay words a confirmation's title and asks to open the conversation for a
   proposal's details.
+- Activity summaries: a row also stores a key with its values (schema 1150), sent
+  as `text` beside the English `summary`. Rows stored before are recognised where
+  the whole sentence is a fixed one; others, and unknown keys, show as sent.
 - A refused project config, the agent's warnings, why a pot did not answer, push
-  setup errors and the two shipped modes read in Chinese.
+  setup errors, pirc's own sentence for a failed model request and the two shipped
+  modes read in Chinese.
 
 Still in English: the answers of slash commands, the Gateway's permission refusals
 given as a reply's reason, and errors and details that come from other programs.

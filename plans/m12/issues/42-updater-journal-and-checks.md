@@ -170,10 +170,12 @@ only Android does not shorten the app's wait.
 5. Plans are ordered by a number and the time in the journal.
 6. A release whose file lacks the Gateway's database schema is listed as not
    installable. The schemas of nodes on other hosts are not compared.
-7. Each user gets one notification for a rollback. Open: the Activity entry. The
-   Activity list holds only what pots did (its table requires a pot), so an entry for an
-   update needs the owner's decision on a new kind of item in `GET /api/activity` and its
-   storage.
+7. Each user gets one notification for a rollback. A finished update and a
+   rolled back one also leave one entry each in Activity (schema 1151): kind
+   `update`, listed with `includeUpdates=1` by a Gateway that announces
+   `features.updateActivity`. The row opens About and updates; with no pot
+   chosen, the kind filter offers it. A plan that ended more than a day before
+   the Gateway first sees it leaves no entry.
 8. Done.
 9. Done.
 10. Done.
