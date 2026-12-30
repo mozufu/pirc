@@ -1276,6 +1276,27 @@ async fn takes_screenshots_as_playwright() {
     assert_eq!(error.message, "screenshot: Timeout 1ms exceeded.");
 }
 
+/// The size [`viewport_page`] emulates. The screencast tests give it, as the
+/// product does: Chrome on a slow Mac may leave a new stream empty until it is
+/// started again.
+const VIEWPORT: Option<(u32, u32)> = Some((1280, 800));
+
+/// Changes the page every 100 ms until `done`, at least five times and for at
+/// most 15 seconds.
+async fn change_until(page: &Session, done: impl Fn() -> bool) {
+    for i in 1..=150 {
+        eval(
+            page,
+            &format!("document.getElementById('h').textContent = '{i}'"),
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if i >= 5 && done() {
+            return;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn streams_the_screencast_and_stops() {
     let Some(browser) = Browser::start() else {
@@ -1294,19 +1315,12 @@ async fn streams_the_screencast_and_stops() {
         height: 401,
         quality: 60,
     };
-    screencast::start_on(&page, &state, options, sink.clone())
+    screencast::start_on_with_viewport(&page, &state, options, VIEWPORT, sink.clone())
         .await
         .unwrap();
     assert!(state.is_running());
     // Frames keep coming while the page changes (each is acknowledged).
-    for i in 1..=5 {
-        eval(
-            &page,
-            &format!("document.getElementById('h').textContent = '{i}'"),
-        )
-        .await;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
+    change_until(&page, || frames.lock().unwrap().len() >= 2).await;
     let received = frames.lock().unwrap().clone();
     assert!(received.len() >= 2, "{} frames", received.len());
     for frame in &received {
@@ -1321,7 +1335,7 @@ async fn streams_the_screencast_and_stops() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(frames.lock().unwrap().len(), stopped);
     // A restart with other options.
-    screencast::start_on(
+    screencast::start_on_with_viewport(
         &page,
         &state,
         ScreencastOptions {
@@ -1329,12 +1343,12 @@ async fn streams_the_screencast_and_stops() {
             height: 200,
             quality: 60,
         },
+        VIEWPORT,
         sink,
     )
     .await
     .unwrap();
-    eval(&page, "document.getElementById('h').textContent = 'again'").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    change_until(&page, || frames.lock().unwrap().len() > stopped).await;
     let last = frames.lock().unwrap().last().cloned().unwrap();
     assert_eq!(jpeg_size(&last.jpeg), (320, 200));
     screencast::stop_on(&page, &state).await.unwrap();
@@ -1357,31 +1371,24 @@ async fn concurrent_screencast_restarts_leave_one_running() {
         quality: 60,
     };
     let counts: Vec<Arc<Mutex<usize>>> = (0..4).map(|_| Arc::default()).collect();
-    screencast::start_on(&page, &state, options, sink(&counts[0]))
+    screencast::start_on_with_viewport(&page, &state, options, VIEWPORT, sink(&counts[0]))
         .await
         .unwrap();
     // Two restarts at once: the first stops the running one, the second
     // finds none to stop; both start.
     let (a, b) = tokio::join!(
-        screencast::start_on(&page, &state, options, sink(&counts[1])),
-        screencast::start_on(&page, &state, options, sink(&counts[2])),
+        screencast::start_on_with_viewport(&page, &state, options, VIEWPORT, sink(&counts[1])),
+        screencast::start_on_with_viewport(&page, &state, options, VIEWPORT, sink(&counts[2])),
     );
     a.unwrap();
     b.unwrap();
     screencast::stop_on(&page, &state).await.unwrap();
     assert!(!state.is_running());
-    screencast::start_on(&page, &state, options, sink(&counts[3]))
+    screencast::start_on_with_viewport(&page, &state, options, VIEWPORT, sink(&counts[3]))
         .await
         .unwrap();
     let before: Vec<usize> = counts.iter().map(|count| *count.lock().unwrap()).collect();
-    for i in 1..=5 {
-        eval(
-            &page,
-            &format!("document.getElementById('h').textContent = '{i}'"),
-        )
-        .await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    change_until(&page, || *counts[3].lock().unwrap() > before[3]).await;
     let after: Vec<usize> = counts.iter().map(|count| *count.lock().unwrap()).collect();
     assert!(after[3] > before[3], "the running screencast gets frames");
     assert_eq!(after[..3], before[..3], "no earlier sink gets frames");

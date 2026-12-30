@@ -132,7 +132,9 @@ pub async fn start_on(
     start_on_with_viewport(session, state, options, None, sink).await
 }
 
-async fn start_on_with_viewport(
+/// [`start_on`] for a page emulated at `viewport`: an empty stream is
+/// restarted once and a frame of another size is held back, as [`start`] does.
+pub async fn start_on_with_viewport(
     session: &Session,
     state: &ScreencastState,
     options: ScreencastOptions,
