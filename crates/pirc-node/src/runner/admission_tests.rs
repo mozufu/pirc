@@ -3223,3 +3223,66 @@ async fn removing_a_message_that_was_not_sent_starts_no_agent() {
     }
     f.node.close().await;
 }
+
+#[tokio::test]
+async fn a_questions_expiry_wait_ends_with_the_question() {
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    start_run(&f, &runner);
+    let alive = || {
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks()
+    };
+    // Lets aborted tasks leave the runtime.
+    let settle = || async {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+    };
+    let ask = |id: &str| {
+        runner
+            .handle_value(json!({ "type": "extension_ui_request", "id": id,
+                "method": "confirm", "title": "Go on?", "timeout": 86_400_000 }))
+            .unwrap();
+    };
+    settle().await;
+    let before = alive();
+
+    // Answered (a dismissal is an answer too).
+    ask("answered");
+    settle().await;
+    assert_eq!(alive(), before + 1);
+    let pending = f
+        .node
+        .db
+        .lock()
+        .pending_interactions(&f.current)
+        .unwrap()
+        .remove(0);
+    let answer = Map::from_iter([("cancelled".to_owned(), json!(true))]);
+    runner
+        .answer("answered", &pending.id, &answer, &pending)
+        .await
+        .unwrap();
+    next(&mut lines).await;
+    settle().await;
+    assert_eq!(alive(), before, "after an answer");
+
+    // Withdrawn by the agent.
+    ask("withdrawn");
+    runner
+        .handle_value(json!({ "type": "extension_ui_request", "id": "c",
+            "method": "cancel", "targetId": "withdrawn" }))
+        .unwrap();
+    settle().await;
+    assert_eq!(alive(), before, "after the agent cancelled");
+
+    // The runner ends.
+    ask("open");
+    settle().await;
+    runner.exit(Some(0), None);
+    settle().await;
+    assert!(alive() <= before, "after the runner ended");
+    f.node.close().await;
+}

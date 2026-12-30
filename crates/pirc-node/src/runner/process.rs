@@ -94,6 +94,8 @@ pub(super) struct Inner {
     pub last_active: Option<tokio::time::Instant>,
     /// The node is ending this idle agent: its exit is not a failure.
     pub retiring: bool,
+    /// The task waiting for each open question's time, by interaction id.
+    expiries: HashMap<String, AbortHandle>,
 }
 
 /// One live agent process (`PiRunner`).
@@ -741,6 +743,7 @@ impl Runner {
         answer: &Map<String, Value>,
         ended: &crate::store::InteractionRow,
     ) -> ApiResult<()> {
+        self.disarm_expiry(interaction_id);
         // Who answered and when, so other devices say so instead of guessing.
         let answered = || {
             self.publish(
@@ -873,7 +876,8 @@ impl Runner {
     /// wait is on the wall clock, in steps, so a sleeping host is noticed.
     fn arm_expiry(self: &Arc<Self>, interaction_id: String, rpc_id: String, expires_at: i64) {
         let runner = Arc::downgrade(self);
-        tokio::spawn(async move {
+        let asked = interaction_id.clone();
+        let wait = tokio::spawn(async move {
             loop {
                 let left = expires_at.saturating_sub(now_ms());
                 if left <= 0 {
@@ -889,12 +893,21 @@ impl Runner {
                 runner.expire(&interaction_id, &rpc_id);
             }
         });
+        self.lock().expiries.insert(asked, wait.abort_handle());
+    }
+
+    /// The question ended before its time.
+    fn disarm_expiry(&self, interaction_id: &str) {
+        if let Some(wait) = self.lock().expiries.remove(interaction_id) {
+            wait.abort();
+        }
     }
 
     /// Nobody answered in time: record `expired`, say so to every client and
     /// answer the asker with a refusal that says nobody answered, so its run
     /// goes on. Silence is never consent.
     pub(super) fn expire(&self, interaction_id: &str, rpc_id: &str) {
+        self.lock().expiries.remove(interaction_id);
         let Some(node) = self.node() else {
             return;
         };
@@ -930,6 +943,7 @@ impl Runner {
                     .lock()
                     .cancel_interaction_by_rpc_id(&self.session_id, self.epoch, rpc_id);
             if let Ok(Some(interaction)) = cancelled {
+                self.disarm_expiry(&interaction);
                 self.publish(
                     "interaction_answered",
                     json!({ "interactionId": interaction, "interactionEpoch": self.epoch, "cancelled": true, "status": "cancelled", "resolvedAt": crate::util::now_ms() }),
@@ -967,6 +981,9 @@ impl Runner {
                 return;
             }
             inner.closed = true;
+            for (_, wait) in inner.expiries.drain() {
+                wait.abort();
+            }
             (
                 std::mem::take(&mut inner.pending),
                 std::mem::take(&mut inner.browser_requests),
@@ -1182,6 +1199,7 @@ impl Runner {
                     .cancel_interaction_by_rpc_id(&self.session_id, self.epoch, target)
                     .map_err(thrown)?;
                 if let Some(interaction) = cancelled {
+                    self.disarm_expiry(&interaction);
                     self.publish(
                         "interaction_answered",
                         json!({ "interactionId": interaction, "interactionEpoch": self.epoch, "cancelled": true, "status": "cancelled", "resolvedAt": crate::util::now_ms() }),
