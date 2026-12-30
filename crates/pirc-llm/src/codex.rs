@@ -45,7 +45,7 @@ static USAGE_LIMIT_CODE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// `isRetryableError`.
 fn is_retryable(status: u16, text: &str) -> bool {
-    matches!(status, 429 | 500 | 502 | 503 | 504) || RETRYABLE.is_match(text)
+    matches!(status, 408 | 409 | 429 | 500..=599) || RETRYABLE.is_match(text)
 }
 
 /// `resolveCodexUrl`.
@@ -508,11 +508,17 @@ impl CodexRun {
                 .body(body.clone())
                 .send()
                 .await;
-            let failure;
-            let error = match sent {
+            // Only what another attempt can change is retried: a network
+            // failure or a retryable status. pi-ai also sends a refused
+            // request (400, 401, 403, ...) again; that departure is meant.
+            let (error, failure) = match sent {
                 Err(error) => {
-                    failure = LlmError::from_reqwest(&error);
-                    FETCH_FAILED.to_owned()
+                    if attempt < MAX_RETRIES {
+                        tokio::time::sleep(delay(attempt)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    (FETCH_FAILED.to_owned(), LlmError::from_reqwest(&error))
                 }
                 Ok(response) => {
                     let status = response.status();
@@ -520,35 +526,32 @@ impl CodexRun {
                     if status.is_success() {
                         break response;
                     }
-                    match response.bytes().await {
-                        Err(error) => {
-                            failure = LlmError::from_reqwest(&error).with_status(status.as_u16());
-                            "terminated".to_owned()
-                        }
-                        Ok(bytes) => {
-                            let text = String::from_utf8_lossy(&bytes);
-                            if attempt < MAX_RETRIES && is_retryable(status.as_u16(), &text) {
-                                tokio::time::sleep(delay(attempt)).await;
-                                attempt += 1;
-                                continue;
-                            }
-                            failure = LlmError::http(status.as_u16(), text.to_string());
+                    let body = response.bytes().await;
+                    let text = body
+                        .as_ref()
+                        .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                        .unwrap_or_default();
+                    if attempt < MAX_RETRIES && is_retryable(status.as_u16(), &text) {
+                        tokio::time::sleep(delay(attempt)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    match body {
+                        Err(error) => (
+                            "terminated".to_owned(),
+                            LlmError::from_reqwest(&error).with_status(status.as_u16()),
+                        ),
+                        Ok(_) => (
                             parse_error_response(
                                 status.as_u16(),
                                 status.canonical_reason().unwrap_or_default(),
                                 &text,
-                            )
-                        }
+                            ),
+                            LlmError::http(status.as_u16(), text),
+                        ),
                     }
                 }
             };
-            // Every other failure, network errors included, is retried
-            // unless it is a usage limit.
-            if attempt < MAX_RETRIES && !error.contains("usage limit") {
-                tokio::time::sleep(delay(attempt)).await;
-                attempt += 1;
-                continue;
-            }
             emit.record_error(failure);
             return Err(Failure::Upstream(error));
         };
@@ -642,6 +645,25 @@ mod tests {
         )
     }
 
+    /// A synthetic, unsigned account claim.
+    const KEY: &str =
+        "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s";
+
+    fn client() -> reqwest::Client {
+        let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(rustls::RootCertStore::empty())
+        .with_no_client_auth();
+        reqwest::Client::builder()
+            .no_proxy()
+            .tls_backend_preconfigured(tls)
+            .build()
+            .unwrap()
+    }
+
     #[test]
     fn null_event_is_protocol_and_retains_legacy_text() {
         let endpoint = endpoint();
@@ -721,18 +743,7 @@ mod tests {
             };
             ([("content-type", "text/event-stream")], body).into_response()
         }
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(rustls::RootCertStore::empty())
-        .with_no_client_auth();
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .tls_backend_preconfigured(tls)
-            .build()
-            .unwrap();
+        let client = client();
         for null_event in [false, true] {
             let attempts = Arc::new(AtomicUsize::new(0));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -752,9 +763,7 @@ mod tests {
             endpoint.base_url = format!("http://{address}");
             let model = crate::ResolvedModel::new("test", 128);
             let mut request = StreamRequest::new("host", &endpoint, &model);
-            request.auth = crate::Auth::Key(
-                "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s",
-            );
+            request.auth = crate::Auth::Key(KEY);
             let (_cancel, receiver) = tokio::sync::watch::channel(0);
             let mut run = CodexRun::new(&request);
             let mut on_delta = |_: &_, _: &_| {};
@@ -783,6 +792,72 @@ mod tests {
                 assert_eq!(result.stop_reason, StopReason::Stop);
                 assert!(emit.error.is_none());
             }
+            server.abort();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn only_a_status_another_attempt_can_change_is_retried() {
+        use axum::{Router, extract::State, http::StatusCode, routing::post};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        async fn respond(
+            State((attempts, first)): State<(Arc<AtomicUsize>, u16)>,
+        ) -> (StatusCode, &'static str) {
+            let status = if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                first
+            } else {
+                401
+            };
+            (StatusCode::from_u16(status).unwrap(), "refused")
+        }
+        let client = client();
+        for (first, expected) in [
+            (400, 1),
+            (401, 1),
+            (403, 1),
+            (413, 1),
+            (408, 2),
+            (409, 2),
+            (503, 2),
+            (529, 2),
+        ] {
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let router = Router::new()
+                .route("/codex/responses", post(respond))
+                .with_state((attempts.clone(), first));
+            let server = tokio::spawn(async move {
+                axum::serve(listener, router).await.unwrap();
+            });
+            let mut endpoint = endpoint();
+            endpoint.base_url = format!("http://{address}");
+            let model = crate::ResolvedModel::new("test", 128);
+            let mut request = StreamRequest::new("host", &endpoint, &model);
+            request.auth = crate::Auth::Key(KEY);
+            let (_cancel, receiver) = tokio::sync::watch::channel(0);
+            let mut run = CodexRun::new(&request);
+            let mut on_delta = |_: &_, _: &_| {};
+            let mut on_usage = |_: &pirc_llm_types::Usage| {};
+            let mut emit = Emitter {
+                cancel: receiver,
+                error: None,
+                on_delta: &mut on_delta,
+                on_usage: &mut on_usage,
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(5),
+                run.run(&client, &request, false, &mut emit),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(result.stop_reason, StopReason::Error);
+            assert_eq!(attempts.load(Ordering::SeqCst), expected, "{first}");
             server.abort();
         }
     }
