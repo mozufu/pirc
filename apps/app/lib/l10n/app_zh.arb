@@ -557,6 +557,7 @@
   "deviceLastUsed": "上次使用 {time}",
   "devicePendingRevocation": "已移除的裝置「{name}」：節點 {node} 尚未結束它的終端機（自 {time} 起）",
   "devicePendingRevocationUnnamed": "已移除的裝置：節點 {node} 尚未結束它的終端機（自 {time} 起）",
+  "devicesProxyHidesAddress": "反向代理沒有傳遞各裝置的位址，待處理的配對請求一多，可能會暫時擋住新的請求。設定方式見反向代理指南。",
   "devicePendingRevocationHint": "Gateway 會持續詢問，直到節點回應。這個裝置本身已被拒絕連線。",
   "deviceRevoke": "移除",
   "deviceRevokeNeedsAccess": "移除裝置需要移除裝置的存取權。",

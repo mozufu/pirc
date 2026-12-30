@@ -274,6 +274,25 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         ),
       );
     }
+    final hidesAddress = ref.watch(
+      connectionProvider.select(
+        (state) =>
+            state.connection?.capabilities.hidesPairingClientAddress ?? false,
+      ),
+    );
+    if (hidesAddress) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: PircInlineNotice(
+            key: const ValueKey('devices-proxy-address'),
+            tone: PircInlineNoticeTone.info,
+            liveRegion: false,
+            text: l10n.devicesProxyHidesAddress,
+          ),
+        ),
+      );
+    }
     final chat = ref.watch(chatNodeProvider).value;
     if (chat?.nodeId case final nodeId?) {
       final web = ref.watch(isWebProvider);

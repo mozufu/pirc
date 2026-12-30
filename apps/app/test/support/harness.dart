@@ -52,6 +52,10 @@ Map<String, Object?> capabilitiesJson({
   /// Both of a pot's limits may be turned off (`features.potNoLimits`).
   bool potNoLimits = false,
 
+  /// `features.pairing.clientAddress`: whether each device's address reaches
+  /// the Gateway. Null sends no `pairing` entry, as an older Gateway.
+  bool? pairingClientAddress,
+
   /// Creating a pot or a group takes a form's creation ID
   /// (`features.potCreationId`).
   bool potCreationId = false,
@@ -142,6 +146,13 @@ Map<String, Object?> capabilitiesJson({
       'providerNoEndEvent': {'supported': true, 'enabled': true, 'version': 1},
     if (potNoLimits)
       'potNoLimits': {'supported': true, 'enabled': true, 'version': 1},
+    if (pairingClientAddress != null)
+      'pairing': {
+        'supported': true,
+        'enabled': true,
+        'version': 1,
+        'clientAddress': pairingClientAddress,
+      },
     if (potCommandDomains)
       'potCommandDomains': {'supported': true, 'enabled': true, 'version': 1},
     if (potCreationId)

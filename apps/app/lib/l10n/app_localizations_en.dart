@@ -1980,6 +1980,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get devicesProxyHidesAddress =>
+      'Your reverse proxy does not pass on each device\'s address, so many open pairing requests can briefly block new ones. The reverse proxy guide shows the setting.';
+
+  @override
   String get devicePendingRevocationHint =>
       'The Gateway keeps asking until the node answers. The device itself is already refused.';
 

@@ -1884,6 +1884,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get devicesProxyHidesAddress =>
+      '反向代理沒有傳遞各裝置的位址，待處理的配對請求一多，可能會暫時擋住新的請求。設定方式見反向代理指南。';
+
+  @override
   String get devicePendingRevocationHint =>
       'Gateway 會持續詢問，直到節點回應。這個裝置本身已被拒絕連線。';
 

@@ -3302,6 +3302,12 @@ abstract class AppLocalizations {
   /// **'A removed device: node {node} has not ended its terminals yet (since {time})'**
   String devicePendingRevocationUnnamed(String node, String time);
 
+  /// No description provided for @devicesProxyHidesAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Your reverse proxy does not pass on each device\'s address, so many open pairing requests can briefly block new ones. The reverse proxy guide shows the setting.'**
+  String get devicesProxyHidesAddress;
+
   /// No description provided for @devicePendingRevocationHint.
   ///
   /// In en, this message translates to:

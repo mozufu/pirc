@@ -280,6 +280,12 @@ class Capabilities {
     return providerModelPrices.usable && version != null && version >= 1;
   }
 
+  /// Whether the Gateway says device addresses do not reach it
+  /// (`features.pairing.clientAddress` exactly false). The open pairing
+  /// requests are then limited together rather than per address.
+  bool get hidesPairingClientAddress =>
+      features['pairing']?.extra['clientAddress'] == false;
+
   Feature get usageZoneOffset => features['usageZoneOffset'] ?? const Feature();
 
   /// Whether usage is asked for in a fixed offset
