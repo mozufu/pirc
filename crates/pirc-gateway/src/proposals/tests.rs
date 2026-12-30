@@ -358,3 +358,151 @@ async fn a_confirmation_answered_on_one_device_says_so_on_the_others() {
     assert_eq!(shown[0]["status"], "answered");
     assert_eq!(shown[0]["request"]["title"], card["request"]["title"]);
 }
+
+/// The card of `chat`'s only waiting confirmation.
+fn only_card(app: &AppState, chat: &OpContext) -> Value {
+    let [card] = &app.pending_gateway_interactions(&chat.session.id, &chat.user)[..] else {
+        panic!("one card in the chat")
+    };
+    card["request"].clone()
+}
+
+/// Every string and number of `values` is in the English sentence.
+fn said(values: &Value, message: &str) {
+    match values {
+        Value::Object(map) => map
+            .iter()
+            // Codes, which the sentence puts in words.
+            .filter(|(key, _)| !["operation", "action", "scope", "notify"].contains(&key.as_str()))
+            .for_each(|(_, value)| said(value, message)),
+        Value::Array(list) => list.iter().for_each(|value| said(value, message)),
+        Value::String(text) => assert!(message.contains(text), "{text} in {message}"),
+        Value::Number(number) => {
+            assert!(
+                message.contains(&number.to_string()),
+                "{number} in {message}"
+            );
+        }
+        Value::Bool(_) | Value::Null => {}
+    }
+}
+
+#[tokio::test]
+async fn a_schedule_card_carries_the_values_of_its_sentences() {
+    let (app, _dir) = app();
+    let chat = chat(&app, "alice", "c1");
+    let args = json!({ "prompt": "Check the build.", "title": "Build",
+        "cron": "0 9 * * *", "timezone": "Asia/Taipei", "notify": "none" });
+    let op = crate::schedules::parse_op("schedule.create", &args);
+    let call = crate::pots::gate::Call::new("schedule.create", &args);
+    crate::schedules::run_op(&app, &chat, op.unwrap().unwrap(), &call)
+        .await
+        .unwrap();
+    let request = only_card(&app, &chat);
+    let message = request["message"].as_str().unwrap();
+    let values = &request["proposal"]["values"];
+    assert_eq!(request["proposal"]["code"], "schedule_change");
+    assert_eq!(values["operation"], "create");
+    assert_eq!(
+        values["workspace"],
+        json!({ "name": "Chat", "host": "node" })
+    );
+    assert_eq!(
+        values["when"],
+        json!({ "cron": "0 9 * * *", "timezone": "Asia/Taipei" })
+    );
+    assert_eq!(values["notify"], "none");
+    assert!(message.contains("Notifications: none"), "{message}");
+    assert!(values.get("model").is_none());
+    said(values, message);
+}
+
+#[tokio::test]
+async fn calendar_cards_carry_the_values_of_their_sentences() {
+    let (app, _dir) = app();
+    let chat = chat(&app, "alice", "c1");
+    propose_event(&app, &chat).await;
+    let request = only_card(&app, &chat);
+    let fields = json!({ "start": "2026-10-21T09:00", "end": "2026-10-21T10:00",
+        "timezone": "UTC", "allDay": false, "description": "Private notes" });
+    assert_eq!(
+        request["proposal"],
+        json!({ "code": "calendar_change", "values": {
+            "operation": "create", "title": "Review", "event": fields,
+        } })
+    );
+    said(
+        &request["proposal"]["values"],
+        request["message"].as_str().unwrap(),
+    );
+
+    // A change and a deletion of a stored event show it as it is now.
+    let event = {
+        let spec = serde_json::from_value(json!({ "title": "Review",
+            "start": "2026-10-21T09:00", "end": "2026-10-21T10:00", "timezone": "UTC",
+            "location": "Room 1", "reminderMinutes": [10, 60],
+            "recurrence": { "frequency": "weekly", "weekdays": [3] } }))
+        .unwrap();
+        crate::calendar::create(&app.db.lock(), "alice", "key", &spec, now_ms()).unwrap()
+    };
+    for (op, args, scope_key) in [
+        (
+            "calendar.proposeUpdate",
+            json!({ "id": event.id, "revision": event.revision, "spec": { "title": "Retro",
+                "start": "2026-10-22T09:00", "end": "2026-10-22T10:00", "timezone": "UTC" } }),
+            "after",
+        ),
+        (
+            "calendar.proposeDelete",
+            json!({ "id": event.id, "revision": event.revision }),
+            "current",
+        ),
+    ] {
+        app.db
+            .lock()
+            .execute("DELETE FROM calendar_proposals", [])
+            .unwrap();
+        let parsed = crate::calendar::agent::parse_op(op, &args)
+            .unwrap()
+            .unwrap();
+        let call = crate::pots::gate::Call::new(op, &args);
+        crate::calendar::agent::run_op(&app, &chat, parsed, &call)
+            .await
+            .unwrap();
+        let request = only_card(&app, &chat);
+        let values = &request["proposal"]["values"];
+        assert_eq!(values["scope"], "series");
+        assert_eq!(values["current"]["location"], "Room 1");
+        assert_eq!(values["current"]["reminderMinutes"], json!([10, 60]));
+        assert_eq!(values.get("after").is_some(), scope_key == "after");
+        let message = request["message"].as_str().unwrap();
+        for side in ["current", "after"] {
+            let Some(shown) = values.get(side) else {
+                continue;
+            };
+            for key in ["start", "end", "timezone", "location"] {
+                if let Some(text) = shown[key].as_str() {
+                    assert!(message.contains(text), "{text} in {message}");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_memory_card_carries_the_values_of_its_sentences() {
+    let (app, _dir) = app();
+    let chat = chat(&app, "alice", "c1");
+    propose_memory(&app, &chat).await;
+    let request = only_card(&app, &chat);
+    assert_eq!(
+        request["proposal"],
+        json!({ "code": "memory_change", "values": {
+            "action": "add", "proposed": "Lives in Taipei.", "quote": "I live in Taipei",
+        } })
+    );
+    said(
+        &request["proposal"]["values"],
+        request["message"].as_str().unwrap(),
+    );
+}

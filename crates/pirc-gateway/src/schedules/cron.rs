@@ -173,9 +173,14 @@ pub fn from_tz(tp: Wall, zone: Zone) -> i64 {
 /// `formatTime`: `2026-10-01 09:00 (Asia/Taipei)` (`Intl.DateTimeFormat`
 /// in `en-CA`, 24 hours), with the zone as the user wrote it.
 pub fn format_time(at: i64, zone: Zone, name: &str) -> String {
+    format!("{} ({name})", wall_time(at, zone))
+}
+
+/// `at` as the clock of `zone` shows it.
+pub fn wall_time(at: i64, zone: Zone) -> String {
     let wall = to_tz(at, zone);
     format!(
-        "{}-{:02}-{:02} {:02}:{:02} ({name})",
+        "{}-{:02}-{:02} {:02}:{:02}",
         wall.y, wall.m, wall.d, wall.h, wall.i
     )
 }

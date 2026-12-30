@@ -1639,12 +1639,29 @@ impl Ctx<'_> {
                     "message": message,
                     "confirmLabel": "Delete",
                     "cancelLabel": "Keep it",
+                    "proposal": { "code": "schedule_change", "values": {
+                        "operation": "delete",
+                        "title": title,
+                        "workspace": self.label_values(&spec.workspace_id),
+                        "when": when_values(spec),
+                    } },
                 },
                 "expiresAt": proposal.expires_at,
                 "createdAt": proposal.created_at,
             }));
         }
         let next = fire(spec, now_ms())?;
+        // The same values as the sentences, for an app to word in its language.
+        let mut values = json!({
+            "operation": if current.is_some() { "change" } else { "create" },
+            "title": spec.title,
+            "workspace": self.label_values(&spec.workspace_id),
+            "when": when_values(spec),
+            "prompt": spec.prompt,
+        });
+        if let Some(next) = next {
+            values["next"] = json!(wall_in(next, &spec.timezone));
+        }
         let mut lines = vec![
             spec.title.clone(),
             String::new(),
@@ -1661,6 +1678,10 @@ impl Ctx<'_> {
         ];
         let thinking = spec.thinking.as_ref().filter(|t| !t.is_empty());
         if spec.model.is_some() || thinking.is_some() {
+            values["model"] = json!({
+                "name": spec.model.as_ref().map(|model| format!("{}/{}", model.provider, model.id)),
+                "thinking": thinking,
+            });
             lines.push(format!(
                 "Model: {}{}",
                 spec.model
@@ -1673,6 +1694,11 @@ impl Ctx<'_> {
             ));
         }
         if spec.notify != "all" {
+            values["notify"] = json!(if spec.notify == "none" {
+                "none"
+            } else {
+                "needs_you"
+            });
             lines.push(format!(
                 "Notifications: {}",
                 if spec.notify == "none" {
@@ -1700,6 +1726,7 @@ impl Ctx<'_> {
                 "message": lines.join("\n"),
                 "confirmLabel": if current.is_some() { "Save" } else { "Schedule" },
                 "cancelLabel": "Don't",
+                "proposal": { "code": "schedule_change", "values": values },
             },
             "expiresAt": proposal.expires_at,
             "createdAt": proposal.created_at,
@@ -2139,6 +2166,16 @@ impl Ctx<'_> {
         }
     }
 
+    /// What [`Ctx::label`] says, as data.
+    fn label_values(&self, workspace_id: &str) -> Value {
+        match self.conn.get_workspace(workspace_id) {
+            Ok(workspace) => {
+                json!({ "name": workspace.display_name, "host": workspace.host_id })
+            }
+            Err(_) => json!({ "id": workspace_id }),
+        }
+    }
+
     fn session_name(&self, session_id: &str) -> Option<String> {
         self.conn
             .get_session(session_id)
@@ -2166,6 +2203,21 @@ fn model_json(spec: &Spec) -> Option<String> {
     spec.model
         .as_ref()
         .and_then(|model| serde_json::to_string(model).ok())
+}
+
+fn wall_in(at: i64, timezone: &str) -> String {
+    cron::wall_time(at, zone_of(timezone).unwrap_or(Zone::Fixed(0)))
+}
+
+/// What [`describe_when`] says, as data.
+fn when_values(spec: &Spec) -> Value {
+    match &spec.cron {
+        Some(expression) => json!({ "cron": expression, "timezone": spec.timezone }),
+        None => json!({
+            "at": wall_in(spec.run_at.unwrap_or_default(), &spec.timezone),
+            "timezone": spec.timezone,
+        }),
+    }
 }
 
 fn describe_when(spec: &Spec) -> String {

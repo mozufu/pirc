@@ -2210,6 +2210,252 @@ abstract class AppLocalizations {
   /// **'Open the Browser tab in the side panel and press \"Take over\". When finished, press \"Return control\" there, or confirm here.'**
   String get confirmBrowserTakeOverMessage;
 
+  /// No description provided for @cardMemoryCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current memory ({id}):'**
+  String cardMemoryCurrent(String id);
+
+  /// No description provided for @cardMemoryForgotten.
+  ///
+  /// In en, this message translates to:
+  /// **'(forgotten)'**
+  String get cardMemoryForgotten;
+
+  /// No description provided for @cardMemoryProposed.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed memory:'**
+  String get cardMemoryProposed;
+
+  /// No description provided for @cardMemoryQuote.
+  ///
+  /// In en, this message translates to:
+  /// **'Your words:'**
+  String get cardMemoryQuote;
+
+  /// No description provided for @cardMemoryNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Your decision is saved immediately. The assistant will see it on its next turn. USER applies to new chats and coding sessions on every node.'**
+  String get cardMemoryNote;
+
+  /// No description provided for @cardEventProposed.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed event: {title}'**
+  String cardEventProposed(String title);
+
+  /// No description provided for @cardEventCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current event:'**
+  String get cardEventCurrent;
+
+  /// No description provided for @cardEventAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'After approval:'**
+  String get cardEventAfter;
+
+  /// No description provided for @cardEventWhen.
+  ///
+  /// In en, this message translates to:
+  /// **'When: {start} → {end} ({zone})'**
+  String cardEventWhen(String start, String end, String zone);
+
+  /// No description provided for @cardEventWhenAllDay.
+  ///
+  /// In en, this message translates to:
+  /// **'When: {start} → {end} ({zone}), all day'**
+  String cardEventWhenAllDay(String start, String end, String zone);
+
+  /// No description provided for @cardEventRepeats.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeats: {rule}'**
+  String cardEventRepeats(String rule);
+
+  /// No description provided for @cardEveryDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {count} days'**
+  String cardEveryDays(int count);
+
+  /// No description provided for @cardEveryWeeks.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {count} weeks'**
+  String cardEveryWeeks(int count);
+
+  /// No description provided for @cardEveryMonths.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {count} months'**
+  String cardEveryMonths(int count);
+
+  /// No description provided for @cardEveryYears.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {count} years'**
+  String cardEveryYears(int count);
+
+  /// No description provided for @cardRepeatOn.
+  ///
+  /// In en, this message translates to:
+  /// **'on {days}'**
+  String cardRepeatOn(String days);
+
+  /// No description provided for @cardRepeatUntil.
+  ///
+  /// In en, this message translates to:
+  /// **'until {date}'**
+  String cardRepeatUntil(String date);
+
+  /// No description provided for @cardRepeatCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} times'**
+  String cardRepeatCount(int count);
+
+  /// No description provided for @cardListSeparator.
+  ///
+  /// In en, this message translates to:
+  /// **', '**
+  String get cardListSeparator;
+
+  /// No description provided for @cardClauseSeparator.
+  ///
+  /// In en, this message translates to:
+  /// **', '**
+  String get cardClauseSeparator;
+
+  /// No description provided for @cardEventReminders.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminders: {minutes} minutes before'**
+  String cardEventReminders(String minutes);
+
+  /// No description provided for @cardEventLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Location: {location}'**
+  String cardEventLocation(String location);
+
+  /// No description provided for @cardEventDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Description: {description}'**
+  String cardEventDescription(String description);
+
+  /// No description provided for @cardEditScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit scope: {scope}'**
+  String cardEditScope(String scope);
+
+  /// No description provided for @cardDeleteScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete scope: {scope}'**
+  String cardDeleteScope(String scope);
+
+  /// No description provided for @cardScopeOccurrence.
+  ///
+  /// In en, this message translates to:
+  /// **'this occurrence only'**
+  String get cardScopeOccurrence;
+
+  /// No description provided for @cardScopeFollowing.
+  ///
+  /// In en, this message translates to:
+  /// **'this and following occurrences'**
+  String get cardScopeFollowing;
+
+  /// No description provided for @cardScopeSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'the whole series'**
+  String get cardScopeSeries;
+
+  /// No description provided for @cardScheduleWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} on {host}'**
+  String cardScheduleWorkspace(String name, String host);
+
+  /// No description provided for @cardScheduleWhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Where: {place}'**
+  String cardScheduleWhere(String place);
+
+  /// No description provided for @cardScheduleWhereNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Where: {place} (a new session each run)'**
+  String cardScheduleWhereNew(String place);
+
+  /// No description provided for @cardScheduleCron.
+  ///
+  /// In en, this message translates to:
+  /// **'cron \"{expression}\" ({zone})'**
+  String cardScheduleCron(String expression, String zone);
+
+  /// No description provided for @cardScheduleOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'once at {time} ({zone})'**
+  String cardScheduleOnce(String time, String zone);
+
+  /// No description provided for @cardScheduleWhen.
+  ///
+  /// In en, this message translates to:
+  /// **'When: {when}'**
+  String cardScheduleWhen(String when);
+
+  /// No description provided for @cardScheduleNext.
+  ///
+  /// In en, this message translates to:
+  /// **'When: {when}; next {time} ({zone})'**
+  String cardScheduleNext(String when, String time, String zone);
+
+  /// No description provided for @cardScheduleModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model: {model}'**
+  String cardScheduleModel(String model);
+
+  /// No description provided for @cardScheduleModelThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Model: {model}, thinking {thinking}'**
+  String cardScheduleModelThinking(String model, String thinking);
+
+  /// No description provided for @cardScheduleModelDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'default'**
+  String get cardScheduleModelDefault;
+
+  /// No description provided for @cardScheduleNotifyNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications: none'**
+  String get cardScheduleNotifyNone;
+
+  /// No description provided for @cardScheduleNotifyNeedsYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications: only when it needs you'**
+  String get cardScheduleNotifyNeedsYou;
+
+  /// No description provided for @cardScheduleDeletes.
+  ///
+  /// In en, this message translates to:
+  /// **'The schedule and its run history are deleted; run sessions stay.'**
+  String get cardScheduleDeletes;
+
   /// No description provided for @questionInputPlaceholder.
   ///
   /// In en, this message translates to:

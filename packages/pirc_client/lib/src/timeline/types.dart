@@ -511,6 +511,7 @@ class Interaction {
     this.userRequestChoice,
     this.relayed,
     this.contextTrust,
+    this.proposal,
   });
 
   final String id;
@@ -555,6 +556,10 @@ class Interaction {
   /// proposing pot's context, `clean` or `external` (P42).
   final String? contextTrust;
 
+  /// A proposal's card as data, `{code, values}`, for the app to word in its
+  /// language; [description] says the same in English.
+  final Map<String, Object?>? proposal;
+
   /// The end an `interaction_answered` event reports.
   Interaction copyWith({
     String? status,
@@ -586,6 +591,7 @@ class Interaction {
     userRequestChoice: userRequestChoice,
     relayed: relayed,
     contextTrust: contextTrust,
+    proposal: proposal,
   );
 }
 

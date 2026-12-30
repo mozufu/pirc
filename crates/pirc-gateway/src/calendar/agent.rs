@@ -690,7 +690,14 @@ fn interaction_of(conn: &Connection, proposal: &Proposal) -> ApiResult<Value> {
         _ => "Review this calendar change?",
     };
     let mut lines = vec![format!("Proposed event: {title}")];
+    // The same values as the sentences, for an app to word in its language.
+    let mut values = json!({ "operation": proposal.operation, "title": title });
     if let Some(current) = current.as_ref() {
+        values["current"] = event_values(current);
+        values["scope"] = json!(proposal.scope);
+        if proposal.operation != "delete" {
+            values["after"] = event_values(&desired);
+        }
         lines.push(String::new());
         lines.push("Current event:".into());
         lines.push(describe_event(current));
@@ -703,6 +710,7 @@ fn interaction_of(conn: &Connection, proposal: &Proposal) -> ApiResult<Value> {
             lines.push(format!("\nEdit scope: {}", scope_label(&proposal.scope)));
         }
     } else {
+        values["event"] = event_values(&desired);
         lines.push(describe_event(&desired));
     }
     let mut interaction = json!({
@@ -718,6 +726,7 @@ fn interaction_of(conn: &Connection, proposal: &Proposal) -> ApiResult<Value> {
             "message": lines.join("\n"),
             "confirmLabel": if proposal.operation == "delete" { "Delete" } else { "Save" },
             "cancelLabel": "Don't",
+            "proposal": { "code": "calendar_change", "values": values },
         },
         "expiresAt": proposal.expires_at,
         "createdAt": proposal.created_at,
@@ -747,6 +756,24 @@ fn event_json(event: &Event) -> Value {
 
 fn spec_json(spec: &Spec) -> ApiResult<Value> {
     serde_json::to_value(spec).map_err(|_| ApiError::internal())
+}
+
+/// What [`describe_event`] says, as data.
+fn event_values(event: &Value) -> Value {
+    let mut values = Map::new();
+    for key in ["start", "end", "timezone", "allDay"] {
+        values.insert(key.to_owned(), event[key].clone());
+    }
+    for key in ["recurrence", "reminderMinutes", "location", "description"] {
+        let value = &event[key];
+        let empty = value.is_null()
+            || value.as_str() == Some("")
+            || value.as_array().is_some_and(Vec::is_empty);
+        if !empty {
+            values.insert(key.to_owned(), value.clone());
+        }
+    }
+    Value::Object(values)
 }
 
 fn describe_event(event: &Value) -> String {

@@ -71,6 +71,7 @@ Interaction interactionFromJson(Object? raw) {
     String? cancelLabel,
     Map<String, Object?>? modelChoice,
     UserRequestChoice? userRequestChoice,
+    Map<String, Object?>? proposal,
   }) => Interaction(
     id: id,
     runnerEpoch: runnerEpoch,
@@ -96,6 +97,7 @@ Interaction interactionFromJson(Object? raw) {
     modelChoice: modelChoice,
     userRequestChoice: userRequestChoice,
     contextTrust: contextTrust,
+    proposal: proposal,
   );
 
   switch (kind) {
@@ -128,6 +130,7 @@ Interaction interactionFromJson(Object? raw) {
         confirmLabel: text(field(request, 'confirmLabel')),
         cancelLabel: text(field(request, 'cancelLabel')),
         modelChoice: object(field(request, 'modelChoice')),
+        proposal: object(field(request, 'proposal')),
         userRequestChoice: choiceLabel == null
             ? null
             : UserRequestChoice(choiceLabel, field(choice, 'checked') == true),

@@ -79,7 +79,13 @@ fn card(store: &Store<'_>, user: &str, proposal: &Proposal) -> ApiResult<Value> 
         _ => "Change",
     };
     let mut parts = Vec::new();
+    // The same values as the sentences, for an app to word in its language.
+    let mut values = json!({ "action": proposal.action, "quote": proposal.quote });
     if let Some(target) = &target {
+        values["current"] = json!({
+            "id": target.id,
+            "content": (!target.content.is_empty()).then_some(&target.content),
+        });
         let content = if target.content.is_empty() {
             "(forgotten)"
         } else {
@@ -88,6 +94,7 @@ fn card(store: &Store<'_>, user: &str, proposal: &Proposal) -> ApiResult<Value> 
         parts.push(format!("Current memory ({}):\n{content}", target.id));
     }
     if let Some(content) = proposal.content.as_deref().filter(|c| !c.is_empty()) {
+        values["proposed"] = json!(content);
         parts.push(format!("Proposed memory:\n{content}"));
     }
     parts.push(format!("Your words:\n“{}”", proposal.quote));
@@ -109,6 +116,7 @@ fn card(store: &Store<'_>, user: &str, proposal: &Proposal) -> ApiResult<Value> 
             "message": parts.join("\n\n"),
             "confirmLabel": "Approve",
             "cancelLabel": "Reject",
+            "proposal": { "code": "memory_change", "values": values },
         },
     }))
 }

@@ -1248,6 +1248,184 @@ class AppLocalizationsEn extends AppLocalizations {
       'Open the Browser tab in the side panel and press \"Take over\". When finished, press \"Return control\" there, or confirm here.';
 
   @override
+  String cardMemoryCurrent(String id) {
+    return 'Current memory ($id):';
+  }
+
+  @override
+  String get cardMemoryForgotten => '(forgotten)';
+
+  @override
+  String get cardMemoryProposed => 'Proposed memory:';
+
+  @override
+  String get cardMemoryQuote => 'Your words:';
+
+  @override
+  String get cardMemoryNote =>
+      'Your decision is saved immediately. The assistant will see it on its next turn. USER applies to new chats and coding sessions on every node.';
+
+  @override
+  String cardEventProposed(String title) {
+    return 'Proposed event: $title';
+  }
+
+  @override
+  String get cardEventCurrent => 'Current event:';
+
+  @override
+  String get cardEventAfter => 'After approval:';
+
+  @override
+  String cardEventWhen(String start, String end, String zone) {
+    return 'When: $start → $end ($zone)';
+  }
+
+  @override
+  String cardEventWhenAllDay(String start, String end, String zone) {
+    return 'When: $start → $end ($zone), all day';
+  }
+
+  @override
+  String cardEventRepeats(String rule) {
+    return 'Repeats: $rule';
+  }
+
+  @override
+  String cardEveryDays(int count) {
+    return 'Every $count days';
+  }
+
+  @override
+  String cardEveryWeeks(int count) {
+    return 'Every $count weeks';
+  }
+
+  @override
+  String cardEveryMonths(int count) {
+    return 'Every $count months';
+  }
+
+  @override
+  String cardEveryYears(int count) {
+    return 'Every $count years';
+  }
+
+  @override
+  String cardRepeatOn(String days) {
+    return 'on $days';
+  }
+
+  @override
+  String cardRepeatUntil(String date) {
+    return 'until $date';
+  }
+
+  @override
+  String cardRepeatCount(int count) {
+    return '$count times';
+  }
+
+  @override
+  String get cardListSeparator => ', ';
+
+  @override
+  String get cardClauseSeparator => ', ';
+
+  @override
+  String cardEventReminders(String minutes) {
+    return 'Reminders: $minutes minutes before';
+  }
+
+  @override
+  String cardEventLocation(String location) {
+    return 'Location: $location';
+  }
+
+  @override
+  String cardEventDescription(String description) {
+    return 'Description: $description';
+  }
+
+  @override
+  String cardEditScope(String scope) {
+    return 'Edit scope: $scope';
+  }
+
+  @override
+  String cardDeleteScope(String scope) {
+    return 'Delete scope: $scope';
+  }
+
+  @override
+  String get cardScopeOccurrence => 'this occurrence only';
+
+  @override
+  String get cardScopeFollowing => 'this and following occurrences';
+
+  @override
+  String get cardScopeSeries => 'the whole series';
+
+  @override
+  String cardScheduleWorkspace(String name, String host) {
+    return '$name on $host';
+  }
+
+  @override
+  String cardScheduleWhere(String place) {
+    return 'Where: $place';
+  }
+
+  @override
+  String cardScheduleWhereNew(String place) {
+    return 'Where: $place (a new session each run)';
+  }
+
+  @override
+  String cardScheduleCron(String expression, String zone) {
+    return 'cron \"$expression\" ($zone)';
+  }
+
+  @override
+  String cardScheduleOnce(String time, String zone) {
+    return 'once at $time ($zone)';
+  }
+
+  @override
+  String cardScheduleWhen(String when) {
+    return 'When: $when';
+  }
+
+  @override
+  String cardScheduleNext(String when, String time, String zone) {
+    return 'When: $when; next $time ($zone)';
+  }
+
+  @override
+  String cardScheduleModel(String model) {
+    return 'Model: $model';
+  }
+
+  @override
+  String cardScheduleModelThinking(String model, String thinking) {
+    return 'Model: $model, thinking $thinking';
+  }
+
+  @override
+  String get cardScheduleModelDefault => 'default';
+
+  @override
+  String get cardScheduleNotifyNone => 'Notifications: none';
+
+  @override
+  String get cardScheduleNotifyNeedsYou =>
+      'Notifications: only when it needs you';
+
+  @override
+  String get cardScheduleDeletes =>
+      'The schedule and its run history are deleted; run sessions stay.';
+
+  @override
   String get questionInputPlaceholder => 'Enter your answer';
 
   @override

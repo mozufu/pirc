@@ -1186,6 +1186,182 @@ class AppLocalizationsZh extends AppLocalizations {
       '到側邊面板開啟「瀏覽器」分頁並按「取得控制」。完成後在那裡按「交還控制」，或在這裡確認。';
 
   @override
+  String cardMemoryCurrent(String id) {
+    return '目前的記憶（$id）：';
+  }
+
+  @override
+  String get cardMemoryForgotten => '（已忘記）';
+
+  @override
+  String get cardMemoryProposed => '提議的記憶：';
+
+  @override
+  String get cardMemoryQuote => '你說的話：';
+
+  @override
+  String get cardMemoryNote =>
+      '你的決定會立即儲存，助理下一輪就會看到。使用者記憶（USER）適用於每個 Node 上的新對話和程式工作階段。';
+
+  @override
+  String cardEventProposed(String title) {
+    return '提議的活動：$title';
+  }
+
+  @override
+  String get cardEventCurrent => '目前的活動：';
+
+  @override
+  String get cardEventAfter => '核准後：';
+
+  @override
+  String cardEventWhen(String start, String end, String zone) {
+    return '時間：$start → $end（$zone）';
+  }
+
+  @override
+  String cardEventWhenAllDay(String start, String end, String zone) {
+    return '時間：$start → $end（$zone），整天';
+  }
+
+  @override
+  String cardEventRepeats(String rule) {
+    return '重複：$rule';
+  }
+
+  @override
+  String cardEveryDays(int count) {
+    return '每 $count 天';
+  }
+
+  @override
+  String cardEveryWeeks(int count) {
+    return '每 $count 週';
+  }
+
+  @override
+  String cardEveryMonths(int count) {
+    return '每 $count 個月';
+  }
+
+  @override
+  String cardEveryYears(int count) {
+    return '每 $count 年';
+  }
+
+  @override
+  String cardRepeatOn(String days) {
+    return '逢$days';
+  }
+
+  @override
+  String cardRepeatUntil(String date) {
+    return '到 $date 為止';
+  }
+
+  @override
+  String cardRepeatCount(int count) {
+    return '共 $count 次';
+  }
+
+  @override
+  String get cardListSeparator => '、';
+
+  @override
+  String get cardClauseSeparator => '，';
+
+  @override
+  String cardEventReminders(String minutes) {
+    return '提醒：開始前 $minutes 分鐘';
+  }
+
+  @override
+  String cardEventLocation(String location) {
+    return '地點：$location';
+  }
+
+  @override
+  String cardEventDescription(String description) {
+    return '說明：$description';
+  }
+
+  @override
+  String cardEditScope(String scope) {
+    return '修改範圍：$scope';
+  }
+
+  @override
+  String cardDeleteScope(String scope) {
+    return '刪除範圍：$scope';
+  }
+
+  @override
+  String get cardScopeOccurrence => '只有這一次';
+
+  @override
+  String get cardScopeFollowing => '這一次和之後的每一次';
+
+  @override
+  String get cardScopeSeries => '整個系列';
+
+  @override
+  String cardScheduleWorkspace(String name, String host) {
+    return '$host 上的 $name';
+  }
+
+  @override
+  String cardScheduleWhere(String place) {
+    return '位置：$place';
+  }
+
+  @override
+  String cardScheduleWhereNew(String place) {
+    return '位置：$place（每次執行都開新的工作階段）';
+  }
+
+  @override
+  String cardScheduleCron(String expression, String zone) {
+    return 'cron「$expression」（$zone）';
+  }
+
+  @override
+  String cardScheduleOnce(String time, String zone) {
+    return '執行一次：$time（$zone）';
+  }
+
+  @override
+  String cardScheduleWhen(String when) {
+    return '時間：$when';
+  }
+
+  @override
+  String cardScheduleNext(String when, String time, String zone) {
+    return '時間：$when；下次 $time（$zone）';
+  }
+
+  @override
+  String cardScheduleModel(String model) {
+    return '模型：$model';
+  }
+
+  @override
+  String cardScheduleModelThinking(String model, String thinking) {
+    return '模型：$model，思考等級 $thinking';
+  }
+
+  @override
+  String get cardScheduleModelDefault => '預設';
+
+  @override
+  String get cardScheduleNotifyNone => '通知：不通知';
+
+  @override
+  String get cardScheduleNotifyNeedsYou => '通知：只在需要你時';
+
+  @override
+  String get cardScheduleDeletes => '排程和它的執行紀錄會刪除；各次執行的工作階段會保留。';
+
+  @override
   String get questionInputPlaceholder => '輸入你的回答';
 
   @override

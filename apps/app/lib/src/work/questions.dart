@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../diagnostics/shown_error.dart';
 import '../installed_program.dart';
 import '../known_text.dart';
+import '../proposal_words.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -682,7 +683,18 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
                         ),
                         if (_q.description?.isNotEmpty ?? false)
                           Text(
-                            questionMessage(l10n, _q.title, _q.description!),
+                            proposalMessage(
+                                  l10n,
+                                  Localizations.localeOf(
+                                    context,
+                                  ).toLanguageTag(),
+                                  _q.proposal,
+                                ) ??
+                                questionMessage(
+                                  l10n,
+                                  _q.title,
+                                  _q.description!,
+                                ),
                             style: text.bodySmall,
                           ),
                         // A pot's proposal from a context that has read
