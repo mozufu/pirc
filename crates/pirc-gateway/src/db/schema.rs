@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1150;
+pub const SCHEMA_VERSION: i64 = 1151;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -133,6 +133,10 @@ pub(super) const USAGE_DAILY: &str = include_str!("../usage/daily.sql");
 /// (pots/activity_text.sql).
 pub(super) const USAGE_DAILY_SCHEMA_VERSION: i64 = 1149;
 pub(super) const ACTIVITY_TEXT: &str = include_str!("../pots/activity_text.sql");
+/// Schema 1150, without the Activity entries of updates
+/// (updates/activity.sql).
+pub(super) const ACTIVITY_TEXT_SCHEMA_VERSION: i64 = 1150;
+pub(super) const UPDATE_ACTIVITY: &str = include_str!("../updates/activity.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -196,6 +200,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         OPEN_RESERVATIONS_INDEX,
         USAGE_DAILY,
         ACTIVITY_TEXT,
+        UPDATE_ACTIVITY,
     ],
     steps: &[
         Step {
@@ -313,6 +318,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: USAGE_DAILY_SCHEMA_VERSION,
             sql: ACTIVITY_TEXT,
+        },
+        Step {
+            from: ACTIVITY_TEXT_SCHEMA_VERSION,
+            sql: UPDATE_ACTIVITY,
         },
     ],
 };

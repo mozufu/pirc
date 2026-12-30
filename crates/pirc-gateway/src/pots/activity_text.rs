@@ -118,6 +118,9 @@ texts! {
     "event_read_refused" => EventReadRefused { code: String, reason: String },
     "event_note_refused" => EventNoteRefused { code: String, reason: String },
     "budget_request_refused" => BudgetRequestRefused { code: String, reason: String },
+    "pirc_updated" => PircUpdated { version: String, from: String },
+    "pirc_returned" => PircReturned { version: String, from: String },
+    "update_undone" => UpdateUndone { version: String, to: String },
 }
 
 /// A value is kept no longer than the summary that holds it.
@@ -393,6 +396,15 @@ impl Text {
             }
             Self::BudgetRequestRefused { reason, .. } => {
                 format!("Budget request refused: {reason}")
+            }
+            Self::PircUpdated { version, from } => {
+                format!("pirc was updated from {from} to {version}")
+            }
+            Self::PircReturned { version, from } => {
+                format!("pirc went back from {from} to {version}")
+            }
+            Self::UpdateUndone { version, to } => {
+                format!("The update to {to} was undone; pirc runs {version}")
             }
             #[cfg(test)]
             Self::Plain(text) => text.clone(),

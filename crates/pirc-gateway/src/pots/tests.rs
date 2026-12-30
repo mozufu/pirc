@@ -6033,6 +6033,119 @@ mod activity {
     }
 
     #[test]
+    fn updates_of_pirc_are_merged_by_time_and_paged_with_the_pots_rows() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+        conn.execute("DELETE FROM pot_activity", []).unwrap();
+        // Two pot rows and two updates share a time.
+        for (i, at) in [10, 20, 20, 30].into_iter().enumerate() {
+            activity::log(
+                &conn,
+                "alice",
+                &pot.id,
+                Entry::new(
+                    Kind::Review,
+                    crate::pots::activity_text::Text::Plain(format!("pot {i}")),
+                ),
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE pot_activity SET at=?1 WHERE summary=?2",
+                rusqlite::params![at, format!("pot {i}")],
+            )
+            .unwrap();
+        }
+        for (plan, owner, at) in [("a", "alice", 20), ("b", "alice", 20), ("c", "bob", 25)] {
+            conn.execute(
+                "INSERT INTO update_activity(id,owner_user,plan_id,at,outcome,version,other_version)
+                 VALUES(?1,?2,?1,?3,'updated',?1,'0')",
+                rusqlite::params![plan, owner, at],
+            )
+            .unwrap();
+        }
+        let query = |q: activity::Query| activity::list(&conn, "alice", &q);
+        let with_updates = |q: activity::Query| activity::Query {
+            include_updates: Some("1".to_owned()),
+            ..q
+        };
+        let named = |page: &activity::Page| -> Vec<String> {
+            page.activity
+                .iter()
+                .map(|a| match a.kind.as_str() {
+                    "update" => a.text.as_ref().unwrap()["args"]["version"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned(),
+                    _ => a.summary.clone(),
+                })
+                .collect()
+        };
+        let all = ["pot 3", "b", "a", "pot 2", "pot 1", "pot 0"];
+        let page = query(with_updates(activity::Query::default())).unwrap();
+        assert_eq!(named(&page), all);
+        // One row at a time, so every cursor is passed, from either table.
+        let mut paged = Vec::new();
+        let mut before = None;
+        loop {
+            let page = query(with_updates(activity::Query {
+                before,
+                limit: Some(1),
+                ..Default::default()
+            }))
+            .unwrap();
+            paged.extend(named(&page));
+            before = page.next_before;
+            if before.is_none() {
+                break;
+            }
+        }
+        assert_eq!(paged, all);
+        let range = query(with_updates(activity::Query {
+            since: Some(20),
+            until: Some(30),
+            ..Default::default()
+        }))
+        .unwrap();
+        assert_eq!(named(&range), ["b", "a", "pot 2", "pot 1"]);
+        let kind = |kinds: &str| activity::Query {
+            kind: Some(kinds.to_owned()),
+            ..Default::default()
+        };
+        let only = query(with_updates(kind("update"))).unwrap();
+        assert_eq!(named(&only), ["b", "a"]);
+        let others = query(with_updates(kind("review"))).unwrap();
+        assert_eq!(others.activity.len(), 4);
+        // A filter on a pot leaves them out, as does not asking.
+        let of_pot = query(with_updates(activity::Query {
+            pot_id: Some(pot.id.clone()),
+            ..Default::default()
+        }))
+        .unwrap();
+        assert_eq!(of_pot.activity.len(), 4);
+        assert_eq!(query(activity::Query::default()).unwrap().activity.len(), 4);
+        assert!(query(kind("update")).is_err());
+        assert!(
+            query(activity::Query {
+                before: Some("a".to_owned()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            query(activity::Query {
+                include_updates: Some("true".to_owned()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        // The owner's retention removes these rows too.
+        activity::sweep(&conn, 91 * 86_400_000).unwrap();
+        let left = query(with_updates(activity::Query::default())).unwrap();
+        assert!(left.activity.is_empty());
+    }
+
+    #[test]
     fn a_row_says_its_summary_as_a_key_and_values_beside_the_english_sentence() {
         let db = db();
         let mut conn = db.lock();

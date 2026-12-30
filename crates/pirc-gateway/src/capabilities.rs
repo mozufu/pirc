@@ -290,6 +290,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `GET /api/activity?includeUpdates=1` also lists the
+            // entries about finished and undone updates, of kind `update`.
+            "updateActivity": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // Version 1: the `remove_queued` command, and `notSent` in a
             // session snapshot and the `not_sent_update` event, for
             // messages that waited when their agent went away (P82).

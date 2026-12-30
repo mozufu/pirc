@@ -588,9 +588,9 @@ fn the_activity_log_snapshots_the_look_and_a_picture_reads_as_the_default_creatu
             .find(|r| r.pot_id.as_deref() == Some(pot))
             .unwrap()
     };
-    assert_eq!(of(&a.id).pot_appearance, look("ghost", 7));
-    assert_eq!(of(&a.id).pot_avatar_color, 3);
-    assert_eq!(of(&b.id).pot_appearance, look("blob", 1));
+    assert_eq!(of(&a.id).pot_appearance, Some(look("ghost", 7)));
+    assert_eq!(of(&a.id).pot_avatar_color, Some(3));
+    assert_eq!(of(&b.id).pot_appearance, Some(look("blob", 1)));
     let json = serde_json::to_value(of(&a.id)).unwrap();
     assert_eq!(json["potAppearance"]["shape"], "ghost");
     assert_eq!(json["potAvatarColor"], 3);
@@ -600,7 +600,12 @@ fn the_activity_log_snapshots_the_look_and_a_picture_reads_as_the_default_creatu
     let shapes: Vec<(String, String)> = rows
         .iter()
         .filter(|r| r.pot_id.as_deref() == Some(a.id.as_str()))
-        .map(|r| (r.kind.clone(), r.pot_appearance.shape.clone().unwrap()))
+        .map(|r| {
+            (
+                r.kind.clone(),
+                r.pot_appearance.as_ref().unwrap().shape.clone().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         shapes,
@@ -683,7 +688,10 @@ fn a_deleted_pot_keeps_its_name_and_look_for_its_history() {
     let rows = activity::list(&conn, "alice", &activity::Query::default())
         .unwrap()
         .activity;
-    assert!(rows.iter().all(|r| r.pot_appearance == random));
+    assert!(
+        rows.iter()
+            .all(|r| r.pot_appearance.as_ref() == Some(&random))
+    );
     assert_eq!(rows[0].pot_id, None);
     // The retention that removes the thread removes the retained look.
     let later = crate::util::now_ms() + 91 * 86_400_000;

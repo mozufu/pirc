@@ -25,7 +25,7 @@ const FILE: &str = "update-held-nodes.json";
 /// The last rolled back plan the users were told about.
 const TOLD: &str = "update-told-rollback";
 /// An older rollback is no news.
-const NEWS_SECONDS: i64 = 24 * 3600;
+pub(super) const NEWS_SECONDS: i64 = 24 * 3600;
 
 /// The one write the owner can still make: ending the update.
 const CANCEL: &str = "/api/updates/plan/cancel";

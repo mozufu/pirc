@@ -266,6 +266,10 @@ impl App {
     }
 }
 
+/// The kind of an entry about no pot: an update of pirc. Only listed for a
+/// client that asks ([`Query::include_updates`]).
+pub const UPDATE_KIND: &str = "update";
+
 /// One activity row as clients see it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -275,11 +279,14 @@ pub struct Activity {
     pub pot_id: Option<String>,
     pub pot_name: String,
     /// The pot's look when this happened: a creature or a solid colour (a
-    /// picture is recorded as the default creature).
-    pub pot_appearance: Appearance,
+    /// picture is recorded as the default creature). Absent, as the colour
+    /// is, for an entry about no pot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pot_appearance: Option<Appearance>,
     /// `pot_appearance` as the 1 to 5 colour an older app reads
     /// ([`Appearance::legacy_color`]).
-    pub pot_avatar_color: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pot_avatar_color: Option<u8>,
     pub at: i64,
     pub kind: String,
     pub counterpart: Option<CounterpartView>,
@@ -321,6 +328,9 @@ pub struct Query {
     /// The last id of the previous page.
     pub before: Option<String>,
     pub limit: Option<u32>,
+    /// `1`: also the entries about updates of pirc. An app that does not ask
+    /// gets only what pots did, which is all an older one can show.
+    pub include_updates: Option<String>,
 }
 
 pub const PAGE: u32 = 50;
@@ -386,8 +396,8 @@ fn activity_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
         id: r.get(0)?,
         pot_id: r.get(1)?,
         pot_name: r.get(2)?,
-        pot_avatar_color: look.legacy_color(),
-        pot_appearance: look,
+        pot_avatar_color: Some(look.legacy_color()),
+        pot_appearance: Some(look),
         at: r.get(3)?,
         kind: r.get(4)?,
         counterpart: counterpart_kind.map(|kind| CounterpartView {
@@ -405,38 +415,95 @@ fn activity_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
     })
 }
 
-/// The owner's activity, newest first.
+/// The owner's activity, newest first: what pots did and, when asked, the
+/// updates of pirc, merged by time.
 pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
     let limit = query.limit.unwrap_or(PAGE);
     if !(1..=MAX_PAGE).contains(&limit) {
         return Err(invalid("limit is 1 to 200"));
     }
-    let mut sql = String::from(
-        "SELECT id,pot_id,pot_name,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,
-           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,text_json
-         FROM pot_activity WHERE owner_user=?",
-    );
-    let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];
-    if let Some(pot) = &query.pot_id {
-        sql.push_str(" AND pot_id=?");
-        args.push(pot.clone().into());
-    }
-    if let Some(kinds) = &query.kind {
-        let kinds: Vec<&str> = kinds
+    let include_updates = match query.include_updates.as_deref() {
+        None => false,
+        Some("1") => true,
+        Some(_) => return Err(invalid("includeUpdates is 1 or absent")),
+    };
+    let kinds: Option<Vec<&str>> = query.kind.as_ref().map(|kinds| {
+        kinds
             .split(',')
             .map(str::trim)
             .filter(|k| !k.is_empty())
-            .collect();
-        if kinds.is_empty() || kinds.len() > KINDS.len() || kinds.iter().any(|k| !KINDS.contains(k))
-        {
-            return Err(invalid("Unknown activity kind"));
-        }
-        sql.push_str(&format!(
-            " AND kind IN ({})",
-            vec!["?"; kinds.len()].join(",")
-        ));
-        args.extend(kinds.iter().map(|k| (*k).to_owned().into()));
+            .collect()
+    });
+    let known = |k: &&str| KINDS.contains(k) || (include_updates && *k == UPDATE_KIND);
+    if kinds.as_ref().is_some_and(|kinds| {
+        kinds.is_empty() || kinds.len() > KINDS.len() + 1 || !kinds.iter().all(known)
+    }) {
+        return Err(invalid("Unknown activity kind"));
     }
+    let cursor = query
+        .before
+        .as_deref()
+        .map(|before| cursor(conn, owner, before, include_updates))
+        .transpose()?;
+
+    let mut rows = pot_rows(conn, owner, query, kinds.as_deref(), cursor, limit)?;
+    // An update is about no pot, so a filter on one leaves it out.
+    if include_updates
+        && query.pot_id.is_none()
+        && kinds
+            .as_ref()
+            .is_none_or(|kinds| kinds.contains(&UPDATE_KIND))
+    {
+        rows.extend(update_rows(conn, owner, query, cursor, limit)?);
+        rows.sort_by_key(|(place, _)| std::cmp::Reverse(*place));
+    }
+    let more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    let activity: Vec<Activity> = rows.into_iter().map(|(_, activity)| activity).collect();
+    let next_before = activity.last().filter(|_| more).map(|a| a.id.clone());
+    Ok(Page {
+        activity,
+        next_before,
+    })
+}
+
+/// Where a row stands in the list, newest first: its time, then which of the
+/// two tables holds it, then its row.
+type Place = (i64, Source, i64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    Pot,
+    Update,
+}
+
+fn cursor(conn: &Connection, owner: &str, id: &str, include_updates: bool) -> ApiResult<Place> {
+    let place = |table: &str| {
+        conn.query_row(
+            &format!("SELECT at,rowid FROM {table} WHERE id=?1 AND owner_user=?2"),
+            params![id, owner],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .optional()
+    };
+    if let Some((at, rowid)) = place("pot_activity")? {
+        return Ok((at, Source::Pot, rowid));
+    }
+    if include_updates && let Some((at, rowid)) = place("update_activity")? {
+        return Ok((at, Source::Update, rowid));
+    }
+    Err(invalid("Unknown page cursor"))
+}
+
+/// The conditions both tables share: the owner, the time range and the rows
+/// after `cursor`.
+fn narrowed(
+    sql: &mut String,
+    args: &mut Vec<rusqlite::types::Value>,
+    source: Source,
+    query: &Query,
+    cursor: Option<Place>,
+) {
     if let Some(since) = query.since {
         sql.push_str(" AND at>=?");
         args.push(since.into());
@@ -445,43 +512,118 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
         sql.push_str(" AND at<?");
         args.push(until.into());
     }
-    if let Some(before) = &query.before {
-        let cursor: Option<(i64, i64)> = conn
-            .query_row(
-                "SELECT at,rowid FROM pot_activity WHERE id=?1 AND owner_user=?2",
-                params![before, owner],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let (at, rowid) = cursor.ok_or_else(|| invalid("Unknown page cursor"))?;
-        sql.push_str(" AND (at<? OR (at=? AND rowid<?))");
-        args.extend([at.into(), at.into(), rowid.into()]);
+    if let Some((at, of, rowid)) = cursor {
+        match source.cmp(&of) {
+            // At the same time, the other table's rows are all still to come
+            // or all already listed.
+            std::cmp::Ordering::Less => {
+                sql.push_str(" AND at<=?");
+                args.push(at.into());
+            }
+            std::cmp::Ordering::Greater => {
+                sql.push_str(" AND at<?");
+                args.push(at.into());
+            }
+            std::cmp::Ordering::Equal => {
+                sql.push_str(" AND (at<? OR (at=? AND rowid<?))");
+                args.extend([at.into(), at.into(), rowid.into()]);
+            }
+        }
     }
+}
+
+fn pot_rows(
+    conn: &Connection,
+    owner: &str,
+    query: &Query,
+    kinds: Option<&[&str]>,
+    cursor: Option<Place>,
+    limit: u32,
+) -> ApiResult<Vec<(Place, Activity)>> {
+    let mut sql = String::from(
+        "SELECT id,pot_id,pot_name,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,
+           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,text_json,rowid
+         FROM pot_activity WHERE owner_user=?",
+    );
+    let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];
+    if let Some(pot) = &query.pot_id {
+        sql.push_str(" AND pot_id=?");
+        args.push(pot.clone().into());
+    }
+    if let Some(kinds) = kinds {
+        sql.push_str(&format!(
+            " AND kind IN ({})",
+            vec!["?"; kinds.len()].join(",")
+        ));
+        args.extend(kinds.iter().map(|k| (*k).to_owned().into()));
+    }
+    narrowed(&mut sql, &mut args, Source::Pot, query, cursor);
     sql.push_str(" ORDER BY at DESC, rowid DESC LIMIT ?");
     args.push(i64::from(limit + 1).into());
-    let mut activity: Vec<Activity> = conn
+    Ok(conn
         .prepare(&sql)?
-        .query_map(rusqlite::params_from_iter(args), activity_row)?
-        .collect::<Result<_, _>>()?;
-    let next_before = if activity.len() > limit as usize {
-        activity.truncate(limit as usize);
-        activity.last().map(|a| a.id.clone())
-    } else {
-        None
-    };
-    Ok(Page {
-        activity,
-        next_before,
-    })
+        .query_map(rusqlite::params_from_iter(args), |r| {
+            let activity = activity_row(r)?;
+            Ok(((activity.at, Source::Pot, r.get(17)?), activity))
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
+fn update_rows(
+    conn: &Connection,
+    owner: &str,
+    query: &Query,
+    cursor: Option<Place>,
+    limit: u32,
+) -> ApiResult<Vec<(Place, Activity)>> {
+    let mut sql = String::from(
+        "SELECT id,at,outcome,version,other_version,rowid FROM update_activity WHERE owner_user=?",
+    );
+    let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];
+    narrowed(&mut sql, &mut args, Source::Update, query, cursor);
+    sql.push_str(" ORDER BY at DESC, rowid DESC LIMIT ?");
+    args.push(i64::from(limit + 1).into());
+    Ok(conn
+        .prepare(&sql)?
+        .query_map(rusqlite::params_from_iter(args), |r| {
+            let at = r.get(1)?;
+            let text =
+                crate::updates::activity::text(&r.get::<_, String>(2)?, r.get(3)?, r.get(4)?);
+            let activity = Activity {
+                id: r.get(0)?,
+                pot_id: None,
+                pot_name: String::new(),
+                pot_appearance: None,
+                pot_avatar_color: None,
+                at,
+                kind: UPDATE_KIND.to_owned(),
+                counterpart: None,
+                summary: text.summary(),
+                text: text.words(),
+                refs: Refs::default(),
+                causal_root: None,
+                origin: None,
+                trust: None,
+            };
+            Ok(((at, Source::Update, r.get(5)?), activity))
+        })?
+        .collect::<Result<_, _>>()?)
 }
 
 /// Remove rows older than each owner's retention (default 90 days).
 pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
-    conn.execute(
-        "DELETE FROM pot_activity WHERE at < ?1 - 86400000 * COALESCE(
-           (SELECT activity_retention_days FROM pot_settings s WHERE s.owner_user=pot_activity.owner_user), 90)",
-        [now],
-    )
+    let mut removed = 0;
+    for table in ["pot_activity", "update_activity"] {
+        removed += conn.execute(
+            &format!(
+                "DELETE FROM {table} WHERE at < ?1 - 86400000 * COALESCE(
+                   (SELECT activity_retention_days FROM pot_settings s
+                    WHERE s.owner_user={table}.owner_user), 90)"
+            ),
+            [now],
+        )?;
+    }
+    Ok(removed)
 }
 
 /// Sweep retention hourly.

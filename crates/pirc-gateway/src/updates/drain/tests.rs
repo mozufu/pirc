@@ -18,6 +18,7 @@ use crate::util::{random_bytes, sha256_hex};
 #[derive(Default)]
 struct Fake {
     active: Option<PlanView>,
+    last: Option<PlanView>,
     requests: Vec<Value>,
 }
 
@@ -143,7 +144,7 @@ async fn fixture(listening: bool) -> Fixture {
                         Op::Status {} => Response::status(Status {
                             version: "0.11.0".to_owned(),
                             active: fake.active.clone(),
-                            last: None,
+                            last: fake.last.clone(),
                             ..Status::default()
                         }),
                         _ => Response::plan(fake.active.clone().unwrap()),
@@ -683,5 +684,99 @@ async fn a_rollback_is_told_once() {
     assert_eq!(
         holding::rolled_back_news(&app, Some(&last), now + 90_000),
         None
+    );
+}
+
+/// The Activity of `user` as the app reads it.
+async fn activity(app: &AppState, user: &str, query: &str) -> Value {
+    let path = format!("/api/activity?{query}");
+    let (status, page) = crate::test_support::call(app, "GET", &path, Some(user), None, None).await;
+    assert_eq!(status, 200, "{page}");
+    page
+}
+
+#[tokio::test]
+async fn a_finished_and_an_undone_update_leave_one_entry_each() {
+    let (app, _dir) = app_with_models(json!({}));
+    let user = app.config.auth.allowed_users.iter().next().unwrap().clone();
+    let now = crate::util::now_ms() / 1000;
+    let ended = |state: PlanState, action: Action, id: u8, at: i64| {
+        let mut plan = plan(Consent::BoundGrant);
+        plan.id = format!("upd_{id:032x}");
+        plan.action = action;
+        let mut view = view(&plan, state);
+        view.updated_at = pirc_release_info::Timestamp::from_unix(at).to_rfc3339();
+        view
+    };
+    let done = ended(PlanState::Done, Action::Update, 1, now - 30);
+    let undone = ended(PlanState::RolledBack, Action::Update, 2, now - 20);
+    let returned = ended(PlanState::Done, Action::Rollback, 3, now - 10);
+    for last in [&done, &done, &undone, &done, &returned, &undone] {
+        crate::updates::activity::record(&app, Some(last), now);
+    }
+    // Nothing changed, and an old plan is no news.
+    for (state, at) in [
+        (PlanState::Aborted, now),
+        (PlanState::Expired, now),
+        (PlanState::Done, now - 25 * 3600),
+    ] {
+        crate::updates::activity::record(&app, Some(&ended(state, Action::Update, 4, at)), now);
+    }
+    crate::updates::activity::record(&app, None, now);
+
+    let page = activity(&app, &user, "includeUpdates=1").await;
+    let rows = page["activity"].as_array().unwrap();
+    let said: Vec<&str> = rows
+        .iter()
+        .map(|r| r["summary"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "pirc went back from 0.11.0 to 0.11.1",
+            "The update to 0.11.1 was undone; pirc runs 0.11.0",
+            "pirc was updated from 0.11.0 to 0.11.1",
+        ]
+    );
+    assert_eq!(rows[2]["kind"], "update");
+    assert_eq!(rows[2]["at"], (now - 30) * 1000);
+    assert_eq!(rows[2]["potId"], Value::Null);
+    assert!(rows[2].get("potAppearance").is_none());
+    assert_eq!(
+        rows[2]["text"],
+        json!({ "key": "pirc_updated", "args": { "version": "0.11.1", "from": "0.11.0" } })
+    );
+    // An app that does not ask gets what pots did only.
+    assert_eq!(activity(&app, &user, "").await["activity"], json!([]));
+}
+
+#[tokio::test]
+async fn a_look_at_the_updater_records_the_plan_that_ended() {
+    let f = fixture(true).await;
+    let user = f
+        .app
+        .config
+        .auth
+        .allowed_users
+        .iter()
+        .next()
+        .unwrap()
+        .clone();
+    let mut last = view(&plan(Consent::BoundGrant), PlanState::Done);
+    last.updated_at =
+        pirc_release_info::Timestamp::from_unix(crate::util::now_ms() / 1000).to_rfc3339();
+    f.fake.lock().unwrap().last = Some(last);
+    let mut watch = settled();
+    for _ in 0..3 {
+        poll(&f.app, &mut watch).await;
+    }
+    let page = activity(&f.app, &user, "includeUpdates=1").await;
+    assert_eq!(page["activity"].as_array().unwrap().len(), 1);
+    let (_, capabilities) =
+        crate::test_support::call(&f.app, "GET", "/api/capabilities", Some(&user), None, None)
+            .await;
+    assert_eq!(
+        capabilities["features"]["updateActivity"],
+        json!({ "supported": true, "enabled": true, "version": 1 })
     );
 }

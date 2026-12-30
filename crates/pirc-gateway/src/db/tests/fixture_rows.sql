@@ -214,3 +214,5 @@ INSERT INTO run_check_rounds (id,session_id,run_id,seq,trigger,outcome,reason,se
 VALUES ('run_check_rounds-id','s1','run_check_rounds-run_id',1,'run_ended','checking','run_check_rounds-reason',1,10,'[]','[]',1,1,1);
 INSERT INTO pot_session_cleanups (session_id,owner_user,thread_id)
 VALUES ('pot_session_cleanups-session_id','pot_session_cleanups-owner_user','t');
+INSERT INTO update_activity (id,owner_user,plan_id,at,outcome,version,other_version)
+VALUES ('update_activity-id','alice','upd_fixture',9,'updated','0.11.1','0.11.0');

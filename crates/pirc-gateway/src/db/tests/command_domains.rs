@@ -57,12 +57,14 @@ fn keeps_every_row_and_adds_only_the_new_tables() {
             "budget_reservations_open",
             "causal_roots_suspended",
             "pot_session_cleanups_thread",
+            "update_activity_owner",
             "gateway_interaction_answers",
             "obs_notifications",
             "pot_activity",
             "pot_command_domains",
             "pot_handovers",
             "pot_session_cleanups",
+            "update_activity",
             "usage_events",
         ]
     );

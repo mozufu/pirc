@@ -5,6 +5,7 @@
 //! `pirc-release-info` and serves it on `GET /api/updates` with its own
 //! versions and those its nodes reported. Nothing here can install anything.
 
+pub mod activity;
 pub mod drain;
 mod fetch;
 pub mod holding;
