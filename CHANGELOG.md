@@ -4,13 +4,70 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+Mostly corrections: this version goes through the first alpha area by area. Read the upgrade notes first.
+
+### Added
+
+- **Message box.** Pictures waiting to be sent show as previews and other files as cards with name and size, each with a button to remove it. A tap opens a picture on the whole screen, with zoom and the other pictures beside it; pictures in a conversation open the same way.
+- **While a run works**, hold **Send** and drag up to choose **Steer** (the agent sees the message after its present step) or **Queue** (after its work). A tap steers; **Settings** can make it queue. Waiting messages can be sent now, taken back into the message box one by one, or cleared.
+- **Work settings**, in the panels of a conversation, hold its approval mode. The shield in the message box shows only while a conversation has full access; **Settings** can show it always or never.
+- A pot's question is a card in its chat that you can answer there, and it counts in **Needs you**.
+- The first message of a conversation is kept when it cannot be sent, with **Send again** and **Discard**. A message that an update refused is sent once the update is over.
+- **Settings** shows what pirc has learned about each repository and can forget it.
+- A model at your own address can be given a price, and a provider can be marked as one whose server sends no end signal.
+- An answer of a pot up to 32 KiB is kept whole, and a longer one opens in full. A reply that was cut off is marked as interrupted, with a way to ask again.
+- The event form sets reminders. A finished or undone update of pirc has an entry in **Activity**.
+- The devices page says when the reverse proxy hides where pairing requests come from ([Pairing routes](docs/deploy/reverse-proxy.md#pairing-routes)).
+- A new character, the slime, and two more expressions.
+
 ### Changed
 
+- **Message box.** No shadow, one round button in one place: **Send** when there is something to send, **Stop** when the box is empty and a run can be stopped. When the box grows, the text stands above one row with attach, model and Send. The **Steer / Queue** switch of wide windows is gone; hold Send or use the right mouse button.
+- Clearer icons for the four tabs, with a soft pill behind the chosen one.
+- Sending from a device takes control of the conversation by itself. When it cannot, the app names the device that has it.
 - The **Reply detail** of a signed-in ChatGPT account is **Medium** by default, no longer **Low**. An earlier version did not save **Low** when you chose it, so choose it again after the update if you want the shorter replies.
+- The launcher icon on Android and macOS stays the dark one unless you turn on following the app's look. A choice you made before is kept.
+- A new pot is limited to 5,000,000 tokens a day unless you set another limit. Pots that already have a limit keep it.
+- A pot's allowance is checked when a request starts. While it does not cover the next request the message waits, and an approved increase works at once.
+- When a provider answers that there is no balance or no such model, the run goes on with the fallback model and says why.
+- A node takes up to 200 workspaces, and a workspace up to 100 roles. Removing a workspace in the app hides it; to free its place, [archive it on the node](docs/deploy/node.md).
+- An agent that has done nothing for 30 minutes is ended, and starts again with the next message.
+- Usage details are kept for 400 days, and each day's totals after that.
+- An unanswered question ends by itself, after an hour in Work and after a day from a pot; the run goes on and says so.
+- The app words the Gateway's and the node's messages, activity, confirmations and refusals in its own language. What is still English: answers of slash commands and a few details of background work.
+- When no Chromium was found at start, or the one found is gone, the node looks for one again; it needs no restart.
+
+### Fixed
+
+- **Stop** ends everything a run started, tools, hooks and checks included, starts nothing more, and returns waiting messages to the draft. A run that was cut is recorded as interrupted, with what it had written.
+- **Conversations** stay current after a lost connection, a restart of the Gateway or a failed reload, long ones open and scroll faster, and older pages join without gaps or repeats.
+- **Checks of a project** belong to the version they ran on. A run whose files changed meanwhile stays unverified, and every finished run has a round of checks or a reason why not.
+- **Switching the folder of a conversation** ends the running agent first, can be cancelled while the host is away, and leaves nothing of the old folder in use.
+- **Pots** keep messages while they are paused or their host is away, sum up what they missed, and never answer twice. Retiring a pot or handing over its work shows what will be left behind, and a deleted pot's name stays in the record.
+- **Calendar and schedules** use named time zones and hold through clock changes, events of several days show on each of them, editing one occurrence changes only that one, and a form stays open until it is saved.
+- **Files written by an agent** replace the old one only when complete. Files that are not UTF-8 keep every byte that was not changed. A tool call that arrived incomplete is not run.
+- **Checkpoints** no longer stop an agent when their space is full, and the panel can carry out a whole recovery.
+- **Terminal, browser, Files and Git panels** attach again after a lost connection and say when they cannot refresh.
+- **Models.** Refusals and cut answers are recognised for every provider, cached tokens and long prompts are counted by each provider's own rule, and compaction no longer repeats a request that cannot succeed.
+- **Connections.** The app reconnects at once when the network returns, replaces a silent connection, and says "not sure it arrived" when an answer was lost instead of guessing.
+- **Notifications** on Android and the Web are registered once and survive short failures.
+- **The Web app** uses only the files of its own build, loads its fonts as a group and stays readable in Chinese offline.
+- **Typing, touch and screen readers.** Enter and Escape belong to the input method while a word is being composed; large text stays whole on small phones; small controls are easier to hit.
+- **Updates** across several hosts finish or go back after an interruption, check for free space first, name each host and its state, and can be cancelled until the new version starts.
 
 ### Removed
 
 - The one-time pairing link. A device pairs through a signed-in browser only: scan the QR code under **Settings → Devices → Pair a phone** or type the Gateway address, approve in the browser, then type the 6-digit code. **Pair a new device** and **Use a pairing link** are gone, and a `pirc://pair` link or its QR code from an older build no longer pairs. Devices that are already paired stay paired. For clients of the API: `POST /api/devices` and the `devices:pair` capability of a management grant no longer exist; an older app loses only **Pair a new device**.
+
+### Upgrade notes
+
+- **Back up first.** The Gateway steps its database from schema 1141 to 1151 and a node from 2104 to 2105 at the first start, and an older version refuses the result: to go back, restore the backup. The node protocol (22) and the API version (2) stay. State of a 0.11.0 pre-release is not carried to 0.11.0 itself.
+- **Every node takes part in this update**, because a node's database changes. On each other host the [updater must be registered and running](docs/deploy/upgrades.md#native-installs-the-updater); it backs up that node, updates it and reports back. The app names a node that is missing, and the update does not start without it: update such a node by hand together with the Gateway. A release that changes neither the protocol nor a node's database does not wait for an absent node, which then has 14 days from the moment the Gateway was updated to catch up.
+- **A node on the Gateway's own host** needs its state directory registered with the updater (`--state`), or the update is refused.
+- **System mode.** After the update the updater itself is moved by the account `pirc-updater`, and the administrator only restarts its service. The updater of 0.11.0-alpha.1 still logs its earlier command: do not use that one, but the two commands in [Upgrades](docs/deploy/upgrades.md#updating-a-system-mode-install-by-hand).
+- **Traefik.** If you copied the earlier example, take over the new one: set `PIRC_IDENTITY_HEADER=remote-user` on the Gateway and let every other router remove `Remote-User` ([Traefik](docs/deploy/reverse-proxy.md#traefik-authelia-forward-auth-middleware)).
+- `PIRC_PROXY_SECRET_REQUIRED` is turned off only by `0`, `false`, `no` or `off`. With any other value and no secret the Gateway does not start.
+- A `config.json` that is a link to a file that does not exist is reported as an error, no longer read as "no settings".
 
 ## [0.11.0-alpha.1] - 2026-12-25
 
