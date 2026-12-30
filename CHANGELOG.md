@@ -4,6 +4,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+## [0.11.0-alpha.2] - 2026-12-30
+
 Mostly corrections: this version goes through the first alpha area by area. Read the upgrade notes first.
 
 ### Added
@@ -68,6 +70,7 @@ Mostly corrections: this version goes through the first alpha area by area. Read
 - **Traefik.** If you copied the earlier example, take over the new one: set `PIRC_IDENTITY_HEADER=remote-user` on the Gateway and let every other router remove `Remote-User` ([Traefik](docs/deploy/reverse-proxy.md#traefik-authelia-forward-auth-middleware)).
 - `PIRC_PROXY_SECRET_REQUIRED` is turned off only by `0`, `false`, `no` or `off`. With any other value and no secret the Gateway does not start.
 - A `config.json` that is a link to a file that does not exist is reported as an error, no longer read as "no settings".
+- Known limits: Antigravity conversations and the new ChatGPT sign-in have been tested against stand-ins only, not with a real account. The macOS app is not notarized. In the Web app, a panel whose connection is refused keeps trying to reconnect.
 
 ## [0.11.0-alpha.1] - 2026-12-25
 
