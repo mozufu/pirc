@@ -417,6 +417,19 @@ String _wakeRefusal(AppLocalizations l10n, String code, String reason) {
   };
 }
 
+/// A refused wake: by its code, else by its sentence, else the sentence with
+/// the budget limits it names in the app's words.
+String wakeRefusalText(AppLocalizations l10n, String? code, String reason) {
+  final known =
+      code ??
+      _wakeSentences.entries
+          .where((entry) => entry.value.hasMatch(reason))
+          .firstOrNull
+          ?.key;
+  final words = known == null ? reason : _wakeRefusal(l10n, known, reason);
+  return words == reason ? _limitNotice(l10n, reason) : words;
+}
+
 /// The wake refusals' sentences, to their codes.
 final _wakeSentences = {
   'wake_depth': RegExp(r'^The causal root reached its depth limit \(\d+\)$'),

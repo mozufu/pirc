@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../reason_words.dart';
 import '../../l10n/app_localizations.dart';
 import 'thread_data.dart';
 import 'thread_replies.dart';
@@ -128,7 +129,7 @@ ReplyPresentation presentReplies(
     (notices[trigger] ??= []).add(
       reason.isEmpty
           ? l10n.replyFailed(name)
-          : l10n.threadRefused(name, reason),
+          : l10n.threadRefused(name, replyReason(l10n, reason)),
     );
   }
   if (typing.isNotEmpty) {

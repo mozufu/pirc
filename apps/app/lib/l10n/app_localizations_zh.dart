@@ -7367,6 +7367,56 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noticePotArchived => '這個 pot 已封存';
 
   @override
+  String get reasonNotMember => '你已經不是那個群組的成員';
+
+  @override
+  String get reasonUnconfirmed => '無法確認是否送達';
+
+  @override
+  String get reasonPotArchived => 'pot 已經封存';
+
+  @override
+  String get reasonPotStopped => 'pot 在收下訊息之前就停止了';
+
+  @override
+  String pushErrorAnswered(String status) {
+    return 'Gateway 回應 $status';
+  }
+
+  @override
+  String get pushErrorNoKey => 'Gateway 沒有提供推播金鑰';
+
+  @override
+  String get pushErrorNoSubscription => 'Gateway 沒有建立推播訂閱';
+
+  @override
+  String get pushErrorUnpaired => '這台裝置尚未配對';
+
+  @override
+  String get pushErrorNoDistributor => '推播分派器沒有安裝';
+
+  @override
+  String get pushErrorDistributor => '無法向推播分派器註冊';
+
+  @override
+  String get pushErrorNoKeys => '推播分派器沒有提供 Web Push 金鑰；需要 UnifiedPush 3';
+
+  @override
+  String get pushErrorEndpoint => '無法註冊這個推播端點';
+
+  @override
+  String get modeWork => '工作';
+
+  @override
+  String get modeWorkDescription => '在 repository 裡寫程式的對話。';
+
+  @override
+  String get modePot => 'Pot';
+
+  @override
+  String get modePotDescription => '有名字的 pot 自己的長期對話。';
+
+  @override
   String get noticeSessionRestarted => '這個 pot 之前的對話已經不在，已開始新的對話。它不記得之前說過的話。';
 
   @override

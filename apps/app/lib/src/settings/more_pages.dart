@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../reason_words.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -367,6 +368,23 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
 
 /// Modes (read only): each mode the Gateway serves. Source files and
 /// validation warnings are not reported by the Gateway yet.
+Widget _modeRow(AppLocalizations l10n, Map<String, Object?> mode) {
+  final (label, description) = modeWords(
+    l10n,
+    '${mode['id']}',
+    '${mode['label'] ?? mode['id']}',
+    '${mode['description'] ?? ''}',
+  );
+  return GroupedRow(
+    title: label,
+    subtitle: [
+      '${mode['id']}',
+      if (description.isNotEmpty) description,
+    ].join(' · '),
+    wrapSubtitle: true,
+  );
+}
+
 class ModesPage extends ConsumerWidget {
   const ModesPage({super.key});
 
@@ -381,20 +399,7 @@ class ModesPage extends ConsumerWidget {
       ) {
         return [
           const SizedBox(height: PircSpacing.stackLg),
-          GroupedList(
-            children: [
-              for (final m in modes)
-                GroupedRow(
-                  title: '${m['label'] ?? m['id']}',
-                  subtitle: [
-                    '${m['id']}',
-                    if ('${m['description'] ?? ''}'.isNotEmpty)
-                      '${m['description']}',
-                  ].join(' · '),
-                  wrapSubtitle: true,
-                ),
-            ],
-          ),
+          GroupedList(children: [for (final m in modes) _modeRow(l10n, m)]),
           GroupNote(l10n.modesNoWarnings),
         ];
       }),

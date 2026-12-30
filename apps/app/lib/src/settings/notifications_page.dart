@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../reason_words.dart';
 import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
@@ -1117,7 +1118,7 @@ class _StatusCard extends ConsumerWidget {
     };
     final detail = [
       if (state == PushState.failed && (push?.error ?? '').isNotEmpty)
-        push!.error!
+        pushSetupError(l10n, push!.error!)
       else ...[
         'UnifiedPush',
         ?distributorName,

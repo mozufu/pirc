@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import '../reason_words.dart';
 import '../updates/held_sends.dart';
 import '../work/composer/composer_controller.dart' show updateDrainingError;
 import '../updates/update_plan.dart';
@@ -439,7 +440,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         for (final wake in _refused)
           l10n.threadRefused(
             potById(ref, wake.potId)?.name ?? name,
-            wake.reason.isNotEmpty ? wake.reason : wake.code,
+            wake.reason.isNotEmpty
+                ? replyReason(l10n, wake.reason, code: wake.code)
+                : wake.code,
           ),
         if (!online && !_notSent && _uncertain == null) l10n.composerOffline,
       ];

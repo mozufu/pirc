@@ -7795,6 +7795,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noticePotArchived => 'The pot is archived';
 
   @override
+  String get reasonNotMember => 'You are no longer a member of that group';
+
+  @override
+  String get reasonUnconfirmed => 'Delivery could not be confirmed';
+
+  @override
+  String get reasonPotArchived => 'The pot was archived';
+
+  @override
+  String get reasonPotStopped => 'The pot stopped before it took the message';
+
+  @override
+  String pushErrorAnswered(String status) {
+    return 'The gateway answered $status';
+  }
+
+  @override
+  String get pushErrorNoKey => 'The gateway gave no push key';
+
+  @override
+  String get pushErrorNoSubscription => 'The gateway gave no subscription';
+
+  @override
+  String get pushErrorUnpaired => 'This device is not paired';
+
+  @override
+  String get pushErrorNoDistributor => 'The distributor is not installed';
+
+  @override
+  String get pushErrorDistributor => 'Could not register with the distributor';
+
+  @override
+  String get pushErrorNoKeys =>
+      'The distributor gave no Web Push keys; it needs UnifiedPush 3';
+
+  @override
+  String get pushErrorEndpoint => 'Could not register this endpoint';
+
+  @override
+  String get modeWork => 'Work';
+
+  @override
+  String get modeWorkDescription => 'Coding sessions in a repository.';
+
+  @override
+  String get modePot => 'Pot';
+
+  @override
+  String get modePotDescription => 'A named pot\'s own persistent session.';
+
+  @override
   String get noticeSessionRestarted =>
       'The pot\'s earlier session is gone, so a new one was started. It does not remember what was said before.';
 

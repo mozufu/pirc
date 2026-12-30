@@ -12818,6 +12818,102 @@ abstract class AppLocalizations {
   /// **'The pot is archived'**
   String get noticePotArchived;
 
+  /// No description provided for @reasonNotMember.
+  ///
+  /// In en, this message translates to:
+  /// **'You are no longer a member of that group'**
+  String get reasonNotMember;
+
+  /// No description provided for @reasonUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery could not be confirmed'**
+  String get reasonUnconfirmed;
+
+  /// No description provided for @reasonPotArchived.
+  ///
+  /// In en, this message translates to:
+  /// **'The pot was archived'**
+  String get reasonPotArchived;
+
+  /// No description provided for @reasonPotStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'The pot stopped before it took the message'**
+  String get reasonPotStopped;
+
+  /// No description provided for @pushErrorAnswered.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway answered {status}'**
+  String pushErrorAnswered(String status);
+
+  /// No description provided for @pushErrorNoKey.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway gave no push key'**
+  String get pushErrorNoKey;
+
+  /// No description provided for @pushErrorNoSubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway gave no subscription'**
+  String get pushErrorNoSubscription;
+
+  /// No description provided for @pushErrorUnpaired.
+  ///
+  /// In en, this message translates to:
+  /// **'This device is not paired'**
+  String get pushErrorUnpaired;
+
+  /// No description provided for @pushErrorNoDistributor.
+  ///
+  /// In en, this message translates to:
+  /// **'The distributor is not installed'**
+  String get pushErrorNoDistributor;
+
+  /// No description provided for @pushErrorDistributor.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not register with the distributor'**
+  String get pushErrorDistributor;
+
+  /// No description provided for @pushErrorNoKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'The distributor gave no Web Push keys; it needs UnifiedPush 3'**
+  String get pushErrorNoKeys;
+
+  /// No description provided for @pushErrorEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not register this endpoint'**
+  String get pushErrorEndpoint;
+
+  /// No description provided for @modeWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Work'**
+  String get modeWork;
+
+  /// No description provided for @modeWorkDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Coding sessions in a repository.'**
+  String get modeWorkDescription;
+
+  /// No description provided for @modePot.
+  ///
+  /// In en, this message translates to:
+  /// **'Pot'**
+  String get modePot;
+
+  /// No description provided for @modePotDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'A named pot\'s own persistent session.'**
+  String get modePotDescription;
+
   /// No description provided for @noticeSessionRestarted.
   ///
   /// In en, this message translates to:
