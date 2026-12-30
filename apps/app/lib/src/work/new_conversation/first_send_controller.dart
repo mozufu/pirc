@@ -14,8 +14,8 @@ import '../../connection/data.dart';
 import '../../connection/storage.dart';
 import '../../diagnostics/shown_error.dart';
 import '../client_names.dart';
-import '../composer/composer_controller.dart' show updateDrainingError;
 import '../composer/attachments.dart';
+import '../composer/composer_controller.dart' show updateDrainingError;
 import '../not_sent.dart';
 import '../session_controller.dart';
 
@@ -344,7 +344,7 @@ class FirstSendController extends Notifier<FirstSendState> {
         onProgress: (id, sent, total) {
           if (!_isCurrent(epoch)) return;
           final name = attachments.firstWhere((a) => a.id == id).name;
-          final upload = (name: name, percent: sent * 100 ~/ total);
+          final upload = (name: name, percent: uploadPercent(sent, total));
           if (state.upload != upload) {
             state = _copy(state.phase, upload: upload);
           }

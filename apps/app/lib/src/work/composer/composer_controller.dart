@@ -694,7 +694,7 @@ class ComposerController extends Notifier<ComposerState> {
               contentType: attachment.mimeType,
               onProgress: (sent, total) {
                 if (_isCurrent(generation, connection)) {
-                  _showUpload(attachment.name, sent * 100 ~/ total);
+                  _showUpload(attachment.name, uploadPercent(sent, total));
                 }
               },
             );

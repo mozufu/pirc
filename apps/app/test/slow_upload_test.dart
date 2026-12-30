@@ -33,6 +33,29 @@ Route _slow(bool Function(String path) upload) => (request) async {
   return null;
 };
 
+final _emptyPicker = filePickerProvider.overrideWithValue(
+  () async => AttachmentPick([
+    PendingAttachment(
+      id: 'f1',
+      name: 'empty.txt',
+      mimeType: 'text/plain',
+      bytes: Uint8List(0),
+    ),
+  ]),
+);
+
+/// A browser reports the progress of an empty body as 0 of 0.
+Route _emptyProgress(void Function() seen) => (request) {
+  if (request.bytes == null ||
+      !request.path.contains('/uploads') &&
+          !request.path.contains('/attachments/')) {
+    return null;
+  }
+  seen();
+  request.onProgress?.call(0, 0);
+  return null;
+};
+
 Future<void> _wait(WidgetTester tester, int seconds) async {
   for (var i = 0; i < seconds; i++) {
     await tester.pump(const Duration(seconds: 1));
@@ -128,6 +151,48 @@ void main() {
     await _wait(tester, 20);
     expect(find.textContaining('Uploading notes.bin: 5'), findsOneWidget);
     await _wait(tester, 25);
+    await tester.pumpAndSettle();
+
+    expect(uploads, 1);
+    expect(submissions.delivered, ['Hello']);
+  });
+
+  appTest('an empty file is sent', (tester) async {
+    final s = ControlledSession(tester);
+    var uploads = 0;
+    s.gateway.routes.insert(0, _emptyProgress(() => uploads++));
+    await s.open(overrides: [_emptyPicker]);
+    await s.type('Hello');
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    await s.press();
+    await tester.pumpAndSettle();
+
+    expect(uploads, 1);
+    expect(s.acceptedTexts, ['Hello']);
+  });
+
+  appTest('a new conversation takes an empty file', (tester) async {
+    final gateway = FakeGateway();
+    gateway.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+    var uploads = 0;
+    gateway.routes.add(_emptyProgress(() => uploads++));
+    final submissions = FakeSubmissions(gateway);
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      location: '/work?open=new',
+      reduceMotion: true,
+      overrides: [_emptyPicker],
+    );
+    await pickWorkspace(tester);
+    await tester.tap(newConversationField);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    await tester.enterText(newConversationField, 'Hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
     await tester.pumpAndSettle();
 
     expect(uploads, 1);

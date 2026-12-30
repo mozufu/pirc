@@ -6,6 +6,10 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../../platform/files.dart';
 
+/// How much of a file has been sent, in percent. An empty file is complete.
+int uploadPercent(int sent, int total) =>
+    total <= 0 ? 100 : sent * 100 ~/ total;
+
 /// A file the user picked, not uploaded yet.
 @immutable
 class PendingAttachment {
