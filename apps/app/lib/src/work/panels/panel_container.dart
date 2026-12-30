@@ -6,6 +6,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../installed_program.dart';
 import '../session_controller.dart';
+import '../work_settings.dart';
 import 'browser_panel.dart';
 import 'checkpoints_panel.dart';
 import 'context_panel.dart';
@@ -82,6 +83,14 @@ class PanelContainer extends ConsumerWidget {
           onPressed: onClose,
         ),
         title: l10n.panelsTitle,
+        actions: [
+          IconButton(
+            key: const ValueKey('work-settings'),
+            tooltip: l10n.workSettings,
+            icon: const Icon(LucideIcons.settings2),
+            onPressed: () => showWorkSettings(context, sessionId),
+          ),
+        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

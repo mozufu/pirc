@@ -1796,6 +1796,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get approvalFullAccessConfirm => 'Allow full access';
 
   @override
+  String get approvalShieldSetting => 'Approval mode in the message box';
+
+  @override
+  String get approvalShieldFullAccess => 'Only with full access';
+
+  @override
+  String get approvalShieldAlways => 'Always';
+
+  @override
+  String get approvalShieldNever => 'Never';
+
+  @override
+  String get approvalShieldNote =>
+      'The mode can always be changed in Work settings.';
+
+  @override
+  String get workSettings => 'Work settings';
+
+  @override
+  String get workSettingsLocked =>
+      'The mode can be changed while this device has control of the conversation.';
+
+  @override
+  String get approvalReadOnlyDetail =>
+      'Only reading runs by itself; anything else asks first.';
+
+  @override
+  String get approvalAskDetail =>
+      'Asks before changing files or running commands.';
+
+  @override
+  String get approvalAutoDetail =>
+      'Runs by itself and asks only when an action looks dangerous.';
+
+  @override
+  String get approvalFullAccessDetail =>
+      'Runs without asking. Only for work you trust.';
+
+  @override
   String get notSentByYou => 'Not sent by you';
 
   @override

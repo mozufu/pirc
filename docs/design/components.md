@@ -127,7 +127,7 @@ differences: [controls.md](controls.md).
   text and the send button. Focused, or with a draft or attachments, the text has the
   whole width and the buttons stand in a 52 toolbar row under it, which holds no
   text: + attachment, model and thinking (c-sel, fully rounded `fill.hover`, as high
-  as send), approval shield, expand, send timing, send.
+  as send), approval shield (by setting), expand, send timing, send.
 - Send button: a `composer.send` (36) circle in the middle of the 52 row, with its
   touch target at the usual size. `action.primary` (ink); empty `surface.subtle`
   background + `text.faint`.
@@ -149,6 +149,13 @@ differences: [controls.md](controls.md).
   out of the tile by 24). A focused tile has an `accent.default` outline; Delete
   removes it. A tap or Enter on a picture opens the ImageViewer with the strip's
   pictures and a Remove action; a file card does nothing.
+- Approval shield: a device setting says when it stands in the message box:
+  only with full access (default: the crossed-out shield as a warning), always,
+  or never. A shown shield opens the mode menu.
+- Work settings: a gear in the header of the panels page or side pane opens a
+  sheet with the approval mode of the conversation, each choice with a one-line
+  explanation (Ask and Full access only for an installed program). It asks before
+  full access and follows the shield's enabled rules.
 - Variants: new conversation, in conversation, read-only (control elsewhere),
   offline (disconnect row above).
 

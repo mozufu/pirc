@@ -3002,6 +3002,72 @@ abstract class AppLocalizations {
   /// **'Allow full access'**
   String get approvalFullAccessConfirm;
 
+  /// No description provided for @approvalShieldSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval mode in the message box'**
+  String get approvalShieldSetting;
+
+  /// No description provided for @approvalShieldFullAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Only with full access'**
+  String get approvalShieldFullAccess;
+
+  /// No description provided for @approvalShieldAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get approvalShieldAlways;
+
+  /// No description provided for @approvalShieldNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get approvalShieldNever;
+
+  /// No description provided for @approvalShieldNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The mode can always be changed in Work settings.'**
+  String get approvalShieldNote;
+
+  /// No description provided for @workSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Work settings'**
+  String get workSettings;
+
+  /// No description provided for @workSettingsLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The mode can be changed while this device has control of the conversation.'**
+  String get workSettingsLocked;
+
+  /// No description provided for @approvalReadOnlyDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Only reading runs by itself; anything else asks first.'**
+  String get approvalReadOnlyDetail;
+
+  /// No description provided for @approvalAskDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks before changing files or running commands.'**
+  String get approvalAskDetail;
+
+  /// No description provided for @approvalAutoDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs by itself and asks only when an action looks dangerous.'**
+  String get approvalAutoDetail;
+
+  /// No description provided for @approvalFullAccessDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs without asking. Only for work you trust.'**
+  String get approvalFullAccessDetail;
+
   /// No description provided for @notSentByYou.
   ///
   /// In en, this message translates to:

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 
+import 'package:pirc_app/src/preferences.dart';
 import 'support/claude_code.dart';
 import 'support/harness.dart';
 
@@ -127,6 +129,10 @@ void main() {
     expect(tester.widget<TextButton>(_chip).onPressed, isNull);
     expect(find.textContaining('Thinking'), findsNothing);
     expect(find.textContaining('Not connected'), findsNothing);
+    ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+    ).read(approvalShieldProvider.notifier).select(ApprovalShield.always);
+    await tester.pump();
     await tester.tap(find.byTooltip('Approval mode'));
     await tester.pumpAndSettle();
     expect(find.text('Ask'), findsOneWidget);

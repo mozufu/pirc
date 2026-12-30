@@ -51,6 +51,10 @@ abstract final class PrefKeys {
   static const idleMotion = 'idleMotion';
   static const haptics = 'haptics';
 
+  /// When the approval mode shield stands in the message box of a Work
+  /// conversation.
+  static const approvalShield = 'approvalShield';
+
   /// The app icon (Android and macOS): whether it follows the app's light or
   /// dark look, and the icon to keep when it does not. Local to this device.
   static const appIconFollow = 'appIconFollow';

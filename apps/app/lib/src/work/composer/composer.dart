@@ -11,6 +11,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../updates/held_sends.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../installed_program.dart';
+import '../../preferences.dart';
 import '../../composer/composer_drafts.dart';
 import '../../composer/draft_storage.dart';
 import '../../composer/composer_input.dart';
@@ -400,6 +401,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         knownRefusal(l10n, reason) ?? l10n.refusedBecause(reason),
       final message => message,
     };
+    final shield = ref.watch(approvalShieldProvider);
     final held = ref.watch(
       heldSendsProvider.select(
         (keys) => keys.contains('work:${widget.sessionId}'),
@@ -511,6 +513,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                 modelLabel: modelLabel,
                 external: program != null,
                 approvalModeEnabled: widget.approvalModeEnabled,
+                shield: shield,
                 files: files,
                 onAttach: _attach,
                 onTake: _take,
@@ -559,6 +562,7 @@ class _WorkComposerCard extends StatefulWidget {
     required this.modelLabel,
     required this.external,
     required this.approvalModeEnabled,
+    required this.shield,
     required this.files,
     required this.onAttach,
     required this.onTake,
@@ -593,6 +597,7 @@ class _WorkComposerCard extends StatefulWidget {
   /// there is no steer or queue choice, and its model cannot be changed.
   final bool external;
   final bool approvalModeEnabled;
+  final ApprovalShield shield;
   final FilesPlatform? files;
   final Future<void> Function() onAttach;
   final void Function(FilePick pick) onTake;
@@ -737,12 +742,12 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     );
     final cell = math.max(maxLabel + 8.0, PircSize.touchTargetMin);
     final toggle = cell * 2 + 2.0 + 6.0;
-    const shield = 44.0;
     const expand = 48.0;
     const attach = 48.0;
     const send = 48.0;
     const margins = 12.0;
     final modelMin = scaler.scale(160.0);
+    final shield = widget.shield == ApprovalShield.never ? 0.0 : 44.0;
     return width >=
         attach + shield + expand + toggle + send + margins + modelMin;
   }
@@ -857,6 +862,9 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final state = widget.state;
+    final showsShield = widget.shield.shows(state.approvalMode);
+    // The one-line row has room for the full access warning only.
+    final warnsFullAccess = showsShield && state.approvalMode == 'full-access';
     return Focus(
       focusNode: _focus,
       canRequestFocus: false,
@@ -939,7 +947,7 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
               // Keyed: what stands around the field comes and goes.
               Expanded(key: const ValueKey('field-slot'), child: field),
               if (!expanded) ...[
-                if (state.approvalMode == 'full-access')
+                if (warnsFullAccess)
                   ComposerRowAction(
                     child: ApprovalModeButton(
                       mode: state.approvalMode,
@@ -997,13 +1005,14 @@ class _WorkComposerCardState extends State<_WorkComposerCard> {
                                 ),
                               ),
                             ),
-                            ApprovalModeButton(
-                              mode: state.approvalMode,
-                              external: widget.external,
-                              enabled: widget.approvalModeEnabled,
-                              onSelected: widget.onSetApprovalMode,
-                              onOpenChanged: _onApprovalOpenChanged,
-                            ),
+                            if (showsShield)
+                              ApprovalModeButton(
+                                mode: state.approvalMode,
+                                external: widget.external,
+                                enabled: widget.approvalModeEnabled,
+                                onSelected: widget.onSetApprovalMode,
+                                onOpenChanged: _onApprovalOpenChanged,
+                              ),
                             ValueListenableBuilder<TextEditingValue>(
                               valueListenable: widget.controller,
                               builder: (context, value, _) {

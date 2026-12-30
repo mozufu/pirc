@@ -10,10 +10,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/settings/settings_widgets.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_app/src/work/composer/composer_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
@@ -138,7 +141,7 @@ void main() {
       await tester.tap(field);
       await tester.pump();
       expect(find.byKey(const Key('model-button')), findsOneWidget);
-      expect(find.byTooltip('Approval mode'), findsOneWidget);
+      expect(find.byTooltip('Approval mode'), findsNothing);
       expect(find.byTooltip('Attach files'), findsOneWidget);
       expect(tester.getSize(field).height, closeTo(52, 4));
 
@@ -231,7 +234,10 @@ void main() {
       tester,
     ) async {
       final h = _Harness(approvalMode: 'auto');
-      await _pump(tester, h, width: 700);
+      final container = await _pump(tester, h, width: 700);
+      container
+          .read(approvalShieldProvider.notifier)
+          .select(ApprovalShield.always);
       await tester.tap(find.byKey(const Key('composer-field')));
       await tester.pump();
       await tester.tap(find.byTooltip('Approval mode'));
@@ -411,6 +417,145 @@ void main() {
         expect(target.hitTestable(), findsOneWidget, reason: name);
       }
       expect(find.byKey(const Key('stop-button')), findsNothing);
+    });
+  });
+
+  group('approval shield setting', () {
+    final shield = find.byTooltip('Approval mode');
+    for (final (setting, inAuto, inFull, collapsedFull) in [
+      (ApprovalShield.fullAccess, false, true, true),
+      (ApprovalShield.always, true, true, true),
+      (ApprovalShield.never, false, false, false),
+    ]) {
+      appTest('${setting.name} shows it where it says', (tester) async {
+        for (final (mode, expanded, collapsed) in [
+          ('auto', inAuto, false),
+          ('full-access', inFull, collapsedFull),
+        ]) {
+          final h = _Harness(approvalMode: mode);
+          final container = await _pump(tester, h);
+          container.read(approvalShieldProvider.notifier).select(setting);
+          await tester.pumpAndSettle();
+          expect(shield, collapsed ? findsOneWidget : findsNothing);
+          await tester.tap(find.byKey(const Key('composer-field')));
+          await tester.pump();
+          expect(shield, expanded ? findsOneWidget : findsNothing);
+          await disposeApp(tester);
+        }
+      });
+    }
+
+    appTest('is full access only by default and is kept on the device', (
+      tester,
+    ) async {
+      final container = await _pump(tester, _Harness());
+      expect(container.read(approvalShieldProvider), ApprovalShield.fullAccess);
+      await disposeApp(tester);
+      for (final setting in ApprovalShield.values) {
+        final next = await pumpApp(
+          tester,
+          gateway: _Harness().gateway,
+          saved: Saved(
+            prefs: {
+              PrefKeys.gatewayUrl: 'https://gateway.test/',
+              PrefKeys.approvalShield: setting.name,
+            },
+          ),
+        );
+        expect(next.read(approvalShieldProvider), setting);
+        await disposeApp(tester);
+      }
+    });
+
+    appTest('is chosen in the General settings', (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: _Harness().gateway,
+        location: '/settings/general',
+      );
+      for (final setting in [
+        ApprovalShield.never,
+        ApprovalShield.always,
+        ApprovalShield.fullAccess,
+      ]) {
+        final row = find.byKey(ValueKey('approval-shield-${setting.name}'));
+        await tester.scrollUntilVisible(
+          row,
+          setting == ApprovalShield.never ? 200 : -50,
+          scrollable: find
+              .descendant(
+                of: find.byType(SettingsPage),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(container.read(approvalShieldProvider), setting);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(PrefKeys.approvalShield), setting.name);
+      }
+    });
+  });
+
+  group('Work settings', () {
+    Future<void> open(
+      WidgetTester tester,
+      _Harness h, {
+      double width = 375,
+    }) async {
+      await _pump(tester, h, width: width);
+      await tester.tap(find.byTooltip('Panels'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Work settings'));
+      await tester.pumpAndSettle();
+    }
+
+    GroupedRow row(WidgetTester tester, String mode) =>
+        tester.widget<GroupedRow>(find.byKey(ValueKey('work-approval-$mode')));
+
+    for (final width in [375.0, 1300.0]) {
+      appTest('changes the mode at ${width.toInt()} and asks before full '
+          'access', (tester) async {
+        final h = _Harness(approvalMode: 'auto');
+        await open(tester, h, width: width);
+        expect(row(tester, 'auto').selected, isTrue);
+        await tester.tap(find.byKey(const ValueKey('work-approval-read-only')));
+        await tester.pumpAndSettle();
+        expect(h.payloads, [
+          {'type': 'set_approval_mode', 'mode': 'read-only'},
+        ]);
+
+        await tester.tap(
+          find.byKey(const ValueKey('work-approval-full-access')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('change any file'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(h.payloads, hasLength(1));
+
+        await tester.tap(
+          find.byKey(const ValueKey('work-approval-full-access')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Allow full access'));
+        await tester.pumpAndSettle();
+        expect(h.payloads.last, {
+          'type': 'set_approval_mode',
+          'mode': 'full-access',
+        });
+      });
+    }
+
+    appTest('is closed to a device without control', (tester) async {
+      final h = _Harness(approvalMode: 'auto');
+      h.session.lease = {'clientId': 'other-phone', 'generation': 4};
+      await open(tester, h);
+      expect(row(tester, 'read-only').enabled, isFalse);
+      expect(find.textContaining('has control'), findsOneWidget);
     });
   });
 

@@ -295,6 +295,46 @@ class HapticsNotifier extends _BoolPreferenceNotifier {
   bool get defaultValue => true;
 }
 
+/// When the approval mode shield stands in the message box.
+enum ApprovalShield {
+  /// Only as the warning of a conversation in full access.
+  fullAccess,
+  always,
+  never;
+
+  /// Whether the shield stands there for a conversation in [mode].
+  bool shows(String? mode) => switch (this) {
+    fullAccess => mode == 'full-access',
+    always => true,
+    never => false,
+  };
+}
+
+final approvalShieldProvider =
+    NotifierProvider<ApprovalShieldNotifier, ApprovalShield>(
+      ApprovalShieldNotifier.new,
+    );
+
+class ApprovalShieldNotifier extends Notifier<ApprovalShield> {
+  @override
+  ApprovalShield build() {
+    final saved = ref
+        .read(sharedPreferencesProvider)
+        .get(PrefKeys.approvalShield);
+    return ApprovalShield.values.firstWhere(
+      (value) => value.name == saved,
+      orElse: () => ApprovalShield.fullAccess,
+    );
+  }
+
+  void select(ApprovalShield value) {
+    state = value;
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(PrefKeys.approvalShield, value.name);
+  }
+}
+
 /// The one Chinese locale of the app: Traditional Chinese as written in
 /// Taiwan. Its strings come from the `zh` catalog, and Flutter's Material,
 /// Cupertino and `intl` data resolve to their Traditional Chinese set.

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 
 import 'support/claude_code.dart';
@@ -168,6 +170,10 @@ void main() {
       ),
     );
     expect(_notice, findsNothing);
+    ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+    ).read(approvalShieldProvider.notifier).select(ApprovalShield.always);
+    await tester.pump();
     await _type(tester, 'Hi');
     expect(tester.widget<TextButton>(_chip).onPressed, isNotNull);
     expect(_toggle, findsOneWidget);
@@ -180,6 +186,10 @@ void main() {
 
   appTest('approval offers Ask and Full access only', (tester) async {
     final conversation = await _open(tester, ClaudeCodeConversation());
+    ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+    ).read(approvalShieldProvider.notifier).select(ApprovalShield.always);
+    await tester.pump();
     await tester.tap(_field);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Approval mode'));
@@ -271,6 +281,10 @@ void main() {
       find.text('這個對話在 laptop 上執行你自己的 Claude Code，部分 pirc 工具無法使用。'),
       findsOneWidget,
     );
+    ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+    ).read(approvalShieldProvider.notifier).select(ApprovalShield.always);
+    await tester.pump();
     await tester.tap(_field);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('核准模式'));

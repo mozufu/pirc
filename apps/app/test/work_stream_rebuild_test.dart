@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/work/composer/composer.dart';
 import 'package:pirc_app/src/work/composer/dock.dart';
@@ -190,6 +191,9 @@ void main() {
     tester,
   ) async {
     final (session, gateway, container) = await _open(tester);
+    container
+        .read(approvalShieldProvider.notifier)
+        .select(ApprovalShield.always);
     await tester.tap(find.byKey(const Key('composer-field')));
     await tester.pump();
     for (var i = 0; i < 5; i++) {

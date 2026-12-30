@@ -14,6 +14,10 @@ Recent places pinned sessions first, has Show done and workspace filtering, and 
 
 Scheduled sessions carry a clock/origin indicator and a header link to their schedule. Delegated sessions carry their own origin indicator and link to the initiating chat. Chat headers omit jobs and the control pill.
 
+## Approval mode
+
+Open the panels of a conversation and tap the gear for **Work settings** to change how much the agent may do without asking. By default the message box shows the shield only while the conversation is in full access; **Settings > General > Approval mode in the message box** can show it always or never.
+
 ## Stop and waiting messages
 
 Send and **Stop** share one button. Type something and it is Send; clear the box while work or a reply is running and it is Stop.

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/conversation_card_layout.dart';
@@ -595,6 +596,10 @@ void main() {
       'watermark': {'epoch': 1, 'sequence': 4},
     });
     await tester.pumpAndSettle();
+    ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+    ).read(approvalShieldProvider.notifier).select(ApprovalShield.always);
+    await tester.pump();
     await tester.tap(find.byKey(const Key('composer-field')));
     await tester.pump();
     final semantics = tester.ensureSemantics();

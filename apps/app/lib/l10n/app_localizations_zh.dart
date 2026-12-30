@@ -1714,6 +1714,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get approvalFullAccessConfirm => '允許完全存取';
 
   @override
+  String get approvalShieldSetting => '訊息框中的核准模式';
+
+  @override
+  String get approvalShieldFullAccess => '僅完全存取時顯示';
+
+  @override
+  String get approvalShieldAlways => '一律顯示';
+
+  @override
+  String get approvalShieldNever => '永不顯示';
+
+  @override
+  String get approvalShieldNote => '隨時可以在工作設定中變更模式。';
+
+  @override
+  String get workSettings => '工作設定';
+
+  @override
+  String get workSettingsLocked => '本裝置取得這個對話的控制權時才能變更。';
+
+  @override
+  String get approvalReadOnlyDetail => '只有讀取會直接執行，其他動作都先問你。';
+
+  @override
+  String get approvalAskDetail => '修改檔案或執行指令前先問你。';
+
+  @override
+  String get approvalAutoDetail => '自動執行，只在動作有風險時問你。';
+
+  @override
+  String get approvalFullAccessDetail => '不再詢問直接執行，只用在你信任的工作。';
+
+  @override
   String get notSentByYou => '不是你直接傳的訊息';
 
   @override

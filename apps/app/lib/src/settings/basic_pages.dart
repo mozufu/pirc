@@ -69,6 +69,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
     final characterReveal = ref.watch(characterRevealProvider);
     final idleMotion = ref.watch(idleMotionProvider);
     final haptics = ref.watch(hapticsProvider);
+    final shield = ref.watch(approvalShieldProvider);
     final languages = ref.read(languageProvider.notifier);
     final modes = ref.read(themeModeProvider.notifier);
     final appIcons = ref.watch(appIconPlatformProvider) != null;
@@ -269,6 +270,24 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
             ),
           ],
         ),
+        GroupLabel(l10n.approvalShieldSetting),
+        GroupedList(
+          children: [
+            for (final (value, label) in [
+              (ApprovalShield.fullAccess, l10n.approvalShieldFullAccess),
+              (ApprovalShield.always, l10n.approvalShieldAlways),
+              (ApprovalShield.never, l10n.approvalShieldNever),
+            ])
+              GroupedRow(
+                key: ValueKey('approval-shield-${value.name}'),
+                title: label,
+                selected: shield == value,
+                onTap: () =>
+                    ref.read(approvalShieldProvider.notifier).select(value),
+              ),
+          ],
+        ),
+        GroupNote(l10n.approvalShieldNote),
       ],
     );
   }

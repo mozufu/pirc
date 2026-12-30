@@ -919,6 +919,42 @@ class _Option extends StatelessWidget {
   }
 }
 
+/// The approval modes a conversation offers. A conversation that runs an
+/// installed program ([external]) has "Ask" (`read-only`, its default) and
+/// full access only.
+List<String> approvalModes({required bool external}) => [
+  'read-only',
+  if (!external) 'auto',
+  'full-access',
+];
+
+/// The mode in force when [mode] is not set.
+String effectiveApprovalMode(String? mode, {required bool external}) =>
+    mode ?? (external ? 'read-only' : 'auto');
+
+String approvalModeLabel(
+  AppLocalizations l10n,
+  String mode, {
+  required bool external,
+}) => switch (mode) {
+  'read-only' => external ? l10n.approvalAsk : l10n.approvalReadOnly,
+  'full-access' => l10n.approvalFullAccess,
+  _ => l10n.approvalAuto,
+};
+
+/// Asks before full access is allowed.
+Future<bool> confirmFullAccess(BuildContext context) {
+  final l10n = AppLocalizations.of(context);
+  return showPircConfirmSheet(
+    context,
+    title: l10n.approvalFullAccess,
+    message: l10n.approvalFullAccessWarning,
+    cancelLabel: l10n.cancel,
+    confirmLabel: l10n.approvalFullAccessConfirm,
+    danger: true,
+  );
+}
+
 /// The approval mode control (`set_approval_mode`): read only, auto, full
 /// access. Full access asks first.
 class ApprovalModeButton extends ConsumerStatefulWidget {
@@ -957,19 +993,11 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
   Future<void> _selected(String next) async {
     if (next == widget.mode) return;
     if (next == 'full-access') {
-      final l10n = AppLocalizations.of(context);
       _confirming = true;
       _syncOpen();
       final bool sure;
       try {
-        sure = await showPircConfirmSheet(
-          context,
-          title: l10n.approvalFullAccess,
-          message: l10n.approvalFullAccessWarning,
-          cancelLabel: l10n.cancel,
-          confirmLabel: l10n.approvalFullAccessConfirm,
-          danger: true,
-        );
+        sure = await confirmFullAccess(context);
       } finally {
         _confirming = false;
         _syncOpen();
@@ -982,12 +1010,7 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final mode = widget.mode ?? (widget.external ? 'read-only' : 'auto');
-    String label(String mode) => switch (mode) {
-      'read-only' => widget.external ? l10n.approvalAsk : l10n.approvalReadOnly,
-      'full-access' => l10n.approvalFullAccess,
-      _ => l10n.approvalAuto,
-    };
+    final mode = effectiveApprovalMode(widget.mode, external: widget.external);
     return PircActionMenu<String>(
       tooltip: l10n.approvalMode,
       enabled: widget.enabled,
@@ -1004,12 +1027,11 @@ class _ApprovalModeButtonState extends ConsumerState<ApprovalModeButton> {
       },
       onSelected: _selected,
       items: [
-        for (final value in [
-          'read-only',
-          if (!widget.external) 'auto',
-          'full-access',
-        ])
-          PircSelectOption(value: value, label: label(value)),
+        for (final value in approvalModes(external: widget.external))
+          PircSelectOption(
+            value: value,
+            label: approvalModeLabel(l10n, value, external: widget.external),
+          ),
       ],
     );
   }

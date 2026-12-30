@@ -142,11 +142,11 @@ class WorkConversation extends ConsumerWidget {
             sessionId: sessionId,
             view: view,
             messagesAllowed: !worksLoading && !coordinated && !transitioning,
-            approvalModeEnabled:
-                view.control == ControlState.mine &&
-                !worksLoading &&
-                !coordinated &&
-                view.state?.run?.status != 'stopping',
+            approvalModeEnabled: approvalModeChangeable(
+              view,
+              worksLoading: worksLoading,
+              coordinated: coordinated,
+            ),
             lockedHint: lockedHint,
           ),
         ),
@@ -154,6 +154,18 @@ class WorkConversation extends ConsumerWidget {
     );
   }
 }
+
+/// Whether this device may change the approval mode of [view]'s
+/// conversation, in the message box and in Work settings.
+bool approvalModeChangeable(
+  SessionView view, {
+  required bool worksLoading,
+  required bool coordinated,
+}) =>
+    view.control == ControlState.mine &&
+    !worksLoading &&
+    !coordinated &&
+    view.state?.run?.status != 'stopping';
 
 /// What a conversation that runs an installed program is, said once, above
 /// its first message.
