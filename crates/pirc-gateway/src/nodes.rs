@@ -113,7 +113,12 @@ impl Link {
     /// it would close the whole link) or one that would pile up behind a
     /// stalled link fails only its sender.
     fn send(&self, frame: &Value, reserve: usize) -> Result<(), SendFailure> {
-        let text = frame.to_string();
+        self.send_text(frame.to_string(), reserve)
+    }
+
+    /// [`Self::send`] of a frame serialized by the caller, which holds a lock
+    /// too many wait on to serialize a large one under it.
+    fn send_text(&self, text: String, reserve: usize) -> Result<(), SendFailure> {
         if text.len() > NODE_FRAME_MAX_BYTES {
             return Err(SendFailure::TooLarge);
         }
@@ -898,6 +903,16 @@ impl NodeRegistry {
     ) -> ApiResult<NodeHttpResponse> {
         let request_id = uuid();
         let (reply, answer) = oneshot::channel();
+        // Serialized before the lock: a request may carry an upload.
+        let mut frame = json!({ "type": kind, "requestId": request_id, "data": data });
+        // Beside `data`, for the Node's lines about a client's request.
+        if kind == "request"
+            && let Some(client) = crate::log::current_request()
+        {
+            frame["clientRequest"] = json!(&*client);
+        }
+        let text = frame.to_string();
+        drop(frame);
         {
             let mut state = self.lock();
             // Every early return below happens before the frame is queued on the
@@ -913,14 +928,7 @@ impl NodeRegistry {
             if connection.is_some_and(|expected| expected.0 != link.id) {
                 return Err(connection_changed());
             }
-            let mut frame = json!({ "type": kind, "requestId": request_id, "data": data });
-            // Beside `data`, for the Node's lines about a client's request.
-            if kind == "request"
-                && let Some(client) = crate::log::current_request()
-            {
-                frame["clientRequest"] = json!(&*client);
-            }
-            if let Err(failure) = link.send(&frame, 0) {
+            if let Err(failure) = link.send_text(text, 0) {
                 return Err(match failure {
                     SendFailure::TooLarge => ApiError::new(
                         413,
@@ -2893,6 +2901,8 @@ fn answer_agent(
             }
         }
     };
+    // Measured before the lock: the arguments can be large.
+    let args_bytes = args.as_ref().map_or(0, |args| args.to_string().len());
     {
         let mut state = app.nodes.lock();
         let in_flight = state.agent_requests.get(node_id).copied().unwrap_or(0);
@@ -2912,8 +2922,7 @@ fn answer_agent(
                 "A gateway operation is named like area.action",
             ));
         }
-        let args = args.clone().unwrap_or_else(|| json!({}));
-        if args.to_string().len() > AGENT_REQUEST_MAX_BYTES {
+        if args_bytes > AGENT_REQUEST_MAX_BYTES {
             drop(state);
             return reply(agent_error(
                 413,
@@ -3135,6 +3144,8 @@ fn start_inference(
             return;
         }
     };
+    // Measured before the lock: a request can be several megabytes.
+    let request_bytes = serde_json::to_string(&request).map_or(usize::MAX, |text| text.len());
     let mut state = app.nodes.lock();
     // A duplicate ID must never replace or route into another active stream.
     if state.inferences.contains_key(&key) {
@@ -3147,7 +3158,6 @@ fn start_inference(
         .values()
         .filter(|running| running.node_id == node_id)
         .count();
-    let request_bytes = serde_json::to_string(&request).map_or(usize::MAX, |text| text.len());
     if state.inferences.len() >= INFERENCE_MAX_TOTAL
         || per_node >= INFERENCE_MAX_REQUESTS
         || request_bytes > INFERENCE_REQUEST_MAX_BYTES
