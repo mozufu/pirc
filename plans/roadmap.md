@@ -48,7 +48,7 @@ old `.worktrees/flutter-web-parity` checkout was removed after its caches (`targ
 `node_modules/`, Flutter/Gradle state, `.pirc/` test tools, `DEPLOY.md`, pending
 snapshots) were moved into the root. The Flutter 0.5 prototype and the design-C
 handoff are no longer kept in the repository; their working copies and the October
-local test environments are outside it in `../pirc-legacy/`.
+local test environments are outside it, beside the repository.
 The direction-E handoff is in [`docs/design/`](../docs/design/README.md). Branches
 whose commits were all in `main` were deleted.
 
