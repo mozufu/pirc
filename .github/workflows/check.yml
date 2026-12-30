@@ -73,6 +73,32 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --workspace --exclude pirc-conformance --no-fail-fast
 
+  macos:
+    # On main and by hand only: macOS runners are scarce. Release requires a green
+    # Check of its commit, so these tests pass before a tag is pushed. A run whose
+    # runner was never assigned is repeated with "gh run rerun <id> --failed".
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    name: Rust tests (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Branches read main's cache; their own would push others out (10 GB in all).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked --workspace --no-fail-fast
+
   nix:
     # The Nix packages' fixed-output hash: cargoHash (nix/package.nix)
     # must follow every Cargo.lock change, version bumps included. Building

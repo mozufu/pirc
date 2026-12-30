@@ -72,7 +72,8 @@ jobs:
   # One macOS job for the CLI archive, the Web bundle and the macOS app: macOS
   # runners are scarce. Draft needs it to succeed, so a run whose macOS runner was
   # never assigned makes no release; "gh run rerun <id> --failed" repeats it and
-  # the jobs after it.
+  # the jobs after it. The Rust tests on macOS run in Check, which `prepare`
+  # requires, so that a failure shows before the tag is pushed.
   native:
     needs: prepare
     name: macOS ARM64 archive, Web archive and macOS app
@@ -91,8 +92,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
         with:
           toolchain: 1.98.1
-      - name: Test Rust packages on macOS before packaging
-        run: cargo test --locked --workspace --no-fail-fast
       # The Web bundle is the Flutter Web build of apps/app.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

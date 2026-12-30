@@ -23,13 +23,9 @@ test('the client verifies the generated icons and both APKs; Check runs the fram
   expect(release).toContain('node scripts/e2e/web-frame-host.mjs');
 });
 
-test('native Rust tests cover arm64 on Check and macOS before packaging', () => {
-  const native = workflow('release').jobs.native!;
-  expect(native.steps.findIndex((s) => s.run?.includes('cargo test --locked'))).toBeGreaterThan(-1);
-  expect(native.steps.findIndex((s) => s.run?.includes('cargo test --locked'))).toBeLessThan(
-    native.steps.findIndex((s) => s.run?.includes('package-release.ts')),
-  );
-  expect(check.jobs.arm64?.steps.some((s) => s.run?.includes('cargo test --locked'))).toBe(true);
+test('native Rust tests cover Linux arm64 and macOS on Check, which a release requires', () => {
+  for (const job of ['arm64', 'macos'])
+    expect(check.jobs[job]?.steps.some((s) => s.run?.includes('cargo test --locked'))).toBe(true);
 });
 
 test('weekly release builds check the actual unsigned APK without signing material', () => {
