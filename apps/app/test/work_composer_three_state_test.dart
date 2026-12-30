@@ -891,6 +891,48 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    appTest('the chooser stays on screen with the keyboard open at text scale '
+        '2 and follows the button', (tester) async {
+      final h = _Harness(running: true);
+      final container = await _pump(tester, h);
+      container.read(textScaleProvider.notifier).select(2);
+      await tester.pumpAndSettle();
+      await _type(tester, 'Room');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('send-button')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      final track = find.byKey(const ValueKey('hold-chooser-track'));
+      final send = find.byKey(const Key('send-button'));
+      expect(
+        tester.getRect(track).bottom,
+        lessThanOrEqualTo(tester.getRect(send).top),
+      );
+      for (final label in ['Steer', 'Queue']) {
+        final rect = tester.getRect(find.text(label));
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThanOrEqualTo(812 - 320));
+      }
+      // The keyboard closes under the open chooser.
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(send).top - tester.getRect(track).bottom,
+        inInclusiveRange(0, 24),
+      );
+      expect(
+        tester.getCenter(track).dx,
+        moreOrLessEquals(tester.getCenter(send).dx, epsilon: 1),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     appTest('keyboard opens the compact choices, chooses queue and cancels', (
       tester,
     ) async {
