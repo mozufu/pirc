@@ -1,6 +1,6 @@
 # pirc
 
-![pirc 0.11.0-alpha.1: the pirc mark beside a row of pots in the snow](docs/images/pirc-0.11.0-alpha.1.webp)
+![pirc 0.11.0-alpha.2: slimes, a cat, a star and a ghost in the snow under fireworks, beside the pirc mark](docs/images/pirc-0.11.0-alpha.2.webp)
 
 A private, self-hosted workspace for persistent coding-agent sessions and named agents ("pots"). The servers are two native Rust executables, `pirc-gateway` and `pirc-node`. The clients reach the gateway through a forward-authenticated reverse proxy.
 
