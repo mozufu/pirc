@@ -2523,6 +2523,9 @@ mod runtime {
         delivered: Mutex<Option<Value>>,
         /// What the Node answers about a wake it is asked about.
         holds: Mutex<bool>,
+        /// The session is too large for one frame: only a chunked read of its
+        /// snapshot is answered.
+        large: Mutex<bool>,
     }
 
     fn chat_node() -> ConnectedNode {
@@ -2574,6 +2577,11 @@ mod runtime {
             (HttpMethod::Get, url)
                 if url.split('?').next() == Some("/api/sessions/remote-pot/snapshot") =>
             {
+                if *fake.large.lock().unwrap()
+                    && !url.ends_with(pirc_protocol::SNAPSHOT_CHUNK_QUERY)
+                {
+                    return ok(413, json!({ "error": { "message": "too large" } }));
+                }
                 let mut history = Vec::new();
                 if let Some(message) = fake.delivered.lock().unwrap().clone() {
                     history.push(json!({ "role": "custom", "customType": "pot-wake",
@@ -2617,6 +2625,7 @@ mod runtime {
             refuse_delivery: Mutex::new(false),
             delivered: Mutex::new(None),
             holds: Mutex::new(true),
+            large: Mutex::new(false),
         });
         let handler = fake.clone();
         app.nodes.set_test_node(chat_node(), move |request| {
@@ -2746,6 +2755,21 @@ mod runtime {
                 .unwrap()
                 .session_id,
             Some(session)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_round_of_a_session_too_large_for_one_frame_is_still_read() {
+        let (app, _dir, fake, pot) = setup();
+        let first = wake(&app, &pot, "How did the nightly go?");
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        *fake.large.lock().unwrap() = true;
+        *fake.stage.lock().unwrap() = Stage::Answered;
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        let done = runtime::wake(&app.db.lock(), &first).unwrap();
+        assert_eq!(
+            (done.state.as_str(), done.reply.as_deref()),
+            ("settled", Some("Done: all green."))
         );
     }
 

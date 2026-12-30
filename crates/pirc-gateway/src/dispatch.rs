@@ -8,7 +8,7 @@
 
 use std::sync::LazyLock;
 
-use pirc_protocol::{HttpMethod, NodeHttpRequest};
+use pirc_protocol::{HttpMethod, NodeHttpRequest, NodeHttpResponse, SNAPSHOT_CHUNK_QUERY};
 use regex_lite::Regex;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
@@ -98,21 +98,24 @@ pub async fn node_request(
     url: String,
     payload: Option<Value>,
 ) -> Result<Value, NodeFailure> {
+    let request = NodeHttpRequest {
+        method,
+        url,
+        user: user.to_owned(),
+        payload,
+        body_base64: None,
+        content_type: None,
+    };
     let response = app
         .nodes
-        .request(
-            node_id,
-            NodeHttpRequest {
-                method,
-                url,
-                user: user.to_owned(),
-                payload,
-                body_base64: None,
-                content_type: None,
-            },
-        )
+        .request(node_id, request)
         .await
         .map_err(|error| NodeFailure(error.message))?;
+    answer_of(node_id, response)
+}
+
+/// The body of a Node's answer, or what it refused with.
+fn answer_of(node_id: &str, response: NodeHttpResponse) -> Result<Value, NodeFailure> {
     if response.status >= 400 {
         let message = response
             .body
@@ -126,6 +129,41 @@ pub async fn node_request(
         .body
         .filter(|body| !body.is_null())
         .unwrap_or_else(|| json!({})))
+}
+
+/// The snapshot of the Node's session `remote`, for the Gateway's own reading.
+/// One too large for a single frame is asked for again in parts. A Node takes
+/// only a few such reads at once, so the rest stay plain; one that cannot send
+/// parts refuses again.
+pub async fn read_snapshot(
+    app: &App,
+    node_id: &str,
+    user: &str,
+    remote: &str,
+) -> Result<Value, NodeFailure> {
+    let url = format!("/api/sessions/{}/snapshot", urlencoding_component(remote));
+    let request = |url| NodeHttpRequest {
+        method: HttpMethod::Get,
+        url,
+        user: user.to_owned(),
+        payload: None,
+        body_base64: None,
+        content_type: None,
+    };
+    let mut response = app
+        .nodes
+        .request(node_id, request(url.clone()))
+        .await
+        .map_err(|error| NodeFailure(error.message))?;
+    if response.status == 413 {
+        let url = format!("{url}?{SNAPSHOT_CHUNK_QUERY}");
+        response = app
+            .nodes
+            .request_chunked(node_id, request(url))
+            .await
+            .map_err(|error| NodeFailure(error.message))?;
+    }
+    answer_of(node_id, response)
 }
 
 /// Create a session for `user` in `workspace` on its node, named `title`
@@ -275,8 +313,7 @@ pub async fn read_progress(
     if app.nodes.get(node_id).is_none() {
         return Ok(Progress::Unknown);
     }
-    let url = format!("/api/sessions/{}/snapshot", urlencoding_component(remote));
-    let snapshot = match node_request(app, node_id, user, HttpMethod::Get, url, None).await {
+    let snapshot = match read_snapshot(app, node_id, user, remote).await {
         Ok(snapshot) => snapshot,
         Err(_) if crate::pots::delivery::unknown_session(app, node_id, user, remote).await => {
             return Ok(Progress::Gone);

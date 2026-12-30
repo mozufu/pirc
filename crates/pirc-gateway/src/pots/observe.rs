@@ -21,9 +21,8 @@ use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
 use crate::app::App;
 use crate::db::Store;
-use crate::dispatch::{node_request, text_of};
+use crate::dispatch::{read_snapshot, text_of};
 use crate::error::{ApiError, ApiResult};
-use crate::routes::urlencoding_component;
 use crate::util::{new_id, now_ms};
 
 pub const MAX_NOTE: usize = 4000;
@@ -442,15 +441,7 @@ async fn read_questions(app: &crate::app::AppState, session_id: &str) {
     ) else {
         return;
     };
-    let snapshot = node_request(
-        app,
-        node_id,
-        owner,
-        pirc_protocol::HttpMethod::Get,
-        format!("/api/sessions/{}/snapshot", urlencoding_component(remote)),
-        None,
-    )
-    .await;
+    let snapshot = read_snapshot(app, node_id, owner, remote).await;
     let Ok(snapshot) = snapshot else {
         return;
     };
@@ -849,16 +840,9 @@ pub async fn read(
     let (Some(node), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
         return Ok(out);
     };
-    let snapshot = node_request(
-        app,
-        node,
-        owner,
-        pirc_protocol::HttpMethod::Get,
-        format!("/api/sessions/{}/snapshot", urlencoding_component(remote)),
-        None,
-    )
-    .await
-    .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+    let snapshot = read_snapshot(app, node, owner, remote)
+        .await
+        .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
     out["run"] = snapshot["run"]["status"].clone();
     let answer = snapshot["history"]
         .as_array()
