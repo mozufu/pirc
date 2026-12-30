@@ -778,9 +778,9 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
       return DecidedLine(
         key: ValueKey('card-budget-$id'),
         text: switch (request.state) {
-          // With no limit there was only Dismiss to press.
+          // With nothing to raise there was only Dismiss to press.
           'denied' =>
-            '${(pot?.budgetLeft?.noLimits ?? false) ? l10n.answeredDismissed : l10n.answeredDenied} · ${asked(request.amountMicros, request.tokens)}',
+            '${limitOff(pot?.budgetLeft, money) ? l10n.answeredDismissed : l10n.answeredDenied} · ${asked(request.amountMicros, request.tokens)}',
           'approved_amount' => l10n.answeredApprovedAmount(
             asked(request.approvedAmountMicros, request.approvedTokens),
           ),
@@ -792,9 +792,9 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
       );
     }
     final left = pot?.budgetLeft;
-    // With no limit at all an approval has nothing to raise: the request can
-    // only be dismissed (denied).
-    final unlimited = left?.noLimits ?? false;
+    // With the limit it asks for off an approval has nothing to raise: the
+    // request can only be dismissed (denied).
+    final off = limitOff(left, money);
     final leftText = money
         ? (left?.moneyMicros == null
               ? null
@@ -811,15 +811,12 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
         if (request.reason.isNotEmpty) request.reason,
       ].join(' · '),
       meta: [
-        if (unlimited)
-          l10n.potNoLimitsApproveNote(pot?.name ?? '')
-        else
-          ?leftText,
+        if (off) limitOffNote(l10n, left!, pot?.name ?? '') else ?leftText,
         if (request.contextTrust == 'external') l10n.trustExternalNote,
       ].join('\n'),
       error: _error,
       note: widget.waiting ? l10n.savedStateWaiting : null,
-      actions: unlimited
+      actions: off
           ? _Button(
               l10n.budgetDismiss,
               'ghost',
@@ -851,6 +848,17 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
     );
   }
 }
+
+/// Whether the limit a budget request asks to raise ([money]: per month, else
+/// tokens per day) is off.
+bool limitOff(BudgetLeft? left, bool money) =>
+    left != null && (money ? left.moneyMicros : left.tokens) == null;
+
+/// Why there is nothing to approve, for a request whose [limitOff] is true.
+String limitOffNote(AppLocalizations l10n, BudgetLeft left, String pot) =>
+    left.noLimits
+    ? l10n.potNoLimitsApproveNote(pot)
+    : l10n.potLimitOffApproveNote(pot);
 
 /// `work`: the work's title and state; opens its conversation (M6).
 ///

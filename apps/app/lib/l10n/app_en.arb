@@ -2410,6 +2410,14 @@
       }
     }
   },
+  "potLimitOffApproveNote": "This limit of {name} is off now, so there is nothing to raise.",
+  "@potLimitOffApproveNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "potGroupReview": "Reviews its own work",
   "potReviewOff": "Off",
   "potReviewDay": "1 day",
@@ -5530,7 +5538,7 @@
   "@diagnosticsSaved": {"placeholders": {"name": {"type": "String"}}},
   "errorWithSentence": "{words} ({sentence})",
   "@errorWithSentence": {"placeholders": {"words": {"type": "String"}, "sentence": {"type": "String"}}},
-  "errorByCode": "{code, select, other{{message}}}",
+  "errorByCode": "{code, select, budget_unlimited{This limit is off now, so there is nothing to raise. Deny the request to close it.} other{{message}}}",
   "@errorByCode": {"placeholders": {"code": {"type": "String"}, "message": {"type": "String"}}},
   "errorPictureSize": "A picture is at most {value} px on either side",
   "@errorPictureSize": {"placeholders": {"value": {"type": "String"}}},

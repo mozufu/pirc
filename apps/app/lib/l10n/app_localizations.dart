@@ -7820,6 +7820,12 @@ abstract class AppLocalizations {
   /// **'{name} has no budget limit now, so there is no limit for an approval to raise.'**
   String potNoLimitsApproveNote(String name);
 
+  /// No description provided for @potLimitOffApproveNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This limit of {name} is off now, so there is nothing to raise.'**
+  String potLimitOffApproveNote(String name);
+
   /// No description provided for @potGroupReview.
   ///
   /// In en, this message translates to:
@@ -15503,7 +15509,7 @@ abstract class AppLocalizations {
   /// No description provided for @errorByCode.
   ///
   /// In en, this message translates to:
-  /// **'{code, select, other{{message}}}'**
+  /// **'{code, select, budget_unlimited{This limit is off now, so there is nothing to raise. Deny the request to close it.} other{{message}}}'**
   String errorByCode(String code, String message);
 
   /// No description provided for @errorPictureSize.

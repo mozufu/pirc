@@ -4380,6 +4380,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String potLimitOffApproveNote(String name) {
+    return '$name的這項上限現在是關閉的，沒有可以提高的上限。';
+  }
+
+  @override
   String get potGroupReview => '自主檢視';
 
   @override
@@ -9009,7 +9014,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'budget_exhausted': '預算已用完，上限內沒有空間處理這次要求',
       'budget_request_denied': '你已拒絕這個期間的預算申請，等你發新訊息後才能再申請',
       'budget_request_open': '這個 pot 已經有一筆等待中的預算申請',
-      'budget_unlimited': '這個 pot 目前沒有預算上限，不需要提高',
+      'budget_unlimited': '這項上限現在是關閉的，沒有可以提高的。拒絕這個申請就能結束它。',
       'calendar_conflict': '行事曆事件在這之後改過了，請重新讀取',
       'calendar_limit': '行事曆已達數量上限',
       'calendar_permission_required': '行事曆存取權已關閉，可以在行事曆設定裡開啟',

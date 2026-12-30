@@ -124,6 +124,19 @@ void main() {
     );
   });
 
+  test('a refused approval of a limit that is off says to close it', () {
+    for (final (l10n, words) in [
+      (
+        en,
+        'This limit is off now, so there is nothing to raise. '
+            'Deny the request to close it.',
+      ),
+      (zh, '這項上限現在是關閉的，沒有可以提高的。拒絕這個申請就能結束它。'),
+    ]) {
+      expect(errorWords(l10n, 'budget_unlimited', 'Refused.'), words);
+    }
+  });
+
   for (final language in ['zh-TW', 'en']) {
     appTest('a refused answer reads in the app\'s language ($language)', (
       tester,

@@ -4616,6 +4616,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String potLimitOffApproveNote(String name) {
+    return 'This limit of $name is off now, so there is nothing to raise.';
+  }
+
+  @override
   String get potGroupReview => 'Reviews its own work';
 
   @override
@@ -9586,7 +9591,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String errorByCode(String code, String message) {
-    String _temp0 = intl.Intl.selectLogic(code, {'other': '$message'});
+    String _temp0 = intl.Intl.selectLogic(code, {
+      'budget_unlimited':
+          'This limit is off now, so there is nothing to raise. Deny the request to close it.',
+      'other': '$message',
+    });
     return '$_temp0';
   }
 

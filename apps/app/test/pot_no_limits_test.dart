@@ -51,13 +51,14 @@ Finder _inCard(Finder matching) =>
 FakeGateway _openRequest(
   ConversationFixture fixture, {
   required int? money,
+  int? tokens,
   required List<Object?> answers,
 }) {
-  fixture.pots[0]['budgetLeft'] = {'moneyMicros': money, 'tokens': null};
+  fixture.pots[0]['budgetLeft'] = {'moneyMicros': money, 'tokens': tokens};
   fixture.budget = {...fixture.budget, 'state': 'pending'};
   final gateway = noLimitsGateway(fixture);
   gateway.json['GET /api/pots/p-butler'] = (_) => {
-    'pot': fullPotJson(fixture.pots.first, moneyMicros: money, tokens: null),
+    'pot': fullPotJson(fixture.pots.first, moneyMicros: money, tokens: tokens),
   };
   gateway.json['POST /api/budget-requests/b1/answer'] = (request) {
     answers.add(request.json);
@@ -132,6 +133,36 @@ void main() {
       expect(permissions, containsPair('budgetTokensDay', null));
     },
   );
+
+  testWidgets('with only the limit asked for off there is nothing to raise', (
+    tester,
+  ) async {
+    final answers = <Object?>[];
+    // The request is for money; the daily token limit is still on.
+    final gateway = _openRequest(
+      ConversationFixture(),
+      money: null,
+      tokens: 500000,
+      answers: answers,
+    );
+    final off = find.textContaining('This limit of Butler is off now');
+    await _pump(tester, gateway, location: '/chat?open=t-butler');
+    expect(_inCard(off), findsOneWidget);
+    expect(_inCard(find.text('Dismiss request')), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+
+    unawaited(showBudgetRequestSheet(tester.element(_card), 'b1'));
+    await tester.pumpAndSettle();
+    expect(off, findsNWidgets(2));
+    expect(find.text('No budget limit'), findsNothing);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Approve another amount'), findsNothing);
+    await _tap(tester, find.text('Dismiss request').last);
+    expect(answers, [
+      {'answer': 'deny'},
+    ]);
+    expect(_inCard(find.textContaining('Dismissed')), findsOneWidget);
+  });
 
   testWidgets('a limit turned on again is turned off only by asking again', (
     tester,
@@ -301,7 +332,7 @@ void main() {
     await _pump(tester, gateway, location: '/chat?open=t-butler');
     await _tap(tester, _inCard(find.text('Approve')));
     expect(
-      _inCard(find.text('This pot has no budget limit now.')),
+      _inCard(find.textContaining('This limit is off now')),
       findsOneWidget,
     );
     expect(_inCard(find.text('Approve')), findsOneWidget);

@@ -13,6 +13,7 @@ import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_list_screen.dart';
 import 'pot_form.dart' show providerLabel;
+import 'thread_cards.dart' show limitOff, limitOffNote;
 
 /// One model approval, read again on `approvals_changed` (a second device
 /// may answer it while the sheet is open).
@@ -411,9 +412,9 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
         ? l10n.budgetMoreMoney(usd(micros ?? 0))
         : l10n.budgetMoreTokens(grouped(context, tokens ?? 0));
     final left = pot?.budgetLeft;
-    // With no limit at all an approval has nothing to raise.
-    final unlimited = left?.noLimits ?? false;
-    final leftText = unlimited
+    // With the limit it asks for off an approval has nothing to raise.
+    final off = limitOff(left, money);
+    final leftText = (left?.noLimits ?? false)
         ? l10n.potNoBudget
         : money
         ? (left?.moneyMicros == null
@@ -440,15 +441,13 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       note: [
         if (request.contextTrust == 'external') l10n.trustExternalNote,
         if (request.pending)
-          unlimited
-              ? l10n.potNoLimitsApproveNote(potName)
-              : l10n.budgetNote(potName),
+          off ? limitOffNote(l10n, left!, potName) : l10n.budgetNote(potName),
       ].join('\n\n').nullIfEmpty,
       error: _error,
       actions: !request.pending
           ? SheetAnswered(
               text: switch (request.state) {
-                'denied' when unlimited => l10n.answeredDismissed,
+                'denied' when off => l10n.answeredDismissed,
                 'denied' => l10n.answeredDenied,
                 'approved_amount' => l10n.answeredApprovedAmount(
                   asked(request.approvedAmountMicros, request.approvedTokens),
@@ -456,7 +455,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
                 _ => l10n.answeredApproved,
               },
             )
-          : unlimited
+          : off
           ? OutlinedButton(
               style: ghostButtonStyle(context),
               onPressed: _busy ? null : () => _answer('deny'),

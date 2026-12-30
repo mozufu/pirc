@@ -6,8 +6,13 @@ import 'claude_code.dart';
 /// that stands for many refusals the sentence, which holds the value too.
 /// `error_words_test.dart` fails when a code has no words.
 String errorWords(AppLocalizations l10n, String code, String message) {
-  // In English the server's sentence says it best.
-  if (l10n.localeName == 'en') return message;
+  // In English the server's sentence says it best, except where the app has
+  // to fit its own buttons.
+  if (l10n.localeName == 'en') {
+    return code == 'budget_unlimited'
+        ? l10n.errorByCode(code, message)
+        : message;
+  }
   for (final (pattern, words) in valuedReasons) {
     final match = RegExp('^(?:$pattern)\$').firstMatch(message);
     if (match != null) return words(l10n, match[1]!);
