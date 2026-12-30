@@ -31,8 +31,17 @@ pub fn supports_adaptive_thinking(model_id: &str) -> bool {
 
 /// Whether the model takes adaptive thinking: the catalog says so with
 /// `forceAdaptiveThinking`, and the ID list covers configurations without it.
-fn uses_adaptive_thinking(model: &PiModel) -> bool {
+pub fn uses_adaptive_thinking(model: &PiModel) -> bool {
     truthy(model.compat.get("forceAdaptiveThinking")) || supports_adaptive_thinking(&model.id)
+}
+
+/// The `max_tokens` of the request: 0 means not set.
+pub fn sent_max_tokens(max_tokens: u64, model_max_tokens: u64) -> u64 {
+    if max_tokens > 0 {
+        max_tokens
+    } else {
+        model_max_tokens / 3
+    }
 }
 
 /// Resolve compatibility coercion once; JSON extensions remain in PiModel.
@@ -210,11 +219,7 @@ fn build_params(
     } else {
         json!({ "type": "ephemeral" })
     };
-    let max_tokens = if options.max_tokens > 0 {
-        options.max_tokens
-    } else {
-        options.model_max_tokens / 3
-    };
+    let max_tokens = sent_max_tokens(options.max_tokens, options.model_max_tokens);
     let mut params = Map::new();
     params.insert("model".to_owned(), json!(model.id));
     params.insert(

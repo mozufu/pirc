@@ -24,7 +24,7 @@ use crate::json_parse::{final_tool_arguments, parse_streaming_json, preview_due,
 use crate::pi::{NO_KEY, PiMessage, PiModel, api_name, history_message, pi_api, reasoning_effort};
 use crate::stream::{Cancelled, Emitter, assistant, content_index};
 
-use request::{HttpRequest, Options, prepare};
+use request::{HttpRequest, Options, prepare, sent_max_tokens, uses_adaptive_thinking};
 use sse::{Decoder, SseMessage};
 
 /// The SDK's default request timeout, which ends once headers arrive.
@@ -179,8 +179,11 @@ fn options(
             "medium" => 8192,
             _ => 16384,
         };
-        options.thinking_budget_tokens = budget.min(max_tokens.saturating_sub(1));
-        if max_tokens <= 1024 {
+        // Departs from pi-ai, which decides on the limit before an unset one
+        // is replaced, and for adaptive thinking too.
+        let sent = sent_max_tokens(max_tokens, request.model.max_tokens);
+        options.thinking_budget_tokens = budget.min(sent.saturating_sub(1));
+        if sent <= 1024 && !uses_adaptive_thinking(model) {
             options.thinking_enabled = false;
         }
     }
@@ -758,5 +761,42 @@ mod tests {
             r#"{"z":1,"a":2}"#
         );
         assert!(wire_arguments(json!([1])).is_empty());
+    }
+
+    /// The 1024 minimum is the token budget's: adaptive thinking has none,
+    /// and an unset limit is judged by what is sent in its place.
+    #[test]
+    fn a_small_limit_stops_only_budgeted_thinking() {
+        use crate::runtime::{ResolvedEndpoint, ResolvedModel};
+        use pirc_llm_types::{ModelApi, ThinkingLevel};
+        let endpoint = ResolvedEndpoint::new(
+            ModelApi::AnthropicMessages,
+            "anthropic",
+            "http://localhost/v1",
+        );
+        for (id, model_max, max_tokens, thinking, budget) in [
+            ("claude-sonnet-4-6", 64_000, Some(512), "adaptive", None),
+            ("claude-sonnet-4-5", 64_000, Some(1024), "disabled", None),
+            ("claude-sonnet-4-5", 64_000, Some(0), "enabled", Some(16384)),
+            ("claude-sonnet-4-6", 64_000, Some(0), "adaptive", None),
+            ("claude-sonnet-4-5", 3_000, Some(0), "disabled", None),
+        ] {
+            let mut model = ResolvedModel::new(id, model_max);
+            model.reasoning = true;
+            let mut request = StreamRequest::new("anthropic", &endpoint, &model);
+            request.options.thinking = ThinkingLevel::High;
+            request.options.max_tokens = max_tokens;
+            let pi = PiModel::new(&request);
+            let options = options(&request, &pi, "key".to_owned(), vec![], false);
+            let body = prepare(&pi, "", &[], &[], &options, &|_| None)
+                .expect("request")
+                .body;
+            assert_eq!(body["thinking"]["type"], thinking, "{id} {max_tokens:?}");
+            assert_eq!(
+                body["thinking"]["budget_tokens"].as_u64(),
+                budget,
+                "{id} {max_tokens:?}"
+            );
+        }
     }
 }

@@ -278,11 +278,18 @@ async fn run_scenario(scenario: &Value) -> Result<(), String> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let expected = &serde_json::from_str::<Value>(&scenario["expected"].to_string().replace(
+    let mut expected = serde_json::from_str::<Value>(&scenario["expected"].to_string().replace(
         &json!(parts).to_string(),
         &json!(format!("pirc-{identity}")).to_string(),
     ))
     .unwrap();
+    // pi-ai turns adaptive thinking off below the token budget's 1024
+    // minimum, which only budgeted thinking has.
+    if name == "adaptive_small_max_tokens" {
+        let body = &mut expected["requests"][0]["body"];
+        body["thinking"] = json!({ "type": "adaptive", "display": "summarized" });
+        body["output_config"] = json!({ "effort": "low" });
+    }
     let mut problems = Vec::new();
     let mut actual_message = unsubstitute(&serde_json::to_value(&message).unwrap());
     actual_message["timestamp"] = json!(0);
